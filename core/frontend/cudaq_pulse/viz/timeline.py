@@ -8,6 +8,7 @@ kernel using matplotlib.
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -35,6 +36,22 @@ def _rgb(color: str) -> tuple[float, float, float]:
     return tuple(int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
 
 
+def _figsize_ok(figsize: object) -> bool:
+    if not isinstance(figsize, Sequence) or isinstance(figsize, (str, bytes)) or len(figsize) != 2:
+        return False
+    w, h = figsize
+    return (
+        not isinstance(w, bool)
+        and not isinstance(h, bool)
+        and isinstance(w, (int, float))
+        and isinstance(h, (int, float))
+        and math.isfinite(w)
+        and math.isfinite(h)
+        and w > 0
+        and h > 0
+    )
+
+
 def plot_schedule(
     schedule: ScheduledKernel | Sequence[ScheduledEvent],
     figsize: tuple[float, float] = (14, 4),
@@ -53,6 +70,10 @@ def plot_schedule(
     Returns:
         matplotlib Figure.
     """
+    if not _figsize_ok(figsize):
+        raise InvalidValueError(
+            f"figsize is (width, height) in inches, two numbers greater than 0; got {figsize!r}"
+        )
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
         events = schedule
         names = {}

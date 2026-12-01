@@ -13,6 +13,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **A figsize that is not two positive numbers is refused.** `viz.plot_schedule`,
+  `viz.save_schedule` and `timeline()` report a non-numeric, non-finite,
+  non-positive or wrong-length figsize before matplotlib is loaded.
+
 - **Simulation initial states.** `pulse.simulate` refuses non-finite or unnormalised state vectors and density matrices whose trace is not one.
 - **Readout crosstalk.** `qs.replace(readout_crosstalk=[ReadoutCrosstalk(
   resonator_of=14, qudit=4, chi_hz=-20e3)])` states that a readout of qudit
