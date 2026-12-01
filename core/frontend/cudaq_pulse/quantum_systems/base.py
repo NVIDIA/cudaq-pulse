@@ -2583,6 +2583,23 @@ def _qudit_value_problems(qudit: PhysicalQudit, where: str) -> list[Problem]:
         "is not a finite number in [0, 1)",
         "give the excited-state population as a fraction, 0 or more and less than 1",
     )
+    readout = qudit.readout
+    if readout is not None:
+        for field, description in (
+            ("efficiency", "readout efficiency"),
+            ("error_1to0", "1-to-0 assignment error"),
+            ("error_0to1", "0-to-1 assignment error"),
+        ):
+            value = getattr(readout, field)
+            if not (_finite(value) and 0 <= value <= 1):
+                problems.append(
+                    Problem(
+                        f"{value!r} is not a finite number in [0, 1]",
+                        path=f"{where}.readout.{field}",
+                        value=value,
+                        fix=f"give the {description} as a fraction from 0 to 1",
+                    )
+                )
     return problems
 
 

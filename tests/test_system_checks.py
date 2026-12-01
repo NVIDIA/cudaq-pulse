@@ -505,6 +505,26 @@ def test_a_thermal_population_is_a_fraction_below_one(thermal_population):
     assert problem.startswith("qudits[0].thermal_population: ")
 
 
+@pytest.mark.parametrize("field", ["efficiency", "error_1to0", "error_0to1"])
+@pytest.mark.parametrize("bad_value", [2.0, -0.1, math.nan])
+def test_readout_fractions_outside_zero_to_one_are_rejected(field, bad_value):
+    readout = DispersiveReadout(**{field: bad_value})
+    qudits = {0: PhysicalQudit(0, 5.0e9, 50.0, 40.0, readout=readout)}
+    [problem] = _qudit_problems(qudits)
+    assert problem.startswith(f"qudits[0].readout.{field}: ")
+
+
+@pytest.mark.parametrize("field", ["efficiency", "error_1to0", "error_0to1"])
+@pytest.mark.parametrize("endpoint", [0, 1])
+def test_readout_fractions_at_zero_and_one_are_allowed(field, endpoint):
+    readout = DispersiveReadout(**{field: endpoint})
+    target = pulse.quantum_system(
+        name="checked",
+        qudits={0: PhysicalQudit(0, 5.0e9, 50.0, 40.0, readout=readout)},
+    )
+    assert getattr(target.qudits[0].readout, field) == endpoint
+
+
 @pytest.mark.parametrize("alpha", [math.nan, math.inf, "-2.5e8"])
 def test_an_anharmonicity_is_a_finite_number_of_hz(alpha):
     qudits = {0: PhysicalQudit(0, 5.0e9, 50.0, 40.0, anharmonicity_hz=alpha)}
