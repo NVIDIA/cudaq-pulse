@@ -174,3 +174,38 @@ def test_importing_cudaq_pulse_looks_for_no_backend():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["False", "False", "False"]
+
+
+@pytest.mark.parametrize(
+    ("formats_value", "pattern"),
+    [
+        (
+            "cudaq-pulse.controller/1",
+            r"backend 'text' gives formats as the string 'cudaq-pulse\.controller/1'; "
+            r"formats is a list or tuple of format names",
+        ),
+        (1, r"backend 'text' gives formats as 1"),
+        ([1, 2], r"backend 'text' gives formats as \[1, 2\]"),
+    ],
+    ids=["string", "non-iterable", "non-string-item"],
+)
+def test_bad_backend_formats_raises_incompatible_backend_error(formats_value, pattern):
+    class BadFormatsBackend:
+        name = "text"
+        formats = formats_value
+
+        def control_system(self):
+            return None
+
+        def emit(self, program):
+            return program
+
+        def run(self, artifact, *, shots_count=1):
+            return None
+
+    backends.register("text", BadFormatsBackend)
+    try:
+        with pytest.raises(backends.IncompatibleBackendError, match=pattern):
+            backends.get("text")
+    finally:
+        backends.unregister("text")

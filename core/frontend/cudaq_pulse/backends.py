@@ -167,11 +167,28 @@ def _instance(name: str, loaded: Any) -> Backend:
         )
     formats = getattr(backend, "formats", None)
     if formats is not None:
+        if isinstance(formats, str):
+            raise IncompatibleBackendError(
+                f"backend {name!r} gives formats as the string {formats!r}; "
+                f"formats is a list or tuple of format names, as ({formats!r},)"
+            )
+        try:
+            items = list(formats)
+        except TypeError as exc:
+            raise IncompatibleBackendError(
+                f"backend {name!r} gives formats as {formats!r}, "
+                "expected a list or tuple of format names"
+            ) from exc
+        if any(not isinstance(item, str) for item in items):
+            raise IncompatibleBackendError(
+                f"backend {name!r} gives formats as {formats!r}, "
+                "expected a list or tuple of format names"
+            )
         from .controller import _FORMATS
 
-        if not set(_FORMATS) & set(formats):
+        if not set(_FORMATS) & set(items):
             raise IncompatibleBackendError(
-                f"backend {name!r} reads {', '.join(map(str, formats)) or 'no format'}; "
+                f"backend {name!r} reads {', '.join(items) or 'no format'}; "
                 f"this cudaq-pulse exports {' and '.join(_FORMATS)}"
             )
     return backend
