@@ -722,3 +722,20 @@ def test_the_latest_timed_end_of_a_schedule_is_that_of_its_timed_events():
     assert schedule.latest_end(timed_only=True) == max(ends) == 33 + 2 * 12 + 5 + 2
     assert schedule.latest_end() is None
     assert Schedule([("wait", 0, 0, None, None, [])], ScheduledEvent).latest_end(True) == 0
+
+
+def test_simulation_result_accepts_numpy_integers_for_qudit_and_level():
+    result = _run(_rabi(0.5), levels=3)
+
+    assert result.level_populations(np.int64(0)) == result.level_populations(0)
+    assert result.level_population(np.int64(1)) == result.level_population(1)
+    assert result.level_population(np.int64(1), np.int64(0)) == result.level_population(1, 0)
+    assert [result.level_population(k) for k in np.arange(3)] == result.level_populations(0)
+
+    for bad_qudit in (True, 0.0):
+        with pytest.raises(pulse.InvalidValueError, match=rf"^qudit {bad_qudit!r} is not in the result"):
+            result.level_populations(bad_qudit)  # type: ignore[arg-type]
+
+    for bad_level in (True, 1.0):
+        with pytest.raises(pulse.InvalidValueError, match=rf"; got level {bad_level!r}$"):
+            result.level_population(bad_level)  # type: ignore[arg-type]

@@ -1011,6 +1011,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`SimulationResult.level_populations` and `level_population` accept NumPy
+  integers.** Passing a NumPy integer such as `np.int64(0)` for the qudit or
+  level now works via `operator.index`, while `bool` and `float` inputs are
+  still refused.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the
