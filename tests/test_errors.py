@@ -193,6 +193,24 @@ def test_transmon_lattice_accepts_numpy_integers():
     assert transmon_lattice(np.int64(2)).name == transmon_lattice(2).name
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "field", "bad_value"),
+    [
+        ({"base_frequency_hz": "5e9"}, "base_frequency_hz", "5e9"),
+        ({"frequency_range_hz": "100e6"}, "frequency_range_hz", "100e6"),
+        ({"frequency_range_hz": None}, "frequency_range_hz", None),
+        ({"base_frequency_hz": True}, "base_frequency_hz", True),
+    ],
+    ids=["base_str", "range_str", "range_none", "base_bool"],
+)
+def test_transmon_lattice_refuses_non_number_frequencies(kwargs, field, bad_value):
+    from cudaq_pulse.quantum_systems import transmon_lattice
+
+    with pytest.raises(pulse.InvalidTypeError) as caught:
+        transmon_lattice(3, **kwargs)
+    assert str(caught.value) == f"{field} must be a number of Hz, got {bad_value!r}"
+
+
 # The modules that still raise built-in errors, and how many; every other
 # module raises library errors only.
 BUILTIN_RAISES = {

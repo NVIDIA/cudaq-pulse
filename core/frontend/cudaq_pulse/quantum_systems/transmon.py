@@ -354,6 +354,12 @@ def _described_lattice(
         raise InvalidTypeError(f"qudit_count must be an int, got {qudit_count!r}")
     if qudit_count < 1:
         raise InvalidValueError(f"qudit_count must be >= 1, got {qudit_count}")
+    for field_name, value in (
+        ("base_frequency_hz", base_frequency_hz),
+        ("frequency_range_hz", frequency_range_hz),
+    ):
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise InvalidTypeError(f"{field_name} must be a number of Hz, got {value!r}")
 
     import math as _math
 

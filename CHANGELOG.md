@@ -1011,6 +1011,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`transmon_lattice` refuses non-numeric `base_frequency_hz` and
+  `frequency_range_hz` values.** Passing a string, `None`, a list, or a `bool`
+  now raises `InvalidTypeError` naming the parameter instead of failing later
+  with a `TypeError` in frequency arithmetic.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the
