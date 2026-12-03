@@ -418,3 +418,37 @@ def test_a_published_only_target_uses_the_published_value_over_sqrt2():
         round(7.0e6 / math.sqrt(2.0)),
         round(7.4e6 / math.sqrt(2.0)),
     }
+
+
+def test_calibration_entry_and_value_name_the_missing_part_of_a_path(cal):
+    with pytest.raises(pulse.NotFoundError) as info:
+        cal.entry("qudits", "D44", "ec")
+    assert (
+        str(info.value)
+        == "calibration 'transmon_surface17' has no qudits/D44/ec: there is no 'D44' under qudits"
+    )
+
+    with pytest.raises(pulse.NotFoundError) as info:
+        cal.value("qudits", "D4", "e_c")
+    assert (
+        str(info.value)
+        == "calibration 'transmon_surface17' has no qudits/D4/e_c: there is no 'e_c' under qudits/D4"
+    )
+
+    with pytest.raises(pulse.NotFoundError) as info:
+        cal.value("qubits", "D4", "ec")
+    assert (
+        str(info.value)
+        == "calibration 'transmon_surface17' has no qubits/D4/ec: there is no 'qubits' under top level"
+    )
+
+    with pytest.raises(pulse.NotFoundError) as info:
+        cal.entry("qudits", "D4", "ec", "value", "x")
+    assert (
+        str(info.value)
+        == "calibration 'transmon_surface17' has no qudits/D4/ec/value/x: "
+        "qudits/D4/ec/value is a value, not a group"
+    )
+
+    with pytest.raises(pulse.NotFoundError, match=r"^'qudits/D4 is not a calibrated value'$|qudits/D4 is not a calibrated value"):
+        cal.entry("qudits", "D4")

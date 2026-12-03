@@ -1011,6 +1011,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`Calibration.entry` and `Calibration.value` name the missing part of an
+  unknown path.** Passing a missing key or descending past a scalar value now
+  raises `NotFoundError` naming the calibration, full path, and missing key
+  or value node instead of a bare `KeyError` or `TypeError`.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the
