@@ -27,6 +27,34 @@ def test_a_qudit_by_its_label():
         generic.qudit("D1")
 
 
+def test_qudit_empty_label_is_rejected():
+    from cudaq_pulse.quantum_systems import PhysicalQudit
+
+    mine = pulse.quantum_system(
+        name="mine",
+        qudits={
+            0: PhysicalQudit(0, 5.0e9, 50.0, 30.0),
+            1: PhysicalQudit(1, 5.1e9, 50.0, 30.0, label="B"),
+        },
+    )
+    assert mine.qudit("B") is mine.qudits[1]
+    with pytest.raises(
+        pulse.NotFoundError,
+        match=r"^quantum system 'mine' has no qudit labelled ''; its labels are B$",
+    ):
+        mine.qudit("")
+
+    plain = pulse.quantum_system(
+        name="plain",
+        qudits={0: PhysicalQudit(0, 5.0e9, 50.0, 30.0)},
+    )
+    with pytest.raises(
+        pulse.NotFoundError,
+        match=r"^quantum system 'plain' has no qudit labelled ''; its qudits have no labels$",
+    ):
+        plain.qudit("")
+
+
 def test_the_close_name_suggested_is_the_one_difflib_picks():
     import difflib
     import random

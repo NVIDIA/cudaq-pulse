@@ -670,11 +670,16 @@ class QuantumSystem:
         """The handle of the qudit labelled *label* (``PhysicalQudit.label``), as in
         ``qs.qudit("D1")``; a ``NotFoundError`` names the labels there are."""
         qudits = self._description.qudits
-        for handle in self.qudits:
-            if qudits[handle.index].label == label:
-                return handle
+        if label:
+            for handle in self.qudits:
+                if qudits[handle.index].label == label:
+                    return handle
         labels = [qudits[p].label for p in self.layout if qudits[p].label]
-        carrier = next((q.index for q in qudits.values() if q.label == label), None)
+        carrier = (
+            next((q.index for q in qudits.values() if q.label == label), None)
+            if label
+            else None
+        )
         if carrier is not None:
             raise NotFoundError(
                 f"qudit {label!r} is carrier {carrier} of {self._description.name}, which the "

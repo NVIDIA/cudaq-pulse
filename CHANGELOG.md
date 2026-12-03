@@ -1011,6 +1011,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`QuantumSystem.qudit("")` no longer matches unlabelled qudits.** Passing
+  an empty label now raises `NotFoundError` naming the system's labels (or
+  noting that its qudits have no labels) instead of returning the first
+  qudit without a label.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the
