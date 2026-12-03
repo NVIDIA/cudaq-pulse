@@ -49,6 +49,35 @@ def test_the_store_versions_every_change_and_the_log_round_trips():
         log.tracking_error("amplitude")
 
 
+def test_parameter_store_rejects_non_string_name_and_non_numeric_value():
+    store = ParameterStore(amplitude=0.5)
+    version = store.version
+    history_len = len(store.history)
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"^a parameter name is a str, got 3$"):
+        store.set(3, 1.0)
+    assert store.version == version
+    assert len(store.history) == history_len
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"^a parameter name is a str, got 1$"):
+        ParameterStore({1: 2.0})
+    with pytest.raises(pulse.InvalidTypeError, match=r"^a parameter name is a str, got 1$"):
+        store.update({1: 2.0})
+    assert store.version == version
+    assert len(store.history) == history_len
+
+    with pytest.raises(pulse.InvalidTypeError, match=r"^amplitude must be a number, got 'half'$"):
+        store.set("amplitude", "half")
+    with pytest.raises(pulse.InvalidTypeError, match=r"^amplitude must be a number, got None$"):
+        store.set("amplitude", None)
+    assert store["amplitude"] == 0.5
+    assert store.version == version
+    assert len(store.history) == history_len
+
+    with pytest.raises(pulse.NotFoundError, match="no parameter 'sigma'"):
+        store["sigma"]
+
+
 def test_parameter_store_reader_is_named_live_and_clamped():
     store = ParameterStore(x=2.0)
     reader = store.reader("x", bounds=(0.0, 3.0))

@@ -1011,6 +1011,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`ParameterStore.set` refuses non-string names and names the parameter on
+  non-numeric values.** Passing a non-`str` name (including via the
+  constructor or `update`) or a value that `float()` cannot convert now raises
+  `InvalidTypeError` without modifying `version` or `history`.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the
