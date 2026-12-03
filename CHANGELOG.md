@@ -1011,6 +1011,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`python -m cudaq_pulse -m` prints one line for unrunnable packages and
+  relative module names.** Naming a package without `__main__` or a relative
+  module name starting with `.` now exits with status 2 and a single error line
+  before printing the quantum system banner or a traceback.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the

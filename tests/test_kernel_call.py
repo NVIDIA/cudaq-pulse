@@ -1103,6 +1103,26 @@ def test_the_launcher_reports_a_missing_script_or_module_without_a_traceback(tmp
         == "python -m cudaq_pulse: error: no module named missing_pkg.sub"
     )
 
+    package_without_main = _launch_module(
+        tmp_path, "--quantum-system", "transmon_surface17", "-m", "json"
+    )
+    assert package_without_main.returncode == 2
+    assert "Traceback" not in package_without_main.stderr
+    assert (
+        package_without_main.stderr.splitlines()[-1]
+        == "python -m cudaq_pulse: error: 'json' is a package and cannot be directly executed"
+    )
+
+    relative_module = _launch_module(
+        tmp_path, "--quantum-system", "transmon_surface17", "-m", ".tool"
+    )
+    assert relative_module.returncode == 2
+    assert "Traceback" not in relative_module.stderr
+    assert (
+        relative_module.stderr.splitlines()[-1]
+        == "python -m cudaq_pulse: error: relative module names are not supported: .tool"
+    )
+
 
 def test_the_launcher_keeps_the_traceback_for_errors_inside_a_running_script_or_module(
     tmp_path: Path,
