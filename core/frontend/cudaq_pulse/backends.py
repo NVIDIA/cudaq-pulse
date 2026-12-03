@@ -38,6 +38,8 @@ neither imports this module nor looks for backends.
 
 from __future__ import annotations
 
+import math
+import numbers
 import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -282,9 +284,15 @@ def validate(
     per program, such as ``FAIL unsupported_event: emit() accepted
     'forward_outcome'; it should raise IncompatibleBackendError``.
     """
+    if isinstance(shots_count, bool) or not isinstance(shots_count, numbers.Integral):
+        raise InvalidTypeError(f"shots_count must be an int, got {shots_count!r}")
     if shots_count < 1:
         raise InvalidValueError(f"shots_count must be positive, got {shots_count}")
-    if not tolerance >= 0:
+    if isinstance(tolerance, bool) or not isinstance(tolerance, numbers.Real):
+        raise InvalidTypeError(f"tolerance must be a number, got {tolerance!r}")
+    if not math.isfinite(tolerance):
+        raise InvalidValueError(f"tolerance must be a finite number, at least 0, got {tolerance}")
+    if tolerance < 0:
         raise InvalidValueError(f"tolerance must be at least 0, got {tolerance}")
     found = get(backend) if isinstance(backend, str) else backend
     if not isinstance(found, Backend):

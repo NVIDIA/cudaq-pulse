@@ -1011,6 +1011,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`backends.validate` checks the types of `shots_count` and `tolerance`
+  and rejects non-finite tolerances.** Passing a non-integer or `bool`
+  `shots_count`, a non-real or `bool` `tolerance`, or an infinite `tolerance`
+  now raises `InvalidTypeError` or `InvalidValueError` before looking up the
+  backend.
 - **`max_concurrent_drives` and `max_concurrent_readouts` tell apart the
   rounds of a branch in a loop inside a loop.** The bound the check takes
   first treated the arms of a measured `if` in an inner rolled loop as the

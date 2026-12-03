@@ -436,6 +436,27 @@ def test_a_backend_that_refuses_everything_fails(ideal, monkeypatch):
 def test_validate_checks_its_arguments():
     with pytest.raises(ValueError, match="shots_count must be positive"):
         backends.validate(ToyBackend(), shots_count=0)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "exc_type", "expected"),
+    [
+        ({"shots_count": "10"}, pulse.InvalidTypeError, "shots_count must be an int, got '10'"),
+        ({"tolerance": "5%"}, pulse.InvalidTypeError, "tolerance must be a number, got '5%'"),
+        ({"shots_count": 2.5}, pulse.InvalidTypeError, "shots_count must be an int, got 2.5"),
+        ({"shots_count": True}, pulse.InvalidTypeError, "shots_count must be an int, got True"),
+        (
+            {"tolerance": float("inf")},
+            pulse.InvalidValueError,
+            "tolerance must be a finite number, at least 0, got inf",
+        ),
+    ],
+    ids=["shots_str", "tol_str", "shots_float", "shots_bool", "tol_inf"],
+)
+def test_validate_refuses_bad_shots_count_and_tolerance(kwargs, exc_type, expected):
+    with pytest.raises(exc_type) as caught:
+        backends.validate("toy", **kwargs)
+    assert str(caught.value) == expected
     with pytest.raises(backends.IncompatibleBackendError, match="is not a"):
         backends.validate(object())  # type: ignore[arg-type]
     with pytest.raises(backends.BackendNotFoundError):
