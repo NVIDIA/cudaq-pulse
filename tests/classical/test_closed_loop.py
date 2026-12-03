@@ -65,6 +65,41 @@ def test_parameter_store_reader_is_named_live_and_clamped():
         store.reader("missing")
 
 
+@pytest.mark.parametrize(
+    ("bounds", "exc_type", "message"),
+    [
+        ((50.0,), pulse.InvalidTypeError, r"read_x: bounds is a pair \(low, high\) of numbers"),
+        (100.0, pulse.InvalidTypeError, r"read_x: bounds is a pair \(low, high\) of numbers"),
+        (
+            ("0", "100"),
+            pulse.InvalidTypeError,
+            r"read_x: bounds is a pair \(low, high\) of numbers",
+        ),
+        ((True, 1.0), pulse.InvalidTypeError, r"read_x: bounds is a pair \(low, high\) of numbers"),
+        (
+            (100.0, 0.0),
+            pulse.InvalidValueError,
+            r"read_x: bounds must be \(low, high\) with low <= high",
+        ),
+        (
+            (float("nan"), 1.0),
+            pulse.InvalidValueError,
+            r"read_x: bounds must be \(low, high\) with low <= high",
+        ),
+    ],
+)
+def test_parameter_store_reader_validates_bounds(bounds, exc_type, message):
+    store = ParameterStore(x=2.0)
+    with pytest.raises(exc_type, match=message):
+        store.reader("x", bounds=bounds)
+
+
+def test_parameter_store_reader_accepts_list_and_none_bounds():
+    store = ParameterStore(x=5.0)
+    assert store.reader("x", bounds=None)() == 5.0
+    assert store.reader("x", bounds=[0.0, 3.0])() == 3.0
+
+
 def test_parameter_store_snapshot_is_an_independent_copy():
     store = ParameterStore(amplitude=0.1)
     snapshot = store.snapshot()
