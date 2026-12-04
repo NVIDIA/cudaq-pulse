@@ -1507,8 +1507,11 @@ def unroll(program: Mapping[str, Any]) -> dict[str, Any]:
 
     A program already in format /1 is returned as it is. Times, iterations
     and references are those of the /1 export of the same kernel; a phase
-    is its first iteration's plus its steps, equal up to rounding; branches
-    are numbered in the order they first appear.
+    is its first iteration's plus its steps, taken into (-pi, pi], and
+    equals the /1 export's modulo a turn up to the rounding of that sum (at
+    the ends of the range the two can list pi and the double nearest -pi
+    for one phase); branches are
+    numbered in the order they first appear.
     """
     if program["format"] == FORMAT:
         return dict(program)
@@ -1683,13 +1686,15 @@ def unroll(program: Mapping[str, Any]) -> dict[str, Any]:
                 (tone,) = item["tones"]
                 phase = tone["phase_rad"]
                 if phase is not None:
-                    phase += sum(
+                    steps = sum(
                         j * step
                         for (_, _, j, _, _), step in zip(
                             loops, tone.get("phase_step_rad", ()), strict=False
                         )
                         if j and step is not None
                     )
+                    if steps:
+                        phase = _stepped(phase, steps)
             if kind == "frame_update":
                 event["op"] = item["op"]
                 event["value"] = resolve(item["value"])
@@ -3100,6 +3105,18 @@ def _copies(
             copy["frequency_hz"] = tone.get("frequency_hz")
             copy["phase_rad"] = phase
         out.append(copy)
+
+
+def _stepped(phase: float, steps: float) -> float:
+    """*phase* moved on by *steps*, in (-pi, pi] as an export lists a phase.
+    The sum is made in double: it is the listed phase of that iteration,
+    modulo a turn, up to the rounding of the product of the iteration and
+    the step. The double nearest -pi is a little more than -pi: a sum that
+    is that double is kept, and one taken there from beyond (-pi, pi] is
+    listed as pi."""
+    total = phase + steps
+    moved = math.remainder(total, 2.0 * math.pi)
+    return math.pi if moved == -math.pi and total != moved else moved
 
 
 def _iteration(given: Sequence[int | None], copies: tuple[int, ...]) -> list[int]:

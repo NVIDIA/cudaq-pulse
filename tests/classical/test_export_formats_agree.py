@@ -18,6 +18,7 @@ import pytest
 from cudaq_pulse import controller
 from cudaq_pulse.classical import Link
 
+from tests._exports import written_out_differs
 from tests._handles import Q, ladder_target
 
 ONE = pulse.ControlSystem(links={"fb": Link(fixed_ns=4, feedback_ns=8)})
@@ -178,9 +179,7 @@ def _compare(seed: int) -> tuple[int, int]:
             except pulse.PulseError:
                 continue
             written_out = controller.unroll(rolled)
-            differ = sorted(
-                k for k in set(flat) | set(written_out) if flat.get(k) != written_out.get(k)
-            )
+            differ = written_out_differs(flat, written_out)
             assert not differ, (seed, label, part, differ)
             compared += 1
     return checked, compared

@@ -159,7 +159,7 @@ for event in program["events"]:
 #   drive   at   0: 5.000 GHz, 0.000000 rad
 #   drive   at 140: 5.002 GHz, 2.827433 rad
 #   readout at 180: 5.000 GHz, 0.000000 rad
-#   drive   at 460: 5.000 GHz, 3.330088 rad
+#   drive   at 460: 5.000 GHz, -2.953097 rad
 
 
 reset_pulse = program["events"][6]

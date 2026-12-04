@@ -280,6 +280,36 @@ def _detuned_train(q, r):
 
 
 @pulse.kernel
+def _changes_after_a_wait(q, r):
+    # A detuned tone changed after its latest drive has ended: the tone
+    # runs on to the change, which then sets or shifts its phase.
+    d = get_drive_line(q)
+    shift_frequency(d.tone, 3.0e6)
+    drive(d, square(16, 0.1))
+    wait(d, 40)
+    set_phase(d.tone, 0.21)
+    drive(d, square(16, 0.2))
+    wait(d, 24)
+    shift_phase(d.tone, 0.37)
+    drive(d, square(16, 0.1))
+
+
+@pulse.kernel
+def _retuned_after_a_sync(q, r):
+    # A detuned tone retuned after a sync, at cycle 64, later than its
+    # latest drive has ended (16): it runs on at its old frequency up to
+    # the change.
+    d = get_drive_line(q)
+    e = get_drive_line(r)
+    shift_frequency(d.tone, 3.0e6)
+    drive(d, square(16, 0.1))
+    drive(e, square(64, 0.1))
+    sync(d, e)
+    shift_frequency(d.tone, 1.0e6)
+    drive(d, square(16, 0.1))
+
+
+@pulse.kernel
 def _frame_change_in_a_branch(q, r):
     d = get_drive_line(q)
     p = get_readout_line(q)
@@ -346,6 +376,7 @@ def _answers(q, r):
 _SMALL = [
     _pulses,
     _detuned_train,
+    _changes_after_a_wait,
     _frame_change_in_a_branch,
     _frame_change_of_a_tone_played_later,
     _frame_changes_of_a_tone_never_played,
@@ -363,6 +394,41 @@ def _small(kernel: Any, **options: Any) -> Any:
 def test_the_two_walks_give_the_same_events_for_a_small_program(kernel, unroll_threshold, own):
     lowered = _small(kernel, unroll_threshold=unroll_threshold)
     assert _disagreement(lowered, own) is None
+
+
+@pulse.kernel
+def _a_whole_turn_either_way(q, r):
+    # At 1 MHz on a 2 GHz clock 1000 cycles are half a turn: one arm drives
+    # two halves, the other one whole turn, both from a whole number of
+    # turns, so the tone leaves either at the same phase and time.
+    d = get_drive_line(q)
+    ro = get_readout_line(q)
+    shift_frequency(d.tone, 1.0e6)
+    drive(d, gaussian(2000, 0.1, 500.0))
+    m = readout(ro, square(100, 0.05))
+    sync(d, ro)
+    if m:
+        drive(d, gaussian(1000, 0.1, 250.0))
+        drive(d, gaussian(1000, 0.1, 250.0))
+    else:
+        drive(d, gaussian(2000, 0.1, 500.0))
+    drive(d, gaussian(16, 0.1, 4.0))
+
+
+@pytest.mark.parametrize("unroll_threshold", [0, 10**6], ids=["rolled", "unrolled"])
+def test_a_tone_retuned_after_a_sync_runs_on_to_the_change_in_both_walks(unroll_threshold):
+    # As soon as possible, the tone's drive ends at 16 and the change after
+    # the sync is placed at 64.
+    lowered = _small(_retuned_after_a_sync, schedule="asap", unroll_threshold=unroll_threshold)
+    assert _disagreement(lowered) is None
+
+
+def test_arms_a_whole_turn_on_either_way_leave_the_phase_known_in_both_walks():
+    qs = ladder_target(2, clock_ghz=2.0)
+    lowered = pulse.compile(_a_whole_turn_either_way, quantum_system=qs).lower(*qs.qudits[:2])
+    assert _disagreement(lowered) is None
+    *_, last = (e for e in lowered.export_to_controller()["events"] if e["kind"] == "drive")
+    assert last["phase_rad"] == 0.0
 
 
 def _events(kernel: Any) -> tuple[list[Any], list[Any]]:

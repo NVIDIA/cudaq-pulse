@@ -2834,6 +2834,34 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   by 2π × 3 MHz × 20 ns = 0.377 rad against `export_to_controller()`. The frame is now moved on from the loop's last
   two iterations. The flat export (`version=1`) and `export_to_emulator()`
   are unchanged.
+- **The compact controller export plays a loop that sets a tone's phase
+  at the phases it has.** In `export_to_controller(version=2)`, a loop kept
+  as a loop took each pulse's `phase_step_rad` from its first two
+  iterations. A body that plays on a tone and then sets its phase
+  (`drive(d, x)`, `set_phase(d.tone, 0.3)`) plays the first iteration at
+  the phase from before the loop and every later one at 0.3, so the export
+  stepped by 0.3 an iteration: in 100 rounds, 98 pulses were off, the last
+  by 29.4 rad. The first iteration of such a body is now exported before
+  the loop, as one that sets a frequency is. A loop whose first iteration
+  is in step with its later ones (a body that sets the phase before its
+  pulses), or that has two iterations, is exported as one loop as before.
+- **The controller export lists each phase exactly, in (-π, π].** A tone's
+  phase was a running sum in double: each `shift_phase` and each stretch of
+  a detuned tone was added in radians, so a pulse's phase depended on how
+  many additions led to it. Ten shifts of 0.1 rad were listed as
+  0.9999999999999999 rad, a kept loop's later rounds moved away from the
+  same rounds written out in the last digits, and a sum of shifts past π
+  was listed as it added up (3.330088 rad). `export_to_controller()` now
+  counts each phase value given to a tone as a whole number of 2⁻¹²⁸ turn
+  and frequency times time as an exact fraction of a turn, and rounds a
+  phase once where it lists it, in (-π, π]: 1.0 rad, and -2.953097 rad for
+  the sum above. A round of a kept loop is listed at its exact phase,
+  however many rounds the loop runs. In the rolled export
+  (`version=2`), `phase_rad` and `phase_step_rad` are each the exact value
+  rounded once; a reader that adds them in double, as `controller.unroll()`
+  does, is within the bound the backend program page states, modulo a
+  turn, of the phase the flat export lists.
+  `controller.check()` counts phases the same way.
 - **A function declaration no longer crashes the schedule passes.** A module
   with a function that has no body, `func.func private @f(i64) -> i64`,
   crashed `pulse-schedule-asap`, `-alap` and `-rcp`. A declaration is now

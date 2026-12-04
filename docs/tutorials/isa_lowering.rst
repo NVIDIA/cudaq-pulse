@@ -321,7 +321,10 @@ The export is the same program as versioned data. It is the one to read:
    drive   at   0: 5.000 GHz, 0.000000 rad
    drive   at 140: 5.002 GHz, 2.827433 rad
    readout at 180: 5.000 GHz, 0.000000 rad
-   drive   at 460: 5.000 GHz, 3.330088 rad
+   drive   at 460: 5.000 GHz, -2.953097 rad
+
+A phase is listed in (-π, π]: the last drive's 3.330088 rad is listed as
+-2.953097 rad, one turn less.
 
 Each pulse carries its absolute frame. So the sequencer never has to
 add up phase itself.
