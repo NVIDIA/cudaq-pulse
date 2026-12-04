@@ -16,6 +16,10 @@
 #include <memory>
 #include <string>
 
+namespace mlir::scf {
+class ForOp;
+} // namespace mlir::scf
+
 namespace pulse {
 std::unique_ptr<mlir::Pass> createPulseToQOpPass();
 
@@ -113,6 +117,10 @@ std::unique_ptr<mlir::Pass> createPulseClassicalCheckOptionsPass();
 /// pulse-frame-changes: place the frame changes of a scheduled program on
 /// their tones' timelines and mark those no pulse plays with.
 std::unique_ptr<mlir::Pass> createPulseFrameChangesPass();
+/// Writes the first round of `loop`, a scheduled loop of two or more rounds
+/// known when it is compiled, out before it: the round's ops at their times
+/// in that round, the rounds left one period later each.
+void writeOutFirstRound(mlir::scf::ForOp loop);
 /// Whether pulse-frame-changes would change `op`: it holds a frame change,
 /// or a loop or branch the pass marked.
 bool hasFrameChangeWork(mlir::Operation *op);

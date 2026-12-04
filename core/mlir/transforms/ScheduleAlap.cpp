@@ -6341,6 +6341,38 @@ static void peelFront(mlir::scf::ForOp loop) {
   }
 }
 
+/// The first round of the scheduled `loop` executed before it, the copies
+/// at their times in that round and the rounds left one period later.
+static void writeOutScheduledFirstRound(mlir::scf::ForOp loop) {
+  size_t level = pulse::enclosingLoops(loop).size();
+  mlir::Block *block = loop->getBlock();
+  mlir::Operation *before = loop->getPrevNode();
+  mlir::Operation *after = loop->getNextNode();
+  bool last = pulse::constantTripCount(loop) == 1;
+  peelFront(loop);
+  mlir::Operation *end = last ? after : loop.getOperation();
+  // The copies are the first round: at their time in it, without the
+  // loop's period.
+  for (mlir::Operation *copy = before ? before->getNextNode() : &block->front();
+       copy != end; copy = copy->getNextNode())
+    copy->walk([&](mlir::Operation *op) {
+      llvm::ArrayRef<int64_t> periods = pulse::periodCycles(op);
+      if (level >= periods.size())
+        return;
+      llvm::SmallVector<int64_t, 4> rest(periods.begin(), periods.end());
+      rest.erase(rest.begin() + level);
+      pulse::setPeriodCycles(op, rest);
+    });
+  if (last)
+    return;
+  // The rounds left are each one period later.
+  loop.getBody()->walk([&](mlir::Operation *op) {
+    llvm::ArrayRef<int64_t> periods = pulse::periodCycles(op);
+    if (level < periods.size() && pulse::hasStart(op))
+      pulse::setStartCycles(op, *pulse::startCycles(op) + periods[level]);
+  });
+}
+
 /// Execute the last iteration of `loop` after it.
 static void peelBack(mlir::scf::ForOp loop) {
   int64_t lb = *pulse::constantIndex(loop.getLowerBound());
@@ -7947,6 +7979,10 @@ std::unique_ptr<mlir::Pass> createPulseScheduleRcpPass(int64_t maxDrives,
 
 std::unique_ptr<mlir::Pass> createPulseScheduleRcpOptionsPass() {
   return std::make_unique<PulseScheduleRcpOptionsPass>();
+}
+
+void writeOutFirstRound(mlir::scf::ForOp loop) {
+  writeOutScheduledFirstRound(loop);
 }
 
 std::unique_ptr<mlir::Pass> createPulseInlineScheduleBlocksPass() {

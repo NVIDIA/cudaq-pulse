@@ -3187,6 +3187,8 @@ class PulseIREmitter:
     # before it runs, so the loop is unrolled from the state before it
     # (``_host_state``).
     # The names in *unbound* are left unbound while the body is traced.
+    # A loop of no rounds never comes here: its body is not traced
+    # (``_unrolls``).
     def _roll(
         self,
         loop: _Loop,
@@ -3226,12 +3228,11 @@ class PulseIREmitter:
         checkpoint = self.b.checkpoint()
 
         snap = self._ir_snapshot()
-        count = len(rng)
         var = prog.instrs[for_idx + 1][1]
-        self.b.emit("scf.for", (), (), {"lb": 0, "ub": count, "step": 1, "var": var})
+        self.b.emit("scf.for", (), (), {"lb": 0, "ub": len(rng), "step": 1, "var": var})
 
         # The iterator stays below the loop value, where ``break`` pops it.
-        stack.append(rng[0] if count else 0)
+        stack.append(rng[0])
         outer = self._mutated
         mutated: dict[int, tuple[Any, Any]] = {}
         self._mutated = mutated
@@ -3262,8 +3263,8 @@ class PulseIREmitter:
                 )
             if ok:
                 delta = self._ir_delta(snap)
-                stale, crossing = _stale_names(delta, saved_locals, count)
-                fixed, moved = _qudit_names(delta, saved_locals, count)
+                stale, crossing = _stale_names(delta, saved_locals)
+                fixed, moved = _qudit_names(delta, saved_locals)
                 assert rebound is not None
                 crossing += moved + rebound
                 if crossing:
@@ -3428,24 +3429,8 @@ class PulseIREmitter:
         for n, chan in stale:
             self.locals[n] = chan.value
         for n, qudit in qudits:
-            if count:
-                self.locals[n] = qudit
-            elif n in saved_locals:
-                self.locals[n] = saved_locals[n]
-            else:
-                del self.locals[n]
-        if not count and unbound:
-            # A loop that never runs rebinds no Python value.
-            for n, value in unbound.items():
-                if not isinstance(value, IRValue):
-                    self.locals[n] = value
-
-        if count:
-            self.locals[var] = rng[-1]
-        elif var in saved_locals:
-            self.locals[var] = saved_locals[var]
-        else:
-            self.locals.pop(var, None)
+            self.locals[n] = qudit
+        self.locals[var] = rng[-1]
         return True
 
     # The value entering a rolled loop of a name the body first binds to *value*.
@@ -3467,7 +3452,7 @@ class PulseIREmitter:
                 "the most a loop can run",
                 code="limit_exceeded",
             ) from None
-        if threshold == 0 or count > threshold:
+        if count > threshold:
             return False
         calls = 0
         for op, _ in prog.instrs[for_idx + 1 : exit_idx]:
@@ -4619,7 +4604,7 @@ def _subclass_slot_changes(obj: list[Any], copy: list[Any], changes: list[Any]) 
 # is returned apart: the loop rolls only if the body does not read it
 # before rebinding it.
 def _stale_names(
-    delta: dict[str, IRValue], before: dict[str, StackVal], count: int
+    delta: dict[str, IRValue], before: dict[str, StackVal]
 ) -> tuple[list[tuple[str, _Chan]], list[str]]:
     stale: list[tuple[str, _Chan]] = []
     crossing: list[str] = []
@@ -4632,10 +4617,7 @@ def _stale_names(
             if chan.value is not v:
                 stale.append((n, chan))
         elif old.__class__ is IRValue and old.chan is not None:
-            if count:
-                crossing.append(n)
-            else:
-                stale.append((n, old.chan))
+            crossing.append(n)
     return stale, crossing
 
 
@@ -4647,13 +4629,13 @@ def _stale_names(
 # loop. A name that entered on another qudit is returned apart: the loop
 # rolls only if the body does not read it before rebinding it.
 def _qudit_names(
-    delta: dict[str, IRValue], before: dict[str, StackVal], count: int
+    delta: dict[str, IRValue], before: dict[str, StackVal]
 ) -> tuple[list[str], list[str]]:
     fixed: list[str] = []
     moved: list[str] = []
     for n, v in delta.items():
         if v.vtype == "qref":
-            (moved if count and n in before else fixed).append(n)
+            (moved if n in before else fixed).append(n)
     return fixed, moved
 
 

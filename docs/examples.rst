@@ -443,6 +443,16 @@ For people who run programs without control electronics. Run first:
 
          :bdg-primary:`Run first` First steps · A CPU
 
+   .. grid-item-card:: ``31_driven_oscillator_with_loss.py``
+
+      A linear mode of many levels (``OscillatorModel``) driven on resonance while it loses photons: its photon number and level populations against the closed form, and how many levels it needs
+
+      Source: :example:`31_driven_oscillator_with_loss.py <31_driven_oscillator_with_loss.py>`
+
+      .. card-footer::
+
+         Core · A CPU; simulates
+
    .. grid-item-card:: ``transmon/transmon_surface17_evolve_gpu.py``
 
       ``pulse.simulate(..., backend="gpu")`` on the 17-qubit ``transmon_surface17`` quantum system

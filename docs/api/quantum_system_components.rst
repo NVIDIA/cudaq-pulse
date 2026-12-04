@@ -139,6 +139,129 @@ levels have names says in its docstring which number each name has.
 
 .. autoclass:: cudaq_pulse.quantum_systems.TransmonModel
 
+.. _oscillator-model:
+
+An oscillator of many levels
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``OscillatorModel(levels={qudit: n})`` takes one argument: the levels of the
+qudits it names, an int of 2 or more by the system's qudit index. The other
+qudits have the class's ``levels``, 3. Each qudit is an oscillator cut off
+at its highest level; a qudit that gives no ``anharmonicity_hz`` is a linear
+mode, such as a resonator or a storage mode, with its levels evenly spaced.
+``TransmonModel`` is the same model, but a transmon of three or more levels
+must give its anharmonicity.
+
+What the simulator reads of each qudit and coupling of an
+``OscillatorModel`` system, with ``a`` the qudit's lowering operator and
+``n = a^dagger a`` its photon number:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 12 58
+
+   * - Field
+     - Unit
+     - What the simulator does with it
+   * - ``PhysicalQudit.frequency_hz``
+     - Hz
+     - The 0-1 frequency f01. The qudit is simulated in the reference that
+       turns at it, and a drive line's own tone (``line.tone``) is at it, so
+       a pulse on that tone is resonant.
+   * - ``PhysicalQudit.anharmonicity_hz``
+     - Hz
+     - Adds (alpha / 2) n (n - 1): level k is at k f01 + k (k - 1) alpha / 2.
+       Not given (``None``) or ``0.0``: a linear mode.
+   * - ``PhysicalQudit.t1_us``
+     - us
+     - Single-photon loss: the collapse operator sqrt(1 / T1) a, which
+       keeps a coherent state pure and coherent. 0 or less: no loss.
+   * - ``PhysicalQudit.t2_star_us`` (``t2_echo_us`` with
+       ``simulate(..., dephasing="t2_echo")``)
+     - us
+     - Pure dephasing at gamma_phi = 1 / T2 - 1 / (2 T1), through the
+       collapse operator sqrt(2 gamma_phi) n: the coherence between levels
+       j and k decays at gamma_phi (j - k)^2. T2 = 2 T1 adds none.
+   * - ``PhysicalQudit.thermal_population``
+     - probability
+     - The population p of level 1 in the qudit's thermal start, the higher
+       levels following the ratio p / (1 - p) per level; with it, loss goes
+       down at (1 - p) / T1 and up at p / T1.
+   * - ``Drive.amplitude_scale_rad_per_ns`` (of the qudit's ``drive``)
+     - rad/ns
+     - The Rabi rate s of a pulse of amplitude 1. A pulse of amplitude A
+       on the line's tone drives through X = a + a^dagger: held for a time
+       T, it takes the vacuum to the coherent state of amplitude
+       -i A s T / 2.
+   * - ``Coupling.strength_hz``
+     - Hz
+     - The exchange g (a^dagger b + a b^dagger), g / 2 pi = ``strength_hz``,
+       in the rotating-wave approximation.
+   * - ``ResidualZZ.rate_hz``
+     - Hz
+     - zeta n_a n_b, zeta / 2 pi = ``rate_hz``: with a two-level qudit, the
+       shift by which that qudit reads the oscillator's photon number.
+   * - the qudit's ``readout``
+     - \-
+     - A readout measures the photon number: one outcome per level.
+
+The example :example:`31_driven_oscillator_with_loss.py` drives a linear
+mode of 16 levels on resonance while it loses photons:
+
+.. literalinclude:: ../../examples/31_driven_oscillator_with_loss.py
+   :language: python
+   :start-after: # [start oscillator]
+   :end-before: # [end oscillator]
+
+.. code-block:: text
+   :class: output
+
+   OscillatorModel(levels={0: 16}) 16 levels
+
+Drive and loss keep the vacuum a coherent state whose mean photon number is
+(A s / kappa)^2 (1 - e^(-kappa t / 2))^2, kappa = 1 / T1, and whose level
+populations are a Poisson distribution of that mean. The simulated final
+state's populations, from ``level_populations()``, are compared with both:
+
+.. literalinclude:: ../../examples/31_driven_oscillator_with_loss.py
+   :language: python
+   :start-after: # [start drive with loss]
+   :end-before: # [end drive with loss]
+
+.. code-block:: text
+   :class: output
+
+   t = 1000 ns: <n> = 0.61927 (closed form 0.61927), populations Poisson within 1e-6
+   t = 2000 ns: <n> = 1.59831 (closed form 1.59831), populations Poisson within 1e-6
+   t = 4000 ns: <n> = 2.99058 (closed form 2.99058), populations Poisson within 1e-6
+
+**Choosing the levels.** The levels are a cut-off you choose: the model's
+``levels``, or ``levels`` of ``pulse.simulate``, which overrides the model.
+Nothing warns when the highest level holds population. To check that a
+cut-off is high enough, simulate again with more levels and compare what you
+read, or read the population of the highest level: it should be small next
+to the error you accept. Each level more costs more: the simulator evolves
+the density matrix, which has (levels)^2 entries for one qudit, and the
+product of every simulated qudit's levels, squared, for several. The same
+drive, cut off at more and more levels:
+
+.. literalinclude:: ../../examples/31_driven_oscillator_with_loss.py
+   :language: python
+   :start-after: # [start levels]
+   :end-before: # [end levels]
+
+.. code-block:: text
+   :class: output
+
+    6 levels ( 36 density-matrix entries): highest level holds 7.7e-02, <n> off by 5.1e-01
+    8 levels ( 64 density-matrix entries): highest level holds 1.7e-02, <n> off by 9.1e-02
+   12 levels (144 density-matrix entries): highest level holds 1.8e-04, <n> off by 7.2e-04
+   16 levels (256 density-matrix entries): highest level holds 4.7e-07, <n> off by 1.5e-06
+   20 levels (400 density-matrix entries): highest level holds 4.1e-10, <n> off by 1.1e-09
+
+"Physical Model" in :doc:`../simulation/index` says which closed forms the
+library's physics tests compare such a qudit with.
+
 Shipped quantum systems
 -----------------------
 

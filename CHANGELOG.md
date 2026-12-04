@@ -27,6 +27,19 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 - **Glossary page.** A glossary page in the documentation lists words with a
   specific meaning in CUDA-Q Pulse and links to the user guide pages that
   explain them in full.
+- **Reference for an oscillator of many levels.** The API reference's
+  "An oscillator of many levels" lists, for `OscillatorModel`, every field of
+  a qudit and coupling the simulator reads, its unit and what the simulator
+  does with it, and shows how to choose the levels and check them, with the
+  real output of the new example `examples/31_driven_oscillator_with_loss.py`:
+  a linear mode driven on resonance while it loses photons, whose photon
+  number and level populations follow the closed form. The simulation page
+  has a subsection "An Oscillator of Many Levels" (choosing the levels, the
+  closed forms the physics tests check, the entries of the density matrix as
+  the levels grow), the status page a row and a table for simulating cat
+  qubits, of which the oscillator is the part that runs today, and the
+  glossary the words the oscillator and cat-qubit pages use (storage mode,
+  buffer, two-photon exchange, photon-number parity, truncation and others).
 - **An `if` tests a number that several measurement results chose.** A number the arms of measurement-conditioned ifs or conditional expressions set (`lo = 1 if s0 else 0`, `hi = 2 if s1 else 0`) already took part in arithmetic and in pulse ops, and an `if` on it compiled where one result alone decided it; a test that depends on two or more results, such as `if lo + hi == 2:`, raised `CompilationError` ("would depend on more than one measurement"). It now compiles: the test is evaluated while the kernel traces for each combination of outcomes, and the `if` is traced as the nested ifs on the results that the same condition written on them gives (`if not s0 and s1:`), with the same IR, schedule and export for a single test. A result is not tested where the test comes out the same whichever way it went, given the results tested before it (`lo + hi >= 2` tests `s1` alone). An `if` / `elif` chain or a `match` on such a number tests each result once on the way to an arm: eight arms on a register of three results are eight conditional arms of three tests each. The controller export gains no term: every condition is `is_set` of one readout, as before. What such a number takes is what Python computes on each of its values: `+`, `-`, `*`, `/`, `//`, `%`, `**`, unary minus, `abs`, `min`, `max`, `int`, `float`, `round`, `divmod`, `str`, `isinstance`, pure functions such as `math.sqrt`, methods of the values, the six comparisons and `is`, on ints and floats; `&`, `|`, `^`, `~`, `<<` and `>>` on ints and bools (`if (lo + hi) & 2:`), which raised `CompilationError` or a `TypeError`; `in` and `not in` against a tuple, list, set, frozenset, dict or range of numbers known when the kernel traces (`if lo + hi in (1, 2):`), which raised a `CompilationError` that printed internal names; `and`, `or` and conditional expressions of such numbers; and a test kept in a name, negated, or combined with `and`, `or` and `not`. What Python raises for, for any combination of outcomes, is a `CompilationError` that names the kernel line and the combination by the readouts' numbers, where a bare `ZeroDivisionError`, `OverflowError` or `ValueError` escaped: a division by zero, an overflow, `int()` of a NaN; so are a float in a bitwise operation, a negative shift count, `~` of a bool, and an integer of more than 4,194,304 bits from `**`, `pow()` or `<<`. Such a number has no hash and no text while the kernel traces: as a member of a set or a key of a dict, in a lookup in one, in an f-string or under `%s`, and under `type()`, it gave a constant answer about the tracer's own value (`1 in {lo, hi}` and `str(n) == "2"` were always false) and is now a `CompilationError`, except `str(n)` and `format(n)`, which are the text of each value. The limit of 64 combinations of outcomes per number is unchanged (six results where every combination counts), one operation on three or more such numbers is evaluated for at most 4,096 combinations of their values, and a test that also depends on the answer of a classical call is refused as before. Numbers chosen in two loops that are not one inside the other do not combine, also where a tuple, a list or a conditional expression holds them: that is a `CompilationError`, where an amplitude made from both failed in lowering with a `RuntimeError`.
 - **`summary(program)` and `summary(compiled, *args)`: what a schedule
   takes of each resource, as plain data.** `from cudaq_pulse.summary import
@@ -1473,6 +1486,35 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   quantum system that lacks a carrier below them. A process forked while
   another thread makes tables makes its own lock and tables and does not
   wait for that thread.
+- **A loop of no rounds leaves nothing in a program that keeps its loops.**
+  With `unroll_threshold=0` or `loop_exit="run_out"`, `for i in range(0):`
+  (or any range that comes to no rounds, such as `range(n)` with `n` given
+  as 0 at the call) stayed in the program as a loop of no rounds with its
+  body. The program then listed the lines only that body uses, in the
+  schedule and in both controller exports, and numbered the other lines
+  after them: a readout on line 1 beside a drive line that nothing runs on,
+  where the same kernel at the default options has the readout on line 0
+  and lists one line. A line the body acquired was acquired ahead of the
+  loop, so a simulation held that line's qudit. A body that made a
+  measurement result again under a name had the result leave the loop, or
+  the `if` around it, as a value of its own: such a program was refused by
+  the controller export, and inside an arm of an `if` on a measurement its
+  simulation failed with `cannot evaluate this branch condition from
+  measurement outcomes`. Nothing of such a loop is in the program now: it
+  compiles to the module the loop written out gives, byte for byte, under
+  every schedule, and every name the body binds holds after it what it
+  held before it (an `else:` block of the loop runs, as in Python). The
+  pulses a program drives, and their times, are as before; the events it
+  lists can differ where such a loop stood between two equal drives on one
+  line: two drives of 16 cycles on either side of it, listed as two events
+  before, are listed as one drive of 32 cycles, as without the loop. A loop
+  with rounds is compiled as before. The body of such a loop is no longer
+  traced under these options, as it is not at the default ones: what a
+  trace of it did while the kernel compiled no longer happens (a `print`, a
+  second read of a property), and a kernel that was refused for what the
+  trace of that body met (a subscript of an empty list, a name bound
+  nowhere, an `if m: break` on a measurement without `loop_exit=`) now
+  compiles.
 - **A loop kept rolled leaves a second holder of a result the value it had
   before the loop.** After `m0 = readout(...)` and `a = m0`, a loop whose
   body tests `a` and ends with `m0 = readout(...)` tested, from its second
@@ -1586,6 +1628,58 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `c, u, d, a, q, ...` for a missing comma; `formats = 1` raised a bare
   `TypeError`. Both, and a non-string item, now raise
   `IncompatibleBackendError` naming the backend and the value (#486).
+- **A loop kept rolled makes its tone changes where its rounds written out
+  make them.** A `shift_phase`, `shift_frequency`, `set_phase` or
+  `set_frequency` in a loop kept rolled (`unroll_threshold=0`, or any loop
+  longer than the threshold) could be placed at another cycle than in the
+  same rounds written out, under every schedule, with the default passes
+  and with none. A tone gains phase at its frequency from the cycle of a
+  change, so later drives were stated with another phase and the kept loop
+  simulated to another state. Among the shapes: a change written before a
+  conditional drive (`m = readout(...)`, `shift_frequency(tone, 1e6)`,
+  `if m: drive(...)`) was made at that drive in every round; a change on a
+  tone the loop does not drive, which a drive after the loop takes, at the
+  start of each round; a change in a round that waits for an answer, or
+  after a wait on another line, with the period of that other line; a
+  `set_phase` of a retuned tone at the next drive.
+  The place is now found from the loop's own rounds: each round is given
+  its tones and lines where the round before left them, the first round
+  where they are free before the loop, and a change whose line's time in a
+  round is not known is made no earlier than the round starts. Where the
+  first round's changes are elsewhere than the pattern of the later rounds
+  has them, that round is written out before the loop, which keeps the
+  rest, and so is the second round where the pattern holds from the third
+  on: the module has those operations once more, whatever the number of
+  rounds, and the rolled export lists them before its `loop`, as it already
+  did where a round's frequency differed. The rounds to write out are found
+  in one walk of the function, written out together, and the changes placed
+  again, so the compile time grows with the number of such loops, not with
+  its square. What follows a loop finds its tones and lines where the
+  loop's last round leaves them, and in a function with a change in a loop
+  a change outside every loop is placed as with the loops written out: the
+  drive or readout that takes it can be in a loop after it, and a tone of
+  its own (`pulse.tone`) is on the line it drives on in the round before
+  or after.
+  Placed as before: a program whose tone changes are all outside loops; a
+  loop whose rounds have no one pattern from the third round on; a loop
+  that is left at run time (`loop_exit`) and whose first round differs; a
+  loop whose first rounds differ only in where a `shift_phase` is made,
+  while its other changes already were where the rounds have them (where a
+  `shift_phase` is made between the same pulses changes no phase a pulse
+  has, and a call that binds a phase still compiles to the program of the
+  kernel written with the number); and, in any loop, a change whose value
+  is the answer of a classical call and a change that no drive or readout
+  takes. A kept loop can still differ from its rounds written out in
+  programs this change does not reach, among them programs with loops
+  inside loops, loops of one round, a tone of its own, line delays, two
+  controllers, or a change whose value is an answer; with the default
+  passes, rounds written out whose drives are fused into one across
+  rounds; under `rcp` and `alap_rcp` with the default passes, loops whose
+  pulses the schedule places at other cycles kept than written out; with
+  the default passes, some loops with a wait whose length is an answer;
+  and, for a controller that spaces the updates of an update bus, programs
+  whose spacing holds an update back by another number of cycles kept than
+  written out.
 
 - **A loop kept rolled places a tone change after the conditional pulse
   written before it.** In a round of `m = readout(...)`, `if m: drive(...)`,

@@ -535,7 +535,10 @@ _FIRST_COMPILE = {
     # CPython the package supports. The handler names nothing the tracer's
     # loop did not name, and no jump of that loop takes a second instruction
     # it did not take (the tests of the loop below).
-    "cudaq_pulse.kernel._emitter": 31_190,
+    # And 159 nodes fewer (31,190 -> 31,031): the body of a loop of no
+    # rounds is not traced, so the code that traced it as one loop's body
+    # and bound its names after it is gone.
+    "cudaq_pulse.kernel._emitter": 31_031,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if

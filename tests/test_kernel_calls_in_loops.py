@@ -887,9 +887,10 @@ def test_a_qudit_name_keeps_its_value_after_a_loop_that_does_not_run():
         d = get_drive_line(qs[0])
         drive(d, square(16, AMP))
 
-    # The lines the body acquires are acquired before the loop, so the
-    # simulation holds qudit 1 as well.
-    _, compiled = check(looped, unrolled, loops=1, n=2, qvec=True, sim=False)
+    # No line is acquired for a body that never runs: the simulation holds
+    # qudit 0 alone, as the reference's does.
+    ops, compiled = check(looped, unrolled, loops=0, n=2, qvec=True)
+    assert _kinds(ops)["pulse.get_drive_line"] == 1
     assert _schedule(compiled) == [("drive", 0, 0, 16)]
 
 
@@ -1372,9 +1373,9 @@ def test_zero_iterations():
         d = get_drive_line(q)
         drive(d, square(16, AMP))
 
-    ops, compiled = check(looped, unrolled, loops=1)
-    loop = next(op for op in ops if op.kind == "scf.for")
-    assert loop.attrs["ub"] == 0
+    # Nothing of a loop of no rounds is traced into the program.
+    ops, compiled = check(looped, unrolled, loops=0)
+    assert "pulse.shift_phase" not in _kinds(ops)
     assert _schedule(compiled) == [("drive", 0, 0, 16)]
 
 

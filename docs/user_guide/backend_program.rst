@@ -205,12 +205,39 @@ plays on another line earlier, where its previous drive or readout ends. A frequ
 after it so runs shifted through the wait, and the drives after it have
 the phase gained. The next drive or readout on
 its tone takes it in its ``frequency_hz`` and ``phase_rad``; in a loop, the
-next iteration's do. In a loop whose iterations do not play its tone, a
-change is at the start of each iteration, or, where it depends on
-readouts, once they complete. A change written after a wait whose length
-is an answer, or after an answer waited for as long as it takes, is no
-earlier than the segment that point opens starts, however early its tone
-and its line are free: the controller reaches it only then. So the time
+next iteration's do. A loop kept rolled makes each change where the same
+rounds written out make it: a round is given a tone, and its line, where
+the round before left them, the first round where they are free before the
+loop; a change whose line's time in a round is not known is made no earlier
+than the round starts. Where that makes the first round's changes fall
+elsewhere than the later rounds' pattern has them (a change of frequency
+written before a conditional drive, which follows the drive of the round
+before), the first round is written out before the loop, and the loop keeps
+the rest; the second round is written out as well where the pattern holds
+from the third round on. What follows a loop finds its tones and lines
+where the loop's last round leaves them. Some loops are not placed this
+way, and their changes are then where the tone is free in every round
+alike, else at the next drive or readout that takes them, else at the start
+of each round (or, where they depend on readouts, once those complete): a
+loop whose rounds have no one pattern from the third round on; a loop that
+is left at run time (``loop_exit``) and whose first round differs; and a
+loop whose first rounds differ only in where a ``shift_phase`` is made
+(which, between the same pulses, changes no phase a pulse has) while its
+other changes already are where the rounds have them. In any loop, a change
+whose value is the answer of a classical call, and a change that no drive
+or readout takes, are placed in that earlier way too. A kept loop can still
+differ from its rounds written out in programs this placement does not
+reach, among them programs with loops inside loops, loops of one round, a
+tone of its own, line delays, two controllers, or a change whose value is
+an answer; with the default passes, where the drives of rounds written out
+are fused into one across rounds, under ``rcp`` and ``alap_rcp`` where the
+schedule places a loop's pulses at other cycles kept than written out, and
+in some loops with a wait whose length is an answer; and, for a controller
+that spaces the updates of an update bus, where the spacing holds an update
+back by another number of cycles kept than written out. A change written
+after a wait whose length is an answer, or after an answer waited for as
+long as it takes, is no earlier than the segment that point opens starts,
+however early its tone and its line are free: the controller reaches it only then. So the time
 from the change to the drive or readout that takes it does not depend on
 how long the wait or the answer takes, nor does the phase the tone gains
 in it; and the change has the same place whether the loop around it is

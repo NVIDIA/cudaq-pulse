@@ -546,7 +546,8 @@ def test_a_kept_loop_of_no_rounds_takes_an_answer_nowhere():
 
     qpu = _device(True, reference_clock_ghz=0.25)
     kept, written_out = (_lower(before(threshold), qpu) for threshold in (0, 10**6))
-    assert ("scf.for" in kept.mlir(), "scf.for" in written_out.mlir()) == (True, False)
+    # Nothing of the loop is in either program.
+    assert ("scf.for" in kept.mlir(), "scf.for" in written_out.mlir()) == (False, False)
     assert [controller for controller, _, _ in _calls(kept)] == [0]
     assert _calls(kept) == _calls(written_out)
     assert kept.schedule == written_out.schedule

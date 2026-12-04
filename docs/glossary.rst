@@ -10,6 +10,16 @@ them in full.
 
 .. glossary::
 
+   ancilla
+      A helper qudit that is measured to learn something about another
+      qudit without measuring that one directly, such as a two-level qudit
+      that reads an oscillator's photon-number parity.
+
+   buffer
+      A lossy mode coupled to a cat qubit's storage mode, which takes pairs
+      of storage photons and loses them. No coupling of the library
+      exchanges photons in pairs today; see :doc:`status`.
+
    calibration
       The pulses a quantum system is tuned for on each qudit and coupling
       (its gate calibrations, named by ``pulse.gates``), or a
@@ -17,12 +27,23 @@ them in full.
       values with their provenance alongside the quantum system. See
       :doc:`user_guide/quantum_systems`.
 
+   cat qubit
+      A qubit held in a storage mode as two coherent states of opposite
+      phase, kept there by two-photon exchange with a buffer: its bit flips
+      fall exponentially with its photon number. :doc:`status` says which
+      part of it is simulated today.
+
    clock cycle
       One period of the quantum system's program clock (``clock_ghz``, 2 GHz
       by default, or 0.5 ns per cycle). A bare ``int`` duration counts clock
       cycles, and a scheduled program gives every event's start, duration
       and end in whole cycles from 0 at the start of the program. See
       :doc:`user_guide/conventions` and :doc:`user_guide/kernels`.
+
+   coherent state
+      The state a resonant drive makes from an oscillator's vacuum: its
+      photon number follows a Poisson distribution, and single-photon loss
+      keeps it a coherent state of falling amplitude.
 
    control system
       The controllers that play a quantum system, their wiring and the
@@ -40,6 +61,11 @@ them in full.
       lowers a scheduled program to the controller's instructions. See
       :doc:`user_guide/control_systems` and :doc:`user_guide/writing_backends`.
 
+   dispersive shift
+      The change of a mode's frequency with the level of another qudit
+      coupled to it far from resonance. Through it an ancilla reads a
+      mode's photon number. See :doc:`simulation/index`.
+
    kernel
       A Python function decorated with ``@pulse.kernel`` that expresses a
       pulse-level quantum program. Its bytecode is traced into an
@@ -54,11 +80,25 @@ them in full.
       lines. See :doc:`user_guide/operations` and
       :doc:`user_guide/kernels`.
 
+   linear mode
+      An oscillator whose levels are evenly spaced, such as a resonator or
+      a storage mode: an ``OscillatorModel`` qudit that gives no
+      ``anharmonicity_hz``. See :ref:`oscillator-model`.
+
    lower
       To compile and schedule a kernel for one call's arguments without
       running it (``kernel.lower(*args)`` or ``compiled.lower(*args)``),
       returning a ``ScheduledKernel`` with its scheduled events, MLIR and
       controller export. See :doc:`user_guide/compilation`.
+
+   photon number
+      The level of an oscillator, counting its quanta (n = a^dagger a). A
+      readout of an oscillator measures it, one outcome per level.
+
+   photon-number parity
+      Whether an oscillator's photon number is even or odd. A two-level
+      ancilla with a residual ZZ to the oscillator reads it; see
+      :doc:`simulation/index`.
 
    quantum system
       The calibrated physics of a machine (qudit frequencies and
@@ -86,6 +126,14 @@ them in full.
       (``"asap"``, ``"alap"``, ``"rcp"`` or ``"alap_rcp"``) that chooses
       when each operation starts. See :doc:`user_guide/compilation`.
 
+   single-photon loss
+      The loss of one photon at a time from an oscillator, at the rate 1 / T1
+      that its qudit's ``t1_us`` gives. See :ref:`oscillator-model`.
+
+   storage mode
+      The long-lived linear mode of many levels that holds a cat qubit's
+      state.
+
    timestep
       The shortest time, in program clock cycles, at whose multiples a
       line's controller can start and end operations: the fewest whole
@@ -112,3 +160,20 @@ them in full.
       ``shift_phase(tone, phase)`` turns the axis of the later pulses on that
       tone, which is a virtual Z rotation. See :doc:`user_guide/conventions`,
       :doc:`user_guide/operations` and :doc:`user_guide/backend_program`.
+
+   truncation
+   cut-off
+      The highest level of a qudit that a simulation keeps, set by its
+      levels. An oscillator has no highest level, so its levels must hold
+      every photon number a program reaches; see "An Oscillator of Many
+      Levels" in :doc:`simulation/index`.
+
+   two-photon exchange
+      A coupling that turns two photons of one mode into one photon of
+      another and back, as between a cat qubit's storage mode and its
+      buffer.
+
+   two-photon loss
+      The loss of photons from a mode in pairs, which two-photon exchange
+      with a lossy buffer gives the storage mode. It leaves the two
+      coherent states of a cat qubit in place.

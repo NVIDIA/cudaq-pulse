@@ -847,6 +847,44 @@ def test_answers_in_nested_rounds_are_followed_once_per_loop_body():
 
 
 @pytest.mark.scaling
+def test_kept_loops_that_write_a_round_out_are_placed_in_linear_time():
+    target = ladder_target(2)
+
+    def program(n: int):
+        # n kept loops in a row; in each the change before the conditional
+        # drive is where the round before left the tone, so each loop has
+        # its first round written out.
+        lines = ["def kernel(a, b):", "    da = get_drive_line(a)", "    db = get_drive_line(b)"]
+        lines += ["    rb = get_readout_line(b)"]
+        for i in range(n):
+            if i:
+                lines += ["    sync(da, db, rb)", "    drive(da, square(24, 0.1))"]
+                lines += ["    sync(da, db, rb)"]
+            lines += ["    for _ in range(4):", "        m = readout(rb, square(200, 0.05))"]
+            lines += [f"        shift_frequency(db.tone, {1e6 + i})", "        if m:"]
+            lines += ["            drive(db, square(40, 0.2))"]
+        lines.append("    drive(db, square(40, 0.2))")
+        source = compile("\n".join(lines), "<loops in a row>", "exec")
+
+        def run():
+            # Made anew for each compile: a kernel keeps what it compiled.
+            scope = dict(vars(pulse))
+            exec(source, scope)
+            kernel = pulse.kernel(unroll_threshold=0)(scope["kernel"])
+            return pulse.compile(kernel, quantum_system=target).lower(*target.qudits[0:2])
+
+        return run
+
+    # Sixty-four times the loops: the same time per loop when the changes
+    # are placed in one walk of the function and the rounds to write out
+    # are written out together; sixty-four times as long per loop when the
+    # function is placed again after each round written out.
+    assert program(10)().mlir().count("pulse.shift_frequency") == 20
+    seconds = native_seconds_each({n: program(n) for n in (10, 640)}, repeats=3)
+    assert seconds[640] / 640 < seconds[10] / 10 * TOLERANCE, seconds
+
+
+@pytest.mark.scaling
 def test_the_pulses_at_once_are_counted_in_linear_time():
     from cudaq_pulse._concurrency import violations
     from cudaq_pulse.quantum_systems import PhysicalQudit

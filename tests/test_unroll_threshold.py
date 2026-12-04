@@ -329,7 +329,8 @@ def test_a_loop_variable_keeps_its_python_value_across_rolled_loops():
 
     rolled = pulse.compile(kernel(30), unroll_threshold=0, passes=()).lower(Q[0], Q[1])
     unrolled = pulse.compile(kernel(30), unroll_threshold=10**6, passes=()).lower(Q[0], Q[1])
-    assert rolled.mlir().count("scf.for ") == 4
+    # The loop of no rounds is none.
+    assert rolled.mlir().count("scf.for ") == 3
     assert _events(rolled) == _events(unrolled)
     after = [e.duration_cycles for e in unrolled.schedule if e.kind == "drive" and e.line == 0]
     assert after[30] == after[-2] == after[0] + 29
