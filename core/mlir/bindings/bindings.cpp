@@ -100,6 +100,7 @@
 #include "cudaq-pulse/Analysis/LineGrid.h"
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
+#include "cudaq-pulse/Analysis/Turns.h"
 #include "cudaq-pulse/Dialect/Classical/Answers.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
 #include "cudaq-pulse/Runtime/WaveformCallback.h"
@@ -1366,54 +1367,89 @@ struct ControllerEventWalk : ControllerExpressions {
                  std::vector<Condition>, std::vector<int64_t>,
                  std::vector<int64_t>, std::string, std::string, double>;
 
-  /// A tone's frame as the simulator tracks it (pulse::ToneState): `phase`
-  /// at `timeNs`, the end of its latest drive or the place of a later frame
-  /// change; a tone detuned from its frame frequency gains phase from there
-  /// on.
+  /// A tone's state as the simulator tracks it (pulse::ToneState): its
+  /// `phase` in turns (Turns.h) at cycle `cycles`, the end of its latest
+  /// drive or the place of a later change; a tone detuned from the
+  /// frequency its phase is counted from gains phase from there on. The
+  /// export walk (ControllerWalk) counts in the same turns on the same grid,
+  /// so both list the same phases.
   struct Frame {
     double frequencyHz = 0.0;
     double frameFrequencyHz = 0.0;
-    double phase = 0.0;
-    double timeNs = 0.0;
-
-    double phaseAt(double timeNs) const {
-      double detuning = frequencyHz - frameFrequencyHz;
-      if (detuning == 0.0)
-        return phase;
-      return phase + detuning * (2.0 * M_PI) * 1.0e-9 * (timeNs - this->timeNs);
-    }
-    /// The frame at a frame change at `start` cycles, if that is later: it
-    /// runs at its old frequency until then.
-    void advanceTo(std::optional<int64_t> start, double clockGHz) {
-      if (!start)
-        return;
-      double changeNs = static_cast<double>(*start) / clockGHz;
-      if (changeNs > timeNs) {
-        phase = phaseAt(changeNs);
-        timeNs = changeNs;
-      }
-    }
-    /// Whether two arms leave the frame the same: without a detuning, the
-    /// time of the last drive does not matter.
-    bool operator==(const Frame &other) const {
-      auto same = [](double a, double b) {
-        return a == b || (std::isnan(a) && std::isnan(b));
-      };
-      return same(frequencyHz, other.frequencyHz) &&
-             same(frameFrequencyHz, other.frameFrequencyHz) &&
-             same(phase, other.phase) &&
-             (same(timeNs, other.timeNs) || frequencyHz == frameFrequencyHz);
-    }
+    pulse::Turns phase;
+    int64_t cycles = 0;
   };
+  /// The module, and the arithmetic of its phases (turnGridOf), made when
+  /// a phase is first changed or read: a walk that meets none never makes
+  /// it.
+  mlir::Operation *module;
+  mutable std::unique_ptr<pulse::TurnGrid> made;
+  const pulse::TurnGrid &turns() const {
+    if (!made) [[unlikely]]
+      made = std::make_unique<pulse::TurnGrid>(turnGridOf(module));
+    return *made;
+  }
+  /// The phase of `frame` at cycle `at`. A tone at the frequency its phase
+  /// is counted from holds its phase: that read is made in place, and only
+  /// a detuned tone calls out.
+  LLVM_ATTRIBUTE_ALWAYS_INLINE pulse::Turns phaseAt(const Frame &frame,
+                                                    int64_t at) const {
+    if (frame.frequencyHz == frame.frameFrequencyHz) [[likely]]
+      return frame.phase;
+    return detunedAt(frame, at);
+  }
+  LLVM_ATTRIBUTE_NOINLINE pulse::Turns detunedAt(const Frame &frame,
+                                                 int64_t at) const {
+    if (!frame.phase.known() || std::isnan(frame.frequencyHz) ||
+        std::isnan(frame.frameFrequencyHz))
+      return pulse::Turns::unknown();
+    return turns().after(
+        frame.phase,
+        turns().perCycle(frame.frequencyHz, frame.frameFrequencyHz),
+        at - frame.cycles);
+  }
+  /// The phase of `frame` at cycle `at` with a drive's own `offset`, in
+  /// radians in (-pi, pi], rounded once. A tone nothing has changed, driven
+  /// without a phase of its own, is at 0 without a call.
+  LLVM_ATTRIBUTE_ALWAYS_INLINE double radiansAt(const Frame &frame, int64_t at,
+                                                double offset) const {
+    if (offset == 0.0 && frame.phase.zero() &&
+        frame.frequencyHz == frame.frameFrequencyHz) [[likely]]
+      return 0.0;
+    return changedRadians(frame, at, offset);
+  }
+  LLVM_ATTRIBUTE_NOINLINE double changedRadians(const Frame &frame, int64_t at,
+                                                double offset) const {
+    pulse::Turns phase = phaseAt(frame, at);
+    if (offset != 0.0)
+      phase = turns().plus(phase, turns().value(offset));
+    if (phase.zero()) [[likely]]
+      return 0.0;
+    return turns().radians(phase);
+  }
+  /// The tone at a change at `start` cycles, if that is later: it runs at
+  /// its old frequency until then.
+  void advanceTo(Frame &frame, std::optional<int64_t> start) const {
+    if (start && *start > frame.cycles) {
+      frame.phase = phaseAt(frame, *start);
+      frame.cycles = *start;
+    }
+  }
+  /// Whether two arms leave a tone the same: without a detuning, the time
+  /// of the last drive does not matter.
+  static bool sameTone(const Frame &a, const Frame &b) {
+    return same(a.frequencyHz, b.frequencyHz) &&
+           same(a.frameFrequencyHz, b.frameFrequencyHz) && a.phase == b.phase &&
+           (a.cycles == b.cycles || a.frequencyHz == a.frameFrequencyHz);
+  }
 
-  ControllerEventWalk(mlir::MLIRContext *context, double clockGHz,
+  ControllerEventWalk(mlir::MLIRContext *context, mlir::Operation *module,
                       bool track = false)
-      : names(ContextStore::names(context, ownNames)), clockGHz(clockGHz),
+      : module(module), names(ContextStore::names(context, ownNames)),
         track(track) {}
 
   std::optional<AttrNames> ownNames;
   const AttrNames &names;
-  double clockGHz;
   llvm::DenseMap<mlir::Operation *, int64_t> lineIndex;
   std::vector<Event> result;
 
@@ -1526,15 +1562,16 @@ struct ControllerEventWalk : ControllerExpressions {
     if (!root)
       return {};
     if (auto frequency = root->getAttrOfType<mlir::FloatAttr>("frequency_hz"))
-      return {frequency.getValueAsDouble(), frequency.getValueAsDouble(), 0.0,
-              0.0};
+      return {
+          frequency.getValueAsDouble(), frequency.getValueAsDouble(), {}, 0};
     // A runtime qudit's line: its frequency is the carrier's.
     if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(root))
-      return {kUnknown, kUnknown, 0.0, 0.0};
+      return {kUnknown, kUnknown, {}, 0};
     if (root->getName().getStringRef() == "pulse.tone" &&
         root->getNumOperands() == 2) {
       double frequency = numberOf(root->getOperand(0));
-      return {frequency, frequency, numberOf(root->getOperand(1)), 0.0};
+      return {frequency, frequency,
+              pulse::Turns::ofRadians(numberOf(root->getOperand(1))), 0};
     }
     return {};
   }
@@ -1668,10 +1705,10 @@ struct ControllerEventWalk : ControllerExpressions {
         return;
       Frame ours = has ? found->second : initialFrame(theirs.root);
       Frame other = theirs.had ? theirs.old : initialFrame(theirs.root);
-      if (!(other == ours))
-        ours = {kUnknown, kUnknown, kUnknown, ours.timeNs};
+      if (!sameTone(other, ours))
+        ours = {kUnknown, kUnknown, pulse::Turns::unknown(), ours.cycles};
       else
-        ours.timeNs = std::max(ours.timeNs, other.timeNs);
+        ours.cycles = std::max(ours.cycles, other.cycles);
       if (!has)
         return setFrame(theirs.root, ours);
       if (ifDepth > 0)
@@ -2007,21 +2044,23 @@ struct ControllerEventWalk : ControllerExpressions {
       if (drive) {
         if (auto shift = mlir::dyn_cast_or_null<mlir::FloatAttr>(
                 op->getDiscardableAttr(names.framePhaseOffset)))
-          frame.phase += shift.getValueAsDouble();
+          frame.phase = turns().plus(frame.phase,
+                                     turns().value(shift.getValueAsDouble()));
         if (auto own = mlir::dyn_cast_or_null<mlir::FloatAttr>(
                 op->getDiscardableAttr(names.phaseOffset)))
           offset = own.getValueAsDouble();
       }
       frequency = frame.frequencyHz;
       if (start)
-        phase = frame.phaseAt(static_cast<double>(*start) / clockGHz) + offset;
+        phase = radiansAt(frame, *start, offset);
       if (drive) {
         if (start && duration) {
-          double endNs = static_cast<double>(*start + *duration) / clockGHz;
-          frame.phase = frame.phaseAt(endNs);
-          frame.timeNs = endNs;
+          int64_t end = *start + *duration;
+          if (frame.frequencyHz != frame.frameFrequencyHz) [[unlikely]]
+            frame.phase = detunedAt(frame, end);
+          frame.cycles = end;
         } else {
-          frame = {kUnknown, kUnknown, kUnknown, frame.timeNs};
+          frame = {kUnknown, kUnknown, pulse::Turns::unknown(), frame.cycles};
         }
       }
     }
@@ -2244,11 +2283,11 @@ struct ControllerEventWalk : ControllerExpressions {
       if constexpr (RunTime)
         if (!tracked.empty())
           frameChange(op, name.drop_front(6));
-      frame.advanceTo(pulse::scheduledStart(op, iteration), clockGHz);
+      advanceTo(frame, pulse::scheduledStart(op, iteration));
       if (name == "pulse.shift_phase")
-        frame.phase += value;
+        frame.phase = turns().plus(frame.phase, turns().value(value));
       else if (name == "pulse.set_phase")
-        frame.phase = value;
+        frame.phase = turns().value(value);
       else if (name == "pulse.shift_frequency")
         frame.frequencyHz += value;
       else
@@ -4229,7 +4268,7 @@ public:
                  std::vector<int64_t> *slots, bool summarize = false,
                  bool unsynced = false, bool trackFrames = true) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    auto walk = std::make_unique<ControllerEventWalk>(ctx_.get(), clock());
+    auto walk = std::make_unique<ControllerEventWalk>(ctx_.get(), *module_);
     walk->summarize = summarize;
     walk->unsynced = unsynced;
     walk->trackFrames = trackFrames;
@@ -4284,7 +4323,7 @@ public:
   /// ControllerWalk::track).
   std::unique_ptr<ControllerWalk> trackedWalk() {
     auto walk =
-        std::make_unique<ControllerWalk>(clock(), ControllerWalk::Walk::Every);
+        std::make_unique<ControllerWalk>(*module_, ControllerWalk::Walk::Every);
     walk->track = true;
     std::vector<ControllerLine> lines;
     walkController(*walk, lines, nullptr);
@@ -4311,7 +4350,7 @@ public:
     if (!summarize)
       return nb::cast(std::move(trackedWalk()->natives));
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    ControllerEventWalk walk(ctx_.get(), clock(), /*track=*/true);
+    ControllerEventWalk walk(ctx_.get(), *module_, /*track=*/true);
     walk.summarize = true;
     walk.unsynced = unsynced;
     module_->walk([&](mlir::Operation *op) {
@@ -4331,7 +4370,7 @@ public:
   /// the module of a call's values, the events match where loops roll alike.
   std::vector<std::tuple<std::string, int64_t, ControllerWalk::Dependencies>>
   controller_rolled_dependencies() {
-    ControllerWalk walk(clock(), ControllerWalk::Walk::Rolled);
+    ControllerWalk walk(*module_, ControllerWalk::Walk::Rolled);
     walk.runTime = runTime_;
     walk.track = true;
     std::vector<ControllerLine> lines;
@@ -4416,8 +4455,8 @@ public:
       throw std::invalid_argument("controller_program: a controller's ratio "
                                   "and grid are positive, on a walk of every "
                                   "execution");
-    ControllerWalk walk(clock(), rolled ? ControllerWalk::Walk::Rolled
-                                        : ControllerWalk::Walk::Every);
+    ControllerWalk walk(*module_, rolled ? ControllerWalk::Walk::Rolled
+                                         : ControllerWalk::Walk::Every);
     walk.runTime = runTime_;
     walk.persistent = pulse::persistentFrames(*module_);
     if (segments) {
@@ -4468,7 +4507,7 @@ public:
       for (const ControllerRecord &r : walk.result)
         if (auto stop = r.stop())
           end = std::max(end, *stop);
-      finals = walk.finalFrames(static_cast<double>(end) / walk.clockGHz);
+      finals = walk.finalFrames(end);
     }
     ControllerEvents program(walk, waveforms, std::move(waveform), parameters,
                              amplitudes, rolled, exportable);
@@ -4609,7 +4648,7 @@ public:
       const std::map<int64_t, int64_t> &detectors, int64_t detectorRecovery,
       int64_t feedbackLatency, bool answerTimeouts,
       const std::vector<std::string> &timeoutFunctions, bool resolve) {
-    ControllerWalk walk(clock(), ControllerWalk::Walk::Sampled);
+    ControllerWalk walk(*module_, ControllerWalk::Walk::Sampled);
     std::vector<ControllerLine> lines;
     walkController(walk, lines, nullptr);
     if (walk.declined)

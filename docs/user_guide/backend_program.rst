@@ -165,7 +165,12 @@ Drives and readouts also have:
     The tone's frequency and its phase as the event starts, with every
     tone change and virtual Z before it applied and the phase a detuned
     tone gains over time, or ``null`` where the two arms of a branch leave
-    them different or a tone change is known only at run time.
+    them different or a tone change is known only at run time. The phase is
+    in (-pi, pi]: whole turns are left out. It is counted in whole numbers
+    (each phase value given to the tone as a count of 2\ :sup:`-128` turn,
+    frequency times time as an exact fraction of a turn) and rounded once,
+    when it is listed, so it does not depend on how many rounds a loop has
+    run or on whether the loop was kept or written out.
 ``tone``, ``frame_updates``, ``phase_offset_rad``
     Only on a tone whose state depends on run time: one with a tone change
     computed from a readout or an answer, or made in a branch. The tone's
@@ -531,7 +536,17 @@ Played events and ``frame_update`` events
     ``tones``, a list of the tones the event plays (a ``frame_update``
     event's tone state), each with its ``frequency_hz``, its ``phase_rad`` in the loops'
     first iterations, and ``phase_step_rad``, the phase added per iteration
-    of each loop around it, outermost first.
+    of each loop around it, outermost first. Each of these numbers is in
+    (-pi, pi] and is the exact value rounded once. The phase in iteration
+    ``k`` of a loop is ``phase_rad + k * phase_step_rad`` taken into
+    (-pi, pi]. A reader that computes it in double precision is off by the
+    rounding of the step, of the product, of 2 pi and of the sum: modulo a
+    turn, its value is at most about
+    ``3e-16 * k * abs(phase_step_rad) + 9e-16`` rad from the one the flat
+    export of the same kernel lists, which is ``6e-8`` rad at the
+    10\ :sup:`8`\ th iteration of a step of 2 rad. At the ends of the range
+    the two can list one phase as pi and as the double nearest -pi.
+    ``unroll`` is such a reader; the flat export lists every phase exactly.
 Segments in a rolled loop
     An event's ``segment`` is that of the loops' first iterations; in a loop
     whose body ends segments (a blocking wait for an answer, or a wait whose

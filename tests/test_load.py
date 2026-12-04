@@ -3081,6 +3081,26 @@ def test_a_tone_a_function_makes_is_one_tone_through_a_branch(system):
         assert named in str(refused.value)
 
 
+def test_the_check_walk_reads_a_made_tone_and_a_drive_own_phase_as_the_export(system):
+    # A tone made with a phase, and a drive with its own phase beside a
+    # folded shift: the walk behind check() lists them as the export does.
+    from tests.test_controller_walks_agree import _disagreement
+
+    made = _two_lines(f"""
+    %p = arith.constant 0.37 : f64
+    %f5 = arith.constant 5.0e9 : f64
+    %u = pulse.tone %f5, %p : f64, f64 -> !pulse.tone
+    %x1, %u1 = pulse.drive %da, %w, %u {_at(100, 16)} : {_DRIVE_TYPES}""")
+    program = pulse.load(made, entry="main", qudits=system.qudits[:2])
+    [drive] = [e for e in program.export_to_controller()["events"] if e["kind"] == "drive"]
+    assert drive["phase_rad"] == 0.37
+    assert _disagreement(program) is None
+    own = _with_on_the_first_drive("frame_phase_offset = 0.25 : f64, phase_offset = 0.5 : f64")
+    program = pulse.load(own, entry="round", qudits=system.qudits[:2])
+    assert _first_drive(program)["phase_rad"] == 0.75
+    assert _disagreement(program) is None
+
+
 def test_a_line_is_acquired_from_a_qudit_the_function_takes(system):
     qudits = system.qudits[:2]
     acquired = f"""

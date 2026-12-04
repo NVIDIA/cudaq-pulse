@@ -12,6 +12,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from tests._exports import written_out_differs
 from tests._handles import Q
 from tests.classical._schedule_matrix import line_timelines
 from tests.property_settings import examples
@@ -756,4 +757,4 @@ def test_a_sync_after_a_loop_kept_rolled_is_listed_alike_in_both_formats():
     rolled = lowered.export_to_controller(version=2)
     assert any(event["kind"] == "loop" for event in rolled["events"])
     assert _syncs(lowered, 1)[-1] == (3456, 4)
-    assert controller.unroll(rolled) == flat
+    assert not written_out_differs(flat, controller.unroll(rolled))

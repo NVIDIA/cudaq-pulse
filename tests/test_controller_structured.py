@@ -110,6 +110,75 @@ def _first_differs(a):
 
 
 @pulse.kernel
+def _phase_set(a):
+    d = get_drive_line(a)
+    for _ in range(10):
+        drive(d, square(16, 0.1))
+        set_phase(d.tone, 0.3)
+    drive(d, square(16, 0.1))
+
+
+@pulse.kernel
+def _phase_set_inside(a):
+    d = get_drive_line(a)
+    shift_frequency(d.tone, 1.0e6)
+    for _ in range(4):
+        drive(d, cosine(12, 0.3))
+        for _ in range(3):
+            drive(d, gaussian(16, 0.1, 4.0))
+            set_phase(d.tone, 0.25)
+            shift_phase(d.tone, 0.125)
+            wait(d, 7)
+
+
+@pulse.kernel
+def _turning(a):
+    # The tone turns more than twice round in the loop.
+    d = get_drive_line(a)
+    for _ in range(40):
+        drive(d, square(16, 0.1))
+        shift_phase(d.tone, 0.37)
+    drive(d, square(16, 0.1))
+
+
+@pulse.kernel
+def _phase_set_first(a):
+    # Every iteration starts at the phase it sets: the first is in step.
+    d = get_drive_line(a)
+    for _ in range(10):
+        set_phase(d.tone, 0.3)
+        drive(d, square(16, 0.1))
+    drive(d, square(16, 0.1))
+
+
+@pulse.kernel
+def _phase_set_twice(a):
+    # Two iterations are one step apart whatever the body sets.
+    d = get_drive_line(a)
+    for _ in range(2):
+        drive(d, square(16, 0.1))
+        set_phase(d.tone, 0.3)
+    drive(d, square(16, 0.1))
+
+
+@pulse.kernel
+def _phase_set_off_step(a, b):
+    # The loop plays no pulse on the tone it sets; the first iteration's set
+    # is made where the drive before the loop ends, the later ones where the
+    # iteration places them, and the drive after the loop reads the last.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(da.tone, -2.0e6)
+    drive(da, square(40, 0.2))
+    for _ in range(3):
+        drive(db, square(24, 0.11))
+        drive(db, square(40, 0.17))
+        set_phase(da.tone, 0.5)
+    sync(da, db)
+    drive(da, square(40, 0.2))
+
+
+@pulse.kernel
 def _arithmetic(a, b):
     d = get_drive_line(a)
     e = get_drive_line(b)
@@ -140,6 +209,12 @@ _CASES = {
     "chirp": (_chirp, (Q[0],), {}, {}),
     "kept_frames": (_kept_frames, (Q[0],), {}, {}),
     "first_differs": (_first_differs, (Q[0],), {}, {}),
+    "phase_set": (_phase_set, (Q[0],), {}, {}),
+    "phase_set_inside": (_phase_set_inside, (Q[0],), {}, {}),
+    "turning": (_turning, (Q[0],), {}, {}),
+    "phase_set_first": (_phase_set_first, (Q[0],), {}, {}),
+    "phase_set_twice": (_phase_set_twice, (Q[0],), {}, {}),
+    "phase_set_off_step": (_phase_set_off_step, (Q[0], Q[1]), {}, {}),
     "arithmetic": (_arithmetic, (Q[0], Q[1]), {}, {}),
     "samples": (_arithmetic, (Q[0], Q[1]), {}, {"sample_rate_ghz": 4.0}),
     "calls": (_calls, (Q[0],), {"control_system": _MACHINE}, {}),
@@ -617,6 +692,39 @@ def test_a_first_iteration_that_differs_is_exported_before_its_loop():
     kinds = [e["kind"] for e in program["events"]]
     assert kinds[-1] == "loop" and "play" in kinds[:-1]
     assert program["events"][-1]["first_iteration"] == 1
+
+
+def test_a_loop_that_sets_a_phase_lists_its_first_iteration_only_where_it_is_out_of_step():
+    def top(name):
+        events = _lower(name)[0].export_to_controller(version=2)["events"]
+        return [(e["kind"], e.get("trips"), e.get("first_iteration")) for e in events]
+
+    # Played, then set: the first iteration plays at the phase from before
+    # the loop and is listed before it.
+    assert top("phase_set") == [("play", None, None), ("loop", 9, 1), ("play", None, None)]
+    # Set, then played: every iteration plays alike, in one loop.
+    assert top("phase_set_first") == [("loop", 10, None), ("play", None, None)]
+    # Two iterations: one loop of one step.
+    assert top("phase_set_twice") == [("loop", 2, None), ("play", None, None)]
+
+
+def test_a_phase_is_listed_in_one_turn_however_far_a_tone_has_turned():
+    for name in ("turning", "detuned", "chirp", "kept_frames", "phase_set_inside"):
+        lowered, _ = _lower(name)
+        flat = lowered.export_to_controller()
+        rolled = unroll(lowered.export_to_controller(version=2))
+        phases = [
+            e["phase_rad"]
+            for program in (flat, rolled)
+            for e in program["events"]
+            if e.get("phase_rad") is not None
+        ]
+        assert phases and all(-math.pi < phase <= math.pi for phase in phases), name
+    # 40 shifts of 0.37 rad are 2.2336 rad more than two turns: the exact
+    # sum of the 40 values less two turns, rounded once (in double,
+    # 40 * 0.37 - 4 * math.pi is 2.2336293856408282).
+    last = _lower("turning")[0].export_to_controller()["events"][-1]["phase_rad"]
+    assert last == 2.233629385640827
 
 
 @pulse.kernel
