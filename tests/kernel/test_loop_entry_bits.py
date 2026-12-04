@@ -261,12 +261,13 @@ _CASES: dict[str, tuple[str, int]] = {
         _at(_BIT + "\ny = x") + _at("for i in range(3):") + _at("x = 1\n" + _if("y", 0.12), 2),
         1,
     ),
+    # A loop of no rounds is no loop, also where every loop is kept.
     "a loop of no rounds": (
         _at(_BIT + "\ny = x")
         + _at("for i in range(0):")
         + _at(_BIT + "\n" + _if("y", 0.12), 2)
         + _at(_if("y", 0.13)),
-        1,
+        0,
     ),
     # Written out, as before: the test of the number is one of the bit, and
     # the names entering the loop are checked from it on.

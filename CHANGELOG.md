@@ -1473,6 +1473,35 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   quantum system that lacks a carrier below them. A process forked while
   another thread makes tables makes its own lock and tables and does not
   wait for that thread.
+- **A loop of no rounds leaves nothing in a program that keeps its loops.**
+  With `unroll_threshold=0` or `loop_exit="run_out"`, `for i in range(0):`
+  (or any range that comes to no rounds, such as `range(n)` with `n` given
+  as 0 at the call) stayed in the program as a loop of no rounds with its
+  body. The program then listed the lines only that body uses, in the
+  schedule and in both controller exports, and numbered the other lines
+  after them: a readout on line 1 beside a drive line that nothing runs on,
+  where the same kernel at the default options has the readout on line 0
+  and lists one line. A line the body acquired was acquired ahead of the
+  loop, so a simulation held that line's qudit. A body that made a
+  measurement result again under a name had the result leave the loop, or
+  the `if` around it, as a value of its own: such a program was refused by
+  the controller export, and inside an arm of an `if` on a measurement its
+  simulation failed with `cannot evaluate this branch condition from
+  measurement outcomes`. Nothing of such a loop is in the program now: it
+  compiles to the module the loop written out gives, byte for byte, under
+  every schedule, and every name the body binds holds after it what it
+  held before it (an `else:` block of the loop runs, as in Python). The
+  pulses a program drives, and their times, are as before; the events it
+  lists can differ where such a loop stood between two equal drives on one
+  line: two drives of 16 cycles on either side of it, listed as two events
+  before, are listed as one drive of 32 cycles, as without the loop. A loop
+  with rounds is compiled as before. The body of such a loop is no longer
+  traced under these options, as it is not at the default ones: what a
+  trace of it did while the kernel compiled no longer happens (a `print`, a
+  second read of a property), and a kernel that was refused for what the
+  trace of that body met (a subscript of an empty list, a name bound
+  nowhere, an `if m: break` on a measurement without `loop_exit=`) now
+  compiles.
 - **A loop kept rolled leaves a second holder of a result the value it had
   before the loop.** After `m0 = readout(...)` and `a = m0`, a loop whose
   body tests `a` and ends with `m0 = readout(...)` tested, from its second

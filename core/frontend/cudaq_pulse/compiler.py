@@ -2486,9 +2486,9 @@ def compile[**P](
         unrolled while tracing when n times the number of calls in its body
         is at most this, and emitted once as a rolled loop otherwise. By
         default the kernel's own ``unroll_threshold=``, else 8. A
-        non-negative ``int``; 0 never unrolls, so every such loop stays
-        rolled, even one of no or one iteration. Either way the
-        program, its schedule and its simulation are the same.
+        non-negative ``int``; 0 never unrolls, so every such loop of one
+        round or more stays rolled (one of no rounds is no loop). Either
+        way the program, its schedule and its simulation are the same.
     unit_warnings:
         Issue a ``UnitWarning`` at each kernel line that gives a time
         without units (a bare number as a duration, a wait, or a pulse's
