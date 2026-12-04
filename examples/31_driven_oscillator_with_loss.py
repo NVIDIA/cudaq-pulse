@@ -30,6 +30,7 @@ import cudaq_pulse as pulse
 from cudaq_pulse.quantum_systems import MicrowaveDrive, OscillatorModel, PhysicalQudit
 
 T1_US = 1.0
+model = OscillatorModel(levels={0: 16})
 system = pulse.quantum_system(
     name="driven-lossy-mode",
     qudits={
@@ -42,10 +43,10 @@ system = pulse.quantum_system(
             drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
         )
     },
-    model=OscillatorModel(levels={0: 16}),
+    model=model,
 )
 mode = system.qudit("mode")
-print(system.model, system.model.levels_of(0), "levels")
+print(model, model.levels_of(0), "levels")
 # [end oscillator]
 
 
