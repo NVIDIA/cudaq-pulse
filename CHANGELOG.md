@@ -1586,6 +1586,58 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `c, u, d, a, q, ...` for a missing comma; `formats = 1` raised a bare
   `TypeError`. Both, and a non-string item, now raise
   `IncompatibleBackendError` naming the backend and the value (#486).
+- **A loop kept rolled makes its tone changes where its rounds written out
+  make them.** A `shift_phase`, `shift_frequency`, `set_phase` or
+  `set_frequency` in a loop kept rolled (`unroll_threshold=0`, or any loop
+  longer than the threshold) could be placed at another cycle than in the
+  same rounds written out, under every schedule, with the default passes
+  and with none. A tone gains phase at its frequency from the cycle of a
+  change, so later drives were stated with another phase and the kept loop
+  simulated to another state. Among the shapes: a change written before a
+  conditional drive (`m = readout(...)`, `shift_frequency(tone, 1e6)`,
+  `if m: drive(...)`) was made at that drive in every round; a change on a
+  tone the loop does not drive, which a drive after the loop takes, at the
+  start of each round; a change in a round that waits for an answer, or
+  after a wait on another line, with the period of that other line; a
+  `set_phase` of a retuned tone at the next drive.
+  The place is now found from the loop's own rounds: each round is given
+  its tones and lines where the round before left them, the first round
+  where they are free before the loop, and a change whose line's time in a
+  round is not known is made no earlier than the round starts. Where the
+  first round's changes are elsewhere than the pattern of the later rounds
+  has them, that round is written out before the loop, which keeps the
+  rest, and so is the second round where the pattern holds from the third
+  on: the module has those operations once more, whatever the number of
+  rounds, and the rolled export lists them before its `loop`, as it already
+  did where a round's frequency differed. The rounds to write out are found
+  in one walk of the function, written out together, and the changes placed
+  again, so the compile time grows with the number of such loops, not with
+  its square. What follows a loop finds its tones and lines where the
+  loop's last round leaves them, and in a function with a change in a loop
+  a change outside every loop is placed as with the loops written out: the
+  drive or readout that takes it can be in a loop after it, and a tone of
+  its own (`pulse.tone`) is on the line it drives on in the round before
+  or after.
+  Placed as before: a program whose tone changes are all outside loops; a
+  loop whose rounds have no one pattern from the third round on; a loop
+  that is left at run time (`loop_exit`) and whose first round differs; a
+  loop whose first rounds differ only in where a `shift_phase` is made,
+  while its other changes already were where the rounds have them (where a
+  `shift_phase` is made between the same pulses changes no phase a pulse
+  has, and a call that binds a phase still compiles to the program of the
+  kernel written with the number); and, in any loop, a change whose value
+  is the answer of a classical call and a change that no drive or readout
+  takes. A kept loop can still differ from its rounds written out in
+  programs this change does not reach, among them programs with loops
+  inside loops, loops of one round, a tone of its own, line delays, two
+  controllers, or a change whose value is an answer; with the default
+  passes, rounds written out whose drives are fused into one across
+  rounds; under `rcp` and `alap_rcp` with the default passes, loops whose
+  pulses the schedule places at other cycles kept than written out; with
+  the default passes, some loops with a wait whose length is an answer;
+  and, for a controller that spaces the updates of an update bus, programs
+  whose spacing holds an update back by another number of cycles kept than
+  written out.
 
 - **A loop kept rolled places a tone change after the conditional pulse
   written before it.** In a round of `m = readout(...)`, `if m: drive(...)`,
