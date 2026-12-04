@@ -68,6 +68,16 @@ not in this repository.
      - ``pulse.simulate``, with the NumPy reference, on every
        installation.
      - \-
+   * - Simulation of cat qubits
+     - In development
+     - What runs today is its first part: an oscillator of many levels
+       (``OscillatorModel``), driven, losing photons, coupled to a transmon
+       or a qubit and read out by photon number. A cat qubit itself is not
+       simulated: there is no pump line, no buffer coupling and no shipped
+       system. The table under "What is modeled in simulation" says which
+       part is which.
+     - Build the system in Python with ``model=OscillatorModel(...)``; see
+       :ref:`oscillator-model`.
    * - GPU simulation
      - Research preview
      - Linux, an NVIDIA GPU and one CUDA extra; see
@@ -147,6 +157,40 @@ built-in ``transmon_surface17`` system:
 
 "Calibrated gates" in :doc:`user_guide/transmon_surface17` and "Physical
 Model" in :doc:`simulation/index` give the details.
+
+On a system whose model is ``OscillatorModel``, the first part of a
+cat-qubit target, which is in development:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - Part
+     - In simulation
+   * - A storage mode: a linear mode of many levels
+     - Modeled: a pulse displaces it, ``t1_us`` loses one photon at a time,
+       and it dephases at its T2 star. Its levels are a cut-off you
+       choose, and nothing warns when the highest one holds population.
+   * - Couplings to a transmon or a qubit
+     - Modeled: the exchange at the strength the system states (the
+       dispersive shift, the vacuum Rabi oscillation), and a residual ZZ
+       (the photon-number parity, read through a two-level ancilla).
+   * - Readout
+     - A readout of the oscillator measures its photon number, one outcome
+       per level; an ancilla reads out as a transmon does.
+   * - A buffer mode and the pump
+     - Not modeled. No coupling exchanges two photons of the storage for
+       one of a buffer, and there is no pump line, so no cat is held.
+   * - Expectation values
+     - Not read by a program. A result gives the final density matrix and
+       the level populations.
+   * - A shipped cat-qubit system
+     - None. A system is built in Python; a system file holds a transmon
+       or generic model, not this one.
+
+:ref:`oscillator-model` lists what the simulator reads of each qudit, and
+"An Oscillator of Many Levels" in :doc:`simulation/index` says how to
+choose the levels.
 
 Stability
 ---------

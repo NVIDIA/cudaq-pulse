@@ -250,6 +250,7 @@
 "tests/test_transmon_surface17_page.py" = "a docs page's include and figures are what its script writes"
 "tests/test_tutorial_figures.py" = "each tutorial figure is what its script draws; one case is long"
 "tests/test_api_docs.py" = "the API reference pages read as the docstrings say"
+"tests/test_quantum_system_components_page.py" = "an API page runs and prints what it shows"
 
 [level3.tests]
 "tests/test_transmon_model.py::test_there_are_137_checks" = "a pin of the number of golden vectors"

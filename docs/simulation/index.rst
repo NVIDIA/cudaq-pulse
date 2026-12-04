@@ -108,6 +108,9 @@ its ladder operator (X = a + a^dagger, Y = i(a^dagger - a)) and
 subspace is modeled; with two levels the anharmonicity is calibration
 metadata only.
 
+An Oscillator of Many Levels
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 A qudit of many levels with no anharmonicity is a harmonic oscillator cut
 off at its highest level: an ``OscillatorModel`` qudit that gives no
 ``anharmonicity_hz``, or a qudit with ``anharmonicity_hz=0.0``. The
@@ -118,10 +121,52 @@ transmon moves the oscillator's frequency with the transmon's level (the
 dispersive shift), a ``residual_zz`` entry with a two-level qudit lets that
 qudit read the oscillator's photon-number parity, and a resonant coupling
 to a qubit gives the vacuum Rabi oscillation at 2 g sqrt(n + 1) from n
-photons. The number of levels is a cut-off you choose (the model's
-``levels``, or ``levels`` of ``simulate``), and nothing warns when the
-highest level holds population; a readout of the oscillator itself
-measures its photon number, one outcome per level.
+photons. A readout of the oscillator itself measures its photon number,
+one outcome per level.
+
+**Choosing the levels.** The number of levels is a cut-off you choose:
+the model's ``levels`` (``OscillatorModel(levels={0: 30})``), or
+``levels`` of ``simulate``, which overrides it. Nothing warns when the
+highest level holds population, and a state that reaches it is no longer
+an oscillator's state: the cut-off ladder has no level above it. Take enough levels to
+hold the photon numbers your program reaches with room above them (a
+coherent state of mean photon number m spreads over about m plus a few
+times sqrt(m) levels), then check: simulate again with more levels and
+compare what you read, and read the population of the highest level from
+``result.level_populations(qudit)``. :ref:`oscillator-model` in the API
+reference does both for a driven mode that loses photons, against its
+closed form, and lists what the simulator reads of each qudit.
+
+**What more levels cost.** The simulator evolves the density matrix of the
+qudits the program uses. Its number of entries is the square of the
+product of their levels, so it grows with the square of an oscillator's
+levels, and a qudit beside it multiplies it by the square of that qudit's
+levels:
+
+.. list-table:: Entries of the density matrix
+   :header-rows: 1
+   :widths: 25 25 25 25
+
+   * - Oscillator levels
+     - The oscillator alone
+     - With a two-level ancilla
+     - With a three-level transmon
+   * - 8
+     - 64
+     - 256
+     - 576
+   * - 16
+     - 256
+     - 1,024
+     - 2,304
+   * - 30
+     - 900
+     - 3,600
+     - 8,100
+   * - 60
+     - 3,600
+     - 14,400
+     - 32,400
 
 .. _measurement-simulation:
 
