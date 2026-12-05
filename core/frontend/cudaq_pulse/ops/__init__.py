@@ -126,8 +126,18 @@ def round_duration(
 
     Call it in a kernel with a line from ``get_drive_line`` or
     ``get_readout_line``; *duration* must be known while the kernel compiles.
+    In a kernel it is written ``pulse.round_duration(...)``, not by bare name
+    as ``drive`` is.
     A line whose timestep is one cycle takes every whole cycle, so
     ``round_duration(line, n)`` is ``ceil(n)``.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            line = get_drive_line(qudit)
+            # With Controller(cycles_per_timestep=4): 44 cycles, or 40 with "down".
+            drive(line, gaussian(pulse.round_duration(line, 41), 0.1, 10.0))
     """
     # In a kernel, a call whose line is a line never runs this; one whose
     # line is not reaches it as a plain call and fails like a bad argument.
