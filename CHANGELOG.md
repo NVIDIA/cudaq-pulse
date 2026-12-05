@@ -1387,6 +1387,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`controller.sample_waveform` validates `duration_cycles`.** A non-real or
+  boolean `duration_cycles` now raises `pulse.InvalidTypeError` naming it, and
+  zero, negative, NaN, infinite or non-whole-sample durations raise
+  `pulse.InvalidValueError` instead of returning an empty or truncated array.
 - **A program simulated again keeps nothing of its last system.** A program
   simulated with `quantum_system=` a system without couplings, thermal
   populations or readout crosstalk, after a simulation on a system with

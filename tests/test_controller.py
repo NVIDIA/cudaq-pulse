@@ -375,11 +375,11 @@ def test_a_square_that_cannot_be_sampled_is_refused_as_it_is_inside_a_sum():
         assert alone == outcome({"shape": "add", "of": [node, zero]})
     with pytest.raises(ValueError, match="3 cycles at 2.4 samples per cycle is 7.2 samples"):
         sample_waveform(zero, 3, 2.4)
-    assert len(sample_waveform(zero, -3)) == 0
+    with pytest.raises(pulse.InvalidValueError, match="duration_cycles"):
+        sample_waveform(zero, -3)
     # More cycles than a list can hold are refused as a list refuses them.
-    for cycles in (10**30, -(10**30)):
-        with pytest.raises(OverflowError, match="cannot fit 'int' into an index-sized integer"):
-            sample_waveform(zero, cycles)
+    with pytest.raises(OverflowError, match="cannot fit 'int' into an index-sized integer"):
+        sample_waveform(zero, 10**30)
     # A shape that only compares equal to "square" is not taken for one.
     named = {**zero, "shape": np.str_("square"), "params": {"duration": 40, "amplitude": None}}
     with pytest.raises(ValueError, match=r"cannot sample a np\.str_\('square'\) waveform"):
@@ -646,6 +646,30 @@ def test_sample_waveform_refuses_a_rate_that_is_not_a_positive_finite_number(rat
     with pytest.raises(pulse.InvalidValueError, match="^samples_per_cycle must be a positive"):
         sample_waveform(node, 16, rate)
     assert len(sample_waveform(node, 16, 2)) == 32
+
+
+@pytest.mark.parametrize(
+    ("duration", "rate", "error", "fragment"),
+    [
+        ("4", 1, pulse.InvalidTypeError, "str '4'"),
+        (True, 1, pulse.InvalidTypeError, "bool True"),
+        (0, 1, pulse.InvalidValueError, "0"),
+        (-1, 1, pulse.InvalidValueError, "-1"),
+        (math.nan, 1, pulse.InvalidValueError, "nan"),
+        (math.inf, 1, pulse.InvalidValueError, "inf"),
+        (-math.inf, 1, pulse.InvalidValueError, "-inf"),
+        (2.5, 1, pulse.InvalidValueError, "2.5"),
+        (2.5, 2, pulse.InvalidValueError, "2.5"),
+    ],
+)
+def test_sample_waveform_refuses_an_invalid_duration_cycles(duration, rate, error, fragment):
+    node = {"shape": "square", "params": {"duration": 4.0, "amplitude": 0.1, "amplitude_imag": 0.0}}
+    with pytest.raises(error) as info:
+        sample_waveform(node, duration, rate)
+    message = str(info.value)
+    assert "duration_cycles" in message and fragment in message
+    assert len(sample_waveform(node, 4.0, 2)) == 8
+    assert len(sample_waveform(node, 5, 2.4)) == 12
 
 
 @pulse.kernel
