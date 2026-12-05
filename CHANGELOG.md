@@ -935,6 +935,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **Dividing a time by zero names the expression.** `10 * pulse.ns / 0`
+  said `Fraction(1, 0)`, and `//`, `%` and `divmod` by a zero time spoke of
+  integers; each now raises `ZeroDivisionError` that names what was
+  divided, as `10 ns / 0 divides a time by zero` and `10 ns // 0 ns divides
+  a time by a zero time`. A division by anything else is unchanged.
 - **A program's schedule and exports make their events faster.** A
   `ScheduledEvent` sets its fields without looking up `__setattr__` for
   each one, as the generated `__init__` of a frozen dataclass does; each

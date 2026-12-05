@@ -377,7 +377,7 @@ def test_an_operator_of_a_time_that_the_library_refuses_is_a_python_error_too():
     with pytest.raises(CompilationError) as e:
         _refused("wait(d, 8 * pulse.ns / 0)").lower(Q[0], 0.5)
     # The text after the colon is the library's own ZeroDivisionError.
-    assert str(e.value) == "failed to evaluate 8 ns / 0: Fraction(1, 0)"
+    assert str(e.value) == "failed to evaluate 8 ns / 0: 8 ns / 0 divides a time by zero"
     assert type(e.value.__cause__) is ZeroDivisionError
     assert e.value.code == "python_error"
 

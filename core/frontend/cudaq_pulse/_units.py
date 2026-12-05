@@ -183,7 +183,7 @@ class Time(float):
         if other.__class__ is Time:
             n, d = other._n, other._d
             if n == 0:
-                raise ZeroDivisionError(f"Fraction({d}, 0)")
+                raise ZeroDivisionError(f"{self} / {other} divides a time by a zero time")
             # Correctly rounded, as float() of the Fraction is, and 0.0 rather
             # than -0.0 when it is zero, as the Fraction's sign is its own.
             numerator, denominator = self._n * d, self._d * n
@@ -193,7 +193,7 @@ class Time(float):
         if _is_number(other):
             n, d = _exact(other)
             if n == 0:
-                raise ZeroDivisionError(f"Fraction({d}, 0)")
+                raise ZeroDivisionError(f"{self} / {other!r} divides a time by zero")
             return _make(*_reduced(self._n * d, self._d * n))
         return NotImplemented
 
@@ -243,7 +243,12 @@ class Time(float):
 
     def __floordiv__(self, other: Any) -> Any:
         if other.__class__ is Time:
-            return (self._n * other._d) // (self._d * other._n)
+            try:
+                return (self._n * other._d) // (self._d * other._n)
+            except ZeroDivisionError:
+                raise ZeroDivisionError(
+                    f"{self} // {other} divides a time by a zero time"
+                ) from None
         raise UnitError(f"{self} // {other!r}: divide a time by a time, or use /")
 
     def __rfloordiv__(self, other: Any) -> Any:
@@ -252,7 +257,12 @@ class Time(float):
     def __mod__(self, other: Any) -> Time:
         if other.__class__ is Time:
             b, d = self._d, other._d
-            return _make(*_reduced((self._n * d) % (other._n * b), b * d))
+            try:
+                return _make(*_reduced((self._n * d) % (other._n * b), b * d))
+            except ZeroDivisionError:
+                raise ZeroDivisionError(
+                    f"{self} % {other} takes the remainder of a time by a zero time"
+                ) from None
         raise UnitError(f"{self} % {other!r}: the remainder of a time is by a time")
 
     def __rmod__(self, other: Any) -> Any:

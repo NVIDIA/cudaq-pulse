@@ -81,6 +81,23 @@ def test_divmod_raises_where_floor_division_and_modulo_do():
 @pytest.mark.parametrize(
     ("expression", "message"),
     [
+        (lambda t: t / 0, "10 ns / 0 divides a time by zero"),
+        (lambda t: t / 0.0, "10 ns / 0.0 divides a time by zero"),
+        (lambda t: t / (0 * ns), "10 ns / 0 ns divides a time by a zero time"),
+        (lambda t: t // (0 * ns), "10 ns // 0 ns divides a time by a zero time"),
+        (lambda t: t % (0 * ns), "10 ns % 0 ns takes the remainder of a time by a zero time"),
+        (lambda t: divmod(t, 0 * ns), "10 ns // 0 ns divides a time by a zero time"),
+    ],
+    ids=["number", "float", "time", "floordiv", "mod", "divmod"],
+)
+def test_dividing_a_time_by_zero_names_the_expression(expression, message):
+    with pytest.raises(ZeroDivisionError, match=f"^{re.escape(message)}$"):
+        expression(10 * ns)
+
+
+@pytest.mark.parametrize(
+    ("expression", "message"),
+    [
         (lambda t: t + 4, "mixes a time with 4 cycles"),
         (lambda t: 4 - t, "mixes a time with 4 cycles"),
         (lambda t: t * t, "a time times a time"),
