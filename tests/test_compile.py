@@ -822,3 +822,11 @@ def test_values_bound_inside_an_arm_or_a_loop_fold_as_literals_do(where, passes)
     literal = pulse.compile(kernel("", "0.25", "0.4"), **options).lower(Q[0])
     assert call.export_to_controller()["events"] == literal.export_to_controller()["events"]
     assert call.schedule == literal.schedule
+
+
+@pytest.mark.parametrize("schedule", [["asap"], 3, b"asap"], ids=["list", "int", "bytes"])
+def test_compile_schedule_that_is_not_a_str_is_a_type_error(schedule):
+    with pytest.raises(
+        pulse.InvalidTypeError, match=r"compile\(schedule=\) takes a policy name as a str"
+    ):
+        pulse.compile(_bell, schedule=schedule).lower(Q[0], Q[1])

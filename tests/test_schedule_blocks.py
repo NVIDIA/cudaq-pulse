@@ -639,3 +639,11 @@ def test_a_measurement_carried_trips_deep_in_a_block_is_waited_for(depth, callee
     # the first trips and the drive started at 480 or 120 (asap).
     assert flat_start >= flat_ends[7]
     assert drive_start >= ends[7]
+
+
+@pytest.mark.parametrize("schedule", [["asap"], 3, b"asap"], ids=["list", "int", "bytes"])
+def test_a_kernel_schedule_that_is_not_a_str_is_a_type_error(schedule):
+    with pytest.raises(
+        pulse.InvalidTypeError, match=r"kernel\(schedule=\) takes a policy name as a str"
+    ):
+        pulse.kernel(schedule=schedule)

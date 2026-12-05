@@ -661,6 +661,12 @@ class CompileOptions:
         unroll_threshold: int | None = None,
         unit_warnings: bool = False,
     ) -> CompileOptions:
+        if not isinstance(schedule, str):
+            raise InvalidTypeError(
+                "compile(schedule=) takes a policy name as a str, one of "
+                f"{', '.join(sorted(_VALID_SCHEDULES))}; got {type(schedule).__name__} "
+                f"{schedule!r}"
+            )
         if schedule not in _VALID_SCHEDULES:
             close = _closest(str(schedule).lower(), _VALID_SCHEDULES)
             hint = f" Did you mean {close!r}?" if close else ""

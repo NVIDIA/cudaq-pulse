@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .._errors import InvalidValueError, _closest
+from .._errors import InvalidTypeError, InvalidValueError, _closest
 from .ir_builder import CompilationError
 
 # Policies a called kernel can be scheduled with on its own.
@@ -29,7 +29,16 @@ DEFAULT_SCHEDULE = "alap"
 
 def validate_kernel_schedule(schedule: str | None) -> str | None:
     """Check a ``@kernel(schedule=...)`` value when the kernel is declared."""
-    if schedule is None or schedule in BLOCK_SCHEDULES:
+    if schedule is None:
+        return schedule
+    if not isinstance(schedule, str):
+        raise InvalidTypeError(
+            "kernel(schedule=) takes a policy name as a str, one of "
+            + ", ".join(sorted(BLOCK_SCHEDULES))
+            + f", or None to schedule the kernel with its caller; got {type(schedule).__name__} "
+            f"{schedule!r}"
+        )
+    if schedule in BLOCK_SCHEDULES:
         return schedule
     if schedule in ROOT_ONLY_SCHEDULES:
         raise InvalidValueError(

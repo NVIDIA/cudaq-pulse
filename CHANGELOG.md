@@ -1763,6 +1763,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   squares of 0.1 with a turn of 0.5 rad between them step by 0.0495, where
   0.2 was counted). A phase known only at run time still takes the largest
   step.
+- **A `schedule=` that is not a string raises `InvalidTypeError`.**
+  `pulse.compile(k, schedule=...)` and `@pulse.kernel(schedule=...)` raised a
+  bare `TypeError` for a list and reported other non-strings such as `3` or
+  `b"asap"` as an unknown policy with `InvalidValueError`. Both now raise
+  `InvalidTypeError` naming the type given and the valid policies; a string
+  policy and `@pulse.kernel(schedule=None)` behave as before (#608).
 - **`pulse.load(schedule="asap"/"alap")` places a program by the
   concurrency limits as `compile` does.** On a control system that declares
   `max_concurrent_drives` or `max_concurrent_readouts`, a function that
