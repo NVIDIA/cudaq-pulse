@@ -88,10 +88,19 @@ class Measurement:
     """One execution of a readout: which one, on which (quantum system) qudit, and
     when."""
 
+    #: Which readout: the kernel's ``readout`` calls are numbered from 0 in
+    #: the order the kernel makes them, and a loop written out at compile
+    #: time (see ``unroll_threshold``) makes one readout per round, each with
+    #: its own number.
     readout: int
+    #: The round of each loop around the readout that the program keeps,
+    #: outermost first; empty outside such loops.
     iteration: tuple[int, ...]
+    #: The quantum system's index of the qudit it measured.
     qudit: int
+    #: When it starts, in ns from the start of the program.
     start_ns: float
+    #: When it ends, in ns from the start of the program.
     end_ns: float
 
 
@@ -104,7 +113,11 @@ class Branch:
     -1 where this branch did not measure. With ``branches="sampled"``,
     ``probability`` is the fraction of the shots that took the branch."""
 
+    #: The level each measurement gave, one per entry of
+    #: ``SimulationResult.measurements``; -1 where this branch did not measure.
     levels: tuple[int, ...]
+    #: The branch's probability; with ``branches="sampled"``, the fraction of
+    #: the shots that took it.
     probability: float
     #: The classical calls this branch made, in time order.
     calls: tuple[CallRecord, ...] = ()
