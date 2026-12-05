@@ -6,7 +6,8 @@ Prepares a qubit, waits, and measures. ``pulse.simulate()`` evolves each
 compiled experiment with the Lindblad dissipators of the quantum system's T1 and T2
 and the qubit's thermal population, on the CPU. The T1 sweep is simulated
 and compared with the exponential decay T1 predicts; the Ramsey and echo
-experiments are compiled and printed.
+experiments are simulated over a sweep of waits, with the qubit's T2* and
+T2 echo in their headings.
 """
 
 import math
@@ -103,16 +104,26 @@ if __name__ == "__main__":
             f"  (T1 decay predicts {expected:.3f})"
         )
 
-    print("\n=== T2* Ramsey (tau=500) ===")
-    ramsey_tau = 250 * pulse.ns
-    scheduled = pulse.compile(t2_ramsey, quantum_system=qs).lower(
-        qudit, ramsey_tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_duration
-    )
-    print(scheduled.mlir())
+    taus = [0 * pulse.ns, 250 * pulse.ns, 1 * pulse.us, 4 * pulse.us, 10 * pulse.us]
 
-    print("\n=== T2 Echo (tau=1000) ===")
-    echo_tau = 500 * pulse.ns
-    scheduled = pulse.compile(t2_echo, quantum_system=qs).lower(
-        qudit, echo_tau, x_duration, x_sigma, drag_beta, pi_amp, half_pi_amp, readout_duration
-    )
-    print(scheduled.mlir())
+    # The two half-pi pulses add up to a pi pulse, so the qubit ends near
+    # |1>; dephasing during tau draws it towards 0.5.
+    print(f"\n=== T2* Ramsey on {spec.label} (T2* = {spec.t2_star_us:.1f} us), CPU simulation ===")
+    ramsey = pulse.compile(t2_ramsey, quantum_system=qs)
+    for tau in taus:
+        scheduled = ramsey.lower(
+            qudit, tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_duration
+        )
+        p1 = pulse.simulate(scheduled, dt_ns=0.25).level_population(1)
+        print(f"  tau={tau / pulse.ns:6.0f} ns: P(1) = {p1:.3f}")
+
+    # Half-pi, pi and half-pi add up to a full turn, so the qubit ends near
+    # |0>; what dephasing the echo does not undo draws it towards 0.5.
+    print(f"\n=== T2 echo on {spec.label} (T2 echo = {spec.t2_echo_us:.1f} us), CPU simulation ===")
+    echo = pulse.compile(t2_echo, quantum_system=qs)
+    for tau in taus:
+        scheduled = echo.lower(
+            qudit, tau, x_duration, x_sigma, drag_beta, pi_amp, half_pi_amp, readout_duration
+        )
+        p1 = pulse.simulate(scheduled, dt_ns=0.25).level_population(1)
+        print(f"  tau={tau / pulse.ns:6.0f} ns: P(1) = {p1:.3f}")
