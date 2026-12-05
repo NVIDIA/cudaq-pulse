@@ -213,6 +213,38 @@ func.func @after_sync_and_loop() {
 
 // -----
 
+// On a tone of its own that has not played, after the waits on the line it
+// next plays on, also where that play is in a loop that carries the tone.
+
+// CHECK-LABEL: func.func @first_play_in_a_loop
+func.func @first_play_in_a_loop() {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %g = arith.constant 4.700000e+09 : f64
+  %h = arith.constant 5.300000e+09 : f64
+  %zero = arith.constant 0.000000e+00 : f64
+  %duration = arith.constant 5 : i64
+  %amplitude = arith.constant 1.000000e-01 : f64
+  %wf = pulse.square %duration, %amplitude, %zero : i64, f64, f64 -> !pulse.waveform
+  %c1001 = arith.constant 1001 : i64
+  %idle = pulse.duration_from_int %c1001 : (i64) -> !pulse.duration
+  %u = pulse.tone %g, %zero : f64, f64 -> !pulse.tone
+  %d1 = pulse.wait %d, %idle <{duration_cycles = 1001 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line
+  // CHECK: pulse.set_frequency
+  // CHECK-SAME: <{duration_cycles = 0 : i64, start_cycles = 1001 : i64}>
+  %u1 = pulse.set_frequency %u, %h : !pulse.tone, f64 -> !pulse.tone
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c4 = arith.constant 4 : index
+  %l:2 = scf.for %i = %c0 to %c4 step %c1 iter_args(%li = %d1, %ui = %u1) -> (!pulse.drive_line, !pulse.tone) {
+    %li1, %ui1 = pulse.drive %li, %wf, %ui <{duration_cycles = 5 : i64, period_cycles = array<i64: 5>, start_cycles = 1001 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+    scf.yield %li1, %ui1 : !pulse.drive_line, !pulse.tone
+  }
+  return
+}
+
+// -----
+
 // A change in an arm is made once the measurement the branch tests is in,
 // as if its line were synced with the readout's.
 

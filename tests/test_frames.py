@@ -779,3 +779,34 @@ def test_a_rolled_loop_makes_its_conditional_frame_updates_where_the_written_out
     per_trip = len(updates) // len(readouts)
     for trip, (_, end) in enumerate(readouts):
         assert all(start >= end for _, start in updates[trip * per_trip : (trip + 1) * per_trip])
+
+
+def test_a_tone_changed_before_the_loop_that_first_plays_it_has_the_written_out_phases():
+    from tests._handles import ladder_target
+
+    # The 1-2 tone is at 4.7 GHz; the change to 5.3 GHz is made after the
+    # wait, where the line reaches it, in the kept loop as in the written-out one.
+    target = ladder_target(4, clock_ghz=1.0)
+    plain = ControlSystem(controllers=[Controller(drive_lines=[0, 1], readout_lines=[0, 1])])
+
+    def drives(unroll_threshold):
+        @pulse.kernel(unroll_threshold=unroll_threshold)
+        def k(q):
+            d = get_drive_line(q)
+            t = d.tones[(1, 2)]
+            wait(d, 1001)
+            set_frequency(t, 5.3e9)
+            for _ in range(100):
+                drive(d, square(5, 0.1), tone=t)
+                wait(d, 3)
+
+        compiled = pulse.compile(k, control_system=plain, quantum_system=target)
+        program = compiled.lower(target.qudits[0]).export_to_controller()
+        return [
+            (e["start_cycles"], e["phase_rad"]) for e in program["events"] if e["kind"] == "drive"
+        ]
+
+    kept, written = drives(0), drives(10**7)
+    assert [start for start, _ in kept] == [start for start, _ in written]
+    assert [phase for _, phase in kept] == pytest.approx([phase for _, phase in written], abs=1e-9)
+    assert kept[0] == (1001, 0.0)

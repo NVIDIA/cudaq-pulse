@@ -318,6 +318,13 @@ private:
       if (isFrameChange(user))
         if (mlir::Operation *next = nextPulse(user->getResult(0)))
           return next;
+      // A loop that carries the tone plays it next in its body.
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(user))
+        for (auto [init, carried] :
+             llvm::zip_equal(loop.getInitArgs(), loop.getRegionIterArgs()))
+          if (init == tone)
+            if (mlir::Operation *next = nextPulse(carried))
+              return next;
     }
     return nullptr;
   }
