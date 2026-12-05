@@ -65,6 +65,12 @@ def plot_schedule(
 
     Returns:
         matplotlib Figure.
+
+    Example::
+
+        scheduled = kernel.lower(qudit)
+        figure = plot_schedule(scheduled, title="prepare_and_reset")
+        figure.savefig("prepare_and_reset.svg")
     """
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
         events = schedule
@@ -209,6 +215,12 @@ def save_schedule(
         path: The file to write.
         figsize: Figure size (width, height).
         title: Optional figure title.
+
+    Example::
+
+        scheduled = kernel.lower(qudit)
+        path = "schedule.png"
+        save_schedule(scheduled, path)
     """
     if not isinstance(path, (str, os.PathLike)):
         raise InvalidTypeError(

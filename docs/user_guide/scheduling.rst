@@ -799,6 +799,8 @@ time. ``program.segments()`` lists the stretches of the program between
 waits whose length is known only when it runs; a program without such
 waits has one segment, and all of its start cycles are fixed.
 
+.. _schedule-timeline:
+
 ``program.timeline()`` draws the schedule with matplotlib (the ``[viz]``
 extra), one row per line:
 

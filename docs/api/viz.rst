@@ -10,6 +10,10 @@ Plotting needs matplotlib, from the ``[viz]`` extra:
 ``pip install "cudaq-pulse[viz]"``. ``ScheduledKernel.timeline(figsize=, title=)``
 calls ``plot_schedule`` on a compiled module.
 
+The scheduling guide draws a schedule with
+:ref:`program.timeline() <schedule-timeline>`, and
+:example:`16_visualization.py` plots a three-qubit schedule under two policies.
+
 .. autofunction:: cudaq_pulse.viz.plot_schedule
 
 .. autofunction:: cudaq_pulse.viz.save_schedule
