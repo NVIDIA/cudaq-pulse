@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import functools
 import math
-import types
 from typing import Any
 
 import numpy as np
@@ -88,16 +87,14 @@ def simulate_coupled(
 
 def _compiled(system: Any, lowered: Any) -> Any:
     """``simulate._simulate_compiled`` with a CPU backend that maps the
-    pulses on coupling lines of *lowered* with *system*: the same code,
-    reading the backend's name from its own globals."""
-    plain = _simulate._simulate_compiled
-    names = dict(plain.__globals__)
-    names["_CpuBackend"] = functools.partial(_MappingBackend, system, lowered)
-    mapping = types.FunctionType(
-        plain.__code__, names, plain.__name__, plain.__defaults__, plain.__closure__
+    pulses on coupling lines of *lowered* with *system*, passed in as its
+    ``cpu_backend``. The function itself runs: free-threaded CPython caches
+    the globals a code object reads, so a copy of its code with other
+    globals may read the wrong names under load."""
+    return functools.partial(
+        _simulate._simulate_compiled,
+        cpu_backend=functools.partial(_MappingBackend, system, lowered),
     )
-    mapping.__kwdefaults__ = plain.__kwdefaults__
-    return mapping
 
 
 class _MappingBackend(_simulate._CpuBackend):

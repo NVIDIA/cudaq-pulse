@@ -1717,6 +1717,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A program with a coupling line simulates correctly on free-threaded
+  CPython.** Its simulation ran a copy of the simulate function: the same
+  code object with other globals. Free-threaded CPython 3.14 caches the
+  globals a code object reads, so with several threads under load the copy
+  sometimes read the other function's names and failed with a `NameError`
+  or a `TypeError`. The backend that maps the coupling line's pulses is now
+  passed to the simulate function itself (#628).
+
 - **The compact controller export plays a loop that sets a tone's phase
   at the phases it has.** In `export_to_controller(version=2)`, a loop kept
   as a loop took each pulse's `phase_step_rad` from its first two

@@ -1775,3 +1775,34 @@ def test_each_kind_of_callable_controls_as_the_ready_made_one(control):
     )
     np.testing.assert_allclose(simulated(control), reference, atol=1e-12)
     assert np.real(reference[2, 2]) > 0.01
+
+
+def test_a_coupled_simulation_runs_no_copy_of_the_simulate_code(monkeypatch):
+    # Free-threaded CPython caches global lookups per code object: a function
+    # made from the code of _simulate_compiled with other globals may read the
+    # names of the other function's globals under load (issue #628). The
+    # simulation of a coupling line runs _simulate_compiled itself, with its
+    # backend passed in.
+    import types
+
+    from cudaq_pulse.runtime import _coupled
+    from cudaq_pulse.runtime import simulate as _simulate
+
+    made = []
+    compiled = _coupled._compiled
+
+    def spy(*args):
+        made.append(compiled(*args))
+        return made[-1]
+
+    monkeypatch.setattr(_coupled, "_compiled", spy)
+    qs = transmon_surface17(calibration=_my_lab_coupled()).replace(clock_ghz=2.0)
+    alone = _alone(qs.physical_qudits[D4])
+    phase = _phase(alone)
+    assert len(made) == 1
+    assert not (
+        isinstance(made[0], types.FunctionType)
+        and made[0].__code__ is _simulate._simulate_compiled.__code__
+    )
+    monkeypatch.undo()
+    assert _phase(alone) == phase

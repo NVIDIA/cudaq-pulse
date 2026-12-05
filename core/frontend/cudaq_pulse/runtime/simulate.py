@@ -1033,6 +1033,7 @@ def _simulate_compiled(
     readout: str = "ideal",
     latency_branching: bool = False,
     sampled: bool = False,
+    cpu_backend: Callable[..., _Backend] | None = None,
 ) -> SimulationResult:
     # A cached specialization's module is shared by every call of it, from
     # any thread: an interval sets the module attributes it lowers with and
@@ -1116,7 +1117,7 @@ def _simulate_compiled(
         state = _thermal_state(target, qudits, dims, state)
     engine: _Backend
     if backend == "cpu":
-        engine = _CpuBackend(module, dims, dt_ns, base, lock, arguments)
+        engine = (cpu_backend or _CpuBackend)(module, dims, dt_ns, base, lock, arguments)
     else:
         # A program with classical calls lowers only with their answers
         # bound: the backend lowers its placeholders, as each interval does.
