@@ -54,7 +54,10 @@
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Passes.h"
+
+#include "ContextDialects.h"
 
 namespace pulse {
 /// The rules a function a pulse.call runs keeps (PulseCallCheck.cpp).
@@ -103,8 +106,12 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
                                               const std::string &what) {
   DiagnosticCollector diagnostics(ctx);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, ctx);
-  if (!module)
+  if (!module) {
+    // A module that takes an expectation, read again by the caller in a
+    // context with the simulation dialect.
+    requireSimulationDialect(text, ctx);
     diagnostics.fail(what);
+  }
   return module;
 }
 
@@ -856,8 +863,12 @@ public:
       // names the link it gets.
       if (llvm::none_of(op->getResultTypes(), isHandle))
         return;
-      if (!dialect || dialect->getNamespace() != "classical")
+      if (!dialect || dialect->getNamespace() != "classical") {
+        // An expectation passes its lines on, as an op of the Pulse dialect.
+        if (mlir::isa<simulation::ExpectationOp>(op))
+          return;
         refuseMade(op, entry);
+      }
       if (op->getName().getStringRef() != "classical.get_link")
         return;
       if (auto stated = op->getAttrOfType<mlir::IntegerAttr>("device")) {
@@ -905,7 +916,10 @@ public:
             (attribute.getName().getValue() == "classical.variable" &&
              isRunTimeWait(op, marked)) ||
             llvm::is_contained(own, attribute.getName()) ||
-            isDrivePhase(op, attribute))
+            isDrivePhase(op, attribute) ||
+            // A statement's qudits and line offsets are the program's.
+            (attribute.getName().getValue().starts_with("simulation.") &&
+             mlir::isa<simulation::ExpectationOp>(op)))
           attributes.append(attribute);
       op->setAttrs(attributes);
     });

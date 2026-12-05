@@ -54,8 +54,8 @@ def phase_change(page) -> None:
 
 def tomography_axes(page) -> dict:
     """One step per axis of ``t_tomography``: the pulse that turns the axis onto
-    Z changes, and the readout reads what the page's ``expectation`` gives."""
-    q, kernel, expectation = page["qubit"], page["t_tomography"], page["expectation"]
+    Z changes, and the readout reads what the page's ``bloch_component`` gives."""
+    q, kernel, bloch_component = page["qubit"], page["t_tomography"], page["bloch_component"]
     turns = {"X": ("−Y90", "turns +X onto Z"), "Y": ("X90", "turns +Y onto Z")}
     steps, lanes, end = [], None, 0.0
     for axis, name in enumerate(AXES):
@@ -66,7 +66,7 @@ def tomography_axes(page) -> dict:
         (read,) = [s for s in compiled["spans"] if s["role"] == "readout"]
         spans = {"prep": [drives[0]["a"], drives[0]["b"]], "read": [read["a"], read["b"]]}
         spans["turn"] = [drives[1]["a"], drives[1]["b"]] if len(drives) > 1 else None
-        value = expectation(pulse.simulate(kernel, q, axis, initial_state=page["ground"]))
+        value = bloch_component(pulse.simulate(kernel, q, axis, initial_state=page["ground"]))
         if name in turns:
             word, does = turns[name]
             label = f"{name} axis: {word} {does}"
@@ -111,10 +111,10 @@ def _t_mark(compiled: dict) -> str:
 
 
 def bloch_vector(page) -> None:
-    q, kernel, expectation = page["qubit"], page["t_tomography"], page["expectation"]
+    q, kernel, bloch_component = page["qubit"], page["t_tomography"], page["bloch_component"]
     bloch = np.array(
         [
-            expectation(pulse.simulate(kernel, q, axis, initial_state=page["ground"]))
+            bloch_component(pulse.simulate(kernel, q, axis, initial_state=page["ground"]))
             for axis in range(3)
         ]
     )
@@ -434,15 +434,17 @@ def _place(nodes: list[dict]) -> int:
 
 
 def _rows(page):
-    q, tomography, expectation, fidelity = (
+    q, tomography, bloch_component, fidelity = (
         page["qubit"],
         page["t_tomography"],
-        page["expectation"],
+        page["bloch_component"],
         page["fidelity"],
     )
 
     def unheralded(**start):
-        bloch = np.array([expectation(pulse.simulate(tomography, q, a, **start)) for a in range(3)])
+        bloch = np.array(
+            [bloch_component(pulse.simulate(tomography, q, a, **start)) for a in range(3)]
+        )
         return fidelity(bloch)
 
     starts = [

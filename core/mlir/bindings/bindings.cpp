@@ -91,6 +91,8 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
+
 #include "ContextDialects.h"
 #include "DetectorLeases.h"
 #include "HoldWaits.h"
@@ -207,6 +209,7 @@ constexpr int kOpSite = 43;
 constexpr int kOpStandIn = 46;
 constexpr int kOpLeavePoint = 47;
 constexpr int kOpLeaveValues = 48;
+constexpr int kOpExpectation = 49;
 // A payload length of 0xFF means the length is in the next word.
 constexpr int kExtendedPayload = 0xFF;
 
@@ -255,7 +258,22 @@ struct InvalidValue : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+/// A program that takes expectations, met by a walk that does not take
+/// them: the simulation takes such a program on a path of its own
+/// (runtime/_expectations.py). `_ExpectationsHeldError` of the simulation
+/// module in Python.
+struct ExpectationsHeld : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+/// A program the compiler refuses as written; CompilationError in Python.
+struct Refused : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
 CUDAQ_PULSE_MESSAGE_TEXT constexpr char kErrorsModule[] = "cudaq_pulse._errors";
+CUDAQ_PULSE_MESSAGE_TEXT constexpr char kCompilationError[] =
+    "CompilationError";
 CUDAQ_PULSE_MESSAGE_TEXT constexpr char kExecutionError[] = "ExecutionError";
 CUDAQ_PULSE_MESSAGE_TEXT constexpr char kInvalidValueError[] =
     "InvalidValueError";
@@ -644,8 +662,10 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
                                               const std::string &what) {
   DiagnosticCollector diagnostics(ctx);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, ctx);
-  if (!module)
+  if (!module) {
+    cudaq_pulse::requireSimulationDialect(text, ctx);
     diagnostics.fail(what);
+  }
   return module;
 }
 
@@ -5500,6 +5520,18 @@ public:
   std::optional<Measurement>
   next_measurement(const std::vector<std::vector<int64_t>> &path) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
+    // A program that takes expectations is simulated on a path of its own.
+    if (simulation::loaded()) [[unlikely]]
+      if (!expectations().empty())
+        throw ExpectationsHeld("the program takes expectations");
+    return measurement_after(path);
+  }
+
+  /// next_measurement, for the path that simulates a program that takes
+  /// expectations (runtime/_expectations.py): the walk passes over them.
+  std::optional<Measurement>
+  measurement_after(const std::vector<std::vector<int64_t>> &path) {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
     auto readouts = readoutOps();
     pulse::Path chosen = toPath(path, readouts);
     double clockGHz = clock();
@@ -5530,6 +5562,47 @@ public:
     if (!walker.run(function))
       walkFailed(walker);
     return next;
+  }
+
+  /// (number, operator name, qudits, start cycles, readouts before) of each
+  /// expectation the program takes, in program order: the qudits are those
+  /// whose lines it takes, in the order it takes them (-1 for a qudit not
+  /// bound yet); the start is -1 where it is not placed; the readouts before
+  /// it are the readout ops that come before it in program order. Each one
+  /// stands directly in the function: the schedule passes take no other yet.
+  using ExpectationStop =
+      std::tuple<int64_t, std::string, std::vector<int64_t>, int64_t, int64_t>;
+  std::vector<ExpectationStop> expectations() {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    std::vector<ExpectationStop> found;
+    pulse::AllocationTracer trace;
+    int64_t readouts = 0;
+    module_->walk([&](mlir::Operation *op) {
+      if (mlir::isa<pulse::ReadoutOp>(op) ||
+          op->getName().getStringRef() == "pulse.iq_acquire") {
+        ++readouts;
+        return;
+      }
+      auto expectation = mlir::dyn_cast<simulation::ExpectationOp>(op);
+      if (!expectation)
+        return;
+      std::vector<int64_t> qudits;
+      if (auto named =
+              op->getAttrOfType<mlir::DenseI64ArrayAttr>(simulation::kQudits))
+        qudits.assign(named.asArrayRef().begin(), named.asArrayRef().end());
+      else
+        for (mlir::Value line : op->getOperands()) {
+          int64_t qudit = -1;
+          if (auto *allocation = trace(line))
+            qudit = pulse::quditOf(allocation);
+          if (llvm::find(qudits, qudit) == qudits.end())
+            qudits.push_back(qudit);
+        }
+      found.emplace_back(static_cast<int64_t>(expectation.getNumber()),
+                         expectation.getOperatorName().str(), std::move(qudits),
+                         expectation.getStartCycles().value_or(-1), readouts);
+    });
+    return found;
   }
 
   /// The loops that run out their budget (pulse.run_out), in program order.
@@ -7457,6 +7530,61 @@ private:
   }
 };
 
+/// The shared contexts of the programs that take expectations: made as
+/// SharedContextPool's, with the simulation dialect loaded as well, and
+/// retired at the same limits. A builder takes one when the program it
+/// builds or reads turns out to hold an expectation; no other program
+/// reaches one, so the contexts every other program is built in never load
+/// the dialect. Made on first use, as is its handling of forks (that of
+/// SharedContextPool::handleForks).
+class SimulationContextPool {
+public:
+  /// A context with the simulation dialect, charged `words` packed words.
+  static std::shared_ptr<mlir::MLIRContext> acquire(int64_t words) {
+    const SharedContextPool::Budget limits = SharedContextPool::budget();
+    static std::once_flag forks;
+    std::call_once(forks, [] {
+      pthread_atfork([] { lock().lock(); }, [] { lock().unlock(); },
+                     [] {
+                       State &pool = state();
+                       if (pool.current)
+                         new std::shared_ptr<mlir::MLIRContext>(
+                             std::move(pool.current));
+                       pool.uses = 0;
+                       pool.words = 0;
+                       lock().unlock();
+                     });
+    });
+    std::lock_guard<std::mutex> guard(lock());
+    State &pool = state();
+    if (!pool.current || ++pool.uses > limits.modules ||
+        pool.words >= limits.words) {
+      pool.current = makeContext(cudaq_pulse::simulationContextDialects());
+      pool.current->loadAllAvailableDialects();
+      pool.uses = 1;
+      pool.words = 0;
+    }
+    pool.words += words;
+    return pool.current;
+  }
+
+private:
+  struct State {
+    std::shared_ptr<mlir::MLIRContext> current;
+    int64_t uses = 0;
+    int64_t words = 0;
+  };
+  static std::mutex &lock() {
+    static std::mutex mutex;
+    return mutex;
+  }
+  // Never destroyed, as SharedContextPool's.
+  static State &state() {
+    static auto *pool = new State();
+    return *pool;
+  }
+};
+
 bool isTimedPulseType(mlir::Type type) {
   return mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType,
                    pulse::ToneType, pulse::MeasurementType>(type) ||
@@ -7675,6 +7803,9 @@ public:
     const int64_t *d = stream.data();
     const size_t len = stream.shape(0);
     SharedContextPool::charge(ctx_.get(), static_cast<int64_t>(len));
+  // Where the decoding starts again in a context with the simulation dialect
+  // (kOpExpectation): everything below is made anew.
+  decode:
     auto loc = builder_->getUnknownLoc();
 
     if (clock_ghz <= 0.0)
@@ -7777,6 +7908,7 @@ public:
     llvm::SmallVector<mlir::Operation *> kernelReadouts;
     bool branched = false;
     bool copyable = false;
+    bool tookExpectation = false;
 
     auto bind = [&](int64_t vid, mlir::Value v) {
       ssa[vid] = v;
@@ -8754,6 +8886,50 @@ public:
         break;
       }
 
+      case kOpExpectation: {
+        // [n, (in, out, line type) per line, number, name bytes, name words,
+        // and, where a qudit it names has no line yet: k, the k qudits it
+        // names in order]
+        if (plen < 3 || p[0] < 0 || 3 + 3 * p[0] > plen)
+          throw std::invalid_argument("packed: malformed expectation");
+        int64_t n = p[0];
+        int64_t number = p[1 + 3 * n], bytes = p[2 + 3 * n];
+        int64_t named = 3 + 3 * n + (bytes + 7) / 8;
+        if (number < 0 || bytes < 0 || plen < named ||
+            (plen > named && plen != named + 1 + p[named]) ||
+            (n == 0 && plen == named))
+          throw std::invalid_argument("packed: malformed expectation");
+        // Only a context of a program that takes expectations has the
+        // simulation dialect: the program is built again from its first
+        // record in one (SimulationContextPool).
+        if (!ctx_->getLoadedDialect<simulation::SimulationDialect>()) {
+          takeSimulationContext(static_cast<int64_t>(len));
+          goto decode;
+        }
+        llvm::SmallVector<mlir::Value> lines;
+        llvm::SmallVector<mlir::Type> types;
+        for (int64_t j = 0; j < n; ++j) {
+          lines.push_back(look(p[1 + 3 * j]));
+          types.push_back(p[3 + 3 * j] == 1 ? mlir::Type(readoutTy)
+                                            : mlir::Type(driveTy));
+        }
+        auto expectation = simulation::ExpectationOp::create(
+            *builder_, loc, types, lines, static_cast<uint64_t>(number),
+            llvm::StringRef(reinterpret_cast<const char *>(p + 3 + 3 * n),
+                            static_cast<size_t>(bytes)),
+            /*start_cycles=*/{}, /*duration_cycles=*/{},
+            /*period_cycles=*/{});
+        if (plen > named)
+          expectation->setAttr(
+              simulation::kQudits,
+              builder_->getDenseI64ArrayAttr(
+                  llvm::ArrayRef<int64_t>(p + named + 1, p[named])));
+        for (int64_t j = 0; j < n; ++j)
+          bind(p[2 + 3 * j], expectation.getResult(j));
+        tookExpectation = true;
+        break;
+      }
+
       case kOpWait: {
         requirePayload(3);
         mlir::Value lineVal = look(p[0]);
@@ -9216,6 +9392,8 @@ public:
       pulse::runOutLeaveIf(leave);
 
     mlir::func::ReturnOp::create(*builder_, loc);
+    if (tookExpectation) [[unlikely]]
+      dropUntouchedLines(owningModule.get());
     // The kernel's numbers of its readouts, before any pass can copy one:
     // a copy (in both arms of an if, out of a peeled or unrolled loop)
     // reports as the readout the kernel made. Where no pass can copy one, a
@@ -9240,8 +9418,20 @@ public:
   PulseModule load(const std::string &module, const std::string &source,
                    bool runTime, const std::vector<std::string> &rewrites) {
     std::lock_guard<std::mutex> guard(lock_);
-    SharedContextPool::charge(
-        ctx_.get(), static_cast<int64_t>((module.size() + source.size()) / 8));
+    const auto words =
+        static_cast<int64_t>((module.size() + source.size()) / 8);
+    SharedContextPool::charge(ctx_.get(), words);
+    try {
+      return read(module, source, runTime, rewrites);
+    } catch (const cudaq_pulse::NeedsSimulationDialect &) {
+      takeSimulationContext(words);
+    }
+    return read(module, source, runTime, rewrites);
+  }
+
+  /// The module of load(), read into this builder's context.
+  PulseModule read(const std::string &module, const std::string &source,
+                   bool runTime, const std::vector<std::string> &rewrites) {
     PulseModule result(
         ctx_, parseModule(module, ctx_.get(), "cannot read a pickled module"));
     if (!source.empty())
@@ -9267,14 +9457,32 @@ public:
       throw nb::python_error();
     return nb::steal(made);
   }
+  /// `read()`, again in a context with the simulation dialect where the
+  /// module holds an expectation and this builder's context does not have
+  /// the dialect.
+  template <typename Read>
+  static auto reading(PulseModuleBuilder &self, Read read) {
+    try {
+      return read();
+    } catch (const cudaq_pulse::NeedsSimulationDialect &) {
+      self.takeSimulationContext(0);
+    }
+    return read();
+  }
   nb::object load_callables(nb::handle module) {
-    return loaded(cudaq_pulse::loader::callables(ctx_.get(), module.ptr()));
+    return reading(*this, [&] {
+      return loaded(cudaq_pulse::loader::callables(ctx_.get(), module.ptr()));
+    });
   }
   nb::object load_link_names(nb::handle module) {
-    return loaded(cudaq_pulse::loader::linkNames(ctx_.get(), module.ptr()));
+    return reading(*this, [&] {
+      return loaded(cudaq_pulse::loader::linkNames(ctx_.get(), module.ptr()));
+    });
   }
   nb::object load_submissions(nb::handle module) {
-    return loaded(cudaq_pulse::loader::submissions(ctx_.get(), module.ptr()));
+    return reading(*this, [&] {
+      return loaded(cudaq_pulse::loader::submissions(ctx_.get(), module.ptr()));
+    });
   }
   PulseModule load_function(nb::handle module, nb::handle entry,
                             double clock_ghz, int64_t qudits,
@@ -9283,15 +9491,213 @@ public:
     Py_ssize_t size =
         PyBytes_Check(module.ptr()) ? PyBytes_Size(module.ptr()) : 0;
     SharedContextPool::charge(ctx_.get(), static_cast<int64_t>(size / 8));
-    PulseModule loaded(ctx_,
-                       cudaq_pulse::loader::function(
-                           ctx_.get(), module.ptr(), entry.ptr(), clock_ghz,
-                           qudits, latencies.ptr(), keys.ptr(), devices.ptr()));
-    loaded.noteCalls();
-    return loaded;
+    return reading(*this, [&] {
+      PulseModule loaded(ctx_, cudaq_pulse::loader::function(
+                                   ctx_.get(), module.ptr(), entry.ptr(),
+                                   clock_ghz, qudits, latencies.ptr(),
+                                   keys.ptr(), devices.ptr()));
+      loaded.noteCalls();
+      return loaded;
+    });
   }
 
 private:
+  /// Each expectation of `module` lets go of the lines that nothing but
+  /// statements touch (fetched, and used by nothing after them): the program
+  /// then holds the lines it would hold without them, which the passes drop
+  /// as they drop any line nothing uses. A statement of a qudit that
+  /// nothing but statements touches is refused.
+  /// Whether the program holds `qudit` (its qref): whether an op other than
+  /// a statement takes one of its lines or tones anywhere, before or after
+  /// any statement (a drive, a readout, a wait, a sync, a phase change, an
+  /// arm of a branch). Every use of each value is followed, through the
+  /// statements, which give each line back.
+  static bool heldAnywhere(mlir::Value qudit) {
+    llvm::SmallVector<mlir::Operation *> fetches;
+    for (mlir::Operation *fetch : qudit.getUsers())
+      if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(fetch))
+        fetches.push_back(fetch);
+    return heldBy(fetches);
+  }
+
+  /// heldAnywhere() of the qudit numbered `index` in `module`, which a
+  /// statement names without taking a line of it.
+  static bool heldAnywhere(mlir::ModuleOp module, int64_t index) {
+    llvm::SmallVector<mlir::Operation *> fetches;
+    module.walk([&](mlir::Operation *op) {
+      if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(op) &&
+          pulse::quditOf(op) == index)
+        fetches.push_back(op);
+    });
+    return heldBy(fetches);
+  }
+
+  /// Whether an op other than a statement takes a result of `fetches`, the
+  /// line acquisitions of one qudit, through the statements.
+  static bool heldBy(llvm::ArrayRef<mlir::Operation *> fetches) {
+    llvm::SmallVector<mlir::Value> work;
+    for (mlir::Operation *fetch : fetches)
+      llvm::append_range(work, fetch->getResults());
+    llvm::DenseSet<mlir::Value> seen;
+    while (!work.empty()) {
+      mlir::Value value = work.pop_back_val();
+      if (!seen.insert(value).second)
+        continue;
+      for (mlir::OpOperand &use : value.getUses()) {
+        auto statement =
+            mlir::dyn_cast<simulation::ExpectationOp>(use.getOwner());
+        if (!statement)
+          return true;
+        work.push_back(statement->getResult(use.getOperandNumber()));
+      }
+    }
+    return false;
+  }
+
+  [[gnu::cold, gnu::noinline]] static void
+  dropUntouchedLines(mlir::ModuleOp module) {
+    llvm::SmallVector<simulation::ExpectationOp> found;
+    module.walk([&](simulation::ExpectationOp op) { found.push_back(op); });
+    // The last first: a line it lets go of may leave an earlier one's
+    // result unused.
+    for (simulation::ExpectationOp op : llvm::reverse(found)) {
+      unsigned count = op->getNumOperands();
+      auto untouched = [&](unsigned i) {
+        if (!op->getResult(i).use_empty())
+          return false;
+        // Back through the statements before it to where the line came from.
+        mlir::Value line = op->getOperand(i);
+        mlir::Operation *from = line.getDefiningOp();
+        while (from && mlir::isa<simulation::ExpectationOp>(from)) {
+          unsigned at = mlir::cast<mlir::OpResult>(line).getResultNumber();
+          line = from->getOperand(at);
+          from = line.getDefiningOp();
+        }
+        return from &&
+               mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(from);
+      };
+      pulse::AllocationTracer trace;
+      // The qudit (its qref) whose line operand `i` is.
+      auto quditOf = [&](unsigned i) -> mlir::Value {
+        mlir::Operation *fetch = trace(op->getOperand(i));
+        return fetch && fetch->getNumOperands() ? fetch->getOperand(0)
+                                                : mlir::Value();
+      };
+      // A qudit whose lines only statements take is refused: the program
+      // without them does not have it.
+      for (unsigned i = 0; i < count; ++i) {
+        mlir::Operation *fetch = trace(op->getOperand(i));
+        if (!fetch || heldAnywhere(fetch->getOperand(0)))
+          continue;
+        int64_t index = pulse::quditOf(fetch);
+        std::string which =
+            index >= 0 ? "qudit " + std::to_string(index) : "a qudit";
+        throw Refused("expectation of " + which +
+                      ", on which the program does nothing: use one of its "
+                      "lines (drive it, read it out, wait on it), or take "
+                      "the expectation of a qudit the program uses");
+      }
+      // So is a qudit it names without a line of it (its lines fetched after
+      // it, or none) that nothing but statements takes a line of.
+      if (auto names =
+              op->getAttrOfType<mlir::DenseI64ArrayAttr>(simulation::kQudits))
+        for (int64_t index : names.asArrayRef()) {
+          bool lined = false;
+          for (unsigned i = 0; i < count; ++i)
+            if (mlir::Operation *fetch = trace(op->getOperand(i)))
+              lined |= pulse::quditOf(fetch) == index;
+          if (lined || heldAnywhere(module, index))
+            continue;
+          throw Refused("expectation of qudit " + std::to_string(index) +
+                        ", on which the program does nothing: use one of its "
+                        "lines (drive it, read it out, wait on it), or take "
+                        "the expectation of a qudit the program uses");
+        }
+      llvm::SmallVector<bool> drop(count, false);
+      bool any = false;
+      for (unsigned i = 0; i < count; ++i)
+        drop[i] = untouched(i);
+      // The qudits the statement names, in order, where a qudit may come to
+      // take no line of its own (simulation::kQudits).
+      llvm::SmallVector<int64_t> named;
+      if (auto held =
+              op->getAttrOfType<mlir::DenseI64ArrayAttr>(simulation::kQudits))
+        named.assign(held.asArrayRef().begin(), held.asArrayRef().end());
+      else
+        for (unsigned i = 0; i < count; ++i) {
+          mlir::Operation *fetch = trace(op->getOperand(i));
+          int64_t index = fetch ? pulse::quditOf(fetch) : -1;
+          if (llvm::find(named, index) == named.end())
+            named.push_back(index);
+        }
+      bool keepNames = op->hasAttr(simulation::kQudits);
+      // A qudit all of whose lines would go is driven by nothing: the
+      // program without the statement does not have it.
+      for (unsigned i = 0; i < count; ++i) {
+        if (!drop[i])
+          continue;
+        mlir::Value qudit = quditOf(i);
+        bool kept = false;
+        for (unsigned j = 0; j < count; ++j)
+          kept |= !drop[j] && quditOf(j) && quditOf(j) == qudit;
+        if (!kept) {
+          mlir::Operation *fetch = trace(op->getOperand(i));
+          if (fetch && heldAnywhere(fetch->getOperand(0))) {
+            // Driven only through lines fetched after the statement: the
+            // statement lets go of the lines it took of the qudit, as the
+            // program without it drops them, and names the qudit itself.
+            // A qudit not bound yet keeps its lines.
+            if (llvm::is_contained(named, int64_t{-1})) {
+              for (unsigned j = 0; j < count; ++j)
+                if (quditOf(j) == qudit)
+                  drop[j] = false;
+              continue;
+            }
+            keepNames = true;
+            any = true;
+            continue;
+          }
+          int64_t index = fetch ? pulse::quditOf(fetch) : -1;
+          std::string which =
+              index >= 0 ? "qudit " + std::to_string(index) : "a qudit";
+          throw Refused("expectation of " + which +
+                        ", on which the program does nothing: use one of its "
+                        "lines (drive it, read it out, wait on it), or take "
+                        "the expectation of a qudit the program uses");
+        }
+        any = true;
+      }
+      if (!any)
+        continue;
+      llvm::SmallVector<mlir::Value> lines;
+      llvm::SmallVector<mlir::Type> types;
+      for (unsigned i = 0; i < count; ++i)
+        if (!drop[i]) {
+          lines.push_back(op->getOperand(i));
+          types.push_back(op->getResult(i).getType());
+        }
+      mlir::OpBuilder builder(op);
+      auto kept = simulation::ExpectationOp::create(
+          builder, op.getLoc(), types, lines, op.getNumber(),
+          op.getOperatorName(),
+          // Read as built: not placed yet.
+          /*start_cycles=*/{}, /*duration_cycles=*/{}, /*period_cycles=*/{});
+      if (keepNames)
+        kept->setAttr(simulation::kQudits, builder.getDenseI64ArrayAttr(named));
+      for (unsigned i = 0, k = 0; i < count; ++i)
+        if (!drop[i])
+          op->getResult(i).replaceAllUsesWith(kept->getResult(k++));
+      op->erase();
+    }
+  }
+
+  /// Builds and reads from now on in a context of SimulationContextPool,
+  /// charged `words` packed words: the program holds an expectation.
+  [[gnu::cold, gnu::noinline]] void takeSimulationContext(int64_t words) {
+    ctx_ = SimulationContextPool::acquire(words);
+    builder_ = std::make_unique<mlir::OpBuilder>(ctx_.get());
+  }
+
   std::shared_ptr<mlir::MLIRContext> ctx_;
   std::unique_ptr<mlir::OpBuilder> builder_;
   std::mutex lock_;
@@ -9498,8 +9904,15 @@ public:
   PulseModule parse_to_module(const std::string &mlir_text) {
     auto ctx = makeContext(registry_);
     ctx->loadAllAvailableDialects();
-    auto module =
-        parseModule(mlir_text, ctx.get(), "Failed to parse MLIR text");
+    mlir::OwningOpRef<mlir::ModuleOp> module;
+    try {
+      module = parseModule(mlir_text, ctx.get(), "Failed to parse MLIR text");
+    } catch (const cudaq_pulse::NeedsSimulationDialect &) {
+      // A text that takes expectations: the context is this call's own, so
+      // it loads the dialect before any other thread can reach it.
+      ctx->getOrLoadDialect<simulation::SimulationDialect>();
+      module = parseModule(mlir_text, ctx.get(), "Failed to parse MLIR text");
+    }
     PulseModule parsed(ctx, std::move(module));
     parsed.noteCalls();
     return parsed;
@@ -9619,6 +10032,20 @@ NB_MODULE(_cudaq_pulse_native, m) {
           setFrontendError(kExecutionError, PyExc_RuntimeError, e.what());
         } catch (const InvalidValue &e) {
           setFrontendError(kInvalidValueError, PyExc_ValueError, e.what());
+        } catch (const Refused &e) {
+          setFrontendError(kCompilationError, PyExc_RuntimeError, e.what());
+        } catch (const ExpectationsHeld &e) {
+          PyObject *simulation =
+              PyImport_ImportModule("cudaq_pulse.runtime.simulate");
+          PyObject *type =
+              simulation
+                  ? PyObject_GetAttrString(simulation, "_ExpectationsHeldError")
+                  : nullptr;
+          if (!type)
+            PyErr_Clear();
+          PyErr_SetString(type ? type : PyExc_RuntimeError, e.what());
+          Py_XDECREF(type);
+          Py_XDECREF(simulation);
         }
       });
 
@@ -9787,6 +10214,29 @@ NB_MODULE(_cudaq_pulse_native, m) {
            nb::arg("outcome") = -1, nb::call_guard<nb::gil_scoped_release>(),
            "Every drive on a path with the frame it plays with, and the "
            "frame each line's tone ends in")
+      .def(
+          "expectation_stops",
+          [](PulseModule &self, nb::object path) -> nb::object {
+            if (path.is_none()) {
+              std::vector<PulseModule::ExpectationStop> found;
+              {
+                nb::gil_scoped_release released;
+                found = self.expectations();
+              }
+              return nb::cast(std::move(found));
+            }
+            auto entries = nb::cast<std::vector<std::vector<int64_t>>>(path);
+            std::optional<PulseModule::Measurement> next;
+            {
+              nb::gil_scoped_release released;
+              next = self.measurement_after(entries);
+            }
+            return nb::cast(std::move(next));
+          },
+          nb::arg("path").none(),
+          "Of a program that takes expectations: with path None, (number, "
+          "operator name, qudits, start cycles, readouts before) of each; "
+          "else next_measurement on path, passing over them")
       .def("next_measurement", &PulseModule::next_measurement,
            nb::call_guard<nb::gil_scoped_release>(),
            "The next measurement without an outcome on a path", nb::arg("path"))

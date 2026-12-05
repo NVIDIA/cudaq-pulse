@@ -116,7 +116,19 @@ def described(value: Any, readouts: dict[int, int], name: str) -> Any:
                 return item
         if any(isinstance(i, (_Measured, _Sequence)) for i in items):
             return _Sequence(_Keyed(tuple(value)), items)  # type: ignore[arg-type]
+    elif kind is _TAKEN:
+        # A kernel that takes expectations: what it returned, described, with
+        # every statement's operator (kernel._expectation.Taken).
+        returned = value.value
+        return _TAKEN(
+            None if returned is None else described(returned, readouts, name), value.operators
+        )
     return value
+
+
+# kernel._expectation.Taken, set when that module is first loaded (by a
+# kernel's first expectation): until then no value is one.
+_TAKEN: Any = None
 
 
 def _selected(value: Selection, readouts: dict[int, int], name: str) -> Any:

@@ -91,6 +91,7 @@
 #include "cudaq-pulse/Analysis/Execution.h"
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Passes.h"
 
 #include "llvm/ADT/MapVector.h"
@@ -632,6 +633,9 @@ private:
       reads.push_back(branch.elseYield().getOperand(index));
     } else if (auto sync = mlir::dyn_cast<pulse::SyncOp>(def)) {
       llvm::append_range(reads, sync.getLines());
+    } else if (mlir::isa<simulation::ExpectationOp>(def)) {
+      // A statement gives each line back as it came in.
+      reads.push_back(def->getOperand(index));
     }
   }
 
@@ -732,6 +736,9 @@ private:
     if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp,
                   pulse::ToneOp>(def))
       return Time{};
+    // A statement gives each line back free where it came in.
+    if (mlir::isa<simulation::ExpectationOp>(def))
+      return freeAt(def->getOperand(index));
     return std::nullopt;
   }
 

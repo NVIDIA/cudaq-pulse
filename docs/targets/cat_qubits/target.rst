@@ -426,13 +426,16 @@ pairs, and resets each ancilla that read 1.
    .. code-block:: python
       :class: fragment
 
+      def photons(a):
+          return a.conj().T @ a
+
       @pulse.kernel(unroll_threshold=0)
       def memory(c0, b0, c1, b1, c2, b2, a01, a12, rounds: int):
           prepare_plus(c0, b0); prepare_plus(c1, b1); prepare_plus(c2, b2)
           for _ in range(rounds):
               s01 = measure_xx(c0, b0, c1, b1, a01)
               s12 = measure_xx(c1, b1, c2, b2, a12)
-              n = expectation(c1, lambda a: a.conj().T @ a)    # photons, every round
+              n = expectation(c1, photons)    # every round
               if s01:
                   X(a01)
               if s12:
@@ -490,7 +493,7 @@ How it maps onto the library
    * - A value read from the simulated state
      - ``expectation(q, operator)`` in the kernel; the code states'
        density matrix from ``result.code_state(qudit)``
-     - Planned
+     - Built, outside loops and ifs
    * - The shipped system
      - ``pulse.quantum_system("cat_chain:3")``, made by a function when its
        name is looked up; :doc:`cat_chain` will show its numbers

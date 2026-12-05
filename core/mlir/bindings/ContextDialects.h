@@ -20,6 +20,8 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/IR/OwningOpRef.h"
 
+#include <stdexcept>
+
 namespace mlir {
 class PassManager;
 } // namespace mlir
@@ -41,11 +43,30 @@ namespace cudaq_pulse {
 /// in it, rather than loading that dialect under the threads using it.
 mlir::DialectRegistry sharedContextDialects();
 
+/// sharedContextDialects() and the simulation dialect, which only the
+/// program of a kernel that takes an expectation holds
+/// (Dialect/Simulation/Simulation.h): the dialects of the shared contexts of
+/// such programs. A shared context of any other program never loads it.
+mlir::DialectRegistry simulationContextDialects();
+
+/// Thrown where parsing text or bytecode that names the simulation dialect
+/// fails in a context without it: a caller that can parses it again in a
+/// context with the dialect; to any other caller it is the refusal of a
+/// program that takes an expectation.
+struct NeedsSimulationDialect : std::runtime_error {
+  NeedsSimulationDialect();
+};
+
+/// Throws NeedsSimulationDialect if `text`, which did not parse in
+/// `context`, names the simulation dialect and `context` has not loaded it.
+void requireSimulationDialect(llvm::StringRef text, mlir::MLIRContext *context);
+
 /// The producer string of the bytecode this extension writes, a pickled
-/// module's and a copy's: it states the source of the Pulse and Classical
-/// dialects the bytecode is written with (cmake/write_dialect_source.cmake),
-/// which load() holds a bytecode module to. Bytecode holds an operation's
-/// properties by position, in the shape of the writer's dialects.
+/// module's and a copy's: it states the source of the Pulse, Classical and
+/// Simulation dialects the bytecode is written with
+/// (cmake/write_dialect_source.cmake), which load() holds a bytecode module
+/// to. Bytecode holds an operation's properties by position, in the shape of
+/// the writer's dialects.
 inline constexpr char kBytecodeProducer[] = "cudaq-pulse cudaq-pulse-dialects="
 #include "cudaq-pulse/Dialect/DialectSource.inc"
     ;

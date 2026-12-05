@@ -86,6 +86,38 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   line under its controller's limit has none; `as_dict()` and system files
   write it `"inf"`, which stays JSON. A control system that states
   neither runs no new check, also in a process where another one does.
+- **`expectation(q, operator)`: a kernel statement a simulation answers, and
+  `result.code_state(qudit)`.**
+  `n = expectation(q, number)`, with `number` a function such as
+  `def number(a): return a.conj().T @ a` defined outside the kernel, takes the
+  expectation value of an operator on a qudit at that point of the program, and
+  `pulse.simulate(...).returned` gives it where the kernel returns it: a float,
+  or a complex number where the operator is not Hermitian. The operator is a
+  function of the qudit's lowering operator, so one program is simulated at any
+  number of levels; of several qudits, `expectation((q0, q1), zz)` takes a
+  function of one lowering operator each, on their joint space in the order
+  named. The statement takes no time: no pulse moves, and the value is taken at
+  the latest of the times the qudit's lines have reached. After a measurement
+  each branch has its own value (`result.branches[i].values`) and the mean is
+  over the branches, weighted by their probability; `result.errors` states
+  each mean's error (0.0 from the density matrix; from trajectories, a bound at
+  the confidence of four standard errors) and `result.counts` the shots, or
+  the probability, it is over. `result.code_state(qudit)` gives the qubit a
+  qudit encodes: its density matrix in levels 0 and 1, normalised, and the
+  leakage outside them. A statement the kernel does not return is simulated
+  too, its values in `branches[i].values` only. Hardware runs nothing for the
+  statement: the schedule and the exports are those of the program without it,
+  two drives the passes join being joined across it (the statement then reads
+  the joined drive where the first one ended); an expectation of a qudit whose
+  lines only statements take is refused when the kernel compiles. In MLIR it is
+  `simulation.expectation`, in a dialect of its own that is loaded only for a
+  program that holds one, so programs without it compile, schedule, simulate
+  and export as before. A statement in a loop or an arm of an if, the GPU
+  backend, `readout="model"`, `branches="sampled"` and classical calls are
+  refused by name for now. The name is not yet in `ops.__all__`: a kernel
+  imports it (`from cudaq_pulse.ops import expectation`). The T-state
+  injection tutorial's helper that reads `<Z>` from the branches is now named
+  `bloch_component`.
 - **`pulse.load` schedules a function that is not scheduled, when asked.**
   `pulse.load(module, entry="shot", qudits=qudits, schedule="asap")` schedules
   the entry under one of `compile`'s policies (`"asap"`, `"alap"`, `"rcp"`,

@@ -37,10 +37,12 @@ add_mlir_dialect_library(CudaqPulsePulseTransforms
   DEPENDS
   CudaqPulsePulseIncGen
   CudaqPulseClassicalIncGen
+  CudaqPulseSimulationIncGen
 
   LINK_LIBS PUBLIC
   CudaqPulsePulse
   CudaqPulseClassical
+  CudaqPulseSimulation
   MLIRIR
   MLIRPass
   MLIRSupport

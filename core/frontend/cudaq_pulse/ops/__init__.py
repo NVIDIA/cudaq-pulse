@@ -255,6 +255,32 @@ def sync(*targets: Line) -> None:
     _require_context("sync")
 
 
+# ── What a simulation reads ─────────────────────────────────────────────
+#
+# Not in __all__ (nor a builtin of the editors' stub) until the statement is
+# built for loops, ifs and several qudits and documented: a kernel imports
+# it from here. It is made by ``kernel._expectation`` when first asked for,
+# so that importing cudaq_pulse makes nothing for it.
+
+if TYPE_CHECKING:
+    import functools
+
+    # expectation(qudit, operator) -> float: the expectation value of
+    # *operator*, a function of the qudit's lowering operator, on *qudit* (or
+    # a tuple of qudits) at this point of the program, as a simulation gives
+    # it (kernel._expectation).
+    expectation: functools.partial[float]
+
+
+def __getattr__(name: str) -> Any:
+    if name == "expectation":
+        from ..kernel._expectation import expectation
+
+        globals()["expectation"] = expectation
+        return expectation
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 # ── Phase / frequency ops ───────────────────────────────────────────────
 
 

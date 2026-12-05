@@ -26,6 +26,7 @@
 #include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
 #include "cudaq-pulse/Dialect/Pulse/PulseDialect.h.inc"
 #include "cudaq-pulse/Dialect/QOp/QOpDialect.h.inc"
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 
 namespace cudaq_pulse {
 
@@ -44,6 +45,25 @@ mlir::DialectRegistry sharedContextDialects() {
   // Left out: the cuDensityMat and LLVM dialects, which only the lowering to
   // LLVM makes. Loading the LLVM dialect is most of loading them all.
   return registry;
+}
+
+mlir::DialectRegistry simulationContextDialects() {
+  mlir::DialectRegistry registry = sharedContextDialects();
+  registry.insert<simulation::SimulationDialect>();
+  return registry;
+}
+
+NeedsSimulationDialect::NeedsSimulationDialect()
+    : std::runtime_error(
+          "the program takes an expectation (simulation.expectation), which "
+          "only pulse.simulate takes: lowering it to the simulator's "
+          "dialects is not built yet") {}
+
+void requireSimulationDialect(llvm::StringRef text,
+                              mlir::MLIRContext *context) {
+  if (simulation::named(text) &&
+      !context->getLoadedDialect(simulation::kDialectName))
+    throw NeedsSimulationDialect();
 }
 
 mlir::OwningOpRef<mlir::ModuleOp>
@@ -80,8 +100,11 @@ copyForLowering(mlir::ModuleOp module,
   // verifies it as it would have verified the original.
   mlir::ParserConfig config(kept.context.get(), /*verifyAfterParse=*/false);
   auto copy = mlir::parseSourceString<mlir::ModuleOp>(bytes, config);
-  if (!copy)
+  if (!copy) {
+    // A program that takes an expectation: refused by name.
+    requireSimulationDialect(bytes, kept.context.get());
     throw std::runtime_error("cannot read the module back from bytecode");
+  }
   return copy;
 }
 

@@ -49,6 +49,8 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/CuDensityMat/CuDensityMatOps.h.inc"
 
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
+
 #include "cudaq-pulse/Transforms/Passes.h"
 
 #include "CudaqPulseOptVersion.h"
@@ -68,10 +70,10 @@
 #include "mlir/Support/FileUtilities.h"
 
 /// The producer string of the bytecode --emit-bytecode writes: it states the
-/// source of the Pulse and Classical dialects the bytecode is written with
-/// (cmake/write_dialect_source.cmake), which pulse.load holds a bytecode
-/// module to. Bytecode holds an operation's properties by position, in the
-/// shape of the writer's dialects.
+/// source of the Pulse, Classical and Simulation dialects the bytecode is
+/// written with (cmake/write_dialect_source.cmake), which pulse.load holds a
+/// bytecode module to. Bytecode holds an operation's properties by position,
+/// in the shape of the writer's dialects.
 static constexpr char kBytecodeProducer[] =
     "cudaq-pulse-opt " CUDAQ_PULSE_VERSION " cudaq-pulse-dialects="
 #include "cudaq-pulse/Dialect/DialectSource.inc"
@@ -142,6 +144,7 @@ int main(int argc, char **argv) {
   registry.insert<classical::ClassicalDialect>();
   registry.insert<qop::QOpDialect>();
   registry.insert<cudm::CuDensityMatDialect>();
+  registry.insert<simulation::SimulationDialect>();
   registry.insert<mlir::func::FuncDialect>();
   registry.insert<mlir::arith::ArithDialect>();
   registry.insert<mlir::scf::SCFDialect>();

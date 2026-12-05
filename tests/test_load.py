@@ -654,7 +654,7 @@ def test_the_dialect_source_is_the_digest_of_the_dialects_definition_files(tmp_p
     files = sorted(
         found.relative_to(root).as_posix()
         for folder in ("include/cudaq-pulse/Dialect", "dialects")
-        for dialect in ("Pulse", "Classical")
+        for dialect in ("Pulse", "Classical", "Simulation")
         for found in (root / "core/mlir" / folder / dialect).rglob("*")
         if found.suffix in (".td", ".h", ".cpp") and found.is_file()
     )

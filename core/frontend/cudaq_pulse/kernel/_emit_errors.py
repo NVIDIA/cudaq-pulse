@@ -33,6 +33,12 @@ def unknown(
 ) -> CompilationError:
     """The error *message* for *name*, with ``did you mean`` the closest of
     *candidates* when one is close."""
+    if name == "expectation" and call:
+        # The statement is a name of cudaq_pulse.ops a kernel imports.
+        return CompilationError(
+            f"{message}: expectation() is imported, as in from cudaq_pulse.ops import expectation",
+            code=code,
+        )
     names = [c for c in dict.fromkeys(candidates) if isinstance(c, str) and not c.startswith("__")]
     close = _closest(name, names)
     if close is None:

@@ -19,6 +19,8 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
 
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
+
 namespace {
 
 static std::optional<int64_t> traceConstantI64(mlir::Value v) {
@@ -94,7 +96,13 @@ struct FuseAdjacentSquareDrives
 
     auto *user = *updatedLine.getUsers().begin();
     auto secondDrive = mlir::dyn_cast<pulse::DriveOp>(user);
-    if (!secondDrive || secondDrive.getLine() != updatedLine)
+    if (!secondDrive) {
+      auto expectation = mlir::dyn_cast<simulation::ExpectationOp>(user);
+      if (!expectation)
+        return mlir::failure();
+      return fuseAcross(firstDrive, firstWf, expectation, rewriter);
+    }
+    if (secondDrive.getLine() != updatedLine)
       return mlir::failure();
 
     auto secondWf =
@@ -155,8 +163,155 @@ struct FuseAdjacentSquareDrives
     if (firstDrive->hasAttr("pulse.written"))
       fusedDrive->setAttr("pulse.written", rewriter.getUnitAttr());
 
+    // A statement after the second drive that reads it part way through
+    // now reads the fused drive, the first drive's length further in.
+    if (simulation::loaded()) [[unlikely]]
+      shiftOffsets(secondDrive.getUpdatedLine(), *dur1, rewriter);
     rewriter.replaceOp(secondDrive, fusedDrive->getResults());
     rewriter.replaceOp(firstDrive, fusedDrive->getResults());
+    return mlir::success();
+  }
+
+  /// The offset of a statement on `line` (simulation::kLineOffsets) of the
+  /// line operand at `index`, 0 where it has none.
+  static int64_t offsetOf(simulation::ExpectationOp expectation,
+                          unsigned index) {
+    auto held = expectation->getAttrOfType<mlir::DenseI64ArrayAttr>(
+        simulation::kLineOffsets);
+    return held ? held[index] : 0;
+  }
+
+  /// Sets the offset of `expectation`'s line operand at `index` to `offset`.
+  static void setOffset(simulation::ExpectationOp expectation, unsigned index,
+                        int64_t offset, mlir::PatternRewriter &rewriter) {
+    unsigned count = expectation->getNumOperands();
+    llvm::SmallVector<int64_t> offsets(count, 0);
+    if (auto held = expectation->getAttrOfType<mlir::DenseI64ArrayAttr>(
+            simulation::kLineOffsets))
+      offsets.assign(held.asArrayRef().begin(), held.asArrayRef().end());
+    offsets[index] = offset;
+    rewriter.modifyOpInPlace(expectation, [&] {
+      expectation->setAttr(simulation::kLineOffsets,
+                           rewriter.getDenseI64ArrayAttr(offsets));
+    });
+  }
+
+  /// The statements that take `line` one after another, each with the index
+  /// of the line among its operands.
+  static llvm::SmallVector<std::pair<simulation::ExpectationOp, unsigned>>
+  statementsOn(mlir::Value line) {
+    llvm::SmallVector<std::pair<simulation::ExpectationOp, unsigned>> chain;
+    while (line.hasOneUse()) {
+      auto expectation =
+          mlir::dyn_cast<simulation::ExpectationOp>(*line.user_begin());
+      if (!expectation)
+        break;
+      unsigned index = 0;
+      while (expectation->getOperand(index) != line)
+        ++index;
+      chain.push_back({expectation, index});
+      line = expectation->getResult(index);
+    }
+    return chain;
+  }
+
+  /// Adds `by` to the offset of each statement that takes `line` part way
+  /// through the drive that gives it.
+  [[gnu::cold, gnu::noinline]] static void
+  shiftOffsets(mlir::Value line, int64_t by, mlir::PatternRewriter &rewriter) {
+    for (auto [expectation, index] : statementsOn(line))
+      if (int64_t offset = offsetOf(expectation, index))
+        setOffset(expectation, index, offset + by, rewriter);
+  }
+
+  /// The fusion of `firstDrive` with the drive after the statements on its
+  /// line (`expectation` the first of them), under the same conditions as
+  /// two drives that follow each other. The fused drive stands where the
+  /// first did, as plain fusion puts it, and the statements keep their
+  /// places, now taking the fused drive's line: each stands the first
+  /// drive's length into it (simulation::kLineOffsets, from the start of the
+  /// drive that gives its line), unless it already stood part way through
+  /// the first drive. So the program plays, is placed and is exported as
+  /// without them.
+  [[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+  fuseAcross(pulse::DriveOp firstDrive, pulse::SquarePulseOp firstWf,
+             simulation::ExpectationOp expectation,
+             mlir::PatternRewriter &rewriter) {
+    (void)expectation;
+    auto chain = statementsOn(firstDrive.getUpdatedLine());
+    mlir::Value through = chain.back().first->getResult(chain.back().second);
+    if (!through.hasOneUse())
+      return mlir::failure();
+    auto secondDrive = mlir::dyn_cast<pulse::DriveOp>(*through.user_begin());
+    if (!secondDrive || secondDrive.getLine() != through)
+      return mlir::failure();
+    auto secondWf =
+        secondDrive.getPulse().getDefiningOp<pulse::SquarePulseOp>();
+    if (!secondWf ||
+        !sameSSAValue(firstWf.getAmpReal(), secondWf.getAmpReal()) ||
+        !sameSSAValue(firstWf.getAmpImag(), secondWf.getAmpImag()))
+      return mlir::failure();
+    if (secondDrive.getTone() != firstDrive.getUpdatedTone() ||
+        !firstDrive.getUpdatedTone().hasOneUse())
+      return mlir::failure();
+    if (secondDrive->getBlock() != firstDrive->getBlock())
+      return mlir::failure();
+    for (auto [statement, index] : chain)
+      if (statement->getBlock() != firstDrive->getBlock())
+        return mlir::failure();
+    if (firstDrive->hasAttr("pulse.written") !=
+        secondDrive->hasAttr("pulse.written"))
+      return mlir::failure();
+    for (mlir::Operation *op = firstDrive->getNextNode(); op != secondDrive;
+         op = op->getNextNode())
+      if (holdsBarrier(op))
+        return mlir::failure();
+    if (phaseAttr(secondDrive, "frame_phase_offset") != 0.0 ||
+        phaseAttr(firstDrive, "phase_offset") !=
+            phaseAttr(secondDrive, "phase_offset"))
+      return mlir::failure();
+    auto dur1 = traceConstantI64(firstWf.getDuration());
+    auto dur2 = traceConstantI64(secondWf.getDuration());
+    if (!dur1 || !dur2)
+      return mlir::failure();
+
+    // The fused drive stands where the first did.
+    rewriter.setInsertionPoint(firstDrive);
+    auto loc = firstDrive.getLoc();
+    auto durConst =
+        mlir::arith::ConstantIntOp::create(rewriter, loc, *dur1 + *dur2, 64);
+    auto fusedWf = pulse::SquarePulseOp::create(
+        rewriter, loc, firstWf.getType(), durConst.getResult(),
+        firstWf.getAmpReal(), firstWf.getAmpImag());
+    auto fusedDrive = pulse::DriveOp::create(
+        rewriter, loc, firstDrive.getUpdatedLine().getType(),
+        firstDrive.getUpdatedTone().getType(), firstDrive.getLine(),
+        fusedWf.getResult(), firstDrive.getTone(), firstDrive.getStartCycles(),
+        *dur1 + *dur2, firstDrive.getPeriodCycles());
+    for (llvm::StringRef name : {"frame_phase_offset", "phase_offset"})
+      if (auto a = firstDrive->getAttr(name))
+        fusedDrive->setAttr(name, a);
+    fusedDrive->setAttr("fused", rewriter.getUnitAttr());
+    if (firstDrive->hasAttr("pulse.written"))
+      fusedDrive->setAttr("pulse.written", rewriter.getUnitAttr());
+
+    // Each statement between them reads the fused drive where the first
+    // ended, or where it read the first drive already.
+    for (auto [statement, index] : chain)
+      if (offsetOf(statement, index) == 0)
+        setOffset(statement, index, *dur1, rewriter);
+    auto [first, index] = chain.front();
+    rewriter.modifyOpInPlace(first, [&, index = index, first = first] {
+      first->setOperand(index, fusedDrive.getUpdatedLine());
+    });
+    // Statements after the second drive that read it part way through read
+    // the fused drive the first drive's length further in.
+    shiftOffsets(secondDrive.getUpdatedLine(), *dur1, rewriter);
+    rewriter.replaceAllUsesWith(secondDrive.getUpdatedLine(), through);
+    rewriter.replaceAllUsesWith(secondDrive.getUpdatedTone(),
+                                fusedDrive.getUpdatedTone());
+    rewriter.eraseOp(secondDrive);
+    rewriter.eraseOp(firstDrive);
     return mlir::success();
   }
 };

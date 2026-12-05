@@ -217,6 +217,83 @@ model declares (three for a transmon); ``levels=2`` simulates qubits, an int
 sets every qudit's levels and a dict by quantum system qudit index sets those it
 names. With three or more levels a transmon includes its anharmonicity.
 
+Expectation values
+~~~~~~~~~~~~~~~~~~
+
+``expectation(q, operator)`` in a kernel takes the expectation value of an
+operator on a qudit at that point of the program. The operator is a function
+of the qudit's lowering operator ``a``, which the simulation calls with ``a``
+at the levels it simulates, so one program is simulated at any number of
+levels. Of several qudits, name them in a tuple and give a function of one
+lowering operator each, on their joint space in the order named. The
+statement takes no time: no pulse moves for it, and the value is taken at the
+latest of the times the qudit's lines have reached, so a pulse written after
+it on a line that is behind may play before that time. ``sync`` the lines
+first when one moment is meant. The kernel returns what the statement gives,
+and ``result.returned`` holds its value: a float, or a complex number where
+the operator is not Hermitian at the simulated levels.
+
+.. code-block:: python
+
+   import numpy as np
+   from cudaq_pulse.ops import expectation
+
+   def number(a):
+       """The photon number: level k counts k."""
+       return a.conj().T @ a
+
+   @pulse.kernel
+   def excite_then_measure(qubit):
+       drive_line = get_drive_line(qubit)
+       readout_line = get_readout_line(qubit)
+       drive(drive_line, square(10 * pulse.ns, math.pi / 20.0))
+       before = expectation(qubit, number)
+       sync(drive_line, readout_line)
+       level = readout(readout_line, square(500 * pulse.ns, 0.05))
+       after = expectation(qubit, number)
+       return level, before, after
+
+   result = pulse.simulate(excite_then_measure.lower(qs.qudits[0]), shots_count=1000)
+   level, before, after = result.returned   # the levels per shot, then two means
+   result.errors      # (None, 0.0, 0.0): the density matrix states no error
+   result.counts      # (None, 1000, 1000): the shots each mean is over
+   result.branches[0].values   # (before, after) on the branch that read 0
+   assert result.branches[0].values[1] < 1e-9   # which holds no photon after
+   qubit = result.code_state(qs.qudits[0])
+   qubit.density_matrix        # 2 x 2 in levels 0 and 1, of trace 1
+   qubit.leakage               # the population of level 2
+
+The mean of a statement after a measurement is over the branches,
+weighted by their probability; ``result.counts`` gives the weight each mean
+is over (the shots that reached it, or their probability without
+``shots_count``), and each branch's ``values`` holds its own value of each
+statement, returned or not, ordered by the statement's number (its place
+among the kernel's statements). ``result.postselect(...)`` gives the means over the branches it
+keeps. ``result.errors`` states each mean's error: 0.0 from the density
+matrix; from trajectories, a bound at the confidence of four standard errors
+(four standard errors where at least 30 trajectories carry the mean, else the
+larger of that and an empirical Bernstein bound). A trajectory's value is not
+a measurement outcome: only the mean over the trajectories estimates the
+ensemble's value.
+
+``result.code_state(qudit)`` is the qubit a qudit encodes, in levels 0 and 1:
+its density matrix normalised to those two levels, and the probability
+outside them, with every other qudit traced out.
+
+Hardware runs nothing for the statement: the exports and controllers take
+the program as if it were not there. In MLIR it is ``simulation.expectation``,
+in a dialect of its own that a program loads only when it holds one. A
+statement in a loop or in an arm of an ``if``, a kernel called with a schedule
+of its own, the GPU backend, ``readout="model"``, ``branches="sampled"`` and
+classical calls are refused by name for now. Two square drives that the
+passes join into one are joined across a statement too, which then reads the
+joined drive where the first one ended. A statement the kernel does not return
+is simulated as well: its values are in each branch's ``values``. Where a
+qudit's lines are fetched never moves a statement. An expectation of a qudit
+whose lines only statements take (no drive, readout, wait, sync or phase
+change) is refused when the kernel compiles; a qudit the program only waits
+on is left to decay.
+
 What is not modeled
 -------------------
 
@@ -235,8 +312,9 @@ What is not modeled
 - With two levels a qudit's anharmonicity is calibration metadata only.
 - Emulation runs timing and classical calls without physics.
 
-The simulation lowering fails explicitly for observables and for systems
-with no simulation model. Built-in waveforms, ``custom`` and
+The simulation lowering fails explicitly for systems with no simulation
+model, and names the statement of a program that takes an expectation, which
+``pulse.simulate()`` simulates on a path of its own. Built-in waveforms, ``custom`` and
 ``custom_samples`` waveforms and their arithmetic (``wf_add``, ``wf_sub``,
 ``wf_mul``, ``wf_scale``, ``wf_neg``) simulate on both backends, also with
 float kernel arguments in them, affine or not. "Unsupported Execution

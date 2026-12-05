@@ -85,6 +85,7 @@
 #include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Analysis/Untimed.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 
 #include <map>
 #include <tuple>
@@ -1260,6 +1261,9 @@ public:
   int64_t opsEnd = 0, tailsEnd = 0;
   /// Schedule without the last end, as before it (see cappedHolds).
   bool uncapped = false;
+  /// Whether the forward pass met an expectation (simulation.expectation):
+  /// only then does the backward pass look for one (backwardBlock).
+  bool expectations = false;
 
   /// Whether the backward round can be written. Handing out resources in
   /// reverse program order can need time before zero, take an answer
@@ -4579,6 +4583,29 @@ private:
     return mlir::success();
   }
 
+  /// Each line of `expectation` leaves at the time it came in; the op stands
+  /// at the latest of them. Nothing waits for it, and it ends nothing.
+  [[gnu::cold, gnu::noinline]] mlir::LogicalResult
+  forwardExpectation(simulation::ExpectationOp expectation) {
+    expectations = true;
+    auto offsets = expectation->getAttrOfType<mlir::DenseI64ArrayAttr>(
+        simulation::kLineOffsets);
+    int64_t time = 0;
+    unsigned index = 0;
+    for (auto [line, result] :
+         llvm::zip(expectation.getLines(), expectation.getUpdatedLines())) {
+      int64_t at = ready(line);
+      readyAt[result] = at;
+      // A line read part way through the drive that gives it places the
+      // statement once that drive is placed (where the passes write its start).
+      if (!offsets || offsets[index] == 0)
+        time = std::max(time, at);
+      ++index;
+    }
+    record(expectation, time);
+    return mlir::success();
+  }
+
   mlir::LogicalResult forwardOp(mlir::Operation *op) {
     if (classical) {
       if (auto submit = mlir::dyn_cast<classical::SubmitOp>(op)) {
@@ -4704,8 +4731,13 @@ private:
     // Any other op releases its timed results when its timed operands are;
     // with calls, every result is released when all its operands are. That
     // is wrong for an op that could itself play (Untimed.h).
-    if (pulse::untimed(op))
+    if (pulse::untimed(op)) {
+      // An expectation is of no dialect the generic rule takes, so it comes
+      // here, where no op of a program without one does.
+      if (auto expectation = mlir::dyn_cast<simulation::ExpectationOp>(op))
+        return forwardExpectation(expectation);
       return pulse::emitUntimed(op);
+    }
     // Nor does the pass go into the regions of an op that comes here.
     if (op->getNumRegions())
       return op->emitError("'")
@@ -5454,10 +5486,61 @@ private:
   }
 
   mlir::LogicalResult backwardBlock(mlir::Block &block) {
+    if (expectations) [[unlikely]]
+      return backwardBlockWithExpectations(block);
     for (mlir::Operation &op : llvm::reverse(block.without_terminator()))
       if (mlir::failed(backwardOp(&op)))
         return mlir::failure();
     return mlir::success();
+  }
+
+  /// backwardBlock() of a region whose forward pass met an expectation.
+  [[gnu::cold, gnu::noinline]] mlir::LogicalResult
+  backwardBlockWithExpectations(mlir::Block &block) {
+    for (mlir::Operation &op : llvm::reverse(block.without_terminator())) {
+      if (auto expectation = mlir::dyn_cast<simulation::ExpectationOp>(&op)) {
+        backwardExpectation(expectation);
+        continue;
+      }
+      if (mlir::failed(backwardOp(&op)))
+        return mlir::failure();
+    }
+    return mlir::success();
+  }
+
+  /// Each line of `expectation` comes in at the time it is needed after the
+  /// op; the op stands at the latest of them, and needs no line earlier. A
+  /// line nothing needs after it does not place it, as a line nothing used
+  /// before it does not under asap; where no line is needed after it, it
+  /// stands at the end of its timeline.
+  void backwardExpectation(simulation::ExpectationOp expectation) {
+    auto offsets = expectation->getAttrOfType<mlir::DenseI64ArrayAttr>(
+        simulation::kLineOffsets);
+    int64_t time = -1;
+    unsigned index = 0;
+    bool within = false;
+    for (auto [line, result] :
+         llvm::zip(expectation.getLines(), expectation.getUpdatedLines())) {
+      int64_t offset = offsets ? offsets[index] : 0;
+      ++index;
+      within |= offset != 0;
+      if (result.use_empty())
+        continue;
+      int64_t needed = late(result);
+      if (needed >= kNever)
+        continue;
+      bound(line, needed);
+      // A line read part way through the drive that gives it places the
+      // statement once that drive is placed (where the passes write its start).
+      if (offset == 0)
+        time = std::max(time, needed);
+    }
+    // A statement that takes no line stands at the start, as one that takes
+    // a line nothing used before it does under asap.
+    bool lineless = expectation.getLines().empty();
+    record(expectation, time >= 0            ? time
+                        : within || lineless ? 0
+                                             : endOf(timelineOf(expectation)));
   }
 
   mlir::LogicalResult backwardOp(mlir::Operation *op) {
@@ -7811,6 +7894,42 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
       while (around && aroundProblems.insert(around).second)
         around = around->getParentOp();
     });
+    // An expectation stands where the passes placed it, though it plays
+    // nothing. The passes take one only at the top level of the function
+    // (schedule() refuses any other), so it is placed once.
+    if (simulation::loaded()) [[unlikely]]
+      region.walk([&](simulation::ExpectationOp expectation) {
+        auto it = scheduler.samples.find(expectation);
+        int64_t start = 0;
+        if (it != scheduler.samples.end()) {
+          if (it->second.size() != 1)
+            return;
+          start = it->second.front().start;
+        } else if (!expectation.getLines().empty()) {
+          return;
+        }
+        // A line read part way through the drive that gives it: that
+        // drive's start, as placed, and the offset.
+        if (auto offsets = expectation->getAttrOfType<mlir::DenseI64ArrayAttr>(
+                simulation::kLineOffsets))
+          for (auto [index, line] : llvm::enumerate(expectation.getLines())) {
+            if (offsets[index] == 0)
+              continue;
+            mlir::Value given = line;
+            mlir::Operation *from = given.getDefiningOp();
+            while (from && mlir::isa<simulation::ExpectationOp>(from)) {
+              unsigned at = mlir::cast<mlir::OpResult>(given).getResultNumber();
+              given = from->getOperand(at);
+              from = given.getDefiningOp();
+            }
+            if (auto drive = mlir::dyn_cast_or_null<pulse::DriveOp>(from))
+              if (auto begins = drive.getStartCycles())
+                start = std::max(start, static_cast<int64_t>(*begins) +
+                                            offsets[index]);
+          }
+        expectation.setStartCycles(start);
+        expectation.setDurationCycles(int64_t{0});
+      });
     if (problems.empty())
       if (auto problem = periodMismatch(region, root))
         problems.push_back(*problem);
@@ -8046,6 +8165,113 @@ scheduleFunction(mlir::func::FuncOp function, Resources &resources, bool isAlap,
 }
 
 /// `withCalls`: the function's pulse.call ops are placed (scheduleWithCalls).
+/// Where a qudit's lines are fetched never moves a statement: each
+/// line acquisition after the function's first statement moves up to just
+/// before it, in the order they had (a fetch takes no time and does nothing
+/// else), and each statement takes the lines of its qudits fetched after it,
+/// handing each on to the op that used it. The program is then the one with
+/// those lines fetched first, which every pass places alike.
+[[gnu::cold, gnu::noinline]] static void
+hoistLateFetches(mlir::func::FuncOp function) {
+  mlir::Block &body = function.getBody().front();
+  llvm::SmallVector<simulation::ExpectationOp> statements;
+  for (mlir::Operation &op : body)
+    if (auto statement = mlir::dyn_cast<simulation::ExpectationOp>(op))
+      statements.push_back(statement);
+  if (statements.empty())
+    return;
+  mlir::Operation *first = statements.front();
+  // Each fetch after the first statement, with the number of statements
+  // before it.
+  llvm::SmallVector<std::pair<mlir::Operation *, size_t>> late;
+  size_t passed = 1;
+  for (mlir::Operation *op = first->getNextNode(); op; op = op->getNextNode()) {
+    if (mlir::isa<simulation::ExpectationOp>(op))
+      ++passed;
+    else if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(op))
+      late.push_back({op, passed});
+  }
+  if (late.empty())
+    return;
+  for (auto [fetch, before] : late) {
+    // Its qudit comes up with it where it is made after the statement (a
+    // qudit_alloc, which takes nothing).
+    for (mlir::Value operand : fetch->getOperands())
+      if (mlir::Operation *made = operand.getDefiningOp())
+        if (made->getBlock() == &body && first->isBeforeInBlock(made) &&
+            made->getNumOperands() == 0)
+          made->moveBefore(first);
+    fetch->moveBefore(first);
+  }
+  mlir::OpBuilder builder(function.getContext());
+  for (size_t i = 0; i < statements.size(); ++i) {
+    simulation::ExpectationOp statement = statements[i];
+    // Its qudits: the qrefs its lines are fetched from, and those it names
+    // by index (simulation::kQudits).
+    llvm::SmallVector<mlir::Value> qrefs;
+    pulse::AllocationTracer trace;
+    for (mlir::Value line : statement.getLines())
+      if (mlir::Operation *fetch = trace(line))
+        qrefs.push_back(fetch->getOperand(0));
+    llvm::SmallVector<int64_t> named;
+    if (auto held = statement->getAttrOfType<mlir::DenseI64ArrayAttr>(
+            simulation::kQudits))
+      named.assign(held.asArrayRef().begin(), held.asArrayRef().end());
+    auto ofStatement = [&](mlir::Operation *fetch) {
+      if (llvm::is_contained(qrefs, fetch->getOperand(0)))
+        return true;
+      int64_t index = pulse::quditOf(fetch);
+      return index >= 0 && llvm::is_contained(named, index);
+    };
+    for (auto [fetch, before] : late) {
+      if (before <= i || !ofStatement(fetch))
+        continue;
+      // The line as it reaches this statement: through the earlier
+      // statements that took it.
+      mlir::Value line = fetch->getResult(0);
+      while (line.hasOneUse()) {
+        auto earlier =
+            mlir::dyn_cast<simulation::ExpectationOp>(*line.user_begin());
+        if (!earlier || !earlier->isBeforeInBlock(statement))
+          break;
+        unsigned at = 0;
+        while (earlier->getOperand(at) != line)
+          ++at;
+        line = earlier->getResult(at);
+      }
+      if (line.use_empty() ||
+          llvm::is_contained(statement->getOperands(), line))
+        continue;
+      llvm::SmallVector<mlir::Value> lines(statement.getLines());
+      llvm::SmallVector<mlir::Type> types(statement->getResultTypes());
+      lines.push_back(line);
+      types.push_back(line.getType());
+      builder.setInsertionPoint(statement);
+      auto taking = simulation::ExpectationOp::create(
+          builder, statement.getLoc(), types, lines, statement.getNumber(),
+          statement.getOperatorName(), /*start_cycles=*/{},
+          /*duration_cycles=*/{}, /*period_cycles=*/{});
+      for (mlir::NamedAttribute attribute : statement->getDiscardableAttrs())
+        taking->setAttr(attribute.getName(), attribute.getValue());
+      if (auto offsets = statement->getAttrOfType<mlir::DenseI64ArrayAttr>(
+              simulation::kLineOffsets)) {
+        llvm::SmallVector<int64_t> wider(offsets.asArrayRef());
+        wider.push_back(0);
+        taking->setAttr(simulation::kLineOffsets,
+                        builder.getDenseI64ArrayAttr(wider));
+      }
+      mlir::Value handed = taking->getResult(lines.size() - 1);
+      line.replaceUsesWithIf(handed, [&](mlir::OpOperand &use) {
+        return use.getOwner() != taking.getOperation();
+      });
+      for (unsigned k = 0; k + 1 < lines.size(); ++k)
+        statement->getResult(k).replaceAllUsesWith(taking->getResult(k));
+      statement->erase();
+      statements[i] = statement = taking;
+    }
+  }
+}
+
 static mlir::LogicalResult schedule(mlir::func::FuncOp function,
                                     Resources resources, bool isAlap,
                                     bool withCalls = false) {
@@ -8061,6 +8287,21 @@ static mlir::LogicalResult schedule(mlir::func::FuncOp function,
       mlir::failed(pulse::refuseLeaveIf(function, "the schedule passes")))
       [[unlikely]]
     return mlir::failure();
+  // Nor, yet, an expectation anywhere but directly in the function.
+  if (simulation::loaded()) [[unlikely]] {
+    mlir::WalkResult nested = function.walk([&](simulation::ExpectationOp op) {
+      if (op->getParentOp() == function.getOperation())
+        return mlir::WalkResult::advance();
+      op.emitError("an expectation in a loop, an arm of an if or a schedule "
+                   "block is not scheduled yet; the schedule passes take one "
+                   "at the top level of the kernel");
+      return mlir::WalkResult::interrupt();
+    });
+    if (nested.wasInterrupted())
+      return mlir::failure();
+    if (function.getBody().hasOneBlock())
+      hoistLateFetches(function);
+  }
   return scheduleFunction(function, resources, isAlap, withCalls);
 }
 

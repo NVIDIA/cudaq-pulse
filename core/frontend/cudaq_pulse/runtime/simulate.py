@@ -26,7 +26,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -102,12 +102,19 @@ class Branch:
 
     ``levels`` holds one entry per entry of ``SimulationResult.measurements``,
     -1 where this branch did not measure. With ``branches="sampled"``,
-    ``probability`` is the fraction of the shots that took the branch."""
+    ``probability`` is the fraction of the shots that took the branch.
+    ``values`` holds the value of each expectation the kernel takes
+    (``expectation(...)``) on this branch, ordered by the statement's
+    number (its place among the kernel's statements), NaN where the branch
+    did not reach it; it is empty for a program that takes none."""
 
     levels: tuple[int, ...]
     probability: float
     #: The classical calls this branch made, in time order.
     calls: tuple[CallRecord, ...] = ()
+    # Set on the branches of a program that takes an expectation; not a
+    # field, so a branch of any other program is made as before.
+    values: ClassVar[tuple[Any, ...]] = ()
 
     def answers(self, function: str) -> list[Any]:
         """The answers of this branch's calls to *function* (its name), in
@@ -206,7 +213,7 @@ class SimulationResult:
                 records = records[np.array(rows, dtype=bool)] if rows else records
             else:
                 records = None
-        return SimulationResult(
+        out = SimulationResult(
             density_matrix=rho / accepted,
             dims=self.dims,
             qudits=self.qudits,
@@ -221,12 +228,22 @@ class SimulationResult:
             acceptance=self.acceptance * accepted,
             _states=[s for s, k in zip(states, kept, strict=True) if k],
         )
+        if "_expected" in self.__dict__:
+            from ._expectations import kept as with_values
+
+            with_values(self, out, kept)
+        return out
 
     if TYPE_CHECKING:
         # What a result reads beside its fields; ``runtime._returned`` holds
         # it and says what it is.
         @property
         def returned(self) -> Any: ...
+        @property
+        def errors(self) -> Any: ...
+        @property
+        def counts(self) -> Any: ...
+        def code_state(self, qudit: int | Qudit | None = None) -> Any: ...
 
     def level_populations(self, qudit: int | Qudit | None = None) -> list[float]:
         """The probability of each level of *qudit*, from level 0 up: the
@@ -608,6 +625,29 @@ def _simulate_lowered(
         )
     except _DivergedError as e:
         raise _diverged_error(lowered, target, levels, as_nanoseconds(dt_ns), e.step_ns) from None
+    except _ExpectationsHeldError:
+        # A program that takes expectations: the walk of a program without
+        # them refused it before anything was evolved.
+        from ._expectations import simulated
+
+        return simulated(
+            lowered,
+            target,
+            levels=levels,
+            initial_state=initial_state,
+            shots_count=shots_count,
+            seed=seed,
+            backend=backend,
+            t_start=t_start,
+            t_end=t_end,
+            dt_ns=step,
+            integrator=integrator,
+            clock_ghz=compiled_for.clock_ghz,
+            dephasing=dephasing,
+            handlers=handlers,
+            readout=readout,
+            branches=branches,
+        )
 
 
 def _step(
@@ -925,6 +965,12 @@ def _warn_coarse_step(
         _CoarseStepWarning,
         skip_file_prefixes=(_package_dir(),),
     )
+
+
+class _ExpectationsHeldError(Exception):
+    """Raised by the walk of a program without expectations when the
+    program takes one: ``_simulate_lowered`` then simulates it as
+    ``runtime._expectations`` does."""
 
 
 class _DivergedError(Exception):

@@ -3,7 +3,7 @@
 
 include_guard(GLOBAL)
 
-# The source of the Pulse and Classical dialects (see
+# The source of the Pulse, Classical and Simulation dialects (see
 # cmake/write_dialect_source.cmake): what the bytecode this build writes
 # states in its producer string, and what pulse.load holds a bytecode module
 # that states one to.
@@ -18,8 +18,10 @@ include_guard(GLOBAL)
 file(GLOB_RECURSE CUDAQ_PULSE_DIALECT_DEFINITIONS CONFIGURE_DEPENDS
   "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/include/cudaq-pulse/Dialect/Pulse/*"
   "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/include/cudaq-pulse/Dialect/Classical/*"
+  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/include/cudaq-pulse/Dialect/Simulation/*"
   "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/dialects/Pulse/*"
-  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/dialects/Classical/*")
+  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/dialects/Classical/*"
+  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/dialects/Simulation/*")
 list(FILTER CUDAQ_PULSE_DIALECT_DEFINITIONS INCLUDE REGEX "\\.(td|h|cpp)$")
 set(CUDAQ_PULSE_DIALECT_LIST "${CUDAQ_PULSE_BINARY_DIR}/dialect_definitions.txt")
 list(JOIN CUDAQ_PULSE_DIALECT_DEFINITIONS "\n" _cudaq_pulse_dialect_lines)

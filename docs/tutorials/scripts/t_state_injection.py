@@ -98,7 +98,7 @@ def last_readout(branch):
     return [level for level in branch.levels if level >= 0][-1]
 
 
-def expectation(result):
+def bloch_component(result):
     """<Z> of the last readout, from its outcomes' probabilities."""
     excited = 0.0
     for branch in result.branches:
@@ -127,7 +127,7 @@ def measured_fidelity(mode, **start):
             readout=mode,
             **start,
         )
-        bloch[axis] = expectation(result)
+        bloch[axis] = bloch_component(result)
     return fidelity(bloch)
 
 
@@ -217,7 +217,7 @@ def heralded_fidelity(attempts, mode="ideal"):
         program = compiled.lower(qubit, attempts, axis)
         result = pulse.simulate(program, readout=mode)
         kept = result.postselect(succeeded)
-        bloch[axis] = expectation(kept)
+        bloch[axis] = bloch_component(kept)
     # The attempts a shot took: its herald answers, over all shots.
     taken = 0.0
     for branch in result.branches:

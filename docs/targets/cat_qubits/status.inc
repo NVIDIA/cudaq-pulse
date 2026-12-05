@@ -46,8 +46,11 @@
      - A second stepper, chosen by the model.
    * - ``expectation(q, operator)`` in a kernel, and
        ``result.code_state(qudit)``
-     - Planned
-     - A kernel statement read only by simulation.
+     - Built, outside loops and ifs
+     - A kernel statement read only by simulation, with the density matrix
+       or trajectories, each mean with its error (see the simulation
+       page); in a loop or an arm of an ``if`` it is refused by name, and
+       a cat's code states come with ``CatModel``.
    * - Idle stretches filled with a hold of each cat
        (``compiled.replace_idle``)
      - Planned

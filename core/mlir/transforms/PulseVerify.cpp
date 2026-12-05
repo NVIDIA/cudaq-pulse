@@ -39,6 +39,7 @@
 #include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Analysis/Untimed.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -872,7 +873,8 @@ struct PulseVerifyPass
     WaveformCheck waveforms;
     module.walk([&](mlir::Operation *op) {
       // The schedule passes would time an op they do not know as nothing.
-      if (pulse::untimed(op)) {
+      // They place an expectation (simulation.expectation) themselves.
+      if (pulse::untimed(op) && !mlir::isa<simulation::ExpectationOp>(op)) {
         pulse::emitUntimed(op);
         hadError = true;
       }

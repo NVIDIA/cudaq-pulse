@@ -42,8 +42,9 @@ add_custom_command(
 add_custom_target(CudaqPulseSourceStamp DEPENDS "${_cudaq_pulse_source_stamp}")
 add_dependencies(_cudaq_pulse_native CudaqPulseSourceStamp)
 
-# The source of the Pulse and Classical dialects, which pulse.load holds a
-# bytecode module that states one to (see cmake/CudaqPulseDialectSource.cmake).
+# The source of the Pulse, Classical and Simulation dialects, which
+# pulse.load holds a bytecode module that states one to (see
+# cmake/CudaqPulseDialectSource.cmake).
 set(_cudaq_pulse_dialect_source "${CMAKE_BINARY_DIR}/python/cudaq_pulse/_dialect_source.py")
 add_custom_command(
   OUTPUT "${_cudaq_pulse_dialect_source}"

@@ -145,7 +145,7 @@ def last_readout(branch):
     return [level for level in branch.levels if level >= 0][-1]
 
 
-def expectation(result):
+def bloch_component(result):
     """<Z> of the last readout, 1 - 2 P(it reads nonzero): exact from the
     branches, or from the shots when there are records."""
     if result.records is not None and len(result.records):
@@ -159,7 +159,7 @@ for start, initial in (("|0>", ground()), ("thermal", None)):
     for readout_mode in READOUTS:
         bloch = np.array(
             [
-                expectation(
+                bloch_component(
                     pulse.simulate(
                         compiled_tomography.lower(D5, axis),
                         initial_state=initial,
@@ -177,7 +177,7 @@ for start, initial in (("|0>", ground()), ("thermal", None)):
         assert fidelity(bloch) > (0.99 if start == "|0>" else 0.95)
 sampled = np.array(
     [
-        expectation(
+        bloch_component(
             pulse.simulate(
                 compiled_tomography.lower(D5, axis),
                 readout="model",
@@ -252,7 +252,7 @@ for readout_mode, most in (("ideal", 3), ("model", 2)):
         for axis in (X_AXIS, Y_AXIS, Z_AXIS):
             result = pulse.simulate(compiled_herald.lower(D5, attempts, axis), readout=readout_mode)
             kept = result.postselect(succeeded)
-            bloch[axis], kept_share = expectation(kept), kept.acceptance
+            bloch[axis], kept_share = bloch_component(kept), kept.acceptance
             tries = sum(b.probability * len(b.answers("herald")) for b in result.branches)
         heralded[readout_mode, attempts] = (fidelity(bloch), kept_share)
         print(

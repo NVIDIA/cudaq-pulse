@@ -76,6 +76,7 @@ not taken yet: each is refused by name.
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -348,8 +349,13 @@ def simulate_trajectories(
     readout: str = "ideal",
     latency_branching: bool = False,
     sampled: bool = False,
+    taken: dict[str, Any] | None = None,
 ) -> SimulationResult:
-    """Simulate *compiled* on *target* with ``shots_count`` trajectories."""
+    """Simulate *compiled* on *target* with ``shots_count`` trajectories.
+
+    *taken*, given by ``runtime._expectations`` for a program that takes
+    expectations, receives each trajectory's value of each and what the
+    result states of them."""
     if backend != "cpu":
         raise UnsupportedError(
             "this register is simulated by trajectories, which the GPU backend does not "
@@ -426,7 +432,7 @@ def simulate_trajectories(
         t_end = latest / clock_ghz
     if t_end < t_start:
         raise InvalidValueError(f"t_end ({t_end}) must not precede t_start ({t_start})")
-    found = module.next_measurement([])
+    found = module.next_measurement([]) if taken is None else module.expectation_stops([])
     if compiled.runtime_selects or (found is not None and found[4] <= t_end):
         raise UnsupportedError(
             "this register is simulated by trajectories, which do not take measurements "
@@ -457,7 +463,19 @@ def simulate_trajectories(
     )
     branches = [float(q) for q in totals]
     unresolved = _unresolved(shots_count, branches, names) + left_out
-    populations, projectors = unravel.run(start, shots_count, dim <= _DENSITY_UP_TO)
+    if taken is None:
+        populations, projectors = unravel.run(start, shots_count, dim <= _DENSITY_UP_TO)
+    else:
+        populations, projectors = _run_taking(
+            unravel,
+            operators,
+            (t_start, t_end, dt_ns),
+            start,
+            shots_count,
+            dim <= _DENSITY_UP_TO,
+            taken,
+            (module, getattr(qudits, "returns", None), qudits, dims, clock_ghz, unresolved),
+        )
     result = _TrajectoryResult(
         density_matrix=None,  # type: ignore[arg-type]
         dims=dims,
@@ -474,6 +492,98 @@ def simulate_trajectories(
     result._branches = branches
     result._jumps = unravel.log
     return result
+
+
+def _run_taking(
+    unravel: _Unravelling,
+    operators: _Operators,
+    window: tuple[float, float, float],
+    start: _Start,
+    n: int,
+    keep: bool,
+    taken: dict[str, Any],
+    program: tuple[Any, ...],
+) -> tuple[list[npt.NDArray[np.float64]], npt.NDArray[np.complex128] | None]:
+    """``unravel.run``, for a program that takes expectations: the window
+    is cut at each statement's time into windows of their own steps, which
+    every trajectory crosses in turn with its own draws (the same streams,
+    thresholds and jump log for all of them), and at each cut each
+    trajectory's value of the statements taken there is kept. *taken*
+    receives them and what the result states of them."""
+    from ._expectations import trajectory_statistics, trajectory_stops, trajectory_value
+
+    module, spec, qudits, dims, clock_ghz, unresolved = program
+    t_start, t_end, dt_ns = window
+    stops, hermitian = trajectory_stops(module, spec, qudits, dims, clock_ghz, t_end)
+    numbers = sorted(hermitian)
+    column = {number: j for j, number in enumerate(numbers)}
+    cuts = sorted({t for t, _ in stops if t_start < t < t_end})
+    edges = [t_start, *cuts, t_end]
+    segments = []
+    for a, b in itertools.pairwise(edges):
+        steps = max(1, math.ceil((b - a) / dt_ns - 1e-9))
+        segments.append(_Unravelling(operators, a, b, steps, unravel.sequence))
+    # The statements taken where each segment ends (index -1: at the start).
+    at: dict[int, list[tuple[int, Any, tuple[int, ...]]]] = {}
+    for t, taken_then in stops:
+        where = -1 if t <= t_start else (len(edges) - 2 if t >= t_end else cuts.index(t))
+        at.setdefault(where, []).extend(taken_then)
+
+    root = np.random.Generator(np.random.PCG64(unravel.sequence))
+    draws = root.random((n, 1 + start.draws))
+    thresholds = np.ascontiguousarray(draws[:, 0])
+    picks = start.picks(draws[:, 1:])
+    del draws
+    streams: dict[int, np.random.Generator] = {}
+    log: list[list[tuple[float, int]]] = [[] for _ in range(n)]
+    for unit in (unravel, *segments):
+        unit.streams = streams
+        unit.thresholds = thresholds
+        unit.log = log
+    dim = unravel.dim
+    group = max(1, _GROUP_AMPLITUDES // dim)
+    populations = [np.empty((n, d)) for d in dims]
+    projectors = np.zeros((dim, dim), dtype=np.complex128) if keep else None
+    per = np.full((n, len(numbers)), np.nan, dtype=np.complex128)
+
+    def take(where: int, psi: npt.NDArray[np.complex128], lo: int, hi: int) -> None:
+        if where not in at:
+            return
+        norms = unravel._norms(psi)
+        for number, op, modes in at[where]:
+            per[lo:hi, column[number]] = trajectory_value(psi, norms, op, dims, modes)
+
+    for lo in range(0, n, group):
+        hi = min(n, lo + group)
+        psi = start.columns(picks[lo:hi], hi - lo)
+        take(-1, psi, lo, hi)
+        for where, segment in enumerate(segments):
+            psi = segment._group(psi, lo)
+            take(where, psi, lo, hi)
+        out = psi / np.sqrt(unravel._norms(psi))
+        squared = (out.real**2 + out.imag**2).reshape((*dims[::-1], hi - lo))
+        for mode in range(len(dims)):
+            axis = len(dims) - 1 - mode
+            others = tuple(a for a in range(len(dims)) if a != axis)
+            populations[mode][lo:hi] = squared.sum(axis=others).T
+        if projectors is not None:
+            projectors += out @ out.conj().T
+    matrices = {number: op for _, group_ in stops for number, op, _ in group_}
+    reached = [number for number in numbers if number in matrices]
+    stated = trajectory_statistics(
+        per[:, [column[number] for number in reached]].reshape(n, len(reached)),
+        reached,
+        matrices,
+        hermitian,
+        unresolved,
+    )
+    taken.update(
+        numbers=numbers,
+        per=per,
+        hermitian=[hermitian[number] for number in numbers],
+        stated=stated,
+    )
+    return populations, projectors
 
 
 def _jump_name(factors: list[Any], qudits: tuple[int, ...], target: Any) -> str:
