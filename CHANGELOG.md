@@ -1498,6 +1498,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A quantum system of one qudit says "1 qudit".** Its `repr`, the `repr`
+  of a quantum system with parameter drift and the doctor's "Process quantum
+  system" line said `1 qudits`; they now say `1 qudit`, as
+  `<QuantumSystem transmon_lattice:1 (1 qudit)>`. Two or more qudits print
+  as before.
 - **`pulse.load(schedule="asap"/"alap")` places a program by the
   concurrency limits as `compile` does.** On a control system that declares
   `max_concurrent_drives` or `max_concurrent_readouts`, a function that

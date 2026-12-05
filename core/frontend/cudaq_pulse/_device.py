@@ -962,7 +962,7 @@ class QuantumSystem:
         return device_reduce(self)
 
     def __repr__(self) -> str:
-        return f"<QuantumSystem {self.name} ({len(self.layout)} qudits)>"
+        return f"<QuantumSystem {self.name} ({_count(len(self.layout), 'qudit')})>"
 
 
 # The types of readout frequencies that are frequencies in Hz (or none

@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 import numpy as np
 
 from .._device import QuantumSystem, Qudit, _Handles
-from .._errors import InvalidTypeError, InvalidValueError, UnsupportedError
+from .._errors import InvalidTypeError, InvalidValueError, UnsupportedError, _count
 from .._units import Time
 from .base import (
     MicrowaveDrive,
@@ -562,7 +562,7 @@ class _DriftingQuantumSystem(QuantumSystem):
 
     def __repr__(self) -> str:
         return (
-            f"<QuantumSystem {self.name} ({len(self.layout)} qudits, parameter drift on "
+            f"<QuantumSystem {self.name} ({_count(len(self.layout), 'qudit')}, parameter drift on "
             f"{len(self._models)})>"
         )
 

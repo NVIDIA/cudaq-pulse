@@ -315,6 +315,17 @@ def test_pulse_quantum_system_takes_the_drift_keywords():
         )
 
 
+def test_a_quantum_system_of_one_qudit_says_qudit_in_its_repr():
+    one = pulse.quantum_system("transmon_lattice:1")
+    assert repr(one) == "<QuantumSystem transmon_lattice:1 (1 qudit)>"
+    two = pulse.quantum_system("transmon_lattice:2")
+    assert repr(two) == "<QuantumSystem transmon_lattice:2 (2 qudits)>"
+    drifting = pulse.quantum_system(
+        "transmon_lattice:1", parameter_drift={0: ParameterDrift()}, parameter_drift_seed=1
+    )
+    assert repr(drifting) == "<QuantumSystem transmon_lattice:1 (1 qudit, parameter drift on 1)>"
+
+
 def test_replace_without_drift_makes_a_non_drifting_variant():
     qs = _target().replace(parameter_drift=True, parameter_drift_seed=0)
     calm = qs.replace(parameter_drift=None)

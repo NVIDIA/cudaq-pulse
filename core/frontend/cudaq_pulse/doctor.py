@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import _build_config
-from ._errors import UNSET, Problem, QuantumSystemDefinitionError
+from ._errors import UNSET, Problem, QuantumSystemDefinitionError, _count
 from .runtime import gpu
 
 __all__ = ["main"]
@@ -238,7 +238,7 @@ def _kernel_settings(write: Callable[[str], None]) -> bool:
         else:
             write(
                 f"Process quantum system: {quantum_system.name} "
-                f"({quantum_system.source}, {len(quantum_system.layout)} qudits)"
+                f"({quantum_system.source}, {_count(len(quantum_system.layout), 'qudit')})"
             )
     try:
         size = _cache_size(None)

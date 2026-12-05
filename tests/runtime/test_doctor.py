@@ -274,6 +274,15 @@ def test_the_process_target_and_kernel_cache_are_reported(monkeypatch):
     assert "Kernel cache: 8 specializations per kernel (CUDAQ_PULSE_CACHE_SIZE=8)" in out
 
 
+@pytest.mark.parametrize(("count", "qudits"), [(1, "1 qudit"), (3, "3 qudits")])
+def test_the_process_quantum_system_line_counts_its_qudits(monkeypatch, count, qudits):
+    monkeypatch.setattr(doctor, "_diagnose_gpu", lambda write: gpu.GpuSupportNotBuiltError())
+    monkeypatch.setenv("CUDAQ_PULSE_QUANTUM_SYSTEM", f"transmon_lattice:{count}")
+    code, out = _run("--allow-no-gpu")
+    assert code == 0
+    assert f"(env CUDAQ_PULSE_QUANTUM_SYSTEM=transmon_lattice:{count}, {qudits})" in out
+
+
 def test_the_installed_controller_backends_are_listed(monkeypatch):
     monkeypatch.setattr(doctor, "_diagnose_gpu", lambda write: gpu.GpuSupportNotBuiltError())
     backends.register("doctor_listing_probe", object)
