@@ -9,7 +9,9 @@ idle gaps, and verifying sync alignment.
 Plots need matplotlib, from the viz extra: pip install "cudaq-pulse[viz]".
 """
 
+import tempfile
 from collections.abc import Sequence
+from pathlib import Path
 
 import cudaq_pulse as pulse
 
@@ -65,11 +67,19 @@ def main():
         )
         print(f"\n=== {policy.upper()} schedule ===")
         print_ascii_timeline(scheduled.schedule)
+    print("\n  Legend: D drive, R readout, . wait or other")
 
     try:
-        scheduled.timeline(title="ALAP schedule (3 qubits)")
+        import matplotlib.pyplot as plt
+
+        figure = scheduled.timeline(title="ALAP schedule (3 qubits)")
         print("\n  matplotlib figure created successfully.")
-        print("  Save it with scheduled.timeline().savefig('output.png').")
+        plt.close(figure)
+        # save_schedule draws the plot, writes it and closes its figure.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "alap_schedule.png"
+            pulse.viz.save_schedule(scheduled, path, title="ALAP schedule (3 qubits)")
+            print(f"  pulse.viz.save_schedule wrote {path.name} ({path.stat().st_size} bytes).")
     except ImportError:
         print("\n  matplotlib not installed. Install it with the viz extra: cudaq-pulse[viz]")
 
