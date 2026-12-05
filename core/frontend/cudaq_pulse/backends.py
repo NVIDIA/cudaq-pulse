@@ -114,7 +114,13 @@ def _entry_points() -> dict[str, EntryPoint]:
 
 def available() -> list[str]:
     """The names of the backends installed or registered, sorted; none is
-    imported."""
+    imported.
+
+    Example::
+
+        backends.register("text", TextBackend)
+        print(backends.available())  # ['text'] when no backend is installed
+    """
     with _lock:
         names = set(_registered)
     return sorted(names | set(_entry_points()))
@@ -298,6 +304,13 @@ def validate(
     The report's ``ok`` is whether nothing failed; ``str()`` gives one line
     per program, such as ``FAIL unsupported_event: emit() accepted
     'forward_outcome'; it should raise IncompatibleBackendError``.
+
+    Example::
+
+        backends.register("text", TextBackend)
+        report = backends.validate("text")
+        print(report.ok)  # True when nothing failed
+        print(report)  # a line per program, then: backend 'text': ... passed, ... refused
     """
     # A bool is an Integral and a Real too, but neither a count nor a fraction.
     if isinstance(shots_count, bool) or not isinstance(shots_count, numbers.Integral):
