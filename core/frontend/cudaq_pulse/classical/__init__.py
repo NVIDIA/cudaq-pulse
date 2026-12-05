@@ -265,7 +265,15 @@ class _Bytes(ValueType):
 def dispatch_key(name: str) -> int:
     """The dispatch key of a function compiled as *name*, unless its
     controller fixes one: 32-bit FNV-1a, the hash CUDA-Q Realtime registers
-    handlers by."""
+    handlers by.
+
+    A function that takes a list is compiled once per length, under its name
+    with ``__<length>`` after it, and its key is the key of that name, the
+    ``"dispatch_key"`` its entry in the emulator manifest gives::
+
+        classical.dispatch_key("parity__1")  # 4286697953, parity of one bit
+        classical.dispatch_key("parity__3")  # 4253142715, parity of three
+    """
     if not isinstance(name, str):
         raise InvalidTypeError(f"a classical function name is a str, got {type(name).__name__}")
     if not name or not name.replace("_", "a").isalnum() or name[0].isdigit():
@@ -1324,6 +1332,17 @@ def function[**Q, T](
 ) -> Callable[[Callable[Q, T]], ClassicalFunction[Q, T]]: ...
 def function(implementation: Callable[..., Any] | None = None, /, **options: Any) -> Any:
     """Declare a classical function; ``pulse.classical`` is this decorator.
+
+    A kernel sends it a request with ``.submit(...)`` and takes the answer
+    with ``.result()``; calling it directly there fails to compile::
+
+        @pulse.classical(max_latency_ns=400)
+        def parity(bits: pulse.Bits) -> int:
+            return sum(bits) % 2
+
+        # In a kernel, with m = readout(...):
+        if parity.submit([m]).result() == 1:
+            drive(d, gaussian(32, 0.2, 8))
 
     The parameters' and result's type hints say what it takes and returns:
     ``float``, ``int`` and ``complex`` (one IQ point) take one value;
