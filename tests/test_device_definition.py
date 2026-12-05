@@ -5,6 +5,7 @@ problem of a definition at once."""
 
 import json
 import pickle
+import re
 from pathlib import Path
 
 import cudaq_pulse as pulse
@@ -276,6 +277,35 @@ def test_a_lattice_is_named_as_it_is_registered(spec, topology, coupled):
     registered = pulse.quantum_system(spec)
     assert built.name == registered.name == spec
     assert built.coupling_map == registered.coupling_map == coupled
+
+
+_EXAMPLES = "e.g. transmon_lattice:4 or transmon_lattice:4:ring"
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        (
+            "transmon_lattice:-1",
+            f"takes a qudit count of 1 or more, got '-1'; {_EXAMPLES}",
+        ),
+        (
+            "transmon_lattice:4.0",
+            f"takes a qudit count of 1 or more, got '4.0'; {_EXAMPLES}",
+        ),
+        (
+            "transmon_lattice:four",
+            f"takes a qudit count of 1 or more, got 'four'; {_EXAMPLES}",
+        ),
+        ("transmon_lattice:", f"needs a qudit count, {_EXAMPLES}"),
+        ("transmon_lattice", f"needs a qudit count, {_EXAMPLES}"),
+    ],
+    ids=["negative", "float", "word", "empty", "none"],
+)
+def test_a_lattice_name_without_a_valid_qudit_count_says_what_it_got(spec, message):
+    whole = f"quantum system 'transmon_lattice' {message}"
+    with pytest.raises(pulse.InvalidValueError, match=f"^{re.escape(whole)}$"):
+        pulse.quantum_system(spec)
 
 
 def test_a_lattice_spans_its_frequency_range():

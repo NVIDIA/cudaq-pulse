@@ -55,6 +55,11 @@ def _lattice(name: str, factory: Callable[..., Any]) -> QuantumSystemFactory:
             return factory(int(arg))
         count, _, topology = (arg or "").partition(":")
         if not count.isdigit():
+            if count:
+                raise InvalidValueError(
+                    f"quantum system {name!r} takes a qudit count of 1 or more, got {count!r}; "
+                    f"e.g. {name}:4 or {name}:4:ring"
+                )
             raise InvalidValueError(
                 f"quantum system {name!r} needs a qudit count, e.g. {name}:4 or {name}:4:ring"
             )

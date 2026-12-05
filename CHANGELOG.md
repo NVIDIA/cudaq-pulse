@@ -707,6 +707,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **A `transmon_lattice` name with a qudit count that is not a whole number
+  says what it got.** `pulse.quantum_system("transmon_lattice:-1")`, `:4.0`
+  or `:four` said the system needs a qudit count; it now says
+  `quantum system 'transmon_lattice' takes a qudit count of 1 or more, got
+  '-1'; e.g. transmon_lattice:4 or transmon_lattice:4:ring`. A name without
+  a count keeps its message, and so do `--quantum-system` and
+  `CUDAQ_PULSE_QUANTUM_SYSTEM`, which read the same names.
 - **A shared line names its controller's model, as the controller's own
   violations do.** In a control system of several controllers, the texts
   that name a line several qudits share named its controller by its place
