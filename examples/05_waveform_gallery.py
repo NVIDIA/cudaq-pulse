@@ -155,7 +155,8 @@ if __name__ == "__main__":
         flat_top_width=80 * pulse.ns,
     )
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
     print("\n=== Waveform Algebra ===")
     scheduled = pulse.compile(waveform_algebra, quantum_system=qs).lower(
@@ -166,4 +167,5 @@ if __name__ == "__main__":
     print("\n=== Derivative Pulse ===")
     scheduled = pulse.compile(derivative_pulse, quantum_system=qs).lower(qs.qudits[0], 0.5)
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")

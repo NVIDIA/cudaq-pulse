@@ -108,7 +108,8 @@ if __name__ == "__main__":
         qs.qudits[0], 10, 50e6, step_duration
     )
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
     print("\n=== Sideband Modulation ===")
     park_wait = 50 * pulse.ns
@@ -116,4 +117,5 @@ if __name__ == "__main__":
         qs.qudits[0], x_duration, x_sigma, park_wait
     )
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")

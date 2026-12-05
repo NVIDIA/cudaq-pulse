@@ -40,7 +40,8 @@ if __name__ == "__main__":
     print("=== Compiled for the qubit's quantum system ===")
     scheduled = rabi.lower(qudit, duration, 0.5)
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
     print("\n=== Amplitude sweep (Rabi oscillation, CPU simulation) ===")
     # Pinning the quantum system compiles for it ahead of the call.
@@ -61,4 +62,5 @@ if __name__ == "__main__":
     print("\n=== With readout ===")
     scheduled = rabi_with_readout.lower(qudit, duration, 0.5, readout_duration)
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")

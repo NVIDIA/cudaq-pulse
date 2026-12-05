@@ -133,7 +133,8 @@ if __name__ == "__main__":
         qs.qudits[0], sigma, amplitude_pi, tau, 4
     )
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
     print("\n=== Uhrig DD (8 pulses, T=5000 clock cycles) ===")
     scheduled = pulse.compile(uhrig_dd, quantum_system=qs).lower(
@@ -152,4 +153,5 @@ if __name__ == "__main__":
         qs.qudits[0], sigma, amplitude_pi, tau
     )
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")

@@ -139,4 +139,5 @@ if __name__ == "__main__":
         qs.qudits[0], qs.qudits[1], x_duration, x_sigma, stagger_wait
     )
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")

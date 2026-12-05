@@ -83,7 +83,8 @@ def main():
     print(f"  Expected duration: {cycles(total_hahn):.0f} clock cycles")
     print(f"  Scheduled duration: {cycles(scheduled.duration):.0f} clock cycles")
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
     print("\n=== CPMG-4 Echo ===")
     refocus_count = 4
@@ -94,7 +95,8 @@ def main():
     print(f"  Expected duration: {cycles(total_cpmg):.0f} clock cycles")
     print(f"  Scheduled duration: {cycles(scheduled.duration):.0f} clock cycles")
     print(scheduled.mlir())
-    print(f"  Compile metrics: {scheduled.metrics}")
+    m = scheduled.metrics
+    print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
 
 if __name__ == "__main__":
