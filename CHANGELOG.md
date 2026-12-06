@@ -147,6 +147,24 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   program with a longest duration, and under `rcp`/`alap_rcp` on
   controllers whose starts are not known exactly.
 
+- **A loop can state its period.** An `scf.for` that carries
+  `pulse.period_cycles = N` (cycles of the program clock) has each round
+  placed in `[T + k * N, T + (k + 1) * N)` on the lines its body uses, `T`
+  being where those lines are all free before the loop, under all four
+  schedule policies: the policy places the round inside that span, the rest
+  of it is idle, every line the body uses leaves the loop at `T + trips * N`,
+  and a line the body does not use is not touched. A round that needs more
+  than `N` is refused, naming the loop ("this loop states a period of 16
+  cycles, and one round of it needs 40 (24 more)"), and so are a trip count
+  that is not a constant, a round that holds a wait of a run-time length, a
+  period off the controllers' grid and a carried measurement that is ready
+  after the next round reads it. Such a loop is scheduled from one round, so
+  its cost does not grow with its trip count (1e8 rounds schedule in the time
+  of 100). `pulse-verify` checks a scheduled loop against the period it
+  states, so a function loaded as already scheduled keeps it. The period is
+  a positive i64, checked on each loop that states it, and nothing need be
+  called first. In a schedule block the round takes the block's policy. A
+  program that keeps no loop as a loop is scheduled as before.
 - **The map of a kernel, seen from the program's tones.**
   `pulse.simulate_map(kernel, *args, quantum_system=..., levels=...)` simulates
   a program from a basis of states of every simulated level and returns a

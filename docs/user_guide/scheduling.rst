@@ -443,6 +443,56 @@ past them is then placed as ``"rcp"`` places it, for ``"asap"``, or as
 ``"alap_rcp"`` does, for ``"alap"``, and its ``options.schedule`` names
 that policy.
 
+.. _scheduling-stated-period:
+
+Hold a loop to a period
+-----------------------
+
+A loop kept as a loop repeats at the period its rounds need: the
+scheduler places rounds until each starts a fixed number of cycles after
+the one before, and lines that nothing ties together may repeat at
+periods of their own. A program whose rounds must come at a fixed rate,
+whatever its gates take (a decoder that expects a round every so many
+cycles, a recalibrated gate that is shorter or longer than the one it
+replaces), states the period instead. In Pulse MLIR it is the
+``pulse.period_cycles`` attribute of the ``scf.for``, in cycles of the
+program clock:
+
+.. code-block:: mlir
+   :class: fragment
+
+   %o:4 = scf.for %i = %c0 to %c3 step %c1 iter_args(...) -> (...) {
+     %a1, %at1 = pulse.call @x(%a0, %at0) : ...
+     %b1, %bt1 = pulse.call @y(%b0, %bt0) : ...
+     scf.yield %a1, %at1, %b1, %bt1 : ...
+   } {pulse.period_cycles = 72 : i64}
+
+Each round then lies in ``[T + k * period, T + (k + 1) * period)`` on the
+lines its body uses, ``T`` being where those lines are all free before the
+loop:
+
+- the policy places the round inside its span (``"asap"`` and ``"rcp"``
+  from its start, ``"alap"`` and ``"alap_rcp"`` against its end), and the
+  rest of the span is idle: nothing is written for it; in a schedule block
+  (a kernel called with a ``schedule`` of its own) the block's policy
+  places it;
+- every line the body uses leaves the loop at ``T + trips * period``, also
+  a line whose last operation of the round ends earlier;
+- a line the body does not use is not touched: other work runs on it while
+  the loop runs;
+- a round that needs more than the period is refused, naming the loop:
+  ``this loop states a period of 16 cycles, and one round of it needs 40
+  (24 more); raise pulse.period_cycles or shorten the round``.
+
+The loop is scheduled from one round, so the work does not grow with its
+trip count. Its trip count must be a constant, its round may hold no wait
+whose length is known only while it runs, the period must be a whole
+number of steps of the controllers' grid, and a value one round hands the
+next (a measurement it carries) must be ready where the next round reads
+it; each is refused, naming the loop. ``pulse.load(schedule=...)`` holds a
+loop to its period, and a function loaded as already scheduled is checked
+against it.
+
 .. _schedule-summary:
 
 Summarize a schedule

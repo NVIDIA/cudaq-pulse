@@ -68,6 +68,8 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/PulseCallOp.h.inc"
 
 #include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
 #define GET_TYPEDEF_CLASSES
@@ -136,6 +138,10 @@ mlir::LogicalResult copiesForGrids(mlir::func::FuncOp function,
 void syncsOnGrids(mlir::func::FuncOp function);
 /// Whether `module` holds a pulse.call (PulseCallCheck.cpp).
 bool moduleHasCalls(mlir::ModuleOp module);
+/// Whether `stated`, the pulse.period_cycles of `op`, is a period, with an
+/// error at `op` where it is not (StatedPeriods.cpp).
+mlir::LogicalResult verifyStatedPeriod(mlir::Operation *op,
+                                       mlir::Attribute stated);
 /// Whether a pulse.call was verified in this process (PulseCallOp.cpp):
 /// where none was, no function holds a call's wrapper.
 bool callsVerified();
@@ -164,6 +170,26 @@ static bool isBaseband(mlir::Operation *op) {
 }
 
 #endif
+/// The attribute on an scf.for that states its period (StatedPeriods.cpp).
+static constexpr llvm::StringLiteral kStatedPeriodAttr = "pulse.period_cycles";
+
+/// Set where the forward pass enters a loop that states its period and holds
+/// no round yet: the region is scheduled again with its rounds made
+/// (scheduleWithRounds). Read only where scheduling failed.
+static thread_local bool statedLoopFound = false;
+
+/// Set while a region is scheduled again with its rounds made: its schedule
+/// blocks are shaped already, and a loop that states its period and still
+/// holds no round has nothing that takes time in a round.
+static thread_local bool roundsWrapped = false;
+
+/// Set once the passes have made a round in this process: until then no
+/// function holds one, and the code that places rounds is not reached.
+static std::atomic<bool> roundsMade{false};
+
+/// On a round: the period it is held to. Gone once the round is inlined.
+static constexpr llvm::StringLiteral kRoundAttr = "pulse.round_of_period";
+
 static bool isTimedOp(mlir::Operation *op) {
   return mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
 #if PULSE_COUPLED
@@ -415,6 +441,20 @@ static bool isTimedType(mlir::Type type) {
 #else
          pulse::isClassicalType(type);
 #endif
+}
+
+/// Whether `loop`, which states its period, is scheduled as it is: its body
+/// is a round, or its rounds were made and it holds nothing that takes time.
+[[gnu::cold, gnu::noinline]] static bool holdsRound(mlir::scf::ForOp loop) {
+  return loop.getBody()->front().hasAttr(kRoundAttr) || roundsWrapped;
+}
+
+/// What the forward pass does at a loop that states its period and holds no
+/// round yet: it stops, for the region to be scheduled with its rounds.
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+statedLoopWithoutRound() {
+  statedLoopFound = true;
+  return mlir::failure();
 }
 
 static bool isLineType(mlir::Type type) {
@@ -5337,6 +5377,10 @@ private:
   }
 
   mlir::LogicalResult forwardLoop(mlir::scf::ForOp loop) {
+    // A loop that states its period is scheduled from its round.
+    if (loop->getDiscardableAttr(kStatedPeriodAttr)) [[unlikely]]
+      if (!holdsRound(loop))
+        return statedLoopWithoutRound();
     int64_t count;
     if (mlir::failed(tripCount(loop, count)))
       return mlir::failure();
@@ -8478,6 +8522,441 @@ scheduleRegionWithCalls(mlir::Region &region, mlir::Operation *root,
                         const Timelines &timelines, const pulse::LineGrid &grid,
                         const pulse::Controllers &controllers);
 
+// ── Loops that state their period ────────────────────────────────────────
+//
+// A loop with pulse.period_cycles (StatedPeriods.cpp) has its body wrapped
+// in a schedule block, a round, before the function is scheduled. The round
+// is scheduled once, alone, under the pass's policy and resource limits, and
+// then shows the loop a box: it lasts the period, takes each line and tone it
+// uses at its start and hands each on at its end. So its rounds start one
+// period apart, and the lines it uses leave the loop at the end of its last
+// round; a line the body does not use is not touched. Reached only from a
+// loop that states its period, which the forward pass finds where it enters
+// the loop (forwardLoop): a program without one runs none of it.
+
+/// The error at `loop`, the place of a loop that states `period`, that the
+/// rest of the message follows. At the place, not the op: the op may hold
+/// its round, which is the schedule's own.
+static mlir::InFlightDiagnostic refuseRound(mlir::Location loop,
+                                            int64_t period) {
+  return mlir::emitError(loop, "this loop states a period of ")
+         << period << " cycles, and ";
+}
+
+static bool isLineOrTone(mlir::Type type) {
+  return isLineType(type) || mlir::isa<pulse::ToneType>(type);
+}
+
+/// Wraps the body of each loop of `region`, outside its schedule blocks, that
+/// states its period in a round, inner loops first. An op of the body that
+/// takes no time, makes nothing timed and feeds only the loop's yield or
+/// other such ops (a bit read from a measurement, a counter) stays after the
+/// round. Fails, with an error at the loop, for a loop whose trip count is
+/// not a constant, whose round holds a wait of a length known only while it
+/// runs, or that hands the next round a value of another kind than the
+/// schedule follows.
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+wrapStatedRounds(mlir::Region &region, bool isAlap) {
+  llvm::SmallVector<mlir::scf::ForOp> loops;
+  mlir::WalkResult valid =
+      region.walk<mlir::WalkOrder::PreOrder>([&](mlir::Operation *op) {
+        if (mlir::isa<pulse::ScheduleBlockOp>(op))
+          return mlir::WalkResult::skip();
+        mlir::Attribute stated = op->getAttr(kStatedPeriodAttr);
+        if (!stated)
+          return mlir::WalkResult::advance();
+        if (mlir::failed(pulse::verifyStatedPeriod(op, stated)))
+          return mlir::WalkResult::interrupt();
+        loops.push_back(mlir::cast<mlir::scf::ForOp>(op));
+        return mlir::WalkResult::advance();
+      });
+  if (valid.wasInterrupted())
+    return mlir::failure();
+  for (mlir::scf::ForOp loop : llvm::reverse(loops)) {
+    int64_t period =
+        loop->getAttrOfType<mlir::IntegerAttr>(kStatedPeriodAttr).getInt();
+    if (!pulse::constantTripCount(loop))
+      return refuseRound(loop.getLoc(), period)
+             << "its trip count is not a constant; a loop that states its "
+                "period runs a known number of rounds";
+    mlir::Block *body = loop.getBody();
+    mlir::Operation *yield = body->getTerminator();
+    mlir::WalkResult unknown = body->walk([](mlir::Operation *op) {
+      bool runTime = op->hasAttr("classical.variable") ||
+                     op->hasAttr("pulse.variable_wait") ||
+                     (mlir::isa<classical::WaitOp>(op) &&
+                      op->hasAttr("classical.blocking"));
+      return runTime ? mlir::WalkResult::interrupt()
+                     : mlir::WalkResult::advance();
+    });
+    if (unknown.wasInterrupted())
+      return refuseRound(loop.getLoc(), period)
+             << "its round holds a wait whose length is known only while it "
+                "runs; a round of a stated period has a known length";
+    // The ops that stay after the round, found from the last op back.
+    llvm::SmallPtrSet<mlir::Operation *, 8> after;
+    llvm::SmallVector<mlir::Operation *> ops;
+    for (mlir::Operation &op : body->without_terminator())
+      ops.push_back(&op);
+    for (mlir::Operation *op : llvm::reverse(ops)) {
+      bool untimed = op->getNumRegions() == 0 && !isTimedOp(op) &&
+                     llvm::none_of(op->getResultTypes(), isTimedType);
+      if (untimed && llvm::all_of(op->getUsers(), [&](mlir::Operation *user) {
+            return user == yield || after.contains(user);
+          }))
+        after.insert(op);
+    }
+    llvm::SmallVector<mlir::Operation *> inner;
+    for (mlir::Operation *op : ops)
+      if (!after.contains(op))
+        inner.push_back(op);
+    if (inner.empty())
+      continue;
+    llvm::SmallPtrSet<mlir::Operation *, 16> moved(inner.begin(), inner.end());
+    auto movedHolds = [&](mlir::Operation *op) {
+      mlir::Operation *top = body->findAncestorOpInBlock(*op);
+      return top && moved.contains(top);
+    };
+    // What the round takes: each value of a timed kind its ops read that is
+    // made outside them.
+    llvm::SetVector<mlir::Value> inputs;
+    for (mlir::Operation *op : inner)
+      op->walk([&](mlir::Operation *reader) {
+        for (mlir::Value value : reader->getOperands()) {
+          if (!isTimedType(value.getType()))
+            continue;
+          mlir::Operation *maker = value.getDefiningOp();
+          if (!maker)
+            maker = mlir::cast<mlir::BlockArgument>(value)
+                        .getOwner()
+                        ->getParentOp();
+          if (maker == loop.getOperation() || !movedHolds(maker))
+            inputs.insert(value);
+        }
+      });
+    // What it hands on: each value its ops make that is read after it.
+    llvm::SetVector<mlir::Value> outputs;
+    for (mlir::Operation *op : inner)
+      for (mlir::Value value : op->getResults())
+        for (mlir::Operation *user : value.getUsers())
+          if (!movedHolds(user)) {
+            if (!isTimedType(value.getType()))
+              return refuseRound(loop.getLoc(), period)
+                     << "its round hands on a " << value.getType()
+                     << " made in it; a round of a stated period hands on "
+                        "lines, tones, measurements and links";
+            outputs.insert(value);
+          }
+    mlir::OpBuilder builder(yield);
+    llvm::SmallVector<mlir::Type> types;
+    for (mlir::Value value : outputs)
+      types.push_back(value.getType());
+    auto round = pulse::ScheduleBlockOp::create(
+        builder, loop.getLoc(), types,
+        isAlap ? pulse::SchedulePolicy::ALAP : pulse::SchedulePolicy::ASAP,
+        inputs.getArrayRef(), mlir::StringAttr(), /*start_cycles=*/{},
+        /*duration_cycles=*/{}, /*period_cycles=*/{});
+    auto *block = new mlir::Block;
+    round.getBody().push_back(block);
+    for (mlir::Operation *op : inner)
+      op->moveBefore(block, block->end());
+    for (mlir::Operation *op : ops)
+      if (after.contains(op))
+        op->moveBefore(yield);
+    for (mlir::Value input : inputs) {
+      mlir::Value argument = block->addArgument(input.getType(), loop.getLoc());
+      input.replaceUsesWithIf(argument, [&](mlir::OpOperand &use) {
+        return round->isProperAncestor(use.getOwner());
+      });
+    }
+    mlir::OpBuilder inside = mlir::OpBuilder::atBlockEnd(block);
+    pulse::YieldOp::create(inside, loop.getLoc(), outputs.getArrayRef());
+    for (auto [made, result] : llvm::zip(outputs, round.getOutputs()))
+      mlir::Value(made).replaceUsesWithIf(result, [&](mlir::OpOperand &use) {
+        return !round->isProperAncestor(use.getOwner());
+      });
+    round->setAttr(kRoundAttr,
+                   mlir::IntegerAttr::get(
+                       mlir::IntegerType::get(loop.getContext(), 64), period));
+  }
+  return mlir::success();
+}
+
+/// Moves each timed op and pulse.call of `round` later by `by` cycles.
+static void delayRound(pulse::ScheduleBlockOp round, int64_t by) {
+  round.getBody().walk([&](mlir::Operation *op) {
+    if (auto call = mlir::dyn_cast<pulse::CallOp>(op)) {
+      if (std::optional<int64_t> start = call.getStartCycles())
+        call.setStartCycles(*start + by);
+      return;
+    }
+    if (!isTimedOp(op))
+      return;
+    if (std::optional<int64_t> start = pulse::startCycles(op))
+      pulse::setStartCycles(op, *start + by);
+  });
+}
+
+/// Where the last timed op or pulse.call of `round` ends, in its local time,
+/// over every round of the loops in it.
+static int64_t roundEnd(pulse::ScheduleBlockOp round) {
+  int64_t end = 0;
+  round.getBody().walk([&](mlir::Operation *op) {
+    auto call = mlir::dyn_cast<pulse::CallOp>(op);
+    if (!call && !isTimedOp(op))
+      return;
+    std::optional<int64_t> start =
+        call ? call.getStartCycles() : pulse::startCycles(op);
+    std::optional<int64_t> cycles =
+        call ? call.getDurationCycles() : pulse::durationCycles(op);
+    if (!start || !cycles)
+      return;
+    int64_t last = *start + *cycles;
+    for (auto [loop, period] :
+         llvm::zip(pulse::enclosingLoops(op, round),
+                   call ? call.getPeriodCycles() : pulse::periodCycles(op)))
+      last +=
+          std::max<int64_t>(pulse::constantTripCount(loop).value_or(1) - 1, 0) *
+          period;
+    end = std::max(end, last);
+  });
+  return end;
+}
+
+/// The most pulses a round under resource limits lists for its lanes.
+static constexpr size_t kMostRoundPulses = 4096;
+
+/// For a round under resource limits: (0 for a drive or 1 for a readout,
+/// local start, cycles) of each pulse it plays, each round of a loop in it
+/// and each pulse of a function a call in it runs, as a call's wrapper lists
+/// its function's (pulse::kCallPulsesAttr). Fails past kMostRoundPulses.
+static mlir::FailureOr<llvm::SmallVector<int64_t>>
+roundPulses(pulse::ScheduleBlockOp round) {
+  llvm::SmallVector<int64_t> pulses;
+  auto note = [&](mlir::Operation *op, int64_t at, int64_t readout,
+                  int64_t cycles) {
+    // Each round of the loops in the round around `op`.
+    llvm::SmallVector<int64_t, 4> starts{at};
+    llvm::ArrayRef<int64_t> periods = pulse::periodCycles(op);
+    if (auto call = mlir::dyn_cast<pulse::CallOp>(op))
+      periods = call.getPeriodCycles();
+    for (auto [loop, period] :
+         llvm::zip(pulse::enclosingLoops(op, round), periods)) {
+      int64_t trips = pulse::constantTripCount(loop).value_or(1);
+      size_t known = starts.size();
+      for (int64_t k = 1; k < trips && starts.size() <= kMostRoundPulses; ++k)
+        for (size_t i = 0; i < known; ++i)
+          starts.push_back(starts[i] + k * period);
+    }
+    for (int64_t start : starts)
+      pulses.append({readout, start, cycles});
+  };
+  mlir::WalkResult walk = round.getBody().walk([&](mlir::Operation *op) {
+    if (auto call = mlir::dyn_cast<pulse::CallOp>(op)) {
+      auto callee =
+          mlir::SymbolTable::lookupNearestSymbolFrom<mlir::func::FuncOp>(
+              call, call.getCalleeAttr());
+      std::optional<int64_t> start = call.getStartCycles();
+      if (callee && start && !callee.isExternal())
+        callee.walk([&](mlir::Operation *played) {
+          bool readout = mlir::isa<pulse::ReadoutOp>(played);
+          std::optional<int64_t> local = pulse::startCycles(played);
+          std::optional<int64_t> cycles = pulse::durationCycles(played);
+          if ((readout || mlir::isa<pulse::DriveOp>(played)) && local && cycles)
+            note(op, *start + *local, readout, *cycles);
+        });
+    } else if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(op)) {
+      std::optional<int64_t> start = pulse::startCycles(op);
+      std::optional<int64_t> cycles = pulse::durationCycles(op);
+      if (start && cycles)
+        note(op, *start, mlir::isa<pulse::ReadoutOp>(op), *cycles);
+    }
+    return pulses.size() / 3 > kMostRoundPulses ? mlir::WalkResult::interrupt()
+                                                : mlir::WalkResult::advance();
+  });
+  if (walk.wasInterrupted())
+    return mlir::failure();
+  return pulses;
+}
+
+/// The shape of `round`, held to `period`: its body scheduled alone under
+/// the pass's policy and `resources`, then shown to the loop as a box of
+/// the period. Fails, with an error at its loop, for a period off the
+/// controllers' grid, a round that needs more than the period, a value one
+/// round hands the next later than the next reads it, and a round with more
+/// pulses than its lanes can list.
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+shapeRound(pulse::ScheduleBlockOp round, int64_t period, bool calls,
+           Resources resources, bool classical, const Timelines &timelines,
+           const pulse::LineGrid &grid, const pulse::Controllers &controllers) {
+  auto loop = mlir::cast<mlir::scf::ForOp>(round->getParentOp());
+  if (grid.enabled() && period % grid.lcm() != 0)
+    return refuseRound(loop.getLoc(), period)
+           << "that is not a whole number of steps of the controllers' grid ("
+           << grid.lcm() << " cycles); state a multiple of " << grid.lcm();
+  bool alap = round.getPolicy() == pulse::SchedulePolicy::ALAP;
+  if (mlir::failed((calls ? scheduleRegionWithCalls : scheduleRegion)(
+          round.getBody(), round, resources, alap, classical, timelines, grid,
+          controllers)))
+    return mlir::failure();
+  Readiness readiness = readinessOf(resources, controllers);
+  writeShape(round, classical, readiness);
+  int64_t needed = std::max(shapeOf(round).length, roundEnd(round));
+  if (needed > period)
+    return refuseRound(loop.getLoc(), period)
+           << "one round of it needs " << needed << " (" << needed - period
+           << " more); raise pulse.period_cycles or shorten the round";
+  // As late as possible inside the box: the idle time is at its start.
+  if (alap && needed < period) {
+    delayRound(round, period - needed);
+    writeShape(round, classical, readiness);
+  }
+  BlockShape shape = shapeOf(round);
+  auto inputs = round.getInputs();
+  // A value one round hands the next is there when the next round reads it.
+  auto yield = mlir::cast<mlir::scf::YieldOp>(loop.getBody()->getTerminator());
+  for (auto [result, ready] : llvm::zip(round.getOutputs(), shape.out)) {
+    if (isLineOrTone(result.getType()) || ready < 0)
+      continue;
+    for (mlir::OpOperand &use : result.getUses()) {
+      if (use.getOwner() != yield.getOperation())
+        continue;
+      mlir::Value next = loop.getRegionIterArgs()[use.getOperandNumber()];
+      for (auto [input, read] : llvm::zip(inputs, shape.in))
+        if (input == next && read >= 0 && ready > period + read)
+          return refuseRound(loop.getLoc(), period)
+                 << "the "
+                 << (mlir::isa<pulse::MeasurementType>(result.getType())
+                         ? "measurement"
+                         : "value")
+                 << " it carries is ready at cycle " << ready
+                 << " of its round, after the next round reads it at cycle "
+                 << read << " of its own (" << ready - period - read
+                 << " more); raise pulse.period_cycles";
+    }
+  }
+  // The box: each line and tone taken at the start and handed on at the end.
+  llvm::SmallVector<int64_t> in(shape.in), out(shape.out), source(shape.source);
+  for (auto [index, input] : llvm::enumerate(inputs))
+    if (isLineOrTone(input.getType()))
+      in[index] = 0;
+  for (auto [index, result] : llvm::enumerate(round.getOutputs()))
+    if (isLineOrTone(result.getType())) {
+      out[index] = period;
+      source[index] = -1;
+    }
+  mlir::MLIRContext *context = round.getContext();
+  round->setAttr(
+      "length_cycles",
+      mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64), period));
+  round->setAttr("in_offset_cycles", mlir::DenseI64ArrayAttr::get(context, in));
+  round->setAttr("out_offset_cycles",
+                 mlir::DenseI64ArrayAttr::get(context, out));
+  round->setAttr("out_source", mlir::DenseI64ArrayAttr::get(context, source));
+  // Under resource limits the round takes a lane for each of its pulses, as
+  // a call's wrapper does.
+  if (resources.enabled) {
+    mlir::FailureOr<llvm::SmallVector<int64_t>> pulses = roundPulses(round);
+    if (mlir::failed(pulses))
+      return refuseRound(loop.getLoc(), period)
+             << "under resource limits a round lists at most "
+             << kMostRoundPulses << " pulses for its lanes, and this one "
+             << "plays more";
+    round->setAttr(pulse::kCallPulsesAttr,
+                   mlir::DenseI64ArrayAttr::get(context, *pulses));
+  }
+  return mlir::success();
+}
+
+/// Moves the ops and calls of the placed `round` to its start and period,
+/// as inlineScheduleBlock does, then inlines it.
+static void inlineRound(pulse::ScheduleBlockOp round) {
+  std::optional<int64_t> start = pulse::startCycles(round);
+  llvm::ArrayRef<int64_t> outer = pulse::periodCycles(round);
+  round.getBody().walk([&](mlir::Operation *op) {
+    auto call = mlir::dyn_cast<pulse::CallOp>(op);
+    if (!call && !isTimedOp(op))
+      return;
+    std::optional<int64_t> local =
+        call ? call.getStartCycles() : pulse::startCycles(op);
+    llvm::SmallVector<int64_t> periods(outer);
+    llvm::append_range(periods,
+                       call ? call.getPeriodCycles() : pulse::periodCycles(op));
+    if (call) {
+      if (start && local) {
+        call.setStartCycles(*start + *local);
+        call.setPeriodCycles(periods);
+      }
+      return;
+    }
+    if (!start || !local) {
+      pulse::setStartCycles(op, std::nullopt);
+      pulse::setPeriodCycles(op, {});
+      return;
+    }
+    pulse::setStartCycles(op, *start + *local);
+    pulse::setPeriodCycles(op, periods);
+  });
+  inlineBody(round);
+}
+
+/// Checks that the rounds in `region` came out one period apart, each in
+/// the loop it was made for, and inlines them. Fails, with an error at the
+/// loop, where what runs beside a loop held its rounds apart.
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+finishRounds(mlir::Region &region) {
+  for (pulse::ScheduleBlockOp round : outermostBlocks(region)) {
+    auto stated = round->getAttrOfType<mlir::IntegerAttr>(kRoundAttr);
+    if (!stated)
+      continue;
+    int64_t period = stated.getInt();
+    auto loop = mlir::dyn_cast<mlir::scf::ForOp>(round->getParentOp());
+    if (!loop || !loop->hasAttr(kStatedPeriodAttr))
+      return refuseRound(round.getLoc(), period)
+             << "the schedule placed one of its rounds apart from the others "
+                "to fit what runs beside it; its rounds cannot all start "
+             << period << " cycles apart here";
+    if (pulse::startCycles(round) &&
+        pulse::constantTripCount(loop).value_or(0) > 1) {
+      llvm::ArrayRef<int64_t> periods = pulse::periodCycles(round);
+      int64_t found = periods.empty() ? 0 : periods.back();
+      if (found != period)
+        return refuseRound(loop.getLoc(), period)
+               << "what runs beside it holds its rounds " << found
+               << " cycles apart";
+    }
+    inlineRound(round);
+  }
+  return mlir::success();
+}
+
+/// What scheduleRegionOf does where scheduling `region` failed. After its
+/// forward pass stopped at a loop that states its period and holds no round
+/// (statedLoopFound), before the region's ops were moved: the region
+/// scheduled again with the rounds of its loops made, its schedule blocks,
+/// shaped already, kept as they are. Otherwise the failure stands.
+template <bool Calls>
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+scheduleWithRounds(mlir::Region &region, mlir::Operation *root,
+                   Resources resources, bool isAlap, bool classical,
+                   const Timelines &timelines, const pulse::LineGrid &grid,
+                   const pulse::Controllers &controllers) {
+  if (!std::exchange(statedLoopFound, false))
+    return mlir::failure();
+  if (roundsWrapped)
+    return root->emitError("the schedule passes could not make the rounds of "
+                           "a loop that states its period");
+  if (mlir::failed(wrapStatedRounds(region, isAlap)))
+    return mlir::failure();
+  roundsMade.store(true, std::memory_order_relaxed);
+  roundsWrapped = true;
+  mlir::LogicalResult placed = (Calls ? scheduleRegionWithCalls
+                                      : scheduleRegion)(
+      region, root, resources, isAlap, classical, timelines, grid, controllers);
+  roundsWrapped = false;
+  return placed;
+}
+
 /// `Calls` where the region's function holds wrappers of pulse.call ops
 /// (pulse::wrapCalls): scheduleRegionWithCalls; a function without calls is
 /// scheduled by the code that knows of none, scheduleRegion.
@@ -8494,6 +8973,17 @@ scheduleRegionOf(mlir::Region &region, mlir::Operation *root,
     // A call's wrapper states its definition's shape already.
     if (Calls && block->hasAttr(pulse::kCallProxyAttr)) [[unlikely]]
       continue;
+    if (roundsMade.load(std::memory_order_relaxed)) [[unlikely]] {
+      if (auto round = block->getAttrOfType<mlir::IntegerAttr>(kRoundAttr)) {
+        if (mlir::failed(shapeRound(block, round.getInt(), Calls, resources,
+                                    classical, timelines, grid, controllers)))
+          return mlir::failure();
+        continue;
+      }
+      // Shaped before the rounds around it were made (scheduleWithRounds).
+      if (roundsWrapped)
+        continue;
+    }
     if (mlir::failed((Calls ? scheduleRegionWithCalls : scheduleRegion)(
             block.getBody(), block, latencyOf(resources),
             block.getPolicy() == pulse::SchedulePolicy::ALAP, classical,
@@ -8513,8 +9003,12 @@ scheduleRegionOf(mlir::Region &region, mlir::Operation *root,
                                      timelines, grid, controllers)
               : scheduleRounds<false>(region, root, resources, isAlap,
                                       classical, timelines, grid, controllers)))
-    return mlir::failure();
+    return scheduleWithRounds<Calls>(region, root, resources, isAlap, classical,
+                                     timelines, grid, controllers);
 
+  if (roundsMade.load(std::memory_order_relaxed)) [[unlikely]]
+    if (mlir::failed(finishRounds(region)))
+      return mlir::failure();
   // Peeling may have copied blocks, so collect them again.
   for (pulse::ScheduleBlockOp block : outermostBlocks(region)) {
     if (Calls && block->hasAttr(pulse::kCallProxyAttr)) [[unlikely]]

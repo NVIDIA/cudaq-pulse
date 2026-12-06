@@ -63,6 +63,11 @@ bool moduleHasCalls(mlir::ModuleOp module);
 mlir::LogicalResult checkCalls(mlir::ModuleOp module);
 } // namespace pulse
 
+namespace pulse {
+/// A scheduled loop keeps the period it states (StatedPeriods.cpp).
+mlir::LogicalResult checkStatedPeriod(mlir::scf::ForOp loop);
+} // namespace pulse
+
 namespace {
 
 static bool isTimedOp(mlir::Operation *op) {
@@ -415,6 +420,11 @@ private:
     bool first = !second;
     if (!first && !unwalked.empty() && unwalked.count(loop))
       return;
+    if (first && mlir::failed(pulse::checkStatedPeriod(loop))) [[unlikely]] {
+      hadError = true;
+      unwalked.insert(loop);
+      return;
+    }
     auto trips = pulse::constantTripCount(loop);
     if (!trips) {
       unwalked.insert(loop);
