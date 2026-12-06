@@ -45,11 +45,15 @@ _HEAD = (
 
 def _kernel(body, *, bound=False):
     """A kernel running *body* on a float ``x`` and an int ``n``: answers of
-    a call, or (*bound*) parameters, which the compiler folds."""
+    a call, or (*bound*) parameters, which the compiler folds. A body that
+    ends in a phase shift ends in a drive of the tone too, which takes the
+    shift at its start."""
     source = "def k(q, x: float, n: int):\n" if bound else "def k(q):\n"
     source += _HEAD
     if not bound:
         source += "    x, n = _inputs.submit([m]).result()\n"
+    if body and body[-1].startswith("shift_phase("):
+        body = [*body, "drive(d, square(20, 0.2))"]
     source += "".join(f"    {line}\n" for line in body)
     namespace = {"_inputs": _inputs}
     exec(source, namespace)  # noqa: S102
@@ -57,15 +61,17 @@ def _kernel(body, *, bound=False):
 
 
 def _value(program):
-    """The phase the program shifts by, or the length it waits."""
+    """The phase the drive of the tone is shifted by, or the length the
+    program waits. A phase the compiler folds is the drive's phase, as the
+    tone starts at phase 0."""
     for event in program["events"] if program["format"] == FORMAT else unroll(program)["events"]:
         if event["kind"] == "wait":
             return event.get("length") or event["duration_cycles"]
-        if event.get("op") == "shift_phase":
-            return event["value"]
         for update in event.get("frame_updates", ()):
             if update["op"] == "shift_phase":
                 return update["value"]
+        if event["kind"] == "drive" and event["phase_rad"] is not None:
+            return event["phase_rad"]
     raise AssertionError("no phase shift or wait")
 
 

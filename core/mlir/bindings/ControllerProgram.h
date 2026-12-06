@@ -151,21 +151,37 @@ struct ControllerWalk : ControllerExpressions {
   /// turns and holds nothing; the phase of any other is a place in the
   /// walk's `held` (Turns.h), so that the state of a tone a program never
   /// touches is no larger than its two frequencies and a time. `reach` is
-  /// the cycle a change of the tone takes effect at if it is placed no
-  /// later: the end of its latest drive, or the place of a later change.
+  /// the end of its latest drive.
+  ///
+  /// A change takes effect at the start of the tone's next drive or
+  /// readout. A phase shift is added at once: the phase turns alike before
+  /// and after it, and a frequency changes only at a pulse. A frequency
+  /// change or a phase set waits in `tuning`, a place in the walk's
+  /// `tunings` that also holds the tone's exact frequency once one has
+  /// changed it (-1: none, the frequency is `frequencyHz` exactly). A
+  /// change no pulse takes takes effect at the end of the shot: it is in
+  /// the tone's end state (finalFrames), and no event.
   struct Frame {
     double frequencyHz = 0.0;
     double frameFrequencyHz = 0.0;
     int64_t reach = 0;
     int32_t held = -1;
-
-    /// A change of the tone at `start` cycles takes effect there, if that
-    /// is later than `reach`: the tone runs at its old frequency until then.
-    void advanceTo(std::optional<int64_t> start) {
-      if (start && *start > reach)
-        reach = *start;
-    }
+    int32_t tuning = -1;
   };
+  /// A tone's `tuning` holds a place in `tunings` as itself while changes
+  /// wait for its next pulse, and as -2 - place once none does, so that a
+  /// pulse of a tone with none waiting reads one field.
+  static bool tuned(int32_t tuning) { return tuning != -1; }
+  static int32_t placeOf(int32_t tuning) {
+    return tuning >= 0 ? tuning : -2 - tuning;
+  }
+  /// A tone's exact frequency and the changes that wait for its next pulse
+  /// (a phase shift among them only after a phase set).
+  struct Tuning {
+    pulse::ToneFrequency frequency;
+    pulse::ToneChange pending;
+  };
+  std::vector<Tuning> tunings;
   /// A phase in turns at cycle `cycles`: from there a tone detuned from the
   /// frequency its phase is counted from gains phase, which is worked out
   /// where a phase is read or the frequency changes.
@@ -237,13 +253,21 @@ struct ControllerWalk : ControllerExpressions {
     if (!same(a.frequencyHz, b.frequencyHz) ||
         !same(a.frameFrequencyHz, b.frameFrequencyHz))
       return false;
+    if ((tuned(a.tuning) || tuned(b.tuning)) && !sameTuning(a, b)) [[unlikely]]
+      return false;
     if (a.frequencyHz == a.frameFrequencyHz) [[likely]]
       return a.held == b.held || heldOf(a).phase == heldOf(b).phase;
-    return a.reach == b.reach && phaseAt(a, a.reach) == phaseAt(b, b.reach);
+    // A detuned tone turns alike on both paths from their latest pulses:
+    // the phases compare at one time.
+    int64_t at = std::max(a.reach, b.reach);
+    return phaseAt(a, at) == phaseAt(b, at);
   }
 
   ControllerWalk(mlir::Operation *module, Walk walk)
-      : store{module}, walk(walk) {}
+      : store{module}, walk(walk) {
+    if (pulse::persistentFrames(module)) [[unlikely]]
+      pathTones.emplace();
+  }
   ~ControllerWalk() {
     if (counting)
       delete store.phases;
@@ -677,10 +701,24 @@ struct ControllerWalk : ControllerExpressions {
       Frame ours = has ? found->second : startTone(theirs.root);
       Frame other = theirs.had ? theirs.old : startTone(theirs.root);
       if (!sameTone(other, ours)) {
+        // A pulse after the branch takes the changes waiting on the path
+        // that runs: unknown here unless the arms leave the same.
+        bool samePending = sameChange(pendingOf(other), pendingOf(ours));
+        pulse::ToneChange pending = pendingOf(ours);
         ours = {kUnknown, kUnknown, ours.reach, kUnknownHeld};
+        if (!samePending) {
+          pending.setsFrequency = pending.setsPhase = true;
+          pending.frequency = pulse::ToneFrequency::unknown();
+          pending.phase = pulse::Turns::unknown();
+        }
+        if (!pending.none()) {
+          ours.tuning = static_cast<int32_t>(tunings.size());
+          tunings.push_back({pulse::ToneFrequency::unknown(), pending});
+        }
       } else {
         ours.reach = std::max(ours.reach, other.reach);
       }
+
       if (!has)
         return setFrame(theirs.root, ours);
       if (ifDepth > 0)
@@ -756,10 +794,18 @@ struct ControllerWalk : ControllerExpressions {
   }
 
   /// The tones whose frame a controller tracks at run time: those with a
-  /// frame change computed from a readout or an answer, or made in a branch.
+  /// frame change computed from a readout or an answer, or made in a branch,
+  /// and, where a controller keeps tone states, those whose end state
+  /// depends on the path (pulse::PathTones).
   llvm::DenseSet<mlir::Operation *> tracked;
+  std::optional<pulse::PathTones> pathTones;
 
   void scan(mlir::Operation *op) {
+    if (pathTones) [[unlikely]]
+      pathTones->visit(op, toneRoots, [&](mlir::Operation *root) {
+        tracked.insert(root);
+        detail = true;
+      });
     if (mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
                   pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op)) {
       if (fromRunTime(op->getOperand(1)) ||
@@ -852,13 +898,17 @@ struct ControllerWalk : ControllerExpressions {
         final.tone =
             toneIds.try_emplace(root, static_cast<int64_t>(toneIds.size()))
                 .first->second;
-        if (auto found = pending.find(root); found != pending.end())
+        // No pulse takes them: they take effect at the end of the shot.
+        if (auto found = pending.find(root); found != pending.end()) {
           final.updates = found->second;
+          for (FrameUpdate &u : final.updates)
+            u.start = endCycles;
+        }
         continue;
       }
-      const Frame &frame = frames[root];
-      final.frequencyHz = frame.frequencyHz;
-      final.phase = turns().radians(phaseAt(frame, endCycles));
+      auto [hertz, phase] = endState(frames[root], endCycles);
+      final.frequencyHz = hertz;
+      final.phase = turns().radians(phase);
     }
     return out;
   }
@@ -1160,6 +1210,10 @@ struct ControllerWalk : ControllerExpressions {
       if (auto found = pending.find(root); found != pending.end()) {
         next.updates = std::move(found->second);
         pending.erase(found);
+        // Each takes effect where this event starts.
+        std::optional<int64_t> start = pulse::scheduledStart(op, iteration);
+        for (FrameUpdate &u : next.updates)
+          u.start = start;
       }
     }
     if (next.tone < 0 && next.waveform.empty())
@@ -1313,7 +1367,14 @@ struct ControllerWalk : ControllerExpressions {
     bool untouched = false;
     if (!mlir::isa<pulse::WaitOp>(op)) {
       bool drive = mlir::isa<pulse::DriveOp>(op);
-      Frame &frame = frameOf(op->getOperand(2), drive);
+      Frame *tone = &frameOf(op->getOperand(2), drive);
+      // The pulse takes the changes written since the tone's latest one.
+      if (tone->tuning >= 0) [[unlikely]] {
+        if (!drive)
+          tone = &frameOf(op->getOperand(2), true);
+        takeChanges(*tone, start);
+      }
+      Frame &frame = *tone;
       double offset = 0.0;
       if (drive) {
         if (auto shift =
@@ -1472,177 +1533,135 @@ struct ControllerWalk : ControllerExpressions {
     return pulse::TurnGrid::radiansOf(whole);
   }
 
-  /// A frame change some path does not play with: the frame of its tone
-  /// after it, at an execution.
-  struct Carried {
-    mlir::Operation *op = nullptr;
-    std::vector<int64_t> iteration;
-    std::optional<int64_t> start;
-    double frequency = kUnknown;
-    pulse::Turns phase = pulse::Turns::unknown();
-    // Its value: a number, else an expression of the walk.
-    double number = kUnknown;
-    int32_t value = -1;
-    // Its update on a tracked tone.
-    uint64_t seq = std::numeric_limits<uint64_t>::max();
-    // With `track`, what the frequency and phase after it depend on.
-    std::vector<int64_t> frequencyDependencies, phaseDependencies;
-    // The segment it is made in: a loop lists its last round's change
-    // after the loop, which can be a later segment.
-    int64_t segment = 0;
-  };
-  /// The latest executions of each change a loop or branch lists
-  /// (`pulse.carried`); a loop leaves its last iteration's.
-  std::map<int64_t, std::vector<Carried>> carried;
+  // ── Tone changes ─────────────────────────────────────────────────────
+  //
+  // A change takes effect at the start of its tone's next drive or readout
+  // (see Frame). One that no pulse takes takes effect at the end of the
+  // shot: it is in the tone's end state (endState), and no event.
 
-  Carried capture(mlir::Operation *op) {
-    Carried c;
-    c.op = op;
-    c.iteration.assign(iteration.begin(), iteration.end());
-    c.start = pulse::scheduledStart(op, iteration);
-    if (segments)
-      c.segment = segments->visit(op, iteration);
-    const Frame &frame = frameOf(op->getOperand(0));
-    c.frequency = frame.frequencyHz;
-    if (c.start)
-      c.phase = phaseAt(frame, *c.start);
-    c.number = number(op->getOperand(1));
-    if (std::isnan(c.number))
-      c.value = expression(op->getOperand(1));
-    if (runTime && tracked.contains(toneRoots(op->getOperand(0))))
-      c.seq = nextUpdate - 1;
-    if (track) {
-      const FrameDependencies &depends = frameDependenciesOf(op->getOperand(0));
-      c.frequencyDependencies = depends.frequency;
-      c.phaseDependencies = depends.phase;
-      if (depends.retuned) {
-        merge(c.phaseDependencies, depends.frequency);
-        merge(c.phaseDependencies, depends.frame);
-      }
-    }
-    return c;
+  /// The exact frequency of `tone`.
+  pulse::ToneFrequency exactOf(const Frame &tone) const {
+    if (tuned(tone.tuning)) [[unlikely]]
+      return tunings[placeOf(tone.tuning)].frequency;
+    return pulse::ToneFrequency::ofHertz(tone.frequencyHz);
   }
-
-  /// A frame update of its own for an execution of a change, with the
-  /// tone's frame after it. On a tracked tone it takes the changes pending
-  /// on it up to this one, as the next drive would.
-  LLVM_ATTRIBUTE_NOINLINE void frameUpdateRecord(const Carried &c) {
-    mlir::Value tone = c.op->getOperand(0);
-    mlir::Operation *root = toneRoots(tone);
-    int64_t line = -1, qudit = -1;
-    if (mlir::isa_and_nonnull<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(
-            root)) {
-      line = lineOf(root);
-      qudit = pulse::quditOf(root);
+  static inline const pulse::ToneChange kNoChange{};
+  const pulse::ToneChange &pendingOf(const Frame &tone) const {
+    return tuned(tone.tuning) ? tunings[placeOf(tone.tuning)].pending
+                              : kNoChange;
+  }
+  static bool sameChange(const pulse::ToneChange &a,
+                         const pulse::ToneChange &b) {
+    return a.setsFrequency == b.setsFrequency && a.setsPhase == b.setsPhase &&
+           a.frequency == b.frequency && a.phase == b.phase;
+  }
+  /// Whether two states of a tone have one exact frequency and wait on the
+  /// same changes.
+  bool sameTuning(const Frame &a, const Frame &b) const {
+    if (a.tuning == b.tuning)
+      return true;
+    return exactOf(a) == exactOf(b) && sameChange(pendingOf(a), pendingOf(b));
+  }
+  /// Whether a phase set waits for the tone's next pulse: a phase shift
+  /// then waits too.
+  LLVM_ATTRIBUTE_ALWAYS_INLINE bool setsPhaseAtPulse(const Frame &tone) const {
+    return tone.tuning >= 0 && tunings[tone.tuning].pending.setsPhase;
+  }
+  /// Gives `tone` the tuning `next`, in place where no copy of the tone's
+  /// state can hold its old one (as `owned` for a phase).
+  void tune(Frame &tone, const Tuning &next) {
+    int32_t place;
+    if (tuned(tone.tuning) && ifDepth == 0 && !copied) {
+      place = placeOf(tone.tuning);
+      tunings[place] = next;
     } else {
-      // A tone of its own: the line it last played on.
-      for (size_t i = result.size(); i-- > 0;)
-        if (result[i].played() &&
-#if PULSE_BINDINGS_COUPLED
-            result[i].op->getNumOperands() > 2 &&
-#endif
-            toneRoots(result[i].op->getOperand(2)) == root) {
-          line = result[i].line;
-          qudit = result[i].qudit;
-          break;
-        }
+      place = static_cast<int32_t>(tunings.size());
+      tunings.push_back(next);
     }
-    int32_t knownIndex = -1;
-    if (runTime && root && tracked.contains(root)) {
-      Known next;
-      next.tone =
-          toneIds.try_emplace(root, static_cast<int64_t>(toneIds.size()))
-              .first->second;
-      if (auto found = pending.find(root); found != pending.end()) {
-        auto &updates = found->second;
-        auto taken = std::stable_partition(
-            updates.begin(), updates.end(),
-            [&](const FrameUpdate &u) { return u.seq <= c.seq; });
-        next.updates.assign(updates.begin(), taken);
-        updates.erase(updates.begin(), taken);
-        if (updates.empty())
-          pending.erase(found);
-      }
-      known.push_back(std::move(next));
-      knownIndex = static_cast<int32_t>(known.size()) - 1;
-    }
-    phases().read = c.phase;
-    readSet = true;
-    ControllerRecord &r = record("frame_update", c.op);
-    if (segments)
-      r.segment = c.segment;
-    if (track) {
-      dependencies.back()[0] = c.frequencyDependencies;
-      dependencies.back()[1] = c.phaseDependencies;
-    }
-    r.line = line;
-    r.qudit = qudit;
-    r.start = c.start;
-    r.duration = c.start ? std::optional<int64_t>(0) : std::optional<int64_t>();
-    r.frequency = c.frequency;
-    r.phase = turns().radians(c.phase);
-    r.update = c.op->getName().getStringRef().drop_front(6);
-    r.value = c.value >= 0 ? c.value : add(Expression::Number, c.number);
-    r.known = knownIndex;
+    tone.tuning = next.pending.none() ? -2 - place : place;
   }
-
-  /// A change marked `pulse.unconsumed`, or one a loop or branch lists.
-  LLVM_ATTRIBUTE_NOINLINE void pendingChange(mlir::Operation *op) {
-    if (op->hasAttr("pulse.unconsumed"))
-      return frameUpdateRecord(capture(op));
-    if (auto id = op->getAttrOfType<mlir::IntegerAttr>("pulse.carried"))
-      carried[id.getInt()].push_back(capture(op));
+  /// A frequency change, a phase set, or a phase shift after a phase set:
+  /// it waits for the tone's next pulse.
+  LLVM_ATTRIBUTE_NOINLINE void changeAtPulse(Frame &tone, llvm::StringRef name,
+                                             double value) {
+    Tuning next =
+        tuned(tone.tuning)
+            ? tunings[placeOf(tone.tuning)]
+            : Tuning{pulse::ToneFrequency::ofHertz(tone.frequencyHz), {}};
+    pulse::ToneChange change;
+    if (name == "pulse.shift_phase") {
+      change = pulse::ToneChange::shiftPhase(turns().value(value));
+    } else if (name == "pulse.set_phase") {
+      change = pulse::ToneChange::setPhase(turns().value(value));
+      ++phaseSets;
+    } else if (name == "pulse.shift_frequency") {
+      change = pulse::ToneChange::shiftFrequency(value);
+    } else {
+      change = pulse::ToneChange::setFrequency(value);
+    }
+    next.pending.then(change);
+    tune(tone, next);
   }
-
-  /// The frame updates `site` lists in `name`: the latest execution of
-  /// each.
-  LLVM_ATTRIBUTE_NOINLINE void listedUpdates(mlir::Operation *site,
-                                             llvm::StringRef name) {
-    auto ids = site->getAttrOfType<mlir::DenseI64ArrayAttr>(name);
-    if (!ids)
+  /// The changes waiting on `tone`, taken by its pulse at `start`: it runs
+  /// at its old frequency until then.
+  LLVM_ATTRIBUTE_NOINLINE void takeChanges(Frame &tone,
+                                           std::optional<int64_t> start) {
+    const pulse::ToneChange &pending = tunings[tone.tuning].pending;
+    if (pending.none())
       return;
-    for (int64_t id : ids.asArrayRef())
-      if (auto found = carried.find(id);
-          found != carried.end() && !found->second.empty())
-        frameUpdateRecord(found->second.back());
+    Tuning next = tunings[tone.tuning];
+    pulse::ToneChange taken = next.pending;
+    next.pending = {};
+    if (taken.setsFrequency || taken.frequency.units != 0) {
+      if (start)
+        hold(tone, phaseAt(tone, *start), *start);
+      else
+        hold(tone, pulse::Turns::unknown(), tone.reach);
+      next.frequency = taken.setsFrequency
+                           ? taken.frequency
+                           : next.frequency.plus(taken.frequency);
+      tone.frequencyHz = next.frequency.hertz();
+      if (next.frequency.known())
+        turns().exact(tone.frequencyHz, next.frequency.units);
+    }
+    if (taken.setsPhase)
+      hold(tone, start ? taken.phase : pulse::Turns::unknown(),
+           start.value_or(tone.reach));
+    tune(tone, next);
   }
-
-  /// The executions of the changes listed in `loop` that its walk added
-  /// since `sizes`: only the last.
-  void lastIteration(mlir::DenseI64ArrayAttr ids,
-                     const std::vector<size_t> &sizes) {
-    for (size_t i = 0; i < sizes.size(); ++i) {
-      std::vector<Carried> &all = carried[ids[i]];
-      if (all.size() > sizes[i] + 1)
-        all.erase(all.begin() + static_cast<std::ptrdiff_t>(sizes[i]),
-                  all.end() - 1);
+  /// A rolled loop: `tone` after the last round walked, `before` it, moved
+  /// on by `more` rounds. A tone the round does not pulse waits on the
+  /// round's changes once more each round: its shifts add up and its sets
+  /// stay.
+  LLVM_ATTRIBUTE_NOINLINE void moreRounds(const Frame &before, Frame &tone,
+                                          int64_t more) {
+    if (tone.tuning >= 0 && tone.tuning != before.tuning) {
+      const Tuning &was = tuned(before.tuning) ? tunings[placeOf(before.tuning)]
+                                               : Tuning{exactOf(before), {}};
+      Tuning next = tunings[tone.tuning];
+      if (!next.pending.setsFrequency && !was.pending.setsFrequency)
+        next.pending.frequency = next.pending.frequency.plus(
+            next.pending.frequency
+                .plus(pulse::ToneFrequency{-was.pending.frequency.units})
+                .times(more));
+      if (next.pending.setsPhase && was.pending.setsPhase &&
+          next.pending.phase.known() && was.pending.phase.known())
+        next.pending.phase.value +=
+            (next.pending.phase.value - was.pending.phase.value) *
+            static_cast<pulse::Turns::Wide>(static_cast<__int128>(more));
+      tune(tone, next);
     }
   }
 
-  /// A rolled loop: the executions of its changes walked since `entry`
-  /// become the one of its last iteration, moved from the last two walked
-  /// as every number moves from one iteration to the next.
-  void rolledIterations(mlir::scf::ForOp loop, size_t depth, int64_t trips,
-                        const std::map<int64_t, std::vector<Carried>> &entry) {
-    auto ids = loop->getAttrOfType<mlir::DenseI64ArrayAttr>("pulse.carried_in");
-    if (!ids)
-      return;
-    for (int64_t id : ids.asArrayRef()) {
-      std::vector<Carried> &all = carried[id];
-      auto before = entry.find(id);
-      size_t from = before == entry.end() ? 0 : before->second.size();
-      if (all.size() < from + 2)
-        continue;
-      const Carried &previous = all[all.size() - 2];
-      Carried last = all.back();
-      int64_t more = trips - 1 - last.iteration[depth];
-      last.iteration[depth] = trips - 1;
-      last.start = pulse::scheduledStart(last.op, last.iteration);
-      last.phase = extend(turns(), previous.phase, last.phase, more);
-      last.segment += more * (last.segment - previous.segment);
-      all.resize(from);
-      all.push_back(std::move(last));
+  /// A tone's state at the end of the shot, `end`: it takes the changes
+  /// that wait on it there.
+  std::pair<double, pulse::Turns> endState(Frame tone, int64_t end) {
+    if (tone.tuning >= 0 && !tunings[tone.tuning].pending.none()) {
+      ifDepth += 1; // a copy: leave the stored tuning alone
+      takeChanges(tone, end);
+      ifDepth -= 1;
     }
+    return {tone.frequencyHz, phaseAt(tone, end)};
   }
 
   void sync(pulse::SyncOp op) {
@@ -1736,31 +1755,14 @@ struct ControllerWalk : ControllerExpressions {
       Frame &frame = frameOf(op->getOperand(0), true);
       if (runTime && !tracked.empty())
         frameChange(op, name.drop_front(6));
-      frame.advanceTo(pulse::scheduledStart(op, iteration));
-      if (name == "pulse.shift_phase") {
+      if (name == "pulse.shift_phase" && !setsPhaseAtPulse(frame)) [[likely]]
         shiftBy(frame, value);
-      } else if (name == "pulse.set_phase") {
-        hold(frame, turns().value(value), frame.reach);
-        ++phaseSets;
-      } else {
-        settle(frame);
-        if (name == "pulse.shift_frequency")
-          frame.frequencyHz += value;
-        else
-          frame.frequencyHz = value;
-      }
-      if (op->hasAttr("pulse.unconsumed") || op->hasAttr("pulse.carried"))
-        pendingChange(op);
+      else
+        changeAtPulse(frame, name, value);
       return;
     }
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
       int64_t trips = pulse::constantTripCount(loop).value_or(0);
-      auto ids =
-          loop->getAttrOfType<mlir::DenseI64ArrayAttr>("pulse.carried_in");
-      std::vector<size_t> sizes;
-      if (ids)
-        for (int64_t id : ids.asArrayRef())
-          sizes.push_back(carried[id].size());
       // A sampled walk that counts segments visits each boundary; a rolled one
       // counts those of the iterations it does not walk.
       if (walk == Walk::Every || trips < 2 ||
@@ -1770,10 +1772,6 @@ struct ControllerWalk : ControllerExpressions {
         sampled(loop, trips);
       else
         rolled(loop, trips);
-      if (ids)
-        lastIteration(ids, sizes);
-      if (loop->hasAttr("pulse.exit_updates"))
-        listedUpdates(loop, "pulse.exit_updates");
       return;
     }
     if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(op)) {
@@ -1815,8 +1813,6 @@ struct ControllerWalk : ControllerExpressions {
         dependenciesBefore = frameDependencies;
       branches.emplace_back(id, 1, std::move(readouts), std::move(answers),
                             std::move(test), computed, answerResult);
-      if (branch->hasAttr("pulse.then_updates"))
-        listedUpdates(branch, "pulse.then_updates");
       block(*branch.thenBlock());
       ArmLeft thenLeft = undoArm(frameMark, reachedMark);
       if (track) {
@@ -1826,8 +1822,6 @@ struct ControllerWalk : ControllerExpressions {
       if (tracking)
         enterElse();
       std::get<1>(branches.back()) = 0;
-      if (branch->hasAttr("pulse.else_updates"))
-        listedUpdates(branch, "pulse.else_updates");
       if (!branch.getElseRegion().empty())
         block(*branch.elseBlock());
       if (tracking)
@@ -1883,7 +1877,6 @@ struct ControllerWalk : ControllerExpressions {
     std::map<mlir::Operation *, std::vector<FrameUpdate>> pending;
     llvm::DenseMap<mlir::Operation *, int64_t> toneIds;
     uint64_t nextUpdate;
-    std::map<int64_t, std::vector<Carried>> carried;
     std::map<mlir::Operation *, FrameDependencies> frameDependencies;
     size_t boundaries = 0;
     SegmentWalk::Mark segments;
@@ -1899,7 +1892,6 @@ struct ControllerWalk : ControllerExpressions {
                 pending,
                 toneIds,
                 nextUpdate,
-                carried,
                 track ? frameDependencies
                       : std::map<mlir::Operation *, FrameDependencies>()};
     if (segments) {
@@ -1920,7 +1912,6 @@ struct ControllerWalk : ControllerExpressions {
     pending = std::move(state.pending);
     toneIds = std::move(state.toneIds);
     nextUpdate = state.nextUpdate;
-    carried = std::move(state.carried);
     if (track) {
       dependencies.resize(state.size);
       natives.resize(state.size);
@@ -2057,9 +2048,16 @@ struct ControllerWalk : ControllerExpressions {
       result[i].weight *= trips - 2;
     iteration.back() = trips - 1;
     sampling.emplace_back(instance, 2);
+    auto beforeLast = frames;
     block(*loop.getBody());
     sampling.pop_back();
     iteration.pop_back();
+    // A tone the rounds do not pulse waits on the rounds not walked too.
+    for (auto &[root, frame] : frames) {
+      auto found = beforeLast.find(root);
+      if (found != beforeLast.end() && frame.tuning != found->second.tuning)
+        moreRounds(found->second, frame, trips - 3);
+    }
   }
 
   /// Whether the first of three iterations walked, [a0, a1), [a1, a2) and
@@ -2177,20 +2175,17 @@ struct ControllerWalk : ControllerExpressions {
       first = 1;
       bool repeats = trips >= 3 && sameFrequencies(framesNext, frames);
       if (repeats) {
-        // A body that sets a phase and no frequency may still step from
-        // its first iteration as from every later one (a phase set before
-        // the body's pulses): what the loop needs to be exported from its
-        // first iteration is kept, and a third iteration decides.
-        std::optional<State> second;
-        decltype(framesNext) tonesSecond;
-        decltype(reachedNext) reachedSecond;
-        decltype(latestNext) latestSecond;
-        if (!retunes) {
-          second = save();
-          tonesSecond = framesNext;
-          reachedSecond = reachedNext;
-          latestSecond = latestNext;
-        }
+        // The first iteration may still step as every later one does: a
+        // phase set before the body's pulses, or a change made before the
+        // loop that the first iteration's pulse takes (its tone then plays
+        // at the same frequency in every iteration). What the loop needs to
+        // be exported from its first iteration is kept, and a third
+        // iteration decides. Exported so, an iteration's phase is the
+        // listed one plus whole steps, with no first phase added in double.
+        State second = save();
+        decltype(framesNext) tonesSecond = framesNext;
+        decltype(reachedNext) reachedSecond = reachedNext;
+        decltype(latestNext) latestSecond = latestNext;
         framesFirst = std::move(framesNext);
         framesNext = frames;
         reachedNext = reached;
@@ -2200,9 +2195,9 @@ struct ControllerWalk : ControllerExpressions {
         if (segments)
           marks[3] = segments->mark();
         a = a1, b = a2, e = result.size();
-        if (second && firstInStep(a0, a1, a2, e, tonesSecond, framesNext,
-                                  reachedSecond, reachedNext, marks)) {
-          restore(*second);
+        if (firstInStep(a0, a1, a2, e, tonesSecond, framesNext, reachedSecond,
+                        reachedNext, marks)) {
+          restore(second);
           iteration.back() = 1;
           first = 0;
           a = a0, b = a1, e = a2;
@@ -2270,6 +2265,8 @@ struct ControllerWalk : ControllerExpressions {
         hold(frame, moved, reach);
       }
       frame.reach = reach;
+      if (frame.tuning != before.tuning) [[unlikely]]
+        moreRounds(before, frame, more);
     }
     // A line's reach moves as from the next-to-last iteration walked to the
     // last: a line first played in the loop has no reach before it.
@@ -2283,8 +2280,6 @@ struct ControllerWalk : ControllerExpressions {
         time = std::nullopt;
     }
     frames = std::move(framesAfter);
-    if (!carried.empty())
-      rolledIterations(loop, depth, trips, entry.carried);
     result.resize(b);
     if (exact.size() > b)
       exact.resize(b);

@@ -1131,6 +1131,40 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **A tone change takes effect at the start of the next drive or readout of
+  its tone.** The state a pulse gets from its tone is the tone's state at its
+  previous drive or readout, run forward between the two starts at that
+  pulse's frequency, then every change written between them, in program
+  order; where a change is written (the waits around it, the schedule
+  policy) no longer enters. This changes exported phases of existing
+  programs: a frequency shifted before a wait and back after it used to run
+  shifted through the wait, and now changes nothing,
+
+  ```python
+  drive(d, square(2, 0.3))
+  shift_frequency(d.tone, 1.0e6)
+  wait(d, 250)
+  shift_frequency(d.tone, -1.0e6)
+  drive(d, square(2, 0.3))  # phase_rad: 1.5708 before, 0.0 now
+  ```
+
+  A tone set off its line's frequency still turns at its own frequency
+  between its pulses. Each path through a branch takes a change at its own
+  pulse, and a loop takes no time on a line it does not use: the changes it
+  makes to a tone it does not drive take effect together at the tone's next
+  pulse, so such a loop stays rolled (a loop of 1e8 rounds shifting the
+  frequency of a tone it does not drive is one loop event, where it ran out
+  of memory before). A loop exports the same kept and written out, and the
+  simulation, `drive_frames` and the kernel map follow the same rule. A
+  tone's frequency is counted exactly, in 2^-64 Hz, so n shifts by d equal
+  one shift by n * d. A change no later pulse takes takes effect at the end
+  of the shot: no pulse plays with it, so the export lists no event for it
+  (it no longer makes `frame_update` events, and a bus check no longer
+  counts such a change as an update); it is in the tone's end state, the
+  `frame_state` of a controller whose tone states persist and the kernel
+  map. A run-time `frame_updates` entry's `start_cycles` is the start of the
+  event that lists it.
+
 - **A `transmon_lattice` name with a qudit count that is not a whole number
   says what it got.** `pulse.quantum_system("transmon_lattice:-1")`, `:4.0`
   or `:four` said the system needs a qudit count; it now says

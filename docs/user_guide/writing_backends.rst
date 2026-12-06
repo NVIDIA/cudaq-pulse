@@ -197,7 +197,7 @@ corpus is as written.
    # ...
    # PASS unsupported_event
    # PASS newer_format
-   # backend 'text': 12 passed, 8 refused
+   # backend 'text': 13 passed, 7 refused
    print(report.ok)  # True
 
 A backend that accepted the unknown event would instead report ``FAIL

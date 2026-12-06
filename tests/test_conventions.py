@@ -322,17 +322,18 @@ def _shifted_after_the_wait(q, delta_hz: float):
     drive(d, square(2 * pulse.ns, A90))
 
 
-def test_a_frequency_shifted_over_a_wait_and_back_leaves_the_phase_it_gained():
+def test_a_frequency_shifted_over_a_wait_and_back_changes_nothing():
+    # Both shifts take effect at the next drive, where they cancel; driven
+    # at the shifted frequency instead, the tone turns off it between its
+    # pulses.
     over_wait, over_pulse = _excursion_over_a_wait, _excursion_over_a_pulse
     for delta in (1e6, -1e6):
         gained = 2 * math.pi * delta * 250e-9
         last = _drives(_export(over_wait, delta))[-1]
-        assert (last["frequency_hz"], last["phase_rad"]) == (F, pytest.approx(gained))
+        assert (last["frequency_hz"], last["phase_rad"]) == (F, 0.0)
         assert _drives(_export(over_pulse, delta))[-1]["phase_rad"] == pytest.approx(gained)
-        # A quarter turn either way: the second X90 turns about -Y or +Y.
-        assert _bloch(_rho(over_wait, delta)) == pytest.approx([0.0, -1.0, 0.0], abs=1e-2)
-        assert _rho(over_wait, delta) == pytest.approx(_rho(over_pulse, delta), abs=1e-6)
-        # Made after the wait, the shift does not act during it.
+        # No turn: the second X90 turns about X as the first.
+        assert _bloch(_rho(over_wait, delta)) == pytest.approx([0.0, 0.0, -1.0], abs=1e-2)
         [_, after] = _drives(_export(_shifted_after_the_wait, delta))
         assert (after["frequency_hz"], after["phase_rad"]) == (F + delta, pytest.approx(0.0))
     assert _bloch(_rho(over_wait, 0.0)) == pytest.approx([0.0, 0.0, -1.0], abs=1e-2)
@@ -370,9 +371,10 @@ def test_an_exported_frame_phase_counts_the_detuning_from_the_line_frequency():
     assert line["native_frequency_hz"] == F
     first, second, third = _drives(program)
     assert first["phase_rad"] == 0.0
-    # The frame turns at the line's frequency from the start of the shot, so
-    # the tone gains 2 pi delta per ns from the shift, made as the first pulse ends.
-    shifted = first["end_cycles"] / QS.clock_ghz
+    # The phase is counted at the line's frequency from the start of the
+    # shot: the shift takes effect at the second drive, so the tone gains
+    # 2 pi delta per ns from there.
+    shifted = second["start_cycles"] / QS.clock_ghz
     for event in (second, third):
         assert event["frequency_hz"] == F + delta
         elapsed_ns = event["start_cycles"] / QS.clock_ghz - shifted

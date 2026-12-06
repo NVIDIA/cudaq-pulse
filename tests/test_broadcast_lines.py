@@ -605,7 +605,7 @@ def test_frames_name_the_line_s_qudits():
         ]
 
 
-def test_frame_updates_name_the_line_s_qudits():
+def test_the_drives_that_take_phase_changes_name_the_line_s_qudits():
     @pulse.kernel
     def rounds(q, r):
         beam = get_drive_line(q)
@@ -619,15 +619,17 @@ def test_frame_updates_name_the_line_s_qudits():
 
     lowered = _lowered(rounds, _qudits(3), _box(BEAM), 0, 1)
     events = lowered.export_to_controller(version=2)["events"]
-    updates = [event for event in events if event["kind"] == "frame_update"]
-    assert updates
-    for update in updates:
-        assert list(update)[:3] == ["kind", "line", "qudits"]
-        assert (update["line"], update["qudits"]) == (0, [0, 1, 2])
+    assert not [event for event in events if event["kind"] == "frame_update"]
+    # The loop's last shift is taken by the drive after the readout.
+    (last,) = [event for event in events if event["kind"] == "play"]
+    assert list(last)[:3] == ["kind", "line", "qudits"]
+    assert (last["line"], last["qudits"]) == (0, [0, 1, 2])
+    assert last["tones"][0]["phase_rad"] == pytest.approx(2.0)
     flat = lowered.export_to_controller(version=1)["events"]
-    updates = [event for event in flat if event["kind"] == "frame_update"]
-    assert updates
-    assert all(update["qudits"] == [0, 1, 2] for update in updates)
+    assert not [event for event in flat if event["kind"] == "frame_update"]
+    drives = [event for event in flat if event["kind"] == "drive"]
+    assert all(event["qudits"] == [0, 1, 2] for event in drives)
+    assert [event["phase_rad"] for event in drives] == pytest.approx([0.1 * k for k in range(21)])
 
 
 def test_a_rolled_loop_on_the_line_stays_a_loop():

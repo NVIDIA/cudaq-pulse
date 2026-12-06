@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""A loop kept rolled lists a change of a tone's phase or frequency where the
-loop written out lists it, with and without passes: after a pulse in one
-arm of a branch written before the change, not at the start of the round.
+"""A loop kept rolled gives each drive the phase and frequency the loop
+written out gives it, with and without passes, when a change of a tone's
+phase or frequency follows a pulse in one arm of a branch: the change takes
+effect at the tone's next drive, and one that no later drive takes leaves
+the tone in the same state at the end of the shot.
 """
 
 from __future__ import annotations
@@ -17,7 +19,12 @@ from cudaq_pulse.classical import Link
 
 from tests._handles import Q, ladder_target
 
-ONE = pulse.ControlSystem(links={"fb": Link(fixed_ns=4, feedback_ns=8)})
+# Tone states that persist from shot to shot: the export gives the state
+# each tone ends the shot in.
+ONE = pulse.ControlSystem(
+    controllers=[pulse.Controller(persistent_frames=True)],
+    links={"fb": Link(fixed_ns=4, feedback_ns=8)},
+)
 PASSES = pytest.mark.parametrize("passes", [None, []], ids=["default passes", "no passes"])
 
 
@@ -29,8 +36,8 @@ def waited(bits: pulse.Bits) -> bool:
 def _two_controllers():
     system = pulse.ControlSystem(
         controllers=[
-            pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1]),
-            pulse.Controller(drive_lines=[2, 3], readout_lines=[2, 3]),
+            pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], persistent_frames=True),
+            pulse.Controller(drive_lines=[2, 3], readout_lines=[2, 3], persistent_frames=True),
         ],
         links={"fb": Link(fixed_ns=10, per_controller=True)},
     )
@@ -46,13 +53,20 @@ def _lowered(body, threshold, passes, *values, two=None):
     return compiled.lower(two.qudits[0], two.qudits[2], *values)
 
 
+def _value(value) -> object:
+    return round(value, 9) if isinstance(value, float) else repr(value)
+
+
 def _said(export) -> list[tuple]:
-    """What the export says of each drive and each tone update, in the order
-    it lists them: cycle, line, phase to nine places, frequency, and whether
-    it is under a condition."""
-    return [
+    """What the export says of each drive, in the order it lists them, then
+    of the state each tone ends the shot in: for a drive its cycle, line,
+    phase to nine places, frequency, and whether it is under a condition;
+    for a tone its line and frequency and phase, or, when its state depends
+    on run time, the changes no drive took, each with the branch arms it is
+    under. A change no later drive takes is in that state only."""
+    said: list[tuple] = [
         (
-            event["kind"],
+            "drive",
             event["start_cycles"],
             event["line"],
             round(event.get("phase_rad") or 0.0, 9),
@@ -60,8 +74,29 @@ def _said(export) -> list[tuple]:
             bool(event.get("conditions")),
         )
         for event in export["events"]
-        if event["kind"] in ("drive", "frame_update")
+        if event["kind"] == "drive"
     ]
+    assert all(event["kind"] != "frame_update" for event in export["events"])
+    for state in export.get("frame_state", []):
+        updates = tuple(
+            (
+                update["op"],
+                _value(update["value"]),
+                update["start_cycles"],
+                tuple((c["branch"], c["arm"]) for c in update["conditions"]),
+            )
+            for update in state.get("frame_updates", [])
+        )
+        said.append(
+            (
+                "end",
+                state["line"],
+                _value(state.get("phase_rad")),
+                state.get("frequency_hz"),
+                updates,
+            )
+        )
+    return said
 
 
 def change_after_a_conditional_drive(a, b, rounds: int):
@@ -77,20 +112,21 @@ def change_after_a_conditional_drive(a, b, rounds: int):
 @pytest.mark.level0
 @PASSES
 @pytest.mark.parametrize("rounds", [1, 3])
-def test_a_kept_loop_lists_a_change_after_the_conditional_drive_before_it(passes, rounds):
+def test_a_kept_loop_gives_a_change_after_a_conditional_drive_to_the_next_drive(passes, rounds):
     kept = _lowered(change_after_a_conditional_drive, 0, passes, rounds)
     written_out = _lowered(change_after_a_conditional_drive, 1000, passes, rounds)
     assert "scf.for" in kept.mlir() and "scf.for" not in written_out.mlir()
     flat = kept.export_to_controller(version=1)
     assert _said(flat) == _said(written_out.export_to_controller(version=1))
     assert _said(controller.unroll(kept.export_to_controller(version=2))) == _said(flat)
-    # In each round the drive, at the phase the rounds before left, then the
-    # change, where the drive ends.
-    played = [row for row in _said(flat) if row[0] == "drive"]
-    changed = [row for row in _said(flat) if row[0] == "frame_update"]
-    assert [row[3] for row in played] == [0.25 * k for k in range(rounds)]
-    assert [row[1] for row in changed] == [row[1] + 40 for row in played]
-    assert [row[3] for row in changed] == [0.25 * (k + 1) for k in range(rounds)]
+    # In each round the drive, at the phase the changes of the rounds before
+    # give it; the changes no later drive takes take effect at the end of
+    # the shot, which is no event: every path ends the shot with them all.
+    driven = [row for row in _said(flat) if row[0] == "drive"]
+    assert [row[3] for row in driven] == [0.25 * k for k in range(rounds)]
+    [line] = {row[2] for row in driven}
+    [state] = [state for state in flat["frame_state"] if state["line"] == line]
+    assert state["phase_rad"] == pytest.approx(0.25 * rounds)
 
 
 def _generated(seed: int, inside: bool = False) -> str:
@@ -111,8 +147,6 @@ def _generated(seed: int, inside: bool = False) -> str:
             f"sync({line}, rb)",
         ]
         test = rng.choice(["m", "f"])
-    # No drive opens a round: it would take the change of the round before,
-    # which a kept loop then lists as well and the loop written out does not.
     body = [f"m = readout(rb, square({rng.choice([100, 200])}, 0.05))"]
     if inside:
         body += ["f = waited.submit([m]).result()", f"sync({line}, rb)"]
@@ -120,8 +154,14 @@ def _generated(seed: int, inside: bool = False) -> str:
     elif rng.random() < 0.5:
         body.append(f"sync({line}, rb)")
     body += [f"if {test}:", f"    drive({line}, square(40, 0.2))", change.format(line)]
-    if rng.random() < 0.4:
+    closed = rng.random() < 0.4
+    if closed:
         body.append(f"drive({line}, square(20, 0.1))")
+    # A drive that opens a round takes the change of the round before. Not
+    # after a drive that closes the round: written out, the passes join the
+    # two into one drive.
+    if rng.random() < 0.3 and not closed:
+        body.insert(0, f"drive({line}, square(10, 0.1))")
     lines = [
         "def k(a, b):",
         "    da = get_drive_line(a)",
@@ -196,8 +236,8 @@ def test_a_kept_loop_that_retunes_after_a_conditional_drive_simulates_as_written
     kept = _lowered(retunes_after_a_conditional_drive, 0, passes, 3)
     written_out = _lowered(retunes_after_a_conditional_drive, 1000, passes, 3)
     assert "scf.for" in kept.mlir() and "scf.for" not in written_out.mlir()
-    # Where the tone is retuned decides the phase it has gained at every
-    # later drive: the state after the program, not only the listing.
+    # The drive after the loop takes every retune: the phase it has gained
+    # there is the state after the program, not only the listing.
     assert _said(kept.export_to_controller(version=1)) == _said(
         written_out.export_to_controller(version=1)
     )
@@ -211,10 +251,9 @@ def test_a_kept_loop_that_retunes_after_a_conditional_drive_simulates_as_written
 # ── A tone retuned before or in a kept loop ─────────────────────────────────
 #
 # A tone of another transition (``d.tones[(1, 2)]``) has no line of its own:
-# a change of it is made on the line it next plays on, which for a change
-# before a loop is a drive inside the loop. The kept loop places it there as
-# the loop written out does, after the waits before it on that line, so the
-# tone gains no phase before the change in either form.
+# a change of it takes effect at its next drive, which for a change before a
+# loop is a drive inside the loop, kept or written out, so the tone gains no
+# phase before the change in either form.
 
 CLOCKED = ladder_target(4, clock_ghz=1.0)
 PLAIN = pulse.ControlSystem(
@@ -284,8 +323,8 @@ def retuned_between_two_loops(a, b):
 
 
 def retuned_at_the_start_of_a_round_driven_in_an_inner_loop(a, b):
-    # The change is where the round starts, before the inner loop's drives:
-    # 2 pi (20 MHz) (5 ns) before the drive on the line's own tone.
+    # The change is written where the round starts, before the inner loop's
+    # drives; it takes effect at the next drive of the line's own tone.
     d = get_drive_line(a)
     t = d.tones[(1, 2)]
     for _ in range(3):
@@ -306,8 +345,9 @@ def transition_tone_retuned_at_the_start_of_a_round(a, b):
 
 
 def retuned_on_another_line_after_a_loop_that_only_turns_it(a, b):
-    # The loop passes the tone on without driving it: the change after it is
-    # made on the line the tone last drove on before the loop.
+    # The loop changes the tone without driving it: its changes and the one
+    # after it take effect together at the tone's next drive, on the other
+    # line.
     da = get_drive_line(a)
     db = get_drive_line(b)
     t = da.tones[(1, 2)]
@@ -370,11 +410,24 @@ def test_a_transition_tone_gains_no_phase_before_it_is_retuned():
             assert abs(math.remainder(phase - k * step, 2 * math.pi)) < 1e-6, (threshold, k)
 
 
-def test_a_change_at_the_start_of_a_round_is_made_before_the_inner_loop():
-    # 2 pi (20 MHz) (5 ns) = 0.628 rad: the line's own tone turns while the
-    # 1-2 tone drives first in the round, kept as written out.
+def test_a_change_at_the_start_of_a_round_takes_effect_at_the_next_drive_of_its_tone():
+    # The line's own tone takes the round's shift at its first drive in the
+    # round, at cycle 5, not where the round starts: it gains no phase while
+    # the 1-2 tone drives first. From there it turns at 20 MHz a round more
+    # than its line's frequency, 2 pi (20 MHz) (10 ns) = 1.2566 rad between
+    # its drives in the first round, kept as written out.
+    step = 2 * math.pi * 2.0e7 * 10e-9
+    expected = [
+        (5, 5.02e9, 0.0),
+        (15, 5.02e9, step),
+        (25, 5.04e9, 2 * step),
+        (35, 5.04e9, 4 * step),
+        (45, 5.06e9, 6 * step),
+        (55, 5.06e9, 9 * step),
+    ]
     for threshold in (0, 10**7):
         drives = _drives(retuned_at_the_start_of_a_round_driven_in_an_inner_loop, threshold)
         own = [row for row in drives if row[2] != drives[0][2]]
-        assert own[0][0] == 5
-        assert abs(math.remainder(own[0][3] - 2 * math.pi * 2.0e7 * 5e-9, 2 * math.pi)) < 1e-9
+        assert [(row[0], row[2]) for row in own] == [row[:2] for row in expected]
+        for (start, _, _, phase), (_, _, want) in zip(own, expected, strict=True):
+            assert abs(math.remainder(phase - want, 2 * math.pi)) < 1e-9, (threshold, start)

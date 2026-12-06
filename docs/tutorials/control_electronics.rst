@@ -648,7 +648,7 @@ their timing and order on each line with the schedule:
    PASS loop
    PASS call
    REFUSED answer: event 3 tests more than one measurement register
-   REFUSED frame_update: no instruction for a frame_update
+   PASS frame_update
    PASS branch
    REFUSED answer_timeout: event 3 tests more than one measurement register
    REFUSED timeout_function: event 3 tests more than one measurement register
@@ -661,7 +661,7 @@ their timing and order on each line with the schedule:
    PASS several_controllers[1]
    PASS unsupported_event
    PASS newer_format
-   backend 'sequencer': 14 passed, 5 refused, 1 skipped
+   backend 'sequencer': 15 passed, 4 refused, 1 skipped
 
 What to notice:
 
@@ -673,10 +673,10 @@ What to notice:
   branches on an answer together with a readout, which needs more than
   one register in a test; this page's program used its answer as a wait's
   length, which the backend does emit. ``runtime`` changes a tone's phase
-  from a value known only during the shot, and ``frame_update`` is a
-  phase or frequency change of a tone that no later pulse takes (the
-  export's ``frame_update``). Each refusal is a list of what
-  to build next;
+  from a value known only during the shot. Each refusal is a list of what
+  to build next. ``frame_update`` passes: its program changes a tone that
+  no later pulse takes, so the change takes effect at the end of the shot
+  and is no event, and there is nothing to emit for it;
 - ``SKIP`` marks a corpus program that this controller's limits do not
   allow: its pulse peaks above the box's ``max_amplitude``. A backend
   whose controller states no such limit has no skipped program.

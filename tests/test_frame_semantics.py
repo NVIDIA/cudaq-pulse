@@ -37,16 +37,28 @@ def test_a_frame_change_takes_effect_at_the_next_play(qs):
     assert second["phase_rad"] == pytest.approx(0.25)
 
 
-def test_a_frame_change_after_the_last_play_is_a_frame_update(qs):
+def test_a_tone_change_after_the_last_drive_takes_effect_at_the_end_of_the_shot(qs):
     @pulse.kernel
     def trailing(q):
         d = get_drive_line(q)
         drive(d, gaussian(40, 0.5, 10.0))
         shift_phase(d.tone, 0.25)
 
-    drive_event, update = _played(trailing, qs)
+    # No pulse takes the change, so it is no event: only the tone's state at
+    # the end of the shot, which a controller that keeps it exports.
+    [drive_event] = _played(trailing, qs)
     assert drive_event["phase_rad"] == 0.0
-    assert (update["kind"], update["op"], update["value"]) == ("frame_update", "shift_phase", 0.25)
+    persistent = pulse.ControlSystem(controllers=[pulse.Controller(persistent_frames=True)])
+    program = (
+        pulse.compile(trailing, quantum_system=qs, control_system=persistent)
+        .lower(qs.qudits[0])
+        .export_to_controller()
+    )
+    assert [e["kind"] for e in program["events"]] == ["drive"]
+    [state] = program["frame_state"]
+    assert state["line"] == drive_event["line"]
+    assert state["frequency_hz"] == drive_event["frequency_hz"]
+    assert state["phase_rad"] == pytest.approx(0.25)
 
 
 def test_a_wait_does_not_advance_a_tone_s_phase(qs):

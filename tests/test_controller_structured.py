@@ -102,8 +102,11 @@ def _kept_frames(a):
 
 @pulse.kernel
 def _first_differs(a):
+    # The first iteration's first drive plays at the tone's own frequency;
+    # each later one at the frequency the iteration before set.
     d = get_drive_line(a)
     for _ in range(5):
+        drive(d, square(8, 0.1))
         set_frequency(d.tone, 5.01e9)
         drive(d, square(8, 0.1))
         wait(d, 3)
@@ -298,6 +301,7 @@ def _answers_after_rolled(a):
     shift_phase(d.tone, x)
     shift_phase(d.tone, y + 0.5)
     shift_frequency(d.tone, z * 1.0e6)
+    drive(d, square(16, 0.1))
 
 
 def _answers_named(value):
@@ -311,9 +315,9 @@ def _answers_named(value):
     return []
 
 
-def test_unrolling_numbers_the_answers_a_frame_update_computes_from():
+def test_unrolling_numbers_the_answers_a_tone_change_computes_from():
     """After a rolled loop an event's place in format /2 is not its index in
-    format /1: the value of a frame update names its answers by index."""
+    format /1: the value of a tone change names its answers by index."""
     lowered = pulse.compile(_answers_after_rolled).lower(Q[0])
     structured = lowered.export_to_controller(version=2)
     assert structured["events"][0]["kind"] == "loop" and structured["events"][0]["trips"] == 4
@@ -321,12 +325,14 @@ def test_unrolling_numbers_the_answers_a_frame_update_computes_from():
     unrolled = unroll(structured)
     answers = [e["index"] for e in flat["events"] if e["kind"] == "answer"]
     assert len(answers) == 3
-    changes = [e for e in unrolled["events"] if e["kind"] == "frame_update"]
-    assert [e["op"] for e in changes] == ["shift_phase", "shift_phase", "shift_frequency"]
-    assert [_answers_named(e["value"]) for e in changes] == [[a] for a in answers]
-    # Each as the change it lists on its tone, and as format /1 has it.
-    for change in changes:
-        assert [u["value"] for u in change["frame_updates"]][-1:] == [change["value"]]
+    # The drive after them takes the three changes: it lists them, in
+    # order, on its tone, as format /1 has them, each at its start.
+    [driven] = [e for e in unrolled["events"] if e["kind"] == "drive" and e["line"] == 0]
+    changes = driven["frame_updates"]
+    assert [u["op"] for u in changes] == ["shift_phase", "shift_phase", "shift_frequency"]
+    assert [_answers_named(u["value"]) for u in changes] == [[a] for a in answers]
+    assert {u["start_cycles"] for u in changes} == {driven["start_cycles"]}
+    assert "frame_update" not in [e["kind"] for e in unrolled["events"]]
     assert _differences(_canonical(flat), _canonical(unrolled)) == []
     # The structured program keeps its own places.
     assert structured == lowered.export_to_controller(version=2)
@@ -353,6 +359,7 @@ def _computed_after_rolled(a, b):
         shift_phase(d.tone, 0.25)
         drive(d, square(30, 0.1))
     shift_frequency(d.tone, y * 1.0e6)
+    drive(d, square(30, 0.1))
 
 
 _NAMING = {"answers": "answer", "readouts": "readout", "measurements": "readout"}
@@ -368,7 +375,6 @@ _FIELDS = {
     ".length",
     ".measurements",
     ".operands",
-    ".value",
     ".waveform.runtime.amplitude",
 }
 
@@ -577,7 +583,12 @@ def test_each_event_kind_is_its_string_and_unrolls_to_its_flat_kind(member, text
         flat_events = lowered.export_to_controller(**export)["events"]
         assert times == sum(e["kind"] == flat for e in flat_events), name
         exported += times
-    assert exported, f"no case exports a {text!r} event"
+    if member is pulse.Event.FRAME_UPDATE:
+        # A change takes effect at a pulse or at the end of the shot: no
+        # export lists one as an event of its own.
+        assert exported == 0
+    else:
+        assert exported, f"no case exports a {text!r} event"
 
 
 def test_unrolling_refuses_an_event_kind_the_format_does_not_have():
@@ -1022,33 +1033,23 @@ def test_an_amplitude_and_a_phase_from_an_answer_are_exported_with_their_source(
     answer = next(i for i, e in enumerate(structured["events"]) if e["kind"] == "answer")
     [play] = (e for e in structured["events"] if e["kind"] == "play")
     assert _amplitude_of(structured, play) == {"answer": answer, "result": 1}
-    # The phase shift comes after the last drive on its tone: it is kept, as
-    # a frame update of its own where the drive ends.
+    # No later drive takes the phase shift: it takes effect at the end of
+    # the shot, which is no event. The drive ends the shot, and the program
+    # is the one without the shift.
     phase = {"answer": answer, "result": 2}
     end = play["start_cycles"] + play["duration_cycles"]
-    update = {"id": 0, "op": "shift_phase", "start_cycles": end, "value": phase}
+    assert end == max(e["start_cycles"] + e["duration_cycles"] for e in structured["events"])
     assert (play["tone"], play["frame_updates"]) == (0, [])
-    [kept] = (e for e in structured["events"] if e["kind"] == "frame_update")
-    assert kept == {
-        "kind": "frame_update",
-        "line": 0,
-        "start_cycles": end,
-        "duration_cycles": 0,
-        "op": "shift_phase",
-        "value": phase,
-        "tones": [{"frequency_hz": 5.0e9, "phase_rad": None}],
-        "tone": 0,
-        "frame_updates": [update],
-    }
+    assert "frame_update" not in [e["kind"] for e in structured["events"]]
     assert "frame_state" not in structured
     unshifted = pulse.compile(_answer_amplitude_unshifted, unroll_threshold=0).lower(Q[0])
     assert unshifted.export_to_controller(version=2)["events"] == [
         {k: v for k, v in e.items() if k not in ("tone", "frame_updates")}
         for e in structured["events"]
-        if e is not kept
     ]
 
-    # Frames that persist keep it, as the frame the tone ends the shot in.
+    # Where tone states persist, the export gives the state each tone ends
+    # the shot in: the shift is pending in it, at the end of the shot.
     persistent = ControlSystem(controllers=[Controller(persistent_frames=True)])
     lowered = pulse.compile(_answer_amplitude, unroll_threshold=0, control_system=persistent).lower(
         Q[0]
@@ -1056,19 +1057,14 @@ def test_an_amplitude_and_a_phase_from_an_answer_are_exported_with_their_source(
     structured = lowered.export_to_controller(version=2)
     [play] = (e for e in structured["events"] if e["kind"] == "play")
     assert (play["tone"], play["frame_updates"]) == (0, [])
-    phase = {"answer": answer, "result": 2}
-    drive_frame, readout_frame = structured["frame_state"]
-    end = play["start_cycles"] + play["duration_cycles"]
-    update = {"id": 0, "op": "shift_phase", "start_cycles": end, "value": phase}
-    assert drive_frame == {"line": 0, "tone": 0, "frame_updates": [update]}
-    assert readout_frame == {"line": 1, "frequency_hz": 5.0e9, "phase_rad": 0.0}
+    assert "frame_update" not in [e["kind"] for e in structured["events"]]
     flat = lowered.export_to_controller()
     keys = list(flat)
     assert keys[keys.index("events") + 1] == "frame_state"
-    assert flat["frame_state"] == [
-        {**drive_frame, "frame_updates": [{**update, "conditions": []}]},
-        readout_frame,
-    ]
+    drive_frame, readout_frame = flat["frame_state"]
+    update = {"conditions": [], "id": 0, "op": "shift_phase", "start_cycles": end, "value": phase}
+    assert drive_frame == {"line": 0, "tone": 0, "frame_updates": [update]}
+    assert readout_frame == {"line": 1, "frequency_hz": 5.0e9, "phase_rad": 0.0}
     assert unroll(structured)["frame_state"] == flat["frame_state"]
 
     structured = (

@@ -211,10 +211,9 @@ def _build(stretch: int = 1) -> dict[str, Kernel[[Qudit, Qudit]]]:
 
     @pulse.kernel
     def runtime_frequency(q: Qudit, r: Qudit) -> None:
-        # The detuning is made where the first pulse ends, 200 * s cycles
-        # before the pulse that takes it (its frame update's start_cycles):
-        # over them the frame gains half a turn at 1 GHz, so the two pulses
-        # undo each other, where applied at the second pulse they add up.
+        # The detuning takes effect at the start of the second pulse, the
+        # next pulse of its tone: the tone gains no phase over the wait
+        # before it, so the two pulses add up.
         d = get_drive_line(q)
         ro = get_readout_line(q)
         detuning, amplitude = retune.submit().result()

@@ -12,7 +12,9 @@
 namespace pulse {
 
 ToneFrequency ToneFrequency::ofHertz(double hertz) {
-  if (std::isnan(hertz))
+  // TurnGrid::fixed counts 2^62 Hz or more as 0: such a value, and one
+  // not finite, is no frequency the walks can count.
+  if (!std::isfinite(hertz) || std::fabs(hertz) >= 0x1p62)
     return unknown();
   return {TurnGrid::fixed(hertz)};
 }

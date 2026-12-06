@@ -299,7 +299,7 @@ Step through what ``emit`` and ``run`` do with the program:
 
 .. step-figure:: ../../../tutorials/figures/text_backend.svg
    :steps: 5
-   :alt: The artifact is the 2 lines emit gave: 0 drive line 0 gaussian at 5e+09 Hz; 40 readout line 1 square at 5e+09 Hz. run gives them back once per shot, here for 1 shot. The export's 3 events went through emit's checks: its format was read, the drive and the readout each gave a line and the sync was skipped. Anything else, such as a pulse inside a branch, is refused, as 8 of the validation corpus's programs are.
+   :alt: The artifact is the 2 lines emit gave: 0 drive line 0 gaussian at 5e+09 Hz; 40 readout line 1 square at 5e+09 Hz. run gives them back once per shot, here for 1 shot. The export's 3 events went through emit's checks: its format was read, the drive and the readout each gave a line and the sync was skipped. Anything else, such as a pulse inside a branch, is refused, as 7 of the validation corpus's programs are.
 
    ``TextBackend.emit`` on the exported program: the format first, then
    each event, and the check each one meets. What ``emit`` does with an
@@ -325,16 +325,17 @@ for each kind of event. Each must be either emitted or refused cleanly:
    :class: output
 
    ok: True
-   backend 'text': 12 passed, 8 refused
+   backend 'text': 13 passed, 7 refused
 
 What the text backend does with the corpus:
 
-- it plays drives, readouts, waits, syncs and loops;
-- it refuses classical calls, frame updates, branches and values known
-  only at run time.
+- it plays drives, readouts, waits, syncs and loops, and a program whose
+  tone change no later pulse takes (``frame_update``): that change takes
+  effect at the end of the shot and is no event;
+- it refuses classical calls, branches and values known only at run time.
 
 .. themed-figure:: ../../../tutorials/figures/validation_corpus.svg
-   :alt: The 20 programs of the validation corpus and what the text backend does with each: play, passed; readout, passed; wait, passed; sync, passed; loop, passed; call, refused; answer, refused; frame_update, refused; branch, refused; answer_timeout, refused; timeout_function, refused; runtime, refused; runtime_frequency, refused; shared_line, passed; shared_drive_line_two_tones, passed; shared_drive_line_one_tone, passed; several_controllers[0], passed; several_controllers[1], passed; unsupported_event, passed; newer_format, passed. 12 pass and 8 are refused cleanly; none fail.
+   :alt: The 20 programs of the validation corpus and what the text backend does with each: play, passed; readout, passed; wait, passed; sync, passed; loop, passed; call, refused; answer, refused; frame_update, passed; branch, refused; answer_timeout, refused; timeout_function, refused; runtime, refused; runtime_frequency, refused; shared_line, passed; shared_drive_line_two_tones, passed; shared_drive_line_one_tone, passed; several_controllers[0], passed; several_controllers[1], passed; unsupported_event, passed; newer_format, passed. 13 pass and 7 are refused cleanly; none fail.
    :width: 100%
 
    Each program of the corpus, and what the text backend did with it.

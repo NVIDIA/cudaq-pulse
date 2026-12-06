@@ -43,16 +43,6 @@ from cudaq_pulse.ops import (
 
 from tests._calls_kept_programs import Program, calls_in_rounds_of_rounds, generate
 
-# Programs whose written-out forms are placed wrongly today, calls or not: a
-# frame change that follows a loop kept rolled, on a tone whose line the loop
-# does not drive, is placed where that tone's last pulse ended (time 0 when
-# there was none) and not after the syncs that hold its line since. With the
-# calls kept it is placed after them, as it is in the written-out program
-# once its loops are written out by hand. So these are compared with that
-# program, and must differ from the rolled written-out forms: when those are
-# placed right, this list goes.
-ROLLED_FRAME_CHANGE = {25, 53}
-
 PROGRAMS = generate(150)
 POLICIES = ("asap", "alap", "rcp", "alap_rcp")
 # Lanes for the policies with resource limits: few enough that gates wait.
@@ -81,7 +71,7 @@ def events(text: str, program: Program, system) -> list[tuple]:
     )
 
 
-def compare(program: Program, policy: str, system, index: int = -1) -> None:
+def compare(program: Program, policy: str, system) -> None:
     text = program.text("kept")
     kept = scheduled(text, policy)
     # The calls stay calls (a loop's first round may be scheduled apart, with
@@ -92,19 +82,6 @@ def compare(program: Program, policy: str, system, index: int = -1) -> None:
         assert kept.count(op) == text.count(op)
     with_calls = events(kept, program, system)
     assert with_calls
-    if index in ROLLED_FRAME_CHANGE:
-        assert program.rigid
-        rolled = events(scheduled(program.text("in_place"), policy), program, system)
-        assert with_calls != rolled
-        flat = Program(
-            program.qudits,
-            [(None, steps * (trips or 1)) for trips, steps in program.runs],
-            program.measured,
-        )
-        written = events(scheduled(flat.text("in_place"), policy), flat, system)
-        # A loop written out has no rounds to name.
-        assert sorted(e[:4] for e in with_calls) == sorted(e[:4] for e in written)
-        return
     # The policies with resource limits take no schedule block.
     if "rcp" not in policy:
         assert with_calls == events(scheduled(program.text("blocks"), policy), program, system)
@@ -116,7 +93,7 @@ def compare(program: Program, policy: str, system, index: int = -1) -> None:
 @pytest.mark.parametrize("part", range(6))
 def test_a_program_schedules_as_its_gates_written_out(policy, part, system):
     for index in range(part, len(PROGRAMS), 6):
-        compare(PROGRAMS[index], policy, system, index)
+        compare(PROGRAMS[index], policy, system)
 
 
 def test_the_programs_cover_what_they_are_for():

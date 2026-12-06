@@ -26,6 +26,8 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace pulse {
 
@@ -160,11 +162,33 @@ public:
     return scaled(rate, a);
   }
 
-  /// What a tone at `frequencyHz`, counted from `fromHz`, gains per cycle.
+  /// A tone frequency counted exactly (ToneChanges.h) is `units` 2^-64 Hz,
+  /// listed as `hertz`, which rounds it: the rates of a tone at `hertz`
+  /// count `units`. Two exact frequencies listed as one double count the
+  /// later. A frequency a tone's phase is counted from is a line's or a
+  /// tone's own, given as a double: it counts as given, even where a tone
+  /// changed to a nearby frequency is listed as the same double.
+  void exact(double hertz, __int128 units) const {
+    if (units == fixed(hertz) && exactUnits.empty())
+      return;
+    for (auto &[h, u] : exactUnits)
+      if (h == hertz) {
+        if (u == units)
+          return;
+        u = units;
+        forget();
+        return;
+      }
+    exactUnits.emplace_back(hertz, units);
+    forget();
+  }
+
+  /// What a tone at `frequencyHz`, counted from `fromHz` (as given, see
+  /// exact()), gains per cycle.
   Wide perCycle(double frequencyHz, double fromHz) const {
     if (frequencyHz == lastFrequency && fromHz == lastFrom)
       return lastRate;
-    Wide rate = rateOf(fixed(frequencyHz) - fixed(fromHz));
+    Wide rate = rateOf(unitsOf(frequencyHz) - fixed(fromHz));
     lastFrequency = frequencyHz;
     lastFrom = fromHz;
     lastRate = rate;
@@ -456,6 +480,21 @@ private:
     uint64_t bits = 0;
     Turns turns;
   };
+  /// The exact frequencies (exact()), and `hertz`'s.
+  mutable std::vector<std::pair<double, __int128>> exactUnits;
+  __int128 unitsOf(double hertz) const {
+    if (!exactUnits.empty()) [[unlikely]]
+      for (const auto &[h, u] : exactUnits)
+        if (h == hertz)
+          return u;
+    return fixed(hertz);
+  }
+  /// Drops the rates worked out before an exact frequency was listed.
+  void forget() const {
+    lastFrequency = std::numeric_limits<double>::quiet_NaN();
+    for (Run &run : runs)
+      run.frequency = std::numeric_limits<double>::quiet_NaN();
+  }
   mutable Slot slots[16];
   mutable double lastFrequency = 0.0, lastFrom = 0.0;
   mutable Wide lastRate = 0;

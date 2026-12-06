@@ -286,11 +286,13 @@ def tone_changes(page) -> None:
     channel = next(name for name, n in toy.channels.items() if n == line["line"])
     first, second, flip = drives
     detuning = second["frequency_hz"] - native
-    # The page's sums: the detuned wait and the folded quarter turn, then the
-    # second x90 at the detuned frequency.
-    gathered = 2 * math.pi * detuning * wait["duration_cycles"] / program["clock_ghz"] * 1e-9
-    assert abs(second["phase_rad"] - (gathered + math.pi / 2)) < 1e-9
-    during = 2 * math.pi * detuning * second["duration_cycles"] / program["clock_ghz"] * 1e-9
+    # The page's sums: the frequency change takes effect at the second x90,
+    # so the wait before it gains nothing and the folded quarter turn is all;
+    # then the second x90 at the detuned frequency.
+    assert abs(second["phase_rad"] - math.pi / 2) < 1e-9
+    # From the second x90's start to the flip's, at the detuned frequency.
+    apart = flip["start_cycles"] - second["start_cycles"]
+    during = 2 * math.pi * detuning * apart / program["clock_ghz"] * 1e-9
     # The export lists a phase in (-π, π], so the sum holds up to whole turns.
     turned = flip["phase_rad"] - second["phase_rad"] - during
     assert abs(math.remainder(turned, 2 * math.pi)) < 1e-9
@@ -325,11 +327,11 @@ def tone_changes(page) -> None:
     # What follows the branch does not depend on its outcome.
     assert abs(after - second["phase_rad"]) < 1e-6
     assert toy.frames[channel] == (None, second["phase_rad"])
-    mhz, wait_ns = detuning / 1e6, wait["duration_cycles"] / program["clock_ghz"]
-    pulse_ns = second["duration_cycles"] / program["clock_ghz"]
+    mhz = detuning / 1e6
+    pulse_ns = apart / program["clock_ghz"]
     sums = [
         "",
-        f"2π × {mhz:g} MHz × {wait_ns:g} ns + π/2",
+        "π/2 (the change takes effect here)",
         f"2π × {mhz:g} MHz × {pulse_ns:g} ns",
         "back to the phase before the branch",
     ]

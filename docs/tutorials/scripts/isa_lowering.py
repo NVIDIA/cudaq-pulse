@@ -157,9 +157,9 @@ for event in program["events"]:
 
 # Prints:
 #   drive   at   0: 5.000 GHz, 0.000000 rad
-#   drive   at 140: 5.002 GHz, 2.827433 rad
+#   drive   at 140: 5.002 GHz, 1.570796 rad
 #   readout at 180: 5.000 GHz, 0.000000 rad
-#   drive   at 460: 5.000 GHz, -2.953097 rad
+#   drive   at 460: 5.000 GHz, -0.691150 rad
 
 
 reset_pulse = program["events"][6]
@@ -190,7 +190,7 @@ for line in listing[:10]:
 #   play ch0 w0 0.25
 #   wait 35
 #   set_freq ch0 5002000000
-#   shift_phase ch0 2.827433
+#   shift_phase ch0 1.570796
 #   play ch0 w0 0.25
 
 
@@ -205,9 +205,9 @@ for line in listing[10:]:
 #   wait 70
 #   branch !m4 end0
 #   set_freq ch0 5000000000
-#   shift_phase ch0 0.502655
+#   shift_phase ch0 -2.261947
 #   play ch0 w0 0.5
-#   shift_phase ch0 -0.502655
+#   shift_phase ch0 2.261947
 #   end0:
 
 

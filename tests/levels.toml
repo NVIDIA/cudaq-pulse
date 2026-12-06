@@ -78,7 +78,7 @@
 "tests/test_controller_structured.py::test_unrolling_the_structured_export_gives_the_flat_one[branches]" = "the two export formats describe one program: branches"
 "tests/test_controller_structured.py::test_unrolling_the_structured_export_gives_the_flat_one[calls]" = "the two export formats describe one program: calls"
 "tests/test_controller_structured.py::test_unrolling_the_structured_export_gives_the_flat_one[kept_frames]" = "the two export formats describe one program: kept tone changes"
-"tests/test_controller_structured.py::test_unrolling_numbers_the_answers_a_frame_update_computes_from" = "an unrolled frame update computes from the answers the flat export names"
+"tests/test_controller_structured.py::test_unrolling_numbers_the_answers_a_tone_change_computes_from" = "an unrolled tone change computes from the answers the flat export names"
 "tests/test_controller_rolled_loops.py::test_a_long_rolled_loop_compiled_for_a_controllers_own_clock_is_summarized_and_exact[asap-feedback-65-0]" = "a measured branch in a rolled loop, summarized and checked as every iteration"
 "tests/test_controller_detector_paths.py::test_a_readout_after_the_short_arm_meets_the_long_arm" = "a readout that starts while another arm's readout holds a shared detector is refused"
 "tests/test_pickling.py::test_a_program_unpickles_with_its_controller_exports_in_both_formats" = "a pickled program exports as the program it was"

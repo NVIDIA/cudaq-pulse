@@ -206,19 +206,21 @@ def test_pulses_on_the_tones_of_a_shared_line_may_start_together():
     assert _validation._limits(limits, together, frozenset({0})) is None
 
 
-def test_the_corpus_tells_where_a_run_time_frequency_change_is_made():
+def test_the_corpus_tells_when_a_run_time_frequency_change_takes_effect():
     dev = _validation._device(ControlSystem())
     compiled = pulse.compile(_validation._corpus()["runtime_frequency"], quantum_system=dev)
     lowered = compiled.lower(*dev.qudits[:2])
     events = lowered.export_to_controller()["events"]
     first, second = (e for e in events if e["kind"] == "drive")
     [change] = second["frame_updates"]
-    # An emulator that took the change at the second pulse would miss the
-    # phase the frame gains between them.
+    # The change takes effect at the second pulse, which lists it at its
+    # start: the tone gains no phase over the wait before it, and the two
+    # pulses add up. An emulator that made the change where the first pulse
+    # ends would have them undo each other.
     assert change["op"] == "shift_frequency"
-    assert change["start_cycles"] == first["end_cycles"] == second["start_cycles"] - 200
+    assert change["start_cycles"] == second["start_cycles"] == first["end_cycles"] + 200
     (p,) = _validation._simulated(lowered)
-    assert p < 0.1
+    assert p > 0.9
 
 
 @pytest.mark.parametrize("name", ["answer_timeout", "timeout_function"])

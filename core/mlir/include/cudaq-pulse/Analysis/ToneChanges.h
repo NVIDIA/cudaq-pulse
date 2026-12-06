@@ -43,7 +43,8 @@ struct ToneFrequency {
     return units == other.units;
   }
 
-  /// `hertz` rounded once to 2^-64 Hz; not a number: unknown.
+  /// `hertz` rounded once to 2^-64 Hz; not finite, or 2^62 Hz or more in
+  /// size: unknown.
   static ToneFrequency ofHertz(double hertz);
   /// The frequency in hertz, rounded once; unknown: not a number.
   double hertz() const;
@@ -136,13 +137,14 @@ struct ToneAtPulse {
   /// counted from `from` (the frequency its phase is counted against).
   ToneAtPulse after(int64_t cycles, ToneFrequency from,
                     const TurnGrid &grid) const {
+    if (!frequency.known() || !from.known())
+      return cycles == 0 ? *this : ToneAtPulse{frequency, Turns::unknown()};
     if (cycles == 0 || frequency == from)
       return *this;
-    if (!frequency.known() || !from.known())
+    __int128 difference = 0;
+    if (__builtin_sub_overflow(frequency.units, from.units, &difference))
       return {frequency, Turns::unknown()};
-    return {
-        frequency,
-        grid.after(phase, grid.rateOf(frequency.units - from.units), cycles)};
+    return {frequency, grid.after(phase, grid.rateOf(difference), cycles)};
   }
 
   /// The state at a pulse `cycles` after this pulse's start, which takes

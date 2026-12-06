@@ -1043,19 +1043,25 @@ def test_a_program_on_dedicated_lines_exports_as_before():
         assert json.dumps(a) == json.dumps(b)
 
 
-def test_format_2_relines_frame_updates():
+def test_format_2_relines_the_phase_change_a_readout_takes():
     @pulse.kernel
-    def framed(a, b):
+    def shifted(a, b):
         ra = get_readout_line(a)
         rb = get_readout_line(b)
         sync(ra, rb)
         readout(ra, square(200, 0.05))
         readout(rb, square(200, 0.05))
         shift_phase(rb.tone, 0.5)
+        sync(ra, rb)
+        readout(ra, square(200, 0.05))
+        readout(rb, square(200, 0.05))
 
-    program = _lowered(framed, _feedline(2, (0, 1)), 0, 1).export_to_controller(version=2)
-    update = next(e for e in program["events"] if e["kind"] == "frame_update")
-    assert (update["line"], update["tone_slot"], update["qudits"]) == (0, 1, [1])
+    program = _lowered(shifted, _feedline(2, (0, 1)), 0, 1).export_to_controller(version=2)
+    assert not [e for e in program["events"] if e["kind"] == "frame_update"]
+    later = [e for e in program["events"] if e["kind"] == "readout" and e["start_cycles"] == 200]
+    # b's readout after the shift, on the shared line's second slot, takes it.
+    taken = [(e["line"], e["tone_slot"], e["qudits"], e["tones"][0]["phase_rad"]) for e in later]
+    assert taken == [(0, 0, [0], 0.0), (0, 1, [1], 0.5)]
 
 
 def test_format_2_gives_handles_taking_turns_the_lowest_free_slot():

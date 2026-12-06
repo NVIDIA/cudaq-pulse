@@ -616,7 +616,7 @@ print(report)
 #   PASS loop
 #   PASS call
 #   REFUSED answer: event 3 tests more than one measurement register
-#   REFUSED frame_update: no instruction for a frame_update
+#   PASS frame_update
 #   PASS branch
 #   REFUSED answer_timeout: event 3 tests more than one measurement register
 #   REFUSED timeout_function: event 3 tests more than one measurement register
@@ -629,7 +629,7 @@ print(report)
 #   PASS several_controllers[1]
 #   PASS unsupported_event
 #   PASS newer_format
-#   backend 'sequencer': 14 passed, 5 refused, 1 skipped
+#   backend 'sequencer': 15 passed, 4 refused, 1 skipped
 
 
 class EarlyBackend(SequencerBackend):

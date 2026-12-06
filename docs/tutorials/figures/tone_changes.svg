@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="524.16pt" height="120.96pt" viewBox="0 0 524.16 120.96" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">The drive's tone at each pulse</title>
- <desc id="desc">Diagram of the drive's tone on ch0 at each drive of the export, and the instructions the listing writes between them. Event 0, the drive at cycle 0: 5.000 GHz, 0.000000 rad; then set_freq ch0 5002000000 and shift_phase ch0 2.827433, 2π × 2 MHz × 100 ns + π/2. Event 2, the drive at cycle 140: 5.002 GHz, 2.827433 rad; then set_freq ch0 5000000000 and shift_phase ch0 0.502655, 2π × 2 MHz × 40 ns. Event 6, the drive at cycle 460, only if m4 is set: 5.000 GHz, -2.953097 rad; then shift_phase ch0 -0.502655, back to the phase before the branch. After end0 the phase is 2.827433 rad, and the next pulse sets the frequency.</desc>
+ <desc id="desc">Diagram of the drive's tone on ch0 at each drive of the export, and the instructions the listing writes between them. Event 0, the drive at cycle 0: 5.000 GHz, 0.000000 rad; then set_freq ch0 5002000000 and shift_phase ch0 1.570796, π/2 (the change takes effect here). Event 2, the drive at cycle 140: 5.002 GHz, 1.570796 rad; then set_freq ch0 5000000000 and shift_phase ch0 -2.261947, 2π × 2 MHz × 320 ns. Event 6, the drive at cycle 460, only if m4 is set: 5.000 GHz, -0.691150 rad; then shift_phase ch0 2.261947, back to the phase before the branch. After end0 the phase is 1.570797 rad, and the next pulse sets the frequency.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -121,7 +121,7 @@ z
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="194.16" y="88.47" transform="rotate(-0 194.16 88.47)">5.002 GHz</text>
    </g>
    <g id="text_6">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="194.16" y="100.71" transform="rotate(-0 194.16 100.71)">2.827433 rad</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="194.16" y="100.71" transform="rotate(-0 194.16 100.71)">1.570796 rad</text>
    </g>
    <g id="text_7">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="330" y="73.35" transform="rotate(-0 330 73.35)">event 6: drive at 460, if m4</text>
@@ -130,7 +130,7 @@ z
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="330" y="88.47" transform="rotate(-0 330 88.47)">5.000 GHz</text>
    </g>
    <g id="text_9">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="330" y="100.71" transform="rotate(-0 330 100.71)">-2.953097 rad</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="330" y="100.71" transform="rotate(-0 330 100.71)">-0.691150 rad</text>
    </g>
    <g id="text_10">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="465.84" y="73.35" transform="rotate(-0 465.84 73.35)">after end0</text>
@@ -139,28 +139,28 @@ z
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="465.84" y="88.47" transform="rotate(-0 465.84 88.47)">set by the next pulse</text>
    </g>
    <g id="text_12">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="465.84" y="100.71" transform="rotate(-0 465.84 100.71)">2.827433 rad</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="465.84" y="100.71" transform="rotate(-0 465.84 100.71)">1.570797 rad</text>
    </g>
    <g id="text_13">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="126.24" y="38.07" transform="rotate(-0 126.24 38.07)">set_freq ch0 5002000000</text>
    </g>
    <g id="text_14">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="126.24" y="50.31" transform="rotate(-0 126.24 50.31)">shift_phase ch0 2.827433</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="126.24" y="50.31" transform="rotate(-0 126.24 50.31)">shift_phase ch0 1.570796</text>
    </g>
    <g id="text_15">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5b8c00" x="126.24" y="25.83" transform="rotate(-0 126.24 25.83)">2π × 2 MHz × 100 ns + π/2</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5b8c00" x="126.24" y="25.83" transform="rotate(-0 126.24 25.83)">π/2 (the change takes effect here)</text>
    </g>
    <g id="text_16">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="262.08" y="38.07" transform="rotate(-0 262.08 38.07)">set_freq ch0 5000000000</text>
    </g>
    <g id="text_17">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="262.08" y="50.31" transform="rotate(-0 262.08 50.31)">shift_phase ch0 0.502655</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="262.08" y="50.31" transform="rotate(-0 262.08 50.31)">shift_phase ch0 -2.261947</text>
    </g>
    <g id="text_18">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5b8c00" x="262.08" y="25.83" transform="rotate(-0 262.08 25.83)">2π × 2 MHz × 40 ns</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5b8c00" x="262.08" y="25.83" transform="rotate(-0 262.08 25.83)">2π × 2 MHz × 320 ns</text>
    </g>
    <g id="text_19">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="397.92" y="50.31" transform="rotate(-0 397.92 50.31)">shift_phase ch0 -0.502655</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="397.92" y="50.31" transform="rotate(-0 397.92 50.31)">shift_phase ch0 2.261947</text>
    </g>
    <g id="text_20">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5b8c00" x="397.92" y="38.07" transform="rotate(-0 397.92 38.07)">back to the phase before the branch</text>

@@ -105,7 +105,7 @@ set_freq ch0 5000000000
 play ch0 w0 0.25
 wait 35
 set_freq ch0 5002000000
-shift_phase ch0 2.827433
+shift_phase ch0 1.570796
 play ch0 w0 0.25
 wait 10
 set_freq ch1.0 5000000000
@@ -113,9 +113,9 @@ acquire ch1.0 w1 0.05 m4
 wait 70
 branch !m4 end0
 set_freq ch0 5000000000
-shift_phase ch0 0.502655
+shift_phase ch0 -2.261947
 play ch0 w0 0.5
-shift_phase ch0 -0.502655
+shift_phase ch0 2.261947
 end0:"""
 
 

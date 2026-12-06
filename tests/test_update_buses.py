@@ -71,11 +71,19 @@ def _after_a_wait(excursion: bool) -> pulse.Kernel:
     return after
 
 
-def test_a_tone_back_at_its_frequency_after_an_excursion_is_an_update():
-    # The frame ran 2 pi * 2 MHz * 20 ns further while retuned: a new phase.
-    (found,) = check(_lowered(_after_a_wait(True)), BUS)
-    assert "the drive on line 1 at 56 updates its tone 0 cycles after the drive on line 0" in found
-    assert check(_lowered(_after_a_wait(False)), BUS) == []
+def test_a_tone_retuned_and_back_between_its_pulses_is_not_an_update():
+    # Both retunings take effect at d's next pulse, where they cancel: that
+    # pulse has the tone of d's first, and only e's turn is an update.
+    for excursion in (True, False):
+        lowered = _lowered(_after_a_wait(excursion))
+        events = lowered.export_to_controller()["events"]
+        on_d = [
+            (e["start_cycles"], e["frequency_hz"], e["phase_rad"])
+            for e in events
+            if e["kind"] == "drive" and e["line"] == 0
+        ]
+        assert on_d == [(0, 5.0e9, 0.0), (56, 5.0e9, 0.0)]
+        assert check(lowered, BUS) == []
 
 
 @pulse.kernel
@@ -148,10 +156,11 @@ def test_a_phase_a_float_sets_is_checked_with_each_call_s_value():
         compiled.lower(Q[0], Q[1], 0.5)
 
 
-def test_a_frame_update_is_an_update():
-    assert check(_lowered(left_turned), BUS) == [
-        _violation("frame_update", 1, 16, "frame_update", 0, 16, 0)
-    ]
+def test_a_change_no_pulse_takes_is_not_an_update():
+    # The turns take effect at the end of the shot, where no pulse plays
+    # with them: nothing goes over the bus. Taken by pulses, they clash.
+    assert check(_lowered(left_turned), BUS) == []
+    assert check(_lowered(turned_together), BUS) == [_violation("drive", 1, 16, "drive", 0, 16, 0)]
 
 
 @pulse.kernel
@@ -211,11 +220,12 @@ def test_a_rolled_loop_is_checked_at_every_iteration():
     rolled = _lowered(turning_loop, unroll_threshold=0)
     unrolled = _lowered(turning_loop, unroll_threshold=10**6)
     found = check(rolled, BUS)
-    # 99 iterations take the turns of the one before; the last's are frame updates.
-    assert len(found) == 100
-    assert "the frame_update on line 1 at 1600" in found[-1]
+    # 99 iterations take the turns of the one before; the last's turns no
+    # pulse takes, which is no update.
+    assert len(found) == 99
     assert found == check(unrolled, BUS)
     assert found[0] == _violation("drive", 1, 16, "drive", 0, 16, 0)
+    assert found[-1] == _violation("drive", 1, 1584, "drive", 0, 1584, 0)
 
 
 @pulse.kernel
@@ -441,9 +451,10 @@ def test_a_held_update_moves_what_follows_it_through_syncs():
     assert _starts(_spaced(turned_then_synced)) == [(0, 0), (1, 0), (0, 16), (1, 24), (0, 40)]
 
 
-def test_a_frame_update_is_held_back_too():
+def test_a_change_no_pulse_takes_is_not_held_back():
     lowered = _spaced(left_turned)
-    assert _starts(lowered, "frame_update") == [(0, 16), (1, 24)]
+    assert _starts(lowered) == _starts(_lowered(left_turned)) == [(0, 0), (1, 0)]
+    assert lowered.duration == _lowered(left_turned).duration
     assert check(lowered, SPACED) == []
 
 
@@ -548,11 +559,16 @@ def test_a_program_that_settles_held_back_is_not_spaced_from_its_end(policy, mon
     def fail(*args, **kwargs):
         raise AssertionError("spaced from the end")
 
-    plain = _under(left_turned, policy, SPACED, 2)
+    # A generated kernel that clashes under the late schedules, where
+    # holding back settles it.
+    kernel = _generated_kernel(*_generated(377))
+    if policy.startswith("alap"):
+        unspaced = Controller(update_buses=THREE.update_buses)
+        with pytest.raises(ControllerLimitError, match="update bus 0"):
+            _under(kernel, policy, unspaced)
+    plain = _under(kernel, policy)
     monkeypatch.setattr(spacing, "_from_the_end", fail)
-    assert _starts(_under(left_turned, policy, SPACED, 2), "frame_update") == _starts(
-        plain, "frame_update"
-    )
+    assert _starts(_under(kernel, policy)) == _starts(plain)
 
 
 def test_spacing_from_the_end_that_does_not_settle_keeps_the_first_error(monkeypatch):
@@ -615,11 +631,9 @@ def _spaced_or_refused(kernel, policy):
         return None
 
 
-# Generated kernels that settle only spaced from the end; 523 needs the last
-# clash taken first and a change no pulse plays moved to after the pulse it
-# clashed with, 16 and 207 such a change held back, 202 the first found of
-# two clashes at one cycle taken.
-@pytest.mark.parametrize("seed", [16, 68, 202, 207, 523])
+# Generated kernels that settle only spaced from the end, each round taking
+# the last clash; 202 needs the first found of two clashes at one cycle taken.
+@pytest.mark.parametrize("seed", [16, 68, 202, 207, 261])
 @pytest.mark.parametrize("policy", ["alap", "alap_rcp"])
 def test_generated_kernels_settle_spaced_from_the_end(seed, policy, monkeypatch):
     import cudaq_pulse._bus_spacing as spacing
@@ -1205,7 +1219,8 @@ def _loops(trips: int) -> dict[str, pulse.Kernel]:
             drive(e, square(16, 0.1))
             sync(d, e)
 
-    # d leaves its frequency and comes back in every iteration: a new phase.
+    # d leaves its frequency and comes back in every iteration; both changes
+    # take effect at its next pulse, where they cancel: not an update.
     @pulse.kernel
     def excursions(q, r):
         d, e = get_drive_line(q), get_drive_line(r)
@@ -1336,7 +1351,7 @@ def test_the_kernels_of_the_fast_check_cover_both_verdicts():
         "lockstep": True,
         "apart": False,
         "entered": True,
-        "excursions": True,
+        "excursions": False,
         "excursions_alone": False,
         "nested": True,
         "nested_quiet": False,

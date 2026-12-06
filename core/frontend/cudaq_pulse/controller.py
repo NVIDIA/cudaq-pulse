@@ -2418,11 +2418,25 @@ def _export_part(
         exported["program_id"] = role.program_id
         exported["symbols"] = _symbols(lowered, plan[0])
     frames = shared.frames
+    kept: dict[str, Any] = {}
+    if "frame_state" in frames and system.controllers[index].persistent_frames:
+        # A controller that keeps tone states has the end state of the
+        # tones on its lines, in its own cycles.
+        on = {line["line"] for line in played}
+        states = [_copied(state, memo) for state in frames["frame_state"] if state["line"] in on]
+        if own is not None and own.ratio != 1:
+            a, b = own.ratio.numerator, own.ratio.denominator
+            for state in states:
+                for update in state.get("frame_updates", ()):
+                    if update["start_cycles"] is not None:
+                        update["start_cycles"] = -((-update["start_cycles"] * a) // b)
+        if states:
+            kept["frame_state"] = states
     if "runtime_tones" in frames:
-        # A controller's part has the run-time tones of its lines, and no
-        # frame_state.
-        tones = {"runtime_tones": _copied(frames["runtime_tones"], memo)}
-        exported = _with_frames(exported, tones, shared.names(role))
+        # A controller's part has the run-time tones of its lines.
+        kept["runtime_tones"] = _copied(frames["runtime_tones"], memo)
+    if kept:
+        exported = _with_frames(exported, kept, shared.names(role))
         if system._shares:
             assert shared.tone_slots is not None
             system._shares.framed(exported, shared.tone_slots)

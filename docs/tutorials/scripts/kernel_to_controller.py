@@ -198,4 +198,4 @@ backends.unregister("text")
 
 # Prints:
 #   ok: True
-#   backend 'text': 12 passed, 8 refused
+#   backend 'text': 13 passed, 7 refused

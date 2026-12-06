@@ -218,7 +218,10 @@ class _Walk:
         tone.at = to
 
     def change(self, tone: _Tone, op: str, value: float) -> None:
-        if op == "pulse.shift_phase":
+        if op == "unknown":
+            tone.hertz = tone.units = None
+            tone.known = False
+        elif op == "pulse.shift_phase":
             tone.values += value
         elif op == "pulse.set_phase":
             tone.values, tone.turns, tone.known = value, Fraction(0), True
@@ -335,17 +338,42 @@ class _Walk:
 
     def merge(self, a: _Tone, b: _Tone) -> _Tone:
         """The state after a branch whose arms leave `a` and `b`."""
-        if self.rule == "placed" and self.frequency(a) == a.start == self.frequency(b):
-            # Not detuned: the phase does not turn, so the times may differ.
+        same_frequency = self.frequency(a) == self.frequency(b) is not None
+        if self.frequency(a) == a.start == self.frequency(b) or (
+            self.rule == "pulse" and same_frequency
+        ):
+            # Not detuned, the phase does not turn; under rule "pulse" a
+            # detuned one turns alike on both paths from their last pulses.
             at = max(a.at, b.at)
             self.advance(a, at)
             self.advance(b, at)
             a.reach = b.reach = max(a.reach, b.reach)
+        if self.rule == "pulse":
+            # The time a pulse ends does not enter: a change takes effect
+            # at the next pulse's start.
+            a.reach = b.reach
+            # A phase shift waiting for the next pulse gives that pulse the
+            # phase it would if made now: before a phase set, the phase
+            # turns alike before and after it.
+            for tone in (a, b):
+                while tone.pending and tone.pending[0][0] == "pulse.shift_phase":
+                    tone.values += tone.pending.pop(0)[1]
+                kept = []
+                for change in tone.pending:
+                    if change[0] == "pulse.shift_phase" and not any(
+                        c[0] in ("pulse.set_phase", "unknown") for c in kept
+                    ):
+                        tone.values += change[1]
+                    else:
+                        kept.append(change)
+                tone.pending = kept
+            if a.pending != b.pending:
+                # The next pulse takes what the path that runs left.
+                a.pending = [("unknown", math.nan)]
         turns = (a.turns - b.turns) * 2 * math.pi + (a.values - b.values)
         if (
             a.hertz != b.hertz
             or a.units != b.units
-            or a.pending != b.pending
             or not (a.known and b.known)
             or a.at != b.at
             or a.reach != b.reach

@@ -289,17 +289,16 @@ half turn between them undoes the first:
 ``delta``: the export plays the tone at ``f + delta``, and a qudit that was
 at the tone is then ``delta`` below it (``D = -delta``).
 
-.. test: test_a_frequency_shifted_over_a_wait_and_back_leaves_the_phase_it_gained
+.. test: test_a_frequency_shifted_over_a_wait_and_back_changes_nothing
 
-**Frequency excursions.** A frequency change is made where the program
-reaches it on the tone's line, after the waits before it there, and the
-frame phase runs on through it. ``shift_frequency(tone, +delta)``, a wait
-of ``T`` and ``shift_frequency(tone, -delta)`` leave the frame
-``2 pi delta T`` further on, which the pulses after them carry in
-``phase_rad``, as with a pulse of the same length in place of the wait. A
-change made after the wait does not act during it. Here 1 MHz over 250 ns
-is a quarter turn, so the second X90 turns about -Y and leaves the first's
-state as it was:
+**Frequency excursions.** A change takes effect at the start of the next
+drive or readout of its tone, wherever it is written. So
+``shift_frequency(tone, +delta)``, a wait of ``T`` and
+``shift_frequency(tone, -delta)`` both take effect at the next drive, where
+they cancel: the tone gains no phase over the wait, and the second X90
+turns about X as the first did. To have a tone run off its frequency for a
+while, drive it there: the phase it then gains between its pulses is the
+program's own detuning, as in the Ramsey example above.
 
 .. code-block:: python
 
@@ -313,9 +312,8 @@ state as it was:
        drive(d, square(2 * pulse.ns, math.pi / 4))
 
 
-   print(round(drives(excursion, 1e6)[1]["phase_rad"], 4))   # 1.5708, 2 pi (1 MHz) (250 ns)
-   print(bloch(excursion, 1e6))   # [0.0, -1.0, 0.0], as after the first X90
-   print(bloch(excursion, 0.0))   # [0.0, 0.0, -1.0], an X without the excursion
+   print(round(drives(excursion, 1e6)[1]["phase_rad"], 4))   # 0.0: the shifts cancel at the drive
+   print(bloch(excursion, 1e6))   # [0.0, 0.0, -1.0], an X, as without the excursion
 
 .. test: test_an_exported_frame_phase_multiplies_the_samples_by_exp_minus_i_phase
 .. test: test_an_exported_frame_phase_counts_the_detuning_from_the_line_frequency
@@ -325,8 +323,9 @@ tone's ``frequency_hz``, its frame phase ``phase_rad`` and the waveform's
 ``amplitude`` as written. ``phase_rad`` is the tone's phase as the event
 starts, in the frame that turns at the line's own frequency
 (``native_frequency_hz``) from the start of the shot: the ``shift_phase``
-and ``set_phase`` before it, plus the phase the tone gained while its
-frequency differed from the line's, as in the excursion above. A tone of
+and ``set_phase`` before it, plus the phase the tone gained between its
+pulses while its frequency differed from the line's, as in the Ramsey
+example above. A tone of
 another transition, such as ``d.tones[(1, 2)]``, counts its phase from its
 own frequency instead: it gains no phase from the difference between its
 frequency and the line's, so two drives on it with no ``shift_phase`` or

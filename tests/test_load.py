@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """``pulse.load``: a scheduled function another compiler built."""
 
+import math
 import re
 
 import cudaq_pulse as pulse
 import pytest
+from cudaq_pulse.controller import unroll
 
 MODULE = """
 module {
@@ -2691,39 +2693,68 @@ def _frame_updates(program):
     return [e for e in program.export_to_controller()["events"] if e["kind"] == "frame_update"]
 
 
+def _persistent():
+    """A control system whose controller keeps each tone's state from shot
+    to shot: its export gives the state each tone ends the shot in."""
+    return pulse.ControlSystem(controllers=[pulse.Controller(persistent_frames=True)])
+
+
 @pytest.mark.level0
 @pytest.mark.parametrize(
-    ("kernel", "change", "value"),
+    ("kernel", "change", "value", "frequency", "phase"),
     [
-        (_then_shift_phase, "shift_phase", "0.4"),
-        (_then_set_phase, "set_phase", "0.4"),
-        (_then_shift_frequency, "shift_frequency", "3.0e6"),
-        (_then_set_frequency, "set_frequency", "5.002e9"),
+        (_then_shift_phase, "shift_phase", "0.4", 0.0, 0.4),
+        (_then_set_phase, "set_phase", "0.4", 0.0, 0.4),
+        (_then_shift_frequency, "shift_frequency", "3.0e6", 3.0e6, 0.0),
+        (_then_set_frequency, "set_frequency", "5.002e9", None, 0.0),
     ],
 )
-def test_a_frame_change_nothing_takes_is_a_frame_update_as_in_the_compiled_kernel(
-    system, kernel, change, value
+def test_a_tone_change_nothing_takes_ends_the_tone_as_in_the_compiled_kernel(
+    system, kernel, change, value, frequency, phase
 ):
-    compiled = pulse.compile(kernel, quantum_system=system).lower(system.qudits[0])
-    program = pulse.load(_trailing(change, value), entry="trailing", qudits=[system.qudits[0]])
-    [update] = _frame_updates(program)
-    assert (update["op"], update["value"]) == (change, float(value))
-    assert (update["start_cycles"], update["duration_cycles"]) == (56, 0)
+    persistent = _persistent()
+    compiled = pulse.compile(kernel, quantum_system=system, control_system=persistent).lower(
+        system.qudits[0]
+    )
+    program = pulse.load(
+        _trailing(change, value),
+        entry="trailing",
+        qudits=[system.qudits[0]],
+        control_system=persistent,
+    )
+    # No pulse takes the change: it is no event, only the state the tone
+    # ends the shot in.
+    assert _frame_updates(program) == []
+    [drive] = [e for e in program.export_to_controller()["events"] if e["kind"] == "drive"]
+    [state] = program.export_to_controller()["frame_state"]
+    expected = float(value) if frequency is None else drive["frequency_hz"] + frequency
+    assert state["frequency_hz"] == pytest.approx(expected, abs=1e-6)
+    assert state["phase_rad"] == pytest.approx(phase)
     assert _exports(program) == _exports(compiled)
     assert program.metrics.op_count == len(program.schedule)
     # The module may say so itself, as the compiler's own text does: the same.
     marked = _trailing(change, value, "{pulse.unconsumed} ")
-    again = pulse.load(marked, entry="trailing", qudits=[system.qudits[0]])
+    again = pulse.load(
+        marked, entry="trailing", qudits=[system.qudits[0]], control_system=persistent
+    )
     assert _exports(again) == _exports(compiled)
 
 
-def test_a_loaded_frame_change_stays_where_the_module_places_it(system):
-    text = _trailing("shift_frequency", "3.0e6").replace(
-        "start_cycles = 56 : i64", "start_cycles = 30 : i64"
+def test_a_loaded_change_nothing_takes_ends_the_tone_wherever_the_module_places_it(system):
+    # Wherever the module places the change, it takes effect at the shot's
+    # end: the tone ends in the same state, and no event lists the change.
+    persistent = _persistent()
+    text = _trailing("shift_frequency", "3.0e6")
+    moved = text.replace("start_cycles = 56 : i64", "start_cycles = 30 : i64")
+    assert moved != text
+    placed = pulse.load(
+        text, entry="trailing", qudits=[system.qudits[0]], control_system=persistent
     )
-    program = pulse.load(text, entry="trailing", qudits=[system.qudits[0]])
-    [update] = _frame_updates(program)
-    assert (update["start_cycles"], update["duration_cycles"]) == (30, 0)
+    program = pulse.load(
+        moved, entry="trailing", qudits=[system.qudits[0]], control_system=persistent
+    )
+    assert _frame_updates(program) == []
+    assert _exports(program) == _exports(placed)
     assert "start_cycles = 30 : i64" in program.mlir()
 
 
@@ -2883,42 +2914,114 @@ def _as_written_elsewhere(lowered):
 
 
 @pytest.mark.parametrize(
-    ("kernel", "count", "options", "updates"),
+    ("kernel", "count", "options", "leaves"),
     [
-        pytest.param(_in_a_loop, 1, {"unroll_threshold": 0}, 1, marks=pytest.mark.level0),
-        (_in_a_loop, 1, {}, 1),
-        (_in_nested_loops, 1, {"unroll_threshold": 0}, 1),
-        (_in_a_loop_that_does_not_drive_its_tone, 2, {"unroll_threshold": 0}, 4),
-        pytest.param(_in_an_arm, 1, {}, 1, marks=pytest.mark.level0),
-        (_before_a_branch_whose_then_drives, 1, {}, 1),
-        (_before_a_branch_whose_else_drives, 1, {}, 1),
+        pytest.param(_in_a_loop, 1, {"unroll_threshold": 0}, True, marks=pytest.mark.level0),
+        (_in_a_loop, 1, {}, True),
+        (_in_nested_loops, 1, {"unroll_threshold": 0}, True),
+        # Its four shifts, taken by no pulse after the loop.
+        (_in_a_loop_that_does_not_drive_its_tone, 2, {"unroll_threshold": 0}, True),
+        pytest.param(_in_an_arm, 1, {}, True, marks=pytest.mark.level0),
+        (_before_a_branch_whose_then_drives, 1, {}, True),
+        (_before_a_branch_whose_else_drives, 1, {}, True),
         pytest.param(
-            _through_a_branch_in_a_loop, 1, {"unroll_threshold": 0}, 3, marks=pytest.mark.level0
+            _through_a_branch_in_a_loop, 1, {"unroll_threshold": 0}, True, marks=pytest.mark.level0
         ),
-        (_on_a_tone_nothing_drives, 2, {}, 1),
-        (_on_a_readout_tone, 1, {}, 1),
-        pytest.param(_all_taken, 1, {}, 0, marks=pytest.mark.level0),
+        (_on_a_tone_nothing_drives, 2, {}, True),
+        (_on_a_readout_tone, 1, {}, True),
+        pytest.param(_all_taken, 1, {}, False, marks=pytest.mark.level0),
     ],
 )
-def test_a_loaded_module_has_the_frame_updates_of_the_compiled_kernel_it_is_the_text_of(
-    system, kernel, count, options, updates
+def test_a_loaded_module_ends_its_tones_as_the_compiled_kernel_it_is_the_text_of(
+    system, kernel, count, options, leaves
 ):
+    # `leaves`: the kernel leaves a change no later pulse takes on some
+    # path. Such a change is no event; it is in the state the tone ends the
+    # shot in, which a controller that keeps tone states gives.
     lowered = pulse.compile(kernel, quantum_system=system, **options).lower(*system.qudits[:count])
-    assert len(_frame_updates(lowered)) == updates
+    assert _frame_updates(lowered) == []
     text, qudits, marked = _as_written_elsewhere(lowered)
     # The compiler marked what it found, and none of it is in the text.
-    assert bool(marked) == bool(updates)
-    program = pulse.load(text, entry="main", qudits=[system.qudits[i] for i in qudits])
+    assert bool(marked) == leaves
+    qudits = [system.qudits[i] for i in qudits]
+    program = pulse.load(text, entry="main", qudits=qudits)
     assert _exports(program) == _exports(lowered)
     assert program.metrics.op_count == len(program.schedule) == len(lowered.schedule)
     # The marks are the compiler's: the loaded program reads as the kernel's.
     assert re.findall(_MARK, program.mlir()) == re.findall(_MARK, lowered.mlir())
+    # For tones that persist, the loaded program ends each tone as the
+    # kernel does.
+    persistent = _persistent()
+    compiled = pulse.compile(
+        kernel, quantum_system=system, control_system=persistent, **options
+    ).lower(*system.qudits[:count])
+    loaded = pulse.load(text, entry="main", qudits=qudits, control_system=persistent)
+    assert _exports(loaded) == _exports(compiled)
+    assert all(state for _, state in _exports(compiled))
+
+
+def _taken_on(path, conditions):
+    """Whether *conditions* hold on *path*, the arm of each branch."""
+    return all(path[c["branch"]] is c["arm"] for c in conditions)
+
+
+@pytest.mark.parametrize(
+    ("kernel", "options", "shifts"),
+    [
+        pytest.param(_before_a_branch_whose_then_drives, {}, [2.0e6], marks=pytest.mark.level0),
+        (_before_a_branch_whose_else_drives, {}, [2.0e6]),
+        (_through_a_branch_in_a_loop, {"unroll_threshold": 0}, [1.0e6] * 3),
+        (_through_a_branch_in_a_loop, {}, [1.0e6] * 3),
+    ],
+)
+def test_a_change_one_path_takes_and_another_leaves_ends_the_tone_on_each_path(
+    system, kernel, options, shifts
+):
+    # One path's drive takes the change; on another no pulse does, and it
+    # takes effect at the end of the shot. The tone is tracked: its end
+    # state lists each change left, under the conditions of the paths that
+    # leave it, at the shot's end.
+    lowered = pulse.compile(
+        kernel, quantum_system=system, control_system=_persistent(), **options
+    ).lower(system.qudits[0])
+    program = lowered.export_to_controller()
+    events = program["events"]
+    assert _frame_updates(lowered) == []
+    end = max(e["start_cycles"] + e["duration_cycles"] for e in events)
+    [state, readout] = program["frame_state"]
+    assert state["line"] == 0 and set(state) == {"line", "tone", "frame_updates"}
+    assert all(u["start_cycles"] == end for u in state["frame_updates"])
+    # The readout tone is changed nowhere: it is not tracked.
+    assert set(readout) == {"line", "frequency_hz", "phase_rad"}
+    [tone] = program["runtime_tones"].values()
+    assert tone["line"] == 0
+    drives = [e for e in events if e["kind"] == "drive"]
+    assert all(e["tone"] == state["tone"] for e in drives)
+    branches = sorted({c["branch"] for e in drives for c in e["conditions"]})
+    # On every path each change takes effect once, at a drive the path runs
+    # or at the end: the tone ends the shot at the line's frequency and all
+    # the shifts.
+    for arms in range(2 ** len(branches)):
+        path = {b: bool(arms >> k & 1) for k, b in enumerate(branches)}
+        taken = [
+            u
+            for e in drives
+            if _taken_on(path, e["conditions"])
+            for u in e["frame_updates"]
+            if _taken_on(path, u["conditions"])
+        ]
+        taken += [u for u in state["frame_updates"] if _taken_on(path, u["conditions"])]
+        assert sorted(u["id"] for u in taken) == list(range(len(shifts))), path
+        assert {u["op"] for u in taken} == {"shift_frequency"}
+        assert sum(u["value"] for u in taken) == sum(shifts)
+    assert unroll(lowered.export_to_controller(version=2)) == program
 
 
 @pytest.mark.level2
-def test_a_loop_that_leaves_very_many_frame_changes_behind_loads(system):
-    # One drive and 200,000 changes in a row per iteration, and nothing after
-    # the loop: the loop lists them all.
+def test_a_loop_that_leaves_very_many_tone_changes_behind_loads(system):
+    # One drive and 200,000 changes in a row per iteration: the second
+    # round's drive takes the first round's 200,000, and the second round's
+    # are taken by no pulse.
     lines, tone = [], "%t1"
     for k in range(200_000):
         lines.append(
@@ -2956,13 +3059,17 @@ module {
 """
     )
     program = pulse.load(text, entry="rounds", qudits=[system.qudits[0]])
-    assert len(_frame_updates(program)) == 200_000
+    assert _frame_updates(program) == []
+    first, second = [e for e in program.export_to_controller()["events"] if e["kind"] == "drive"]
+    # The tone stays at its line's frequency: the second drive's phase is
+    # the first's and the 200,000 shifts of 0.1 radians.
+    assert (first["start_cycles"], second["start_cycles"]) == (0, 16)
+    assert first["phase_rad"] == 0.0
+    assert abs(math.remainder(second["phase_rad"] - 200_000 * 0.1, 2 * math.pi)) < 1e-6
 
 
-def test_a_loaded_module_for_frames_that_persist_gives_the_frame_each_tone_ends_in(system):
-    from cudaq_pulse import Controller, ControlSystem
-
-    persistent = ControlSystem(controllers=[Controller(persistent_frames=True)])
+def test_a_loaded_module_for_tones_that_persist_gives_the_state_each_tone_ends_in(system):
+    persistent = _persistent()
     lowered = pulse.compile(
         _then_set_frequency, quantum_system=system, control_system=persistent
     ).lower(system.qudits[0])
@@ -2970,9 +3077,10 @@ def test_a_loaded_module_for_frames_that_persist_gives_the_frame_each_tone_ends_
     program = pulse.load(
         text, entry="trailing", qudits=[system.qudits[0]], control_system=persistent
     )
+    # No pulse takes the change: no event lists it; the tone ends at it.
     assert _frame_updates(program) == []
     [state] = program.export_to_controller()["frame_state"]
-    assert state["frequency_hz"] == 5.002e9
+    assert (state["frequency_hz"], state["phase_rad"]) == (5.002e9, 0.0)
     assert _exports(program) == _exports(lowered)
 
 

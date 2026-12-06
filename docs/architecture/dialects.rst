@@ -133,19 +133,18 @@ Frames
 A tone is a frame: a carrier frequency and a frame phase, threaded from op
 to op like a line.
 
-- A frame change (``pulse.shift_phase``, ``pulse.set_phase``,
+- A tone change (``pulse.shift_phase``, ``pulse.set_phase``,
   ``pulse.shift_frequency``, ``pulse.set_frequency``) takes no time and takes
-  effect at the next pulse played on the tone. A change after the last pulse
-  on a tone plays nothing; the controller export still lists it as a frame
-  update.
-- A wait does not advance a tone's frame phase, unlike OpenPulse, where a
-  delay advances the frame. The carrier runs on through the wait: a tone off
-  its qudit's frequency by a detuning is that detuning times the elapsed time
-  further round in the qudit's frame, whether the time passed in a wait or in
-  pulses. A frame change is made where the program reaches it on its tone's
-  line, after the waits before it there: ``pulse.shift_frequency`` by ``+d``
-  before a wait of ``T`` and by ``-d`` after it leave the frame ``2 pi d T``
-  further on, as a pulse of that length in place of the wait would.
+  effect at the start of the next drive or readout of its tone, on the path
+  the shot runs, wherever it is written. A change no later pulse takes
+  takes effect at the end of the shot; the controller export lists it there.
+- A wait does not advance a tone's phase, unlike OpenPulse, where a delay
+  does. A tone off its qudit's frequency keeps turning at its own frequency
+  between its pulses: it is that detuning times the time between the pulses
+  further round in the qudit's reference, whether the time passed in a wait
+  or in pulses. A change does not act before the pulse that takes it:
+  ``pulse.shift_frequency`` by ``+d`` before a wait and by ``-d`` after it
+  cancel at the next drive.
 - A frame rotates through ``pulse.sync``: a change made before a sync
   applies to the next pulse on the tone after it, however long the sync holds
   the line.

@@ -37,11 +37,13 @@
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 
+#include "llvm/ADT/SmallPtrSet.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/Matchers.h"
 
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -53,14 +55,44 @@
 namespace pulse {
 PULSE_VARIANT_OPEN
 
-/// A tone's rotating frame. `phase` is the frame phase at `timeNs`, the end
-/// of its latest drive or the place of a later frame change; from there a
-/// tone detuned from its frame frequency accrues phase.
+/// A tone's state. `phase` is its phase at `timeNs`, the start or end of
+/// one of its pulses; from there a tone detuned from the frequency its
+/// phase is counted from (`frameFrequencyHz`) gains phase.
 struct ToneState {
   Affine frequencyHz = 0.0;
   Affine frameFrequencyHz = 0.0;
   Affine phase = 0.0;
   double timeNs = 0.0;
+};
+
+/// The changes of a tone that wait for its next drive or readout, where a
+/// change takes effect. A phase shift is added at once, since the phase
+/// turns alike before and after it, unless a phase set waits; a frequency
+/// change or a phase set waits: `retunes` and `setsFrequency` with
+/// `frequencyChange` (the frequency set, or the sum of the shifts), and
+/// `setsPhase` with `phaseChange` (the phase set plus the shifts after it).
+struct WaitingChanges {
+  bool retunes = false;
+  bool setsFrequency = false;
+  bool setsPhase = false;
+  Affine frequencyChange = 0.0;
+  Affine phaseChange = 0.0;
+
+  bool any() const { return retunes || setsPhase; }
+  /// Taken by `tone`'s pulse at `startNs`: it runs at its old frequency
+  /// until then.
+  void takeInto(ToneState &tone, double startNs) {
+    // Held at the pulse's start from here on.
+    tone.phase += (tone.frequencyHz - tone.frameFrequencyHz) * (2.0 * M_PI) *
+                  1.0e-9 * (startNs - tone.timeNs);
+    tone.timeNs = startNs;
+    if (retunes)
+      tone.frequencyHz =
+          setsFrequency ? frequencyChange : tone.frequencyHz + frequencyChange;
+    if (setsPhase)
+      tone.phase = phaseChange;
+    *this = {};
+  }
 };
 
 /// One execution of a readout: the op and its loop iteration.
@@ -131,6 +163,83 @@ public:
 private:
   llvm::DenseMap<mlir::Value, mlir::Operation *> roots;
 };
+
+/// The tones whose end state can depend on the path a shot runs, for the
+/// controller walks' scan of every op (nested ops before the op holding
+/// them): a tone with a frequency change or a set phase, written anywhere,
+/// that a drive or readout in one arm of a branch plays and the other arm
+/// does not. The drive takes the change on one path; on the other no pulse
+/// may take it, and it takes effect at the end of the shot. A phase shift
+/// takes effect at once on every path and makes no tone path-dependent.
+class PathTones {
+public:
+  /// Visits `op`, calling `found` with each tone root that becomes
+  /// path-dependent there.
+  template <typename Found>
+  void visit(mlir::Operation *op, ToneRoots &roots, Found &&found) {
+    if (mlir::isa<pulse::ShiftFrequencyOp, pulse::SetFrequencyOp,
+                  pulse::SetPhaseOp>(op)) {
+      mlir::Operation *root = roots(op->getOperand(0));
+      if (changed.insert(root).second && candidates.contains(root))
+        found(root);
+    } else if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(op)) {
+      // Every branch around it plays the tone in the arm that holds it; a
+      // branch that has it already has its outer ones too.
+      mlir::Operation *root = nullptr, *child = op;
+      for (mlir::Operation *parent = op->getParentOp();
+           parent && !mlir::isa<mlir::func::FuncOp>(parent);
+           child = parent, parent = parent->getParentOp()) {
+        if (!mlir::isa<mlir::scf::IfOp>(parent))
+          continue;
+        // A pulse on a coupling line plays no tone.
+        if (!root &&
+            (op->getNumOperands() < 3 || !(root = roots(op->getOperand(2)))))
+          return;
+        unsigned arm = child->getParentRegion()->getRegionNumber();
+        if (!arms[parent][arm & 1].insert(root).second)
+          break;
+      }
+    } else if (mlir::isa<mlir::scf::IfOp>(op)) {
+      auto open = arms.find(op);
+      if (open == arms.end())
+        return;
+      auto &[then, other] = open->second;
+      auto mark = [&](const llvm::SmallPtrSet<mlir::Operation *, 4> &one,
+                      const llvm::SmallPtrSet<mlir::Operation *, 4> &two) {
+        for (mlir::Operation *root : one)
+          if (!two.contains(root) && candidates.insert(root).second &&
+              changed.contains(root))
+            found(root);
+      };
+      mark(then, other);
+      mark(other, then);
+      arms.erase(open);
+    }
+  }
+
+private:
+  /// The tones with a frequency change or a set phase.
+  llvm::SmallPtrSet<mlir::Operation *, 8> changed;
+  /// The tones one arm of a branch plays and the other does not.
+  llvm::SmallPtrSet<mlir::Operation *, 8> candidates;
+  /// The tones each open branch's arms play, then and else.
+  llvm::DenseMap<mlir::Operation *,
+                 std::array<llvm::SmallPtrSet<mlir::Operation *, 4>, 2>>
+      arms;
+};
+
+/// Whether `module` has a tone whose end state depends on the path
+/// (PathTones).
+inline bool hasPathTones(mlir::Operation *module) {
+  ToneRoots roots;
+  PathTones tones;
+  bool any = false;
+  module->walk([&](mlir::Operation *op) {
+    tones.visit(op, roots, [&](mlir::Operation *) { any = true; });
+    return any ? mlir::WalkResult::interrupt() : mlir::WalkResult::advance();
+  });
+  return any;
+}
 
 /// On a tone's allocation or `pulse.tone`: its frame where the program
 /// starts, as [frequency Hz, frame frequency Hz, phase, time ns].
@@ -293,6 +402,17 @@ public:
 
   /// Each tone's frame where the walk ended, by the allocation or
   /// `pulse.tone` it descends from.
+  /// `tone`, the state of the tone at `root` at the end of the walk, with
+  /// the changes no pulse took: they take effect at the end of the shot.
+  /// The end of the shot is `end` cycles, else (-1) endCycles.
+  void atEnd(mlir::Operation *root, ToneState &tone, int64_t end = -1) const {
+    auto found = waiting.find(root);
+    if (found == waiting.end())
+      return;
+    WaitingChanges changes = found->second;
+    changes.takeInto(tone, static_cast<double>(end >= 0 ? end : endCycles) /
+                               clockGHz);
+  }
   const llvm::DenseMap<mlir::Operation *, ToneState> &toneStates() const {
     return tones;
   }
@@ -337,6 +457,20 @@ private:
     return it->second;
   }
 
+  /// The changes waiting for each tone's next pulse, by the tone's root.
+  std::map<mlir::Operation *, WaitingChanges> waiting;
+  void takeWaiting(mlir::Value value, ToneState &tone, int64_t startCycles) {
+    auto found = waiting.find(roots(value));
+    if (found == waiting.end())
+      return;
+    found->second.takeInto(tone, static_cast<double>(startCycles) / clockGHz);
+    waiting.erase(found);
+  }
+
+  /// The end of the latest drive, readout or wait walked: where a change
+  /// no pulse takes takes effect.
+  int64_t endCycles = 0;
+
   bool timed(mlir::Operation *op, Occurrence &occurrence) {
     auto start = scheduledStart(op, iteration);
     auto duration = scheduledDuration(op);
@@ -344,6 +478,7 @@ private:
       return fail(op, "operation is not scheduled; schedule the program and "
                       "specialize all numeric values first");
     occurrence = {op, iteration, *start, *duration, {}};
+    endCycles = std::max(endCycles, *start + *duration);
     if (onTimed)
       onTimed(occurrence);
     return true;
@@ -370,6 +505,8 @@ private:
       if (!timed(op, occurrence))
         return false;
       ToneState &tone = toneOf(drive.getTone());
+      if (!waiting.empty()) [[unlikely]]
+        takeWaiting(drive.getTone(), tone, occurrence.startCycles);
       occurrence.tone = tone;
       if (onDrive)
         onDrive(occurrence);
@@ -387,8 +524,11 @@ private:
       Occurrence occurrence;
       if (!timed(op, occurrence))
         return false;
+      ToneState &tone = toneOf(readout.getTone());
+      if (!waiting.empty()) [[unlikely]]
+        takeWaiting(readout.getTone(), tone, occurrence.startCycles);
       if (readoutTones)
-        occurrence.tone = toneOf(readout.getTone());
+        occurrence.tone = tone;
       MeasurementKey key{op, iteration};
       measurementOf[readout.getResult()] = key;
       if (onReadout && onReadout(occurrence, key))
@@ -434,28 +574,38 @@ private:
                         "kernel's float arguments");
       }
       ToneState &tone = toneOf(op->getOperand(0));
-      // The frame runs at its old frequency until the change: after a wait,
-      // that is later than its tone's latest drive.
-      if (auto start = scheduledStart(op, iteration)) {
-        double changeNs = static_cast<double>(*start) / clockGHz;
-        if (changeNs > tone.timeNs) {
-          tone.phase += (tone.frequencyHz - tone.frameFrequencyHz) *
-                        (2.0 * M_PI) * 1.0e-9 * (changeNs - tone.timeNs);
-          tone.timeNs = changeNs;
+#if PULSE_COUPLED
+      // A followed tone's change counts, for a coupling line's tone, from
+      // where the program places it (pulse.coupling_tone).
+      if (onToneChange) {
+        double madeNs = tone.timeNs;
+        if (auto start = scheduledStart(op, iteration))
+          madeNs = std::max(madeNs, static_cast<double>(*start) / clockGHz);
+        onToneChange(op, madeNs, *value);
+      }
+#endif
+      if (name == "pulse.shift_phase" && waiting.empty()) [[likely]] {
+        tone.phase += *value;
+        return true;
+      }
+      WaitingChanges &changes = waiting[roots(op->getOperand(0))];
+      if (name == "pulse.shift_phase") {
+        if (changes.setsPhase)
+          changes.phaseChange += *value;
+        else
+          tone.phase += *value;
+      } else if (name == "pulse.set_phase") {
+        changes.setsPhase = true;
+        changes.phaseChange = *value;
+      } else {
+        changes.retunes = true;
+        if (name == "pulse.shift_frequency") {
+          changes.frequencyChange += *value;
+        } else {
+          changes.setsFrequency = true;
+          changes.frequencyChange = *value;
         }
       }
-#if PULSE_COUPLED
-      if (onToneChange)
-        onToneChange(op, tone.timeNs, *value);
-#endif
-      if (name == "pulse.shift_phase")
-        tone.phase += *value;
-      else if (name == "pulse.set_phase")
-        tone.phase = *value;
-      else if (name == "pulse.shift_frequency")
-        tone.frequencyHz += *value;
-      else
-        tone.frequencyHz = *value;
       return true;
     }
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op))

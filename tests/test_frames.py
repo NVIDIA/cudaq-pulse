@@ -24,6 +24,7 @@ from cudaq_pulse.quantum_systems import PhysicalQudit
 
 from tests import _child
 from tests._work import native_seconds_each, python_work
+from tests.explain import explain
 
 _FREQUENCY_HZ = 5.0e9
 _CLOCK_GHZ = 2.0
@@ -220,12 +221,15 @@ def _approx(drives):
 
 def _exported(program, outcome=-1):
     """The same from a format /1 *program*, applying the frame changes of a
-    tone tracked at run time as a controller does."""
+    tone tracked at run time as a controller does (a tone detuned before
+    one of its drives is not turned: the programs here detune a tracked
+    tone at its last drive at most)."""
 
     def taken(conditions):
         return all(c["test"] == "is_set" and c["arm"] == bool(outcome) for c in conditions)
 
     phases: dict[int, float] = {}
+    frequencies: dict[int, float] = {}
     applied: set[int] = set()
     found = []
     for event in program["events"]:
@@ -234,15 +238,19 @@ def _exported(program, outcome=-1):
         frequency, phase = event["frequency_hz"], event["phase_rad"]
         if "tone" in event:
             phase = phases.get(event["tone"], 0.0)
+            frequency = frequencies.get(event["tone"], _FREQUENCY_HZ)
             for update in event["frame_updates"]:
                 if update["id"] in applied or not taken(update["conditions"]):
                     continue
                 applied.add(update["id"])
-                assert update["op"] in ("shift_phase", "set_phase")
-                phase = update["value"] + (phase if update["op"] == "shift_phase" else 0.0)
+                op, value = update["op"], update["value"]
+                if op.endswith("phase"):
+                    phase = value + (phase if op == "shift_phase" else 0.0)
+                else:
+                    frequency = value + (frequency if op == "shift_frequency" else 0.0)
             phases[event["tone"]] = phase
+            frequencies[event["tone"]] = frequency
             phase += event.get("phase_offset_rad", 0.0)
-            frequency = _FREQUENCY_HZ
         found.append((event["start_cycles"], event["iteration"], frequency, _wrapped(phase)))
     return sorted(found)
 
@@ -269,16 +277,16 @@ def test_the_simulator_plays_each_drive_with_the_frame_the_export_gives(kernel, 
         assert _exported(program) == _approx(simulated)
 
 
-def test_a_frequency_change_after_a_wait_is_made_at_its_end():
+def test_a_frequency_change_takes_effect_at_the_next_drive_of_its_tone():
     lowered = _compile(excursion)
-    # Shifted for the 500-cycle wait and back: a quarter turn at 1 MHz. Set
-    # after the second wait, the new frequency gains nothing during it.
-    gained = 2.0 * math.pi * 1.0e6 * 1.0e-9 * 500 / _CLOCK_GHZ
-    assert gained == pytest.approx(math.pi / 2)
+    # Shifted during the 500-cycle wait and back, both before the second
+    # drive: that drive takes their sum, nothing, and the tone gains no
+    # phase. Set during the second wait, the new frequency starts at the
+    # third drive, so the tone gains nothing between the two.
     want = [
         (0, _FREQUENCY_HZ, 0.0),
-        (516, _FREQUENCY_HZ, gained),
-        (572, _FREQUENCY_HZ + 2.0e6, gained),
+        (516, _FREQUENCY_HZ, 0.0),
+        (572, _FREQUENCY_HZ + 2.0e6, 0.0),
     ]
     for program in (
         lowered.export_to_controller(),
@@ -336,37 +344,48 @@ def test_frame_changes_are_stamped_on_the_timeline_with_no_duration():
     ]
 
 
-def test_a_frame_change_no_operation_takes_is_kept_as_a_frame_update():
+def _end_state(kernel, value, frequency_after=None):
+    """The (frequency, phase) the tone of *kernel*'s qudit 0 ends the shot in
+    when the changes after its last drive, which no pulse takes, sum to a
+    phase shift of *value* (and set its frequency to *frequency_after*): the
+    state the reference model gives the last drive, turned at its detuning
+    to the end of the shot, then those changes."""
+    lowered = _compile(kernel, unroll_threshold=10**7)
+    end = max(e["end_cycles"] for e in lowered.export_to_controller()["events"])
+    *_, (start, _, frequency, phase) = explain(lowered, "pulse")
+    turned = 2.0 * math.pi * (frequency - _FREQUENCY_HZ) * 1.0e-9 * (end - start) / _CLOCK_GHZ
+    return frequency_after or frequency, phase + turned + value
+
+
+def test_a_tone_change_no_pulse_takes_is_no_event_and_is_in_the_end_state():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         lowered = pulse.compile(trailing, quantum_system=_DEV).lower(Q[0])
     text = lowered.mlir()
     for op in ("shift_phase", "set_frequency"):
         assert re.search(rf"pulse\.{op} .*pulse\.unconsumed", text)
+    # No later pulse takes the two changes: they take effect at the end of
+    # the shot, and no pulse plays with them, so they make no event.
     flat = lowered.export_to_controller()
-    kept = [e for e in flat["events"] if e["kind"] == "frame_update"]
-    # A change is made where the program reaches it on its tone's line: after
-    # the wait. Each has the tone's frame after it.
-    _, [(_, _, frequency, phase, time_ns)] = lowered._concrete().drive_frames([])
-    assert time_ns == 56 / _CLOCK_GHZ
-    detuned = 2.0 * math.pi * 3.0e6 * 1.0e-9 * time_ns
-    assert [
-        (e["start_cycles"], e["duration_cycles"], e["op"], e["value"], e["frequency_hz"])
-        for e in kept
-    ] == [
-        (56, 0, "shift_phase", 0.4, _FREQUENCY_HZ + 3.0e6),
-        (56, 0, "set_frequency", 5.002e9, 5.002e9),
-    ]
-    assert [e["phase_rad"] for e in kept] == [pytest.approx(detuned + 0.4)] * 2
-    assert (kept[-1]["frequency_hz"], kept[-1]["phase_rad"]) == (frequency, pytest.approx(phase))
-    assert "frame_state" not in flat
     structured = lowered.export_to_controller(version=2)
+    for program in (flat, structured):
+        assert "frame_update" not in json.dumps(program)
+        assert "frame_state" not in program
     assert unroll(structured) == flat
-    # Every other event is as without the changes.
     plain = _compile(untrailed)
-    assert [e for e in flat["events"] if e not in kept] == plain.export_to_controller()["events"]
-    assert [e for e in structured["events"] if e["kind"] != "frame_update"] == (
-        plain.export_to_controller(version=2)["events"]
+    assert flat["events"] == plain.export_to_controller()["events"]
+    assert structured["events"] == plain.export_to_controller(version=2)["events"]
+    # They are in the state the tone ends the shot in: the simulator's, and
+    # the export's for a controller whose tone states persist.
+    frequency, phase = _end_state(trailing, 0.4, 5.002e9)
+    _, [(_, _, final_frequency, final_phase, time_ns)] = lowered._concrete().drive_frames([])
+    assert time_ns == 56 / _CLOCK_GHZ
+    assert (final_frequency, _wrapped(final_phase)) == (frequency, pytest.approx(_wrapped(phase)))
+    kept = pulse.compile(trailing, quantum_system=_DEV, control_system=_PERSISTENT).lower(Q[0])
+    [state] = kept.export_to_controller()["frame_state"]
+    assert (state["frequency_hz"], _wrapped(state["phase_rad"])) == (
+        frequency,
+        pytest.approx(_wrapped(phase)),
     )
 
 
@@ -397,101 +416,152 @@ def _close(a, b):
 
 @pytest.mark.parametrize("threshold", [0, None])
 @pytest.mark.parametrize("kernel", [looped, nested])
-def test_the_changes_a_loop_carries_out_of_its_last_iteration_follow_it(kernel, threshold):
+def test_the_change_a_loop_makes_after_its_last_drive_is_in_the_end_state(kernel, threshold):
     options = {} if threshold is None else {"unroll_threshold": threshold}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         lowered = _compile(kernel, **options)
     flat = lowered.export_to_controller()
-    # The last iteration's shift, after the loop: the frame the shot ends in.
-    [update] = _updates(flat["events"])
-    assert update is flat["events"][-1]
-    assert (update["op"], update["value"]) == ("shift_phase", 0.125 if kernel is nested else 0.25)
-    _, [(_, _, frequency, phase, time_ns)] = lowered._concrete().drive_frames([])
-    assert update["start_cycles"] == round(time_ns * _CLOCK_GHZ)
-    assert update["frequency_hz"] == frequency
-    assert _wrapped(update["phase_rad"]) == pytest.approx(_wrapped(phase))
     structured = lowered.export_to_controller(version=2)
+    # The last iteration's shift, which no drive takes, takes effect at the
+    # end of the shot: no event, and every drive as before.
+    for program in (flat, structured):
+        assert "frame_update" not in json.dumps(program)
     assert _close(unroll(structured), flat)
     if threshold == 0:
-        assert [e["kind"] for e in structured["events"]] == ["loop", "frame_update"]
-    # The drives play as before.
+        assert "loop" in [e["kind"] for e in structured["events"]]
     assert _exported(flat) == _approx(_simulated(lowered))
+    # It is in the state the tone ends the shot in.
+    value = 0.125 if kernel is nested else 0.25
+    frequency, phase = _end_state(kernel, value)
+    kept = pulse.compile(kernel, quantum_system=_DEV, control_system=_PERSISTENT, **options)
+    for version in (1, 2):
+        [state] = kept.lower(Q[0]).export_to_controller(version=version)["frame_state"]
+        assert state["frequency_hz"] == frequency
+        assert _wrapped(state["phase_rad"]) == pytest.approx(_wrapped(phase))
 
 
-@pytest.mark.parametrize(("kernel", "arm"), [(one_arm, False), (other_arm, True)])
-def test_a_change_before_a_branch_one_arm_plays_is_a_frame_update_in_the_other(kernel, arm):
+@pytest.mark.parametrize(("kernel", "arm"), [(one_arm, True), (other_arm, False)])
+def test_a_change_before_a_branch_only_one_arm_drives_is_taken_by_that_drive(kernel, arm):
     lowered = _compile(kernel)
     flat = lowered.export_to_controller()
-    [update] = _updates(flat["events"])
-    [condition] = update["conditions"]
-    assert condition["arm"] is arm
-    [played] = [e for e in flat["events"] if e["kind"] == "drive" and e["conditions"]]
-    assert played["conditions"][0]["arm"] is not arm
+    # The arm's drive takes the change; on the other path no drive does, so
+    # it takes effect at the end of the shot, which is no event.
+    assert not _updates(flat["events"])
+    [driven] = [e for e in flat["events"] if e["kind"] == "drive" and e["conditions"]]
+    assert driven["conditions"][0]["arm"] is arm
+    [(_, _, frequency, phase)] = [
+        r
+        for r in explain(_compile(kernel, unroll_threshold=10**7), "pulse")
+        if r[:2] == (driven["start_cycles"], driven["line"])
+    ]
+    assert (driven["frequency_hz"], driven["phase_rad"]) == (frequency, pytest.approx(phase))
     if kernel is one_arm:
-        # Where the change is placed: after the first drive.
-        assert (update["start_cycles"], update["op"], update["value"]) == (100, "shift_phase", 0.5)
-        assert update["phase_rad"] == pytest.approx(0.5)
-        assert played["phase_rad"] == pytest.approx(0.5)
+        assert (frequency, phase) == (_FREQUENCY_HZ, pytest.approx(0.5))
+        # A phase shift takes effect at once on every path: the tone is not
+        # tracked.
+        assert "tone" not in driven
+        # Both paths end the shot with the half turn.
+        kept = pulse.compile(kernel, quantum_system=_DEV, control_system=_PERSISTENT)
+        state = kept.lower(Q[0]).export_to_controller()["frame_state"][0]
+        assert state == {"line": 0, "frequency_hz": _FREQUENCY_HZ, "phase_rad": pytest.approx(0.5)}
     else:
-        assert (update["op"], update["frequency_hz"]) == ("shift_frequency", _FREQUENCY_HZ + 2e6)
-        assert played["frequency_hz"] == _FREQUENCY_HZ + 2e6
+        assert frequency == _FREQUENCY_HZ + 2e6
+        # The frequency change ends the tone differently on the two paths:
+        # a controller that keeps tone states tracks it, its drive takes the
+        # change, and its end state lists the change under the arm that
+        # leaves it, at the shot's end.
+        assert "tone" not in driven
+        kept = pulse.compile(kernel, quantum_system=_DEV, control_system=_PERSISTENT)
+        program = kept.lower(Q[0]).export_to_controller()
+        [tracked] = [e for e in program["events"] if e["kind"] == "drive"]
+        assert tracked["tone"] == 0
+        [(op, value, made)] = [
+            (u["op"], u["value"], u["start_cycles"]) for u in tracked["frame_updates"]
+        ]
+        assert (op, value, made) == ("shift_frequency", 2e6, tracked["start_cycles"])
+        end = max(e["start_cycles"] + e["duration_cycles"] for e in program["events"])
+        [update] = program["frame_state"][0]["frame_updates"]
+        assert [c["arm"] for c in update["conditions"]] == [not arm]
+        assert (update["op"], update["value"], update["start_cycles"]) == (
+            "shift_frequency",
+            2e6,
+            end,
+        )
     assert unroll(lowered.export_to_controller(version=2)) == flat
     for outcome in (0, 1):
         assert _exported(flat, outcome) == _approx(_simulated(lowered, outcome))
 
 
 @pytest.mark.parametrize("outcome", [0, 1])
-def test_a_change_a_loop_carries_through_a_branch_is_a_frame_update_at_each_execution(outcome):
+def test_a_change_a_loop_carries_through_a_branch_takes_effect_at_the_next_drive(outcome):
     lowered = _compile(branched_loop, unroll_threshold=0)
     assert "pulse.unconsumed" in lowered.mlir()
     flat = lowered.export_to_controller()
-    updates = _updates(flat["events"])
-    assert [(e["op"], e["conditions"]) for e in updates] == [("shift_phase", [])] * 3
-    assert [e["phase_rad"] for e in updates] == pytest.approx([0.3, 0.6, 0.9])
-    # A drive that plays with them has them in its frame as well.
+    # Each round's drive takes the shifts of the rounds before whose drive
+    # did not run. On the path whose readouts are all unset no drive takes
+    # them: they take effect at the end of the shot, which is no event.
+    assert "frame_update" not in json.dumps(flat)
+    written = explain(_compile(branched_loop, unroll_threshold=10**7), "pulse")
+    phases = [p for _, line, _, p in written if line == 0]
+    assert phases == pytest.approx([0.3, 0.6, 0.9])
+    assert [e["phase_rad"] for e in flat["events"] if e["kind"] == "drive"] == pytest.approx(phases)
     assert _exported(flat, outcome) == _approx(_simulated(lowered, outcome))
     assert _close(unroll(lowered.export_to_controller(version=2)), flat)
+    # Every path ends the shot with the three shifts.
+    kept = pulse.compile(
+        branched_loop, quantum_system=_DEV, control_system=_PERSISTENT, unroll_threshold=0
+    )
+    state = kept.lower(Q[0]).export_to_controller()["frame_state"][0]
+    assert state == {"line": 0, "frequency_hz": _FREQUENCY_HZ, "phase_rad": pytest.approx(0.9)}
 
 
 @pytest.mark.parametrize("threshold", [None, 0])
-def test_a_change_after_a_drive_in_a_loop_is_where_the_drive_ends(threshold):
-    # With a threshold of 0 the second iteration is a loop of one, whose
-    # drive repeats with no period.
-    lowered = pulse.compile(measured_rounds, quantum_system=_DEV, unroll_threshold=threshold)
-    flat = lowered.lower(Q[0], Q[1]).export_to_controller()
-    [update] = _updates(flat["events"])
-    drives = [e for e in flat["events"] if e["kind"] == "drive" and e["line"] == update["line"]]
-    last = max(d["end_cycles"] for d in drives if not d.get("conditions"))
-    assert update["start_cycles"] == last
+def test_a_change_in_a_loop_no_later_drive_takes_is_in_the_end_state(threshold):
+    # The last round's shift is taken by the drive of its unset arm only;
+    # on the other path it takes effect at the end of the shot, which is
+    # no event. Both paths end the shot with the two shifts.
+    for control_system in (None, _PERSISTENT):
+        lowered = pulse.compile(
+            measured_rounds,
+            quantum_system=_DEV,
+            unroll_threshold=threshold,
+            control_system=control_system,
+        )
+        flat = lowered.lower(Q[0], Q[1]).export_to_controller()
+        assert "frame_update" not in json.dumps(flat)
+    assert flat["frame_state"][0] == {
+        "line": 0,
+        "frequency_hz": _FREQUENCY_HZ,
+        "phase_rad": pytest.approx(0.6),
+    }
 
 
-def test_a_change_in_a_loop_on_a_tone_it_does_not_play_keeps_the_loop_rolled():
+def test_a_change_in_a_loop_on_a_tone_it_does_not_drive_keeps_the_loop_rolled():
     lowered = pulse.compile(idle, quantum_system=_DEV, unroll_threshold=0).lower(Q[0], Q[1])
     plain = pulse.compile(idle_unchanged, quantum_system=_DEV, unroll_threshold=0).lower(Q[0], Q[1])
-    # Each iteration's change at the start of the iteration.
-    [stamp] = re.findall(r"pulse\.shift_phase [^<]*(<\{.*?\}> \{.*?\})", lowered.mlir())
-    assert stamp == (
-        "<{duration_cycles = 0 : i64, period_cycles = array<i64: 16>, start_cycles = 0 : i64}> "
-        "{pulse.unconsumed}"
-    )
     structured = lowered.export_to_controller(version=2)
     unchanged = plain.export_to_controller(version=2)
+    # No drive of the tone follows the loop: its four shifts take effect at
+    # the end of the shot, which is no event. The program is the one
+    # without the change.
     assert [e["kind"] for e in structured["events"]] == ["play", "loop"]
-    loop, before = structured["events"][1], unchanged["events"][1]
-    assert [e["kind"] for e in loop["body"]] == ["play", "frame_update"]
-    # The program is the one without the change, and the frame update.
-    assert loop["duration_cycles"] == before["duration_cycles"] == 64
-    assert {**loop, "body": loop["body"][:1]} == before
-    rest = {**structured, "events": [structured["events"][0], before]}
-    assert json.dumps(rest) == json.dumps(unchanged)
+    assert structured["events"][1]["duration_cycles"] == 64
+    assert json.dumps(structured) == json.dumps(unchanged)
     assert lowered.duration == plain.duration
     flat = lowered.export_to_controller()
-    assert [e["start_cycles"] for e in _updates(flat["events"])] == [0, 16, 32, 48]
-    assert [e["phase_rad"] for e in _updates(flat["events"])] == pytest.approx(
-        [0.25, 0.5, 0.75, 1.0]
-    )
+    assert flat == plain.export_to_controller()
     assert unroll(structured) == flat
+    # The tone ends the shot a turn on.
+    kept = pulse.compile(
+        idle, quantum_system=_DEV, unroll_threshold=0, control_system=_PERSISTENT
+    ).lower(Q[0], Q[1])
+    for version in (1, 2):
+        assert kept.export_to_controller(version=version)["frame_state"][0] == {
+            "line": 0,
+            "frequency_hz": _FREQUENCY_HZ,
+            "phase_rad": pytest.approx(4 * 0.25),
+        }
 
 
 def test_frames_that_persist_keep_the_last_changes_and_export_the_final_frame():
@@ -510,9 +580,9 @@ def test_frames_that_persist_keep_the_last_changes_and_export_the_final_frame():
     assert frame == {"line": 0, "frequency_hz": 5.002e9, "phase_rad": pytest.approx(phase)}
     assert structured["frame_state"] == flat["frame_state"]
     assert unroll(structured)["frame_state"] == flat["frame_state"]
-    # The drives play as without the declaration.
+    # Every other event is as without the declaration.
     plain = pulse.compile(untrailed, quantum_system=_DEV).lower(Q[0]).export_to_controller()
-    assert flat["events"] == plain["events"]
+    assert [e for e in flat["events"] if e["kind"] != "frame_update"] == plain["events"]
 
 
 def test_persistent_frames_is_exported_only_when_declared():
@@ -605,12 +675,14 @@ def test_keeping_frame_changes_moves_and_lengthens_nothing(name, kernel, quantum
         (e.start_cycles, e.duration_cycles) for e in bare.schedule
     ]
     end = max((e.start_cycles + e.duration_cycles for e in bare.schedule), default=0)
-    for version in (1, 2):
-        exported = kept.export_to_controller(version=version)
-        assert _timing(exported["events"]) == _timing(
-            bare.export_to_controller(version=version)["events"]
+    # /2 written out: a kept loop may differ in shape, never in timing.
+    for written_out in (False, True):
+        exported, plain = (
+            (unroll(p.export_to_controller(version=2)) if written_out else p.export_to_controller())
+            for p in (kept, bare)
         )
-        for update in _updates(unroll(exported)["events"]):
+        assert _timing(exported["events"]) == _timing(plain["events"])
+        for update in _updates(exported["events"]):
             assert update["duration_cycles"] == 0 and 0 <= update["start_cycles"] <= end
 
 
@@ -709,76 +781,87 @@ def _updates_in_both_arms_of_a_loop(q, r):
             set_frequency(d.tone, 5.0e9)
 
 
-_TWO_CONTROLLERS = ControlSystem(
-    controllers=[
-        Controller(
-            drive_lines=[1],
-            readout_lines=[1],
-            feedback_latency_cycles=30,
-            peer_latency_cycles={1: 20},
-        ),
-        Controller(
-            drive_lines=[0],
-            readout_lines=[0],
-            feedback_latency_cycles=10,
-            peer_latency_cycles={0: 20},
-        ),
-    ]
-)
-
-
-def _conditional_updates(kernel, **options):
-    """The readout windows and the (qudit, start) of each frame update on
-    a condition, from the flat export."""
-    lowered = pulse.compile(kernel, quantum_system=_DEV, **options).lower(*_DEV.qudits[:2])
-    if "control_system" in options:
-        # Both controllers' programs, one after the other.
-        events = [
-            e for index in (0, 1) for e in lowered.export_to_controller(controller=index)["events"]
+def _two_controllers(persistent):
+    return ControlSystem(
+        controllers=[
+            Controller(
+                drive_lines=[1],
+                readout_lines=[1],
+                feedback_latency_cycles=30,
+                peer_latency_cycles={1: 20},
+                persistent_frames=persistent,
+            ),
+            Controller(
+                drive_lines=[0],
+                readout_lines=[0],
+                feedback_latency_cycles=10,
+                peer_latency_cycles={0: 20},
+                persistent_frames=persistent,
+            ),
         ]
-    else:
-        events = lowered.export_to_controller()["events"]
+    )
+
+
+def _conditional_updates(kernel, two=False, **options):
+    """The readout windows, the (line, start) of each change on a condition
+    that the tones end the shot with, from the flat export of a controller
+    whose tone states persist."""
+    machine = _two_controllers(True) if two else _PERSISTENT
+    lowered = pulse.compile(kernel, quantum_system=_DEV, control_system=machine, **options).lower(
+        *_DEV.qudits[:2]
+    )
+    # Both controllers' programs, one after the other.
+    programs = [
+        lowered.export_to_controller(controller=index) for index in ((0, 1) if two else (0,))
+    ]
+    for program in programs:
+        assert "frame_update" not in json.dumps(program["events"])
+    events = [e for program in programs for e in program["events"]]
+    # A controller whose lines no tone ends on has no frame_state.
+    states = [state for program in programs for state in program.get("frame_state", [])]
     readouts = [
         (e["start_cycles"], e["start_cycles"] + e["duration_cycles"])
         for e in events
         if e["kind"] == "readout"
     ]
     updates = sorted(
-        (e["qudit"], e["start_cycles"])
-        for e in events
-        if e["kind"] == "frame_update" and e["conditions"]
+        (state["line"], update["start_cycles"])
+        for state in states
+        for update in state.get("frame_updates", [])
+        if update["conditions"]
     )
     return readouts, updates
 
 
 @pytest.mark.level0
-def test_a_frame_update_in_an_arm_of_a_rolled_loop_waits_for_its_readout():
-    """The loop carries the tone through the branch; the update was made
-    at the start of the iteration, a readout before its outcome is in."""
+def test_a_change_in_an_arm_of_a_rolled_loop_takes_effect_at_the_shot_end():
+    """No drive of the tone follows: each iteration's shift, on its own
+    readout, takes effect at the end of the shot, after the last readout.
+    That is no event; the tone's end state lists the three."""
     readouts, updates = _conditional_updates(_update_in_an_arm_of_a_loop, unroll_threshold=0)
     assert readouts == [(0, 200), (200, 400), (400, 600)]
-    assert updates == [(0, 200), (0, 400), (0, 600)]
+    assert updates == [(0, 600), (0, 600), (0, 600)]
 
 
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
-@pytest.mark.parametrize("machine", [None, _TWO_CONTROLLERS], ids=["one", "two"])
+@pytest.mark.parametrize("two", [False, True], ids=["one", "two"])
 @pytest.mark.parametrize(
     "kernel", [_update_in_an_arm_of_a_loop, _updates_in_both_arms_of_a_loop], ids=["one", "both"]
 )
-def test_a_rolled_loop_makes_its_conditional_frame_updates_where_the_written_out_loop_does(
-    kernel, machine, schedule
+def test_a_rolled_loop_ends_its_tone_with_the_conditional_changes_the_written_out_loop_does(
+    kernel, two, schedule
 ):
-    options = {"schedule": schedule}
-    if machine is not None:
-        options["control_system"] = machine
-    rolled = _conditional_updates(kernel, unroll_threshold=0, **options)
-    unrolled = _conditional_updates(kernel, unroll_threshold=10**6, **options)
+    rolled = _conditional_updates(kernel, two, unroll_threshold=0, schedule=schedule)
+    unrolled = _conditional_updates(kernel, two, unroll_threshold=10**6, schedule=schedule)
     assert rolled == unrolled
-    # Each trip's updates are made once its readout has completed.
+    # Each trip's changes, one per arm that makes one, take effect at the
+    # end of the shot, after every readout.
     readouts, updates = rolled
-    per_trip = len(updates) // len(readouts)
-    for trip, (_, end) in enumerate(readouts):
-        assert all(start >= end for _, start in updates[trip * per_trip : (trip + 1) * per_trip])
+    per_trip = 1 if kernel is _update_in_an_arm_of_a_loop else 2
+    assert len(readouts) == 3
+    assert len(updates) == per_trip * len(readouts)
+    end = max(stop for _, stop in readouts)
+    assert all(start >= end for _, start in updates)
 
 
 def test_a_tone_changed_before_the_loop_that_first_plays_it_has_the_written_out_phases():

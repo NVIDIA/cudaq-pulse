@@ -83,8 +83,8 @@ is 0 and its events' frequencies are offsets from its own qudit's carrier
 (see :doc:`quantum_systems`); the export's keys are the same. A kernel with
 qudit parameters gives it as the slot's symbols instead (``s0.f01``,
 ``s0.f_ro``; see below) and its lines leave it out. ``events`` lists every drive, readout,
-wait, sync, classical call and ``frame_update`` event (a tone change that
-no later pulse takes) in program order, once per loop
+wait, sync and classical call in program order (a tone change is in the
+event of the drive or readout that takes it; see below), once per loop
 iteration and both arms of a branch. ``segments``, ``calls``, ``links`` and
 ``manifest`` are those of ``ScheduledKernel.export_to_emulator()`` (see
 :doc:`classical_calls`).
@@ -173,15 +173,20 @@ Drives and readouts also have:
     run or on whether the loop was kept or written out.
 ``tone``, ``frame_updates``, ``phase_offset_rad``
     Only on a tone whose state depends on run time: one with a tone change
-    computed from a readout or an answer, or made in a branch. The tone's
+    computed from a readout or an answer, or made in a branch; and, on a
+    controller whose tone states persist (see below), one with a frequency
+    change or a set phase that a drive or readout in one arm of a branch
+    can take while the other arm does not play the tone (the change then
+    takes effect at that pulse on one path and at the end of the shot on
+    the other, so its end state depends on the path). A phase shift alone
+    takes effect alike on every path and makes no tone such a tone. The tone's
     id (such tones are numbered in the order they are first played), and
     the tone changes on that tone since its previous drive or readout, in
     program order: each with ``id``, ``op`` (``"shift_phase"``,
     ``"set_phase"``, ``"shift_frequency"`` or ``"set_frequency"``),
-    ``value`` (a number, or an expression), ``start_cycles``, where it is
-    made on the tone's timeline (see below), from which the tone gains
-    phase at its new frequency even where the value is known only later,
-    and ``conditions``, the branch arms it is on the path of. One change
+    ``value`` (a number, or an expression), ``start_cycles``, the start of
+    the event that lists it, where it takes effect (see below), and
+    ``conditions``, the branch arms it is on the path of. One change
     pending before a branch whose arm
     plays on the tone is listed again, with the other arm's condition, at
     the next drive after the branch; the same ``id`` names it both times.
@@ -201,80 +206,52 @@ program without such tones has no ``runtime_tones``.
 
 Every shot starts from the reset tone state: each tone at its own frequency, with
 phase 0. A tone change (``shift_phase``, ``set_phase``, ``shift_frequency``,
-``set_frequency``) is a point on the timeline: in the scheduled IR it has
-``start_cycles`` and a ``duration_cycles`` of 0. It is where the program
-makes it on its tone's line: after the waits, pulses and syncs before it
-there and after the readouts it depends on (in the arm of a branch on a
-measurement, or with a value computed from one); or, on a tone that next
-plays on another line earlier, where its previous drive or readout ends. A frequency shifted before a wait and back
-after it so runs shifted through the wait, and the drives after it have
-the phase gained. The next drive or readout on
-its tone takes it in its ``frequency_hz`` and ``phase_rad``; in a loop, the
-next iteration's do. In a loop whose iterations do not play its tone, a
-change is at the start of each iteration, or, where it depends on
-readouts, once they complete. A change written after a wait whose length
-is an answer, or after an answer waited for as long as it takes, is no
-earlier than the segment that point opens starts, however early its tone
-and its line are free: the controller reaches it only then. So the time
-from the change to the drive or readout that takes it does not depend on
-how long the wait or the answer takes, nor does the phase the tone gains
-in it; and the change has the same place whether the loop around it is
-kept or written out. A change takes no time: every
-drive, readout, wait and loop, and the program, starts and lasts as it does
-without it.
+``set_frequency``) takes effect at the start of the next drive or readout
+of its tone, on the path the shot runs. The state a pulse takes from its
+tone is the tone's state at its previous drive or readout (the reset state
+for the first), run forward between the two starts at the frequency that
+pulse had, then every change written between the two, in program order.
+Where a change is written does not enter: not the waits, pulses and syncs
+around it, not the readouts it depends on, not the schedule policy. A
+frequency shifted before a wait and back after it changes nothing: both
+shifts take effect at the next drive, where they cancel. A tone set off its
+line's frequency keeps turning at its own frequency between its pulses, as
+the program's own detuning. Each path has its own pulse: a change before a
+branch whose arms drive its tone at different times takes effect at each
+arm's drive, and a pulse after the branch has a known phase when every
+path leaves its tone the same. In a loop, a change after the tone's last
+pulse of an iteration is taken by the next iteration's first pulse of that
+tone, and after the last iteration by the first one after the loop. A loop
+takes no time on a line it does not use: the changes it makes to a tone it
+neither drives nor reads out all take effect together, at the tone's next
+pulse after it. So a loop is exported alike kept or written out. A change
+takes no time: every drive, readout, wait and loop, and the program,
+starts and lasts as it does without it. The scheduled IR still gives a
+change a ``start_cycles``; no exported value depends on it.
 
-The compiler keeps every change the program makes, and where no later
-drive or readout takes a change on some path, the export gives that
-execution as a ``"frame_update"`` event of its own, decided from the
-program alone:
+A change that no later drive or readout takes, on the path the shot runs,
+takes effect at the end of the shot. No pulse of the shot plays with it, so
+it is no event: it is in the state the tone ends the shot in. A controller
+whose tone states persist from one shot to the next declares
+``Controller(persistent_frames=True)``; the program's ``frame_state`` (after
+``events``) then gives the state each tone ends the shot in, by line: its
+``line``, and its ``frequency_hz`` and ``phase_rad`` at the end of the shot,
+with the changes no pulse took; or, for a tone whose state depends on run
+time, its ``tone`` and the ``frame_updates`` not yet taken, each under the
+``conditions`` of the paths that leave it and with the end of the shot as
+its ``start_cycles``. Four quarter turns written in a loop that drives only
+another line end the shot one turn on::
 
-- A change nothing takes is a ``frame_update`` event where it is made, in
-  every iteration of a loop around it; a loop kept rolled stays rolled, the
-  ``frame_update`` event in its body.
-- A change a loop carries out of its last iteration, which nothing after
-  the loop takes, is a ``frame_update`` event after the loop, at its place
-  in the last iteration.
-- A change made before a branch that only one arm takes, in the segment
-  the branch is in, is a ``frame_update`` event at the start of the other
-  arm (or of the missing ``else``), with that arm's ``conditions``; the arm
-  that takes it plays with it as before.
-- When a segment starts between such a change and the branch (an answer
-  waited for as long as it takes, or a wait whose length is an answer, lies
-  between them), the change is a ``frame_update`` event where it is made,
-  in its own segment and with no ``conditions``: it happens whichever arm
-  runs, and the arm's condition is known only in the later segment. A
-  change of a tone's phase before the answer and a drive in one arm after
-  it are listed as::
+    for _ in range(4):
+        drive(e, square(16, 0.1))
+        shift_phase(d.tone, 0.25)       # nothing after the loop drives d
 
-      {"index": 0, "kind": "frame_update", "start_cycles": 0, "segment": 0,
-       "conditions": [], "phase_rad": 0.5, ...}
-      {"index": 5, "kind": "drive", "start_cycles": 824, "segment": 1,
-       "conditions": [{"branch": 0, "arm": true, "answers": [3], ...}],
-       "phase_rad": 0.5, ...}
+    "frame_state": [{"line": 0, "frequency_hz": 5.0e9, "phase_rad": 1.0}, ...]
 
-  A change a loop's last iteration leaves to such an arm is one
-  ``frame_update`` event after the loop, at its place and in its segment in
-  the last iteration, the loop kept rolled or written out.
-- A change a loop carries through a branch, or out of a loop whose
-  iterations do not play its tone, is a ``frame_update`` event at every
-  execution; a drive or readout that takes it on another path has it in
-  its tone state as well.
-
-A ``frame_update`` event has ``op`` and ``value``, as in ``frame_updates``, its
-``start_cycles`` (its place) and a ``duration_cycles`` of 0, and the tone's
-``frequency_hz`` and ``phase_rad`` with the change applied; on a tone whose
-state depends on run time, ``tone`` and the ``frame_updates`` it applies,
-as a drive has. A controller tracking that tone state applies the event's
-``frame_updates``, each ``id`` once, as it does a drive's; the last of them
-is the event's own change, which its ``op`` and ``value`` restate, so it is
-not applied again. Its ``line`` is its tone's, else the line the tone last
-played on, else ``null``. A controller whose tone states persist from one shot to the next
-declares ``Controller(persistent_frames=True)``; such changes then
-have no event, and the program's ``frame_state`` (after ``events``) gives
-the state each tone ends the shot in, by line: its ``line``, and its
-``frequency_hz`` and ``phase_rad`` at the end of the shot, or, for a tone
-whose state depends on run time, its ``tone`` and the ``frame_updates`` not
-yet taken.
+The export makes no ``"frame_update"`` event. On a control system of
+several controllers, the program of each controller that declares
+``persistent_frames=True`` has the ``frame_state`` of the tones on its
+lines, in its own cycles.
 
 A waveform parameter computed from a readout or an answer is ``null`` in
 ``params`` and has an expression (see `Run-time expressions`_) in the
@@ -443,8 +420,9 @@ length; for one on its own clock, or with line delays, export
     ``"call"`` (a ``/1`` submit), ``"answer"`` and ``"frame_update"``. An
     event in a branch keeps its kind and lists its ``conditions``, and phase
     and frequency changes are in the ``tones`` of the events that play
-    them; a change no event plays is a ``"frame_update"``, with its tone
-    state in ``tones``. A backend refuses a kind it does not know.
+    them; no export makes a ``"frame_update"`` now (a change no event
+    plays is in the tone's end state). A backend refuses a kind it does not
+    know.
 
     A tree. A loop whose iterations repeat (each event moves by one period,
     and every tone keeps its frequency) is one ``loop`` event: ``trips``

@@ -281,7 +281,8 @@ def _end_tones(lowered: ScheduledKernel, duration_ns: float) -> dict[int, tuple[
     it names), with that line's native frequency and the phase of the line's
     own tone at the end of *lowered*, past the phase a tone at the native
     frequency would have, read from the scheduled program on every path of
-    outcomes: the last drive or change on that tone. Refused when that tone
+    outcomes: its last drive, with the changes no drive takes made at the
+    end. Refused when that tone
     ends in a way known only at run time, or one way on one path of
     outcomes and another on another."""
     exported = lowered.export_to_controller()
@@ -301,10 +302,12 @@ def _end_tones(lowered: ScheduledKernel, duration_ns: float) -> dict[int, tuple[
     # whether any change lies on a branch.
     module = lowered._concrete()
     ends: dict[int, float] | None = None
+    # A change no drive or readout takes takes effect at the end.
+    end = round(duration_ns * lowered.quantum_system.clock_ghz)
     with lowered._lock:
-        walks = [module.drive_frames([], 0, True)[1]]
+        walks = [module.drive_frames([], 0, True, end)[1]]
         if module.tones_on_branches():
-            walks = [module.drive_frames(path, 0, True)[1] for path in _outcome_paths(module)]
+            walks = [module.drive_frames(path, 0, True, end)[1] for path in _outcome_paths(module)]
         for finals in walks:
             last = {f[0]: f for f in reversed(finals) if f[1] == "drive"}
             phases: dict[int, float] = {}

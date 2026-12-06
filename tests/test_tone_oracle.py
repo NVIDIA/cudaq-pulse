@@ -33,7 +33,15 @@ import pytest
 from cudaq_pulse._native import _cudaq_pulse_native as native
 from cudaq_pulse.classical import Link
 from cudaq_pulse.compiler import DEFAULT_PASSES
-from cudaq_pulse.ops import drive, get_drive_line, shift_frequency, square, wait
+from cudaq_pulse.ops import (
+    drive,
+    get_drive_line,
+    get_readout_line,
+    readout,
+    shift_frequency,
+    square,
+    wait,
+)
 
 from tests._handles import ladder_target
 from tests.explain import explain, rows, same
@@ -181,15 +189,15 @@ def lowered(source: str, clock: float, threshold: int, policy: str | None) -> An
     return compiled.lower(system.qudits[0], system.qudits[1])
 
 
-def check(seed: int, straight: bool, policy: str | None) -> str:
+def check(seed: int, straight: bool, policy: str | None, rule: str = "pulse") -> str:
     """``"explained"`` when the written-out export of program `seed` is the
-    reference model's under today's rule, ``"not read"`` when the model
+    reference model's under `rule`, ``"not read"`` when the model
     does not read the program, ``"unknown in the model"`` when the only
     rows that differ are ones the model leaves unknown, and what differs
     otherwise."""
     source, clock = program(seed, straight)
     low = lowered(source, clock, WRITTEN_OUT, policy)
-    model = explain(low, "placed")
+    model = explain(low, rule)
     if model is None:
         return "not read"
     exported = rows(low)
@@ -212,6 +220,18 @@ def check(seed: int, straight: bool, policy: str | None) -> str:
         # it; the model always does, and may leave unknown what is known.
         return "unknown in the model"
     return f"differs: (model, export) {pairs[:3]}"
+
+
+def kept_check(seed: int, straight: bool, policy: str | None) -> str:
+    """``"equal"`` when program `seed` kept (threshold 0) and written out
+    export the same drive and readout rows, else what differs."""
+    source, clock = program(seed, straight)
+    kept = rows(lowered(source, clock, 0, policy))
+    out = rows(lowered(source, clock, WRITTEN_OUT, policy))
+    if same(kept, out):
+        return "equal"
+    pairs = [(k, o) for k, o in zip(kept, out, strict=False) if not same([k], [o])]
+    return f"differs: {len(kept)} kept, {len(out)} written out; (kept, out) {pairs[:2]}"
 
 
 # The core, on one tone. Clock 1 GHz (10^6 fs a cycle), the tone at 5 GHz.
@@ -241,6 +261,37 @@ def test_changes_between_two_pulses_take_effect_at_the_second() -> None:
         ("pulse", 0, 252),
     )
     assert got == [(_NATIVE, 0.0), (_NATIVE, 0.0)]
+
+
+def test_a_frequency_beyond_the_count_is_unknown_not_no_change() -> None:
+    # 2^62 Hz and more, and infinity, are no frequency the count holds: the
+    # tone's frequency is unknown from the pulse that takes it, and its
+    # phase from any time after.
+    for value in (5.0e18, math.inf):
+        got = _pulses(
+            ("pulse", 0, 0), ("shift_frequency", value, 1), ("pulse", 0, 16), ("pulse", 0, 32)
+        )
+        assert got[0] == (_NATIVE, 0.0)
+        assert math.isnan(got[1][0]) and got[1][1] == 0.0, value
+        assert math.isnan(got[2][1]), value
+
+
+def test_a_detuning_beyond_the_count_is_unknown() -> None:
+    # From -4.6e18 Hz to 9.2e18 Hz: the difference leaves the count.
+    steps = [
+        ("set_frequency", 4.6e18, 1),
+        ("shift_frequency", 4.6e18, 1),
+        ("pulse", 0, 0),
+        ("pulse", 0, 16),
+    ]
+    got = list(native._tone_pulses(_CLOCK_FS, -4.6e18, steps))
+    assert got[0][0] == 9.2e18
+    assert math.isnan(got[1][1])
+
+
+def test_an_unknown_frequency_has_an_unknown_phase_after_any_time() -> None:
+    got = list(native._tone_pulses(_CLOCK_FS, math.nan, [("pulse", 0, 0), ("pulse", 0, 16)]))
+    assert math.isnan(got[0][0]) and math.isnan(got[1][1])
 
 
 def test_ten_shifts_of_a_tenth_of_a_hertz_are_one_of_a_hertz() -> None:
@@ -294,8 +345,9 @@ def test_a_change_repeated_equals_its_power() -> None:
 
 
 def test_the_reference_model_reads_a_change_before_a_wait() -> None:
-    # The conventions page's excursion: today the shift runs through the
-    # wait; at their pulse, the two shifts cancel.
+    # The conventions page's excursion: the two shifts take effect at the
+    # second drive, where they cancel; placed where they are written, the
+    # first would run through the wait.
     @pulse.kernel
     def excursion(q):
         d = get_drive_line(q)
@@ -308,9 +360,79 @@ def test_the_reference_model_reads_a_change_before_a_wait() -> None:
     system = ladder_target(1, clock_ghz=1.0)
     low = pulse.compile(excursion, quantum_system=system).lower(system.qudits[0])
     exported = rows(low)
-    assert same(explain(low, "placed") or [], exported)
-    assert exported[1][3] == pytest.approx(2 * math.pi * 1e6 * 250e-9)
+    assert (explain(low, "placed") or [])[1][3] == pytest.approx(2 * math.pi * 1e6 * 250e-9)
     assert explain(low, "pulse") == [(0, 0, _NATIVE, 0.0), (252, 0, _NATIVE, 0.0)]
+    assert same(explain(low, "pulse") or [], exported)
+
+
+def test_each_path_takes_a_change_before_a_branch_at_its_own_pulse() -> None:
+    # The arms drive at different times; each path's drive takes the
+    # change at its own start, so both are at phase 0.
+    @pulse.kernel
+    def arms(q):
+        d, r = get_drive_line(q), get_readout_line(q)
+        drive(d, square(8, 0.3))
+        m = readout(r, square(100, 0.05))
+        shift_frequency(d.tone, 1.0e6)
+        if m:
+            drive(d, square(8, 0.3))
+        else:
+            wait(d, 40)
+            drive(d, square(8, 0.3))
+
+    system = ladder_target(1, clock_ghz=1.0)
+    for policy in POLICIES:
+        options = {} if policy is None else {"schedule": policy}
+        low = pulse.compile(arms, quantum_system=system, **options).lower(system.qudits[0])
+        exported = rows(low)
+        assert same(explain(low, "pulse") or [], exported), policy
+        drives = sorted(exported)[-2:]  # the arms' drives, the last two
+        assert [row[2:] for row in drives] == [(_NATIVE + 1.0e6, 0.0)] * 2, policy
+
+
+def test_a_change_in_a_round_after_its_tone_s_pulse_is_taken_by_the_next() -> None:
+    # A round-end shift: rounds 2 and 3 take it at their drive, and the
+    # drive after the loop takes the last round's.
+    @pulse.kernel
+    def rounds(q):
+        d = get_drive_line(q)
+        for _ in range(3):
+            drive(d, square(16, 0.1))
+            shift_frequency(d.tone, 1.0e6)
+            wait(d, 20)
+        wait(d, 50)
+        drive(d, square(16, 0.1))
+
+    system = ladder_target(1, clock_ghz=1.0)
+    kept = pulse.compile(rounds, quantum_system=system, unroll_threshold=0).lower(system.qudits[0])
+    out = pulse.compile(rounds, quantum_system=system, unroll_threshold=WRITTEN_OUT).lower(
+        system.qudits[0]
+    )
+    assert same(rows(kept), rows(out))
+    assert same(explain(out, "pulse") or [], rows(out))
+    assert rows(out)[-1][3] == pytest.approx(1.3069, abs=1e-4)
+
+
+def test_a_kept_loop_of_1e8_rounds_folds_its_changes_of_a_tone_it_does_not_drive() -> None:
+    # The loop shifts e's frequency and drives d only: e waits on 1e8
+    # shifts of 1 Hz, taken by its drive after the loop, which the export
+    # lists after one rolled loop event.
+    @pulse.kernel
+    def sweep(q, p):
+        d, e = get_drive_line(q), get_drive_line(p)
+        for _ in range(100_000_000):
+            shift_frequency(e.tone, 1.0)
+            drive(d, square(16, 0.1))
+        drive(e, square(16, 0.1))
+
+    system = ladder_target(2, clock_ghz=1.0)
+    low = pulse.compile(sweep, quantum_system=system).lower(system.qudits[0], system.qudits[1])
+    events = low.export_to_controller(version=2)["events"]
+    assert [e["kind"] for e in events] == ["loop", "play"]
+    last = events[-1]
+    (tone,) = last["tones"]
+    assert tone["frequency_hz"] == 5.1e9 + 1.0e8
+    assert tone.get("phase_rad", 0.0) == 0.0
 
 
 @pytest.mark.parametrize("straight", [True, False], ids=["straight", "loops"])
@@ -335,12 +457,13 @@ def test_the_written_out_export_is_the_reference_model_s_over_more_programs(stra
 
 def main(argv: list[str]) -> None:
     first, last = int(argv[0]), int(argv[1])
-    straight = len(argv) > 2 and argv[2] == "straight"
+    straight = "straight" in argv[2:]
+    test = kept_check if "kept" in argv[2:] else check
     total = Counter()
     for seed in range(first, last):
         for policy in POLICIES:
             try:
-                verdict = check(seed, straight, policy)
+                verdict = test(seed, straight, policy)
             except Exception as error:  # noqa: BLE001 - counted and printed
                 verdict = f"error: {type(error).__name__}: {str(error)[:120]}"
             total[verdict.split(":")[0]] += 1

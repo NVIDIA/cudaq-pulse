@@ -7,7 +7,9 @@ the tone as a count of 2**-128 turn, rounded once where it enters, and
 frequency times time as an exact fraction of a turn; it rounds the sum once
 where it lists a phase, in (-pi, pi]. ``_Ring`` below is that arithmetic in
 Python integers, and ``_reference`` runs a scheduled module's text with it,
-every round of a kept loop, so a listed phase can be checked bit for bit.
+every round of a kept loop, so a listed phase can be checked bit for bit. A
+tone change takes effect at the start of the tone's next drive, and a
+frequency is a whole number of 2**-64 Hz, each set or shift rounded once.
 """
 
 from __future__ import annotations
@@ -49,6 +51,11 @@ class _Ring:
         """p gained per cycle by a tone at *hertz* counted from *from_hertz*."""
         return round((Fraction(hertz) - Fraction(from_hertz)) * (1 << 64)) * self.a % self.time_turn
 
+    def units_rate(self, units: int) -> int:
+        """p gained per cycle by a tone *units* 2**-64 Hz from where it is
+        counted from."""
+        return units * self.a % self.time_turn
+
     def radians(self, p: int, q: int) -> float:
         # The time part in 2**-128 turn (whole ones), then one rounding.
         turns = (q + (p % self.time_turn << 64) // self.b) % _TURN
@@ -57,35 +64,42 @@ class _Ring:
         return float(Fraction(turns, _TURN) * 2 * _PI)
 
 
+def _fixed(hertz: float) -> int:
+    """*hertz* in whole 2**-64 Hz, rounded once, halves up."""
+    return math.floor(Fraction(hertz) * (1 << 64) + Fraction(1, 2))
+
+
 class _Tone:
+    """A tone's state at the start of its latest drive (cycle ``cycles``),
+    and the changes written since, which its next drive takes."""
+
     def __init__(self, ring: _Ring, hertz: float):
-        self.ring, self.f, self.f0 = ring, hertz, hertz
+        self.ring = ring
+        self.f0 = self.f = _fixed(hertz)
         self.p = self.q = self.cycles = 0
+        self.pending: list[tuple[str, float]] = []
 
-    def advance(self, cycles: int) -> None:
-        if cycles > self.cycles:
-            self.p += self.ring.rate(self.f, self.f0) * (cycles - self.cycles)
-            self.cycles = cycles
+    def drive(self, start: int, offsets: list[float]) -> float:
+        # Run forward from the latest drive's start at its frequency, then
+        # take every change written since, in program order.
+        self.p += self.ring.units_rate(self.f - self.f0) * (start - self.cycles)
+        self.cycles = start
+        for kind, value in self.pending:
+            if kind == "shift_phase":
+                self.q += self.ring.value(value)
+            elif kind == "set_phase":
+                self.p, self.q = 0, self.ring.value(value)
+            elif kind == "shift_frequency":
+                self.f += _fixed(value)
+            else:
+                self.f = _fixed(value)
+        self.pending = []
+        for offset in offsets:
+            self.q += self.ring.value(offset)
+        return self.ring.radians(self.p, self.q)
 
-    def drive(self, start: int, duration: int) -> float:
-        phase = self.ring.radians(
-            self.p + self.ring.rate(self.f, self.f0) * (start - self.cycles), self.q
-        )
-        # The tone is held at the drive's end from there on.
-        self.p += self.ring.rate(self.f, self.f0) * (start + duration - self.cycles)
-        self.cycles = start + duration
-        return phase
-
-    def change(self, kind: str, value: float, start: int) -> None:
-        self.advance(start)
-        if kind == "shift_phase":
-            self.q += self.ring.value(value)
-        elif kind == "set_phase":
-            self.p, self.q = 0, self.ring.value(value)
-        elif kind == "shift_frequency":
-            self.f = self.f + value
-        else:
-            self.f = value
+    def change(self, kind: str, value: float) -> None:
+        self.pending.append((kind, value))
 
 
 _CONST = re.compile(r"^\s*(%\S+) = arith\.constant (\S+) : f64")
@@ -105,7 +119,6 @@ _FOR = re.compile(
 )
 _YIELD = re.compile(r"^\s*scf\.yield\s*(.*?) :")
 _START = re.compile(r"start_cycles = (\d+)")
-_DURATION = re.compile(r"duration_cycles = (\d+)")
 _PERIODS = re.compile(r"period_cycles = array<i64: ([-0-9, ]+)>")
 _OFFSET = re.compile(r"(frame_phase_offset|phase_offset) = (\S+) : f64")
 
@@ -119,8 +132,8 @@ def _number(text: str) -> float:
 def _reference(mlir: str, ring: _Ring) -> list[tuple[int, int, float]]:
     """(start, qudit, phase) of every drive of a scheduled module without
     branches or calls, in the order it runs (each round of a kept loop),
-    from the module's text: a change takes effect at its start, or where the
-    tone's latest drive ends if that is later."""
+    from the module's text: a change takes effect at the start of the next
+    drive of its tone."""
     lines = mlir.splitlines()
     consts: dict[str, float] = {}
     index: dict[str, int] = {}
@@ -152,17 +165,17 @@ def _reference(mlir: str, ring: _Ring) -> list[tuple[int, int, float]]:
             elif m := _DRIVE.match(text):
                 root[m[2]] = root[m[5]]
                 tone, q = tones[root[m[5]]]
+                offsets = []
                 for name, value in _OFFSET.findall(text):
                     assert name == "frame_phase_offset", "a drive's own offset is not modelled"
-                    tone.q += ring.value(_number(value))
+                    offsets.append(_number(value))
                 start = time(m[6], iteration)
                 assert start is not None
-                drives.append((start, q, tone.drive(start, int(_DURATION.search(m[6])[1]))))
+                drives.append((start, q, tone.drive(start, offsets)))
             elif m := _CHANGE.match(text):
                 root[m[1]] = root[m[3]]
                 tone, _ = tones[root[m[3]]]
-                start = time(m[5], iteration)
-                tone.change(m[2], consts[m[4]], tone.cycles if start is None else start)
+                tone.change(m[2], consts[m[4]])
             elif m := _FOR.match(text):
                 depth, j = 1, i + 1
                 while depth:
@@ -250,12 +263,16 @@ def test_a_long_kept_loop_lists_each_round_at_its_exact_phase(clock_ghz):
 
 
 def test_the_rolled_export_steps_by_the_exact_step_rounded_once():
+    # The first round's drive takes the detuning made before the loop and no
+    # shift, at phase 0; each later round takes the shift of the round
+    # before it, one step on. So the loop is listed from its first round.
     ring = _Ring("2.0")
     rate, step = ring.rate(5.0e9 + 3.0e6, 5.0e9), ring.value(0.37)
     rolled = _train(1000).export_to_controller(version=2)
+    assert not [e for e in rolled["events"] if e["kind"] == "play"]
     (loop,) = [e for e in rolled["events"] if e["kind"] == "loop"]
     (drive,) = [e for e in loop["body"] if e["kind"] == "play"]
-    assert loop["trips"] == 1000
+    assert (loop.get("first_iteration", 0), loop["trips"]) == (0, 1000)
     (tone,) = drive["tones"]
     assert tone["phase_rad"] == ring.radians(0, 0)
     assert tone["phase_step_rad"] == [ring.radians(rate * 16, step)]
@@ -306,7 +323,8 @@ def test_a_million_rounds_kept_lead_to_the_exact_phase_after_the_loop():
     rate, step = ring.rate(5.0e9 + 3.0e6, 5.0e9), ring.value(0.37)
     events = lowered.export_to_controller(version=2)["events"]
     (loop,) = [e for e in events if e["kind"] == "loop"]
-    assert loop["trips"] == rounds
+    # The first round steps as every later one: the loop lists it.
+    assert (loop.get("first_iteration", 0), loop["trips"]) == (0, rounds)
     (after,) = [e for e in events if e["kind"] == "play"]
     assert after["start_cycles"] == 16 * rounds
     (tone,) = after["tones"]

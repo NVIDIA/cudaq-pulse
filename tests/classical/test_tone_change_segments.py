@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""A change of a tone's phase or frequency written after a point where the
-program's timing can move (an answer waited for as long as it takes, a wait
-whose length is an answer) is made no earlier than the segment that point
-opens starts, with the loop around it kept or written out.
+"""A change of a tone's phase or frequency is taken at the start of the next
+drive or readout of its tone, wherever it is written: before or after an
+answer waited for as long as it takes, or a wait whose length is an answer.
+The pulse that takes it is in the segment the change belongs to, and gives
+the same with the loop around it kept or written out. A change no later
+pulse takes is no event of its own.
 """
 
 from __future__ import annotations
@@ -70,6 +72,12 @@ def _starts(lowered) -> list[int]:
     return [segment.start_cycles for segment in lowered.segments()]
 
 
+def _end(lowered) -> int:
+    """The end of the shot: the last cycle of any event."""
+    flat = lowered.export_to_controller(version=1)
+    return max(e["end_cycles"] for e in flat["events"])
+
+
 # ── After an answer waited for ──────────────────────────────────────────────
 
 
@@ -85,16 +93,34 @@ def change_after_the_answer(a, b):
     shift_phase(db.tone, 0.5)
 
 
+def change_after_the_answer_taken(a, b):
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    rb = get_readout_line(b)
+    m = readout(rb, square(400, 0.05))
+    f = waited.submit([m]).result()
+    sync(db, rb)
+    if f:
+        drive(da, square(40, 0.2))
+    shift_phase(db.tone, 0.5)
+    drive(db, square(40, 0.2))
+
+
 @pytest.mark.level0
 @FORMS
-def test_a_change_after_an_answer_waited_for_is_at_its_segments_start(threshold):
-    lowered = _lowered(change_after_the_answer, threshold)
+def test_a_change_after_an_answer_waited_for_is_taken_in_the_segment_after_it(threshold):
+    lowered = _lowered(change_after_the_answer_taken, threshold)
     starts = _starts(lowered)
-    # The line of the tone is free where the readout ends, at cycle 400; the
-    # answer is in at the start of the segment it opens.
+    # The answer opens a second segment; the tone's drive in it takes the
+    # change there, and ends the shot.
     assert starts[1] > 400
-    assert _changes(lowered) == [starts[1]]
-    assert _listed(lowered) == [(starts[1], 1)]
+    (taken,) = [e for e in _events(lowered, "drive") if e["line"] == 1]
+    assert (taken["start_cycles"], taken["segment"]) == (starts[1], 1)
+    assert taken["phase_rad"] == 0.5
+    assert _end(lowered) == starts[1] + 40
+    assert _listed(lowered) == []
+    # With no pulse after it, the change is no event of its own.
+    assert _listed(_lowered(change_after_the_answer, threshold)) == []
 
 
 def frequency_after_the_answer(a, b):
@@ -112,16 +138,17 @@ def frequency_after_the_answer(a, b):
 
 
 @FORMS
-def test_the_phase_at_a_drive_counts_from_the_segments_start(threshold):
+def test_a_frequency_change_after_the_answer_is_taken_by_the_next_drive(threshold):
     lowered = _lowered(frequency_after_the_answer, threshold)
     start = _starts(lowered)[1]
-    assert _changes(lowered) == [start]
     flat = lowered.export_to_controller(version=1)
-    (played,) = [e for e in flat["events"] if e["kind"] == "drive" and e["line"] == 1]
-    # 100 cycles after the segment starts, however long the answer takes:
-    # 50 ns at 1 MHz off the tone's own frequency.
-    assert played["start_cycles"] == start + 100
-    assert played["phase_rad"] == pytest.approx(2 * math.pi * 1e6 * 50e-9)
+    (driven,) = [e for e in flat["events"] if e["kind"] == "drive" and e["line"] == 1]
+    # The drive is the tone's first: it starts at the new frequency with the
+    # phase the tone starts with, however long the answer takes.
+    assert driven["start_cycles"] == start + 100
+    assert driven["frequency_hz"] == 5.101e9
+    assert driven["phase_rad"] == 0.0
+    assert _listed(lowered) == []
 
 
 def change_before_the_answer(a, b):
@@ -135,15 +162,17 @@ def change_before_the_answer(a, b):
 
 
 @FORMS
-def test_a_change_before_the_answer_stays_where_it_is_made(threshold):
+def test_a_change_before_the_answer_is_taken_by_the_drive_after_it(threshold):
     lowered = _lowered(change_before_the_answer, threshold)
     start = _starts(lowered)[1]
-    assert _changes(lowered) == [0]
     flat = lowered.export_to_controller(version=1)
-    (played,) = [e for e in flat["events"] if e["kind"] == "drive"]
-    # The tone runs at its new frequency through the wait for the answer.
-    assert played["start_cycles"] == start
-    assert played["phase_rad"] == pytest.approx(2 * math.pi * 1e6 * start / 2e9)
+    (driven,) = [e for e in flat["events"] if e["kind"] == "drive"]
+    # The wait for the answer between the change and the drive does not
+    # enter: the drive, the tone's first, starts at the new frequency.
+    assert driven["start_cycles"] == start
+    assert driven["frequency_hz"] == 5.101e9
+    assert driven["phase_rad"] == 0.0
+    assert _listed(lowered) == []
 
 
 # ── In the rounds of a loop ─────────────────────────────────────────────────
@@ -161,23 +190,31 @@ def change_in_rounds_of_answers(a, b, rounds: int):
         f = waited.submit([m]).result()
         if f:
             drive(da, square(40, 0.2))
+    sync(db, rb)
+    drive(db, square(40, 0.2))
 
 
 @FORMS
-def test_a_change_in_each_round_of_answers_is_at_the_start_of_its_rounds_segment(threshold):
+def test_the_changes_of_rounds_of_answers_are_taken_by_the_drive_after_them(threshold):
     lowered = _lowered(change_in_rounds_of_answers, threshold, 5)
     starts = _starts(lowered)
     assert len(starts) == 6
-    # Round k's change follows round k - 1's answer: the same five cycles
-    # with the loop kept and written out, the last round's too.
-    assert _listed(lowered) == [(starts[k], k) for k in range(5)]
+    # The tone has no pulse in the rounds: its drive after them, in the
+    # last segment, takes all five shifts, under no condition.
+    (taken,) = [e for e in _events(lowered, "drive") if e["line"] == 1]
+    assert (taken["start_cycles"], taken["segment"]) == (starts[5], 5)
+    assert not taken["conditions"]
+    assert taken["phase_rad"] == pytest.approx(5 * 0.5)
+    assert _listed(lowered) == []
 
 
-def test_the_rounds_changes_are_the_same_kept_and_written_out():
+def test_the_rounds_changes_are_taken_the_same_kept_and_written_out():
     kept = _lowered(change_in_rounds_of_answers, 0, 5)
     written_out = _lowered(change_in_rounds_of_answers, 1000, 5)
-    assert _listed(kept) == _listed(written_out)
-    assert len(_changes(kept)) < len(_changes(written_out)) == 5
+    # The loop kept or written out, the same drive takes the same state,
+    # and neither lists a change as an event of its own.
+    assert _pulses(kept) == _pulses(written_out)
+    assert _listed(kept) == _listed(written_out) == []
 
 
 # ── After a wait whose length is an answer ──────────────────────────────────
@@ -192,17 +229,25 @@ def change_after_an_answer_wait(a, b):
     wait(da, t * pulse.ns, bounds=(20 * pulse.ns, 100 * pulse.ns))
     shift_phase(da.tone, 0.5)
     shift_phase(db.tone, 0.5)
+    sync(da, db)
+    drive(da, square(40, 0.2))
+    drive(db, square(40, 0.2))
 
 
 @FORMS
-def test_a_change_after_a_wait_whose_length_is_an_answer_follows_its_lowest_length(threshold):
+def test_changes_after_a_wait_whose_length_is_an_answer_are_after_the_wait(threshold):
     lowered = _lowered(change_after_an_answer_wait, threshold)
     starts = _starts(lowered)
     assert starts[1] > 400
-    # The wait's own line follows it; a line the wait does not hold is in
-    # no segment of it, and its tone changes where it is free.
-    assert _changes(lowered) == [starts[1], 0]
-    assert _listed(lowered) == [(starts[1], 1), (0, 0)]
+    # Both changes belong to the segment the wait's end opens, however long
+    # the wait is: the drives there take them.
+    taken = _events(lowered, "drive")
+    assert sorted((e["line"], e["start_cycles"], e["segment"]) for e in taken) == [
+        (0, starts[1], 1),
+        (1, starts[1], 1),
+    ]
+    assert [e["phase_rad"] for e in taken] == [0.5, 0.5]
+    assert _listed(lowered) == []
 
 
 # ── Where nothing moves the timing, nothing changes ─────────────────────────
@@ -257,18 +302,19 @@ def change_before_the_answer_taken_by_one_arm(a, b):
 
 @pytest.mark.level0
 @FORMS
-def test_a_change_one_arm_takes_in_a_later_segment_is_one_update_where_it_is_made(threshold):
+def test_a_change_one_arm_takes_is_taken_by_its_drive_and_by_no_event_of_its_own(threshold):
     lowered = _lowered(change_before_the_answer_taken_by_one_arm, threshold)
     start = _starts(lowered)[1]
-    # Made at cycle 0, in the first segment, whichever arm runs after the
-    # answer: one update there, under no condition.
-    (update,) = _events(lowered, "frame_update")
-    assert (update["start_cycles"], update.get("segment", 0)) == (0, 0)
-    assert not update.get("conditions")
-    # The arm that plays takes it as before: retuned since cycle 0.
-    (played,) = _events(lowered, "drive")
-    assert played["start_cycles"] == start and played["conditions"]
-    assert played["phase_rad"] == pytest.approx(2 * math.pi * 1e6 * start / 2e9)
+    # The arm that drives takes it at its drive: the tone's first, at the
+    # new frequency, with the phase the tone starts with.
+    (driven,) = _events(lowered, "drive")
+    assert driven["start_cycles"] == start and driven["conditions"]
+    assert driven["frequency_hz"] == 5.101e9
+    assert driven["phase_rad"] == 0.0
+    assert driven["segment"] == 1
+    # On the path whose arm does not drive, no pulse takes it: no event
+    # lists it there either.
+    assert _listed(lowered) == []
 
 
 def change_before_the_answer_taken_by_both_arms(a, b):
@@ -304,9 +350,12 @@ def change_before_the_answer_taken_by_neither_arm(a, b):
 
 
 @FORMS
-def test_a_change_no_arm_takes_is_one_update_where_it_is_made(threshold):
+def test_a_change_no_arm_takes_is_no_event(threshold):
     lowered = _lowered(change_before_the_answer_taken_by_neither_arm, threshold)
-    assert _listed(lowered) == [(0, 0)]
+    assert _listed(lowered) == []
+    # The arm's drive is on another tone: the change does not reach it.
+    (driven,) = _events(lowered, "drive")
+    assert (driven["line"], driven["phase_rad"]) == (0, 0.0)
 
 
 def change_carried_out_of_a_later_segment(a, b):
@@ -324,15 +373,16 @@ def change_carried_out_of_a_later_segment(a, b):
 
 
 @FORMS
-def test_a_change_made_in_a_later_segment_is_one_update_in_that_segment(threshold):
+def test_a_change_one_arm_two_answers_later_takes_is_taken_by_its_drive(threshold):
     lowered = _lowered(change_carried_out_of_a_later_segment, threshold)
     starts = _starts(lowered)
     assert len(starts) == 3
-    (update,) = _events(lowered, "frame_update")
-    assert (update["start_cycles"], update.get("segment", 0)) == (starts[1], 1)
-    assert not update.get("conditions")
-    (played,) = _events(lowered, "drive")
-    assert played["phase_rad"] == 0.5 and played.get("segment", 0) == 2
+    # The readout between the change and the arm is on another tone: the
+    # arm's drive, two answers on, takes it.
+    (driven,) = _events(lowered, "drive")
+    assert (driven["start_cycles"], driven["segment"]) == (starts[2], 2)
+    assert driven["phase_rad"] == 0.5 and driven["conditions"]
+    assert _listed(lowered) == []
 
 
 def change_and_branch_in_one_segment(a, b):
@@ -347,14 +397,15 @@ def change_and_branch_in_one_segment(a, b):
 
 
 @FORMS
-def test_a_change_in_the_segment_of_the_branch_is_listed_with_the_other_arm(threshold):
+def test_a_change_just_before_the_branch_is_taken_by_the_arm_that_drives(threshold):
     lowered = _lowered(change_and_branch_in_one_segment, threshold)
-    start = _starts(lowered)[1]
-    # No segment starts between the change and the branch: the update is the
-    # other arm's, under its condition, as without any answer waited for.
-    (update,) = _events(lowered, "frame_update")
-    assert (update["start_cycles"], update.get("segment", 0)) == (start, 1)
-    assert update["conditions"]
+    # Written outside the arms, after the answer: the arm's drive, in the
+    # segment the answer opens, takes it; no event lists it on its own.
+    (driven,) = _events(lowered, "drive")
+    assert (driven["start_cycles"], driven["segment"]) == (_starts(lowered)[1], 1)
+    assert driven["conditions"]
+    assert driven["phase_rad"] == 0.5
+    assert _listed(lowered) == []
 
 
 def two_changes_around_the_answer(a, b):
@@ -370,12 +421,14 @@ def two_changes_around_the_answer(a, b):
 
 
 @FORMS
-def test_only_the_change_in_another_segment_loses_the_arms_condition(threshold):
+def test_changes_on_either_side_of_the_answer_are_both_taken_by_the_arm(threshold):
     lowered = _lowered(two_changes_around_the_answer, threshold)
-    start = _starts(lowered)[1]
-    # The first is made before the answer: where it is, always. The second
-    # is made in the segment of the branch: the other arm's, as before.
-    assert _updates(lowered) == [(0, 0, False), (start, 1, True)]
+    # Before the answer or after it, the arm's drive takes both, in the
+    # segment the answer opens; no event lists either on its own.
+    assert _updates(lowered) == []
+    (driven,) = _events(lowered, "drive")
+    assert driven["segment"] == 1 and driven["conditions"]
+    assert driven["frequency_hz"] == 5.101e9 and driven["phase_rad"] == 0.5
 
 
 def change_before_a_measured_branch(a, b):
@@ -389,14 +442,16 @@ def change_before_a_measured_branch(a, b):
 
 
 @FORMS
-def test_a_change_before_a_branch_on_a_measurement_is_listed_with_the_other_arm(threshold):
+def test_a_change_before_a_branch_on_a_measurement_is_taken_by_the_arm(threshold):
     lowered = _lowered(change_before_a_measured_branch, threshold)
     assert _starts(lowered) == [0]
-    (update,) = _events(lowered, "frame_update")
-    assert update["start_cycles"] == 0 and update["conditions"]
+    (driven,) = _events(lowered, "drive")
+    assert (driven["start_cycles"], driven["phase_rad"]) == (400, 0.5)
+    assert driven["conditions"]
+    assert _listed(lowered) == []
 
 
-def test_no_tone_update_is_listed_before_its_segment_starts_on_either_controller():
+def test_neither_controller_lists_a_tone_change_as_an_event_of_its_own():
     from tests._handles import ladder_target
 
     system = pulse.ControlSystem(
@@ -409,19 +464,24 @@ def test_no_tone_update_is_listed_before_its_segment_starts_on_either_controller
     qpu = ladder_target(4, control_system=system)
     kernel = pulse.kernel(change_before_the_answer_taken_by_one_arm)
     lowered = pulse.compile(kernel, quantum_system=qpu).lower(qpu.qudits[0], qpu.qudits[2])
-    seen = 0
+    taken = []
     for part in (0, 1):
         flat = lowered.export_to_controller(version=1, controller=part)
         starts = [segment["start_cycles"] for segment in flat["segments"]]
+        assert [e for e in flat["events"] if e["kind"] == "frame_update"] == []
+        lines = {entry["line"]: entry for entry in flat["lines"]}
         for event in flat["events"]:
-            if event["kind"] == "frame_update":
-                seen += 1
+            if event["kind"] == "drive":
+                taken.append((event, lines[event["line"]]))
                 assert event["start_cycles"] >= starts[event.get("segment", 0)]
-                assert not event.get("conditions")
-    assert seen == 1
+    # The drive of the arm, after the answer, takes the shift written
+    # before it.
+    ((driven, line),) = taken
+    assert driven["conditions"] and driven["segment"] == 1
+    assert driven["frequency_hz"] == line["native_frequency_hz"] + 1e6
 
 
-# ── A change a kept loop carries out to an arm in a later segment ───────────
+# ── A change a kept loop leaves to an arm after an answer ───────────────────
 
 
 def change_in_rounds_taken_after_the_answer(a, b, rounds: int):
@@ -456,20 +516,16 @@ def change_in_rounds_of_answers_taken_after_them(a, b, rounds: int):
 @pytest.mark.parametrize(
     "body", [change_in_rounds_taken_after_the_answer, change_in_rounds_of_answers_taken_after_them]
 )
-def test_a_kept_loop_lists_the_change_it_carries_out_as_the_loop_written_out_does(body):
+def test_a_kept_loop_leaves_its_change_to_the_arm_as_the_loop_written_out_does(body):
     kept, written_out = _lowered(body, 0, 3), _lowered(body, 1000, 3)
-    # Each round's drive takes the change of the round before; only the last
-    # round's is left for the arm after the answer: one update, of the last
-    # round, in the segment it is made in, under no condition.
-    (update,) = _updates(written_out)
-    assert _updates(kept) == [update]
-    cycle, segment, conditional = update
-    starts = _starts(kept)
-    assert starts[segment] <= cycle and not conditional
-    # Made before the round's own answer and the one after the loop.
-    assert segment in (len(starts) - 2, len(starts) - 3)
-    # The arm's drive has the three changes.
-    assert _events(kept, "drive")[-1]["phase_rad"] == pytest.approx(0.75)
+    # Each round's drive takes the change of the round before; the last
+    # round's is left for the arm after the answer, whose drive, in the
+    # last segment, has the three changes. No event lists a change.
+    assert _pulses(kept) == _pulses(written_out)
+    assert _updates(kept) == _updates(written_out) == []
+    driven = _events(kept, "drive")[-1]
+    assert driven["conditions"] and driven["segment"] == len(_starts(kept)) - 1
+    assert [e["phase_rad"] for e in _events(kept, "drive")] == pytest.approx([0.0, 0.25, 0.5, 0.75])
 
 
 # ── Generated kernels ───────────────────────────────────────────────────────
@@ -541,47 +597,92 @@ def _two_controllers():
     return ladder_target(4, control_system=system)
 
 
-def _early_updates(seed: int) -> tuple[int, list[tuple[Any, ...]]]:
-    """How many tone updates the exports of the kernel of *seed* list (on
-    one controller in both formats, and each part on two controllers; kept
-    and written out), and what is wrong with them: an update listed in a
-    segment that starts after its cycle, or the rolled format, written out,
-    listing other updates than the flat one."""
+def _pulses(lowered) -> dict[tuple[Any, ...], tuple[Any, ...]]:
+    """The tone state each drive and readout of the flat export takes, by
+    its start, line and conditions: its segment, frequency, phase (to nine
+    places, modulo two pi) and run-time changes. Written out, back-to-back
+    drives of one state may be one event: only pulses both forms list at a
+    start are compared, and a condition names its readouts and answers by
+    their start and line, not by their index among the events."""
+    events = lowered.export_to_controller(version=1)["events"]
+
+    def named(value):
+        if isinstance(value, list):
+            return [named(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        return {
+            key: [(events[i]["start_cycles"], events[i]["line"]) for i in item]
+            if key in ("answers", "readouts")
+            else named(item)
+            for key, item in value.items()
+        }
+
+    return {
+        (e["start_cycles"], e["line"], repr(named(e.get("conditions")))): (
+            e.get("segment", 0),
+            e.get("frequency_hz"),
+            None
+            if e.get("phase_rad") is None
+            else round(math.remainder(e["phase_rad"], math.tau), 9),
+            repr(named(e.get("frame_updates"))),
+        )
+        for e in events
+        if e["kind"] in ("drive", "readout")
+    }
+
+
+def _differences(kept, written_out) -> list[tuple[Any, ...]]:
+    """The pulses at one start the kept loop and the loop written out give
+    different tone states."""
+    a, b = _pulses(kept), _pulses(written_out)
+    return [(key, a[key], b[key]) for key in sorted(a.keys() & b.keys()) if a[key] != b[key]]
+
+
+def _wrong_updates(seed: int) -> tuple[int, list[tuple[Any, ...]]]:
+    """How many pulses of the kernel of *seed* take a change (a phase or a
+    frequency other than the line's), and what is wrong with its exports:
+    a tone change listed as an event of its own (on one controller in both
+    formats, and each part on two controllers; kept and written out), the
+    rolled format, written out, giving a pulse another state than the flat
+    one, or the kept loop giving one another state than the loop written
+    out."""
     scope = {"pulse": pulse, "waited": waited, "gap": gap}
     exec(compile(_generated(seed), f"<generated {seed}>", "exec"), scope)  # noqa: S102
     two = _two_controllers()
-    listed, wrong = 0, []
+    taken, wrong = 0, []
 
     def check(flat, where):
-        nonlocal listed
-        starts = [segment["start_cycles"] for segment in flat["segments"]]
-        for event in flat["events"]:
-            if event["kind"] == "frame_update":
-                listed += 1
-                if event["start_cycles"] < starts[event.get("segment", 0)]:
-                    wrong.append((*where, event["start_cycles"], event.get("segment", 0)))
+        listed = [e for e in flat["events"] if e["kind"] == "frame_update"]
+        if listed:
+            wrong.append((*where, "listed", len(listed)))
 
-    def updates(export):
-        # What an update says, without its number among the events; the
-        # phase to nine places, as the rolled format's is carried forward
-        # round by round and can differ in its last bit.
-        said = ("start_cycles", "segment", "conditions", "line", "frequency_hz")
+    def states(export):
         return [
-            [*(event.get(key) for key in said), round(event.get("phase_rad") or 0.0, 9)]
-            for event in export["events"]
-            if event["kind"] == "frame_update"
+            (
+                e["start_cycles"],
+                e["line"],
+                e.get("frequency_hz"),
+                round(e.get("phase_rad") or 0.0, 9),
+                repr(e.get("frame_updates")),
+            )
+            for e in export["events"]
+            if e["kind"] in ("drive", "readout")
         ]
 
+    forms = {}
     for threshold in (0, 1000):
         kernel = pulse.kernel(scope["k"], unroll_threshold=threshold)
         try:
             lowered = pulse.compile(kernel, control_system=ONE).lower(Q[0], Q[1])
         except pulse.PulseError:
             continue
+        forms[threshold] = lowered
         flat = lowered.export_to_controller(version=1)
         check(flat, ("one", threshold))
         rolled = controller.unroll(lowered.export_to_controller(version=2))
-        if updates(rolled) != updates(flat):
+        check(rolled, ("rolled", threshold))
+        if states(rolled) != states(flat):
             wrong.append(("rolled against flat", threshold))
         try:
             lowered = pulse.compile(kernel, quantum_system=two).lower(two.qudits[0], two.qudits[2])
@@ -592,7 +693,20 @@ def _early_updates(seed: int) -> tuple[int, list[tuple[Any, ...]]]:
                 check(lowered.export_to_controller(version=1, controller=part), (part, threshold))
             except pulse.PulseError:
                 continue
-    return listed, wrong
+    if len(forms) == 2:
+        if differences := _differences(forms[0], forms[1000]):
+            wrong.append(("kept against written out", differences[:2]))
+        lines = {line["line"]: line["native_frequency_hz"] for line in _lines(forms[1000])}
+        taken = sum(
+            1
+            for (_, line, _), (_, hertz, phase, _) in _pulses(forms[1000]).items()
+            if phase or hertz != lines[line]
+        )
+    return taken, wrong
+
+
+def _lines(lowered) -> list[dict[str, Any]]:
+    return lowered.export_to_controller(version=1)["lines"]
 
 
 def _carried_out(seed: int) -> str:
@@ -627,28 +741,31 @@ def _carried_out(seed: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def test_generated_kept_loops_list_a_carried_change_as_written_out():
+def test_generated_kept_loops_leave_a_carried_change_as_written_out():
     for seed in range(40):
         scope = {"pulse": pulse, "waited": waited}
         exec(compile(_carried_out(seed), f"<carried {seed}>", "exec"), scope)  # noqa: S102
         kept, written_out = _lowered(scope["k"], 0), _lowered(scope["k"], 1000)
-        assert _updates(kept) == _updates(written_out), (seed, _carried_out(seed))
-        starts = _starts(kept)
-        assert all(starts[segment] <= cycle for cycle, segment, _ in _updates(kept)), seed
+        assert _updates(kept) == _updates(written_out) == [], seed
+        assert not _differences(kept, written_out), (seed, _carried_out(seed))
+        # The arm's drive after the answer takes the last round's change.
+        driven = _events(kept, "drive")[-1]
+        assert driven["conditions"] and driven["segment"] == len(_starts(kept)) - 1, seed
+        assert driven["phase_rad"] or driven["frequency_hz"] != 5.1e9, seed
 
 
-def test_no_generated_kernel_lists_a_tone_update_before_its_segment_starts():
-    listed = 0
+def test_no_generated_kernel_lists_a_tone_change_as_an_event():
+    taken = 0
     for seed in range(60):
-        found, wrong = _early_updates(seed)
+        found, wrong = _wrong_updates(seed)
         assert not wrong, (seed, wrong, _generated(seed))
-        listed += found
-    # The kernels do list tone updates: the check is not empty.
-    assert listed > 100
+        taken += found
+    # The kernels' pulses do take changes: the check is not empty.
+    assert taken > 40
 
 
 @pytest.mark.level2
-def test_no_generated_kernel_lists_a_tone_update_before_its_segment_starts_in_six_hundred():
-    counts = [_early_updates(seed) for seed in range(60, 600)]
+def test_no_generated_kernel_lists_a_tone_change_as_an_event_in_six_hundred():
+    counts = [_wrong_updates(seed) for seed in range(60, 600)]
     assert not [(seed, wrong) for seed, (_, wrong) in enumerate(counts, start=60) if wrong]
-    assert sum(found for found, _ in counts) > 1000
+    assert sum(found for found, _ in counts) > 400

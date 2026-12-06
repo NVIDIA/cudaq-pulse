@@ -841,7 +841,7 @@ def test_a_run_time_wait_is_exported_in_its_controllers_cycles():
     assert wait["length"]["op"] == "controller_cycles" and wait["length"]["den"] == 4
 
 
-def test_a_run_time_frame_change_is_placed_in_its_controllers_cycles():
+def test_a_run_time_tone_change_is_placed_in_its_controllers_cycles():
     from tests.test_controller import retuned_by_answer, retuned_by_answer_changes
 
     qpu = _mixed(links={"default": Link(fixed_ns=10)})

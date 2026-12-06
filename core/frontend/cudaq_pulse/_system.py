@@ -2117,6 +2117,9 @@ class ControlSystem:
                 fields.append(f"peer_latency_cycles = {peers}")
             if uncertainty := controller.clock_skew_cycles + extra:
                 fields.append(f"start_uncertainty_cycles = {uncertainty}")
+            # A change no pulse takes is in the tone's end state only.
+            if controller.persistent_frames:
+                fields.append("persistent_frames")
             if controller.blocks_on_calls:
                 fields.append("blocks_on_calls")
             if max_duration_cycles is not None:

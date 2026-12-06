@@ -1691,19 +1691,19 @@ def test_values_from_answers_are_exported_as_expressions():
     [shift] = first["frame_updates"]
     [phase] = second["frame_updates"]
     wait = next(e for e in events if e["kind"] == "wait")
-    # Each change is where the program makes it on its tone's line: the
-    # shot's start, then the end of the wait before it.
+    # Each change takes effect at the next drive of its tone: each is listed
+    # at the start of the drive that takes it.
     assert shift == {
         "id": shift["id"],
         "op": "shift_frequency",
-        "start_cycles": 0,
+        "start_cycles": first["start_cycles"],
         "value": {"answer": answer, "result": 1},
         "conditions": [],
     }
     assert phase == {
         "id": phase["id"],
         "op": "shift_phase",
-        "start_cycles": wait["end_cycles"],
+        "start_cycles": second["start_cycles"],
         "value": {"answer": answer, "result": 0},
         "conditions": [],
     }
@@ -1740,33 +1740,27 @@ def retuned_by_answer(q):
         drive(d, square(16, 0.1))
         wait(d, 8)
         shift_frequency(d.tone, -x)
+    drive(d, square(16, 0.1))
 
 
 def retuned_by_answer_changes(events):
-    """The places of the frame changes of `retuned_by_answer`'s export, checked
-    against its drives and waits: each drive takes the change after the wait
-    before it, at that wait's end, and its own, at its start (a change before
-    the first pulse of an iteration on a tone the iteration before played is
-    placed at the pulse); the last change is a frame update where the last
-    wait ends. Returns every change's (id, start_cycles)."""
+    """The places of the tone changes of `retuned_by_answer`'s export, checked
+    against its drives: each drive takes, at its start, the changes written
+    since the drive before it (the last drive takes the loop's last change),
+    and no change is an event of its own. Returns every change's
+    (id, start_cycles)."""
+    assert not [e for e in events if e["kind"] == "frame_update"]
     drives = [e for e in events if e["kind"] == "drive"]
-    waits = [e for e in events if e["kind"] == "wait"]
-    [kept] = (e for e in events if e["kind"] == "frame_update")
-    assert len(drives) == len(waits) == 3
+    assert len(drives) == 4
+    assert [len(drive["frame_updates"]) for drive in drives] == [1, 2, 2, 1]
     places = []
-    for k, drive in enumerate(drives):
-        made = [u["start_cycles"] for u in drive["frame_updates"]]
-        expected = [drive["start_cycles"]]
-        if k:
-            expected.insert(0, waits[k - 1]["end_cycles"])
-        assert made == expected
+    for drive in drives:
+        assert {u["start_cycles"] for u in drive["frame_updates"]} == {drive["start_cycles"]}
         places += [(u["id"], u["start_cycles"]) for u in drive["frame_updates"]]
-    [last] = kept["frame_updates"]
-    assert last["start_cycles"] == kept["start_cycles"] == waits[-1]["end_cycles"]
-    return [*places, (last["id"], last["start_cycles"])]
+    return places
 
 
-def test_each_run_time_frame_change_is_exported_with_where_it_is_made():
+def test_each_run_time_tone_change_is_exported_at_the_drive_that_takes_it():
     lowered = pulse.compile(retuned_by_answer).lower(Q[0])
     flat = lowered.export_to_controller()
     places = retuned_by_answer_changes(flat["events"])
@@ -1776,7 +1770,7 @@ def test_each_run_time_frame_change_is_exported_with_where_it_is_made():
     assert retuned_by_answer_changes(controller_module.unroll(structured)["events"]) == places
 
 
-def test_a_frame_changes_place_is_in_its_controllers_own_cycles():
+def test_a_tone_changes_place_is_in_its_controllers_own_cycles():
     program = pulse.compile(retuned_by_answer).lower(Q[0]).export_to_controller()
     places = retuned_by_answer_changes(program["events"])
     slow = ControlSystem(controllers=[Controller(clock_ghz=program["clock_ghz"] / 2)])

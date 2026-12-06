@@ -182,18 +182,15 @@ def test_the_tone_is_the_one_at_the_end_after_frequency_changes(case):
     shifts, gaps = _CASES[case]
     qs = _target()
     m = pulse.simulate_map(shifted_tone, qs.qudits[0], *shifts, *gaps, levels=2)
-    # After a pi / 2 pulse rho01 is at pi / 2; while the tone runs `offset`
-    # above the qubit, the qubit falls behind it at -2 pi offset per second.
-    offset, angle = 0.0, math.pi / 2
-    for shift, gap in zip(shifts, gaps, strict=True):
-        offset += shift
-        angle -= 2 * math.pi * offset * gap * 1e-9
+    # After a pi / 2 pulse rho01 is at pi / 2. No drive follows the shifts:
+    # they take effect at the end, so the tone never runs off the qubit.
+    angle = math.pi / 2
     rho = m(np.array([1, 0]))
     assert abs(rho[0, 1]) == pytest.approx(0.5, abs=1e-6)
     assert np.angle(rho[0, 1] * np.exp(-1j * angle)) == pytest.approx(0.0, abs=1e-6)
 
 
-def test_a_closing_change_back_to_the_native_tone_changes_no_map():
+def test_changes_no_drive_takes_change_no_map():
     qs = _target(t1_us=30.0)
     late = pulse.simulate_map(
         shifted_tone, qs.qudits[0], 0.0, 1e6, 0.0, 0.0, 400.0, 400.0, 4.0, 4.0, levels=2
@@ -201,11 +198,10 @@ def test_a_closing_change_back_to_the_native_tone_changes_no_map():
     back = pulse.simulate_map(
         shifted_tone, qs.qudits[0], 0.0, 1e6, -1e6, 0.0, 400.0, 400.0, 4.0, 4.0, levels=2
     )
-    # The closing change keeps the tone's phase: only the last 8 ns differ,
-    # by the 1 MHz the qubit and tone are apart then.
-    turn = np.exp(-1j * 2 * math.pi * 1e6 * 8e-9)
+    # No drive follows either: both changes take effect at the end, where
+    # the tone gains no phase, so the maps are one.
     rho_late, rho_back = late(np.array([1, 0])), back(np.array([1, 0]))
-    assert rho_back[0, 1] == pytest.approx(rho_late[0, 1] / turn, abs=1e-6)
+    assert rho_back[0, 1] == pytest.approx(rho_late[0, 1], abs=1e-6)
 
 
 def test_two_qudits_label_the_first_qudit_first():
@@ -435,11 +431,17 @@ def measured_xor(q, frequency: bool, with_probe: bool):
         drive(d, square(40, PI_AMP / 2))
 
 
-@pytest.mark.parametrize("frequency", [False, True], ids=["phase", "frequency"])
-def test_a_tone_changed_on_the_parity_of_two_outcomes_is_refused(frequency):
+def test_a_tone_changed_on_the_parity_of_two_outcomes_is_refused():
     qs = _target(t1_us=30.0)
     with pytest.raises(pulse.UnsupportedError, match="on a branch of a measurement"):
-        pulse.simulate_map(measured_xor, qs.qudits[0], frequency, False, levels=2)
+        pulse.simulate_map(measured_xor, qs.qudits[0], False, False, levels=2)
+
+
+def test_a_frequency_changed_on_two_outcomes_with_no_drive_after_leaves_one_tone():
+    # The shift takes effect at the end of the shot, where the tone gains no
+    # phase from it on either path.
+    qs = _target(t1_us=30.0)
+    pulse.simulate_map(measured_xor, qs.qudits[0], True, False, levels=2)
 
 
 @pulse.kernel

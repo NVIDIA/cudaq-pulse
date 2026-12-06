@@ -20,10 +20,11 @@ the events are equal once those are taken out (``_alike``):
    the place the event has without them. A tone's id counts the tones in
    the order the events first name them, so the export's are counted again
    without those events.
-2. The frame changes such an event took. The check walk keeps them pending
-   until the tone plays, so there they are in the ``frame_updates`` of later
-   events where the export's event has none of them. Where the check walk
-   has one (found by its ``id``), it is taken out of the list and must be
+2. The tone changes such an event lists. It comes at the end of the shot,
+   for the paths on which no later drive takes them; a drive that takes one
+   has it in its ``frame_updates`` in both walks. Where the check walk has
+   one (found by its ``id``) in an event whose export event has not, it is
+   taken out of the list and must be
    the change the export took (its ``op`` and ``value``), on the same tone,
    at or after the place of the dropped event, and its conditions must
    begin with those it had there. Not compared: whether a later event holds
@@ -327,8 +328,9 @@ def _frame_change_in_a_branch(q, r):
 
 @pulse.kernel
 def _frame_change_of_a_tone_played_later(q, r):
-    # The export has a frame_update event for the change in the arm; the
-    # check walk keeps it for the drive after the second readout.
+    # The drive after the second readout takes the change in the arm, in both
+    # walks; on the path that drive is not on, the change takes effect at the
+    # end of the shot, which is no event.
     a = get_drive_line(q)
     b = get_drive_line(r)
     p = get_readout_line(q)
@@ -344,8 +346,8 @@ def _frame_change_of_a_tone_played_later(q, r):
 
 @pulse.kernel
 def _frame_changes_of_a_tone_never_played(q, r):
-    # The other qudit's tone is the first the export's events name, in
-    # frame_update events alone.
+    # No drive takes the changes of the other qudit's tone: they take effect
+    # at the end of the shot, which is no event, and neither walk names it.
     a = get_drive_line(q)
     b = get_drive_line(r)
     m = readout(get_readout_line(r), square(40, 0.05))
@@ -438,31 +440,31 @@ def _events(kernel: Any) -> tuple[list[Any], list[Any]]:
 
 
 def test_the_small_programs_have_what_only_the_export_walk_says():
-    """The small programs have a frame_update event, a change it took, a
-    change's start_cycles, a condition's expression and a tone only such
-    events name: the comparison above is one of events that differ before
-    it."""
+    """The small programs have a change a drive lists, a change's
+    start_cycles, a condition's expression and a tone no drive takes a change
+    of: the comparison above is one of events that differ before it."""
     checked, exported = _events(_frame_change_of_a_tone_played_later)
-    [update] = (event for event in exported if event["kind"] == "frame_update")
-    [change] = update["frame_updates"]
-    assert "start_cycles" in change
-    # The export's later drive of the tone is without the change; the check
-    # walk's has it.
-    assert all(e["kind"] != "frame_update" for e in checked)
+    # The later drive of the tone takes the change in both walks, at its
+    # start; on the other path it takes effect at the end of the shot, which
+    # is no event.
+    for events in (exported, checked):
+        assert all(e["kind"] != "frame_update" for e in events)
     [later] = (e for e in exported if e["kind"] == "drive")
-    assert not later["frame_updates"]
-    [later] = (e for e in checked if e["kind"] == "drive")
-    assert [u["id"] for u in later["frame_updates"]] == [change["id"]]
+    [change] = later["frame_updates"]
+    assert change["start_cycles"] == later["start_cycles"]
+    [taken] = (e for e in checked if e["kind"] == "drive")
+    assert [u["id"] for u in taken["frame_updates"]] == [change["id"]]
 
     _, exported = _events(_answers)
     conditions = [c for event in exported for c in event["conditions"]]
     assert any("expression" in condition for condition in conditions)
 
-    # A tone that only frame_update events name is the first of the
-    # export's and none of the check walk's.
+    # No drive takes the changes of the other qudit's tone: neither walk
+    # names that tone.
     checked, exported = _events(_frame_changes_of_a_tone_never_played)
-    assert {e["tone"] for e in exported if e["kind"] == "drive"} == {1}
-    assert {e["tone"] for e in checked if e["kind"] == "drive"} == {0}
+    for events in (exported, checked):
+        assert all(e["kind"] != "frame_update" for e in events)
+        assert {e["tone"] for e in events if e.get("tone") is not None} == {0}
 
 
 @pytest.mark.parametrize(
@@ -494,9 +496,9 @@ def test_the_comparison_reports_a_missing_event_and_another_line():
     assert "off_grid:" in (_difference(check, {**export, "off_grid": []}) or "")
 
 
-def test_a_change_the_export_took_is_looked_for_in_the_check_walks_events():
-    """Rule 2: the change must be the one the export took, on its tone, with
-    the conditions it had."""
+def test_a_change_a_later_drive_takes_is_compared_with_the_exports():
+    """A change a later drive takes is in that drive's frame_updates in both
+    walks, and must be the same there: its value and its conditions."""
 
     def changed(change: Callable[[Any], None]) -> str:
         check, export = _raw(_small(_frame_change_of_a_tone_played_later))
@@ -505,8 +507,8 @@ def test_a_change_the_export_took_is_looked_for_in_the_check_walks_events():
         change(later)
         return _difference(*_alike(check, export)) or ""
 
-    assert "misplaced:" in changed(lambda later: later["frame_updates"][0].update(value=0.75))
-    assert "misplaced:" in changed(lambda later: later["frame_updates"][0].update(conditions=[]))
+    assert "frame_updates" in changed(lambda later: later["frame_updates"][0].update(value=0.75))
+    assert "frame_updates" in changed(lambda later: later["frame_updates"][0].update(conditions=[]))
     # One more change than the export took is not one of them.
     extra = {"conditions": [], "id": 99, "op": "shift_phase", "value": 0.5}
     assert "frame_updates" in changed(lambda later: later["frame_updates"].append(extra))

@@ -1620,12 +1620,100 @@ struct ControllerEventWalk : ControllerExpressions {
   /// frequency its phase is counted from gains phase from there on. The
   /// export walk (ControllerWalk) counts in the same turns on the same grid,
   /// so both list the same phases.
+  ///
+  /// A change takes effect at the start of the tone's next drive or
+  /// readout. A phase shift is added at once (the phase turns alike before
+  /// and after it) unless a phase set waits; a frequency change or a phase
+  /// set waits in `tuning`, a place in `tunings` that also holds the
+  /// tone's exact frequency once a change has made it (-1: none, the
+  /// frequency is `frequencyHz` exactly).
   struct Frame {
     double frequencyHz = 0.0;
     double frameFrequencyHz = 0.0;
     pulse::Turns phase;
     int64_t cycles = 0;
+    int32_t tuning = -1;
   };
+  struct Tuning {
+    pulse::ToneFrequency frequency;
+    pulse::ToneChange pending;
+  };
+  std::vector<Tuning> tunings;
+  /// `tuning` is a place in `tunings` while changes wait for the tone's
+  /// next pulse, and -2 - place once none does (-1: none at all).
+  static bool tuned(int32_t tuning) { return tuning != -1; }
+  static int32_t placeOf(int32_t tuning) {
+    return tuning >= 0 ? tuning : -2 - tuning;
+  }
+  int32_t place(const Tuning &next) {
+    int32_t at = static_cast<int32_t>(tunings.size());
+    tunings.push_back(next);
+    return next.pending.none() ? -2 - at : at;
+  }
+  pulse::ToneFrequency exactOf(const Frame &tone) const {
+    if (tuned(tone.tuning))
+      return tunings[placeOf(tone.tuning)].frequency;
+    return pulse::ToneFrequency::ofHertz(tone.frequencyHz);
+  }
+  const pulse::ToneChange &pendingOf(const Frame &tone) const {
+    static const pulse::ToneChange none{};
+    return tuned(tone.tuning) ? tunings[placeOf(tone.tuning)].pending : none;
+  }
+  static bool sameChange(const pulse::ToneChange &a,
+                         const pulse::ToneChange &b) {
+    return a.setsFrequency == b.setsFrequency && a.setsPhase == b.setsPhase &&
+           a.frequency == b.frequency && a.phase == b.phase;
+  }
+  /// A frequency change, a phase set, or a phase shift after a phase set:
+  /// it waits for the tone's next pulse.
+  LLVM_ATTRIBUTE_NOINLINE void changeAtPulse(Frame &tone, llvm::StringRef name,
+                                             double value) {
+    Tuning next =
+        tuned(tone.tuning)
+            ? tunings[placeOf(tone.tuning)]
+            : Tuning{pulse::ToneFrequency::ofHertz(tone.frequencyHz), {}};
+    pulse::ToneChange change;
+    if (name == "pulse.shift_phase")
+      change = pulse::ToneChange::shiftPhase(turns().value(value));
+    else if (name == "pulse.set_phase")
+      change = pulse::ToneChange::setPhase(turns().value(value));
+    else if (name == "pulse.shift_frequency")
+      change = pulse::ToneChange::shiftFrequency(value);
+    else
+      change = pulse::ToneChange::setFrequency(value);
+    next.pending.then(change);
+    tone.tuning = place(next);
+  }
+  /// The changes waiting on `tone`, taken by its pulse at `start`: it runs
+  /// at its old frequency until then.
+  LLVM_ATTRIBUTE_NOINLINE void takeChanges(Frame &tone,
+                                           std::optional<int64_t> start) {
+    if (pendingOf(tone).none())
+      return;
+    Tuning next = tunings[tone.tuning];
+    pulse::ToneChange taken = next.pending;
+    next.pending = {};
+    if (taken.setsFrequency || taken.frequency.units != 0) {
+      if (start) {
+        tone.phase = phaseAt(tone, *start);
+        tone.cycles = *start;
+      } else {
+        tone.phase = pulse::Turns::unknown();
+      }
+      next.frequency = taken.setsFrequency
+                           ? taken.frequency
+                           : next.frequency.plus(taken.frequency);
+      tone.frequencyHz = next.frequency.hertz();
+      if (next.frequency.known())
+        turns().exact(tone.frequencyHz, next.frequency.units);
+    }
+    if (taken.setsPhase) {
+      tone.phase = start ? taken.phase : pulse::Turns::unknown();
+      if (start)
+        tone.cycles = *start;
+    }
+    tone.tuning = place(next);
+  }
   /// The module, and the arithmetic of its phases (turnGridOf), made when
   /// a phase is first changed or read: a walk that meets none never makes
   /// it.
@@ -1695,9 +1783,11 @@ struct ControllerEventWalk : ControllerExpressions {
     }
     pulse::Turns end = endOf(tone, at, *duration);
     // Kept apart from the grid's own last rate, which a detuned tone reads.
+    // A carrier counts as given: a tone changed to a frequency listed as
+    // the same double does not change it.
     if (tone.frameFrequencyHz != carrierHz) {
       carrierHz = tone.frameFrequencyHz;
-      carrierRate = turns().perCycle(carrierHz, 0.0);
+      carrierRate = turns().rateOf(pulse::TurnGrid::fixed(carrierHz));
     }
     exact.emplace_back(result.size(), turns().after(at, carrierRate, start),
                        turns().after(end, carrierRate, start + *duration));
@@ -1720,26 +1810,29 @@ struct ControllerEventWalk : ControllerExpressions {
         at, turns().perCycle(tone.frequencyHz, tone.frameFrequencyHz),
         duration);
   }
-  /// The tone at a change at `start` cycles, if that is later: it runs at
-  /// its old frequency until then.
-  void advanceTo(Frame &tone, std::optional<int64_t> start) const {
-    if (start && *start > tone.cycles) {
-      tone.phase = phaseAt(tone, *start);
-      tone.cycles = *start;
-    }
-  }
-  /// Whether two arms leave a tone the same: without a detuning, the time
-  /// of the last drive does not matter.
-  static bool sameTone(const Frame &a, const Frame &b) {
-    return same(a.frequencyHz, b.frequencyHz) &&
-           same(a.frameFrequencyHz, b.frameFrequencyHz) && a.phase == b.phase &&
-           (a.cycles == b.cycles || a.frequencyHz == a.frameFrequencyHz);
+  /// Whether two arms leave a tone the same: a detuned one turns alike on
+  /// both paths from their latest pulses, so the phases compare at one
+  /// time.
+  bool sameTone(const Frame &a, const Frame &b) const {
+    if (!same(a.frequencyHz, b.frequencyHz) ||
+        !same(a.frameFrequencyHz, b.frameFrequencyHz))
+      return false;
+    if ((tuned(a.tuning) || tuned(b.tuning)) && a.tuning != b.tuning &&
+        !(exactOf(a) == exactOf(b) && sameChange(pendingOf(a), pendingOf(b))))
+      return false;
+    if (a.frequencyHz == a.frameFrequencyHz)
+      return a.phase == b.phase;
+    int64_t at = std::max(a.cycles, b.cycles);
+    return phaseAt(a, at) == phaseAt(b, at);
   }
 
   ControllerEventWalk(mlir::MLIRContext *context, mlir::Operation *module,
                       bool track = false)
       : module(module), names(ContextStore::names(context, ownNames)),
-        track(track) {}
+        track(track) {
+    if (pulse::persistentFrames(module)) [[unlikely]]
+      pathTones.emplace();
+  }
 
   std::optional<AttrNames> ownNames;
   const AttrNames &names;
@@ -2011,10 +2104,23 @@ struct ControllerEventWalk : ControllerExpressions {
         return;
       Frame ours = has ? found->second : initialFrame(theirs.root);
       Frame other = theirs.had ? theirs.old : initialFrame(theirs.root);
-      if (!sameTone(other, ours))
+      if (!sameTone(other, ours)) {
+        // A pulse after the branch takes the changes waiting on the path
+        // that runs: unknown here unless the arms leave the same.
+        pulse::ToneChange pending = pendingOf(ours);
+        if (!sameChange(pendingOf(other), pending)) {
+          pending.setsFrequency = pending.setsPhase = true;
+          pending.frequency = pulse::ToneFrequency::unknown();
+          pending.phase = pulse::Turns::unknown();
+        }
         ours = {kUnknown, kUnknown, pulse::Turns::unknown(), ours.cycles};
-      else
-        ours.cycles = std::max(ours.cycles, other.cycles);
+        if (!pending.none()) {
+          ours.tuning = place({pulse::ToneFrequency::unknown(), pending});
+        }
+      } else if (other.cycles > ours.cycles) {
+        ours.phase = phaseAt(ours, other.cycles);
+        ours.cycles = other.cycles;
+      }
       if (!has)
         return setFrame(theirs.root, ours);
       if (ifDepth > 0)
@@ -2093,8 +2199,16 @@ struct ControllerEventWalk : ControllerExpressions {
   /// tone, a classical call, or a measurement used other than as a branch
   /// condition.
   bool detail = false;
+  /// Where a controller keeps tone states: the tones whose end state
+  /// depends on the path, tracked as well.
+  std::optional<pulse::PathTones> pathTones;
 
   void scan(mlir::Operation *op) {
+    if (pathTones && trackFrames) [[unlikely]]
+      pathTones->visit(op, toneRoots, [&](mlir::Operation *root) {
+        tracked.insert(root);
+        detail = true;
+      });
     if (mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
                   pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op)) {
       if (trackFrames && (fromRunTime(op->getOperand(1)) ||
@@ -2351,7 +2465,14 @@ struct ControllerEventWalk : ControllerExpressions {
     if (!mlir::isa<pulse::WaitOp>(op)) {
       waveform(op->getOperand(1), nodes);
       bool drive = mlir::isa<pulse::DriveOp>(op);
-      Frame &frame = frameOf(op->getOperand(2), drive);
+      Frame *tone = &frameOf(op->getOperand(2), drive);
+      // The pulse takes the changes written since the tone's latest one.
+      if (tone->tuning >= 0) [[unlikely]] {
+        if (!drive)
+          tone = &frameOf(op->getOperand(2), true);
+        takeChanges(*tone, start);
+      }
+      Frame &frame = *tone;
       double offset = 0.0;
       if (drive) {
         if (auto shift = mlir::dyn_cast_or_null<mlir::FloatAttr>(
@@ -2632,15 +2753,12 @@ struct ControllerEventWalk : ControllerExpressions {
       if constexpr (RunTime)
         if (!tracked.empty())
           frameChange(op, name.drop_front(6));
-      advanceTo(frame, pulse::scheduledStart(op, iteration));
-      if (name == "pulse.shift_phase")
+      if (name == "pulse.shift_phase" &&
+          (frame.tuning < 0 || !tunings[frame.tuning].pending.setsPhase))
+          [[likely]]
         frame.phase = turns().plus(frame.phase, turns().value(value));
-      else if (name == "pulse.set_phase")
-        frame.phase = turns().value(value);
-      else if (name == "pulse.shift_frequency")
-        frame.frequencyHz += value;
       else
-        frame.frequencyHz = value;
+        changeAtPulse(frame, name, value);
       return;
     }
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
@@ -2897,9 +3015,22 @@ struct ControllerEventWalk : ControllerExpressions {
     std::vector<std::pair<mlir::Operation *, Frame>> moved;
     for (auto &[root, now] : frames) {
       const Frame &was = before.find(root)->second;
-      if (now.phase == was.phase && now.cycles == was.cycles)
+      if (now.phase == was.phase && now.cycles == was.cycles &&
+          now.tuning == was.tuning)
         continue;
       Frame after = now;
+      // A tone the iterations do not pulse waits on their changes once
+      // more each: its frequency shifts add up, its sets stay.
+      if (now.tuning >= 0 && now.tuning != was.tuning) {
+        Tuning next = tunings[now.tuning];
+        const pulse::ToneChange &then = pendingOf(was);
+        if (!next.pending.setsFrequency && !then.setsFrequency)
+          next.pending.frequency = next.pending.frequency.plus(
+              next.pending.frequency
+                  .plus(pulse::ToneFrequency{-then.frequency.units})
+                  .times(later));
+        after.tuning = place(next);
+      }
       // A phase unknown after either iteration stays unknown.
       after.phase = was.phase.known()
                         ? extend(turns(), was.phase, now.phase, later)
@@ -4395,7 +4526,7 @@ public:
                                   "holds no coupling line");
     cudaq_pulse::CoupledFailure failure;
     PyObject *program = cudaq_pulse::coupledControllerProgram(
-        ctx_, *module_, runTime_, parameters.ptr(), amplitudes.ptr(), own,
+        ctx_, *module_, walksRunTime(), parameters.ptr(), amplitudes.ptr(), own,
         failure);
     throwCoupled(failure);
     if (!program)
@@ -4424,7 +4555,7 @@ public:
                                   "given in program cycles only");
     cudaq_pulse::CoupledFailure failure;
     PyObject *events = cudaq_pulse::coupledControllerEvents(
-        ctx_, *module_, runTime_, parameters.ptr(), amplitudes.ptr(),
+        ctx_, *module_, walksRunTime(), parameters.ptr(), amplitudes.ptr(),
         slots.ptr(), repeats.ptr(), periods.ptr(), phases.ptr(), own, failure);
     throwCoupled(failure);
     if (!events)
@@ -5344,7 +5475,7 @@ public:
       walk->segmentWalk.emplace(*module_);
       walk->followSegments();
     }
-    if (runTime_)
+    if (walksRunTime())
       controllerEvents<true>(*walk, lines, slots);
     else
       controllerEvents<false>(*walk, lines, slots);
@@ -5464,7 +5595,7 @@ public:
   std::vector<std::tuple<std::string, int64_t, ControllerWalk::Dependencies>>
   controller_rolled_dependencies() {
     ControllerWalk walk(*module_, ControllerWalk::Walk::Rolled);
-    walk.runTime = runTime_;
+    walk.runTime = walksRunTime();
     walk.track = true;
     std::vector<ControllerLine> lines;
     walkController(walk, lines, nullptr);
@@ -5575,7 +5706,7 @@ public:
       refuseMoves();
     ControllerWalk walk(*module_, rolled ? ControllerWalk::Walk::Rolled
                                          : ControllerWalk::Walk::Every);
-    walk.runTime = runTime_;
+    walk.runTime = walksRunTime();
     walk.persistent = pulse::persistentFrames(*module_);
     if (segments) {
       walk.segments.emplace(*module_);
@@ -6679,10 +6810,12 @@ public:
   /// number. With `outcome` at least 0, a measurement the path gives no
   /// outcome has that one. With `unknown_tones`, a tone is NaN from a change
   /// known only at run time on: an answer not bound yet, or any change on a
-  /// branch that waits for one.
+  /// branch that waits for one. A change no drive or readout takes takes
+  /// effect at the end of the shot: `end_cycles`, else the end of the
+  /// program's last drive, readout or wait.
   std::pair<std::vector<DriveFrame>, std::vector<FinalTone>>
   drive_frames(const std::vector<std::vector<int64_t>> &path, int64_t outcome,
-               bool unknownTones) {
+               bool unknownTones, int64_t endCycles) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     auto readouts = readoutOps();
     pulse::Path chosen = toPath(path, readouts);
@@ -6726,10 +6859,12 @@ public:
     if (!walker.run(function))
       walkFailed(walker);
     std::vector<FinalTone> finals;
-    for (auto &[root, tone] : walker.toneStates()) {
+    for (auto [root, tone] : walker.toneStates()) {
       if (!mlir::isa_and_nonnull<pulse::GetDriveLineOp,
                                  pulse::GetReadoutLineOp>(root))
         continue;
+      // A change no pulse takes takes effect at the end of the shot.
+      walker.atEnd(root, tone, endCycles);
       int64_t qudit = pulse::quditOf(root);
       if (qudit < 0)
         continue;
@@ -8216,6 +8351,15 @@ private:
   // in a branch: false only where the builder saw neither, so that
   // controller_program() looks for them only where there can be any.
   bool runTime_ = true;
+
+  /// Whether the controller walks compute what is known only at run time:
+  /// runTime_, or a controller keeps tone states and a tone's end state
+  /// depends on the path the shot runs (pulse::PathTones), which they track.
+  bool walksRunTime() {
+    if (runTime_) [[likely]]
+      return true;
+    return pulse::persistentFrames(*module_) && pulse::hasPathTones(*module_);
+  }
   // What the readers ask of the module before they walk it, copied with
   // it. `loops`: false only for a module built from a program with no
   // loop, whose event_tree() is its events(). `calls`: whether it holds
@@ -12131,9 +12275,9 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "amplitude, the frequency Hz its line's tone started at)")
       .def("drive_frames", &PulseModule::drive_frames, nb::arg("path"),
            nb::arg("outcome") = -1, nb::arg("unknown_tones") = false,
-           nb::call_guard<nb::gil_scoped_release>(),
-           "Every drive on a path with the frame it plays with, and the "
-           "frame each line's tone ends in")
+           nb::arg("end_cycles") = -1, nb::call_guard<nb::gil_scoped_release>(),
+           "Every drive on a path with the tone state it plays with, and "
+           "the state each line's tone ends in")
       .def(
           "expectation_stops",
           [](PulseModule &self, nb::object path) -> nb::object {

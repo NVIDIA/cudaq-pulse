@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="407.52pt" height="216.43pt" viewBox="0 0 407.52 216.43" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">The validation corpus</title>
- <desc id="desc">The 20 programs of the validation corpus and what the text backend does with each: play, passed; readout, passed; wait, passed; sync, passed; loop, passed; call, refused; answer, refused; frame_update, refused; branch, refused; answer_timeout, refused; timeout_function, refused; runtime, refused; runtime_frequency, refused; shared_line, passed; shared_drive_line_two_tones, passed; shared_drive_line_one_tone, passed; several_controllers[0], passed; several_controllers[1], passed; unsupported_event, passed; newer_format, passed. 12 pass and 8 are refused cleanly; none fail.</desc>
+ <desc id="desc">The 20 programs of the validation corpus and what the text backend does with each: play, passed; readout, passed; wait, passed; sync, passed; loop, passed; call, refused; answer, refused; frame_update, passed; branch, refused; answer_timeout, refused; timeout_function, refused; runtime, refused; runtime_frequency, refused; shared_line, passed; shared_drive_line_two_tones, passed; shared_drive_line_one_tone, passed; several_controllers[0], passed; several_controllers[1], passed; unsupported_event, passed; newer_format, passed. 13 pass and 7 are refused cleanly; none fail.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -77,7 +77,7 @@ z
    </g>
    <g id="line2d_8">
     <g clip-path="url(#pc2cffd3fc6)">
-     <use xlink:href="#m304c7ad7c6" x="12.67" y="159.85" style="fill: #b4bac1; stroke: #000000; stroke-opacity: 0; stroke-linejoin: miter"/>
+     <use xlink:href="#ma257e27481" x="12.67" y="159.85" style="fill: #4dd0c4; stroke: #000000; stroke-opacity: 0"/>
     </g>
    </g>
    <g id="line2d_9">
@@ -162,7 +162,7 @@ z
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="20.51" y="141.27" transform="rotate(-0 20.51 141.27)">answer: refused</text>
    </g>
    <g id="text_8">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="20.51" y="161.92" transform="rotate(-0 20.51 161.92)">frame_update: refused</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="20.51" y="161.92" transform="rotate(-0 20.51 161.92)">frame_update: passed</text>
    </g>
    <g id="text_9">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="20.51" y="182.58" transform="rotate(-0 20.51 182.58)">branch: refused</text>
