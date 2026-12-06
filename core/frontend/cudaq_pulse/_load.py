@@ -6,7 +6,7 @@ another compiler built, as a compiled program."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from ._dialect_source import DIALECT_SOURCE
 
@@ -205,7 +205,58 @@ def load(
 
     The result is what ``kernel.lower(...)`` returns: ``schedule``,
     ``timeline()``, ``export_to_controller()`` and the backends take it.
+    A program loaded with *schedule* swaps a gate's definition with
+    ``rebind_definitions``.
     """
+    program = _load(module, entry, qudits, control_system, classical, links, schedule, values, None)
+    text = module.encode() if isinstance(module, str) else bytes(module)
+    program.generic._loaded_from = _LoadedFrom(
+        text,
+        entry,
+        tuple(qudits),
+        control_system,
+        tuple(classical),
+        None if links is None else dict(links),
+        schedule,
+        None if values is None else dict(values),
+        None,
+        (),
+    )
+    return program
+
+
+class _LoadedFrom(NamedTuple):
+    """What a program was loaded from, which ``rebind_definitions`` loads
+    again: ``load``'s arguments, the definitions its calls run (None: the
+    quantum system's), and the period each loop is held to that the module
+    does not state, by its place (file, line, column)."""
+
+    module: bytes
+    entry: str
+    qudits: tuple[Qudit, ...]
+    control_system: ControlSystem | Controller | None
+    classical: tuple[Any, ...]
+    links: dict[int | str, str] | None
+    schedule: str | None
+    values: dict[str, float] | None
+    definitions: Mapping[str, str] | None
+    periods: tuple[tuple[str, int, int, int], ...]
+
+
+def _load(
+    module: str | bytes,
+    entry: str,
+    qudits: Sequence[Qudit],
+    control_system: ControlSystem | Controller | None,
+    classical: Sequence[Any],
+    links: Mapping[int | str, str] | None,
+    schedule: str | None,
+    values: Mapping[str, float] | None,
+    resolution: tuple[Mapping[str, str], tuple[tuple[str, int, int, int], ...]] | None,
+) -> ScheduledKernel:
+    """``load``; with *resolution*, the module's calls run the definitions
+    it gives, and each loop it gives a period states that period
+    (``_calibration_definitions.resolve``)."""
     from ._device import Qudit
     from ._errors import CompilationError, InvalidTypeError, InvalidValueError, UnsupportedError
     from ._native import _cudaq_pulse_native as native
@@ -280,8 +331,11 @@ def load(
                 "load() does not check a controller's max_instructions or "
                 "max_program_duration yet; load on a control system without them"
             )
-    definitions = target.mlir_definitions
-    if definitions:
+    if resolution is not None:
+        from ._calibration_definitions import resolve
+
+        text = resolve(text, resolution[0], entry, carriers, machine, resolution[1])
+    elif definitions := target.mlir_definitions:
         from ._calibration_definitions import resolve
 
         text = resolve(text, definitions, entry, carriers, machine)
@@ -408,15 +462,16 @@ def load(
             # under the policy that keeps to the limits, as compile does.
             placed_by = _limits_policy(error, options)
             try:
-                return load(
+                return _load(
                     module,
-                    entry=entry,
-                    qudits=placed,
-                    control_system=control_system,
-                    classical=classical,
-                    links=links,
-                    schedule=placed_by,
-                    values=values,
+                    entry,
+                    placed,
+                    control_system,
+                    classical,
+                    links,
+                    placed_by,
+                    values,
+                    resolution,
                 )
             except Exception:
                 # Placed by the limits, the program fails otherwise: the

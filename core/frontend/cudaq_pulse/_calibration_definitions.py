@@ -18,7 +18,7 @@ never loads this module."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -164,18 +164,21 @@ def resolve(
     entry: str,
     carriers: tuple[int, ...],
     machine: Any,
+    periods: Collection[tuple[str, int, int, int]] = (),
 ) -> bytes:
     """The module *text* with each call of a definition of *definitions*
     that it does not hold running that definition's callee, made by the
     native callee step with the lines each qudit has on the control system
     of *machine*: the qudits of the function *entry*, in order, are the
-    carriers *carriers*. *text* itself when it calls none."""
+    carriers *carriers*. Each loop at a place (file, line, column) of
+    *periods* states that period. *text* itself when it calls none and is
+    given no period."""
     from ._errors import CompilationError
     from ._native import _cudaq_pulse_native as native
 
     try:
         resolved: bytes = native.resolve_definitions(
-            text, dict(definitions), entry, _lines(carriers, machine)
+            text, dict(definitions), entry, _lines(carriers, machine), list(periods)
         )
     except ValueError as error:
         raise CompilationError(str(error), code="wrong_argument") from None

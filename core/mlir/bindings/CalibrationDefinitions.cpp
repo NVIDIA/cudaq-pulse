@@ -11,6 +11,7 @@
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -33,6 +34,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -49,8 +51,15 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseCallOp.h.inc"
+
+#include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalTypes.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 // clang-format on
 
+#include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Transforms/Definitions.h"
 
 namespace nb = nanobind;
@@ -292,21 +301,53 @@ linesOf(pulse::CallOp call, mlir::func::FuncOp definition,
   return found;
 }
 
+/// Where a loop states its period: the place of the scf.for in the module's
+/// text (file, line, column), and the period in cycles.
+using StatedPeriods =
+    std::vector<std::tuple<std::string, int64_t, int64_t, int64_t>>;
+
+/// Gives each loop of `module` at a place of `periods` that period.
+void statePeriods(mlir::ModuleOp module, const StatedPeriods &periods) {
+  for (const auto &[file, line, column, period] : periods) {
+    bool found = false;
+    module->walk([&](mlir::scf::ForOp loop) {
+      auto place = loop->getLoc()->findInstanceOf<mlir::FileLineColLoc>();
+      if (!place || place.getFilename() != file ||
+          place.getLine() != static_cast<unsigned>(line) ||
+          place.getColumn() != static_cast<unsigned>(column))
+        return;
+      loop->setAttr(
+          "pulse.period_cycles",
+          mlir::IntegerAttr::get(
+              mlir::IntegerType::get(module.getContext(), 64), period));
+      found = true;
+    });
+    if (!found)
+      throw std::invalid_argument("load: the module has no loop at " + file +
+                                  ":" + std::to_string(line) + ":" +
+                                  std::to_string(column));
+  }
+}
+
 /// `text`, a module whose pulse.call ops may name definitions of `given`
 /// that it does not hold, with the callee of each such definition in it and
-/// those calls running it; "" for a module that has no such call. `lines`
-/// gives, for each qudit argument of `entry` in order, whether its
-/// controller has a drive line and a readout line for it (empty: both).
-std::string
-resolveDefinitions(const std::string &text, const Definitions &given,
-                   const std::string &entry,
-                   const std::vector<std::pair<bool, bool>> &lines) {
+/// those calls running it, and each loop at a place of `periods` stating
+/// that period; "" for a module that has no such call and is given no
+/// period. `lines` gives, for each qudit argument of `entry` in order,
+/// whether its controller has a drive line and a readout line for it
+/// (empty: both).
+std::string resolveDefinitions(const std::string &text,
+                               const Definitions &given,
+                               const std::string &entry,
+                               const std::vector<std::pair<bool, bool>> &lines,
+                               const StatedPeriods &periods) {
   Scratch scratch;
   mlir::ParserConfig config(&scratch.context, /*verifyAfterParse=*/false);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config, "-");
   if (!module)
     throw std::invalid_argument("load: cannot read the module" +
                                 scratch.taken());
+  statePeriods(*module, periods);
   // One table for the module: each lookup, and each callee added, takes the
   // time of its own name.
   mlir::SymbolTable symbols(*module);
@@ -316,7 +357,7 @@ resolveDefinitions(const std::string &text, const Definitions &given,
     if (!held || held.isExternal() || given.count(call.getCallee().str()))
       calls.push_back(call);
   });
-  if (calls.empty())
+  if (calls.empty() && periods.empty())
     return {};
 
   auto callerOf = [](pulse::CallOp call) {
@@ -415,7 +456,7 @@ resolveDefinitions(const std::string &text, const Definitions &given,
         mlir::FlatSymbolRefAttr::get(&scratch.context, callee.getSymName()));
     resolved = true;
   }
-  if (!resolved)
+  if (!resolved && periods.empty())
     return {};
   // The declarations of the definitions the module called, now called by
   // no op: the uses of every symbol, found in one walk.
@@ -442,6 +483,63 @@ resolveDefinitions(const std::string &text, const Definitions &given,
   return out;
 }
 
+/// The names the pulse.call ops of `text` call, each once, in order, each
+/// with whether the module holds a function of that name with a body.
+std::vector<std::pair<std::string, bool>> calledNames(const std::string &text) {
+  Scratch scratch;
+  mlir::ParserConfig config(&scratch.context, /*verifyAfterParse=*/false);
+  auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config, "-");
+  if (!module)
+    throw std::invalid_argument("cannot read the module" + scratch.taken());
+  mlir::SymbolTable symbols(*module);
+  std::map<std::string, bool> names;
+  module->walk([&](pulse::CallOp call) {
+    auto held = symbols.lookup<mlir::func::FuncOp>(call.getCallee());
+    names[call.getCallee().str()] = held && !held.isExternal();
+  });
+  return {names.begin(), names.end()};
+}
+
+/// Where a loop is and what it repeats at: (file, line, column) of the
+/// scf.for, the period it states (0: none), and the periods its operations
+/// repeat at from round to round, each once, smallest first.
+using LoopPeriod =
+    std::tuple<std::string, int64_t, int64_t, int64_t, std::vector<int64_t>>;
+
+/// One row per scf.for of `bytes`, a scheduled module (as PulseModule
+/// writes it), that has a place in the text it was read from. Each loop's
+/// body is read once.
+std::vector<LoopPeriod> loopPeriods(const std::string &bytes) {
+  Scratch scratch;
+  mlir::ParserConfig config(&scratch.context, /*verifyAfterParse=*/false);
+  auto module = mlir::parseSourceString<mlir::ModuleOp>(bytes, config, "-");
+  if (!module)
+    throw std::invalid_argument("cannot read the module" + scratch.taken());
+  std::vector<LoopPeriod> rows;
+  module->walk([&](mlir::scf::ForOp loop) {
+    auto place = loop->getLoc()->findInstanceOf<mlir::FileLineColLoc>();
+    if (!place)
+      return;
+    int64_t stated = 0;
+    if (auto attr =
+            loop->getAttrOfType<mlir::IntegerAttr>("pulse.period_cycles"))
+      stated = attr.getInt();
+    size_t level = pulse::enclosingLoops(loop).size();
+    std::set<int64_t> periods;
+    loop.getBody()->walk([&](mlir::Operation *op) {
+      auto call = mlir::dyn_cast<pulse::CallOp>(op);
+      llvm::ArrayRef<int64_t> repeats =
+          call ? call.getPeriodCycles() : pulse::periodCycles(op);
+      if (level < repeats.size())
+        periods.insert(repeats[level]);
+    });
+    rows.emplace_back(place.getFilename().str(), place.getLine(),
+                      place.getColumn(), stated,
+                      std::vector<int64_t>(periods.begin(), periods.end()));
+  });
+  return rows;
+}
+
 } // namespace
 
 void registerCalibrationDefinitions(nb::module_ &m) {
@@ -457,19 +555,43 @@ void registerCalibrationDefinitions(nb::module_ &m) {
   m.def(
       "resolve_definitions",
       [](nb::bytes module, const Definitions &given, const std::string &entry,
-         const std::vector<std::pair<bool, bool>> &lines) {
+         const std::vector<std::pair<bool, bool>> &lines,
+         const StatedPeriods &periods) {
         std::string text(module.c_str(), module.size());
         std::string out;
         {
           nb::gil_scoped_release release;
-          out = resolveDefinitions(text, given, entry, lines);
+          out = resolveDefinitions(text, given, entry, lines, periods);
         }
         return nb::bytes(out.data(), out.size());
       },
       nb::arg("module"), nb::arg("definitions"), nb::arg("entry") = "",
       nb::arg("lines") = std::vector<std::pair<bool, bool>>(),
+      nb::arg("periods") = StatedPeriods(),
       "The module with the callee of each definition it calls by name and "
-      "does not hold; empty for a module that calls none");
+      "does not hold, and the periods `periods` states on its loops; empty "
+      "for a module that calls none and is given no period");
+  m.def(
+      "called_names",
+      [](nb::bytes module) {
+        std::string text(module.c_str(), module.size());
+        nb::gil_scoped_release release;
+        return calledNames(text);
+      },
+      nb::arg("module"),
+      "(name, whether the module holds a function of it) of each name the "
+      "module's pulse.call ops call");
+  m.def(
+      "loop_periods",
+      [](nb::bytes module) {
+        std::string bytes(module.c_str(), module.size());
+        nb::gil_scoped_release release;
+        return loopPeriods(bytes);
+      },
+      nb::arg("module"),
+      "(file, line, column, stated period or 0, the periods its operations "
+      "repeat at) of each scf.for of a scheduled module's bytecode that has "
+      "a place");
 }
 
 } // namespace cudaq_pulse

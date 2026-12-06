@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from ._idle_windows import IdleWindow as IdleWindow
     from ._idle_windows import IdleWindows as IdleWindows
     from ._lines import Line as Line
+    from ._load import _LoadedFrom
     from ._programs import _Role
     from ._system import Controller, ControlSystem
     from ._timing import LoopTiming as LoopTiming
@@ -871,6 +872,9 @@ class ScheduledKernel:
         # What exporting each controller's part shares, until every part is
         # exported (``controller._Parts``); unset until the first export.
         "_export_parts",
+        # What a loaded module was loaded from (``_load._LoadedFrom``);
+        # unset for a compiled one.
+        "_loaded_from",
     )
 
     # Its controllers' clocks, when one is not the program clock or they
@@ -891,6 +895,7 @@ class ScheduledKernel:
     # How many values bind takes: set by a generic module's first bind.
     _arity: int
     _export_parts: _Parts
+    _loaded_from: _LoadedFrom
     # A module with list or qudit parameters is a _Placed: what its calls
     # share, and the carrier of each runtime qudit of a call, in slot order.
     _role: _Role | None = None
@@ -1466,6 +1471,45 @@ class ScheduledKernel:
         from ._named_values import rebind
 
         return rebind(self, values)
+
+    def rebind_definitions(self, definitions: Mapping[str, str]) -> ScheduledKernel:
+        """This program with the gates *definitions* names running their new
+        definitions, its calls placed again: a new program. The program
+        itself is unchanged.
+
+        *definitions* maps a name the program's module calls
+        (``pulse.call @x`` is ``"x"``) to a definition in the form of
+        ``QuantumSystem.mlir_definitions``: the text of a module of one
+        scheduled ``func.func`` of qudits and values. A program from
+        ``load(schedule=...)`` takes it for a name its calls run as a
+        definition; a function the module holds itself is not swapped, as
+        ``load`` runs a module function of a definition's name only where
+        it is the function the definition makes. The function is
+        loaded again from the module it was loaded from, as ``load`` loads
+        it, with its arguments, its values as they are now and its policy
+        (and, where that policy places past a controller's limits, the
+        policy that keeps to them), so that the result is the program a
+        fresh ``load`` with the new definitions gives.
+
+        A loop that states its period keeps it: a round that no longer fits
+        is refused, naming the loop. A loop kept as a loop whose operations
+        all repeated at one period keeps that period, as if it stated it:
+        each round is held to it, and a round that needs more is refused,
+        naming the loop. A loop whose operations repeated at periods of
+        their own, and would repeat at others now, is refused: state its
+        period. Every other loop's rounds come where they came.
+
+        A mapping of something else than names to texts is an
+        ``InvalidTypeError``, a name the module does not call an
+        ``InvalidValueError``, and a definition that is not one, that
+        takes other values than its calls pass, or of a name the module
+        holds a function of, a ``CompilationError``. A
+        program whose module came scheduled (``load`` without *schedule*)
+        is a ``CompilationError``, and a compiled kernel, which writes the
+        kernels it calls in place, an ``UnsupportedError``."""
+        from ._rebind_definitions import rebind_definitions
+
+        return rebind_definitions(self, definitions)
 
     # Read-only: a copy is the module itself.
     def __copy__(self) -> ScheduledKernel:

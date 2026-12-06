@@ -147,6 +147,22 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   program with a longest duration, and under `rcp`/`alap_rcp` on
   controllers whose starts are not known exactly.
 
+- **`ScheduledKernel.rebind_definitions(definitions)`: a recalibrated gate in
+  a loaded program.** A program loaded with `schedule=` takes new
+  definitions by the names its calls run as definitions (`{"x": text}`; a
+  function the module holds itself is refused, as `load` refuses one that
+  is not the function its definition makes) and gives a new program: the
+  function loaded again from the module it was loaded from, with its values
+  as they are and its policy, equal to a fresh `pulse.load` with the new
+  definitions (the same events, export and text). Its loops keep their
+  periods: a loop that states one keeps it, a loop whose operations all
+  repeated at one period keeps that one as if it stated it (a shorter round
+  padded, a longer one refused naming the loop: "keeps the period of 40
+  cycles it had, and one round of it needs 64 with the new 'x' (24 more)"),
+  and a loop whose operations repeated at periods of their own is refused
+  where the swap would change them. A loop of 1e8 rounds swaps a definition
+  with the work of one of 100. A program loaded without `schedule=`, and a
+  compiled kernel, are refused.
 - **`ScheduledKernel.timing.loops`: what each kept loop takes.** One
   `cudaq_pulse.compiler.LoopTiming` per loop a program keeps as a loop, outer
   loops first in program order: its `trips`, the cycles one round needs
