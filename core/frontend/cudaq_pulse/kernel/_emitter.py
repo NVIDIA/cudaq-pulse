@@ -4323,6 +4323,10 @@ class PulseIREmitter:
                 from ._coupling import get_coupling_line
 
                 return get_coupling_line(self, call_args)
+            if fname == "round_period":
+                from ._round_period import traced_round_period
+
+                return traced_round_period(self, call_args)
             if fname in ("get_move_line", "move"):
                 # kernel/_moves.py traces them.
                 from ._moves import traced

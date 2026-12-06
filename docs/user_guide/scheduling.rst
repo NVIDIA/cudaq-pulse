@@ -454,7 +454,40 @@ the one before, and lines that nothing ties together may repeat at
 periods of their own. A program whose rounds must come at a fixed rate,
 whatever its gates take (a decoder that expects a round every so many
 cycles, a recalibrated gate that is shorter or longer than the one it
-replaces), states the period instead. In Pulse MLIR it is the
+replaces), states the period instead. A kernel writes
+``pulse.round_period(duration)`` in the loop's body, an int number of
+cycles or a time:
+
+.. code-block:: python
+
+   @pulse.kernel(unroll_threshold=0)
+   def held(a, b):
+       drive_a, drive_b = get_drive_line(a), get_drive_line(b)
+       for _ in range(3):
+           pulse.round_period(72)
+           drive(drive_a, square(40, 0.25))
+           drive(drive_b, square(16, 0.1))
+       drive(drive_a, square(40, 0.25))
+       drive(drive_b, square(16, 0.1))
+
+
+   for policy in ("asap", "alap"):
+       program = pulse.compile(held, quantum_system=system, schedule=policy).lower(d1, d2)
+       print(policy, [(event.line, event.start_cycles) for event in program.schedule])
+
+.. code-block:: text
+   :class: output
+
+   asap [(0, 0), (1, 0), (0, 72), (1, 72), (0, 144), (1, 144), (0, 216), (1, 216)]
+   alap [(0, 32), (1, 56), (0, 104), (1, 128), (0, 176), (1, 200), (0, 216), (1, 240)]
+
+Without the statement the 40-cycle pulse would repeat every 40 cycles and
+the 16-cycle one every 16. The statement stands once, anywhere at the top
+level of the loop's body; in a branch, twice, in a function the loop calls
+or outside a loop it is refused. The loop must be kept as a loop: a short
+loop is written out round by round (see ``unroll_threshold`` in
+:doc:`kernels`), so this kernel keeps every loop with
+``unroll_threshold=0``. In Pulse MLIR the period is the
 ``pulse.period_cycles`` attribute of the ``scf.for``, in cycles of the
 program clock:
 

@@ -242,6 +242,9 @@ constexpr int kOpCouplingTone = 50;
 constexpr int kOpDriveCouplingToned = 51;
 constexpr int kOpAllocMove = 52;
 constexpr int kOpMove = 53;
+constexpr int kOpLoopPeriod = 54;
+// The attribute on an scf.for that states its period (StatedPeriods.cpp).
+constexpr llvm::StringLiteral kStatedPeriodAttr = "pulse.period_cycles";
 // The payload of a line acquisition that carries the line's own number,
 // frequency, Rabi scale and transition.
 constexpr int64_t kNamedLinePayload = 7;
@@ -8858,6 +8861,48 @@ LLVM_ATTRIBUTE_NOINLINE static void markTransitionTone(mlir::ModuleOp module,
   module->setAttr(pulse::kTransitionTonesAttr, builder.getUnitAttr());
 }
 
+/// A period a loop of a packed program states (pulse.round_period): the
+/// depth of its loop among the open regions, and the period.
+struct StatedPeriod {
+  size_t depth;
+  int64_t period;
+};
+
+/// The periods the open loops of the program this thread reads state,
+/// innermost last; made where a program first states one.
+std::vector<StatedPeriod> &statedPeriods() {
+  thread_local std::vector<StatedPeriod> stated;
+  return stated;
+}
+
+/// Notes the period that a kOpLoopPeriod record (`plen` words at `p`) states
+/// for the loop at `depth`: [period], in program cycles; `first` where it is
+/// the program's first, which drops what a program that failed left.
+[[gnu::cold, gnu::noinline]] void
+noteLoopPeriod(bool first, size_t depth, const int64_t *p, int64_t plen) {
+  if (plen != 1 || p[0] <= 0)
+    throw std::invalid_argument("packed: malformed loop period");
+  std::vector<StatedPeriod> &stated = statedPeriods();
+  if (first)
+    stated.clear();
+  stated.push_back({depth, p[0]});
+}
+
+/// Gives `loop`, the loop at `depth` made where it closed, the period stated
+/// for it, if one is.
+[[gnu::cold, gnu::noinline]] void applyLoopPeriod(size_t depth,
+                                                  mlir::scf::ForOp loop) {
+  std::vector<StatedPeriod> &stated = statedPeriods();
+  if (stated.empty() || stated.back().depth != depth)
+    return;
+  const StatedPeriod &found = stated.back();
+  mlir::MLIRContext *context = loop.getContext();
+  loop->setAttr(kStatedPeriodAttr,
+                mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64),
+                                       found.period));
+  stated.pop_back();
+}
+
 class PulseModuleBuilder {
 public:
   PulseModuleBuilder() : ctx_(SharedContextPool::acquire()) {
@@ -9109,6 +9154,8 @@ public:
     // of once every record is read.
     llvm::SmallPtrSet<mlir::Operation *, 2> runsOut;
     llvm::SmallVector<mlir::Operation *, 2> runOut;
+    // Whether a loop of the program states its period (pulse.round_period).
+    bool periodsStated = false;
     // A record that fails leaves regions open, whose blocks use values of
     // the blocks around them, and a vector frees its elements in no set
     // order: every open block drops its uses before any is freed.
@@ -9436,6 +9483,8 @@ public:
             bind(p[1 + 2 * n + i], loop.getResult(argOf[i]));
         for (auto [device, index] : carriedLinks)
           links[device] = loop.getResult(index);
+        if (periodsStated) [[unlikely]]
+          applyLoopPeriod(regions.size() + 1, loop);
         break;
       }
       case kOpIfBegin: {
@@ -10753,6 +10802,17 @@ public:
           serveStandIn(held, p[2] == p[1] ? mlir::Value() : look(p[2]));
         else
           throw std::invalid_argument("packed: malformed stand-in");
+        break;
+      }
+
+      case kOpLoopPeriod: {
+        // The period the loop whose body holds the record states
+        // (pulse.round_period); the loop gets it where it closes.
+        if (regions.empty() || !regions.back().isLoop)
+          throw std::invalid_argument(
+              "packed: a loop's period is stated outside the body of a loop");
+        noteLoopPeriod(!periodsStated, regions.size(), p, plen);
+        periodsStated = true;
         break;
       }
 

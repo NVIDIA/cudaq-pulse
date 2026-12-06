@@ -52,6 +52,7 @@ TOP_LEVEL = {
     "QuantumSystemMismatchError",
     "GpuRuntimeError",
     "round_duration",
+    "round_period",
     "RoundDirection",
     "Time",
     "ns",

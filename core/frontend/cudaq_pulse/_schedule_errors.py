@@ -43,6 +43,11 @@ _DURATION = re.compile(
     r"^(?P<what>(?:each call of )?kernel '[^']+' (?:takes|has) .*?max_duration_cycles=\d+.*?); "
     r"(?P<fix>.*)$"
 )
+# A loop that states its period (pulse.round_period) and cannot keep it.
+_PERIOD = re.compile(
+    r"^this loop states a period of (?P<period>\d+) cycles, and (?P<what>.*?)"
+    r"(?:; (?P<fix>raise pulse\.period_cycles.*))?$"
+)
 # A request or an answer larger than a slot of its link.
 _SLOT_BYTES = re.compile(
     r"^(?P<head>a request|an answer) of '(?P<symbol>[^']+)' (?P<what>takes \d+ bytes, but a slot "
@@ -162,6 +167,8 @@ def declared_limit_error(
     messages = _diagnostics(text)
     if not messages:
         return None
+    if all(_PERIOD.match(message) for message in messages):
+        return _stated_period_error(messages, kernel, builder)
     names = {f.name: f.base_name for f in builder.classical}
 
     def called_as(symbol: str) -> str:
@@ -248,6 +255,31 @@ def declared_limit_error(
         "cannot hold the limits it declares" if timings else "does not fit the slots of its links"
     )
     return CompilationError(f"kernel '{kernel}' {what}", problems=problems, code="control_system")
+
+
+def _stated_period_error(messages: list[str], kernel: str, builder: Any) -> CompilationError:
+    """The error for loops that state a period (``pulse.round_period``) and
+    cannot keep it: each named by the kernel line that states it, where one
+    line states that period."""
+    stated = getattr(builder, "stated_periods", ())
+    problems: list[Problem] = []
+    for message in messages:
+        found = _PERIOD.match(message)
+        assert found is not None
+        period = int(found["period"])
+        what = f"this loop states a period of {period} cycles, and {found['what']}"
+        fix = "raise its pulse.round_period() or shorten the round" if found["fix"] else ""
+        lines = [(file, line) for p, file, line in stated if p == period and line]
+        if len(lines) == 1:
+            file, line = lines[0]
+            source = linecache.getline(file, line).strip()
+            problems.append(Problem(what, fix=fix, file=file, line=line, source=source))
+        else:
+            problems.append(Problem(what, fix=fix))
+    one = "the period a loop states" if len(problems) == 1 else "the periods its loops state"
+    return CompilationError(
+        f"kernel '{kernel}' cannot keep {one}", problems=problems, code="timing"
+    )
 
 
 def _value_of_a_loop_round_error(kernel: str) -> CompilationError:

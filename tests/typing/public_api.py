@@ -96,6 +96,14 @@ def spread(tau: float, *qudits: pulse.Qudit, amp: float = 0.1) -> None:
     pass
 
 
+@pulse.kernel(unroll_threshold=0)
+def periodic(q: pulse.Qudit) -> None:
+    for _ in range(3):
+        pulse.round_period(72)
+        pulse.round_period(36 * pulse.ns)
+        pulse.round_period(72.0)  # type: ignore[arg-type]
+
+
 spread(1.0)
 spread(1.0, *dev.qudits[0:3], amp=0.2)
 assert_type(spread.lower(1.0, dev.qudits[0], dev.qudits[1]), pulse.ScheduledKernel)

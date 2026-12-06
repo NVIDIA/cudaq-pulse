@@ -147,6 +147,20 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   program with a longest duration, and under `rcp`/`alap_rcp` on
   controllers whose starts are not known exactly.
 
+- **`pulse.round_period(duration)`: a kernel states the period of a loop.**
+  Written in the body of a `for` loop the kernel keeps as a loop, with an int
+  number of cycles or a time (`pulse.round_period(36 * pulse.ns)`), it gives
+  the loop `pulse.period_cycles`: each round starts one period after the one
+  before, and every line the loop uses leaves it at the end of its last round.
+  It stands once, anywhere at the top level of the body. Written in a branch,
+  twice (both lines named), in a function or kernel the loop calls (named),
+  outside a loop, in a loop written out round by round (a short loop, or one
+  whose rounds differ: `unroll_threshold=0` keeps every loop that can be
+  kept), or with a period that is not a positive whole number of cycles known
+  while the kernel compiles, it is refused. A round longer than the period is
+  a `CompilationError` naming the kernel line that states it. A kernel that
+  does not call it traces as before: the tracer learns the function where the
+  program first names it.
 - **A loop can state its period.** An `scf.for` that carries
   `pulse.period_cycles = N` (cycles of the program clock) has each round
   placed in `[T + k * N, T + (k + 1) * N)` on the lines its body uses, `T`
