@@ -43,9 +43,11 @@ _DURATION = re.compile(
     r"^(?P<what>(?:each call of )?kernel '[^']+' (?:takes|has) .*?max_duration_cycles=\d+.*?); "
     r"(?P<fix>.*)$"
 )
-# A loop that states its period (pulse.round_period) and cannot keep it.
+# A loop that states its period (pulse.round_period) and cannot keep it, at
+# its place: the kernel line that states the period, where it has one.
 _PERIOD = re.compile(
-    r"^this loop states a period of (?P<period>\d+) cycles, and (?P<what>.*?)"
+    r"^  loc\((?:\"(?P<file>[^\"]*)\":(?P<line>\d+):\d+|unknown)\): "
+    r"(?P<what>this loop states a period of \d+ cycles, and .*?)"
     r"(?:; (?P<fix>raise pulse\.period_cycles.*))?$"
 )
 # A request or an answer larger than a slot of its link.
@@ -164,11 +166,12 @@ def declared_limit_error(
     which stays as it is."""
     if "does not dominate this use" in text:
         return _value_of_a_loop_round_error(kernel)
+    periods = _stated_periods(text)
+    if periods:
+        return _stated_period_error(periods, kernel)
     messages = _diagnostics(text)
     if not messages:
         return None
-    if all(_PERIOD.match(message) for message in messages):
-        return _stated_period_error(messages, kernel, builder)
     names = {f.name: f.base_name for f in builder.classical}
 
     def called_as(symbol: str) -> str:
@@ -257,25 +260,40 @@ def declared_limit_error(
     return CompilationError(f"kernel '{kernel}' {what}", problems=problems, code="control_system")
 
 
-def _stated_period_error(messages: list[str], kernel: str, builder: Any) -> CompilationError:
+def _stated_periods(text: str) -> list[re.Match[str]] | None:
+    """The messages of *text*, a failed schedule, when each is of a loop that
+    cannot keep the period it states; ``None`` otherwise."""
+    lines = text.split("\n")
+    if lines[0] != _HEADING or len(lines) < 2:
+        return None
+    found: list[re.Match[str]] = []
+    noted = False
+    for line in lines[1:]:
+        if line.startswith("  loc("):
+            match = _PERIOD.match(line)
+            if match is None:
+                return None
+            found.append(match)
+            noted = False
+        elif line.startswith(_NOTE) and found:
+            noted = True
+        elif not noted:
+            return None
+    return found
+
+
+def _stated_period_error(periods: list[re.Match[str]], kernel: str) -> CompilationError:
     """The error for loops that state a period (``pulse.round_period``) and
-    cannot keep it: each named by the kernel line that states it, where one
-    line states that period."""
-    stated = getattr(builder, "stated_periods", ())
+    cannot keep it, each named by the kernel line that states it."""
     problems: list[Problem] = []
-    for message in messages:
-        found = _PERIOD.match(message)
-        assert found is not None
-        period = int(found["period"])
-        what = f"this loop states a period of {period} cycles, and {found['what']}"
+    for found in periods:
         fix = "raise its pulse.round_period() or shorten the round" if found["fix"] else ""
-        lines = [(file, line) for p, file, line in stated if p == period and line]
-        if len(lines) == 1:
-            file, line = lines[0]
+        file, line = found["file"], int(found["line"] or 0)
+        if file and line:
             source = linecache.getline(file, line).strip()
-            problems.append(Problem(what, fix=fix, file=file, line=line, source=source))
+            problems.append(Problem(found["what"], fix=fix, file=file, line=line, source=source))
         else:
-            problems.append(Problem(what, fix=fix))
+            problems.append(Problem(found["what"], fix=fix))
     one = "the period a loop states" if len(problems) == 1 else "the periods its loops state"
     return CompilationError(
         f"kernel '{kernel}' cannot keep {one}", problems=problems, code="timing"

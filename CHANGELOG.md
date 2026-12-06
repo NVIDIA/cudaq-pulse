@@ -147,6 +147,17 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   program with a longest duration, and under `rcp`/`alap_rcp` on
   controllers whose starts are not known exactly.
 
+- **`ScheduledKernel.timing.loops`: what each kept loop takes.** One
+  `cudaq_pulse.compiler.LoopTiming` per loop a program keeps as a loop, outer
+  loops first in program order: its `trips`, the cycles one round needs
+  (`needed_cycles`), and for a loop that states its period the period
+  (`period_cycles`, else `None`), the idle cycles that leaves in each round
+  (`padding_cycles`) and the kernel line that states it (`source_file`,
+  `source_line`; `None` and 0 for a program read from MLIR text). Each loop is
+  read once, so a loop of 1e8 rounds costs what one of 100 does.
+  `print(program.timing)` lists the loops that state their period. A loop's
+  place in the module is now the kernel line of its `pulse.round_period`, so
+  a round longer than its period names that line on the native side too.
 - **`pulse.round_period(duration)`: a kernel states the period of a loop.**
   Written in the body of a `for` loop the kernel keeps as a loop, with an int
   number of cycles or a time (`pulse.round_period(36 * pulse.ns)`), it gives

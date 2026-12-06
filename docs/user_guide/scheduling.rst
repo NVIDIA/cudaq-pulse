@@ -517,6 +517,22 @@ loop:
   ``this loop states a period of 16 cycles, and one round of it needs 40
   (24 more); raise pulse.period_cycles or shorten the round``.
 
+``program.timing.loops`` has one ``LoopTiming`` per loop kept as a loop,
+read once per loop: its trips, what one round needs, and for a loop that
+states its period, the period, the idle time in each round and the kernel
+line that states it. ``print(program.timing)`` lists the loops that state
+one.
+
+.. code-block:: python
+
+   loop = program.timing.loops[0]
+   print(loop.trips, loop.period_cycles, loop.needed_cycles, loop.padding_cycles)
+
+.. code-block:: text
+   :class: output
+
+   3 72 40 32
+
 The loop is scheduled from one round, so the work does not grow with its
 trip count. Its trip count must be a constant, its round may hold no wait
 whose length is known only while it runs, the period must be a whole

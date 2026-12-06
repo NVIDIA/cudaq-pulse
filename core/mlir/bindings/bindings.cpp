@@ -6108,6 +6108,72 @@ public:
     return cudaq_pulse::timingBreaks(*module_);
   }
 
+  /// One row per scf.for of the module, each before the loops in it: its
+  /// trips (-1 when not a constant), the period it states (0: none), where
+  /// its first round starts (-1: nothing in it runs), the cycles between
+  /// the starts of its rounds as scheduled, the cycles one round spans, the
+  /// row of the loop around it (-1: none), and the file and line of its
+  /// place ("" and 0: none). Each loop's body is read once, in its first
+  /// round, however often it runs.
+  std::vector<std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t, int64_t,
+                         std::string, int64_t>>
+  loop_timings() {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    std::vector<std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t, int64_t,
+                           std::string, int64_t>>
+        rows;
+    llvm::DenseMap<mlir::Operation *, int64_t> rowOf;
+    module_->walk<mlir::WalkOrder::PreOrder>([&](mlir::scf::ForOp loop) {
+      int64_t parent = -1;
+      for (mlir::Operation *up = loop->getParentOp(); up;
+           up = up->getParentOp())
+        if (auto found = rowOf.find(up); found != rowOf.end()) {
+          parent = found->second;
+          break;
+        }
+      rowOf[loop] = static_cast<int64_t>(rows.size());
+      int64_t stated = 0;
+      if (auto attr = loop->getAttrOfType<mlir::IntegerAttr>(kStatedPeriodAttr))
+        stated = attr.getInt();
+      size_t level = pulse::enclosingLoops(loop).size();
+      std::optional<int64_t> first, last, repeat;
+      loop.getBody()->walk([&](mlir::Operation *op) {
+        auto call = mlir::dyn_cast<pulse::CallOp>(op);
+        std::optional<int64_t> start =
+            call ? call.getStartCycles() : pulse::startCycles(op);
+        std::optional<int64_t> cycles =
+            call ? call.getDurationCycles() : pulse::durationCycles(op);
+        if (!start || !cycles)
+          return;
+        llvm::ArrayRef<int64_t> periods =
+            call ? call.getPeriodCycles() : pulse::periodCycles(op);
+        if (!repeat && level < periods.size())
+          repeat = periods[level];
+        int64_t end = *start + *cycles;
+        auto loops = pulse::enclosingLoops(op);
+        for (size_t inner = level + 1;
+             inner < loops.size() && inner < periods.size(); ++inner)
+          end +=
+              std::max<int64_t>(
+                  pulse::constantTripCount(loops[inner]).value_or(1) - 1, 0) *
+              periods[inner];
+        first = first ? std::min(*first, *start) : *start;
+        last = last ? std::max(*last, end) : end;
+      });
+      std::string file;
+      int64_t line = 0;
+      if (auto place = mlir::dyn_cast<mlir::FileLineColLoc>(loop.getLoc())) {
+        file = place.getFilename().str();
+        line = place.getLine();
+      }
+      rows.emplace_back(pulse::constantTripCount(loop).value_or(-1), stated,
+                        first.value_or(-1), repeat.value_or(0),
+                        first ? *last - *first : 0, parent, std::move(file),
+                        line);
+    });
+    return rows;
+  }
+
   /// The segment of each event of `events()` (with `syncs`, of
   /// `controller_program()` not rolled), in the same order.
   std::vector<int64_t> event_segments(bool syncs) {
@@ -8862,10 +8928,12 @@ LLVM_ATTRIBUTE_NOINLINE static void markTransitionTone(mlir::ModuleOp module,
 }
 
 /// A period a loop of a packed program states (pulse.round_period): the
-/// depth of its loop among the open regions, and the period.
+/// depth of its loop among the open regions, the period, and the kernel line
+/// that states it (0: none known).
 struct StatedPeriod {
   size_t depth;
-  int64_t period;
+  int64_t period, line;
+  std::string file;
 };
 
 /// The periods the open loops of the program this thread reads state,
@@ -8876,20 +8944,23 @@ std::vector<StatedPeriod> &statedPeriods() {
 }
 
 /// Notes the period that a kOpLoopPeriod record (`plen` words at `p`) states
-/// for the loop at `depth`: [period], in program cycles; `first` where it is
+/// for the loop at `depth`: [period, kernel line, the length of the kernel's
+/// file name in bytes, the name eight bytes to a word]; `first` where it is
 /// the program's first, which drops what a program that failed left.
 [[gnu::cold, gnu::noinline]] void
 noteLoopPeriod(bool first, size_t depth, const int64_t *p, int64_t plen) {
-  if (plen != 1 || p[0] <= 0)
+  if (plen < 3 || p[0] <= 0 || p[2] < 0 || plen != 3 + (p[2] + 7) / 8)
     throw std::invalid_argument("packed: malformed loop period");
   std::vector<StatedPeriod> &stated = statedPeriods();
   if (first)
     stated.clear();
-  stated.push_back({depth, p[0]});
+  stated.push_back({depth, p[0], p[1],
+                    std::string(reinterpret_cast<const char *>(p + 3),
+                                static_cast<size_t>(p[2]))});
 }
 
 /// Gives `loop`, the loop at `depth` made where it closed, the period stated
-/// for it, if one is.
+/// for it, if one is, and the kernel line that states it as its place.
 [[gnu::cold, gnu::noinline]] void applyLoopPeriod(size_t depth,
                                                   mlir::scf::ForOp loop) {
   std::vector<StatedPeriod> &stated = statedPeriods();
@@ -8900,6 +8971,9 @@ noteLoopPeriod(bool first, size_t depth, const int64_t *p, int64_t plen) {
   loop->setAttr(kStatedPeriodAttr,
                 mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64),
                                        found.period));
+  if (found.line > 0)
+    loop->setLoc(mlir::FileLineColLoc::get(
+        context, found.file, static_cast<unsigned>(found.line), 0));
   stated.pop_back();
 }
 
@@ -12317,6 +12391,10 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "iteration around it, rounds started, whether the loop was left)")
       .def("segment_boundaries", &PulseModule::segment_boundaries,
            "The variable and blocking waits that start new segments")
+      .def("loop_timings", &PulseModule::loop_timings,
+           "(trips, stated period or 0, first start, cycles between round "
+           "starts, cycles a round spans, enclosing row or -1, file, line) "
+           "of each scf.for, outer loops first")
       .def("timing_breaks", &PulseModule::timing_breaks,
            "The lines, the points where timing can move, one per kernel "
            "line, and the time reserved for each function's answers")

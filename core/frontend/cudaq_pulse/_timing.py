@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .compiler import ScheduledKernel
 
-__all__ = ["ReservedAnswer", "Timing", "TimingBreak"]
+__all__ = ["LoopTiming", "ReservedAnswer", "Timing", "TimingBreak"]
 
 # Whether any controller has stated a shot time; set by _shot_time.stated.
 _SHOTS_STATED = False
@@ -78,6 +78,32 @@ class ReservedAnswer:
     cycles: int
 
 
+@dataclass(frozen=True)
+class LoopTiming:
+    """One loop the program keeps as a loop, from ``ScheduledKernel.timing.loops``,
+    however often it runs: it runs ``trips`` rounds, and one round spans
+    ``needed_cycles``, from the start of its first operation to the end of
+    its last (its inner loops' rounds included).
+
+    ``period_cycles`` is the period the loop states (``pulse.round_period``
+    in a kernel, ``pulse.period_cycles`` in Pulse MLIR): each round starts
+    that many cycles after the one before, and ``padding_cycles``, the
+    period less what a round needs, is idle in every round. A loop that
+    states no period has ``None`` and no padding: its rounds repeat at the
+    period the schedule found for them. ``source_file`` and ``source_line``
+    are the kernel line that states the period (``None`` and 0 where the
+    program does not know one: a loop that states none, or a program read
+    from MLIR text).
+    """
+
+    source_file: str | None
+    source_line: int
+    trips: int
+    period_cycles: int | None
+    needed_cycles: int
+    padding_cycles: int
+
+
 class Timing:
     """Where a compiled program's timing is exact and where it can move
     (``ScheduledKernel.timing``); ``print`` it.
@@ -89,10 +115,12 @@ class Timing:
     qudit), in the order ``ScheduledEvent.line`` numbers them, whether or
     not the program calls a classical function; ``reserved`` is what the
     schedule keeps for answers, one ``ReservedAnswer`` per classical
-    function the program calls, in the order of their first calls.
+    function the program calls, in the order of their first calls; ``loops``
+    are the loops the program keeps as loops, one ``LoopTiming`` each, each
+    before the loops in it, in program order.
     """
 
-    __slots__ = ("_ends", "_moves", "_program", "breaks", "lines", "reserved")
+    __slots__ = ("_ends", "_moves", "_program", "breaks", "lines", "loops", "reserved")
 
     def __init__(
         self,
@@ -102,6 +130,7 @@ class Timing:
         reserved: tuple[ReservedAnswer, ...] = (),
         ends: tuple[int, ...] = (),
         moves: tuple[tuple[int, ...], ...] = (),
+        loops: tuple[LoopTiming, ...] = (),
     ) -> None:
         self._program = program
         # Each line's latest end as scheduled (-1: none), and per break the
@@ -111,6 +140,7 @@ class Timing:
         self.lines = lines
         self.breaks = breaks
         self.reserved = reserved
+        self.loops = loops
 
     @property
     def exact(self) -> bool:
@@ -199,6 +229,17 @@ class Timing:
             for row in self.reserved:
                 times = f" x {row.calls}" if row.calls > 1 else ""
                 out.append(f"  {row.function}{times}: {row.cycles} cycles from submit to answer")
+        stated = [loop for loop in self.loops if loop.period_cycles is not None]
+        if stated:
+            out.append("loops that state their period:")
+            for loop in stated:
+                where = "(no kernel line)"
+                if loop.source_file is not None:
+                    where = f"{os.path.basename(loop.source_file)}:{loop.source_line}"
+                out.append(
+                    f"  {where}  {loop.trips} rounds of {loop.period_cycles} cycles: one needs "
+                    f"{loop.needed_cycles}, {loop.padding_cycles} idle"
+                )
         # Only once a controller has stated a shot time (_shot_time.stated).
         if _SHOTS_STATED:
             from ._shot_time import lines, states_shots
@@ -267,6 +308,22 @@ def report(program: ScheduledKernel) -> Timing:
         row = rows.setdefault(names.get(symbol) or symbol, [0, 0])
         row[0] += count
         row[1] = max(row[1], cycles)
+    with program._lock:
+        found_loops = module.loop_timings()
+    loops = []
+    for trips, stated, _, _, needed, _, file, line in found_loops:
+        # A place of a module read from MLIR text is no kernel line.
+        known = bool(file) and file != "-" and line > 0
+        loops.append(
+            LoopTiming(
+                source_file=file if known else None,
+                source_line=line if known else 0,
+                trips=trips,
+                period_cycles=stated or None,
+                needed_cycles=needed,
+                padding_cycles=max(stated - needed, 0) if stated else 0,
+            )
+        )
     return Timing(
         program,
         tuple((role, qudit) for role, qudit, _ in lines),
@@ -276,4 +333,5 @@ def report(program: ScheduledKernel) -> Timing:
         ),
         tuple(end for _, _, end in lines),
         tuple(moves),
+        tuple(loops),
     )

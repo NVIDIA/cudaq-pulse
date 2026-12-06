@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from ._lines import Line as Line
     from ._programs import _Role
     from ._system import Controller, ControlSystem
+    from ._timing import LoopTiming as LoopTiming
     from ._timing import ReservedAnswer as ReservedAnswer
     from ._timing import Timing as Timing
     from ._timing import TimingBreak as TimingBreak
@@ -132,6 +133,12 @@ class _Module(ModuleType):
         from ._timing import ReservedAnswer
 
         return ReservedAnswer
+
+    @property
+    def LoopTiming(self) -> type[LoopTiming]:  # noqa: N802
+        from ._timing import LoopTiming
+
+        return LoopTiming
 
 
 sys.modules[__name__].__class__ = _Module
@@ -1380,7 +1387,10 @@ class ScheduledKernel:
         A loop is read once, so it costs
         the same for 2 rounds as for a million. ``reserved`` is the time the
         schedule keeps for each classical function's answers, and
-        ``latest_end_cycles`` the latest the program can end."""
+        ``latest_end_cycles`` the latest the program can end. ``loops`` has
+        one ``LoopTiming`` per loop kept as a loop: its trips, what one round
+        needs, and the period it states with the idle time that leaves in each
+        round."""
         from ._timing import report
 
         return report(self)

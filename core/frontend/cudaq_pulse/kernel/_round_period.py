@@ -11,6 +11,7 @@ it."""
 
 from __future__ import annotations
 
+import struct
 import sys
 from types import FrameType
 from typing import Any
@@ -21,10 +22,13 @@ from ._bytecode_normalize import FOR_ITER
 __all__: list[str] = []
 
 # OpCodes
-# [period]: the period, in program cycles, of the loop whose body holds it.
+# [period, kernel line, length of the kernel's file name in bytes, the name's
+# bytes eight to a word]: the period, in program cycles, of the loop whose
+# body holds it, and the line that states it (0 and no name: none known).
 _LOOP_PERIOD = 54
 
 _WHERE = "pulse.round_period"
+_WORD = struct.Struct("=q")
 
 
 def _innermost_for(instrs: Any, index: int) -> int | None:
@@ -128,10 +132,10 @@ def traced_round_period(tracer: Any, args: list[Any]) -> tuple[Any, ...]:
             code="unsupported_construct",
         )
     region["period"] = (period, line)
-    builder._record(_LOOP_PERIOD, [period])
-    # Where each period is stated, for the error of a loop that cannot keep
-    # its period (_schedule_errors).
-    stated = builder.__dict__.setdefault("stated_periods", [])
-    if (period, filename, line) not in stated:
-        stated.append((period, filename, line))
+    # The kernel line becomes the loop's place, which the schedule's errors
+    # and the timing report name.
+    encoded = filename.encode("utf-8") if line else b""
+    padded = encoded + b"\0" * (-len(encoded) % 8)
+    words = [_WORD.unpack(padded[i : i + 8])[0] for i in range(0, len(padded), 8)]
+    builder._record(_LOOP_PERIOD, [period, line, len(encoded), *words])
     return ()
