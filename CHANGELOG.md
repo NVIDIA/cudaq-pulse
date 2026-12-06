@@ -27,6 +27,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   and names the `sync` that fixes a program that breaks a rule. A program that
   moves qudits compiles and is scheduled; it has no export (formats /1 and /2
   have no event for a move).
+- **A drive line that reaches qudits while they move.** `DriveLine(...,
+  reaches_moving=True)` says that a drive on the line reaches its qudits
+  while a move line carries them, so compile takes such a drive where it
+  refuses one on any other line. The line keeps every other keyword (shared,
+  broadcast, the limits of its output), and a system file holds it as
+  `"reaches_moving": true`. A readout line does not take it.
 - **A loaded function takes its values as arguments, and a program is
   rebound by name.** `pulse.load(..., values={"amplitude": 0.25})` loads a
   function whose `f64` and `i64` arguments the module names in
@@ -347,6 +353,40 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   (`BUFFER[q]`). A kernel whose qudits are runtime (annotated `Qudit` or
   `Register`) still names qudits by its parameters only. Programs that compiled
   before compile as they did.
+- **Named lines, and lines that state their transition, Rabi rate and
+  calibrations.** `DriveLine(..., name="ef")` and `ReadoutLine(...,
+  name="feed")` name a line, and a kernel takes it by name:
+  `get_drive_line(q, line="ef")`, `get_readout_line(q, line="feed")`, or the
+  whole line without a qudit, `get_drive_line(line="raman")` (of a line with
+  a tone per qudit, a tuple of its qudits' lines), so a kernel with no qudit
+  parameters can drive a broadcast line. Two lines of a role may now reach
+  one qudit (on one controller, with one delay), where `Controller` raised
+  "lists a carrier twice" or "choosing between lines is not supported yet":
+  at most one of them unnamed, the qudit's own, which `get_drive_line(q)`
+  takes; where all are named, `get_drive_line(q)` is a `CompilationError`
+  naming them. Of lines that reach other qudits too, only broadcast lines
+  over the same qudits may share a qudit (a named broadcast line beside a
+  shared line over the same qudits is refused), and an update bus may not
+  list a qudit that two lines of its role reach. A drive line's
+  `transition=(1, 2)` puts its tone at that
+  transition's frequency, `amplitude_scale_rad_per_ns=` is the Rabi rate of
+  that transition, which the simulator uses in place of the qudit's `Drive`
+  (a simulation model with `_drives_one_transition = True` drives that
+  transition alone), and `calibrations={pulse.gates.X90: DragPulse(...)}`
+  are what `line.get_calibration(gate)` gives, also on a broadcast line,
+  where it was refused; the qudit's calibrations are the fallback, and on a
+  broadcast line its qudits' when they all publish the same one. A readout
+  line's `transition=` says which levels its probe distinguishes. Each drive
+  line has its own output limits: a limit one line states is not its
+  qudit's other line's, two lines of one qudit are two outputs, a line's
+  tone offset is measured from its own transition's frequency, and a named
+  line may state `max_slew_per_ns=` and `max_frequency_offset_hz=` too. On a
+  qudit with a carrier per transition, a tone that names no transition
+  drives the one its line states, at the line's Rabi rate with matrix
+  element 1. Lines with none of these are the objects they were; the
+  controller exports gain no key, and a system file writes what a line
+  states. Idle replacement gives no fill to a qudit that two of the
+  program's drive lines reach. Example `32_qutrit_second_line.py`.
 - **Glossary page.** A glossary page in the documentation lists words with a
   specific meaning in CUDA-Q Pulse and links to the user guide pages that
   explain them in full.
@@ -1993,6 +2033,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   existing handlers keep working (#565).
 
 ### Fixed
+
+- **A long program that changes a tone no drive plays with compiles in time
+  linear in its length.** Scheduling placed each phase or frequency change by
+  looking down the rest of the tone's changes for a drive, and back up them
+  for where they start, so a written-out program that changes a tone every
+  round and never drives it (beside a coupling line or not) took time in the
+  square of its rounds: 2.1 s at 6,400 rounds where 1,600 took 0.16 s. Each
+  value's answer is now found once; 6,400 rounds compile in 0.5 s, with the
+  same MLIR, schedule and exports. Fixed #648.
 
 - **`simulate` with a NumPy `t_end` no longer warns "overflow encountered
   in scalar divide".** Each drive term that plays throughout raised one

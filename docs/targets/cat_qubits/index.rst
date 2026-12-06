@@ -7,8 +7,10 @@ Cat Qubits
 
 A qubit stored in two coherent states of a microwave resonator, held in
 place by an engineered loss of photon pairs and read through a transmon
-ancilla. The target is in development: its storage mode and ancilla run
-today, and the table on :doc:`target` says what is planned.
+ancilla. The target is in development: a program on its storage, buffer,
+pump and ancilla compiles for a control system, is checked against its
+controllers' limits and simulates today, and the table on :doc:`target`
+says what is planned.
 
 .. list-table:: The pages of this target
    :header-rows: 1
@@ -18,9 +20,9 @@ today, and the table on :doc:`target` says what is planned.
      - What it gives
    * - :doc:`target`
      - The device and its lines, its two code states, how it is held, its
-       errors, its gates as pulses, a round of a repetition code, how it is
-       simulated, and how it maps onto the library, with the table of what
-       runs today.
+       errors, its gates as pulses, a program compiled for a controller, a
+       round of a repetition code, how it is simulated, and how it maps onto
+       the library, with the table of what runs today.
    * - :doc:`cat_chain`
      - The shipped system, when there is one (planned).
    * - Tutorials, below

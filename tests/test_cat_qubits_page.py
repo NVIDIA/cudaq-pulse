@@ -65,7 +65,7 @@ def test_the_planned_code_is_marked_and_not_run():
     blocks = code_blocks(_PAGE)
     planned = [code for classes, code, _ in blocks if "fragment" in classes]
     # The planned names appear only in code that is not run.
-    for name in ("get_coupling_line", "expectation(", "measure_xx"):
+    for name in ("expectation(", "measure_xx"):
         assert any(name in code for code in planned), name
         assert not any(name in code for classes, code, _ in blocks if "fragment" not in classes)
 

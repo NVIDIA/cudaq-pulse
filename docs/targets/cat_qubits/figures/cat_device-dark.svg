@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="524.16pt" height="236.16pt" viewBox="0 0 524.16 236.16" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">One cat qubit and its lines</title>
- <desc id="desc">The device as four boxes and the lines into them. The storage, a linear mode of many levels, holds the cat. It is joined to the buffer, a lossy linear mode, through the nonlinear element, drawn as a coupling between them that converts two storage photons into one buffer photon. A transmon ancilla is joined to the storage by a dispersive shift, a residual ZZ. Lines into the device: the storage's drive line, the buffer's drive line, the ancilla's drive and readout lines, all solid, built today; and the pump, a coupling line into the nonlinear element, dashed, planned.</desc>
+ <desc id="desc">The device as four boxes and the lines into them. The storage, a linear mode of many levels, holds the cat. It is joined to the buffer, a lossy linear mode, through the nonlinear element, drawn as a coupling between them that converts two storage photons into one buffer photon. A transmon ancilla is joined to the storage by a dispersive shift, a residual ZZ. Lines into the device: the storage's drive line, the buffer's drive line, the ancilla's drive and readout lines, and the pump, a coupling line into the nonlinear element.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -56,7 +56,7 @@ Q 262.08 75.6 262.08 79.92
 L 262.08 104.4
 Q 262.08 108.72 266.4 108.72
 z
-" clip-path="url(#p4fc3be7fa4)" style="fill: #b4bac1; fill-opacity: 0.10; stroke-dasharray: 5.2,3.25; stroke-dashoffset: 0; stroke: #b4bac1; stroke-width: 1.3; stroke-linejoin: miter"/>
+" clip-path="url(#p4fc3be7fa4)" style="fill: #b4bac1; fill-opacity: 0.10; stroke: #b4bac1; stroke-width: 1.3; stroke-linejoin: miter"/>
    </g>
    <g id="patch_5">
     <path d="M 104.4 211.68
@@ -164,15 +164,15 @@ z
    <g id="patch_10">
     <path d="M 296.28 10.08
 Q 296.28 42.84 296.28 74.37
-" style="fill: none; stroke-dasharray: 4.4,2.75; stroke-dashoffset: 0; stroke: #eeeeee; stroke-width: 1.1; stroke-linecap: round"/>
+" style="fill: none; stroke: #eeeeee; stroke-width: 1.1; stroke-linecap: round"/>
     <path d="M 298.08 70.77
 L 296.28 74.37
 L 294.48 70.77
 z
-" style="fill: #eeeeee; stroke-dasharray: 4.4,2.75; stroke-dashoffset: 0; stroke: #eeeeee; stroke-width: 1.1; stroke-linecap: round"/>
+" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.1; stroke-linecap: round"/>
    </g>
    <g id="text_11">
-    <text style="font-size: 7.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="301.32" y="17.21" transform="rotate(-0 301.32 17.21)">pump: coupling line (planned)</text>
+    <text style="font-size: 7.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="301.32" y="17.21" transform="rotate(-0 301.32 17.21)">pump: coupling line</text>
    </g>
    <g id="patch_11">
     <path d="M 449.28 10.08

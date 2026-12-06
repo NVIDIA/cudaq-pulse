@@ -92,7 +92,9 @@ class Line:
 
     def get_calibration(self, gate: Gate, transition: tuple[int, int] = (0, 1)) -> Any:
         """The calibrated pulse of *gate* (a ``pulse.gates.Gate``) on the
-        line's qudit, from the quantum system the kernel compiles for: a
+        line's qudit, from the quantum system the kernel compiles for (a
+        line that holds calibrations, ``DriveLine(..., calibrations=...)``,
+        gives its own, on its transition, else its qudit's): a
         ``DragPulse`` for ``X``, ``X90``, ``Y`` and ``Y90`` and a
         ``VirtualZ`` for ``Z``, ``S`` and ``T`` on a drive line, a
         ``ReadoutPulse`` for ``READOUT`` on a readout line, derived as
@@ -183,7 +185,7 @@ def _require_context(op_name: str) -> NoReturn:
 # ── Channel access ───────────────────────────────────────────────────────
 
 
-def get_drive_line(qudit: Any, *others: Any) -> Line:
+def get_drive_line(qudit: Any = None, *others: Any, line: str | None = None) -> Line:
     """The drive line of a qudit.
 
     A qudit has one drive line for the whole program: later calls, also
@@ -196,24 +198,39 @@ def get_drive_line(qudit: Any, *others: Any) -> Line:
     drives every one. ``get_drive_line(a, b, c)``, with all the line's
     qudits, gives the same line and says what it reaches.
 
+    A line declared with a name, ``DriveLine(0, name="ef")``, is taken by
+    it: ``get_drive_line(q, line="ef")`` is its line for qudit ``q``, and
+    ``get_drive_line(line="raman")`` the whole line, without a qudit (of a
+    line with a tone per qudit, a tuple of its qudits' lines). Where two
+    drive lines reach a qudit, ``get_drive_line(q)`` takes the one without
+    a name, and ``line=`` is required where each is named. A line
+    that states a transition, ``DriveLine(0, name="ef", transition=(1,
+    2))``, has its tone at that transition's frequency.
+
     Args:
         qudit: The qudit whose drive line to use.
         others: The other qudits of a broadcast drive line, when the line
             is named by all its qudits.
+        line: The name of the line to take.
     """
     return _require_context("get_drive_line")
 
 
-def get_readout_line(qudit: Any) -> Line:
+def get_readout_line(qudit: Any = None, *, line: str | None = None) -> Line:
     """The readout line of a qudit.
 
     Like the drive line, a qudit has one readout line for the whole
     program. Its tone is ``line.tone``, at the frequency its readout gives
     (a ``DispersiveReadout``'s ``frequency_hz``), else at its 0-1
-    frequency.
+    frequency. A readout line declared with a name,
+    ``ReadoutLine([0, 1, 2, 3], max_concurrent_tones=4, name="feed")``, is
+    taken by it: ``get_readout_line(q, line="feed")``. Where two readout
+    lines reach a qudit, ``get_readout_line(q)`` takes the one without a
+    name, and ``line=`` is required where each is named.
 
     Args:
         qudit: The qudit whose readout line to use.
+        line: The name of the line to take.
     """
     return _require_context("get_readout_line")
 

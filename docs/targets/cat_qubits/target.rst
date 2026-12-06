@@ -10,9 +10,10 @@ resonator, held in place by an engineered loss of photon pairs. It is the
 second physics target CUDA-Q Pulse is built to simulate, beside
 :doc:`../transmons/target`. This page describes the device, how
 it is stabilized, its gates and its errors, the lines a kernel drives, and
-how each part maps onto the library. The target is in development: the
-table below says what runs today, and every section says which of its parts
-are planned.
+how each part maps onto the library. The target is in development. A
+program on it compiles, is scheduled and is checked against a control
+system today, as a program on any target is; the table below says what
+else runs today, and every section says which of its parts are planned.
 
 .. include:: target.inc
 
@@ -27,10 +28,10 @@ What it is
 ----------
 
 .. themed-figure:: figures/cat_device.svg
-   :alt: The device as four boxes and the lines into them. The storage, a linear mode of many levels, holds the cat. It is joined to the buffer, a lossy linear mode, through the nonlinear element, drawn as a coupling between them that converts two storage photons into one buffer photon. A transmon ancilla is joined to the storage by a dispersive shift, a residual ZZ. Lines into the device: the storage's drive line, the buffer's drive line, the ancilla's drive and readout lines, all solid, built today; and the pump, a coupling line into the nonlinear element, dashed, planned.
+   :alt: The device as four boxes and the lines into them. The storage, a linear mode of many levels, holds the cat. It is joined to the buffer, a lossy linear mode, through the nonlinear element, drawn as a coupling between them that converts two storage photons into one buffer photon. A transmon ancilla is joined to the storage by a dispersive shift, a residual ZZ. Lines into the device: the storage's drive line, the buffer's drive line, the ancilla's drive and readout lines, and the pump, a coupling line into the nonlinear element.
    :width: 100%
 
-   The device and its lines. Solid: built today. Dashed: planned.
+   The device and its lines.
 
 One cat qubit is two qudits of the quantum system and the coupling between
 them, read by a third qudit:
@@ -45,7 +46,7 @@ them, read by a third qudit:
   twice the storage frequency less the buffer frequency, which turns two
   storage photons into one buffer photon and back. In the library it is a
   coupling between the storage and the buffer whose process is given as an
-  operator (planned): ``Coupling((s, b), 0.0, operator=lambda a, b: a @ a
+  operator: ``Coupling((s, b), g2_hz, operator=lambda a, b: a @ a
   @ b.conj().T)``, a callable of the two modes' lowering operators that
   the simulator calls at whatever levels it holds;
 - the **ancilla**, a transmon whose frequency moves by chi for each photon
@@ -113,9 +114,8 @@ into it.
 When the buffer is fast, ``g2 alpha`` much less than ``kappa_b``, it
 follows the storage and can be left out: the storage alone then has the
 two-photon loss ``kappa_2 D[a^2 - alpha^2]``, with
-``kappa_2 = 4 g2^2 / kappa_b``. The target will simulate the storage and
-the buffer both, as qudits, and its tests will check that limit in numpy
-beside the library (planned).
+``kappa_2 = 4 g2^2 / kappa_b``. The library simulates the storage and the
+buffer both, as qudits, and its tests check that limit in numpy beside it.
 
 The same two coherent states are also held by a Kerr nonlinearity and a
 two-photon drive (a *Kerr cat*), by an energy gap rather than by loss. The
@@ -166,10 +166,10 @@ The gates, and how each is driven
 ---------------------------------
 
 .. themed-figure:: figures/cat_gates.svg
-   :alt: The gates of one cat qubit as pulses on five lines, from top to bottom: the storage's drive line, the buffer's drive line, the pump's coupling line, the ancilla's drive line and the ancilla's readout line. Four slots from left to right, with the buffer's drive and the pump on throughout. Hold: nothing else. Z of theta: a square pulse on the storage's drive line rotates the qubit by theta. X: a phase change of the storage tone by pi, of no length, marked on the storage line. Measure X: a quarter turn on the ancilla, a wait of pi over chi while the storage's photon number shifts the ancilla, a quarter turn and a readout of the ancilla. The pump's line is dashed: it is planned.
+   :alt: The gates of one cat qubit as pulses on five lines, from top to bottom: the storage's drive line, the buffer's drive line, the pump's coupling line, the ancilla's drive line and the ancilla's readout line. Four slots from left to right, with the buffer's drive and the pump on throughout. Hold: nothing else. Z of theta: a square pulse on the storage's drive line rotates the qubit by theta. X: a phase change of the storage tone by pi, of no length, marked on the storage line. Measure X: a quarter turn on the ancilla, a wait of pi over chi while the storage's photon number shifts the ancilla, a quarter turn and a readout of the ancilla.
    :width: 100%
 
-   The gates of one cat qubit as pulses on its lines. Dashed: planned.
+   The gates of one cat qubit as pulses on its lines.
 
 .. list-table:: The gate set
    :header-rows: 1
@@ -182,7 +182,7 @@ The gates, and how each is driven
      - The pump and the buffer's drive on: the stabilization. Each gate
        holds the cat for its own length; idle replacement
        (``compiled.replace_idle``) fills the stretches between gates.
-     - Planned: the pump's line and the fill.
+     - The pump's line is built and simulated; the fill is planned.
    * - ``Z(theta)``
      - A resonant drive on the stabilized storage for a time ``T``: in the
        code space it is a rotation by ``theta = 4 eps alpha T`` for a drive
@@ -251,7 +251,7 @@ A kernel reaches the device through the lines of
    * - ``get_coupling_line(s, b)``, the pump
      - Sets ``g2`` through the coupling's control; its tone's phase turns
        the cat in phase space
-     - Planned
+     - Built (below)
    * - ``get_drive_line(q)`` and ``get_readout_line(q)`` of the ancilla
      - The parity measurement
      - Built
@@ -268,7 +268,7 @@ A kernel reaches the device through the lines of
       def rz(s, b, theta: float):
           ds, db, p = get_drive_line(s), get_drive_line(b), get_coupling_line(s, b)
           sync(ds, db, p)
-          drive(p, square(T, pump_amplitude))       # hold the cat ...
+          drive(p, square(T, pump_amplitude), tone=p.tone)   # hold the cat ...
           drive(db, square(T, buffer_amplitude))    # ... for the gate's length
           drive(ds, square(T, theta * z_amplitude_per_rad))
 
@@ -279,7 +279,7 @@ A kernel reaches the device through the lines of
 Built today
 -----------
 
-This code runs on the branch today. It builds a storage mode and a transmon
+This code runs today, and simulates. It builds a storage mode and a transmon
 ancilla with ``OscillatorModel``, gives the storage an even cat, an odd cat
 and a coherent state in turn, and reads the parity through the ancilla:
 
@@ -403,6 +403,228 @@ or, after the tone has turned by pi, brings the storage back to empty:
 :doc:`tutorials/storage_mode` goes through the storage mode step by
 step, and the examples under ``examples/cat/`` run each part.
 
+A program for a controller
+--------------------------
+
+A program on the cat-qubit target goes to a controller as a program on any
+target does: it is compiled for a control system, scheduled on the lines
+of the controllers that declare them, and checked against their limits;
+none of it needs a simulation. Here one cat qubit, the storage and its buffer
+joined by the nonlinear element as an operator, and the ancilla that reads
+it, are driven by one controller:
+
+.. code-block:: python
+
+   from cudaq_pulse.controller import ControllerLimitError
+   from cudaq_pulse.quantum_systems import Coupling
+
+
+   def two_photon(a, b):
+       return a @ a @ b.conj().T
+
+
+   def mode(index, frequency_hz, label, **more):
+       return PhysicalQudit(
+           index, frequency_hz, 0.0, 0.0, label=label,
+           drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0), **more,
+       )
+
+
+   box = pulse.Controller(drive_lines=[0, 1, 2], readout_lines=[2], max_amplitude=0.5)
+   cat = pulse.quantum_system(
+       name="one-cat",
+       qudits={
+           0: mode(0, 4.0e9, "storage"),
+           1: mode(1, 6.0e9, "buffer"),
+           2: mode(2, 5.0e9, "ancilla", anharmonicity_hz=-200.0e6),
+       },
+       couplings=[Coupling((0, 1), 2.0e6, operator=two_photon)],
+       residual_zz=[ResidualZZ((0, 2), 1.0e6)],
+       model=OscillatorModel(levels={0: 20, 1: 4, 2: 2}),
+       control_system=pulse.ControlSystem(controllers=[box]),
+   )
+   c_storage, c_buffer, c_ancilla = (cat.qudit(n) for n in ("storage", "buffer", "ancilla"))
+   print(cat.couplings[0])
+
+.. code-block:: text
+   :class: output
+
+   Coupling(qudits=(0, 1), strength_hz=2000000.0, calibrations={}, operator=two_photon)
+
+The kernel drives the buffer for the whole program, gives the cat an
+``X`` as a phase change of the storage tone and measures ``X`` with the
+parity kernel above, which it calls:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def flip_and_check(mode, buffer, aux):
+       drive(get_drive_line(buffer), square(720 * pulse.ns, 0.1))
+       shift_phase(get_drive_line(mode).tone, math.pi)
+       return parity(mode, aux)
+
+
+   program = pulse.compile(flip_and_check, quantum_system=cat).lower(
+       c_storage, c_buffer, c_ancilla
+   )
+   for line in program.lines:
+       print(line.index, line.role, line.qudits, "on controller", line.controller)
+   for event in program.schedule:
+       print(event.kind, "on line", event.line, event.start_cycles, event.duration_cycles)
+
+.. code-block:: text
+   :class: output
+
+   0 drive (1,) on controller 0
+   1 drive (0,) on controller 0
+   2 drive (2,) on controller 0
+   3 readout (2,) on controller 0
+   drive on line 0 0 1440
+   drive on line 2 0 40
+   wait on line 2 40 960
+   drive on line 2 1000 40
+   readout on line 3 1040 400
+
+The lines are numbered in the order the kernel first takes them, and
+times are in cycles of the controller's clock. The phase change takes no
+time and holds no line: it turns every later pulse on the storage's line,
+and no event of the schedule stands for it. A program past a limit of the
+controller does not lower; the error names the line and the limit:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def too_strong(buffer):
+       drive(get_drive_line(buffer), square(200 * pulse.ns, 0.8))
+
+
+   try:
+       pulse.compile(too_strong, quantum_system=cat).lower(c_buffer)
+   except ControllerLimitError as error:
+       print(error)
+
+.. code-block:: text
+   :class: output
+
+   the program does not fit the control system:
+     line 0 (drive of qudit 1): the drive at 0 peaks at amplitude 0.8; the controller plays at most 0.5 (Controller.max_amplitude)
+
+A backend reads the scheduled program through
+``program.export_to_controller()``, as :doc:`../../user_guide/backend_program`
+describes.
+
+The pump on its line
+~~~~~~~~~~~~~~~~~~~~
+
+The pump reaches the nonlinear element through a coupling line: the
+coupling states its operator and, as ``control``, how its rate follows the
+amplitude a pulse on the line gives. The line plays at its own tone,
+``p.tone``, at the frequency the operator turns at, twice the storage's
+less the buffer's. A phase change of a qudit's drive tone is followed on
+the pump's tone, scaled by the photons the operator moves: the ``X`` above,
+a phase change of the storage tone by pi, turns the pump by two pi, and the
+stabilization is unchanged.
+
+.. code-block:: python
+
+   from cudaq_pulse.controller import CouplingLine
+
+
+   def g2_hz(amplitude):
+       return 2.0e6 * amplitude
+
+
+   pump_box = pulse.Controller(drive_lines=[0, 1, 2], readout_lines=[2]).with_coupling_lines(
+       [CouplingLine((0, 1), amplitude_per_volt=1.0, max_volts=0.5)]
+   )
+   pumped = cat.replace(
+       couplings=[Coupling((0, 1), 0.0, operator=two_photon, control=g2_hz)],
+       control_system=pulse.ControlSystem(controllers=[pump_box]),
+   )
+   p_storage, p_buffer = pumped.qudit("storage"), pumped.qudit("buffer")
+
+
+   @pulse.kernel
+   def hold_flip_hold(mode, buffer, pump: float):
+       ds, db = get_drive_line(mode), get_drive_line(buffer)
+       p = get_coupling_line(mode, buffer)
+       for _ in range(2):
+           sync(ds, db, p)
+           drive(p, square(200 * pulse.ns, pump), tone=p.tone)
+           drive(db, square(200 * pulse.ns, 0.1))
+           shift_phase(ds.tone, math.pi)
+
+
+   held = pulse.compile(hold_flip_hold, quantum_system=pumped)
+   program = held.lower(p_storage, p_buffer, 0.4)
+   for line in program.lines:
+       print(line.index, line.role, line.qudits, "on controller", line.controller)
+   for event in program.schedule:
+       print(event.kind, "on line", event.line, event.start_cycles, event.duration_cycles)
+
+.. code-block:: text
+   :class: output
+
+   0 drive (0,) on controller 0
+   1 drive (1,) on controller 0
+   2 coupling (0, 1) on controller 0
+   drive on line 2 0 400
+   drive on line 1 0 400
+   drive on line 2 400 400
+   drive on line 1 400 400
+
+The pump's line is on the controller that declares it, and its pulses are
+scheduled beside the buffer's. A pulse on it past the line's own limit, in
+volts, does not lower:
+
+.. code-block:: python
+
+   try:
+       held.lower(p_storage, p_buffer, 0.8)
+   except ControllerLimitError as error:
+       print(error)
+
+.. code-block:: text
+   :class: output
+
+   the program does not fit the control system:
+     line 2 (coupling of qudits 0 and 1): the drive at 0 reaches 0.8 V; the line plays at most 0.5 V (CouplingLine((0, 1)).max_volts; 0.8 at 1 per volt)
+     line 2 (coupling of qudits 0 and 1): the drive at 400 reaches 0.8 V; the line plays at most 0.5 V (CouplingLine((0, 1)).max_volts; 0.8 at 1 per volt)
+
+A program that holds a coupling line is not exported: a backend reads it
+through the typed walk of the scheduled program, which has no public entry
+point yet.
+
+``pulse.simulate`` takes a pump in the rotating-wave form, as
+:doc:`../../user_guide/operations` describes: at the tone, the operator
+keeps its part that turns with the pump. A pump alone, with the buffer
+empty and two photons in the storage, turns the storage's pair into one
+buffer photon and back, at the rate the control gives times the square
+root of two:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def pump_only(mode, buffer, pump: float):
+       p = get_coupling_line(mode, buffer)
+       drive(p, square(200 * pulse.ns, pump), tone=p.tone)
+
+
+   pair = np.zeros(6 * 3, dtype=complex)
+   pair[2] = 1.0                                  # storage 2, buffer 0
+   rho = pulse.simulate(
+       pump_only, p_storage, p_buffer, 0.4,
+       levels={0: 6, 1: 3}, initial_state=pair, dt_ns=0.025,
+   ).density_matrix
+   in_buffer = np.real(np.trace(rho @ np.kron(np.diag([0.0, 1.0, 2.0]), np.eye(6))))
+   expected = math.sin(2 * math.pi * g2_hz(0.4) * math.sqrt(2) * 200e-9) ** 2
+   print(f"buffer photons: {in_buffer:.4f}, closed form {expected:.4f}")
+
+.. code-block:: text
+   :class: output
+
+   buffer photons: 0.9779, closed form 0.9779
+
 A repetition code of cat qubits
 -------------------------------
 
@@ -481,12 +703,17 @@ How it maps onto the library
        mode
      - Built
    * - The nonlinear element
-     - ``Coupling((s, b), 0.0, operator=...)``, a callable of the two
+     - ``Coupling((s, b), g2_hz, operator=...)``, a callable of the two
        lowering operators
-     - Planned
+     - Built
    * - The pump
-     - The coupling's line, ``get_coupling_line(s, b)``, and its tone
-     - Planned
+     - The coupling's ``control``, its line ``get_coupling_line(s, b)``,
+       and the line's tone ``p.tone``
+     - Built
+   * - Its controllers
+     - A ``ControlSystem`` of the quantum system; compiling checks the
+       program against each controller's limits
+     - Built
    * - The ancilla and its dispersive shift
      - A transmon ``PhysicalQudit`` and a ``ResidualZZ``
      - Built

@@ -3,8 +3,9 @@
 """``MoveLine``: a line of a controller that carries qudits between sites.
 
 Loaded the first time ``cudaq_pulse.controller.MoveLine`` is read, a
-controller is given ``move_lines``, or a kernel takes a move line, so that a
-program without moves imports none of it.
+controller is given ``move_lines``, a kernel takes a move line, or a drive
+line says it reaches qudits in transit (``DriveLine(...,
+reaches_moving=True)``), so that a program without moves imports none of it.
 """
 
 from __future__ import annotations
@@ -44,6 +45,10 @@ class MoveLine:
     ``shortest_ns`` (and ``path`` where the motion is not straight at
     constant speed). ``name`` is how a kernel names the line among several
     (``None``: the only one).
+
+    While a move carries a qudit, a drive or readout that reaches it is
+    refused, unless the drive is on a line that says it reaches moving
+    qudits (``DriveLine(..., reaches_moving=True)``).
     """
 
     __slots__ = ("_name",)
@@ -85,6 +90,105 @@ class MoveLine:
         return f"{type(self).__name__}({named})"
 
 
+# ── Drive lines that reach qudits in transit ────────────────────────────────
+
+# By line class, the class of its lines that reach qudits in transit.
+_CLASSES: dict[type, type] = {}
+
+
+class _ReachesMoving(tuple[Any, ...]):
+    """What a drive line that reaches qudits in transit adds to its class
+    (``DriveLine(..., reaches_moving=True)``): the flag, in its equality (by
+    class), repr, pickle and system file data. ``_inner`` is the class of
+    the same line without it: a plain, broadcast or limited line's."""
+
+    __slots__ = ()
+    _inner: type
+
+    @property
+    def reaches_moving(self) -> bool:
+        return True
+
+    def _without(self) -> Any:
+        """The line without the flag."""
+        inner: Any = tuple.__new__(self._inner, tuple(self))
+        held = getattr(self, "__dict__", None)
+        if held:
+            inner.__dict__.update(held)
+        return inner
+
+    def __repr__(self) -> str:
+        return repr(self._without())[:-1] + ", reaches_moving=True)"
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (reaching_line, (self._without(), True))
+
+    def _undelayed(self) -> Any:
+        return reaching_line(self._without()._undelayed(), True)
+
+    def _data(self) -> Any:
+        """The line as the controller exports list it: without the flag,
+        which a system file alone holds (``_file_data``)."""
+        return self._without()._data()
+
+    def _file_data(self) -> dict[str, Any]:
+        inner = self._without()
+        written = getattr(inner, "_file_data", None)
+        return _flagged(inner._data() if written is None else written())
+
+
+def _flagged(data: Any) -> dict[str, Any]:
+    flagged: dict[str, Any] = dict(data) if isinstance(data, dict) else {"qudit": data}
+    flagged["reaches_moving"] = True
+    return flagged
+
+
+def reaching_line(line: Any, reaches_moving: Any) -> Any:
+    """*line* (a ``DriveLine``, made with every other keyword it was given)
+    stating that it reaches qudits in transit (``reaches_moving=True``)."""
+    if reaches_moving is not True:
+        raise InvalidTypeError(
+            f"{type(line).__name__}.reaches_moving is True or False, got {reaches_moving!r}"
+        )
+    if line._role != "drive":
+        raise InvalidValueError(
+            "ReadoutLine states no reaches_moving: a drive line (DriveLine) says that it "
+            "reaches qudits while a move carries them"
+        )
+    base = type(line)
+    if isinstance(line, _ReachesMoving):
+        return line
+    cls = _CLASSES.get(base)
+    if cls is None:
+        cls = type(
+            base.__name__,
+            (_ReachesMoving, base),
+            {"__module__": base.__module__, "__qualname__": base.__qualname__, "_inner": base},
+        )
+        _CLASSES[base] = cls
+        from ._system import _LIMITED, _REACHING
+
+        _REACHING.add(cls)
+        if base in _LIMITED:
+            _LIMITED.add(cls)
+    made: Any = tuple.__new__(cls, tuple(line))
+    held = getattr(line, "__dict__", None)
+    if held:
+        made.__dict__.update(held)
+    return made
+
+
+def file_data(controller: Any, data: dict[str, Any]) -> None:
+    """*data*, ``controller.as_dict()``, with the drive lines that reach
+    qudits in transit saying so (``"reaches_moving": true``)."""
+    data["drive_lines"] = [
+        line._file_data()
+        if isinstance(line, _ReachesMoving)
+        else (line._file_data() if hasattr(line, "_file_data") else line._data())
+        for line in controller.drive_lines
+    ]
+
+
 def move_lines(value: Any) -> tuple[MoveLine, ...]:
     """``Controller.move_lines`` as a tuple of ``MoveLine``, names unique."""
     if isinstance(value, (str, bytes, Mapping, MoveLine)) or not isinstance(value, Iterable):
@@ -112,13 +216,7 @@ def lines_of(machine: Any) -> list[MoveLine]:
     """The move lines of the control system a program is compiled for
     (*machine*, ``ControlSystem._machine``), controller after controller:
     a move line's index in the program is its place here."""
-    controller = getattr(machine, "controller", None)
-    if controller is not None:
-        controllers: Sequence[Any] = (controller,)
-    else:
-        system = getattr(machine, "_system", None)
-        controllers = () if system is None else system.controllers
-    return [line for controller in controllers for line in controller.move_lines]
+    return [line for controller in _controllers(machine) for line in controller.move_lines]
 
 
 def find(machine: Any, name: str | None) -> tuple[int, MoveLine]:
@@ -157,39 +255,96 @@ def find(machine: Any, name: str | None) -> tuple[int, MoveLine]:
     )
 
 
-def reaching(lines: Sequence[Sequence[Any]], machine: Any) -> frozenset[int]:
-    """The indices, among a scheduled program's *lines* (``site_tree``'s),
-    of the drive lines that reach qudits while they are carried: those of
-    the control system's drive lines that say so (``reaches_moving``). The
-    one set the time check, the idle windows and the check of a fill take."""
-    reach: set[int] = set()
+def _controllers(machine: Any) -> Sequence[Any]:
+    """The controllers of the control system *machine* stands for."""
     controller = getattr(machine, "controller", None)
     if controller is not None:
-        controllers: Sequence[Any] = (controller,)
-    else:
-        system = getattr(machine, "_system", None)
-        controllers = () if system is None else system.controllers
-    for held in controllers:
+        return (controller,)
+    system = getattr(machine, "_system", None)
+    return () if system is None else system.controllers
+
+
+def _drive_places(lines: Sequence[Sequence[Any]], module: Any) -> list[tuple[int, int] | None]:
+    """By index among *lines* (``site_tree``'s of scheduled *module*), the
+    (qudit, place) of each drive line, the place being its line's among the
+    drive lines that reach the qudit (``line_places``); ``None`` for the
+    other lines. Only a control system with named lines gives a qudit two
+    drive lines: without one every place is 0."""
+    from ._system import _Line
+
+    # line_places() numbers the drive and readout lines alone, in the
+    # order site_tree() lists them among the move lines.
+    places = module.line_places() if _Line._named else None
+    found: list[tuple[int, int] | None] = []
+    number = 0
+    for entry in lines:
+        if entry[0] == "move":
+            found.append(None)
+            continue
+        place = places[number] if places is not None and number < len(places) else 0
+        number += 1
+        qudit = entry[1]
+        found.append((qudit, place) if entry[0] == "drive" and isinstance(qudit, int) else None)
+    return found
+
+
+def _by_place(machine: Any, wanted: Any) -> dict[tuple[int, int], Any]:
+    """By (qudit, place) of each qudit a drive line reaches, the place being
+    the line's among the drive lines that reach the qudit, in the order the
+    controllers list them (as ``_line_limits._stated``), ``wanted(line)``
+    where it is not ``None``."""
+    found: dict[tuple[int, int], Any] = {}
+    places: dict[int, int] = {}
+    for held in _controllers(machine):
         for line in held.drive_lines:
-            if getattr(line, "reaches_moving", False):
-                reach.update(line.qudits)
+            value = wanted(line)
+            for qudit in line.qudits:
+                place = places.get(qudit, 0)
+                places[qudit] = place + 1
+                if value is not None:
+                    found[qudit, place] = value
+    return found
+
+
+def reaching(lines: Sequence[Sequence[Any]], machine: Any, module: Any) -> frozenset[int]:
+    """The indices, among the *lines* of scheduled *module* (``site_tree``'s),
+    of the drive lines that reach qudits while they are carried: those of
+    the control system's drive lines that say so (``reaches_moving``), each
+    by line, not by qudit, as two named lines of a qudit are two lines. The
+    one set the time check, the idle windows and the check of a fill take."""
+    reach = _by_place(
+        machine, lambda line: True if getattr(line, "reaches_moving", False) else None
+    )
     if not reach:
         return frozenset()
     return frozenset(
         index
-        for index, entry in enumerate(lines)
-        if entry[0] == "drive" and isinstance(entry[1], int) and entry[1] in reach
+        for index, key in enumerate(_drive_places(lines, module))
+        if key is not None and key in reach
     )
 
 
-def named(lines: Sequence[Sequence[Any]], machine: Any) -> list[tuple[Any, ...]]:
-    """*lines* (``site_tree``'s) with each move line's name, where it has
-    one, for the messages: ``("move", index, name)``."""
+def named(lines: Sequence[Sequence[Any]], machine: Any, module: Any) -> list[tuple[Any, ...]]:
+    """*lines* (``site_tree``'s of scheduled *module*) with the name of each
+    move line, and of each drive line, where it has one, for the messages:
+    ``("move", index, name)``, ``("drive", qudit, name)``."""
     found = lines_of(machine)
+    names: dict[tuple[int, int], Any] = {}
+    places: list[tuple[int, int] | None] = []
+    from ._system import _Line
+
+    if _Line._named:
+        names = _by_place(machine, lambda line: line.name)
+        if names:
+            places = _drive_places(lines, module)
     out: list[tuple[Any, ...]] = []
-    for entry in lines:
+    for index, entry in enumerate(lines):
         if entry[0] == "move" and 0 <= entry[1] < len(found) and found[entry[1]].name:
             out.append(("move", entry[1], found[entry[1]].name))
+            continue
+        key = places[index] if index < len(places) else None
+        if key is not None and key in names:
+            out.append((entry[0], entry[1], names[key]))
         else:
             out.append(tuple(entry))
     return out
@@ -252,9 +407,9 @@ def confirm(
             "checked on a program whose calls are written out"
         ) from None
     confirmed(
-        named(lines, machine),
+        named(lines, machine, module),
         tree,
-        reaches_moving=reaching(lines, machine),
+        reaches_moving=reaching(lines, machine, module),
         clock_ghz=clock_ghz,
     )
 

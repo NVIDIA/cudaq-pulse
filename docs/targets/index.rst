@@ -45,7 +45,7 @@ systems, exports, simulation options) is written once, in
       :link-type: doc
       :link-alt: Cat Qubits
 
-      A qubit stored in two coherent states of a resonator, held by an engineered loss of photon pairs. Its storage mode and ancilla run today; the rest is planned.
+      A qubit stored in two coherent states of a resonator, held by an engineered loss of photon pairs. A program on its storage, buffer, pump and ancilla compiles for a control system and simulates today; the stabilized cat's gates and the shipped system are planned.
 
    .. grid-item-card:: Neutral Atoms
       :link: neutral_atoms/index

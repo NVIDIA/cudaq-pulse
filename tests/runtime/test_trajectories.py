@@ -271,22 +271,21 @@ def _hopping(a, b):
     return a.conj().T @ b
 
 
-def test_a_coupling_that_states_its_own_operator_is_refused_by_name():
+def test_a_coupling_that_states_its_own_operator_runs_on_trajectories():
+    """Without decay every trajectory holds the dense stepper's state (to
+    the integration error of the default step)."""
     qs = _pair(0, 0.0, 0.0).replace(couplings=[Coupling((0, 1), 2.0e6, operator=_hopping)])
-    with pytest.raises(
-        pulse.UnsupportedError,
-        match=r"^this register is simulated by trajectories, which do not take a coupling that "
-        r"states its own operator yet: couplings\[0\] \(qudits 0 and 1\) of 'pair' gives "
-        r"operator=<function _hopping at .*>; simulate it on a register small enough for the "
-        r"density matrix$",
-    ):
-        _run(qs, two_pulses_and_wait, shots_count=4)
-    # The same coupling without its operator runs there.
-    plain = qs.replace(couplings=[Coupling((0, 1), 2.0e6)])
-    assert type(_run(plain, two_pulses_and_wait, shots_count=4)) is _TrajectoryResult
-    # A density-matrix register takes it.
-    dense = qs.replace(model=_TrajectoryOscillatorModel(dense_up_to=DENSE))
-    assert type(_run(dense, two_pulses_and_wait)) is pulse.SimulationResult
+    traced = _run(qs, two_pulses_and_wait, shots_count=4)
+    assert type(traced) is _TrajectoryResult
+    model = _TrajectoryOscillatorModel(dense_up_to=DENSE)
+    dense = _run(qs.replace(model=model), two_pulses_and_wait)
+    assert type(dense) is pulse.SimulationResult
+    assert float(np.abs(traced.density_matrix - dense.density_matrix).max()) < 1e-5
+    # The term acts: it moves the state from the uncoupled pair's.
+    alone = _run(qs.replace(couplings=[]), two_pulses_and_wait, shots_count=4)
+    assert float(np.abs(traced.density_matrix - alone.density_matrix).max()) > 1e-3
+    with pytest.raises(pulse.UnsupportedError, match="backend='cpu'"):
+        _run(qs, two_pulses_and_wait, shots_count=4, backend="gpu")
 
 
 def _storage_and_buffer(dense_up_to):

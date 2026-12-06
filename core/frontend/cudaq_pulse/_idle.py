@@ -461,15 +461,16 @@ def _float_wait(kernel: Kernel[...], entry: _Entry) -> CompilationError | None:
     )
 
 
-def _reaching(lines: list[Any], options: _IdleOptions) -> frozenset[int]:
-    """The drive lines among a program's *lines* that reach qudits while a
-    move carries them, as compile() checks the program with them
-    (``_move_lines.reaching``): none in a program that moves no qudit."""
+def _reaching(lines: list[Any], options: _IdleOptions, module: Any) -> frozenset[int]:
+    """The drive lines among *lines*, those of scheduled *module*, that
+    reach qudits while a move carries them, as compile() checks the program
+    with them (``_move_lines.reaching``): none in a program that moves no
+    qudit."""
     if not any(entry[0] == "move" for entry in lines):
         return frozenset()
     from ._move_lines import reaching
 
-    return reaching(lines, options.machine)
+    return reaching(lines, options.machine, module)
 
 
 def _cycles(threshold: int | Time, clock_ghz: float) -> int:
@@ -553,7 +554,16 @@ def specialize(
         )
     module = lowered._module
     lines, items = read(module)
-    found = gaps(lines, items, _reaching(lines, options))
+    found = gaps(lines, items, _reaching(lines, options, module))
+    from ._system import _Line
+
+    if _Line._named:
+        from ._named_lines import crowded
+
+        # A qudit two drive lines of the program reach idles on neither
+        # alone: its windows are those of one line (gaps), so it has none.
+        for crowded_qudit in crowded(lines, module, options.machine):
+            found.pop(crowded_qudit, None)
     threshold, chosen = _cycles(rule.threshold, target.clock_ghz), _chosen(rule)
     forward = options.schedule in ("asap", "rcp")
     if rule.fill is None:
@@ -919,7 +929,7 @@ def _filled(
             kernel.__name__,
             options.schedule in ("asap", "rcp"),
             None if planned.pads else planned.runs,
-            _reaching(lines, options),
+            _reaching(lines, options, plain._module),
         )
     except CompilationError as error:
         if error.code == "timing" and reaches:

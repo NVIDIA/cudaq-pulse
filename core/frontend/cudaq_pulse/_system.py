@@ -91,6 +91,8 @@ _PLAYED = frozenset({"drive", "readout"})
 # controller and a control system look for them only after; a control
 # system that states none is never checked against them.
 _LIMITED: set[type] = set()
+# The classes of drive lines that reach qudits in transit (_move_lines).
+_REACHING: set[type] = set()
 # Those limits, the keywords a line and its controller state them by.
 _LINE_LIMITS = ("max_slew_per_ns", "max_frequency_offset_hz")
 
@@ -126,6 +128,11 @@ class _Line(tuple[Any, ...]):
 
     __slots__ = ()
     _role: ClassVar[str]
+    # Whether this process has made a line with a name, transition, Rabi
+    # scale or calibrations (_named_lines): until then no control system
+    # has one, and nothing looks for them. A class attribute, not a module
+    # global: the module's globals stay as they were.
+    _named: ClassVar[bool] = False
 
     if TYPE_CHECKING:
 
@@ -176,6 +183,55 @@ class _Line(tuple[Any, ...]):
             controller's (``Controller.max_frequency_offset_hz``)."""
             ...
 
+        @property
+        def reaches_moving(self) -> bool:
+            """Whether a drive on it may reach its qudits while a move
+            carries them (``DriveLine(..., reaches_moving=True)``)."""
+            ...
+
+        @property
+        def name(self) -> str | None:
+            """The name a kernel takes it by, ``get_drive_line(q,
+            line=name)``; ``None`` on a line given none."""
+            ...
+
+        @property
+        def transition(self) -> tuple[int, int] | None:
+            """The ``(lower, upper)`` levels of its qudits that a drive line
+            drives, its tone at that transition's frequency, or that a readout
+            line's probe distinguishes; ``None``: the default transition of
+            the system's model."""
+            ...
+
+        @property
+        def amplitude_scale_rad_per_ns(self) -> float | None:
+            """The Rabi rate in rad/ns of its transition for a pulse of
+            amplitude 1; ``None``: each qudit's ``Drive`` gives it."""
+            ...
+
+        @property
+        def calibrations(self) -> Mapping[Any, Any]:
+            """The calibrated pulses it holds, by gate (or by ``(gate,
+            transition)``): read-only, empty on a line given none."""
+            ...
+
+        def __new__(
+            cls,
+            qudits: int | Iterable[int],
+            delay_ns: float | Time = 0.0,
+            *,
+            max_concurrent_tones: int = 1,
+            broadcast: bool = False,
+            frequency_hz: float | None = None,
+            max_slew_per_ns: float | None = None,
+            max_frequency_offset_hz: float | None = None,
+            name: str | None = None,
+            transition: tuple[int, int] | None = None,
+            amplitude_scale_rad_per_ns: float | None = None,
+            calibrations: Mapping[Any, Any] | None = None,
+            reaches_moving: bool = False,
+        ) -> Self: ...
+
     else:
         # A line that states one of these limits is of a class of its own
         # (_line_limits), which reads them.
@@ -193,6 +249,12 @@ class _Line(tuple[Any, ...]):
             frequency, in Hz, as the line states it; ``None``: its
             controller's (``Controller.max_frequency_offset_hz``)."""
             return None
+
+        @property
+        def reaches_moving(self):
+            """Whether a drive on it may reach its qudits while a move
+            carries them (``DriveLine(..., reaches_moving=True)``)."""
+            return False
 
         @property
         def qudit(self):
@@ -234,55 +296,117 @@ class _Line(tuple[Any, ...]):
             the frequency its qudits share."""
             return self[3] if len(self) > 3 else None
 
-    def __new__(
-        cls,
-        qudits: int | Iterable[int],
-        delay_ns: float | Time = 0.0,
-        *,
-        max_concurrent_tones: int = 1,
-        broadcast: bool = False,
-        frequency_hz: float | None = None,
-        max_slew_per_ns: float | None = None,
-        max_frequency_offset_hz: float | None = None,
-    ) -> Self:
-        name = cls.__name__
-        if qudits.__class__ is not int:
-            if (
-                isinstance(qudits, bool)
-                or not isinstance(qudits, (int, Iterable))
-                or isinstance(qudits, (str, bytes))
-            ):
-                raise InvalidTypeError(
-                    f"{name} reaches a qudit or a list of qudits, by carrier index, got {qudits!r}"
-                )
-            if not isinstance(qudits, int):
-                from ._shared_lines import line
+        @property
+        def name(self):
+            """The name a kernel takes it by, ``get_drive_line(q,
+            line=name)``; ``None`` on a line given none."""
+            return None
 
-                shared: Self = line(
-                    cls, qudits, delay_ns, max_concurrent_tones, broadcast, frequency_hz
+        @property
+        def transition(self):
+            """The ``(lower, upper)`` levels of its qudits that a drive line
+            drives, its tone at that transition's frequency, or that a readout
+            line's probe distinguishes; ``None``: the default transition of
+            the system's model."""
+            return None
+
+        @property
+        def amplitude_scale_rad_per_ns(self):
+            """The Rabi rate in rad/ns of its transition for a pulse of
+            amplitude 1; ``None``: each qudit's ``Drive`` gives it."""
+            return None
+
+        @property
+        def calibrations(self):
+            """The calibrated pulses it holds, by gate (or by ``(gate,
+            transition)``): read-only, empty on a line given none."""
+            return MappingProxyType({})
+
+        def __new__(
+            cls,
+            qudits,
+            delay_ns=0.0,
+            *,
+            max_concurrent_tones=1,
+            broadcast=False,
+            frequency_hz=None,
+            max_slew_per_ns=None,
+            max_frequency_offset_hz=None,
+            **extras,
+        ):
+            if extras:
+                if "reaches_moving" in extras:
+                    # A line that reaches qudits in transit is of a class of
+                    # its own (_move_lines), made around the line the other
+                    # keywords give.
+                    from ._move_lines import reaching_line
+
+                    flag = extras.pop("reaches_moving")
+                    made = cls(
+                        qudits,
+                        delay_ns,
+                        max_concurrent_tones=max_concurrent_tones,
+                        broadcast=broadcast,
+                        frequency_hz=frequency_hz,
+                        max_slew_per_ns=max_slew_per_ns,
+                        max_frequency_offset_hz=max_frequency_offset_hz,
+                        **extras,
+                    )
+                    return made if flag is False else reaching_line(made, flag)
+                # A name, transition, Rabi scale or calibrations: a line of a
+                # class made on first use (_named_lines), and of one made
+                # from that where it states a limit as well (_line_limits).
+                from ._named_lines import line
+
+                named: Self = line(
+                    cls, qudits, delay_ns, max_concurrent_tones, broadcast, frequency_hz, extras
                 )
                 if max_slew_per_ns is not None or max_frequency_offset_hz is not None:
                     from ._line_limits import limited
 
-                    shared = limited(shared, max_slew_per_ns, max_frequency_offset_hz)
-                return shared
-            qudits = int(qudits)
-        if qudits < 0:
-            raise InvalidValueError(f"{name} has a negative carrier index {qudits}")
-        if max_concurrent_tones is not _ONE_TONE:
-            from ._shared_lines import tone_count
+                    named = limited(named, max_slew_per_ns, max_frequency_offset_hz)
+                return named
+            name = cls.__name__
+            if qudits.__class__ is not int:
+                if (
+                    isinstance(qudits, bool)
+                    or not isinstance(qudits, (int, Iterable))
+                    or isinstance(qudits, (str, bytes))
+                ):
+                    raise InvalidTypeError(
+                        f"{name} reaches a qudit or a list of qudits, by carrier index, got "
+                        f"{qudits!r}"
+                    )
+                if not isinstance(qudits, int):
+                    from ._shared_lines import line
 
-            tone_count(name, qudits, max_concurrent_tones)
-        if delay_ns.__class__ is not float or not 0.0 <= delay_ns < math.inf:
-            delay_ns = _delay_ns(delay_ns, f"{name}({qudits}).delay_ns")
-        if max_slew_per_ns is not None or max_frequency_offset_hz is not None:
-            from ._line_limits import limited
+                    shared: Self = line(
+                        cls, qudits, delay_ns, max_concurrent_tones, broadcast, frequency_hz
+                    )
+                    if max_slew_per_ns is not None or max_frequency_offset_hz is not None:
+                        from ._line_limits import limited
 
-            stated: Self = limited(
-                tuple.__new__(cls, (qudits, delay_ns)), max_slew_per_ns, max_frequency_offset_hz
-            )
-            return stated
-        return tuple.__new__(cls, (qudits, delay_ns))
+                        shared = limited(shared, max_slew_per_ns, max_frequency_offset_hz)
+                    return shared
+                qudits = int(qudits)
+            if qudits < 0:
+                raise InvalidValueError(f"{name} has a negative carrier index {qudits}")
+            if max_concurrent_tones is not _ONE_TONE:
+                from ._shared_lines import tone_count
+
+                tone_count(name, qudits, max_concurrent_tones)
+            if delay_ns.__class__ is not float or not 0.0 <= delay_ns < math.inf:
+                delay_ns = _delay_ns(delay_ns, f"{name}({qudits}).delay_ns")
+            if max_slew_per_ns is not None or max_frequency_offset_hz is not None:
+                from ._line_limits import limited
+
+                stated: Self = limited(
+                    tuple.__new__(cls, (qudits, delay_ns)),
+                    max_slew_per_ns,
+                    max_frequency_offset_hz,
+                )
+                return stated
+            return tuple.__new__(cls, (qudits, delay_ns))
 
     def __eq__(self, other: object) -> bool:
         if other.__class__ is not self.__class__:
@@ -363,7 +487,30 @@ class DriveLine(_Line):
     the slew is that of the sum of their tones. ``math.inf`` states no
     limit, in place of the controller's. A drive past either is a
     ``ControllerLimitError`` naming the line, the limit, the drive and its
-    time. No export lists them."""
+    time. No export lists them.
+
+    A line may be named, ``DriveLine([0, 1, 2], broadcast=True,
+    name="raman")``, and a kernel takes it by name,
+    ``get_drive_line(line="raman")``. Two drive lines may reach one qudit,
+    on one controller with one delay, at most one of them without a name
+    (the qudit's own, which ``get_drive_line(q)`` takes): a qutrit's 0-1
+    line and its 1-2 line, ``0`` and ``DriveLine(0, name="ef",
+    transition=(1, 2))``, the second taken with
+    ``get_drive_line(q, line="ef")``. ``transition=`` is the ``(lower,
+    upper)`` levels it drives: its tone is at that transition's frequency.
+    ``amplitude_scale_rad_per_ns=`` is the Rabi rate in rad/ns of that
+    transition for a pulse of amplitude 1, and ``calibrations=``, by gate
+    as a qudit's (a gate given alone being of the line's transition), are
+    the pulses ``line.get_calibration(gate)`` gives. Each wins over the
+    qudit's ``Drive`` and calibrations, which are used where the line gives
+    none (a broadcast line takes its qudits' calibration when they all
+    publish the same one).
+
+    ``reaches_moving=True`` says that a drive on the line reaches its qudits
+    while a move line carries them (``MoveLine``): a drive on any other line
+    whose qudits a move carries while it plays is a ``CompilationError``
+    naming the qudits and the move line. Only drive lines say it. A system
+    file holds it in the line's entry as ``"reaches_moving": true``."""
 
     __slots__ = ()
     _role = "drive"
@@ -375,7 +522,10 @@ class ReadoutLine(_Line):
     12 ns early. A bare carrier index in ``readout_lines`` is an undelayed
     ``ReadoutLine``. A feedline reading out several qudits is shared:
     ``ReadoutLine([0, 1, 2, 3], max_concurrent_tones=4)`` plays up to four
-    readout tones at once (1 by default, at most the qudits it reaches)."""
+    readout tones at once (1 by default, at most the qudits it reaches).
+    ``name=`` names it, as a ``DriveLine``'s: ``get_readout_line(q,
+    line="feed")``; ``transition=`` says which levels its probe
+    distinguishes."""
 
     __slots__ = ()
     _role = "readout"
@@ -500,11 +650,26 @@ _NO_DELAY = repeat(0.0)
 
 
 def _lines_data(lines: Sequence[Any]) -> list[Any]:
-    """*lines* as a system file holds them: undelayed dedicated ones as
-    carrier indices (a shared line's item 1 is never 0)."""
+    """*lines* as a controller export lists them: undelayed dedicated ones
+    as carrier indices (a shared line's item 1 is never 0), each other one
+    as its plain line (``_plain_data``)."""
     if any(map(_DELAY, lines)):
-        return [line._data() for line in lines]
+        return [_plain_data(line) for line in lines]
     return list(map(_QUDIT, lines))
+
+
+def _plain_data(line: Any) -> Any:
+    """*line* as a system file holds a line without a name, transition,
+    Rabi scale, calibrations, output limits or ``reaches_moving``: what
+    the controller exports write of it, whatever it states besides (a
+    system file holds those: ``Controller.as_dict``). The first ``_data``
+    of a line class along its class's order: the classes that add those
+    are made beside a line class, and none of them is one."""
+    for cls in type(line).__mro__:
+        found = cls.__dict__.get("_data")
+        if found is not None and issubclass(cls, _Line):
+            return found(line)
+    raise AssertionError(f"{type(line).__name__} has no _data")
 
 
 def _delay_ns(given: Any, where: str) -> float:
@@ -563,6 +728,12 @@ def _lines(value: Iterable[Any], name: str, cls: type[_Line]) -> tuple[Any, ...]
 
         reached_once(lines, cls)
     elif len(set(carriers)) != len(carriers):
+        if _Line._named:
+            from ._named_lines import reached_by_named
+
+            # Lines of one qudit that each have a name, a kernel picks by it.
+            if reached_by_named(lines, cls):
+                return tuple(lines)
         raise InvalidValueError(f"Controller.{name} lists a carrier twice: {carriers}")
     return tuple(lines)
 
@@ -1373,10 +1544,21 @@ class Controller:
         data = self._as_limits()
         if self.peer_latency_cycles is None:
             del data["peer_latency_cycles"]
+        if _Line._named and (self.drive_lines or self.readout_lines):
+            # Lines with a name, transition, Rabi scale or calibrations
+            # (_named_lines) write them here, never in the exports.
+            drive: Sequence[Any] = self.drive_lines
+            readout: Sequence[Any] = self.readout_lines
+            data["drive_lines"] = [line._data() for line in drive]
+            data["readout_lines"] = [line._data() for line in readout]
         if self._analog:
             from ._line_limits import file_data
 
             file_data(self, data)
+        if _REACHING and not _REACHING.isdisjoint(map(type, self.drive_lines)):
+            from ._move_lines import file_data as reaching_data
+
+            reaching_data(self, data)
         return data
 
     def _as_limits(self) -> dict[str, Any]:
@@ -1830,6 +2012,13 @@ class ControlSystem:
             problems = _structure_problems(
                 self, "", repeated, controllers, controllers, controllers
             )
+        if _Line._named:
+            from ._named_lines import system_problems
+
+            # Lines with a name, transition, Rabi scale or calibrations:
+            # checked, and with any, the model that compiles for them.
+            more, _MachineModel = system_problems(self, controllers, _MachineModel)  # type: ignore[misc]  # noqa: N806
+            problems = [*problems, *more]
         if problems:
             raise QuantumSystemDefinitionError(
                 f"{_count(len(problems), 'problem')} in the control system",
@@ -2394,7 +2583,7 @@ class ControlSystem:
                 return self
             import dataclasses
 
-            if self._shares:
+            if self._shares or _Line._named:
                 from ._shared_lines import undelayed
 
                 controllers = undelayed(self.controllers)
@@ -3020,7 +3209,9 @@ def _structure_problems(
         first: dict[int, int] = {}
         for index, controller in enumerate(controllers):
             for position, carrier in enumerate(map(_QUDIT, getattr(controller, role))):
-                if carrier in first:
+                # Two lines of one qudit on one controller are named ones
+                # (Controller checked them).
+                if carrier in first and first[carrier] != index:
                     problems.append(
                         Problem(
                             f"qudit {carrier}'s {role[:-6]} line is also on "
@@ -3874,9 +4065,15 @@ class _Reader:
         "delay_ns": 4.0}``, or a shared line ``{"qudits": [0, 1, 2, 3],
         "max_concurrent_tones": 4, "delay_ns": 12.0}``; either with the
         limits of its output it states (``"max_slew_per_ns"``,
-        ``"max_frequency_offset_hz"``)."""
+        ``"max_frequency_offset_hz"``) and, on a drive line,
+        ``"reaches_moving": true``."""
         if not isinstance(data, Mapping):
             return data
+        # A line's own name and transition, and a drive line's Rabi scale and
+        # calibrations (_named_lines).
+        own: tuple[str, ...] = ("name", "transition")
+        if cls is not ReadoutLine:
+            own += ("amplitude_scale_rad_per_ns", "calibrations")
         if "qudits" in data:
             known = (
                 "qudits",
@@ -3885,18 +4082,28 @@ class _Reader:
                 "broadcast",
                 "frequency_hz",
                 *_LINE_LIMITS,
+                "reaches_moving",
+                *own,
             )
             entry = self.mapping(data, path, known)
             if entry is None:
                 return None
-            return self.build(
-                path, cls, **_infinite_limits({k: v for k, v in entry.items() if k in known})
+            given = {k: v for k, v in entry.items() if k in known}
+        else:
+            entry = self.mapping(
+                data, path, ("qudit", "delay_ns", *_LINE_LIMITS, *own, "reaches_moving")
             )
-        entry = self.mapping(data, path, ("qudit", "delay_ns", *_LINE_LIMITS))
-        if entry is None or self.missing(entry, path, {"qudit": "give its qudit, as 5"}):
-            return None
-        given = _infinite_limits(dict(entry))
-        return self.build(path, cls, qudits=given.pop("qudit"), **given)
+            if entry is None or self.missing(entry, path, {"qudit": "give its qudit, as 5"}):
+                return None
+            given = dict(entry)
+            given["qudits"] = given.pop("qudit")
+        if "transition" in given and isinstance(given["transition"], list):
+            given["transition"] = tuple(given["transition"])
+        if "calibrations" in given:
+            given["calibrations"] = self.calibrations(
+                given["calibrations"], f"{path}.calibrations", "qudit"
+            )
+        return self.build(path, cls, **_infinite_limits(given))
 
     def control_system(self, data: Any, path: str) -> ControlSystem | None:
         system = self.mapping(data, path, _CONTROL_KEYS)

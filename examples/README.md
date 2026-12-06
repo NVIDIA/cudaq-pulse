@@ -51,6 +51,7 @@ it.
 | [`isa_lowering/toy_isa.py`](isa_lowering/toy_isa.py) | Lowering to a toy controller instruction set: timestep, waveform table, oscillators, a shared feedline, feedback across two controllers, a decoder call | CPU |
 | [`23_define_a_qpu.py`](23_define_a_qpu.py) | Define a QPU: two controllers from a description, a feedback link between them, compile checks and a system file | CPU |
 | [`30_control_systems_compared.py`](30_control_systems_compared.py) | One QPU under five control systems defined in the file: the length of an active reset and of a surface-code round, the reset's ground-state population and a data qubit's idle error | CPU, simulates |
+| [`32_qutrit_second_line.py`](32_qutrit_second_line.py) | A qutrit with two named drive lines, the second on its 1-2 transition with its own Rabi rate: the two lines in the export and the 1-2 Rabi oscillation | CPU, simulates |
 | [`29_waveform_envelopes.py`](29_waveform_envelopes.py) | The samples each built-in envelope plays, from `sample_waveform`, printed and plotted | CPU |
 | [`neutral_atom/drive_line_slew.py`](neutral_atom/drive_line_slew.py) | A drive line that limits how fast its output may change: a square pulse refused at compile time, a Gaussian of the same area kept | CPU |
 | [`transmon/transmon_surface17_multiplexed_readout.py`](transmon/transmon_surface17_multiplexed_readout.py) | One readout feedline shared by four qudits: the tones it plays at once, and its tone slots in the controller export | CPU |

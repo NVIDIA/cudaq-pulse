@@ -12,7 +12,9 @@ them from the control system it is given). A line that states one is of a
 class of its own, made here; only a process that states one loads this
 module, and only a control system that states one is checked against them.
 ``math.inf`` states no limit: on a line under a controller's limit, the line
-has none.
+has none. Each line has limits of its own: two named lines of one qudit
+are two outputs, and a line that states its transition is measured from
+that transition's tone.
 
 How a slew is measured, for every kind of waveform alike: the envelope is
 sampled at the rate its line plays samples at (``Controller.sample_rate_ghz``,
@@ -151,21 +153,33 @@ class _Limited(tuple[Any, ...]):
         return self._limits[1]
 
     def _plain(self) -> Any:
-        """The line without its limits."""
-        return tuple.__new__(self._base, tuple(self))
+        """The line without its limits (with its name, transition, Rabi
+        scale and calibrations, where it has them: ``_named_lines``)."""
+        plain: Any = tuple.__new__(self._base, tuple(self))
+        extras = getattr(self, "_extras", None)
+        if extras is not None:
+            plain._extras = extras
+        return plain
 
     def __eq__(self, other: object) -> bool:
         if other.__class__ is not self.__class__:
             return NotImplemented
         assert isinstance(other, _Limited)
-        return tuple.__eq__(self, other) and self._limits == other._limits
+        return (
+            tuple.__eq__(self, other)
+            and self._limits == other._limits
+            and getattr(self, "_extras", None) == getattr(other, "_extras", None)
+        )
 
     def __ne__(self, other: object) -> bool:
         equal = self.__eq__(other)
         return equal if equal is NotImplemented else not equal
 
     def __hash__(self) -> int:
-        return hash((tuple.__hash__(self), self._limits))
+        extras = getattr(self, "_extras", None)
+        if extras is None:
+            return hash((tuple.__hash__(self), self._limits))
+        return hash((tuple.__hash__(self), self._limits, extras))
 
     def __repr__(self) -> str:
         text = repr(self._plain())
@@ -227,6 +241,11 @@ def limited(line: _Line, slew: Any, offset: Any) -> Any:
         _checked(offset, "max_frequency_offset_hz", owner, zero=True),
     )
     plain = tuple.__new__(base, tuple(line))
+    # A line with a name, transition, Rabi scale or calibrations: its base
+    # is of the class _named_lines made, and it keeps them.
+    extras = getattr(line, "_extras", None)
+    if extras is not None:
+        plain._extras = extras
     if limits == (None, None):
         return plain
     cls = _CLASSES.get(base)
@@ -237,11 +256,17 @@ def limited(line: _Line, slew: Any, offset: Any) -> Any:
             {"__module__": base.__module__, "__qualname__": base.__qualname__, "_base": base},
         )
         _CLASSES[base] = cls
+        if extras is not None:
+            from ._named_lines import _BASES
+
+            _BASES[cls] = _BASES[base]
         from ._system import _LIMITED
 
         _LIMITED.add(cls)
     made: Any = tuple.__new__(cls, tuple(plain))
     made._limits = limits
+    if extras is not None:
+        made._extras = extras
     return made
 
 
@@ -279,12 +304,24 @@ class _Stated:
     it, ``DriveLine`` or ``Controller``, and the controller's label in a
     control system of several."""
 
-    __slots__ = ("slew", "slew_by", "offset", "offset_by", "rate_ghz", "label", "frequency_hz")
+    __slots__ = (
+        "slew",
+        "slew_by",
+        "offset",
+        "offset_by",
+        "rate_ghz",
+        "label",
+        "frequency_hz",
+        "transition",
+        "name",
+    )
 
     def __init__(self, line: Any, controller: Controller, rate_ghz: float, label: str) -> None:
         own_slew = None if line is None else line.max_slew_per_ns
         own_offset = None if line is None else line.max_frequency_offset_hz
         self.frequency_hz = None if line is None else line.frequency_hz
+        self.transition = None if line is None else line.transition
+        self.name = None if line is None else line.name
         slew = controller.max_slew_per_ns if own_slew is None else own_slew
         offset = controller.max_frequency_offset_hz if own_offset is None else own_offset
         # math.inf: the line states that it has no limit.
@@ -298,14 +335,17 @@ class _Stated:
 
 def _stated(
     controllers: Sequence[Controller], program_ghz: float
-) -> tuple[dict[int, _Stated], _Stated | None]:
-    """By the carrier index of each qudit a drive line reaches, the limits
-    the line plays under, where it has one (one object for all the qudits
-    of one line); and for a controller that plays every line (one that lists
-    none), its limits for all of them."""
+) -> tuple[dict[tuple[int, int], _Stated], _Stated | None]:
+    """By (carrier index, place) of each qudit a drive line reaches, the
+    place being the line's among the drive lines that reach the qudit, in
+    the order the controllers list them (``_named_lines._Spec.numbers``),
+    the limits the line plays under, where it has one (one object for all
+    the qudits of one line); and for a controller that plays every line
+    (one that lists none), its limits for all of them."""
     from ._system import _label
 
-    by_qudit: dict[int, _Stated] = {}
+    by_line: dict[tuple[int, int], _Stated] = {}
+    places: dict[int, int] = {}
     every: _Stated | None = None
     several = len(controllers) > 1
     for index, controller in enumerate(controllers):
@@ -323,11 +363,36 @@ def _stated(
         lines: Sequence[Any] = controller.drive_lines
         for line in lines:
             limits = _Stated(line, controller, rate, label)
-            if limits.slew is None and limits.offset is None:
-                continue
+            stated = limits.slew is not None or limits.offset is not None
             for qudit in line.qudits:
-                by_qudit[qudit] = limits
-    return by_qudit, every
+                place = places.get(qudit, 0)
+                places[qudit] = place + 1
+                if stated:
+                    by_line[qudit, place] = limits
+    return by_line, every
+
+
+def _of_lines(
+    lowered: ScheduledKernel,
+    lines: Sequence[Any],
+    by_line: Mapping[tuple[int, int], _Stated],
+    every: _Stated | None,
+) -> dict[int, _Stated]:
+    """By walk line of *lowered*, a drive line's limits, where it has
+    any: a qudit reaches two drive lines only where they are named,
+    and the module gives each acquisition its line's place there."""
+    from ._system import _Line
+
+    places = lowered._concrete().line_places() if _Line._named else None
+    found: dict[int, _Stated] = {}
+    for number, line in enumerate(lines):
+        if line["role"] != "drive":
+            continue
+        place = places[number] if places is not None and number < len(places) else 0
+        limits = by_line.get((line["qudit"], place), every)
+        if limits is not None:
+            found[number] = limits
+    return found
 
 
 class _Played:
@@ -573,8 +638,8 @@ def _violations(lowered: ScheduledKernel, controller: Controller | None) -> tupl
     else:
         return [], True
     program_ghz = lowered.quantum_system.clock_ghz
-    by_qudit, every = _stated(controllers, program_ghz)
-    if not by_qudit and every is None:
+    by_line, every = _stated(controllers, program_ghz)
+    if not by_line and every is None:
         return [], True
     if lowered._role is not None and lowered._unbound():
         # Which line a runtime qudit plays on is known per call.
@@ -596,7 +661,7 @@ def _violations(lowered: ScheduledKernel, controller: Controller | None) -> tupl
             if not (
                 not _tones_change_in_loops(lowered)
                 and _summable(tree, events, None)
-                and _apart_outputs(tree, events, lines, by_qudit, every)
+                and _apart_outputs(tree, events, _of_lines(lowered, lines, by_line, every), every)
                 and _materialized(tree, events, 0, (), played, _Phases(phases))
             ):
                 phases = []
@@ -614,27 +679,30 @@ def _violations(lowered: ScheduledKernel, controller: Controller | None) -> tupl
             on_line.setdefault(p.event["line"], []).append(p)
     exact = True
     samples: dict[Any, Any] = {}
+    # The frequencies of the lines' own tones, read once (``_own_tone``).
+    tones: list[Any] = []
+    of_line = _of_lines(lowered, lines, by_line, every)
     # By output (a line's limits; a line of its own per qudit under a
     # controller that plays every line): the walk lines that play on it.
     outputs: dict[Any, list[int]] = {}
     for number, mine in sorted(on_line.items()):
         line = lines[number]
-        limits = by_qudit.get(line["qudit"], every)
+        limits = of_line.get(number)
         if limits is None:
             continue
-        named = f"{limits.label}line {number} (drive of qudit {line['qudit']})"
+        named = _said(limits, number, line["qudit"])
         if limits.slew is not None:
             outputs.setdefault(number if limits is every else id(limits), []).append(number)
             spc = Fraction(repr(limits.rate_ghz)) / Fraction(repr(program_ghz))
             known = _slews(named, mine, limits, spc, samples, values, None)
             exact = exact and known
         if limits.offset is not None:
-            reference = _reference(lowered, limits, line["qudit"])
+            reference = _reference(lowered, limits, line["qudit"], number, tones)
             known = _offsets(named, mine, limits, reference, values)
             exact = exact and known
     for numbers in outputs.values():
         if len(numbers) > 1:
-            _together(lowered, numbers, on_line, lines, by_qudit, every, samples)
+            _together(lowered, numbers, on_line, lines, of_line, samples)
     found: list[Any] = []
     replicated = False
     for _, mine in sorted(on_line.items()):
@@ -687,28 +755,54 @@ def _assembled(items: list[tuple[tuple[Any, ...], list[Any]]], depth: int) -> li
 def _apart_outputs(
     tree: list[Any],
     events: Sequence[Mapping[str, Any]],
-    lines: Sequence[Any],
-    by_qudit: Mapping[int, _Stated],
+    of_line: Mapping[int, _Stated],
     every: _Stated | None,
 ) -> bool:
     """Whether each output that several walk lines play on (a shared line)
     plays the drives of a kept loop alone while it runs (``_alone_in_time``)."""
     shared: dict[int, set[int]] = {}
-    for number, line in enumerate(lines):
-        if line["role"] != "drive":
-            continue
-        limits = by_qudit.get(line["qudit"])
-        if limits is not None and limits is not every and limits.slew is not None:
+    for number, limits in of_line.items():
+        if limits is not every and limits.slew is not None:
             shared.setdefault(id(limits), set()).add(number)
     return all(_alone_in_time(tree, events, group) for group in shared.values() if len(group) > 1)
 
 
-def _reference(lowered: ScheduledKernel, limits: _Stated, qudit: int) -> float:
-    """The frequency of the drive line of *qudit*: the one a broadcast line
-    states, else the frequency its qudit's 0-1 drive tone starts every shot
-    at (as an export's ``native_frequency_hz``)."""
+def _said(limits: _Stated, number: int, qudit: int) -> str:
+    """Walk line *number*, a drive line of *qudit*, as a refusal names it:
+    by its name where it has one."""
+    if limits.name is not None:
+        return f"{limits.label}drive line {limits.name!r} of qudit {qudit} (line {number})"
+    return f"{limits.label}line {number} (drive of qudit {qudit})"
+
+
+def _own_tone(
+    lowered: ScheduledKernel, limits: _Stated, number: int, tones: list[Any]
+) -> float | None:
+    """The frequency of walk line *number*'s own tone where its line states
+    a transition (as the export's ``native_frequency_hz`` of such a line),
+    else ``None``. *tones* holds the module's ``line_frequencies()`` once
+    read: one walk of the module per check, not one per line."""
+    if limits.transition is None:
+        return None
+    if not tones:
+        tones.append(lowered._concrete().line_frequencies())
+    found = tones[0]
+    hz = found[number] if number < len(found) else None
+    return None if hz is None else float(hz)
+
+
+def _reference(
+    lowered: ScheduledKernel, limits: _Stated, qudit: int, number: int, tones: list[Any]
+) -> float:
+    """The frequency of walk line *number*, a drive line of *qudit*: the
+    one a broadcast line states, else that of the line's own tone where it
+    states a transition, else the frequency its qudit's 0-1 drive tone
+    starts every shot at (as an export's ``native_frequency_hz``)."""
     if limits.frequency_hz is not None:
         return float(limits.frequency_hz)
+    own = _own_tone(lowered, limits, number, tones)
+    if own is not None:
+        return own
     _, drive, _ = lowered.quantum_system._frequency_tables(qudit + 1)
     return float(drive[qudit])
 
@@ -865,8 +959,7 @@ def _together(
     numbers: list[int],
     on_line: Mapping[int, list[_Played]],
     lines: Sequence[Any],
-    by_qudit: Mapping[int, _Stated],
-    every: _Stated | None,
+    of_line: Mapping[int, _Stated],
     samples: dict[Any, Any],
 ) -> None:
     """The steps of one output that several walk lines play on (the qudits
@@ -882,8 +975,8 @@ def _together(
     at: dict[int, dict[int, list[Any]]] = {}
     for number in numbers:
         line = lines[number]
-        limits = by_qudit.get(line["qudit"], every)
-        assert limits is not None and limits.slew is not None
+        limits = of_line[number]
+        assert limits.slew is not None
         spc = Fraction(repr(limits.rate_ghz)) / Fraction(repr(program_ghz))
         mine: list[Any] = []
         # The violations of each drive alone were noted by the first pass.
@@ -907,15 +1000,15 @@ def _together(
         number = min(chosen)
         size, _, p, where, _ = chosen[number]
         line = lines[number]
-        limits = by_qudit.get(line["qudit"], every)
-        assert limits is not None and limits.slew is not None
+        limits = of_line[number]
+        assert limits.slew is not None
         if not _over(total * limits.rate_ghz, limits.slew):
             continue
         largest_alone = max((s[0] for s in chosen.values() if s[4]), default=0.0)
         if not _over(total, largest_alone):
             continue
         others = sorted(lines[n]["qudit"] for n in chosen if n != number)
-        named = f"{limits.label}line {number} (drive of qudit {line['qudit']})"
+        named = _said(limits, number, line["qudit"])
         bound = f"the line plays at most {limits.slew:g} per ns ({limits.slew_by}.max_slew_per_ns)"
         p.texts.append(
             (

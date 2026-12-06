@@ -119,6 +119,10 @@ def reached_once(lines: Sequence[_Line], cls: type[_Line]) -> None:
         for qudit in found.qudits:
             seen = first.setdefault(qudit, found)
             if seen is not found:
+                if seen.name is not None or found.name is not None:
+                    # Lines of one qudit, at most one without a name (the
+                    # qudit's own): a kernel picks the others by name.
+                    continue
                 if len(seen) == 2 and len(found) == 2:
                     raise InvalidValueError(
                         f"Controller.{cls._role}_lines lists a carrier twice: {qudit}"
@@ -199,6 +203,10 @@ def reach_problems(system: ControlSystem, prefix: str) -> list[Problem]:
                     continue
                 other, line = seen
                 path = f"{prefix}controllers[{index}].{role}_lines[{position}]"
+                if line.name is not None or each.name is not None:
+                    # Named lines of one qudit (_named_lines checks them, on
+                    # one controller or two).
+                    continue
                 if len(line) > 2 or len(each) > 2:
                     problems.append(
                         Problem(
@@ -245,7 +253,10 @@ def undelayed(controllers: Sequence[Controller]) -> list[Controller]:
     import dataclasses
 
     def plain(lines: Sequence[Any]) -> list[Any]:
-        return [each[0] if len(each) == 2 else each._undelayed() for each in lines]
+        # A line with a name keeps it (_named_lines).
+        return [
+            each[0] if len(each) == 2 and each.name is None else each._undelayed() for each in lines
+        ]
 
     return [
         dataclasses.replace(
@@ -279,30 +290,79 @@ class Physical:
         )
 
 
+class _Shared(dict[tuple[str, int], Physical]):
+    """By (role, qudit), the shared line of a control system reaching it;
+    and by (role, qudit, place), the place being the line's among the lines
+    of its role that reach the qudit in the order the controllers list them
+    (``_named_lines._Spec.numbers``), the same (``places``). ``mixed`` says
+    that a qudit a shared line reaches has another line of the role, which
+    only a control system with named lines gives: a handle is then told by
+    its place (``line_places``), not by its qudit."""
+
+    __slots__ = ("mixed", "places")
+    places: dict[tuple[str, int, int], Physical]
+    mixed: bool
+
+
 def physical(system: ControlSystem) -> Mapping[tuple[str, int], Physical] | None:
-    """By (role, qudit), the shared line of *system* reaching it; ``None``
-    when every line is dedicated. Made once per system."""
+    """By (role, qudit), the shared line of *system* reaching it (a
+    ``_Shared``); ``None`` when every line is dedicated. Made once per
+    system."""
     cache = system.__dict__
     try:
         return cache["_shared_lines"]  # type: ignore[no-any-return]
     except KeyError:
         pass
-    found: dict[tuple[str, int], Physical] = {}
+    found = _Shared()
+    found.places = {}
+    counts: dict[tuple[str, int], int] = {}
+    several = len(system.controllers) > 1
     for owner, controller in enumerate(system.controllers):
         for lines in (controller.drive_lines, controller.readout_lines):
             for position, each in enumerate(cast("Sequence[_Line]", lines)):
+                shared = None
                 # A broadcast line (four items) has one tone: nothing is shared.
                 if len(each) == 3:
                     # Its controller's own violations show the model where
                     # the system has several controllers.
-                    several = len(system.controllers) > 1
                     model = controller.model if several else None
                     shared = Physical(each, owner, position, model)
-                    for qudit in shared.qudits:
-                        found[(shared.role, qudit)] = shared
+                for qudit in each.qudits:
+                    key = (each._role, qudit)
+                    place = counts.get(key, 0)
+                    counts[key] = place + 1
+                    if shared is not None:
+                        found[key] = shared
+                        found.places[(*key, place)] = shared
+    found.mixed = any(counts[key] > 1 for key in found)
     result = found or None
     object.__setattr__(system, "_shared_lines", result)
     return result
+
+
+def places_of(shared: Mapping[tuple[str, int], Physical], lowered: Any) -> Sequence[int] | None:
+    """Each line's place on its qudit (``line_places``) of the module of
+    *lowered*, where the shared lines of *shared* need it to tell a qudit's
+    handles apart (``_Shared.mixed``); else ``None``."""
+    if lowered is None or not getattr(shared, "mixed", False):
+        return None
+    return list(lowered._concrete().line_places())
+
+
+def on_lines(
+    shared: Mapping[tuple[str, int], Physical],
+    handles: Sequence[tuple[str, int]],
+    places: Sequence[int] | None,
+) -> list[Physical | None]:
+    """By handle (*handles*, (role, qudit) by line number), its shared line,
+    or ``None``: by its place on its qudit where *places* are given."""
+    if places is None:
+        return [shared.get(handle) for handle in handles]
+    by_place = cast("_Shared", shared).places
+    return [
+        by_place.get((role, qudit, places[n] if n < len(places) else 0))
+        for n, (role, qudit) in enumerate(handles)
+    ]
 
 
 # ── Checks ──────────────────────────────────────────────────────────────────
@@ -312,26 +372,31 @@ _PLAYED = frozenset({"drive", "readout"})
 
 
 def _groups(
-    shared: Mapping[tuple[str, int], Physical], lines: Sequence[Mapping[str, Any]]
+    shared: Mapping[tuple[str, int], Physical],
+    lines: Sequence[Mapping[str, Any]],
+    places: Sequence[int] | None = None,
 ) -> list[tuple[Physical, frozenset[int]]]:
     """Each shared line the program's format /1 *lines* (its handles) play,
-    with those handles' indices, in order of first use."""
+    with those handles' indices, in order of first use (*places*:
+    ``places_of``)."""
     found: dict[Physical, set[int]] = {}
-    for entry in lines:
-        line = shared.get((entry["role"], entry["qudit"]))
+    handles = [(entry["role"], entry["qudit"]) for entry in lines]
+    for entry, line in zip(lines, on_lines(shared, handles, places), strict=True):
         if line is not None:
             found.setdefault(line, set()).add(entry["line"])
     return [(line, frozenset(handles)) for line, handles in found.items()]
 
 
 def _sharing(
-    shared: Mapping[tuple[str, int], Physical], lines: Sequence[Mapping[str, Any]]
+    shared: Mapping[tuple[str, int], Physical],
+    lines: Sequence[Mapping[str, Any]],
+    places: Sequence[int] | None = None,
 ) -> tuple[list[Physical], dict[int, int]]:
     """The shared lines of ``_groups`` that two or more handles play, and the
     position in that list of each of their handles."""
     found: list[Physical] = []
     of: dict[int, int] = {}
-    for line, handles in _groups(shared, lines):
+    for line, handles in _groups(shared, lines, places):
         if len(handles) > 1:
             of.update(dict.fromkeys(handles, len(found)))
             found.append(line)
@@ -727,7 +792,7 @@ def violations(
         # Its lines of several qudits are broadcast lines: one tone each.
         return []
     found: list[str] = []
-    sharing, of = _sharing(shared, lines)
+    sharing, of = _sharing(shared, lines, places_of(shared, lowered))
     each: list[list[Mapping[str, Any]]] = [[] for _ in sharing]
     for e in events:
         k = _timed_on(e, of)
@@ -775,7 +840,7 @@ def _program_tones(
     from .controller import _walk
 
     lines, events, _, _, _ = _walk(lowered, values=False, waveforms=False)
-    sharing, of = _sharing(shared, lines)
+    sharing, of = _sharing(shared, lines, places_of(shared, lowered))
     each: list[list[Mapping[str, Any]]] = [[] for _ in sharing]
     for e in events:
         k = _timed_on(e, of)
@@ -838,7 +903,7 @@ def _rolled_tones(
     )
     if periods or not segments:
         return None
-    sharing, of = _sharing(shared, lines)
+    sharing, of = _sharing(shared, lines, places_of(shared, lowered))
     each: dict[int, list[Any]] = {k: [] for k in sliding}
     for e in events:
         k = _timed_on(e, of)
@@ -934,7 +999,7 @@ def summarized(
     tree, _ = _loops._tree(events, repeats, periods)
     budget = _loops._Budget()
     found: list[str] = []
-    sharing, of = _sharing(shared, lines)
+    sharing, of = _sharing(shared, lines, places_of(shared, lowered))
     # Tones that can slide (see ``violations``) are counted from the trips
     # the walk lists and the rest as blocks, else from every copy.
     slid: dict[int, list[str]] = {}
@@ -1331,7 +1396,10 @@ def _insert(entry: dict[str, Any], after: str, added: Sequence[tuple[str, Any]])
 
 
 def flat(
-    system: ControlSystem, lines: Sequence[dict[str, Any]], events: Sequence[dict[str, Any]]
+    system: ControlSystem,
+    lines: Sequence[dict[str, Any]],
+    events: Sequence[dict[str, Any]],
+    lowered: Any = None,
 ) -> dict[int, int]:
     """Format /1 *lines* and *events* (every execution) of a program on
     *system*, written with its shared lines, in place: each line (handle)
@@ -1342,7 +1410,9 @@ def flat(
     shared = physical(system)
     if shared is None:
         return {}
-    on = [shared.get((entry["role"], entry["qudit"])) for entry in lines]
+    on = on_lines(
+        shared, [(entry["role"], entry["qudit"]) for entry in lines], places_of(shared, lowered)
+    )
     if not any(on):
         return {}
     for entry, line in zip(lines, on, strict=True):
@@ -1618,7 +1688,33 @@ def _tone_slots(
     return slot_of, handle_slot
 
 
-def structured(program: dict[str, Any], system: ControlSystem) -> dict[str, Any]:
+def entries_of(
+    system: ControlSystem, handles: Sequence[tuple[str, int]], lowered: Any = None
+) -> list[int]:
+    """By handle (*handles*, (role, qudit) by line number), the index of its
+    line in format /2 as ``structured`` writes it: each shared line once,
+    in order of first use."""
+    shared = physical(system)
+    on = (
+        [None] * len(handles)
+        if shared is None
+        else on_lines(shared, handles, places_of(shared, lowered))
+    )
+    if not any(on):
+        return list(range(len(handles)))
+    index_of: dict[Any, int] = {}
+    out: list[int] = []
+    for handle, line in enumerate(on):
+        same = handle if line is None else line
+        if same not in index_of:
+            index_of[same] = len(index_of)
+        out.append(index_of[same])
+    return out
+
+
+def structured(
+    program: dict[str, Any], system: ControlSystem, lowered: Any = None
+) -> dict[str, Any]:
     """Format /2 *program* on *system*, written with one line per handle
     (qudit), its shared lines as one line each: ``lines`` lists each
     physical line once, in order of first use, a shared one with its
@@ -1629,7 +1725,7 @@ def structured(program: dict[str, Any], system: ControlSystem) -> dict[str, Any]
     if shared is None:
         return program
     walked = [(entry["role"], entry["qudits"][0]) for entry in program["lines"]]
-    on = [shared.get(handle) for handle in walked]
+    on = on_lines(shared, walked, places_of(shared, lowered))
     if not any(on):
         return program
     index_of: dict[Any, int] = {}

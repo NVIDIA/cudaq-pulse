@@ -20,7 +20,7 @@ compiled for it, and its exports are written here (``flat``,
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from . import _shared_lines
@@ -140,6 +140,65 @@ def _lines(system: ControlSystem) -> Mapping[int, _Line]:
                 found.update(dict.fromkeys(each[0], each))
     object.__setattr__(system, "_broadcast_lines", found)
     return found
+
+
+def _by_place(system: ControlSystem) -> tuple[dict[tuple[int, int], _Line], bool]:
+    """By (qudit, place) of the lowest qudit of each broadcast line of
+    *system*, the place being the line's among the drive lines that reach
+    the qudit in the order the controllers list them
+    (``_named_lines._Spec.numbers``), the line; and whether a qudit a
+    broadcast line reaches has another drive line, which only a control
+    system with named lines gives it: a drive handle is then told by its
+    place, not by its qudit. Made once per system."""
+    cache = system.__dict__
+    try:
+        return cache["_broadcast_places"]  # type: ignore[no-any-return]
+    except KeyError:
+        pass
+    found: dict[tuple[int, int], _Line] = {}
+    counts: dict[int, int] = {}
+    for controller in system.controllers:
+        for each in cast("Sequence[_Line]", controller.drive_lines):
+            for qudit in each.qudits:
+                place = counts.get(qudit, 0)
+                counts[qudit] = place + 1
+                if len(each) > 3 and qudit == each[0][0]:
+                    found[qudit, place] = each
+    reached = _lines(system)
+    result = (found, any(counts[qudit] > 1 for qudit in reached))
+    object.__setattr__(system, "_broadcast_places", result)
+    return result
+
+
+def _broadcast_handles(
+    system: ControlSystem,
+    handles: Sequence[tuple[str, int]],
+    places: Callable[[], Sequence[int]] | None,
+) -> list[_Line | None]:
+    """By handle (*handles*, (role, qudit), numbered as *places* numbers
+    them), the broadcast line it is: a drive handle on a broadcast line's
+    lowest qudit, and where a qudit has several drive lines (``_by_place``),
+    at that line's place there (*places* gives the places when asked)."""
+    by_place, mixed = _by_place(system)
+    if mixed and places is not None:
+        at = places()
+        return [
+            by_place.get((qudit, at[n] if n < len(at) else 0)) if role == "drive" else None
+            for n, (role, qudit) in enumerate(handles)
+        ]
+    reached = _lines(system)
+    out: list[_Line | None] = []
+    for role, qudit in handles:
+        found = reached.get(qudit) if role == "drive" else None
+        out.append(found if found is not None and qudit == found[0][0] else None)
+    return out
+
+
+def _places(lowered: Any) -> Callable[[], Sequence[int]] | None:
+    """The module's ``line_places()`` of *lowered*, read when asked."""
+    if lowered is None:
+        return None
+    return lambda: list(lowered._concrete().line_places())
 
 
 def _tone_hz(found: _Line, target: Any) -> tuple[float | None, str | None]:
@@ -300,6 +359,11 @@ def armed_like(found: Any, builder: Any) -> None:
     found._next_id += sum(
         len(entry.qudits) for entry in dict.fromkeys(builder.broadcast_lines.values())
     )
+    if "named_lines" in builder.__dict__:
+        # Lines with a name (_named_lines), whose trace sets up the same.
+        from ._named_lines import armed_like as named
+
+        named(found, builder)
 
 
 def _clocked_module(
@@ -563,18 +627,22 @@ def _on_line(event: dict[str, Any], after: str, qudits: list[int]) -> None:
 
 
 def flat(
-    system: ControlSystem, lines: list[dict[str, Any]], events: Sequence[dict[str, Any]]
+    system: ControlSystem,
+    lines: list[dict[str, Any]],
+    events: Sequence[dict[str, Any]],
+    lowered: Any = None,
 ) -> dict[int, int]:
     """``_shared_lines.flat`` (format /1 *lines* and *events*, in place),
     and each broadcast line written as one: its entry gets, after its
     ``qudit`` (the lowest), its ``qudits`` and ``"broadcast": true``, and
     each event on it its ``qudits``."""
-    slots = _Slots(_shared_lines.flat(system, lines, events))
-    reached = _lines(system)
+    slots = _Slots(_shared_lines.flat(system, lines, events, lowered))
+    broadcast = _broadcast_handles(
+        system, [(entry["role"], entry["qudit"]) for entry in lines], _places(lowered)
+    )
     on: dict[int, list[int]] = {}
-    for at, entry in enumerate(lines):
-        found = reached.get(entry["qudit"]) if entry["role"] == "drive" else None
-        if found is not None and entry["qudit"] == found[0][0]:
+    for at, (entry, found) in enumerate(zip(list(lines), broadcast, strict=True)):
+        if found is not None:
             made = _entry(entry, found)
             _shared_lines._insert(made, "qudit", [("qudits", list(found[0])), ("broadcast", True)])
             lines[at] = made
@@ -608,11 +676,33 @@ def _emulation_part(lowered: Any, controller: int | None) -> dict[str, Any]:
 
 
 def _with_qudits_driven(lowered: Any, exported: dict[str, Any]) -> dict[str, Any]:
-    reached = _lines(lowered.options.machine._system)
+    system = lowered.options.machine._system
+    by_place, mixed = _by_place(system)
+    on: dict[int, _Line] = {}
+    if mixed:
+        # By the module's line numbering (lines(), coupling lines too), the
+        # broadcast line each drive handle is.
+        module = lowered._concrete()
+        rows = module.lines()
+        places = list(module.line_places())
+        handles: list[tuple[str, int]] = []
+        numbers: list[int] = []
+        for number, (role, qudits) in enumerate(rows):
+            if role != "coupling":
+                handles.append((role, qudits[0] if qudits else -1))
+                numbers.append(number)
+        found_lines = _broadcast_handles(system, handles, lambda: places)
+        on = {n: line for n, line in zip(numbers, found_lines, strict=True) if line is not None}
+    reached = _lines(system)
     for event in exported["events"]:
         if event["kind"] == "drive":
-            found = reached.get(event["qudit"])
-            if found is not None and event["qudit"] == found[0][0]:
+            if mixed:
+                found = on.get(event.get("line"))
+            else:
+                found = reached.get(event["qudit"])
+                if found is not None and event["qudit"] != found[0][0]:
+                    found = None
+            if found is not None:
                 _on_line(event, "qudit", list(found[0]))
     return exported
 
@@ -635,17 +725,31 @@ def framed(program: dict[str, Any], slots: Mapping[int, int]) -> None:
                 _on_line(item, "qudit" if "qudit" in item else "line", qudits)
 
 
-def structured(program: dict[str, Any], system: ControlSystem) -> dict[str, Any]:
+def structured(
+    program: dict[str, Any], system: ControlSystem, lowered: Any = None
+) -> dict[str, Any]:
     """``_shared_lines.structured`` (format /2 *program*), and each
     broadcast line written as one: its entry has its ``qudits`` and
     ``"broadcast": true``, and each event, frame and run-time tone on it
     the line's ``qudits`` after its ``line``."""
-    program = _shared_lines.structured(program, system)
+    by_entry: dict[int, _Line] | None = None
+    if _by_place(system)[1]:
+        # A qudit with several drive lines: by handle (one entry per
+        # acquisition before the shared lines are merged), the broadcast line
+        # it is, and the entry it has after.
+        handles = [(entry["role"], entry["qudits"][0]) for entry in program["lines"]]
+        broadcast = _broadcast_handles(system, handles, _places(lowered))
+        entry_of = _shared_lines.entries_of(system, handles, lowered)
+        by_entry = {entry_of[n]: found for n, found in enumerate(broadcast) if found is not None}
+    program = _shared_lines.structured(program, system, lowered)
     reached = _lines(system)
     on: dict[int, list[int]] = {}
     lines = list(program["lines"])
     for at, entry in enumerate(lines):
-        found = reached.get(entry["qudits"][0]) if entry["role"] == "drive" else None
+        if by_entry is not None:
+            found = by_entry.get(at)
+        else:
+            found = reached.get(entry["qudits"][0]) if entry["role"] == "drive" else None
         if (
             found is not None
             and "max_concurrent_tones" not in entry

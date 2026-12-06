@@ -142,6 +142,12 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`30_control_systems_compared.py <30_control_systems_compared.py>`
 
+   .. grid-item-card:: ``32_qutrit_second_line.py``
+
+      A qutrit with two named drive lines, the second on its 1-2 transition with its own Rabi rate: the two lines in the export and the 1-2 Rabi oscillation, simulated with three levels
+
+      Source: :example:`32_qutrit_second_line.py <32_qutrit_second_line.py>`
+
    .. grid-item-card:: ``29_waveform_envelopes.py``
 
       The samples each built-in envelope plays, from ``cudaq_pulse.controller.sample_waveform`` of the controller export, printed and plotted; the operations guide's waveform explorer is the interactive version

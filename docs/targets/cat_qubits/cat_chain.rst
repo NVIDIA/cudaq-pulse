@@ -13,6 +13,11 @@ truncations, its rates, its gates and its couplings, each read from the
 system itself, as :doc:`../transmons/transmon_surface17` does for the
 transmon target.
 
+Until it ships, a program on the target runs on a quantum system built in
+Python: "A program for a controller" on :doc:`target` builds one cat
+qubit, its buffer and its ancilla, and compiles a program on them for a
+control system.
+
 What the target can do today, and what the shipped system waits for:
 
 .. include:: status.inc

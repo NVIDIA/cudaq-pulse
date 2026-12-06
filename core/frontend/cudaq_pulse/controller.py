@@ -1224,7 +1224,7 @@ def _export(
             program = _export_structured(lowered, sample_rate_ghz, emulation, role)
             if not system._shares:
                 return program
-            return system._shares.structured(program, system)  # type: ignore[no-any-return]
+            return system._shares.structured(program, system, lowered)  # type: ignore[no-any-return]
         if controller is not None:
             _controller_index(controller, 1)
         return _export_structured(lowered, sample_rate_ghz, emulation, role)
@@ -1254,7 +1254,7 @@ def _export(
             if violations:
                 raise _limit_error(lowered, violations)
         if system._shares:
-            tone_slots = system._shares.flat(system, lines, events)
+            tone_slots = system._shares.flat(system, lines, events, lowered)
     elif limits is not None:
         _check_at_export(lowered, limits, clocks, (lines, events, frames, off, problems))
     if clocks is None:
@@ -2221,7 +2221,7 @@ class _Parts:
             # From the whole program, in program cycles: a shared line is one
             # controller's, and its slots are those of every export of the
             # program.
-            self.tone_slots = system._shares.flat(system, self.lines, events)
+            self.tone_slots = system._shares.flat(system, self.lines, events, lowered)
         role = lowered._role
         if role is not None:
             plan = role.export_plan

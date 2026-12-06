@@ -1227,9 +1227,14 @@ class ScheduledKernel:
 
         # The module schedule reads, which numbers the lines of its events.
         module = self._concrete() if self.rescheduled or self.carriers else self._module
+        from ._system import _Line
+
         with self._lock:
             rows = module.lines()
-        return table(rows, self.quantum_system, self.options.machine)
+            # A qudit with two lines of a role has them only on a control
+            # system with named lines: each is told by its place there.
+            places = module.line_places() if _Line._named else None
+        return table(rows, self.quantum_system, self.options.machine, places)
 
     def segments(self) -> list[Segment]:
         """The segments of the program, separated by variable and blocking waits.

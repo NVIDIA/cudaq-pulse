@@ -241,6 +241,9 @@ constexpr int kOpCouplingTone = 50;
 constexpr int kOpDriveCouplingToned = 51;
 constexpr int kOpAllocMove = 52;
 constexpr int kOpMove = 53;
+// The payload of a line acquisition that carries the line's own number,
+// frequency, Rabi scale and transition.
+constexpr int64_t kNamedLinePayload = 7;
 // A payload length of 0xFF means the length is in the next word.
 constexpr int kExtendedPayload = 0xFF;
 
@@ -5172,6 +5175,40 @@ public:
     return takesMoveLine();
   }
 
+  /// The frequency in Hz each line's acquisition states for its tone
+  /// (`frequency_hz`), or None, by line in the order `site_tree` and the
+  /// exports number lines: what a control system with named lines gives a
+  /// line that states its own transition (_named_lines.py).
+  nb::list line_frequencies() {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    nb::list found;
+    module_->walk([&](mlir::Operation *op) {
+      if (!mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(op))
+        return;
+      if (auto hz = op->getAttrOfType<mlir::FloatAttr>("frequency_hz"))
+        found.append(hz.getValueAsDouble());
+      else
+        found.append(nb::none());
+    });
+    return found;
+  }
+
+  /// Each line's place among the lines of its role that reach its qudit
+  /// (`line`, 0 where the acquisition has none), by line as
+  /// `line_frequencies` numbers them: which of two named lines of a qudit
+  /// it is (_line_limits.py).
+  nb::list line_places() {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    nb::list found;
+    module_->walk([&](mlir::Operation *op) {
+      if (!mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(op))
+        return;
+      auto place = op->getAttrOfType<mlir::IntegerAttr>("line");
+      found.append(place ? place.getInt() : int64_t{0});
+    });
+    return found;
+  }
+
   nb::tuple site_tree() {
     // The tree has no node for a pulse.call: a module that holds calls is
     // read through event_tree(), or after its calls are written out.
@@ -9289,6 +9326,31 @@ public:
                                     std::to_string(cur));
       const int64_t *p = d + cur + headerWords;
 
+      // A line of a control system that names its lines, or whose line
+      // states a transition or a Rabi scale (_named_lines.py): payload
+      // qudit, line, tone, then its place among its qudit's lines of the
+      // role (`line`, 0: none), its tone's frequency (NaN: the qudit's),
+      // its Rabi scale (NaN: the qudit's) and its transition (lower << 16 |
+      // upper, or -1).
+      auto namedLine = [&](mlir::Operation *op, const int64_t *q) {
+        if (q[3] > 0)
+          op->setAttr("line", builder_->getI64IntegerAttr(q[3]));
+        double hz = i2f(q[4]);
+        if (!std::isnan(hz))
+          op->setAttr("frequency_hz", builder_->getF64FloatAttr(hz));
+        double scale = i2f(q[5]);
+        if (!std::isnan(scale))
+          op->setAttr("drive_scale_rad_per_ns",
+                      builder_->getF64FloatAttr(scale));
+        if (q[6] >= 0) {
+          op->setAttr("transition",
+                      builder_->getDenseI64ArrayAttr(
+                          {(q[6] >> 16) & 0x3FFF, q[6] & 0xFFFF}));
+          // Bit 30: the target's model drives that transition alone.
+          if (q[6] & (int64_t{1} << 30))
+            op->setAttr("drives_one_transition", builder_->getUnitAttr());
+        }
+      };
       auto requirePayload = [&](int64_t expected) {
         if (plen != expected)
           throw std::invalid_argument(
@@ -9720,20 +9782,24 @@ public:
       }
 
       case kOpAllocDrive: {
-        requirePayload(3);
+        if (plen != kNamedLinePayload)
+          requirePayload(3);
         auto qref = getQubit(p[0]);
         auto gdl = pulse::GetDriveLineOp::create(*builder_, loc, driveTy,
                                                  toneTy, qref);
         if (p[0] >= 0)
           gdl->setAttr("frequency_hz",
                        builder_->getF64FloatAttr(freqVec[p[0]]));
+        if (plen == kNamedLinePayload)
+          namedLine(gdl, p);
         bind(p[1], gdl.getLine());
         bind(p[2], gdl.getTone());
         break;
       }
 
       case kOpAllocReadout: {
-        requirePayload(3);
+        if (plen != kNamedLinePayload)
+          requirePayload(3);
         auto qref = getQubit(p[0]);
         auto grl = pulse::GetReadoutLineOp::create(*builder_, loc, readoutTy,
                                                    toneTy, qref);
@@ -9744,6 +9810,8 @@ public:
                                             ? readoutData[p[0]]
                                             : freqVec[p[0]]));
         }
+        if (plen == kNamedLinePayload)
+          namedLine(grl, p);
         bind(p[1], grl.getLine());
         bind(p[2], grl.getTone());
         break;
@@ -12128,6 +12196,12 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "one readout per qudit read out when no op uses an answer")
       .def("strip_sites", &PulseModule::strip_sites,
            "Remove the site numbers the packed site records gave")
+      .def("line_frequencies", &PulseModule::line_frequencies,
+           "The frequency each line's acquisition states for its tone, or "
+           "None, by line")
+      .def("line_places", &PulseModule::line_places,
+           "Each line's place among the lines of its role on its qudit, by "
+           "line")
       .def("site_tree", &PulseModule::site_tree,
            "The lines and the scheduled ops with their numbers, times and "
            "the loops and branches they lie in")

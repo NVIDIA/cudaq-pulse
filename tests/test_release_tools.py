@@ -28,6 +28,68 @@ def _load(name):
     return module
 
 
+def test_limited_api_reads_project_setting():
+    import tomllib
+
+    tool = _load("check-limited-api")
+    project_file = _TOOLS.parent / "pyproject.toml"
+    project = tomllib.loads(project_file.read_text())
+    api = project["tool"]["scikit-build"]["wheel"]["py-api"]
+
+    version_number = int(api[3:])
+    expected = f"0x03{version_number:02X}0000"
+
+    assert tool.limited_api() == expected
+
+
+def test_limited_api_with_temporary_project_file(tmp_path, monkeypatch):
+    tool = _load("check-limited-api")
+    project_file = tmp_path / "pyproject.toml"
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+
+    project_file.write_text('[tool.scikit-build.wheel]\npy-api = "cp313"\n')
+    assert tool.limited_api() == "0x030D0000"
+
+    project_file.write_text('[tool.scikit-build.wheel]\npy-api = "abi3"\n')
+    with pytest.raises(SystemExit, match="is not cp3XX"):
+        tool.limited_api()
+
+
+@pytest.mark.parametrize(
+    "flag, value",
+    [
+        ("-o", "output.o"),
+        ("-MF", "dependencies.d"),
+        ("-MT", "target.o"),
+        ("-MQ", "quoted-target.o"),
+        ("-c", None),
+        ("-MD", None),
+        ("-MMD", None),
+        ("-oattached.o", None),
+        ("-MFattached.d", None),
+        ("-MTattached.o", None),
+        ("-MQattached-target.o", None),
+    ],
+)
+def test_limited_api_syntax_check_removes_flags(flag, value):
+    tool = _load("check-limited-api")
+    command = ["c++", "-DFOO", "-O2", flag]
+
+    if value is not None:
+        command.append(value)
+
+    command.append("src.cpp")
+
+    assert tool.syntax_check(command, "0x030C0000") == [
+        "c++",
+        "-DFOO",
+        "-O2",
+        "src.cpp",
+        "-fsyntax-only",
+        "-DPy_LIMITED_API=0x030C0000",
+    ]
+
+
 @pytest.mark.parametrize(
     "tag, version, prerelease",
     [

@@ -32,14 +32,31 @@
      - ``shift_phase(get_drive_line(storage).tone, math.pi)`` turns every
        later pulse; on a stabilized cat it needs the rows below.
    * - The nonlinear element: a coupling given by an operator,
-       ``Coupling((s, b), 0.0, operator=lambda a, b: a @ a @ b.conj().T)``
-     - Planned
+       ``Coupling((s, b), g2_hz, operator=lambda a, b: a @ a @ b.conj().T)``
+     - Built
      - The operator built at each simulated truncation, its Hermitian
-       conjugate added.
+       conjugate added; checked against a Lindblad reference in numpy, and
+       against two-photon loss where the buffer is fast
+       (``tests/physics/test_coupling_operator.py``).
+   * - A program on the storage, the buffer and the ancilla compiled for a
+       control system: scheduled, checked against its controllers' limits
+       and handed to a backend
+     - Built
+     - The lines of the three qudits, each on the controller that declares
+       it; a program past a limit is a ``ControllerLimitError`` naming the
+       line. A backend reads the program through
+       ``export_to_controller()``; a program that holds a coupling line,
+       through the typed walk of the scheduled program, which has no
+       public entry point yet.
    * - The pump as a coupling line with a tone of its own, whose phase turns
        the cat
-     - Planned
-     - Coupling lines in the library, then a tone on them.
+     - Built
+     - ``Coupling((s, b), 0.0, operator=..., control=...)`` and
+       ``get_coupling_line(s, b)``; ``drive(p, w, tone=p.tone)`` drives it
+       at the frequency the operator turns at, and a phase or frequency
+       change of the storage's or the buffer's tone is followed on it. It
+       compiles, is scheduled and is checked against its controller's
+       limits, and ``pulse.simulate`` takes it in the rotating-wave form.
    * - A density matrix where it fits, trajectories beyond, each result with
        its statistical error
      - Planned

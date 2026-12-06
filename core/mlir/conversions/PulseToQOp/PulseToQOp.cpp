@@ -419,6 +419,34 @@ public:
       }
     }
     auto parsed = qop::symbolizeHandlerKind(kind);
+    // One transition's quadratures, "transition_x_<lower>_<upper>" (and
+    // _y_): what a line that states its transition drives on a model that
+    // drives that transition alone.
+    if (kind.starts_with("transition_")) {
+      SmallVector<StringRef, 4> parts;
+      kind.split(parts, '_');
+      int64_t lower = 0, upper = 1;
+      parts[2].getAsInteger(10, lower);
+      parts[3].getAsInteger(10, upper);
+      SmallVector<double> data(2 * d * d, 0.0);
+      auto set = [&](int64_t row, int64_t column, double re, double im) {
+        data[2 * (column * d + row)] += re;
+        data[2 * (column * d + row) + 1] += im;
+      };
+      if (parts[1] == "x") {
+        set(lower, upper, 1.0, 0.0);
+        set(upper, lower, 1.0, 0.0);
+      } else {
+        set(upper, lower, 0.0, 1.0);
+        set(lower, upper, 0.0, -1.0);
+      }
+      auto type = RankedTensorType::get({d, d, 2}, b.getF64Type());
+      auto tensor = arith::ConstantOp::create(
+          b, loc, DenseFPElementsAttr::get(type, ArrayRef<double>(data)));
+      return qop::MatrixLeafOp::create(b, loc, handlerTy,
+                                       b.getDenseI64ArrayAttr({mode}), tensor,
+                                       b.getDenseI64ArrayAttr({d}));
+    }
     if (d == 2 && parsed) {
       auto target =
           arith::ConstantOp::create(b, loc, b.getI64IntegerAttr(mode));
@@ -702,21 +730,25 @@ private:
 };
 
 /// The transition that drive `op` on qudit `qudit` (of `levels` simulated
-/// levels) drives: the one its tone's `pulse.tone` names, else (0, 1), that
-/// of the line's own tone. A tone that names one drives only a qudit with a
-/// carrier per transition (in `carriers`) that has its upper level. None,
-/// with an error on `op` and its text as the module's `kInvalidValueAttr`,
-/// otherwise.
+/// levels) drives: the one its tone's `pulse.tone` names, else that of the
+/// line's own tone: on a qudit with a carrier per transition, the
+/// transition its line states (`lineTransition`, a named line's), else
+/// (0, 1). A tone that names one drives only a qudit with a carrier per
+/// transition (in `carriers`) that has its upper level. None, with an error
+/// on `op` and its text as the module's `kInvalidValueAttr`, otherwise.
 LLVM_ATTRIBUTE_NOINLINE static std::optional<std::pair<int64_t, int64_t>>
 driveTransitionOf(Operation *op, int64_t qudit, pulse::ToneRoots &toneRoots,
                   const llvm::SmallDenseSet<int64_t, 4> &carriers,
-                  int64_t levels) {
+                  int64_t levels, DenseI64ArrayAttr lineTransition) {
   Operation *root = toneRoots(op->getOperand(2));
   auto named =
       root ? root->getAttrOfType<DenseI64ArrayAttr>(pulse::kTransitionAttr)
            : DenseI64ArrayAttr();
-  if (!named || named.size() != 2)
-    return std::make_pair(int64_t(0), int64_t(1));
+  if (!named || named.size() != 2) {
+    if (!lineTransition || lineTransition.size() != 2 || !carriers.count(qudit))
+      return std::make_pair(int64_t(0), int64_t(1));
+    named = lineTransition;
+  }
   const int64_t lower = named[0], upper = named[1];
   if (upper < levels && carriers.count(qudit))
     return std::make_pair(lower, upper);
@@ -2046,13 +2078,60 @@ struct PulseToQOpPass
       // transition is driven on; none for a qudit with a ladder.
       std::optional<std::pair<int64_t, int64_t>> transition;
       if (transitionTones || (!carriers.empty() && carriers.count(qubitIdx))) {
-        transition = driveTransitionOf(op, qubitIdx, toneRoots, carriers,
-                                       ops.levelsOf(qubitIdx));
+        transition = driveTransitionOf(
+            op, qubitIdx, toneRoots, carriers, ops.levelsOf(qubitIdx),
+            allocation
+                ? allocation->getAttrOfType<DenseI64ArrayAttr>("transition")
+                : DenseI64ArrayAttr());
         if (!transition)
           return signalPassFailure();
         if (!carriers.count(qubitIdx))
           transition.reset();
       }
+      // A line that states its transition or its own Rabi scale: the Rabi
+      // rate of its transition at amplitude 1, which the drive operator
+      // a + a^dagger reaches through its element sqrt(upper); a carrier's
+      // transition, and one a model drives alone, through element 1.
+      if (allocation) {
+        int64_t lower = 0, upper = 1;
+        if (auto transition =
+                allocation->getAttrOfType<DenseI64ArrayAttr>("transition")) {
+          lower = transition[0];
+          upper = transition[1];
+          if (ops.levelsOf(qubitIdx) <= upper) {
+            op->emitError("the drive line drives transition (")
+                << lower << ", " << upper << ") of qudit " << qubitIdx
+                << ", which is simulated with " << ops.levelsOf(qubitIdx)
+                << " levels; simulate it with levels of at least " << upper + 1;
+            return signalPassFailure();
+          }
+        }
+        if (auto own = allocation->getAttrOfType<FloatAttr>(
+                "drive_scale_rad_per_ns")) {
+          if (upper - lower != 1) {
+            op->emitError("the drive line states a Rabi scale for transition (")
+                << lower << ", " << upper
+                << "), whose levels are not adjacent: the simulated drive, "
+                   "a + a^dagger, does not reach it";
+            return signalPassFailure();
+          }
+          driveScale = allocation->hasAttr("drives_one_transition") ||
+                               carriers.count(qubitIdx)
+                           ? own.getValueAsDouble()
+                           : own.getValueAsDouble() /
+                                 std::sqrt(static_cast<double>(upper));
+        }
+      }
+      // On a model that drives a line's transition alone, the drive is that
+      // transition's quadratures in place of the qudit's own operator.
+      std::string oneTransition[2];
+      if (allocation && allocation->hasAttr("drives_one_transition"))
+        if (auto transition =
+                allocation->getAttrOfType<DenseI64ArrayAttr>("transition"))
+          for (int k = 0; k < 2; ++k)
+            oneTransition[k] = std::string("transition_") + (k ? "y_" : "x_") +
+                               std::to_string(transition[0]) + "_" +
+                               std::to_string(transition[1]);
 
       const int64_t grid =
           lineGrid.enabled() ? lineGrid.of(op->getOperand(0), trace) : 1;
@@ -2109,7 +2188,11 @@ struct PulseToQOpPass
               transition ? ops.driveTransition(qubitIdx, transition->first,
                                                transition->second,
                                                quadrature != 0, name, callback)
-                         : ops.drive(qubitIdx, kind, name, callback));
+                         : ops.drive(qubitIdx,
+                                     oneTransition[quadrature].empty()
+                                         ? StringRef(kind)
+                                         : StringRef(oneTransition[quadrature]),
+                                     name, callback));
         }
       }
       driveIdx++;

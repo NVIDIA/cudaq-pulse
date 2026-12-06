@@ -81,11 +81,18 @@ class Line:
 
 
 def table(
-    rows: Sequence[tuple[str, tuple[int, ...]]], quantum_system: QuantumSystem, machine: Any
+    rows: Sequence[tuple[str, tuple[int, ...]]],
+    quantum_system: QuantumSystem,
+    machine: Any,
+    places: Sequence[int] | None = None,
 ) -> tuple[Line, ...]:
     """The lines of a module, from its *rows* (the native ``lines()``: the
     role and qudits of each acquisition, in order), the *quantum_system* of
-    the kernel and the *machine* it was compiled for (``_MachineModel``)."""
+    the kernel and the *machine* it was compiled for (``_MachineModel``).
+    *places* (the module's ``line_places()``, by drive and readout
+    acquisition) tell apart the lines of one qudit a control system with
+    named lines gives it: a line's output is then found by its place on its
+    qudit, not by its qudit."""
     system = machine._system
     one = machine.controller
     if system is not None:
@@ -99,6 +106,9 @@ def table(
     delays = machine._line_delays
     # (controller, role) -> the qudits of each shared output, by qudit.
     outputs: dict[tuple[int, str], dict[int, tuple[int, ...]]] = {}
+    # With *places*: by (role, qudit, place), the qudits of each line's output.
+    placed = None if places is None else _placed_outputs(controllers)
+    acquired = 0
     lines: list[Line] = []
     for index, (role, reached) in enumerate(rows):
         qudits = tuple(sorted(reached))
@@ -110,11 +120,18 @@ def table(
                 owner = 0 if everything else system._line_owners.get((role, qudits[0]))
             output: tuple[int, ...] | None = None
             if owner is not None:
+                # One controller and one delay for all the lines of a
+                # qudit's role (_named_lines.system_problems).
                 delay = float(delays.get((role, qudits[0]), 0.0))
-                shared = outputs.get((owner, role))
-                if shared is None:
-                    shared = outputs[owner, role] = _shared(controllers[owner], role)
-                output = shared.get(qudits[0], qudits)
+                if placed is not None and places is not None:
+                    place = places[acquired] if acquired < len(places) else 0
+                    output = placed.get((role, qudits[0], place), qudits)
+                else:
+                    shared = outputs.get((owner, role))
+                    if shared is None:
+                        shared = outputs[owner, role] = _shared(controllers[owner], role)
+                    output = shared.get(qudits[0], qudits)
+            acquired += 1
             lines.append(Line(index, role, qudits, owner, output, delay))
             continue
         component: Callable[[Any], Any] | None = None
@@ -160,6 +177,29 @@ def _shared(controller: Any, role: str) -> dict[int, tuple[int, ...]]:
             for qudit in reached:
                 shared[qudit] = together
     return shared
+
+
+def _placed_outputs(controllers: Sequence[Any]) -> dict[tuple[str, int, int], tuple[int, ...]]:
+    """By (role, qudit, place) of each qudit a drive or readout line of
+    *controllers* reaches, the place being the line's among the lines of
+    its role that reach the qudit in the order the controllers list them
+    (``_named_lines._Spec.numbers``): all the qudits the line reaches,
+    ascending."""
+    found: dict[tuple[str, int, int], tuple[int, ...]] = {}
+    counts: dict[tuple[str, int], int] = {}
+    for controller in controllers:
+        for role, listed in (
+            ("drive", controller.drive_lines),
+            ("readout", controller.readout_lines),
+        ):
+            for line in listed:
+                reached: tuple[int, ...] = line.qudits
+                together = tuple(sorted(reached))
+                for qudit in reached:
+                    place = counts.get((role, qudit), 0)
+                    counts[role, qudit] = place + 1
+                    found[role, qudit, place] = together
+    return found
 
 
 def _reached(quantum_system: QuantumSystem, qudits: tuple[int, ...]) -> Callable[[Any], Any] | None:

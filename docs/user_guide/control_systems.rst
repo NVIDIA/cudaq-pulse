@@ -306,6 +306,26 @@ there is an undelayed line.
      - For a ``DriveLine``: the farthest, in Hz, a tone it plays may be
        from the line's frequency, in place of its controller's; ``None``
        takes the controller's, ``math.inf`` is no limit.
+   * - ``name``
+     - ``None``
+     - The name a kernel takes the line by, ``get_drive_line(q,
+       line="ef")``; required where two lines of a role reach one qudit.
+       See :ref:`control-systems-named-lines`.
+   * - ``transition``
+     - ``None``
+     - The ``(lower, upper)`` levels a ``DriveLine`` drives, its tone at
+       that transition's frequency, or that a ``ReadoutLine``'s probe
+       distinguishes. ``None``: the default transition of the system's
+       model.
+   * - ``amplitude_scale_rad_per_ns``
+     - ``None``
+     - ``DriveLine`` only: the Rabi rate in rad/ns of its transition for a
+       pulse of amplitude 1. ``None``: each qudit's ``Drive`` gives it.
+   * - ``calibrations``
+     - ``None``
+     - ``DriveLine`` only: calibrated pulses by gate, as a qudit's, which
+       ``line.get_calibration(gate)`` gives; a gate given alone is of the
+       line's transition.
 
 .. _control-systems-line-output:
 
@@ -969,7 +989,8 @@ program's ``qudits`` lists them all. Pulses on the line follow each other,
 as on a dedicated line, and the line has one tone state: a phase or frequency
 change of ``beam.tone`` applies to every later drive on it, for every
 qudit, so there is no virtual Z of one of its qudits alone. The line has no
-``tones`` of other transitions and no calibrations.
+``tones`` of other transitions, and no calibrations but those it holds
+itself (:ref:`control-systems-named-lines`).
 
 The tone starts each shot at the frequency the line states,
 ``DriveLine([0, 1, 2], broadcast=True, frequency_hz=5.1e9)``. It may be
@@ -1158,6 +1179,99 @@ controller's ``coupling_lines``, with each limit it states by its keyword,
 which ``as_dict()`` of a controller that has lines lists. The ``limits`` of ``export_to_controller()`` hold no
 coupling line: an export for a controller that has some is, byte for byte,
 the export for the controller without them.
+
+.. _control-systems-named-lines:
+
+Named lines
+-----------
+
+A line may have a name, and a kernel then takes it by that name. Two lines
+of one role may reach the same qudit when each has one: a qutrit's 0-1 line
+and a second line on its 1-2 transition, or the two beams of an array of
+atoms, each a broadcast line over the same qudits. A drive line may also
+state the transition it drives, the Rabi rate of that transition and the
+calibrated pulses it plays::
+
+    from cudaq_pulse.controller import DriveLine
+
+    box = pulse.Controller(
+        drive_lines=[
+            DriveLine(0, name="ge"),
+            DriveLine(0, name="ef", transition=(1, 2), amplitude_scale_rad_per_ns=0.08),
+        ],
+        readout_lines=[0],
+    )
+
+    @pulse.kernel
+    def to_level_2(q, duration: int):
+        ge = get_drive_line(q, line="ge")
+        ef = get_drive_line(q, line="ef")      # its own line: its tone is the 1-2 tone
+        drive(ge, ge.get_calibration(pulse.gates.X))
+        sync(ge, ef)
+        drive(ef, square(duration, 0.25))      # 1 <-> 2 at 0.08 x 0.25 rad/ns
+
+``get_drive_line(q, line="ef")`` is the line's handle for qudit ``q``;
+``get_drive_line(line="raman")``, without a qudit, is the whole line, for a
+line that reaches one qudit or a broadcast line; of a shared line, with a
+tone per qudit, it is a tuple of its qudits' lines, each the one
+``get_drive_line(q, line=...)`` gives. A kernel with no qudit
+parameters can so take a line, and a kernel that calls it drives the line
+as one that took it by its qudits would: the line is the same line, its
+pulses follow each other and its tone state carries over.
+``get_readout_line(q, line="feed")`` takes a named readout line. Where two
+lines of a role reach a qudit, at most one of them has no name: it is the
+qudit's own, which ``get_drive_line(q)`` takes, so kernels written for one
+line per qudit keep working when a named line is added
+(``drive_lines=[0, DriveLine(0, name="ef", transition=(1, 2))]``). Where
+every line of the qudit is named, ``get_drive_line(q)`` without ``line=`` is
+a ``CompilationError`` that names them. A name is given once per role in a
+control system.
+
+``transition=(1, 2)`` puts the line's tone at the 1-2 frequency of its
+qudit, so ``drive(ef, waveform)`` is resonant with that transition; the
+line's ``tones`` are its qudit's, as on any drive line. A transition the
+qudit's model does not list is a ``CompilationError`` for a program that
+takes the line, and a simulation that keeps fewer levels than the
+transition's upper one is refused. A readout line's ``transition`` says
+which levels its probe distinguishes; it is checked the same way, and its
+tone stays the qudit's readout tone. ``amplitude_scale_rad_per_ns`` is the
+Rabi rate of the line's transition: the simulator drives the qudit with its
+own drive operator, ``a + a^dagger``, scaled so that the transition turns at
+that rate, which for a transition of levels that are not adjacent it cannot
+do (refused). A target's simulation model may instead drive such a line's
+transition alone (``|i><j| + h.c.``), as a laser addresses one transition of
+an atom: a model says so with the class attribute
+``_drives_one_transition = True``, and the line's scale is then that
+operator's rate. A line without one drives at its qudit's ``Drive``, as any
+line does: on the 1-2 transition of a transmon, ``sqrt(2)`` times the
+qudit's 0-1 rate. ``calibrations={pulse.gates.X90: DragPulse(...)}`` are the
+line's own: ``line.get_calibration(pulse.gates.Y90)`` derives from them as
+``pulse.gates`` describes, on the line's transition by default. Where the
+line holds none for the gate, a line taken for one qudit gives that
+qudit's, and a broadcast line its qudits' when they all publish the same
+one; otherwise it is a ``CompilationError`` that names the line and asks
+for the line's calibration.
+
+Two lines of one qudit are on one controller, with one delay, and of lines
+that reach other qudits too, only broadcast lines over the same qudits may
+share a qudit yet: a named broadcast line beside a shared line over the
+same qudits is refused. An update bus names a line by its qudit, so a bus
+may not list a qudit that two lines of its role reach. A runtime qudit
+(``Qudit``) does not take a line of a control system with named lines yet.
+Pass such a qudit when the kernel is lowered.
+
+Nothing of this is in the exports: each line a program takes is an entry
+of ``lines`` with its qudit or qudits and the ``native_frequency_hz`` of its
+tone, so the 1-2 line is a second entry for qudit 0 at the 1-2 frequency. A
+program that takes no named line, on a control system without one, is
+compiled and exported as before. In a system file a line writes what it
+states: ``{"qudit": 0, "name": "ef", "transition": [1, 2],
+"amplitude_scale_rad_per_ns": 0.08}``, with its calibrations as a qudit's.
+
+Idle replacement gives no fill to a qudit that two of the program's drive
+lines reach, such as a qutrit driven on its ``ge`` and ``ef`` lines, or a
+qudit of a broadcast line the program also drives on the qudit's own line:
+its time on one line is not idle while the other drives it.
 
 .. _control-systems-waveform-memory:
 

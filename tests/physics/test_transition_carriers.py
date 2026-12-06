@@ -593,3 +593,58 @@ def test_a_carrier_program_on_a_system_with_a_ladder_is_an_invalid_value():
         r"simulated; simulate the program with the system it was compiled for$",
     ):
         pulse.simulate(ef, quantum_system=ladder)
+
+
+def _with_ef_line(**line):
+    from cudaq_pulse.controller import DriveLine
+
+    control = pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(
+                drive_lines=[0, DriveLine(0, name="ef", transition=(1, 2), **line)],
+                readout_lines=[0],
+            )
+        ]
+    )
+    return pulse.quantum_system(
+        name="carriers",
+        clock_ghz=1.0,
+        qudits={0: PhysicalQudit(0, None, 0.0, 0.0, drive=Drive(amplitude_scale_rad_per_ns=SCALE))},
+        model=TransmonModel(levels={0: 3}),
+        control_system=control,
+    )
+
+
+@pulse.kernel
+def _ef_line_pi(q):
+    drive(get_drive_line(q, line="ef"), square(50, 1.0))
+
+
+@pulse.kernel
+def _ef_line_tagged_pi(q):
+    ef = get_drive_line(q, line="ef")
+    drive(ef, square(50, 1.0), tone=ef.tones[(1, 2)])
+
+
+@pulse.kernel
+def _ef_line_tagged_01_pi(q):
+    ef = get_drive_line(q, line="ef")
+    drive(ef, square(50, 1.0), tone=ef.tones[(0, 1)])
+
+
+@pytest.mark.parametrize("kernel", [_ef_line_pi, _ef_line_tagged_pi], ids=["line_tone", "tagged"])
+def test_a_line_s_transition_drives_that_carrier(kernel):
+    p, _ = _populations(_with_ef_line(), kernel, start=1)
+    assert np.max(np.abs(p - [0.0, 0.0, 1.0])) < TOLERANCE
+
+
+def test_a_tone_s_tag_wins_over_its_line_s_transition():
+    p, _ = _populations(_with_ef_line(), _ef_line_tagged_01_pi, start=1)
+    assert np.max(np.abs(p - [1.0, 0.0, 0.0])) < TOLERANCE
+
+
+@pytest.mark.parametrize("kernel", [_ef_line_pi, _ef_line_tagged_pi], ids=["line_tone", "tagged"])
+def test_a_line_s_rabi_scale_is_at_matrix_element_one_on_a_carrier(kernel):
+    # The qudit's own scale is pi/50 too; a line's at half of it gives a pi/2.
+    p, _ = _populations(_with_ef_line(amplitude_scale_rad_per_ns=SCALE / 2), kernel, start=1)
+    assert np.max(np.abs(p - [0.0, 0.5, 0.5])) < TOLERANCE

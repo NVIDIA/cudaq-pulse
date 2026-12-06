@@ -169,7 +169,7 @@ def device() -> None:
         ancilla = (1.35, 0.3, 1.9, h)
         _box(ax, p, *storage, "storage\nlinear mode, many levels", p.drive, weight="bold")
         _box(ax, p, *buffer, "buffer\nlossy linear mode", p.q, weight="bold")
-        _box(ax, p, *element, "nonlinear\nelement", p.muted, planned=True, size=8)
+        _box(ax, p, *element, "nonlinear\nelement", p.muted, size=8)
         _box(ax, p, *ancilla, "ancilla\ntransmon", p.readout, weight="bold")
         mid = storage[1] + h / 2
         _line(ax, p, [storage[0] + storage[2], element[0]], [mid, mid])
@@ -200,8 +200,7 @@ def device() -> None:
             _arrow(ax, p, (0.05, y), (box[0], y), color=p.text)
             ax.text(0.05, y + 0.06, name, fontsize=7.5, color=p.text, va="bottom")
         above = [
-            (element[0] + element[2] / 2, element[1] + element[3], "pump: coupling line (planned)",
-             True),
+            (element[0] + element[2] / 2, element[1] + element[3], "pump: coupling line", False),
             (buffer[0] + 1.3, buffer[1] + h, "buffer drive line", False),
         ]  # fmt: skip
         for x, y, name, planned in above:
@@ -220,8 +219,7 @@ def device() -> None:
             "storage photons into one buffer photon. A transmon ancilla is joined to the "
             "storage by a dispersive shift, a residual ZZ. Lines into the device: the "
             "storage's drive line, the buffer's drive line, the ancilla's drive and readout "
-            "lines, all solid, built today; and the pump, a coupling line into the nonlinear "
-            "element, dashed, planned."
+            "lines, and the pump, a coupling line into the nonlinear element."
         ),
         directory=HERE,
     )
@@ -498,7 +496,7 @@ def gates() -> None:
 
         end = slots[-1][2]
         pulse_box("buffer drive", 0.0, end, p.drive, height=0.35)
-        pulse_box("pump (coupling line)", 0.0, end, p.drive, planned=True, height=0.35)
+        pulse_box("pump (coupling line)", 0.0, end, p.drive, height=0.35)
         pulse_box("storage drive", 2.3, 3.7, p.drive)
         ax.plot([4.5, 4.5], [rows["storage drive"], rows["storage drive"] + 0.7], color=p.text,
                 lw=1.6, zorder=3)  # fmt: skip
@@ -538,7 +536,7 @@ def gates() -> None:
             "X: a phase change of the storage tone by pi, of no length, marked on the storage "
             "line. Measure X: a quarter turn on the ancilla, a wait of pi over chi while the "
             "storage's photon number shifts the ancilla, a quarter turn and a readout of the "
-            "ancilla. The pump's line is dashed: it is planned."
+            "ancilla."
         ),
         directory=HERE,
     )

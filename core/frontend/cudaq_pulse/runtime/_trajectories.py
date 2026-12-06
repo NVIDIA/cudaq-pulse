@@ -392,16 +392,6 @@ def simulate_trajectories(
     qudits = compiled.qudits
     if not qudits:
         raise InvalidValueError("the program uses no qudits; there is nothing to simulate")
-    active = set(qudits)
-    for i, coupling in enumerate(target.couplings):
-        if coupling.operator is not None and active.issuperset(coupling.qudits):
-            a, b = coupling.qudits
-            raise UnsupportedError(
-                f"this register is simulated by trajectories, which do not take a coupling "
-                f"that states its own operator yet: couplings[{i}] (qudits {a} and {b}) of "
-                f"{target.name!r} gives operator={coupling.operator!r}; simulate it on a "
-                "register small enough for the density matrix"
-            )
     dims, level_fields = _level_attributes(target, qudits, levels)
     base = _target_attributes(
         target,

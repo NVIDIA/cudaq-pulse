@@ -103,7 +103,31 @@ page and example under these seven, in reading order.
 Each kind of device the library is built for has its pages under
 :doc:`targets/index`: the device and how it maps onto the library, its
 shipped systems, its tutorials and its examples. Transmons run today;
-cat qubits are in development.
+cat qubits and neutral atoms are in development.
+
+.. grid:: 1 1 3 3
+   :gutter: 3
+
+   .. grid-item-card:: Transmons
+      :link: targets/transmons/index
+      :link-type: doc
+      :link-alt: Transmons
+
+      Superconducting qudits driven by microwave pulses. The shipped system transmon_surface17 is the one most tutorials run on.
+
+   .. grid-item-card:: Cat Qubits
+      :link: targets/cat_qubits/index
+      :link-type: doc
+      :link-alt: Cat Qubits
+
+      A qubit in two coherent states of a resonator. A program on its storage, buffer, pump and ancilla compiles for a control system and simulates today.
+
+   .. grid-item-card:: Neutral Atoms
+      :link: targets/neutral_atoms/index
+      :link-type: doc
+      :link-alt: Neutral Atoms
+
+      Atoms held in laser beams, coupled through a Rydberg level. An atom's carriers, its decay and the blockade run today.
 
 Teaching with CUDA-Q Pulse? The tutorials form a sequence that runs on a
 laptop CPU, and the challenges at the end of :doc:`examples` are exercises

@@ -11,7 +11,9 @@
 // and this pass gives each `pulse.get_drive_line` of a listed line's lowest
 // qudit the line's other qudits and the frequency of its tone, and drops the
 // list. Only a program compiled for a control system with a broadcast line
-// runs it.
+// runs it. Where two lines reach one qudit, each entry and each acquisition
+// carries `line = n`, its line's place among the lines of that qudit (none:
+// 0), and an acquisition takes the entry of its own line.
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
@@ -64,8 +66,12 @@ struct BroadcastLinesPass
       }
       return;
     }
-    // By lowest qudit, the line.
-    llvm::DenseMap<int64_t, BroadcastLine> lines;
+    // By lowest qudit and line number, the line.
+    llvm::DenseMap<std::pair<int64_t, int64_t>, BroadcastLine> lines;
+    auto numberOf = [](mlir::Operation *op) -> int64_t {
+      auto number = op->getAttrOfType<mlir::IntegerAttr>("line");
+      return number ? number.getInt() : 0;
+    };
     for (mlir::Attribute entry : listed) {
       auto fields = mlir::dyn_cast<mlir::DictionaryAttr>(entry);
       auto qudits =
@@ -92,19 +98,21 @@ struct BroadcastLinesPass
       }
       line.frequencyHz = frequency.getValueAsDouble();
       int64_t lowest = line.qudits.front();
-      lines[lowest] = std::move(line);
+      auto number = fields.getAs<mlir::IntegerAttr>("line");
+      lines[{lowest, number ? number.getInt() : 0}] = std::move(line);
     }
 
     llvm::SmallVector<pulse::GetDriveLineOp> acquisitions;
     module.walk([&](pulse::GetDriveLineOp op) {
       auto alloc = op.getQudit().getDefiningOp<pulse::QuditAllocOp>();
       if (alloc && op.getOthers().empty() &&
-          lines.count(alloc.getQuditAttr().getInt()))
+          lines.count({alloc.getQuditAttr().getInt(), numberOf(op)}))
         acquisitions.push_back(op);
     });
     for (pulse::GetDriveLineOp op : acquisitions) {
       auto first = op.getQudit().getDefiningOp<pulse::QuditAllocOp>();
-      const BroadcastLine &line = lines[first.getQuditAttr().getInt()];
+      const BroadcastLine &line =
+          lines[{first.getQuditAttr().getInt(), numberOf(op)}];
       mlir::OpBuilder builder(op);
       llvm::SmallVector<mlir::Value, 4> operands{op.getQudit()};
       for (int64_t qudit : llvm::ArrayRef(line.qudits).drop_front()) {
