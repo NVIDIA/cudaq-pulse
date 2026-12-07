@@ -37,7 +37,7 @@ def page():
         printed = [line.rstrip() for line in out.getvalue().splitlines()]
         assert printed == (shown or []), f"block {number}: printed {printed!r}, shows {shown!r}"
         checked += shown is not None
-    assert checked == 3
+    assert checked == 4
     return namespace
 
 
