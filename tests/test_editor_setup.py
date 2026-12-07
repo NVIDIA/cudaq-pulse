@@ -153,3 +153,26 @@ def test_mypy_plugin_defines_and_types_the_kernel_language(tmp_path):
         assert errors == ["1 name-defined]", "17 arg-type]", "17 arg-type]", "18 name-defined]"], (
             stdout
         )
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["[tool.mypy]  # project-wide settings", "[ tool.mypy ]", "[tool.mypy]\t"],
+)
+def test_a_table_header_with_a_comment_or_spaces_is_edited(tmp_path, header):
+    (tmp_path / "pyproject.toml").write_text(f"{header}\nstrict = true\n")
+    code, out = setup(tmp_path, "--yes")
+    assert code == 0, out
+    text = (tmp_path / "pyproject.toml").read_text()
+    assert tomllib.loads(text)["tool"]["mypy"] == {"strict": True, "plugins": [PLUGIN]}
+    assert header in text
+
+
+def test_a_table_without_a_header_of_its_own_is_left_for_the_user(tmp_path):
+    text = "tool.mypy.strict = true\n"
+    (tmp_path / "pyproject.toml").write_text(text)
+    code, out = setup(tmp_path, "--yes")
+    assert code == 1
+    assert "defines tool.mypy without a [tool.mypy] header" in out
+    assert PLUGIN in out
+    assert (tmp_path / "pyproject.toml").read_text() == text

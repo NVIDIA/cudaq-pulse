@@ -2189,6 +2189,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`doctor --setup-editor` no longer fails with a traceback on a `[tool.mypy]` or
+  `[tool.ruff]` table written with a comment, spaces or dotted keys.** A header
+  with a trailing comment or spaces inside the brackets is now found and edited
+  like the plain one, and the comment is kept. A table defined only by dotted
+  keys (`tool.mypy.strict = true`) has no header to place the line under, so
+  the command says what to add by hand and exits 1 instead of raising
+  `AssertionError`.
 - **`get_drive_line(q, line=...)` names the qudit and its lines when no
   line has that name.** On a control system none of whose lines has a
   name, transition or Rabi scale, or with no control system,

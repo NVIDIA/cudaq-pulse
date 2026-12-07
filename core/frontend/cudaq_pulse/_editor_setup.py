@@ -26,6 +26,14 @@ OPS = tuple(ops.__all__)
 MYPY_PLUGIN = "cudaq_pulse.mypy_plugin"
 
 
+class _ManualEditError(Exception):
+    """A TOML table that is defined without a header of its own, so no line can be placed in it."""
+
+    def __init__(self, header: str) -> None:
+        super().__init__(header)
+        self.header = header
+
+
 @dataclass
 class Change:
     """A file a tool's setup writes, with its old and new text."""
@@ -61,11 +69,11 @@ def _merge(current: Any, wanted: list[str]) -> list[str] | None:
 
 def _toml_section_span(text: str, header: str | None) -> tuple[int, int] | None:
     """Character span of a TOML table's body (or of the root table)."""
-    tables = list(re.finditer(r"^\s*\[[^\]\n]+\]\s*$", text, re.MULTILINE))
+    tables = list(re.finditer(r"^\s*\[([^\]\n]+)\][ \t]*(?:#[^\n]*)?$", text, re.MULTILINE))
     if header is None:
         return (0, tables[0].start() if tables else len(text))
     for i, m in enumerate(tables):
-        if m.group().strip() == f"[{header}]":
+        if re.sub(r"\s+", "", m.group(1)) == header:
             end = tables[i + 1].start() if i + 1 < len(tables) else len(text)
             return (min(m.end() + 1, len(text)), end)
     return None
@@ -82,7 +90,8 @@ def _edit_toml(text: str, header: str | None, key: str, wanted: list[str]) -> st
     if merged is None:
         return None
     span = _toml_section_span(text, header)
-    assert span is not None
+    if span is None:
+        raise _ManualEditError(header or "")
     start, end = span
     body = text[start:end]
     assignment = re.search(
@@ -195,7 +204,20 @@ def setup_editor(
     )
     changes: list[Change] = []
     configured = False
-    for tool, found in (("mypy", _mypy_change(root)), ("ruff", _ruff_change(root))):
+    by_hand = False
+    for tool, make_change, what in (
+        ("mypy", _mypy_change, f'plugins = ["{MYPY_PLUGIN}"]'),
+        ("ruff", _ruff_change, "the names of cudaq_pulse.ops.__all__ to its builtins list"),
+    ):
+        try:
+            found = make_change(root)
+        except _ManualEditError as exc:
+            write(
+                f"{tool}: pyproject.toml defines {exc.header} without a [{exc.header}] header; "
+                f"add {what} to it by hand."
+            )
+            configured = by_hand = True
+            continue
         if found is None:
             write(f"{tool}: no configuration in {root}; nothing to change.")
         elif isinstance(found, str):
@@ -207,7 +229,7 @@ def setup_editor(
     if not changes:
         if not configured:
             write("Run this in the project directory that holds your mypy or ruff configuration.")
-        return 0
+        return 1 if by_hand else 0
     # Merge edits to the same file (pyproject.toml configuring both tools).
     by_path: dict[Path, Change] = {}
     for change in changes:
@@ -235,4 +257,4 @@ def setup_editor(
     for change in by_path.values():
         change.path.write_text(change.new)
         write(f"Wrote {change.path}")
-    return 0
+    return 1 if by_hand else 0
