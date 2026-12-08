@@ -2443,6 +2443,66 @@ def test_callees_of_many_definitions_are_made_in_linear_time(tmp_path):
     assert added[32000] < max(added[2000], 0.01) * 32, added
 
 
+def _loop_counting_bits(rounds: int) -> str:
+    """A loop of *rounds* rounds that drives, reads out and carries the
+    count of the bits read, which nothing else reads."""
+    return f"""!d = !pulse.drive_line
+!r = !pulse.readout_line
+!t = !pulse.tone
+!w = !pulse.waveform
+!m = !pulse.measurement
+func.func @main() {{
+  %q0 = pulse.qudit_alloc {{qudit = 0 : i64}} : !pulse.qudit
+  %q1 = pulse.qudit_alloc {{qudit = 1 : i64}} : !pulse.qudit
+  %d0, %t0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!d, !t)
+  %r0, %tr0 = pulse.get_readout_line %q0 : (!pulse.qudit) -> (!r, !t)
+  %amp = arith.constant 0.1 : f64
+  %zero = arith.constant 0.0 : f64
+  %none = arith.constant 0 : i64
+  %c64 = arith.constant 64 : i64
+  %c40 = arith.constant 40 : i64
+  %lb = arith.constant 0 : index
+  %ub = arith.constant {rounds} : index
+  %step = arith.constant 1 : index
+  %ro = pulse.square %c64, %amp, %zero : i64, f64, f64 -> !w
+  %x = pulse.square %c40, %amp, %zero : i64, f64, f64 -> !w
+  %res:5 = scf.for %i = %lb to %ub step %step
+      iter_args(%d = %d0, %t = %t0, %c = %none, %r = %r0, %tr = %tr0)
+      -> (!d, !t, i64, !r, !t) {{
+    %d2, %t2 = pulse.drive %d, %x, %t : !d, !w, !t -> !d, !t
+    %r2, %tr2, %m = pulse.readout %r, %ro, %tr, discriminated : !r, !w, !t -> !r, !t, !m
+    %bit = pulse.is_set %m : !m -> i1
+    %one = arith.extui %bit : i1 to i64
+    %c2 = arith.addi %c, %one : i64
+    scf.yield %d2, %t2, %c2, %r2, %tr2 : !d, !t, i64, !r, !t
+  }}
+  return
+}}
+"""
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("policy", ["asap", "alap", "rcp"])
+def test_a_loop_carrying_a_count_of_measured_bits_is_scheduled_in_constant_time(tmp_path, policy):
+    # The count is computed from a measurement but only adds up to itself:
+    # no branch and no other op reads it, so nothing waits for it and the
+    # schedule skips the rounds after the second, as for a loop that
+    # carries nothing. Gone through round by round, 10**8 rounds take
+    # minutes against milliseconds for 100.
+    opt = shutil.which("cudaq-pulse-opt", path=str(_BUILD_BIN)) or shutil.which("cudaq-pulse-opt")
+    if opt is None:
+        missing("cudaq-pulse-opt", "cudaq-pulse-opt is not built or on PATH")
+    seconds = {}
+    for rounds in (100, 10**8):
+        module = tmp_path / f"count_{rounds}.mlir"
+        module.write_text(_loop_counting_bits(rounds))
+        out = tmp_path / f"scheduled_{rounds}.mlir"
+        one = [opt, "--mlir-disable-threading", f"--pulse-schedule-{policy}", str(module)]
+        seconds[rounds] = _child_cpu_seconds([*one, "-o", str(out)])
+        assert "period_cycles = array<i64: 64>" in out.read_text()
+    assert seconds[10**8] < max(seconds[100], 0.01) * FLAT_LOOP_LIMIT, seconds
+
+
 def _calls_of_definitions(n: int) -> tuple[str, Any]:
     """A shot that calls *n* definitions, each once, and the quantum system
     whose file holds them."""

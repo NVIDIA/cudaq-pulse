@@ -631,6 +631,61 @@ static bool carriesOutcome(mlir::scf::ForOp loop, unsigned index) {
   return false;
 }
 
+/// Whether something other than arithmetic reads `start`, a value of no
+/// time of its own: a branch on it (an scf.if or an arith.select on it), or
+/// any other op. What reads it is followed through arithmetic, through what
+/// a loop or an if yields, and from one round of a loop to the next. A
+/// count of measured bits that only adds up to itself and leaves the loop
+/// unread is read by nothing: no op waits for it.
+static bool readByMore(mlir::Value start) {
+  llvm::SmallVector<mlir::Value, 8> todo{start};
+  llvm::DenseSet<mlir::Value> seen;
+  while (!todo.empty()) {
+    mlir::Value next = todo.pop_back_val();
+    if (!seen.insert(next).second)
+      continue;
+    for (mlir::OpOperand &use : next.getUses()) {
+      mlir::Operation *user = use.getOwner();
+      if (auto yield = mlir::dyn_cast<mlir::scf::YieldOp>(user)) {
+        unsigned at = use.getOperandNumber();
+        mlir::Operation *parent = yield->getParentOp();
+        if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(parent)) {
+          todo.push_back(loop.getRegionIterArgs()[at]);
+          todo.push_back(loop.getResult(at));
+        } else if (mlir::isa<mlir::scf::IfOp>(parent)) {
+          todo.push_back(parent->getResult(at));
+        } else {
+          return true;
+        }
+        continue;
+      }
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(user)) {
+        unsigned first = loop.getNumControlOperands();
+        if (use.getOperandNumber() < first)
+          return true;
+        unsigned at = use.getOperandNumber() - first;
+        todo.push_back(loop.getRegionIterArgs()[at]);
+        todo.push_back(loop.getResult(at));
+        continue;
+      }
+      if (mlir::isa<mlir::arith::SelectOp>(user) &&
+          use.getOperandNumber() != 0) {
+        todo.push_back(user->getResult(0));
+        continue;
+      }
+      if (mlir::isa_and_nonnull<mlir::arith::ArithDialect>(
+              user->getDialect()) &&
+          !mlir::isa<mlir::arith::SelectOp>(user)) {
+        for (mlir::Value result : user->getResults())
+          todo.push_back(result);
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /// The measurement results a branch condition is computed from. A link is
 /// not followed: the calls before a call on its link end before it starts,
 /// and each starts after the measurements it sends, as
@@ -959,8 +1014,13 @@ static std::shared_ptr<const LoopGroups> loopGroups(mlir::scf::ForOp loop) {
             : isTimedType(type) && !isLineType(type) &&
                   !mlir::isa<pulse::ToneType, classical::LinkType>(type))
       return nullptr;
+    // A value computed from a measurement that a branch or another op
+    // reads; one only arithmetic reads (a count no op waits for) keeps the
+    // loop's groups.
     if (!isTimedType(type) && !arg.use_empty() &&
-        carriesOutcome(loop, static_cast<unsigned>(index)))
+        carriesOutcome(loop, static_cast<unsigned>(index)) &&
+        (readByMore(arg) ||
+         readByMore(loop.getResult(static_cast<unsigned>(index)))))
       return nullptr;
   }
   // A call's state off its values: a barrier, a wait of a run-time length,
