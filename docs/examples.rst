@@ -384,11 +384,17 @@ For people who run programs without control electronics. Run first:
 
       Source: :example:`neutral_atom/rydberg_blockade.py <neutral_atom/rydberg_blockade.py>`
 
+   .. grid-item-card:: ``neutral_atom/van_der_waals_blockade.py``
+
+      Two atoms at sites under one global laser, simulated by ``NeutralAtomModel``: the blockade and the collective Rabi rate, against numpy
+
+      Source: :example:`neutral_atom/van_der_waals_blockade.py <neutral_atom/van_der_waals_blockade.py>`
+
 The four ``cat/`` examples are the parts of the cat-qubit target that run
 today, a storage mode and its ancilla under ``OscillatorModel``; each
 checks its results against closed forms or numpy, and
 :doc:`targets/cat_qubits/tutorials/storage_mode` walks through them.
-The three ``neutral_atom/`` examples here and
+The four ``neutral_atom/`` examples here and
 ``neutral_atom/drive_line_slew.py`` are the parts of the neutral-atom target
 that run today; :doc:`targets/neutral_atoms/target` walks through them.
 Each target's page lists its examples too: :doc:`targets/transmons/index`,

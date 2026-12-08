@@ -149,7 +149,8 @@ tutorial.
   ancilla).
 - Guide: :doc:`simulation/index` (the section's own page),
   :doc:`user_guide/gpu_execution`, :doc:`targets/cat_qubits/target` (the
-  cat-qubit target, in development).
+  cat-qubit target, in development), :doc:`targets/neutral_atoms/target`
+  (atoms and their Rydberg blockade, in development).
 - Reference: :doc:`api/simulation`.
 - Examples: :example:`transmon/transmon_surface17_rabi.py`,
   :example:`transmon/transmon_surface17_evolve_gpu.py`,

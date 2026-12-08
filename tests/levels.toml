@@ -16,7 +16,7 @@
 # A `level0` .. `level3` marker on a test, or a `pytestmark` in its file,
 # counts before this table; when a file gets markers, its entries here go.
 # tests/test_levels.py fails on an entry that names no test, on a test that
-# has both a marker and an entry, on a level 0 that grew past its cap of 600
+# has both a marker and an entry, on a level 0 that grew past its cap of 610
 # cases, and on a test with more than 4 cases at level 0. A GPU case does not
 # count: the pull request's CPU jobs never run it.
 

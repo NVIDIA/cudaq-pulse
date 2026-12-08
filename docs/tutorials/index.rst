@@ -48,7 +48,7 @@ For everyone, after :doc:`../getting_started`. Read first:
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Several Qubits: Registers, Sync and Scheduling
       :link: several_qubits
@@ -363,7 +363,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Simulating on a GPU
       :link: ../targets/transmons/tutorials/gpu_simulation

@@ -93,15 +93,12 @@ def system_sites(
     without a site are left out). The one place that reads them off the
     system: ``QuantumSystem.sites`` and ``PhysicalQudit.site``."""
     positions = getattr(system, "sites", None) or ()
-    start: dict[int, int] = {}
-    qudits = getattr(system, "qudits", {})
-    for index, qudit in qudits.items():
-        site = getattr(qudit, "site", None)
-        if site is None:
-            site = getattr(getattr(qudit, "physical", None), "site", None)
-        if site is not None:
-            start[index] = site
-    return positions, start
+    if not positions:
+        return (), {}
+    # A QuantumSystem's qudits are its handles; its carriers, by index, are
+    # physical_qudits.
+    qudits = system.physical_qudits
+    return positions, {index: q.site for index, q in qudits.items() if q.site is not None}
 
 
 def _system_of(tracer: PulseIREmitter) -> Any:

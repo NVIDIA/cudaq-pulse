@@ -93,6 +93,13 @@ not in this repository.
        which.
      - The transmon target, or the parts of the cat-qubit target that are
        built; see :doc:`targets/cat_qubits/target`.
+   * - Simulation of neutral atoms
+     - In development
+     - Two-level atoms at sites, their van der Waals interaction and the
+       global laser run today on the CPU with ``NeutralAtomModel``; zones,
+       moves, local detuning and a shipped system are planned.
+     - The parts of the neutral-atom target that are built; see
+       :doc:`targets/neutral_atoms/target`.
    * - GPU simulation
      - Research preview
      - Linux, an NVIDIA GPU and one CUDA extra; see

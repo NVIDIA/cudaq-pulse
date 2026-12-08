@@ -436,6 +436,18 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   a whole program that `tests/test_docs_ir_examples.py` parses and verifies
   with `cudaq-pulse-opt`, and each overview names every operation of its
   dialect.
+- **Sites and zones of a quantum system.** `pulse.quantum_system(...,
+  sites=[(x, y), ...], zones={"entangling": range(16, 32)})` gives the places
+  its qudits can be (positions in micrometres) and named sets of them, and
+  `PhysicalQudit(..., site=i)` the site a qudit starts at, one qudit per site.
+  `QuantumSystem.sites` and `QuantumSystem.zones` read them back. They are
+  checked when the system is built (each problem at its path), enter its
+  fingerprint, pickle, and are written to and read from system files under
+  `"sites"`, `"zones"` and a qudit's `"site"`; the system-file keys `sites`
+  and `zones` are no longer reserved (`moves` and `transport` stay reserved).
+  The controller export is unchanged: it carries no site or zone. A system
+  without sites is built as before and loads none of this code.
+
 - **Targets in the documentation.** A new "Targets" section of Learn holds
   each kind of device the library is built for, with the same pages for each:
   a target page, a page per shipped system, the target's tutorials and its
@@ -459,6 +471,30 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   prose they share written once. The QPU picked on one tutorial is kept on the
   others, and `?target=cat-qubits` in a link picks it. Each tab's code runs
   and prints what the page shows, and downloads as a script of its own.
+- **"Your First Pulse Program" runs on neutral atoms.** Its Neutral Atoms
+  tab drives one atom to its Rydberg level under `NeutralAtomModel`, images
+  it with a `FluorescenceReadout` and reads the schedule, with a script of
+  its own; the neutral-atom target's index links it.
+- **Neutral atoms are simulated.**
+  `cudaq_pulse.quantum_systems.neutral_atom.NeutralAtomModel(c6_hz_um6=...)`
+  simulates atoms of two levels, ground and Rydberg, that interact as
+  C6 / r^6 when both are in the Rydberg level, with r read from the
+  system's sites. A drive on a broadcast line is the global laser and a
+  tone offset its detuning; the pair terms are added only while a program
+  is simulated, an `expectation` it takes and a pulse on a coupling line
+  included, so compiling and exporting are unchanged. It runs on the
+  CPU, refuses more than two levels, the GPU and atoms without sites by
+  name, and is checked against an independent numpy propagation: the
+  blockade and the sqrt(2) faster collective Rabi oscillation.
+- **A qudit read by fluorescence imaging.**
+  `cudaq_pulse.quantum_systems.neutral_atom.FluorescenceReadout(error_1to0=...,
+  error_0to1=...)` is the readout of an atom whose bright state scatters
+  photons onto a camera. `readout="model"` reports through its two
+  assignment errors as it does a `DispersiveReadout`'s, and
+  `"model_with_decay"` adds relaxation during the readout window. It has no
+  resonator: IQ points and readout crosstalk from it are refused by name, as
+  is writing it to a system file. The module is loaded only by code that
+  imports it.
 - **A drive line states how fast its output may change and how far its tone
   may move.** `DriveLine(0, max_slew_per_ns=0.2)` lets a drive's envelope
   change by at most 0.2 of full scale per ns on that line, and
@@ -2761,6 +2797,45 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   is now written as going through every round writes it, its operations at
   the same cycles, and so is a loop that was already skipped but written
   another way.
+
+- **A loop whose drive lanes swap from round to round on controllers whose
+  starts may differ is scheduled in the same time for any number of
+  rounds.** Where the controllers' starts are known only to some cycles
+  (`start_uncertainty_cycles`: a clock skew, or no shared reference clock),
+  a lane another controller held last is free only as long after it as the
+  two starts may be apart, so the schedule passes compare a loop's lanes
+  with the controller that held each. Under `rcp` and `alap_rcp` the two
+  drive lanes of a loop on several controllers often swap at every round,
+  and such a loop was gone through round by round, kept calls or not, in a
+  time that grew with its rounds. Once its lanes and their controllers
+  repeat every few rounds, the passes skip the rounds after, as on one
+  controller: such a loop alone, or two such loops in a row under `rcp`,
+  takes as long at 10**8 rounds as at 100, with the same schedule. Two such
+  loops in a row under `alap_rcp` are still gone through round by round, in
+  a time that grows with their rounds, as before this change. Where a
+  readout line's hold, a sync, or the outcome a branch on a readout waits
+  for ends after the last operation, the backward pass of `alap_rcp`, bounded by that last end,
+  still goes through such a loop round by round. One whose rounds move by
+  whole steps of its own controllers' grids only every few rounds (an `h` on
+  a 4-cycle grid and an `x` on a 3-cycle grid among grids 4, 3 and 5, four
+  rounds at a time) is first regrouped into that many rounds, and written
+  so, under `rcp` or `alap_rcp`: where its body holds no loop, branch or
+  readout, it is in no loop and, under `alap_rcp`, no loop follows it, its
+  rounds are whole runs, its lanes, their controllers and its times already
+  moved alike over its last few runs, rounds enough are left for the
+  regrouped loop to reach its lanes, and few rounds were gone through before
+  it in the round of scheduling against those left; until a pass has skipped
+  the regrouped rounds once, a pass that goes through them instead puts the
+  loop back as it was. A loop whose lanes and controllers never repeat
+  (under a `switch_penalty`, for one) is still gone through round by round:
+  its lanes are compared with their controllers over at most 4 × (2(d·r + d
+  + r) + 2) of its rounds, with d drive and r readout lanes (48 rounds for
+  two drive lanes and one readout lane), in each direction of each round of
+  scheduling, then no longer. The backward pass of `alap` and `alap_rcp` no
+  longer bounds its operations by the forward schedule's last end only
+  because the forward pass skipped a loop's rounds to its end, as it carries
+  their ends: the schedule is the same, and the bound made a backward pass
+  that goes through the rounds slower.
 
 - **`classical.random_index` raises `InvalidTypeError` for non-integer `n`.**
   Passing a string, float, boolean, or `None` previously raised

@@ -3577,7 +3577,7 @@ _QUDIT_FIELDS = (
     "thermal_population",
 )
 # Written only when a qudit gives them.
-_QUDIT_EXTRAS = ("calibrations", "metadata")
+_QUDIT_EXTRAS = ("calibrations", "metadata", "site")
 _COUPLING_FIELDS = ("qudits", "strength_hz", "calibrations")
 _RESIDUAL_ZZ_FIELDS = ("qudits", "rate_hz")
 # The keys an entry must give, with the fix for each.
@@ -3668,6 +3668,8 @@ def _qudit_data(q: Any) -> dict[str, Any]:
         data["calibrations"] = _calibration_data(q._calibrations)
     if q.metadata:
         data["metadata"] = _plain(q.metadata)
+    if q.site is not None:
+        data["site"] = q.site
     return data
 
 
@@ -3759,6 +3761,10 @@ def _device_data(quantum_system: QuantumSystem) -> dict[str, Any]:
             from ._device import _offset_readouts_in_file
 
             _offset_readouts_in_file(quantum_system, base)
+        if base.sites:
+            data["sites"] = [list(position) for position in base.sites]
+            if base.zones:
+                data["zones"] = {name: sorted(z) for name, z in base.zones.items()}
     data["layout"] = list(quantum_system.layout)
     if base.frames != "dressed":
         data["frames"] = base.frames
@@ -3987,24 +3993,35 @@ class _Reader:
         if "model" in system:
             rest["model"] = self.model(system["model"], "model")
         try:
-            return _Description(
+            described = _Description(
                 name=system["name"],
                 qudits=qudits,
                 couplings=[c for _, c in entries["couplings"]],
                 residual_zz=[x for _, x in entries["residual_zz"]],
                 **rest,
             )
+            from ._device import _SITE, _UNSITED
+
+            sites, zones = system.get("sites"), system.get("zones")
+            if sites is not None or zones is not None or not _UNSITED(map(_SITE, qudits.values())):
+                from .quantum_systems._sited import sited
+
+                described = sited(described, sites, zones)
+            return described
         except QuantumSystemDefinitionError as error:
             # The path in the file of an entry's problem, which the system
             # gives as couplings[3]... by its own index: entries the file
             # gives that could not be read are not in the system. A qudit's
             # problem is at qudits[i] by the qudit's index, so it is found
-            # by where that qudit is in the file's list.
+            # by where that qudit is in the file's list. Sites and zones are
+            # at their own paths.
             def in_file(entry_path: str) -> str:
                 kind, _, rest = entry_path.partition("[")
                 index, _, tail = rest.partition("]")
                 if kind == "qudits":
                     return f"qudits[{positions[int(index)]}]{tail}"
+                if kind not in entries:
+                    return entry_path
                 return f"{kind}[{entries[kind][int(index)][0]}]{tail}"
 
             self.problems.extend(

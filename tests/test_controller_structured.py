@@ -410,11 +410,15 @@ def test_unrolling_numbers_what_every_field_names_after_a_rolled_loop():
 def _both_formats(lowered):
     """The exports of *lowered* in format /1 and /2, or ``None`` when it
     does not export in both: a module without its values or its handles,
-    one over a controller's limits, one format /2 is not written for."""
+    one over a controller's limits, one format /2 is not written for, and
+    one with a broadcast line, which ``unroll`` refuses."""
     try:
-        return lowered.export_to_controller(), lowered.export_to_controller(version=2)
+        flat, structured = lowered.export_to_controller(), lowered.export_to_controller(version=2)
     except (ValueError, NotImplementedError, ControllerLimitError):
         return None
+    if any("broadcast" in line for line in structured["lines"]):
+        return None
+    return flat, structured
 
 
 def _unrolled_differences(flat, structured):

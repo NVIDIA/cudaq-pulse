@@ -161,14 +161,17 @@ def negated(value: _NotMeasurement) -> Any:
     return value
 
 
-def held(emitter: PulseIREmitter, value: _NotMeasurement) -> None:
-    """``not value`` is the bit that *value*, ``not`` of it, holds, the
-    truth of a condition on answers: the bit is a value from here on, one
-    that names can hold, and the loops that follow are looked at for a name
-    of it that their bodies rebind (``_loop_bits.hold``)."""
-    from ._loop_bits import hold
+def held(emitter: PulseIREmitter, value: _NotMeasurement) -> IRValue:
+    """``not value``: what *value*, ``not`` of it, negated. Where that is
+    the bit of the truth of a condition on answers, the bit is a value from
+    here on, one that names can hold, and the loops that follow are looked
+    at for a name of it that their bodies rebind (``_loop_bits.hold``)."""
+    bit: IRValue = value.value
+    if bit.vtype == "i1":
+        from ._loop_bits import hold
 
-    hold(emitter.b, value.value)
+        hold(emitter.b, bit)
+    return bit
 
 
 def answer_bit(value: Any) -> bool:

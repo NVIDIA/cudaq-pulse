@@ -205,6 +205,15 @@ class Readout(_Component):
     def _depletion_ns(self) -> float:
         return 0.0
 
+    # (error_1to0, error_0to1) that ``readout="model"`` reports through, or
+    # None when the type has no model of its outcomes.
+    def _assignment_errors(self) -> tuple[float, float] | None:
+        return None
+
+    # The problems with its values, the readout of the qudit at *where*.
+    def _problems(self, where: str) -> list[Problem]:
+        return []
+
 
 class Drive(_Component):
     """How a qudit is driven: a drive of no stated modality, and the base of
@@ -818,6 +827,7 @@ class _QuditFields:
         "thermal_population",
         "_calibrations",
         "metadata",
+        "site",
     )
 
     index: int
@@ -839,6 +849,9 @@ class _QuditFields:
     # What calibrations= gives, which get_calibration reads.
     _calibrations: Mapping[Any, DragPulse | VirtualZ | ReadoutPulse]
     metadata: Mapping[str, Any]
+    # The site of its quantum system it starts at (an index of the system's
+    # sites), or None.
+    site: int | None
     if TYPE_CHECKING:
         # The frequency its frame turns at, which the models, the simulator
         # and the exports compute with: ``frequency_hz``, read from the same
@@ -853,8 +866,9 @@ class _QuditFields:
 _QuditFields._frame_hz = _QuditFields.__dict__["frequency_hz"]
 _QuditFields._circuit_hz = _QuditFields.__dict__["frequency_hz"]
 
-# A qubit's fields but its metadata, in the order of PhysicalQudit's arguments.
-_QUDIT_STATE = attrgetter(*_QuditFields.__slots__[:-1])
+# A qubit's fields but its metadata and site, in the order of PhysicalQudit's
+# arguments.
+_QUDIT_STATE = attrgetter(*_QuditFields.__slots__[:-2])
 
 
 class PhysicalQudit(_QuditFields):
@@ -906,6 +920,10 @@ class PhysicalQudit(_QuditFields):
     It is the fifth argument by position, after the four the qudit always
     takes: ``PhysicalQudit(0, 5.0e9, 50.0, 30.0, flux)`` is
     ``PhysicalQudit(0, 5.0e9, 50.0, 30.0, tuning=flux)``.
+    ``site`` is the site the qudit starts at, an index of its quantum
+    system's ``sites`` (``pulse.quantum_system(..., sites=[...])``), or
+    ``None`` for a qudit that sits nowhere in particular; a system without
+    sites refuses a qudit that gives one.
     A qubit is read-only: ``replace`` makes a changed copy.
     """
 
@@ -940,6 +958,7 @@ class PhysicalQudit(_QuditFields):
         thermal_population: float = 0.0,
         calibrations: Mapping[Any, DragPulse | VirtualZ | ReadoutPulse] = _NO_CALIBRATIONS,
         metadata: Mapping[str, Any] = _EMPTY,
+        site: int | None = None,
     ) -> None:
         if calibrations.__class__ is not _Calibrations:
             calibrations = _calibrations(calibrations, f"qudit {index}", _QUDIT_GATES)
@@ -970,6 +989,7 @@ class PhysicalQudit(_QuditFields):
         self.thermal_population = thermal_population
         self._calibrations = calibrations
         self.metadata = metadata
+        self.site = site
         self.__class__ = cls
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -988,7 +1008,9 @@ class PhysicalQudit(_QuditFields):
 
     def __repr__(self) -> str:
         shown = ", ".join(
-            f"{n.lstrip('_')}={_plain_value(getattr(self, n))!r}" for n in _QuditFields.__slots__
+            f"{n.lstrip('_')}={_plain_value(getattr(self, n))!r}"
+            for n in _QuditFields.__slots__
+            if n != "site" or self.site is not None
         )
         return f"{type(self).__name__}({shown})"
 
@@ -1002,7 +1024,9 @@ class PhysicalQudit(_QuditFields):
                 dict(v) if v.__class__ is MappingProxyType and i in (2, 3, 8) else v
                 for i, v in enumerate(state)
             )
-        if self.metadata:
+        if self.site is not None:
+            state = (*state, dict(self.metadata), self.site)
+        elif self.metadata:
             state = (*state, dict(self.metadata))
         return (object.__new__, (type(self),), state)
 
@@ -1021,9 +1045,10 @@ class PhysicalQudit(_QuditFields):
             self.t2_echo_us,
             self.thermal_population,
             self._calibrations,
-            *metadata,
+            *rest,
         ) = state
-        self.metadata = MappingProxyType(metadata[0]) if metadata else _EMPTY
+        self.metadata = MappingProxyType(rest[0]) if rest and rest[0] else _EMPTY
+        self.site = rest[1] if len(rest) > 1 else None
         self.__class__ = cls
 
     def replace(self, **changes: Any) -> Self:
@@ -2125,7 +2150,15 @@ class _Description:
     module.
     """
 
-    __slots__ = (*_DESCRIPTION_FIELDS, "__weakref__")
+    # _sited: the positions of a description's sites and its zones, set only
+    # on one of a class made in quantum_systems/_sited.py.
+    __slots__ = (*_DESCRIPTION_FIELDS, "_sited", "__weakref__")
+
+    # Where its qudits can be (index -> position in um) and its named sets of
+    # those places: none here; a description with sites is of a subclass made
+    # in quantum_systems/_sited.py.
+    sites: tuple[tuple[float, ...], ...] = ()
+    zones: Mapping[str, frozenset[int]] = _EMPTY
 
     # Whether its qudits give no frequencies, each tone then an offset from
     # its own qudit's carrier; a compile asks once.
@@ -2222,14 +2255,23 @@ class _Description:
                 "frequency_hz"
             )
         if "readout_crosstalk" in changes:
-            return _crossed(values, changes, frames)
-        values.update(changes)
-        described = _Description(**values)
-        # Without a coupling that dresses, the frames are the same: the
-        # default description.
-        if frames == "bare" and _exchange_pairs(described):
-            return _BareDescription(**values)
-        return described
+            made = _crossed(values, changes, frames)
+        else:
+            values.update(changes)
+            made = _Description(**values)
+            # Without a coupling that dresses, the frames are the same: the
+            # default description.
+            if frames == "bare" and _exchange_pairs(made):
+                made = _BareDescription(**values)
+        if not self.sites and any(q.site is not None for q in made.qudits.values()):
+            # A qudit with a site on a system without sites: refused as
+            # pulse.quantum_system(...) refuses it. A description with sites
+            # checks its qudits' sites itself (_sited.SitedDescription).
+            from ._sited import SitedDescription, sited
+
+            if not isinstance(self, SitedDescription):
+                return sited(made, None, None)
+        return made
 
     def __repr__(self) -> str:
         values = ", ".join(f"{f}={getattr(self, f)!r}" for f in _DESCRIPTION_FIELDS)
@@ -2450,7 +2492,8 @@ def _crossed(values: dict[str, Any], changes: dict[str, Any], frames: str) -> _D
         )
     values.update(changes)
     if not crosstalk:
-        return _Description(**values).replace(frames=frames)
+        made = _Description(**values)
+        return _BareDescription(**values) if frames == "bare" and _exchange_pairs(made) else made
     bare = frames == "bare" and _exchange_pairs(_Description(**values))
     cls = _BareCrosstalkDescription if bare else _CrosstalkDescription
     return cls(**values, readout_crosstalk=crosstalk)
@@ -3050,6 +3093,8 @@ def _qudit_value_problems(qudit: PhysicalQudit, where: str) -> list[Problem]:
                     ),
                 )
             )
+    elif isinstance(readout, Readout):
+        problems += readout._problems(where)
     return problems
 
 

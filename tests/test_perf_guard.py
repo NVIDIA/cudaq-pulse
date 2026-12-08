@@ -2618,15 +2618,16 @@ def test_many_short_kept_loops_in_a_row_are_scheduled_in_linear_time():
     assert shares[25600] < shares[400] * 2, shares
 
 
-def _loop_on_grids(steps, form: str, policy: str):
+def _loop_on_grids(steps, form: str, policy: str, uncertainty: tuple[int, ...] = ()):
     """Schedules a loop of *steps* on three controllers whose lines start
-    operations every 4, 3 and 5 cycles, its gates as calls (*form*
+    operations every 4, 3 and 5 cycles, and whose starts are each known to
+    *uncertainty* cycles (exactly by default), its gates as calls (*form*
     ``"kept"``) or written in place, for each number of rounds."""
     from cudaq_pulse._native import _cudaq_pulse_native as native
 
     from tests._calls_kept_programs import Machine, Program
 
-    machine = Machine((4, 3, 5), (0, 1, 2, 0))
+    machine = Machine((4, 3, 5), (0, 1, 2, 0), uncertainty)
     limits = {"max_drives": 2, "max_readouts": 1} if "rcp" in policy else {}
 
     def program(rounds: int):
@@ -2664,6 +2665,51 @@ def test_a_loop_on_grids_its_rounds_are_not_whole_steps_of_is_scheduled_in_const
     # for 100. Gone through round by round, 10**5 rounds take over 50 times
     # as long.
     program = _loop_on_grids(steps, form, policy)
+    for large in (10**5, 10**8):
+        runs = {100: program(100), large: program(large)}
+        assert bytecodes(runs[large]) == bytecodes(runs[100]), large
+        seconds = native_seconds_each(runs)
+        assert seconds[large] < seconds[100] * FLAT_LOOP_LIMIT, (large, seconds)
+
+
+_CX_THEN_Y = [("cx", (0, 1), 0), ("y", (2,), 0)]
+_H_THEN_X = [("h", (0,), 0), ("x", (1,), 0)]
+# Starts known to 1, 2 and 3 cycles (a clock skew), or each to a cycle of
+# its own (no shared reference clock).
+_SKEWED, _UNCLOCKED = (1, 2, 3), (1, 1, 1)
+_LOOPS_ON_UNCERTAIN_STARTS = {
+    "lines_apart-alap_rcp-skewed": (_LINES_APART, "alap_rcp", _SKEWED),
+    "lines_apart-alap_rcp-unclocked": (_LINES_APART, "alap_rcp", _UNCLOCKED),
+    "cx_then_y-rcp-skewed": (_CX_THEN_Y, "rcp", _SKEWED),
+    "cx_then_y-rcp-unclocked": (_CX_THEN_Y, "rcp", _UNCLOCKED),
+    "cx_then_y-alap_rcp-skewed": (_CX_THEN_Y, "alap_rcp", _SKEWED),
+    "cx_then_y-alap_rcp-unclocked": (_CX_THEN_Y, "alap_rcp", _UNCLOCKED),
+    "h_then_x-rcp-skewed": (_H_THEN_X, "rcp", _SKEWED),
+    "h_then_x-alap_rcp-skewed": (_H_THEN_X, "alap_rcp", _SKEWED),
+}
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("form", ("kept", "in_place"))
+@pytest.mark.parametrize(
+    ("steps", "policy", "uncertainty"),
+    list(_LOOPS_ON_UNCERTAIN_STARTS.values()),
+    ids=list(_LOOPS_ON_UNCERTAIN_STARTS),
+)
+def test_on_controllers_whose_starts_differ_a_loop_whose_lanes_swap_is_scheduled_in_constant_time(
+    steps, policy, uncertainty, form
+):
+    # Where the controllers' starts may differ, a lane another controller
+    # held last is free only as long after as the two starts may be apart,
+    # so the lanes are compared with their owners. The rounds move every line
+    # by one period (cx_then_y and h_then_x as the pass regroups them, five
+    # and four rounds at a time), but the two drive lanes swap at each: they
+    # repeat, owners and all, every second round. The schedule skips the
+    # rounds after that, so the Python instructions are the same at every
+    # size and the native schedule takes as long for 10**8 rounds as for
+    # 100. Gone through round by round, 10**5 rounds take over 50 times as
+    # long.
+    program = _loop_on_grids(steps, form, policy, uncertainty)
     for large in (10**5, 10**8):
         runs = {100: program(100), large: program(large)}
         assert bytecodes(runs[large]) == bytecodes(runs[100]), large

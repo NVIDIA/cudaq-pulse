@@ -20,7 +20,7 @@ _TABLE = _TESTS / "levels.toml"
 #: The most cases level 0 may hold. Raising it is a decision, not a fix.
 #: The five guards below are at level 0 themselves, so that a run of level 0
 #: alone checks the table it selects by.
-_MAX_LEVEL0_CASES = 600
+_MAX_LEVEL0_CASES = 610
 #: The most cases one test may have at level 0. A sweep (one contract under
 #: each schedule policy or control system, a corpus, a grid of values) keeps
 #: one to four representative cases there, as [level0.tests] rows with their

@@ -44,6 +44,19 @@ choice, then shows that QPU's code.
       All the code of this tab is also one Python script,
       :download:`first_pulse_program-cat-qubits.py <scripts/first_pulse_program-cat-qubits.py>`.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      A neutral atom held in an optical tweezer is a qubit between its
+      ground level and a Rydberg level. The code drives one atom through a
+      Rabi oscillation with the laser and images it. It runs on an atom
+      built in Python with ``NeutralAtomModel``. The target is in
+      development: :doc:`../targets/neutral_atoms/target` says what of it
+      runs today.
+
+      All the code of this tab is also one Python script,
+      :download:`first_pulse_program-neutral-atoms.py <scripts/first_pulse_program-neutral-atoms.py>`.
+
 What you'll learn:
 
 - how to pick a quantum system and one of its qudits;
@@ -156,6 +169,65 @@ machine. It holds:
       tuned to the mode moves population up and down the whole ladder,
       not between two levels.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      No neutral-atom system ships yet, so build one in Python: one atom
+      at a site, two levels under ``NeutralAtomModel``, driven at a Rabi
+      rate of 2 MHz at amplitude 1 and read by fluorescence imaging. The
+      numbers are illustrative, not those of a device:
+
+      .. code-block:: python
+
+         import math
+
+         import cudaq_pulse as pulse
+         from cudaq_pulse.quantum_systems import Drive, PhysicalQudit
+         from cudaq_pulse.quantum_systems.neutral_atom import (
+             FluorescenceReadout,
+             NeutralAtomModel,
+         )
+
+         system = pulse.quantum_system(
+             name="one-atom",
+             qudits={
+                 0: PhysicalQudit(
+                     0,
+                     None,
+                     t1_us=150.0,
+                     t2_star_us=4.0,
+                     drive=Drive(
+                         amplitude_scale_rad_per_ns=2 * math.pi * 2e6 * 1e-9
+                     ),
+                     readout=FluorescenceReadout(
+                         error_1to0=0.02, error_0to1=0.01
+                     ),
+                     site=0,
+                 )
+             },
+             sites=[(0.0, 0.0)],
+             model=NeutralAtomModel(c6_hz_um6=862.69e9),
+             clock_ghz=1.0,
+         )
+         atom = system.qudits[0]
+
+         print(atom)
+         print(system.model)
+         print(f"clock: {system.clock_ghz} GHz")
+
+      .. code-block:: text
+         :class: output
+
+         <Qudit 0 -> qudit 0 of one-atom>
+         NeutralAtomModel(c6_hz_um6=862690000000.0)
+         clock: 1.0 GHz
+
+      What to notice: the atom states no frequency (``None``). The laser's
+      frequency is an offset from the atom's ground-Rydberg resonance,
+      which is all the simulation needs. The model's ``c6_hz_um6`` is the
+      interaction of two atoms in their Rydberg level; with one atom it
+      does not enter.
+
 Write a pulse kernel
 --------------------
 
@@ -249,6 +321,34 @@ Each qudit has two lines:
 
       What to notice: the pulse is flat, and its area sets how far it
       displaces the state.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      This kernel drives one laser pulse on the atom's drive line, then
+      images the atom on its readout line:
+
+      .. code-block:: python
+
+         @pulse.kernel
+         def rabi(atom, amplitude: float):
+             drive_line = get_drive_line(atom)
+             readout_line = get_readout_line(atom)
+
+             drive(drive_line, square(250 * pulse.ns, amplitude))
+             # Image the atom after the laser pulse ends.
+             sync(drive_line, readout_line)
+             return readout(readout_line, square(10 * pulse.us, 0.1))
+
+      What the kernel does:
+
+      - the drive is a square pulse, 250 ns long, at an amplitude you
+        choose for each call: at amplitude 1, a Rabi rate of 2 MHz, it is
+        a π pulse, from the ground level to the Rydberg level;
+      - ``sync`` lines the two lines up, so the image starts when the
+        laser pulse ends;
+      - the image is 10 µs here, far shorter than a real one, to keep the
+        simulation short; the kernel returns its outcome.
 
 Inside a kernel, the operations are used by their bare names. Editors that
 use Pylance or pyright complete and check them with no setup (see
@@ -392,6 +492,28 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
       What to notice: the state is the vacuum's round peak moved to
       ``beta = -2i``, and it stays pure: a coherent state.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         result = pulse.simulate(rabi, atom, 1.0)
+         levels = result.level_populations(atom)
+
+         for level, population in enumerate(levels):
+             print(f"level {level}: {population:.3f}")
+
+      .. code-block:: text
+         :class: output
+
+         level 0: 0.079
+         level 1: 0.921
+
+      What to notice: the π pulse does not reach the Rydberg level
+      entirely. The atom dephases during the pulse, at its ``t2_star_us``
+      of 4 µs, and its Rydberg level decays during the image, at its
+      ``t1_us`` of 150 µs.
+
 Sweep the amplitude
 -------------------
 
@@ -473,6 +595,41 @@ An experiment repeats the program over a range of amplitudes:
       What to notice: the photon number grows as the square of the
       amplitude, ``|beta|^2 = (A T / 2)^2``. A linear mode has no π pulse:
       a stronger pulse only pushes the state further from the vacuum.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      A Rabi experiment reads the Rydberg population after each pulse:
+
+      .. code-block:: python
+
+         import numpy as np
+
+         amplitudes = np.linspace(0, 2, 21)
+         populations = []
+         for amplitude in amplitudes:
+             result = pulse.simulate(rabi, atom, amplitude)
+             populations.append(result.level_population(1))
+
+         print("compilations:", rabi.cache_info().compiled)
+         for amplitude, population in zip(amplitudes[::5], populations[::5]):
+             print(
+                 f"amplitude {amplitude:.1f}: "
+                 f"Rydberg population {population:.3f}"
+             )
+
+      .. code-block:: text
+         :class: output
+
+         compilations: 1
+         amplitude 0.0: Rydberg population 0.000
+         amplitude 0.5: Rydberg population 0.458
+         amplitude 1.0: Rydberg population 0.921
+         amplitude 1.5: Rydberg population 0.471
+         amplitude 2.0: Rydberg population 0.015
+
+      What to notice: the population turns once from amplitude 0 to 2, a
+      π pulse at 1 and a full turn at 2.
 
 Because ``amplitude`` is annotated ``float``, it stays a parameter of the
 compiled program instead of being fixed into it. So all the simulations of
@@ -564,6 +721,41 @@ evolution.
       mean comes close to the mean photon number of 4 that the simulation
       gives exactly.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      ``readout="model"`` reports each shot through the readout's
+      assignment errors, as a camera that miscounts the photons of a few
+      atoms:
+
+      .. code-block:: python
+
+         result = pulse.simulate(
+             rabi,
+             atom,
+             1.0,
+             shots_count=1000,
+             seed=7,
+             readout="model",
+         )
+         outcomes = np.asarray(result.records)
+
+         print("shape:", outcomes.shape)
+         print("fraction that read 1:", outcomes.mean())
+
+      .. code-block:: text
+         :class: output
+
+         shape: (1000, 1)
+         fraction that read 1: 0.892
+
+      ``records`` holds one row per shot and one column per readout, here
+      the kernel's single image.
+
+      What to notice: the fraction that read 1 falls below the Rydberg
+      population, as the readout's ``error_1to0`` reports some atoms in
+      the Rydberg level as 0.
+
 See what was compiled
 ---------------------
 
@@ -623,6 +815,30 @@ when each pulse is driven:
       80 cycles, and the readout starts at cycle 80, where ``sync`` put
       it.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         scheduled = rabi.lower(atom, 1.0)
+
+         print(f"{'kind':8} {'start':>6} {'length':>6}")
+         for event in scheduled.schedule:
+             start = event.start_cycles
+             length = event.duration_cycles
+             print(f"{event.kind:8} {start:>6} {length:>6}")
+
+      .. code-block:: text
+         :class: output
+
+         kind      start length
+         drive         0    250
+         readout     250  10000
+
+      Times count cycles of the system's 1 GHz clock. The 250 ns laser
+      pulse is 250 cycles, and the image starts at cycle 250, where
+      ``sync`` put it.
+
 Draw it
 -------
 
@@ -671,6 +887,15 @@ Then draw and save the schedule:
          The schedule of one call, in nanoseconds: each pulse is its
          envelope as the controller plays it. ``timeline()`` draws the
          same schedule as bars, in clock cycles.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+         :class: viz
+
+         figure = scheduled.timeline()
+         figure.savefig("atom_rabi_schedule.svg")
 
 The same program as MLIR
 ------------------------
@@ -794,6 +1019,58 @@ among them:
       ``lower`` fills in. The drive line's frequency is the storage mode's
       4 GHz: no coupling moves it here.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         print(scheduled.mlir())
+
+      .. code-block:: text
+         :class: output abridged
+
+         module @rabi attributes {...} {
+           func.func @main()
+               attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
+             %cst = arith.constant 1.000000e+00 : f64
+             %cst_0 = arith.constant 1.000000e-01 : f64
+             %c10000_i64 = arith.constant 10000 : i64
+             %cst_1 = arith.constant 0.000000e+00 : f64
+             %c250_i64 = arith.constant 250 : i64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+             %line, %tone = pulse.get_drive_line %0
+                 {frequency_hz = 0.000000e+00 : f64}
+                 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+             %line_2, %tone_3 = pulse.get_readout_line %0
+                 {frequency_hz = 0.000000e+00 : f64}
+                 : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+             %1 = pulse.square %c250_i64, %cst, %cst_1
+                 : i64, f64, f64 -> !pulse.waveform
+             %updated_line, %updated_tone = pulse.drive %line, %1, %tone
+                 <{duration_cycles = 250 : i64, start_cycles = 0 : i64}>
+                 : !pulse.drive_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.drive_line, !pulse.tone
+             %2:2 = pulse.sync %updated_line, %line_2
+                 : !pulse.drive_line, !pulse.readout_line
+                 -> !pulse.drive_line, !pulse.readout_line
+             %3 = pulse.square %c10000_i64, %cst_0, %cst_1
+                 : i64, f64, f64 -> !pulse.waveform
+             %updated_line_4, %updated_tone_5, %result =
+                 pulse.readout %2#1, %3, %tone_3, iq
+                 <{duration_cycles = 10000 : i64, start_cycles = 250 : i64}>
+                 : !pulse.readout_line, !pulse.waveform, !pulse.tone
+                 -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+             return
+           }
+         }
+
+      What to notice: the kernel's ``drive``, ``sync`` and ``readout`` are
+      ``pulse.drive``, ``pulse.sync`` and ``pulse.readout``, as on any
+      target. The drive line's frequency is 0 Hz: an offset from the
+      atom's resonance, which the system does not state. Nothing of the
+      program names the atom's site or its model, so the program exports
+      as one on any other target does.
+
 You don't need to read MLIR to use CUDA-Q Pulse, but it's there when you
 want to check what the compiler did. :doc:`../architecture/dialects`
 describes it.
@@ -829,6 +1106,14 @@ On cat qubits:
 - :doc:`../targets/cat_qubits/tutorials/storage_mode` goes on from here: a
   storage mode's loss, the dispersive shift of its ancilla and the parity
   of a cat, read through the ancilla.
+
+On neutral atoms:
+
+- :example:`neutral_atom/van_der_waals_blockade.py` drives two atoms with one
+  global laser: close together they share one Rydberg excitation, the
+  blockade, and turn faster than one atom.
+- :doc:`../targets/neutral_atoms/target` describes the atoms, their
+  interaction and how they are simulated.
 
 The next tutorial, :doc:`several_qubits`, drives several qudits at once and
 lines their pulses up.
