@@ -13,3 +13,5 @@ pulse kernel.
 
 .. autoclass:: cudaq_pulse.Kernel
    :members:
+
+.. autofunction:: cudaq_pulse.round_period

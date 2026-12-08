@@ -464,6 +464,166 @@ placed past them is then placed as ``"rcp"`` places it, for ``"asap"``, or
 as ``"alap_rcp"`` does, for ``"alap"``, and its ``options.schedule`` names
 that policy.
 
+.. _scheduling-stated-period:
+
+Hold a loop to a period
+-----------------------
+
+A loop kept as a loop repeats at the period its rounds need: the
+scheduler places rounds until each starts a fixed number of cycles after
+the one before, and lines that nothing ties together may repeat at
+periods of their own. A program whose rounds must come at a fixed rate,
+whatever its gates take (a decoder that expects a round every so many
+cycles, a recalibrated gate that is shorter or longer than the one it
+replaces), states the period instead. A kernel writes
+``pulse.round_period(duration)`` in the loop's body, an int number of
+cycles or a time:
+
+.. code-block:: python
+
+   @pulse.kernel(unroll_threshold=0)
+   def held(a, b):
+       drive_a, drive_b = get_drive_line(a), get_drive_line(b)
+       for _ in range(3):
+           pulse.round_period(72)
+           drive(drive_a, square(40, 0.25))
+           drive(drive_b, square(16, 0.1))
+       drive(drive_a, square(40, 0.25))
+       drive(drive_b, square(16, 0.1))
+
+
+   for policy in ("asap", "alap"):
+       program = pulse.compile(held, quantum_system=system, schedule=policy).lower(d1, d2)
+       print(policy, [(event.line, event.start_cycles) for event in program.schedule])
+
+.. code-block:: text
+   :class: output
+
+   asap [(0, 0), (1, 0), (0, 72), (1, 72), (0, 144), (1, 144), (0, 184), (1, 160)]
+   alap [(0, 0), (1, 48), (0, 72), (1, 120), (0, 144), (1, 192), (0, 184), (1, 208)]
+
+Without the statement the 40-cycle pulse would repeat every 40 cycles and
+the 16-cycle one every 16. With it both repeat every 72, and each line
+leaves the loop once its last round is done with it: line 0 at 184, line 1
+at 160 (as late as possible, line 1's rounds end with the program). The statement stands once, anywhere at the top
+level of the loop's body; in a branch, twice, in a function the loop calls
+or outside a loop it is refused. The loop must be kept as a loop: a short
+loop is written out round by round (see ``unroll_threshold`` in
+:doc:`kernels`), so this kernel keeps every loop with
+``unroll_threshold=0``. In Pulse MLIR the period is the
+``pulse.period_cycles`` attribute of the ``scf.for``, in cycles of the
+program clock:
+
+.. code-block:: mlir
+
+   func.func @shot() {
+     %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+     %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+     %n = arith.constant 40 : i64
+     %amp = arith.constant 0.25 : f64
+     %zero = arith.constant 0.0 : f64
+     %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+     %c0 = arith.constant 0 : index
+     %c1 = arith.constant 1 : index
+     %c3 = arith.constant 3 : index
+     %o:2 = scf.for %i = %c0 to %c3 step %c1 iter_args(%d0 = %d, %t0 = %t)
+         -> (!pulse.drive_line, !pulse.tone) {
+       %d1, %t1 = pulse.drive %d0, %w, %t0 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+       scf.yield %d1, %t1 : !pulse.drive_line, !pulse.tone
+     } {pulse.period_cycles = 72 : i64}
+     return
+   }
+
+Round k then starts ``period`` cycles after round k - 1, and each
+operation of the body repeats every period:
+
+- a round may run on while the next starts on other lines, as the rounds
+  of a loop that states no period do, but each line's operations of one
+  round end before its operations of the next begin;
+- the loop is scheduled as the same loop without a period, each operation
+  of a round starting no earlier than a period after it did in the round
+  before (as late as possible: ending no later than a period before it does
+  in the round after);
+- where the first rounds (as late as possible, the last) would come out
+  closer than the rest, as when an operation before the loop holds a line,
+  they are placed where the others put them, whole periods away: every
+  operation repeats every period from the first round to the last, and the
+  program holds one loop however many rounds it has;
+- under ``"alap"`` and ``"alap_rcp"``, where placing each operation as late
+  as possible cannot keep the period, the schedule that starts each as
+  soon as possible stands;
+- each line the body uses leaves the loop once its last round is done
+  with it;
+- a line the body does not use is not touched: other work runs on it while
+  the loop runs;
+- a period shorter than the rounds can keep is refused, naming the loop
+  and the least period it takes:
+  ``this loop states a period of 16 cycles, and one round of it needs 40
+  (24 more); raise pulse.period_cycles or shorten the round``.
+
+Under every policy the least period a loop accepts is the period it runs
+at without one: its lines, lanes and switch penalty cost the stated loop
+what they cost the loop without a period. Where that loop repeats from its
+first round, stating its period gives its schedule; where it settles only
+after a few rounds, the stated loop places those first rounds at the
+period too. (Under ``"asap"`` and ``"alap"``, a program placed over the
+control system's limits is placed by ``"rcp"`` and ``"alap_rcp"`` instead,
+with or without periods: a loop that states its period may keep the limits
+where the loop without it does not, and then keeps that schedule.) A
+refused period names, for each loop, the least period the kernel compiles
+with; loops one kernel line states share it.
+
+``program.timing.loops`` has one ``LoopTiming`` per loop kept as a loop,
+read once per loop: its trips, the most cycles one round holds one line
+(``held_cycles``: no period below it is accepted; lanes, switch
+penalties, syncs and carried values may ask more), and for a loop that
+states its period, the period and the kernel line that states it.
+``print(program.timing)`` lists the loops that state one.
+
+.. code-block:: python
+
+   loop = program.timing.loops[0]
+   print(loop.trips, loop.period_cycles, loop.held_cycles)
+
+.. code-block:: text
+   :class: output
+
+   3 72 40
+
+A line with a delay starts each of its operations that much later in
+every round, so its rounds are still one period apart, and the delay takes
+no time from a round. The work does not grow with the loop's trip count. A
+value a round makes and hands the next (an amplitude it updates each
+round) is accepted as in a loop that states no period.
+
+Over lines of several controllers, each controller holds its own rounds
+to the period on its own clock: their rounds start within the
+controllers' start uncertainty of each other (``clock_skew_cycles``, and
+one cycle without a shared ``reference_clock_ghz``). The round boundary
+is no ``sync``. What ties lines in the body keeps its own check: a
+``sync`` in the round is held to ``alignment_tolerance_cycles``, and an
+operation that depends on another controller's readout waits for its
+feedback latency and both start uncertainties.
+
+A loop that states its period is refused, naming the loop, where:
+
+- ``pulse.period_cycles`` is on another op than an ``scf.for``, or is not
+  a positive i64;
+- its trip count is not a constant;
+- its body holds a wait whose length is known only while it runs;
+- the period is not a whole number of steps of the grid of the lines its
+  body uses (``that is not a whole number of steps of the grid of the
+  lines its body uses (8 cycles); state a multiple of 8``);
+- its rounds cannot start a period apart: what a round needs (its lines,
+  lanes and switch penalty, a value one round hands the next) takes more,
+  or its rounds do not start one period apart.
+
+``pulse.load(schedule=...)`` holds a loop to its period, and a function
+loaded as already scheduled is checked against it: each operation, read
+before its line's delay, repeats every period, no round holds a line
+longer, and each line and tone the body uses leaves the loop no earlier
+than its last round is done with it.
+
 .. _schedule-summary:
 
 Summarize a schedule

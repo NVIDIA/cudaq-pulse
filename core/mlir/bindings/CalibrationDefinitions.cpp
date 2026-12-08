@@ -51,6 +51,8 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseCallOp.h.inc"
 // clang-format on
 
+#include "cudaq-pulse/Dialect/Pulse/CouplingLines.h"
+#include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Definitions.h"
 
 namespace nb = nanobind;
@@ -62,9 +64,14 @@ using Definitions = std::map<std::string, std::string>;
 
 /// A context of the calling thread's own, with the dialects a module of a
 /// compiled kernel has, and the errors emitted in it, each with where it is.
+/// Made for `text`, a module that load() reads, it has what the context
+/// load() reads that module in has (bindings.cpp, foreignContext): the
+/// simulation dialect for a module that takes an expectation, and the ops
+/// of coupling lines and move lines for one that names them.
 struct Scratch {
-  Scratch()
-      : context(sharedContextDialects(),
+  explicit Scratch(llvm::StringRef text = {})
+      : context(simulation::named(text) ? simulationContextDialects()
+                                        : sharedContextDialects(),
                 mlir::MLIRContext::Threading::DISABLED),
         handler(&context, [this](mlir::Diagnostic &diagnostic) {
           if (diagnostic.getSeverity() != mlir::DiagnosticSeverity::Error)
@@ -76,6 +83,9 @@ struct Scratch {
           return mlir::success();
         }) {
     context.loadAllAvailableDialects();
+    if (simulation::named(text) || text.contains("coupling_line") ||
+        text.contains("move_line")) [[unlikely]]
+      pulse::registerCouplingLines(context);
   }
   /// The errors emitted since the last call, and none kept.
   std::string taken() { return std::exchange(errors, std::string()); }
@@ -301,7 +311,7 @@ std::string
 resolveDefinitions(const std::string &text, const Definitions &given,
                    const std::string &entry,
                    const std::vector<std::pair<bool, bool>> &lines) {
-  Scratch scratch;
+  Scratch scratch(text);
   mlir::ParserConfig config(&scratch.context, /*verifyAfterParse=*/false);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config, "-");
   if (!module)

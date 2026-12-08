@@ -438,8 +438,8 @@ class QuantumSystem:
     an age, ``drift(qs, age)``: ``physical_qudits`` and ``couplings`` are
     its calibrated values, all that compiling reads, and ``true_qudits`` and
     ``true_couplings`` the values ``simulate`` plays. It equals the system
-    it was made from: the same fingerprint, compiled programs and exports.
-    Without drift, ``true_qudits`` is ``physical_qudits`` and
+    it was made from: the same fingerprint, compiled programs, exports and
+    ``mlir_definitions``. Without drift, ``true_qudits`` is ``physical_qudits`` and
     ``true_couplings`` is ``couplings``.
     """
 
@@ -863,7 +863,9 @@ class QuantumSystem:
             f"'QuantumSystem' object has no attribute {name!r}", name=name, obj=self
         )
 
-    def replace(self, **changes: Any) -> QuantumSystem:
+    def replace(
+        self, *, mlir_definitions: Mapping[str, str] | None = None, **changes: Any
+    ) -> QuantumSystem:
         """A variant of the quantum system, as ``dataclasses.replace`` makes one:
         the quantum system ``pulse.quantum_system(name=..., qudits=...)`` builds
         from this one's ``name``, ``qudits`` (its ``physical_qudits``),
@@ -872,7 +874,34 @@ class QuantumSystem:
         with *changes* in their place:
         ``qs.replace(qudits={**qs.physical_qudits, 0: qudit})`` changes one
         qudit. The values are the calibrated ones, so the variant has no
-        ``calibration`` of its own, and no drift age."""
+        ``calibration`` of its own, and no drift age.
+
+        ``mlir_definitions`` gives the variant's calibration definitions
+        (``mlir_definitions``), all of them: each definition's Pulse MLIR
+        text by its name. Each is checked as ``QuantumSystem.load`` checks
+        the ``"calibrations"`` block of a system file, against the variant's
+        program clock, and a ``QuantumSystemDefinitionError`` lists every
+        problem at the path load gives it (``calibrations.definitions.x``).
+        Given alone, the quantum system is the same in all else, its
+        calibration and registered name kept: equal to the one
+        ``QuantumSystem.from_dict`` reads from its ``as_dict()`` with that
+        block. An empty mapping gives a system without the block. ``None``,
+        the default, keeps the definitions::
+
+            qs = qs.replace(mlir_definitions={**qs.mlir_definitions, "x": text})
+            qs = qs.replace(
+                mlir_definitions={n: t for n, t in qs.mlir_definitions.items() if n != "x"}
+            )
+            json.dump(qs.as_dict(), file)  # with the block, format cudaq-pulse.system/2
+
+        Given alone, ``mlir_definitions`` refuses a quantum system at a drift
+        age, which has the definitions of the system it drifts from: give
+        them to that one and drift it.
+        """
+        if mlir_definitions is not None:
+            from ._calibration_definitions import replaced
+
+            return replaced(self, mlir_definitions, changes)
         described = self._description
         layout = changes.pop(
             "layout", None if self.layout == tuple(sorted(described.qudits)) else self.layout
@@ -887,7 +916,7 @@ class QuantumSystem:
             raise InvalidTypeError(
                 f"QuantumSystem.replace() got an unexpected keyword argument {unknown[0]!r}; "
                 f"it takes {', '.join(_DESCRIPTION_FIELDS[:-1])}, frames, readout_crosstalk, "
-                "layout, control_system and clock_ghz"
+                "layout, control_system, clock_ghz and mlir_definitions"
             )
         if "name" in changes:
             new_name = changes["name"]
@@ -1706,7 +1735,8 @@ def _mlir_definitions(self: QuantumSystem) -> Mapping[str, str]:
     ``pulse.load`` runs a definition where a module calls it by name and
     holds no function of that name. Empty for a quantum system whose file
     holds no block, and for one built otherwise. ``as_dict`` writes the
-    block back, ``replace`` keeps it, and two quantum systems with
+    block back, ``replace`` keeps it, ``replace(mlir_definitions=...)``
+    gives the system with other definitions, and two quantum systems with
     different definitions are not equal; the ``fingerprint`` does not
     include them, as no compiled kernel reads them."""
     from types import MappingProxyType

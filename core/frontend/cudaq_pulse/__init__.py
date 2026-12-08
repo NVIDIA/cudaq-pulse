@@ -105,6 +105,7 @@ if TYPE_CHECKING:
     from ._error_codes import ErrorCode as ErrorCode
     from ._idle import IdleReplacement as IdleReplacement
     from ._load import load as load
+    from ._round_period import round_period as round_period
     from ._system import Controller as Controller
     from ._system import ControlSystem as ControlSystem
     from ._system import Processor as Processor
@@ -150,6 +151,8 @@ _LAZY_EXPORTS = {
     "Link": ".classical",
     # Loading another compiler's module is not what compiling a kernel needs.
     "load": "._load",
+    # Loaded where a kernel first names it: it makes the tracer know it.
+    "round_period": "._round_period",
 }
 _LAZY_MODULES = {
     "viz": ".viz",
@@ -202,6 +205,7 @@ __all__ = [
     "QuantumSystemMismatchError",
     "GpuRuntimeError",
     "round_duration",
+    "round_period",
     "RoundDirection",
     "Time",
     "ns",

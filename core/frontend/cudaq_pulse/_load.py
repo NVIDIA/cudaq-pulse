@@ -316,7 +316,11 @@ def load(
         text, given, declared, devices, stated, routes = again.front
     else:
         definitions = target.mlir_definitions
-        if definitions:
+        # Only a module that calls a function can call a definition. Bytecode
+        # names its ops apart from their dialect, and an op name may be
+        # written with escapes ("pulse\2Ecall"), so a module of either kind,
+        # or any text with a backslash, is always read.
+        if definitions and (b"pulse.call" in text or b"\\" in text or text[:4] == b"ML\xefR"):
             from ._calibration_definitions import resolve
 
             text = resolve(text, definitions, entry, carriers, machine)

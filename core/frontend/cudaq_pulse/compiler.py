@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from ._lines import Line as Line
     from ._programs import _Role
     from ._system import Controller, ControlSystem
+    from ._timing import LoopTiming as LoopTiming
     from ._timing import ReservedAnswer as ReservedAnswer
     from ._timing import Timing as Timing
     from ._timing import TimingBreak as TimingBreak
@@ -132,6 +133,12 @@ class _Module(ModuleType):
         from ._timing import ReservedAnswer
 
         return ReservedAnswer
+
+    @property
+    def LoopTiming(self) -> type[LoopTiming]:  # noqa: N802
+        from ._timing import LoopTiming
+
+        return LoopTiming
 
 
 sys.modules[__name__].__class__ = _Module
@@ -1388,7 +1395,9 @@ class ScheduledKernel:
         A loop is read once, so it costs
         the same for 2 rounds as for a million. ``reserved`` is the time the
         schedule keeps for each classical function's answers, and
-        ``latest_end_cycles`` the latest the program can end."""
+        ``latest_end_cycles`` the latest the program can end. ``loops`` has
+        one ``LoopTiming`` per loop kept as a loop: its trips, the most cycles
+        one round holds a line, and the period it states."""
         from ._timing import report
 
         return report(self)
@@ -1967,6 +1976,17 @@ def _build(
 
             declared = declared_limit_error(text, name, fn, trace_args, builder, target.clock_ghz)
             if declared is not None:
+                if getattr(declared, "_stated_periods", None) and role is None:
+                    declared = _least_periods(
+                        declared,
+                        fn,
+                        trace_args,
+                        parameters,
+                        target,
+                        options,
+                        slots,
+                        max_duration_cycles,
+                    )
                 raise declared from None
             # Without the pass that checks them first, the schedule refuses
             # a wait whose length is an answer, or an answer waited for as
@@ -2090,6 +2110,44 @@ def _build(
     return lowered, builder
 
 
+# *error*, a loop's stated period refused, naming the least period each loop
+# compiles with: the program is built again, as compile builds it (the
+# controller check and the placement by the limits included), with other
+# periods of those loops (_schedule_errors.with_least_periods).
+def _least_periods(
+    error: CompilationError,
+    fn: Any,
+    trace_args: Sequence[Any],
+    parameters: tuple[str, ...],
+    target: QuantumSystem,
+    options: CompileOptions,
+    slots: int,
+    max_duration_cycles: int | None,
+) -> CompilationError:
+    from ._schedule_errors import with_least_periods
+    from .kernel import _round_period
+
+    if _round_period._PERIODS.get():
+        return error
+
+    def accepts(
+        periods: dict[tuple[str, int], int], seen: dict[tuple[str, int], dict[int, int]]
+    ) -> Exception | None:
+        # The periods tried hold in this build only (a ContextVar): another
+        # thread's trace of the same kernel line keeps its own. *seen* counts
+        # the loops each line states.
+        token = _round_period._PERIODS.set({**periods, _round_period.SEEN: seen})
+        try:
+            build(fn, trace_args, parameters, target, options, slots, None, max_duration_cycles)
+        except Exception as refused:  # noqa: BLE001 - any failure refuses the period
+            return refused
+        finally:
+            _round_period._PERIODS.reset(token)
+        return None
+
+    return with_least_periods(error, accepts, target.clock_ghz)
+
+
 #: The policy that places a program by its control system's limits, for
 #: each that does not (``_placed_by_limits``).
 _PLACED_BY_LIMITS = {"asap": "rcp", "alap": "alap_rcp"}
@@ -2143,9 +2201,18 @@ def _placed_by_limits(
             role,
             max_duration_cycles,
         )
-    except Exception:
+    except CompilationError as refused:
+        # Placed by the limits, a loop cannot keep the period it states: the
+        # error names the least period the program compiles with under
+        # *options* (placed by the limits or not).
+        if getattr(refused, "_stated_periods", None) and role is None:
+            raise _least_periods(
+                refused, fn, trace_args, parameters, target, options, slots, max_duration_cycles
+            ) from None
         # Placed by the limits, the program fails otherwise: the limit it is
         # over is the error to give.
+        raise error from None
+    except Exception:
         raise error from None
 
 

@@ -12,8 +12,9 @@ Pulse MLIR text, which ``QuantumSystem.mlir_definitions`` reads and
 A definition is a module of one ``func.func``: a scheduled function of the
 qudits it plays on, and of the ``f64`` and ``i64`` values it reads, the form
 the native callee step takes (``cudaq-pulse/Transforms/Definitions.h``).
-Read only from a file that holds the block: a quantum system without one
-never loads this module."""
+Read only from a file that holds the block, or given by
+``QuantumSystem.replace(mlir_definitions=...)``: a quantum system without
+one never loads this module."""
 
 from __future__ import annotations
 
@@ -122,7 +123,9 @@ def read(
             )
             continue
         if isinstance(text, str):
-            lines = text.splitlines()
+            # Lines end at "\n" alone: MLIR reads any other line separator
+            # (U+2028, a form feed, ...) as a character of a comment or string.
+            lines = text.split("\n")
         elif isinstance(text, list) and all(isinstance(line, str) for line in text):
             lines = text
         else:
@@ -156,6 +159,64 @@ def attach(system: QuantumSystem, definitions: Mapping[str, str]) -> QuantumSyst
     system.__dict__["_mlir_definitions"] = MappingProxyType(kept)
     system.__dict__["_identity"] = (identity, tuple(kept.items()))
     return system
+
+
+def replaced(
+    system: QuantumSystem, definitions: Mapping[str, str], changes: dict[str, Any]
+) -> QuantumSystem:
+    """``system.replace(mlir_definitions=definitions, **changes)``: the
+    variant *changes* make (*system* itself, copied, without them) with
+    *definitions*, each checked as a system file's block is read, against
+    the variant's program clock; none, a system without the block."""
+    from ._errors import InvalidTypeError, InvalidValueError, QuantumSystemDefinitionError, _count
+
+    if not isinstance(definitions, Mapping):
+        raise InvalidTypeError(
+            "QuantumSystem.replace(): mlir_definitions must be a mapping of each "
+            f"definition's name to its Pulse MLIR text, got {type(definitions).__name__}"
+        )
+    if changes:
+        made = QuantumSystem.replace(system, **changes)
+    elif system._drift:
+        raise InvalidValueError(
+            "QuantumSystem.replace(): a quantum system at a drift age takes no "
+            "mlir_definitions; give them to the quantum system it drifts from, "
+            "and drift that one"
+        )
+    else:
+        made = _copy(system)
+    if not definitions:
+        return made
+    problems: list[Problem] = []
+    texts = read({"format": FORMAT, "definitions": definitions}, made.clock_ghz, problems)
+    if texts is None:
+        raise QuantumSystemDefinitionError(
+            f"QuantumSystem.replace(): {_count(len(problems), 'problem')} in mlir_definitions",
+            problems=problems,
+        )
+    return attach(made, texts)
+
+
+def _inputs(system: QuantumSystem) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The inputs of the constructor that builds *system* again, and the
+    attributes they do not set, which ``as_dict`` writes."""
+    inputs: dict[str, Any] = {
+        "name": system.name,
+        "layout": system.layout,
+        "source": system.source,
+        "calibration": system.calibration,
+        "control_system": system.control_system,
+    }
+    if system.control_system is not None:
+        inputs["clock_ghz"] = system.clock_ghz
+    return inputs, {"_spec": system._spec, "_base_target": system._base_target}
+
+
+def _copy(system: QuantumSystem) -> QuantumSystem:
+    """*system* built again, without its definitions: its own qudit handles,
+    equal to *system* without the block."""
+    inputs, state = _inputs(system)
+    return _rebuilt(system._description, inputs, state, None)
 
 
 def resolve(
@@ -212,12 +273,16 @@ class _WithDefinitions(QuantumSystem):
         data["calibrations"] = {
             "format": FORMAT,
             "definitions": {
-                name: text.splitlines() for name, text in self._mlir_definitions.items()
+                name: text.split("\n") for name, text in self._mlir_definitions.items()
             },
         }
         return data
 
-    def replace(self, **changes: Any) -> QuantumSystem:
+    def replace(
+        self, *, mlir_definitions: Mapping[str, str] | None = None, **changes: Any
+    ) -> QuantumSystem:
+        if mlir_definitions is not None:
+            return replaced(self, mlir_definitions, changes)
         made = QuantumSystem.replace(self, **changes)
         if made.clock_ghz != self.clock_ghz:
             # The definitions count in the program clock: checked again in
@@ -237,22 +302,16 @@ class _WithDefinitions(QuantumSystem):
     def __reduce__(self) -> tuple[Any, ...]:
         # As QuantumSystem's, without its table of the systems unpickled by
         # their key, which leaves the definitions out.
-        inputs: dict[str, Any] = {
-            "name": self.name,
-            "layout": self.layout,
-            "source": self.source,
-            "calibration": self.calibration,
-            "control_system": self.control_system,
-        }
-        if self.control_system is not None:
-            inputs["clock_ghz"] = self.clock_ghz
-        state = {"_spec": self._spec, "_base_target": self._base_target}
+        inputs, state = _inputs(self)
         return (_rebuilt, (self._description, inputs, state, dict(self._mlir_definitions)))
 
 
 def _rebuilt(
-    target: Any, inputs: dict[str, Any], state: dict[str, Any], definitions: dict[str, str]
+    target: Any,
+    inputs: dict[str, Any],
+    state: dict[str, Any],
+    definitions: dict[str, str] | None,
 ) -> QuantumSystem:
     made = QuantumSystem(target, **inputs)
     vars(made).update(state)
-    return attach(made, definitions)
+    return made if definitions is None else attach(made, definitions)

@@ -44,6 +44,8 @@ for how calling a kernel compiles it and reuses the compilation.
 
 .. autoclass:: cudaq_pulse.compiler.ReservedAnswer
 
+.. autoclass:: cudaq_pulse.compiler.LoopTiming
+
 .. autoclass:: cudaq_pulse.compiler.IRLevel
    :members:
    :undoc-members:
