@@ -499,10 +499,23 @@ def shaped(plain, x: float = 0.0, y: float = 0.0, x_cycles: int = 40):
     return with_block(plain, {"x": gate("x", x_cycles, x), "y": gate("y", 16, y)})
 
 
+def longest_program(duration: int):
+    """A controller of both qudits' lines whose programs last at most
+    *duration* ns: the module lists it (pulse.program_limits)."""
+    return pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(
+                drive_lines=[0, 1], readout_lines=[0, 1], max_program_duration=duration
+            )
+        ]
+    )
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("text", ["free", "synced", "period", "two_loops"])
+@pytest.mark.parametrize("limited", [False, True], ids=["unlimited", "longest_program"])
 def test_a_swap_of_the_same_timing_equals_a_fresh_load_and_schedules_nothing(
-    plain, system, policy, text, schedules
+    plain, system, policy, text, limited, schedules
 ):
     module = {
         "free": shot(),
@@ -510,14 +523,15 @@ def test_a_swap_of_the_same_timing_equals_a_fresh_load_and_schedules_nothing(
         "period": shot(period=72),
         "two_loops": two_loops(first=48),
     }[text]
-    program = load(system, module, policy)
+    options = {"control_system": longest_program(5_000)} if limited else {}
+    program = load(system, module, policy, **options)
     # The first swap of a program reads its module and schedules it once.
     # The fresh loads first: a load may retire the context the program's
     # read is in, which the next swap then reads again and schedules.
     shapes = (0.2, 0.3, 0.0)
-    fresh = {shape: load(shaped(plain, x=shape), module, policy) for shape in shapes}
-    both = load(shaped(plain, x=0.4, y=0.5), module, policy)
-    first_fresh = load(shaped(plain, x=0.1), module, policy)
+    fresh = {shape: load(shaped(plain, x=shape), module, policy, **options) for shape in shapes}
+    both = load(shaped(plain, x=0.4, y=0.5), module, policy, **options)
+    first_fresh = load(shaped(plain, x=0.1), module, policy, **options)
     first = swapped_by(schedules, program, {"x": gate("x", 40, 0.1)}, placed=1)
     swapped = {}
     for shape in shapes:
@@ -531,6 +545,9 @@ def test_a_swap_of_the_same_timing_equals_a_fresh_load_and_schedules_nothing(
     for shape in shapes:
         assert_same(swapped[shape], fresh[shape])
         assert (swapped[shape].mlir() != program.mlir()) == bool(shape)
+        # The module keeps the controller's longest program, which the
+        # check of its limits reads.
+        assert ("pulse.program_limits" in swapped[shape].mlir()) == limited
     assert swapped[0.0] is program
 
 
@@ -834,6 +851,44 @@ def test_a_program_whose_module_came_scheduled_is_refused(system):
     program = pulse.load(valued, entry="shot", qudits=system.qudits[:1], values={"amplitude": 0.25})
     with pytest.raises(CompilationError, match="the calls of shot were placed by the module"):
         program.rebind_definitions({"x": gate("x", 64)})
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_program_that_holds_no_call_says_so(system, policy):
+    drives = f"""module {{
+  func.func @shot(%q: !pulse.qudit) {{
+    %amp = arith.constant 0.25 : f64
+    %n = arith.constant 16 : i64
+    %z = arith.constant 0.0 : f64
+    %a, %at = pulse.get_drive_line %q : (!pulse.qudit) -> ({DT})
+    %w = pulse.square %n, %amp, %z : i64, f64, f64 -> !pulse.waveform
+    %a1, %at1 = pulse.drive %a, %w, %at : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {DT}
+    return
+  }}
+}}"""
+    said = "rebind_definitions(): the program calls no definition named 'x': it holds no call"
+    scheduled = pulse.load(drives, entry="shot", qudits=system.qudits[:1], schedule=policy)
+    with pytest.raises(InvalidValueError) as raised:
+        scheduled.rebind_definitions({"x": gate("x", 64)})
+    assert str(raised.value) == said
+    # As written, with no value and with one: not "placed by the module".
+    as_written = drives.replace(
+        "%a1, %at1 = pulse.drive %a, %w, %at :",
+        "%a1, %at1 = pulse.drive %a, %w, %at <{duration_cycles = 16 : i64, start_cycles = 0 : "
+        "i64}> :",
+    ).replace("@shot(%q: !pulse.qudit) {", f"@shot(%q: !pulse.qudit) {TIMED} {{")
+    valued = (
+        as_written.replace("module {", 'module attributes {pulse.param_names = ["amplitude"]} {', 1)
+        .replace("@shot(%q: !pulse.qudit)", "@shot(%amp: f64, %q: !pulse.qudit)")
+        .replace("    %amp = arith.constant 0.25 : f64\n", "")
+    )
+    for program in (
+        pulse.load(as_written, entry="shot", qudits=system.qudits[:1]),
+        pulse.load(valued, entry="shot", qudits=system.qudits[:1], values={"amplitude": 0.25}),
+    ):
+        with pytest.raises(InvalidValueError) as raised:
+            program.rebind_definitions({"x": gate("x", 64)})
+        assert str(raised.value) == said
 
 
 @pytest.mark.parametrize("policy", POLICIES)

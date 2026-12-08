@@ -151,6 +151,13 @@ class _LoadedChecked(_CheckedPerCall):
         return self._accept(_viewed(ScheduledKernel.bind(self, values)))
 
 
+# The slots loaded() copies, by the class of the program load made; it
+# leaves out what a program fresh from load never holds (set by a first bind
+# or export) and the record a program given values keeps in _reload.
+_COPIED: dict[type, tuple[str, ...]] = {}
+_NOT_COPIED = frozenset({"_arity", "_export_parts", "_loaded_from"})
+
+
 def loaded(
     program: ScheduledKernel,
     given: Mapping[str, int | float],
@@ -175,12 +182,19 @@ def loaded(
     else:
         cls = _Loaded
     generic: Any = cls.__new__(cls)
-    for klass in type(program).__mro__:
-        for name in getattr(klass, "__slots__", ()):
-            try:
-                setattr(generic, name, getattr(program, name))
-            except AttributeError:
-                pass
+    names = _COPIED.get(type(program))
+    if names is None:
+        names = _COPIED[type(program)] = tuple(
+            name
+            for klass in type(program).__mro__
+            for name in getattr(klass, "__slots__", ())
+            if name not in _NOT_COPIED
+        )
+    for name in names:
+        try:
+            setattr(generic, name, getattr(program, name))
+        except AttributeError:
+            pass
     generic._fixed = {name: number for name, number in given.items() if name not in kept}
     generic._reload = read
     if not kept:

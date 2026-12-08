@@ -63,9 +63,9 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
     if read is None:
         read = getattr(generic, "_loaded_from", None)
     if read is None and hasattr(generic, "_fixed"):
-        # A function loaded with values and without schedule= keeps no
-        # record: its calls stay as the module placed them.
-        raise _placed_by_module("the loaded function")
+        # A function loaded with values and without schedule= keeps a record
+        # only where it holds a call (a rebind of a length loads it again).
+        raise _no_call(next(iter(definitions), None))
     if read is None:
         raise UnsupportedError(
             "rebind_definitions(): the program keeps no pulse.call: a compiled kernel "
@@ -75,6 +75,8 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
     args = read if type(read) is tuple else read.args
     module, entry, placed, _, _, _, schedule, _ = args
     if schedule is None:
+        if not _holds_call(native.PulseModuleBuilder(), module, entry, program, placed):
+            raise _no_call(next(iter(definitions), None))
         raise _placed_by_module(entry)
     if not definitions:
         # Nothing to swap: the program itself, which a fresh load gives.
@@ -112,6 +114,8 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
             runs.setdefault(callee, True)
     for name in definitions:
         if name not in runs:
+            if not runs:
+                raise _no_call(name)
             raise InvalidValueError(
                 f"rebind_definitions(): the program calls no definition named {name!r}; "
                 f"it calls {_listed(sorted(runs))}"
@@ -158,10 +162,10 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
     policy = program.options.schedule
     kept = state.kept.get(_kept_key(policy, fixed))
     if kept is not None and not program.options.machine._line_delays:
-        bound, placed_with = kept
+        placed_by_passes, placed_with = kept
         before = target.mlir_definitions if placed_with is None else placed_with
         names = [name for name in given if before.get(name) != given[name]]
-        written = bound.swap_placed(new, names)
+        written = placed_by_passes.swap_placed(new, names)
         if written is not None:
             after.fast = (written, generic.clocks, generic.fine_delays)
     loaded = args
@@ -173,6 +177,9 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
         raise _refusal(error, swapped) from None
     finally:
         after.fast = None
+    if not numbers and type(getattr(result.generic, "_loaded_from", None)) is tuple:
+        # load keeps a plain tuple; the program's swaps share this state.
+        result.generic._loaded_from = _Read(result.generic._loaded_from, after)
     if loaded is not args:
         # Loaded by the policy that placed it; its rebinds load as the
         # program was loaded: by the policy it was given.
@@ -193,6 +200,27 @@ def _placed_by_module(entry: str) -> Exception:
         "it placed: load the function with schedule=",
         code="wrong_argument",
     )
+
+
+def _no_call(name: str | None) -> Exception:
+    """The refusal of a swap of *name* in a program that holds no call."""
+    from ._errors import InvalidValueError
+
+    named = "" if name is None else f" named {name!r}"
+    return InvalidValueError(
+        f"rebind_definitions(): the program calls no definition{named}: it holds no call"
+    )
+
+
+def _holds_call(
+    builder: Any, module: bytes, entry: str, program: ScheduledKernel, placed: tuple[Any, ...]
+) -> bool:
+    """Whether *module*, read as ``load`` read it for *program*, holds a call."""
+    from ._load import _Again
+
+    base = program.quantum_system.mlir_definitions
+    held = _read(builder, module, entry, base, _lines(_Again(), placed, program))
+    return bool(held.holds_call())
 
 
 def _given_policy(generic: Any, schedule: str, state: Any) -> None:

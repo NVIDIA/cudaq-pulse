@@ -4361,13 +4361,19 @@ public:
     return result;
   }
 
-  void schedule(const std::string &policy, int64_t maxDrives = 4,
-                int64_t maxReadouts = 2, int64_t readoutLatency = 0,
-                int64_t switchPenalty = 0, bool keepPlaced = false) {
+  /// Schedule the module. With `keepPlaced`, for a function the loader
+  /// gave whose calls are written out: the module as the schedule passes
+  /// left it, its calls placed and not yet written out (swap_placed), as a
+  /// module of its own; the caller decides how long it is held.
+  std::optional<PulseModule>
+  schedule(const std::string &policy, int64_t maxDrives = 4,
+           int64_t maxReadouts = 2, int64_t readoutLatency = 0,
+           int64_t switchPenalty = 0, bool keepPlaced = false) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     changed();
     programs_.clear();
     keepSource();
+    std::optional<PulseModule> placed;
     if (shape_.calls) [[unlikely]] {
       // The schedule passes do not place a call under a controller's
       // longest program: in a function the loader gave, whose calls are
@@ -4379,8 +4385,15 @@ public:
       scheduleWithCalls(policy, maxDrives, maxReadouts, readoutLatency,
                         switchPenalty);
       verified();
-      if (keepPlaced)
-        placed_ = mlir::OwningOpRef<mlir::ModuleOp>(module_->clone());
+      if (keepPlaced) {
+        // With the limits on it, as the program this module becomes has
+        // them: a module written out of it has them too.
+        placed.emplace(ctx_,
+                       mlir::OwningOpRef<mlir::ModuleOp>(module_->clone()));
+        if (limits)
+          (*placed->module_)->setAttr("pulse.program_limits", limits);
+        placed->verified();
+      }
       // A function the loader gave to be scheduled: its calls are written
       // out now that they are placed, and the functions they run taken
       // away (loader::writeCalls).
@@ -4393,18 +4406,19 @@ public:
         (*module_)->setAttr("pulse.program_limits", limits);
         check_program_limits(readoutLatency);
       }
-      return;
+      return placed;
     }
     runSchedule(*module_, true, policy, maxDrives, maxReadouts, readoutLatency,
                 switchPenalty, "pulse scheduling failed");
     verified();
+    return placed;
   }
 
-  /// The module this one was written out of (schedule with keep_placed),
-  /// with the calls of each definition of `names` running the callee of
-  /// that definition in `target`, a module read_module() read and
-  /// swap_definitions() gave in the context of this one, and written out
-  /// again; None where the swap could move an operation. The calls keep
+  /// This module, as schedule() with keep_placed gave it (placed, its
+  /// calls not yet written out), with the calls of each definition of `names`
+  /// running the callee of that definition in `target`, a module read_module()
+  /// read and swap_definitions() gave in the context of this one, and written
+  /// out again; None where the swap could move an operation. The calls keep
   /// their places only where each callee swapped in has the timing of the
   /// one it replaces (timingOf) and no call runs a copy of that one (a copy
   /// for lengths, limits, grids or delays, named after it): the schedule
@@ -4424,10 +4438,10 @@ public:
 
   std::optional<PulseModule>
   swappedPlaced(PulseModule &target, const std::vector<std::string> &names) {
-    if (!placed_ || !target.module_ || target.ctx_ != ctx_)
+    if (!target.module_ || target.ctx_ != ctx_)
       return std::nullopt;
     bool blocks = false;
-    placed_->walk([&](pulse::ScheduleBlockOp) {
+    module_->walk([&](pulse::ScheduleBlockOp) {
       blocks = true;
       return mlir::WalkResult::interrupt();
     });
@@ -4459,14 +4473,14 @@ public:
     };
     llvm::SmallVector<std::pair<std::string, mlir::func::FuncOp>> swaps;
     for (const std::string &name : names) {
-      mlir::func::FuncOp was = calleeIn(*placed_, name, true);
+      mlir::func::FuncOp was = calleeIn(*module_, name, true);
       mlir::func::FuncOp now = calleeIn(*target.module_, name, false);
       if (!was || !now || timingOf(was) != timingOf(now))
         return std::nullopt;
       if (was.getSymName() != now.getSymName())
         swaps.push_back({was.getSymName().str(), now});
     }
-    mlir::OwningOpRef<mlir::ModuleOp> module(placed_->clone());
+    mlir::OwningOpRef<mlir::ModuleOp> module(module_->clone());
     mlir::SymbolTable symbols(*module);
     for (auto &[was, now] : swaps) {
       auto old = symbols.lookup<mlir::func::FuncOp>(was);
@@ -4481,7 +4495,13 @@ public:
     }
     PulseModule swapped(ctx_, std::move(module));
     swapped.verified();
+    // Off while the calls are written out and back on after, as schedule()
+    // takes them off and puts them back.
+    mlir::Attribute limits =
+        (*swapped.module_)->removeAttr("pulse.program_limits");
     cudaq_pulse::loader::writeCalls(ctx_.get(), *swapped.module_);
+    if (limits)
+      (*swapped.module_)->setAttr("pulse.program_limits", limits);
     swapped.changed();
     swapped.noteCalls();
     return swapped;
@@ -8708,10 +8728,6 @@ private:
   // The module before scheduling, while it has schedule blocks (see
   // keepSource).
   mlir::OwningOpRef<mlir::ModuleOp> source_;
-  // For a loaded function scheduled with keep_placed: the module as the
-  // schedule passes left it, its calls placed and not yet written out
-  // (swap_placed).
-  mlir::OwningOpRef<mlir::ModuleOp> placed_;
   /// Fold `module`, whose float arguments were replaced by the constants
   /// `values`: as the canonicalizer does, then with the pattern passes this
   /// module ran, on the only ops the values can open to them, frame changes
@@ -12710,18 +12726,32 @@ NB_MODULE(_cudaq_pulse_native, m) {
       .def("run_full_lowering", &PulseModule::run_full_lowering,
            nb::call_guard<nb::gil_scoped_release>(),
            "Run full lowering: pulse -> qop -> cudm -> llvm")
-      .def("schedule", &PulseModule::schedule,
-           nb::call_guard<nb::gil_scoped_release>(),
-           "Schedule pulse operations", nb::arg("policy"),
-           nb::arg("max_drives") = 4, nb::arg("max_readouts") = 2,
-           nb::arg("readout_latency") = 0, nb::arg("switch_penalty") = 0,
-           nb::arg("keep_placed") = false)
+      .def(
+          "schedule",
+          [](PulseModule &self, const std::string &policy, int64_t maxDrives,
+             int64_t maxReadouts, int64_t readoutLatency, int64_t switchPenalty,
+             bool keepPlaced) -> nb::object {
+            std::optional<PulseModule> placed = [&] {
+              nb::gil_scoped_release release;
+              return self.schedule(policy, maxDrives, maxReadouts,
+                                   readoutLatency, switchPenalty, keepPlaced);
+            }();
+            if (!placed)
+              return nb::none();
+            return nb::cast(std::move(*placed), nb::rv_policy::move);
+          },
+          "Schedule pulse operations; with keep_placed, for a loaded "
+          "function whose calls are written out, the module as the schedule "
+          "passes left it (for swap_placed), else None",
+          nb::arg("policy"), nb::arg("max_drives") = 4,
+          nb::arg("max_readouts") = 2, nb::arg("readout_latency") = 0,
+          nb::arg("switch_penalty") = 0, nb::arg("keep_placed") = false)
       .def("holds_call", &PulseModule::holds_call,
            nb::call_guard<nb::gil_scoped_release>(),
            "Whether the module holds a pulse.call")
       .def("swap_placed", &PulseModule::swap_placed,
-           "The module this one was written out of, with the calls of the "
-           "named definitions running their callees in a module "
+           "This module, as schedule(keep_placed=True) gave it, with the "
+           "calls of the named definitions running their callees in a module "
            "swap_definitions gave, written out again; None where a call "
            "could move",
            nb::arg("target"), nb::arg("names"))

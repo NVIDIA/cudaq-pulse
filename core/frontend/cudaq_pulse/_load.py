@@ -319,24 +319,27 @@ def load(
     # read, and with a copy of its read of the module (``held``). The state
     # is this load's alone: a load nested in it reads its own module.
     again = _AGAIN.get()
-    if again is not None:
+    if again is None:
+        held = fast = keep = None
+    else:
         _AGAIN.set(None)
+        held, fast = again.held, again.fast
+        keep = again.kept is not None and not again.copies
+        # The module the schedule passes leave, if this load keeps it.
+        placed_by_passes = None
     builder = native.PulseModuleBuilder()
     # The module is read once: parsed, verified, and with each call of a
     # definition of the quantum system's calibrations that it does not hold
     # running the callee of that definition. A rebind reads it again only
     # where the context of its read has been retired.
-    held: Any = None if again is None else again.held
     # A load rebind_definitions gives a module written out already reads
-    # nothing: its read stays the one that module was made from.
-    fast = None if again is None else again.fast
-    if fast is None and (held is None or not builder.held_here(held, text)):
+    # nothing: its read (``held``, never None then) stays the one that
+    # module was made from.
+    if held is None or (fast is None and not builder.held_here(held, text)):
         # The quantum system's definitions, or those rebind_definitions gave.
-        definitions = (
-            target.mlir_definitions
-            if again is None or again.definitions is None
-            else again.definitions
-        )
+        definitions = target.mlir_definitions
+        if again is not None and again.definitions is not None:
+            definitions = again.definitions
         # Only a module that calls a function can call a definition. Bytecode
         # names its ops apart from their dialect, and an op name may be
         # written with escapes ("pulse\2Ecall"), so a module of either kind,
@@ -393,7 +396,6 @@ def load(
     # schedule passes left it (``keep``), and gives the next one a module
     # written out of such a module, its calls where they were (``fast``):
     # the program is then not scheduled again.
-    keep = again is not None and again.kept is not None and not again.copies
     if fast is not None:
         again.fast = None  # type: ignore[union-attr]
         bound, clocks, fine_delays = fast
@@ -454,7 +456,12 @@ def load(
             from ._programs import _schedule_args
 
             try:
-                bound.schedule(*_schedule_args(options, clocks), keep_placed=keep)
+                if keep:
+                    placed_by_passes = bound.schedule(
+                        *_schedule_args(options, clocks), keep_placed=True
+                    )
+                else:
+                    bound.schedule(*_schedule_args(options, clocks))
             except (RuntimeError, ValueError) as error:
                 if isinstance(error, CompilationError):
                     raise
@@ -627,10 +634,20 @@ def load(
             )
             if again is not None and not again.copies:
                 record = _Read(record, again)
-        # The same record for rebind_definitions, which loaded() copies to
-        # the generic module with the program's other fields.
-        program._loaded_from = record
         program = loaded(program, numbers, kept, record)
+    else:
+        # What rebind_definitions loads again with; it wraps it in the
+        # state of its own loads itself.
+        program._loaded_from = (
+            text,
+            entry,
+            placed,
+            control_system,
+            classical,
+            links,
+            schedule,
+            numbers,
+        )
     # The schedule's length, counted in the module: no event is made for it.
     # A schedule of up to _LISTED_EVENTS events is a list of them, and the
     # count refuses the readout that list would.
@@ -638,26 +655,21 @@ def load(
     with program._lock:
         count = scheduled.event_count(_LISTED_EVENTS)
     program.metrics.op_count = len(program.schedule) if count is None else count
-    if not numbers:
-        # What rebind_definitions loads again with (a program given values
-        # has it from the record of a rebind of a length, above); without
-        # values the program is its own generic module.
-        program._loaded_from = _record(
-            text, entry, placed, control_system, classical, links, schedule, numbers, again
-        )
-    if keep and fast is None and again is not None and again.kept is not None:
+    if keep and fast is None and placed_by_passes is not None:
         generic = program.generic
         # The module the schedule passes left, for rebind_definitions: by
         # the policy this load was given and the lengths it placed, the
-        # latest _KEPT of them (a sweep of lengths keeps no more).
-        cache = again.kept
+        # latest _KEPT of them (a sweep of lengths keeps no more). Only
+        # this cache holds it: the program holds its own module alone.
+        state = cast("_Again", again)  # keep is set only with a state
+        cache = cast("dict[Any, Any]", state.kept)
         key = _kept_key(schedule, getattr(generic, "_fixed", None))
         # Programs of one state are rebound and swapped from many threads.
         with _KEPT_LOCK:
             cache.pop(key, None)
             while len(cache) >= _KEPT:
                 del cache[next(iter(cache))]
-            cache[key] = (bound, again.definitions)
+            cache[key] = (placed_by_passes, state.definitions)
     return program
 
 
