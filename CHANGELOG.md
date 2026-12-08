@@ -2585,6 +2585,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   the same cycles, and so is a loop that was already skipped but written
   another way.
 
+- **`classical.random_index` raises `InvalidTypeError` for non-integer `n`.**
+  Passing a string, float, boolean, or `None` previously raised
+  `InvalidValueError`; it now raises `InvalidTypeError`, while NumPy integer
+  scalars such as `np.int64(4)` continue to work (#568).
 - **`simulate` with a NumPy `t_end` no longer warns "overflow encountered
   in scalar divide".** Each drive term that plays throughout raised one
   `RuntimeWarning`, while a Python float was silent; the states were already

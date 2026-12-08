@@ -53,6 +53,7 @@ from __future__ import annotations
 import builtins
 import collections.abc
 import math
+import numbers
 import sys
 import types
 import typing
@@ -1466,7 +1467,10 @@ def random_index(
     Emulation draws from its own seeded generator. Use it to pick a
     randomized-benchmarking gate per shot, branching on the index.
     """
-    if isinstance(n, bool) or not isinstance(n, int) or n < 2:
+    if isinstance(n, bool) or not isinstance(n, numbers.Integral):
+        raise InvalidTypeError(f"random_index takes an int number of values, got {n!r}")
+    n = int(n)
+    if n < 2:
         raise InvalidValueError(f"random_index needs at least 2 values, got {n!r}")
     if not isinstance(name, str):
         raise InvalidTypeError(f"a classical function name is a str, got {type(name).__name__}")
