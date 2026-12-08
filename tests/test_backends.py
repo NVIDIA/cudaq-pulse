@@ -8,6 +8,7 @@ import dataclasses
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import cudaq_pulse as pulse
@@ -121,6 +122,70 @@ def test_a_registered_backend_takes_precedence_and_can_be_removed(installed):
     assert type(backends.get("dummy")).__name__ == "DummyBackend"
     with pytest.raises(ValueError, match="identifier"):
         backends.register("not a name", Other)
+
+
+class _TextBackend:
+    name = "text"
+
+    def control_system(self):
+        return pulse.ControlSystem()
+
+    def emit(self, program):
+        return "text"
+
+    def run(self, artifact, *, shots_count=1):
+        return artifact
+
+
+def test_a_registered_factory_that_asks_the_registry_does_not_deadlock(installed):
+    seen = []
+
+    def factory():
+        seen.append(backends.available())
+        seen.append(backends.get("text2"))
+        return _TextBackend()
+
+    backends.register("text2", _TextBackend)
+    backends.register("text", factory)
+    try:
+        backend = backends.get("text")
+        assert type(backend).__name__ == "_TextBackend"
+        assert {"text", "text2"} <= set(seen[0])
+        assert type(seen[1]).__name__ == "_TextBackend"
+    finally:
+        backends.unregister("text")
+        backends.unregister("text2")
+
+
+def test_two_threads_getting_a_new_name_receive_the_one_backend(installed):
+    started = threading.Event()
+    release = threading.Event()
+    made = []
+
+    def factory():
+        started.set()
+        release.wait(5)
+        backend = _TextBackend()
+        made.append(backend)
+        return backend
+
+    backends.register("text", factory)
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(backends.get("text"))) for _ in range(2)]
+    try:
+        for thread in threads:
+            thread.start()
+        assert started.wait(5)
+        release.set()
+        for thread in threads:
+            thread.join(5)
+            assert not thread.is_alive()
+        assert len(got) == 2 and got[0] is got[1] is made[0]
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(5)
+        backends.unregister("text")
 
 
 def test_unregistering_a_name_never_registered_does_nothing(installed):

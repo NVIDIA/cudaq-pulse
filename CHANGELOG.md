@@ -2189,6 +2189,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`backends.get` calls a registered factory without holding the registry lock.**
+  A factory that asked the registry anything, such as `backends.available()` or
+  `backends.get` of a backend it wraps, waited on the lock forever, and a slow
+  factory blocked every other thread's `available`, `register` and `get`. The
+  factory now runs outside the lock, as the installed-backend path already did;
+  two threads that get the same new name still receive the one backend stored
+  first, and a factory registered again while the first one ran is not left
+  cached with the old backend.
 - **`get_drive_line(q, line=...)` names the qudit and its lines when no
   line has that name.** On a control system none of whose lines has a
   name, transition or Rabi scale, or with no control system,

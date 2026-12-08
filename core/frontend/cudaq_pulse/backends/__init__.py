@@ -229,13 +229,21 @@ def get(name: str) -> Backend:
     """
     if not isinstance(name, str):
         raise InvalidTypeError(f"a backend name is a str, got {name!r}")
+    key = (name, "registered")
     with _lock:
         factory = _registered.get(name)
-        key = (name, "registered")
-        if factory is not None:
-            if key not in _loaded:
-                _loaded[key] = _instance(name, factory)
-            return _loaded[key]
+        backend = _loaded.get(key)
+    if factory is not None:
+        if backend is None:
+            # The factory runs without the lock: it may ask the registry
+            # anything, and a slow factory blocks nobody. If *name* was
+            # registered again meanwhile, the backend just built is the old
+            # factory's, so it is not cached for the new one.
+            backend = _instance(name, factory)
+            with _lock:
+                if _registered.get(name) is factory:
+                    backend = _loaded.setdefault(key, backend)
+        return backend
     found = _entry_points().get(name)
     if found is None:
         installed = ", ".join(available()) or "none"
