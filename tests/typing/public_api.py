@@ -159,6 +159,9 @@ assert_type(lowered.generic.bind([0.7]), pulse.ScheduledKernel)
 # A program's values are rebound by name, the schedule kept.
 assert_type(lowered.rebind({"amp": 0.7}), pulse.ScheduledKernel)
 lowered.rebind([0.7])  # type: ignore[arg-type]
+# A loaded program's gates are given new definitions by name, as a new program.
+assert_type(lowered.rebind_definitions({"x": "module {}"}), pulse.ScheduledKernel)
+lowered.rebind_definitions(["x"])  # type: ignore[arg-type]
 # Whether a call's values or new line delays scheduled the program again, read-only.
 assert_type(lowered.rescheduled, bool)
 lowered.rescheduled = False  # type: ignore[misc]

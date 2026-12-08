@@ -22,6 +22,8 @@ def _public(cls):
 def test_module_builder_exposes_only_the_packed_decoder_and_the_loaders():
     assert _public(native.PulseModuleBuilder) == {
         "build_from_packed",
+        # The functions the calls of a module read_module read run.
+        "held_calls",
         # Whether a module read_module read is in the context loads use now.
         "held_here",
         "load",
@@ -33,6 +35,8 @@ def test_module_builder_exposes_only_the_packed_decoder_and_the_loaders():
         "load_submissions",
         # Reads a module once: parsed, its definitions resolved, verified.
         "read_module",
+        # A copy of a module read_module read, with new definitions' callees.
+        "swap_definitions",
     }
 
 

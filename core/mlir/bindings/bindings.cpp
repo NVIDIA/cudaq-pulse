@@ -4363,7 +4363,7 @@ public:
 
   void schedule(const std::string &policy, int64_t maxDrives = 4,
                 int64_t maxReadouts = 2, int64_t readoutLatency = 0,
-                int64_t switchPenalty = 0) {
+                int64_t switchPenalty = 0, bool keepPlaced = false) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     changed();
     programs_.clear();
@@ -4379,6 +4379,8 @@ public:
       scheduleWithCalls(policy, maxDrives, maxReadouts, readoutLatency,
                         switchPenalty);
       verified();
+      if (keepPlaced)
+        placed_ = mlir::OwningOpRef<mlir::ModuleOp>(module_->clone());
       // A function the loader gave to be scheduled: its calls are written
       // out now that they are placed, and the functions they run taken
       // away (loader::writeCalls).
@@ -4396,6 +4398,133 @@ public:
     runSchedule(*module_, true, policy, maxDrives, maxReadouts, readoutLatency,
                 switchPenalty, "pulse scheduling failed");
     verified();
+  }
+
+  /// The module this one was written out of (schedule with keep_placed),
+  /// with the calls of each definition of `names` running the callee of
+  /// that definition in `target`, a module read_module() read and
+  /// swap_definitions() gave in the context of this one, and written out
+  /// again; None where the swap could move an operation. The calls keep
+  /// their places only where each callee swapped in has the timing of the
+  /// one it replaces (timingOf) and no call runs a copy of that one (a copy
+  /// for lengths, limits, grids or delays, named after it): the schedule
+  /// passes then place every call where they placed it.
+  nb::object swap_placed(PulseModule &target,
+                         const std::vector<std::string> &names) {
+    std::optional<PulseModule> out = [&] {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      std::lock_guard<std::recursive_mutex> theirs(*target.lock_);
+      return swappedPlaced(target, names);
+    }();
+    if (!out)
+      return nb::none();
+    return nb::cast(std::move(*out), nb::rv_policy::move);
+  }
+
+  std::optional<PulseModule>
+  swappedPlaced(PulseModule &target, const std::vector<std::string> &names) {
+    if (!placed_ || !target.module_ || target.ctx_ != ctx_)
+      return std::nullopt;
+    bool blocks = false;
+    placed_->walk([&](pulse::ScheduleBlockOp) {
+      blocks = true;
+      return mlir::WalkResult::interrupt();
+    });
+    if (blocks)
+      return std::nullopt;
+    // The callee of `name` a module holds: one function named
+    // <name>.<8 hex digits>, and no copy of it.
+    auto calleeIn = [](mlir::ModuleOp module, llvm::StringRef name,
+                       bool copies) -> mlir::func::FuncOp {
+      mlir::func::FuncOp found;
+      for (auto function : module.getOps<mlir::func::FuncOp>()) {
+        llvm::StringRef symbol = function.getSymName();
+        if (!symbol.starts_with(name) || symbol.size() <= name.size() ||
+            symbol[name.size()] != '.')
+          continue;
+        llvm::StringRef rest = symbol.drop_front(name.size() + 1);
+        bool digest = rest.size() == 8 && llvm::all_of(rest, [](char c) {
+                        return llvm::isDigit(c) || (c >= 'a' && c <= 'f');
+                      });
+        if (digest && !found && !function.isExternal()) {
+          found = function;
+          continue;
+        }
+        // Another callee of the name (other lines), or a copy of one.
+        if (digest || copies || rest.size() > 8)
+          return {};
+      }
+      return found;
+    };
+    llvm::SmallVector<std::pair<std::string, mlir::func::FuncOp>> swaps;
+    for (const std::string &name : names) {
+      mlir::func::FuncOp was = calleeIn(*placed_, name, true);
+      mlir::func::FuncOp now = calleeIn(*target.module_, name, false);
+      if (!was || !now || timingOf(was) != timingOf(now))
+        return std::nullopt;
+      if (was.getSymName() != now.getSymName())
+        swaps.push_back({was.getSymName().str(), now});
+    }
+    mlir::OwningOpRef<mlir::ModuleOp> module(placed_->clone());
+    mlir::SymbolTable symbols(*module);
+    for (auto &[was, now] : swaps) {
+      auto old = symbols.lookup<mlir::func::FuncOp>(was);
+      auto fresh = mlir::cast<mlir::func::FuncOp>(now->clone());
+      symbols.insert(fresh, mlir::Block::iterator(old));
+      auto name = mlir::FlatSymbolRefAttr::get(ctx_.get(), fresh.getSymName());
+      module->walk([&](pulse::CallOp call) {
+        if (call.getCallee() == was)
+          call.setCalleeAttr(name);
+      });
+      symbols.erase(old);
+    }
+    PulseModule swapped(ctx_, std::move(module));
+    swapped.verified();
+    cudaq_pulse::loader::writeCalls(ctx_.get(), *swapped.module_);
+    swapped.changed();
+    swapped.noteCalls();
+    return swapped;
+  }
+
+  /// What of `function` the schedule passes read to place a call of it:
+  /// its type and recorded length, and each operation that takes or gives a
+  /// value of the Pulse dialect other than a waveform (a line, a tone, a
+  /// measurement), with its start and length and which of those values it
+  /// takes and gives. What a drive plays, a tone's phase or frequency and
+  /// the other values the operations read are left out.
+  static std::string timingOf(mlir::func::FuncOp function) {
+    std::string text;
+    llvm::raw_string_ostream os(text);
+    os << function.getFunctionType();
+    if (auto length = function->getAttr("pulse.length_cycles"))
+      os << ' ' << length;
+    llvm::DenseMap<mlir::Value, int64_t> ids;
+    auto timed = [](mlir::Type type) {
+      return &type.getDialect() ==
+                 type.getContext()->getLoadedDialect<pulse::PulseDialect>() &&
+             !mlir::isa<pulse::WaveformType>(type);
+    };
+    for (mlir::BlockArgument argument : function.getArguments())
+      ids[argument] = static_cast<int64_t>(ids.size());
+    function.walk([&](mlir::Operation *op) {
+      bool held = op->hasAttr("start_cycles") ||
+                  llvm::any_of(op->getOperandTypes(), timed) ||
+                  llvm::any_of(op->getResultTypes(), timed);
+      if (!held)
+        return;
+      os << '\n' << op->getName();
+      for (llvm::StringRef attribute :
+           {"start_cycles", "duration_cycles", "pulse.min_cycles"})
+        if (auto value = op->getAttr(attribute))
+          os << ' ' << attribute << '=' << value;
+      for (mlir::Value operand : op->getOperands())
+        if (timed(operand.getType()))
+          os << " %" << ids.lookup_or(operand, -1);
+      for (mlir::Value result : op->getResults())
+        ids[result] = static_cast<int64_t>(ids.size());
+    });
+    return text;
   }
 
   /// schedule() of a module that holds pulse.call ops: the schedule pass
@@ -8579,6 +8708,10 @@ private:
   // The module before scheduling, while it has schedule blocks (see
   // keepSource).
   mlir::OwningOpRef<mlir::ModuleOp> source_;
+  // For a loaded function scheduled with keep_placed: the module as the
+  // schedule passes left it, its calls placed and not yet written out
+  // (swap_placed).
+  mlir::OwningOpRef<mlir::ModuleOp> placed_;
   /// Fold `module`, whose float arguments were replaced by the constants
   /// `values`: as the canonicalizer does, then with the pattern passes this
   /// module ran, on the only ops the values can open to them, frame changes
@@ -11253,6 +11386,38 @@ public:
     }
     return held;
   }
+  /// A copy of `held`, a module read_module() read, with the calls of each
+  /// definition of `changed` running the callee of its new text
+  /// (swapDefinitionsIn); `held` is kept.
+  PulseModule swap_definitions(
+      PulseModule &held, const std::map<std::string, std::string> &changed,
+      const std::string &entry, const std::vector<std::pair<bool, bool>> &lines,
+      double clock_ghz) {
+    heldModule(held);
+    nb::gil_scoped_release release;
+    mlir::OwningOpRef<mlir::ModuleOp> copy;
+    {
+      std::lock_guard<std::recursive_mutex> guard(*held.lock_);
+      copy = mlir::OwningOpRef<mlir::ModuleOp>(held.module_->clone());
+    }
+    cudaq_pulse::swapDefinitionsIn(*copy, changed, entry, lines, clock_ghz);
+    PulseModule swapped(held.ctx_, std::move(copy));
+    swapped.readBytes_ = held.readBytes_;
+    return swapped;
+  }
+  /// The functions the pulse.call ops of `held`, a module read_module()
+  /// read, run, each once, in the order the calls come.
+  std::vector<std::string> held_calls(PulseModule &held) {
+    heldModule(held);
+    std::vector<std::string> names;
+    llvm::StringSet<> seen;
+    std::lock_guard<std::recursive_mutex> guard(*held.lock_);
+    held.module_->walk([&](pulse::CallOp call) {
+      if (seen.insert(call.getCallee()).second)
+        names.push_back(call.getCallee().str());
+    });
+    return names;
+  }
   /// Whether `held`, a module read_module() read, is in the context a load
   /// of `module` would read it into now: one the pool has retired is read
   /// again, so that loads use contexts the pool retires.
@@ -12549,10 +12714,17 @@ NB_MODULE(_cudaq_pulse_native, m) {
            nb::call_guard<nb::gil_scoped_release>(),
            "Schedule pulse operations", nb::arg("policy"),
            nb::arg("max_drives") = 4, nb::arg("max_readouts") = 2,
-           nb::arg("readout_latency") = 0, nb::arg("switch_penalty") = 0)
+           nb::arg("readout_latency") = 0, nb::arg("switch_penalty") = 0,
+           nb::arg("keep_placed") = false)
       .def("holds_call", &PulseModule::holds_call,
            nb::call_guard<nb::gil_scoped_release>(),
            "Whether the module holds a pulse.call")
+      .def("swap_placed", &PulseModule::swap_placed,
+           "The module this one was written out of, with the calls of the "
+           "named definitions running their callees in a module "
+           "swap_definitions gave, written out again; None where a call "
+           "could move",
+           nb::arg("target"), nb::arg("names"))
       .def("event_count", &PulseModule::event_count, nb::arg("limit"),
            "The number of events event_tree(limit) lists or stands for, "
            "refusing what it refuses")
@@ -12890,6 +13062,14 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "call of a definition it does not hold resolved",
            nb::arg("module"), nb::arg("definitions"), nb::arg("entry"),
            nb::arg("lines"))
+      .def("swap_definitions", &PulseModuleBuilder::swap_definitions,
+           "A copy of a module read_module read, with the calls of each "
+           "definition of `changed` running the callee of its new text",
+           nb::arg("held"), nb::arg("changed"), nb::arg("entry"),
+           nb::arg("lines"), nb::arg("clock_ghz"))
+      .def("held_calls", &PulseModuleBuilder::held_calls,
+           "The functions the calls of a module read_module read run",
+           nb::arg("held"))
       .def("held_here", &PulseModuleBuilder::held_here,
            "Whether a module read_module read is in the context a load of "
            "`module` reads into now",

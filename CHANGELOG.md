@@ -241,6 +241,28 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `"line_delays"`. Still refused: calls in a program with a longest
   duration.
 
+- **`ScheduledKernel.rebind_definitions(definitions)`: a recalibrated gate in
+  a loaded program.** A program loaded with `schedule=` takes new
+  definitions by the names its calls run as definitions (`{"x": text}`; a
+  function the module holds itself is refused, as `load` refuses one that
+  is not the function its definition makes) and gives a new program, with
+  its values as they are and its policy, equal to a fresh `pulse.load` with
+  the new definitions (the same events, export and text) under every
+  policy. The module is not read again: the first swap reads it once, the
+  program and the programs its swaps and rebinds keep that read, and a swap
+  makes the functions of the changed definitions alone. A definition with
+  the timing of the one it replaces (a new shape, amplitude, phase or
+  frequency) keeps every call where it is: nothing is scheduled again, the
+  calls are written out again in the schedule a swap of the program kept.
+  One that changes a length schedules the program again. A loop that
+  states its period keeps it, a shorter round padded and a longer one
+  refused naming the loop ("states a period of 72 cycles, and one round of
+  it needs 88 with the new 'x' (16 more)"); every other loop's rounds, and
+  what follows them, take the time the new definitions need, and a swap
+  back gives the program again. A loop of 1e8 rounds swaps a definition
+  with the work of one of 100. A program loaded without `schedule=`, and a
+  compiled kernel, are refused.
+
 - **`ScheduledKernel.timing.loops`: what each kept loop takes.** One
   `cudaq_pulse.compiler.LoopTiming` per loop a program keeps as a loop, outer
   loops first in program order: its `trips`, the most cycles one round

@@ -41,6 +41,20 @@ bool resolveDefinitionsIn(mlir::ModuleOp module,
                           const std::string &entry,
                           const std::vector<std::pair<bool, bool>> &lines);
 
+/// Gives the calls of each definition of `changed` (by name: its new text)
+/// in `module`, a module resolveDefinitionsIn resolved, the callee of its
+/// new text, made as resolveDefinitionsIn makes it, in the place of the
+/// callee the call ran, which goes. A function the module holds of a
+/// definition's own name is left as it is. Whether a call was changed; the
+/// new callees are then verified. Each new text is checked as check_definitions
+/// checks a system file's, against the program clock `clockGHz`. Throws as
+/// resolveDefinitionsIn throws, and for a text that is not a definition.
+bool swapDefinitionsIn(mlir::ModuleOp module,
+                       const std::map<std::string, std::string> &changed,
+                       const std::string &entry,
+                       const std::vector<std::pair<bool, bool>> &lines,
+                       double clockGHz);
+
 /// Adds check_definitions and resolve_definitions to the extension `m`.
 void registerCalibrationDefinitions(nanobind::module_ &m);
 
