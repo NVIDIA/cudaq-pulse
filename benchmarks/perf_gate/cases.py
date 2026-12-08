@@ -611,6 +611,28 @@ def _rebind_amplitude() -> Op:
     return lambda i: program.rebind({"x_amplitude": 0.001 * (i + 1)})
 
 
+def _cx(shape: float, cycles: int = 96) -> str:
+    """cx of the database with the square pulse's third number *shape*,
+    which changes what it plays and not when, and of *cycles*."""
+    return _CAL_CX.replace("arith.constant 0.0 : f64", f"arith.constant {shape!r} : f64").replace(
+        "96 : i64", f"{cycles} : i64"
+    )
+
+
+def _rebind_definitions_same_timing() -> Op:
+    program = _load_calls_asap()(0)
+    # A new cx in every repetition, of cx's timing: every call stays where
+    # it is, and the calls are written out again.
+    return lambda i: program.rebind_definitions({"cx": _cx(0.001 * (i + 1))})
+
+
+def _rebind_definitions_length() -> Op:
+    program = _load_calls_asap()(0)
+    # A new cx in every repetition, 8 or 16 cycles longer: the shot is
+    # scheduled again from the read of its module.
+    return lambda i: program.rebind_definitions({"cx": _cx(0.001 * (i + 1), 104 + 8 * (i % 2))})
+
+
 def _workload(name: str) -> Callable[[], Op]:
     kernel, n = _WORKLOADS[name]
     return _compile(kernel, tuple(Q[i] for i in range(n)))
@@ -767,6 +789,20 @@ CASES: tuple[Case, ...] = (
         "rebind() of an amplitude on the loaded shot (nothing scheduled again)",
         _rebind_amplitude,
         200,
+        sizes=_op_count,
+    ),
+    Case(
+        "rebind_definitions_same_timing",
+        "rebind_definitions() of cx with another shape on the loaded shot (no schedule)",
+        _rebind_definitions_same_timing,
+        10,
+        sizes=_op_count,
+    ),
+    Case(
+        "rebind_definitions_length",
+        "rebind_definitions() of a longer cx on the loaded shot (scheduled again)",
+        _rebind_definitions_length,
+        5,
         sizes=_op_count,
     ),
 )

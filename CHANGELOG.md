@@ -261,7 +261,9 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   what follows them, take the time the new definitions need, and a swap
   back gives the program again. A loop of 1e8 rounds swaps a definition
   with the work of one of 100. A program loaded without `schedule=`, and a
-  compiled kernel, are refused.
+  compiled kernel, are refused. Two perf gate cases measure it on the
+  gate's loaded shot: `rebind_definitions_same_timing` and
+  `rebind_definitions_length`.
 
 - **`ScheduledKernel.timing.loops`: what each kept loop takes.** One
   `cudaq_pulse.compiler.LoopTiming` per loop a program keeps as a loop, outer
