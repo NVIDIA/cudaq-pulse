@@ -9,6 +9,7 @@ import warnings
 
 import cudaq_pulse as pulse
 import pytest
+from cudaq_pulse._units import UnitError
 from cudaq_pulse.backends import BackendNotFoundError
 from cudaq_pulse.kernel._bytecode_normalize import UnsupportedInterpreterError
 from cudaq_pulse.kernel.ir_builder import SymbolicValueError
@@ -18,6 +19,8 @@ from cudaq_pulse.runtime import GpuRuntimeError
 CAUGHT_AS = [
     (pulse.InvalidValueError, ValueError),
     (pulse.InvalidTypeError, TypeError),
+    (UnitError, pulse.PulseError),
+    (UnitError, TypeError),
     (pulse.NotFoundError, KeyError),
     (pulse.NotFoundError, LookupError),
     (pulse.IndexOutOfRangeError, IndexError),

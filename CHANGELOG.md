@@ -3441,6 +3441,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   the array on either side, the message names the time and the operation.
   `+` raised NumPy's "truth value of an array is ambiguous" `ValueError`,
   and `-` and `/` a `TypeError` that did not mention times.
+- **`UnitError` is a `PulseError`.** A unit mistake such as `20 * pulse.ns + 3`
+  raised an error that was only a `TypeError`, so `except pulse.PulseError`
+  let it through. It is now a `PulseError` too, as `InvalidTypeError` is, and
+  is still a `TypeError`: `except TypeError` catches it as before, and no
+  message changes.
 - **`doctor --setup-editor` reads every way of writing a table's header.** A
   `pyproject.toml` whose `[tool.mypy]` or `[tool.ruff]` header had a comment
   after it, or spaces inside the brackets, ended in a bare `AssertionError`;
