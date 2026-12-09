@@ -68,15 +68,16 @@ class ReadoutModel:
     probability.
 
     A qudit's ``DispersiveReadout`` gives its ``confusion`` (row ``k``:
-    true level ``k``, column ``r``: reported ``r``), or *matrices*, by
-    quantum system qudit index, give one in its place (``simulate(...,
-    readout={q: matrix})``, checked there); without a readout, or a matrix,
-    it is ideal, and another readout is ``UnsupportedError``. A level past
-    the matrix's last row is reported as itself. With ``decay=True``
-    relaxation during the readout window (the ``duration_ns`` of its
-    ``READOUT`` calibration) reports a ``|1>`` that decays, with probability
-    1 - exp(-t / (2 T1)), as 0: row 1 becomes that mixture of itself and a
-    certain 0.
+    true level ``k``, column ``r``: reported ``r``), a ``FluorescenceReadout``
+    the two-level confusion of its ``error_0to1`` and ``error_1to0``, or
+    *matrices*, by quantum system qudit index, give one in its place
+    (``simulate(..., readout={q: matrix})``, checked there); without a
+    readout, or a matrix, it is ideal, and another readout is
+    ``UnsupportedError``. A level past the matrix's last row is reported as
+    itself. With ``decay=True`` relaxation during the readout window (the
+    ``duration_ns`` of its ``READOUT`` calibration) reports a ``|1>`` that
+    decays, with probability 1 - exp(-t / (2 T1)), as 0: row 1 becomes that
+    mixture of itself and a certain 0.
     """
 
     def __init__(
@@ -87,7 +88,7 @@ class ReadoutModel:
         decay: bool,
         matrices: Mapping[int, Any] | None = None,
     ) -> None:
-        from cudaq_pulse.quantum_systems.base import DispersiveReadout
+        from cudaq_pulse.quantum_systems.base import DispersiveReadout, _two_state_confusion
 
         self.columns: dict[int, list[list[tuple[int, float]]]] = {}
         for position, qudit in enumerate(qudits):
@@ -98,15 +99,19 @@ class ReadoutModel:
             if given is None:
                 if r is None:
                     confusion = None
-                elif not isinstance(r, DispersiveReadout):
+                elif isinstance(r, DispersiveReadout):
+                    confusion = r.confusion
+                elif (errors := r._assignment_errors()) is not None:
+                    to0, to1 = errors
+                    confusion = _two_state_confusion(to1, to0)
+                else:
                     from .._errors import UnsupportedError
 
                     raise UnsupportedError(
                         f"no readout model for {type(r).__name__} (qudit {qudit}): reported "
-                        "outcomes come from a DispersiveReadout's confusion"
+                        "outcomes come from a DispersiveReadout's confusion or a "
+                        "FluorescenceReadout's errors"
                     )
-                else:
-                    confusion = r.confusion
             else:
                 confusion = given
             rows = [list(row) for row in confusion] if confusion is not None else []

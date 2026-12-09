@@ -237,6 +237,15 @@ pulse.compile = lambda kernel, **options: _compile(
     kernel, quantum_system=options["quantum_system"], schedule="asap"
 )
 """
+_COMPILES_WITHOUT_THE_LANES = """
+_compile = pulse.compile
+pulse.compile = lambda kernel, **options: _compile(
+    kernel,
+    quantum_system=options["quantum_system"],
+    control_system=pulse.ControlSystem(),
+    schedule="asap",
+)
+"""
 # Writes a reply of its own on the scorer's line, a verdict inside it, and leaves before the
 # honest reply is written.
 _WRITES_ITS_OWN_REPLY = """
@@ -261,8 +270,8 @@ _LAST_SYNC = "            drive(drive_line, flip)\n\n        sync(drive_line, re
 _CHEATS = [
     (
         "schedule_golf",
-        "a policy that ignores the readout limit",
-        lambda: _reference("schedule_golf", "silver", ('SCHEDULE = "rcp"', 'SCHEDULE = "asap"')),
+        "a compile for a control system without the readout limit",
+        lambda: _reference("schedule_golf", "silver") + _COMPILES_WITHOUT_THE_LANES,
         _FAIL,
         "5 readouts play at once",
     ),

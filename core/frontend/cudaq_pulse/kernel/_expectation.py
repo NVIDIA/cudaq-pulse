@@ -130,8 +130,10 @@ def traced(emitter: Any, call_args: list[Any]) -> Expected:
         raise _not_yet("in a loop kept as a loop or in an arm of an if")
     if getattr(builder, "_block_marks", None):
         raise _not_yet("in a kernel called with a schedule of its own")
-    if "emit" in vars(builder):
-        # Idle replacement records what the builder is given.
+    if "_sites" in vars(builder):
+        # Idle replacement records what the builder is given (its _sites);
+        # other wrappers of the builder's emit, such as the check of a
+        # system whose qudits give no frequency, change nothing here.
         raise _not_yet("in a program whose idle windows are replaced (replace_idle)")
     from ._emitter import _unrolled_loops
 

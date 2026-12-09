@@ -267,6 +267,8 @@ What to notice: a pulse inside a branch is refused with
    :start-after: # [start run]
    :end-before: # [end run]
 
+.. _kernel-to-controller-register:
+
 Register it and run a program
 -----------------------------
 

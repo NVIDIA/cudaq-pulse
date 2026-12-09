@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from ._errors import (
@@ -111,13 +112,18 @@ _CONFIG_KEYS = (
     "clock_ghz",
     "frames",
     "readout_crosstalk",
+    "sites",
+    "zones",
 )
 # What QuantumSystem.replace changes on the description besides its fields.
 _REPLACED_TOO = frozenset({"frames", "readout_crosstalk"})
 # The keys that build a quantum system rather than name a registered one.
-_BUILT_KEYS = ("qudits", "couplings", "residual_zz", "model", "attribution")
-# Reserved for a model of where carriers are and how they move.
-_RESERVED_CONFIG = frozenset({"zones", "sites", "moves", "transport"})
+_BUILT_KEYS = ("qudits", "couplings", "residual_zz", "model", "attribution", "sites", "zones")
+# Reserved for a model of how carriers move.
+_RESERVED_CONFIG = frozenset({"moves", "transport"})
+# Whether no qudit gives a site, read of every qudit at once.
+_SITE = attrgetter("site")
+_UNSITED = frozenset({None}).issuperset
 
 
 def _read_only(array: Any) -> Any:
@@ -438,9 +444,14 @@ class QuantumSystem:
     an age, ``drift(qs, age)``: ``physical_qudits`` and ``couplings`` are
     its calibrated values, all that compiling reads, and ``true_qudits`` and
     ``true_couplings`` the values ``simulate`` plays. It equals the system
-    it was made from: the same fingerprint, compiled programs and exports.
-    Without drift, ``true_qudits`` is ``physical_qudits`` and
+    it was made from: the same fingerprint, compiled programs, exports and
+    ``mlir_definitions``. Without drift, ``true_qudits`` is ``physical_qudits`` and
     ``true_couplings`` is ``couplings``.
+
+    ``sites`` are the places its qudits can be, by index, each a position
+    ``(x, y)`` or ``(x, y, z)`` in micrometres, and ``zones`` its named sets
+    of them (``qs.zones["entangling"]``, a frozenset of site indices); a
+    system built without them has ``()`` and an empty mapping.
     """
 
     # The registered name the quantum system was made from, as ``as_dict`` writes it.
@@ -814,6 +825,10 @@ class QuantumSystem:
         def drive_amplitude_scale(self, qudit_index: int) -> float: ...
         @property
         def frequency_frame(self) -> str: ...
+        @property
+        def sites(self) -> tuple[tuple[float, ...], ...]: ...
+        @property
+        def zones(self) -> Mapping[str, frozenset[int]]: ...
 
         # Drift: read by __getattr__ without drift, and set by the system at
         # a drift age (quantum_systems.drift).
@@ -828,8 +843,8 @@ class QuantumSystem:
         ``physical_qudits`` (its ``qudits``; ``qudits`` are the handles),
         ``couplings``, ``residual_zz``, ``readout_crosstalk``, ``model``,
         ``attribution``, ``anharmonicities``, ``t1_times``, ``t2_times``, ``t2_echo_times``,
-        ``thermal_populations``, ``coupling_map``, ``connectivity_graph()`` and
-        ``drive_amplitude_scale(i)``."""
+        ``thermal_populations``, ``coupling_map``, ``connectivity_graph()``,
+        ``drive_amplitude_scale(i)``, ``sites`` and ``zones``."""
         if name == "physical_qudits":
             return self.__dict__["_description"].qudits
         if (
@@ -853,6 +868,8 @@ class QuantumSystem:
             "connectivity_graph",
             "drive_amplitude_scale",
             "frequency_frame",
+            "sites",
+            "zones",
         }:
             return getattr(self.__dict__["_description"], name)
         if name == "true_qudits":
@@ -863,7 +880,9 @@ class QuantumSystem:
             f"'QuantumSystem' object has no attribute {name!r}", name=name, obj=self
         )
 
-    def replace(self, **changes: Any) -> QuantumSystem:
+    def replace(
+        self, *, mlir_definitions: Mapping[str, str] | None = None, **changes: Any
+    ) -> QuantumSystem:
         """A variant of the quantum system, as ``dataclasses.replace`` makes one:
         the quantum system ``pulse.quantum_system(name=..., qudits=...)`` builds
         from this one's ``name``, ``qudits`` (its ``physical_qudits``),
@@ -872,7 +891,34 @@ class QuantumSystem:
         with *changes* in their place:
         ``qs.replace(qudits={**qs.physical_qudits, 0: qudit})`` changes one
         qudit. The values are the calibrated ones, so the variant has no
-        ``calibration`` of its own, and no drift age."""
+        ``calibration`` of its own, and no drift age.
+
+        ``mlir_definitions`` gives the variant's calibration definitions
+        (``mlir_definitions``), all of them: each definition's Pulse MLIR
+        text by its name. Each is checked as ``QuantumSystem.load`` checks
+        the ``"calibrations"`` block of a system file, against the variant's
+        program clock, and a ``QuantumSystemDefinitionError`` lists every
+        problem at the path load gives it (``calibrations.definitions.x``).
+        Given alone, the quantum system is the same in all else, its
+        calibration and registered name kept: equal to the one
+        ``QuantumSystem.from_dict`` reads from its ``as_dict()`` with that
+        block. An empty mapping gives a system without the block. ``None``,
+        the default, keeps the definitions::
+
+            qs = qs.replace(mlir_definitions={**qs.mlir_definitions, "x": text})
+            qs = qs.replace(
+                mlir_definitions={n: t for n, t in qs.mlir_definitions.items() if n != "x"}
+            )
+            json.dump(qs.as_dict(), file)  # with the block, format cudaq-pulse.system/2
+
+        Given alone, ``mlir_definitions`` refuses a quantum system at a drift
+        age, which has the definitions of the system it drifts from: give
+        them to that one and drift it.
+        """
+        if mlir_definitions is not None:
+            from ._calibration_definitions import replaced
+
+            return replaced(self, mlir_definitions, changes)
         described = self._description
         layout = changes.pop(
             "layout", None if self.layout == tuple(sorted(described.qudits)) else self.layout
@@ -887,7 +933,7 @@ class QuantumSystem:
             raise InvalidTypeError(
                 f"QuantumSystem.replace() got an unexpected keyword argument {unknown[0]!r}; "
                 f"it takes {', '.join(_DESCRIPTION_FIELDS[:-1])}, frames, readout_crosstalk, "
-                "layout, control_system and clock_ghz"
+                "layout, control_system, clock_ghz and mlir_definitions"
             )
         if "name" in changes:
             new_name = changes["name"]
@@ -1207,8 +1253,7 @@ def _checked(config: Mapping[str, Any], source: str, problems: list[Problem]) ->
     for key in sorted(set(config) & _RESERVED_CONFIG):
         problems.append(
             Problem(
-                "is reserved for a model of where carriers are and how they move, "
-                "which is not available yet",
+                "is reserved for a model of how carriers move, which is not available yet",
                 path=key,
                 fix=f"remove {key!r}",
             )
@@ -1403,6 +1448,8 @@ def quantum_system(
     control_system: ControlSystem | None = None,
     clock_ghz: float | None = None,
     frames: str = "dressed",
+    sites: Sequence[Sequence[float]] | None = None,
+    zones: Mapping[str, Iterable[int]] | None = None,
 ) -> QuantumSystem:
     """A quantum system: a registered one by name, or one built from its qudits.
 
@@ -1448,6 +1495,14 @@ def quantum_system(
 
     A ``Drift`` (``cudaq_pulse.quantum_systems.drift``) gives the system at
     a drift age, ``drift(qs, age)``.
+
+    ``sites`` are the places the system's qudits can be, each a position
+    ``(x, y)`` or ``(x, y, z)`` in micrometres, numbered from 0 in order;
+    ``PhysicalQudit(..., site=i)`` starts a qudit at site ``i``, one qudit
+    per site. ``zones`` names sets of sites, as ``{"storage": range(0, 16),
+    "entangling": range(16, 32)}``: plain data, which may overlap, leave
+    sites out or be empty. Both build a system, so a registered name takes
+    neither; ``QuantumSystem.sites`` and ``QuantumSystem.zones`` read them.
 
     Arguments with problems raise ``QuantumSystemDefinitionError`` listing all of
     them, each at the argument it is in.
@@ -1496,11 +1551,32 @@ def quantum_system(
                 else {}
             ),
         )
+        if sites is not None or zones is not None or not _UNSITED(map(_SITE, qudits.values())):
+            from .quantum_systems._sited import sited
+
+            described = sited(described, sites, zones)
     elif name.__class__ is str and name.partition(":")[0] not in _registry():
         _unknown_target(name)
-    elif couplings or residual_zz or attribution or model is not _TRANSMON:
+    elif (
+        couplings
+        or residual_zz
+        or attribution
+        or model is not _TRANSMON
+        or sites is not None
+        or zones is not None
+    ):
         _not_a_name(name)
-        given = "couplings" if couplings else "residual_zz" if residual_zz else "attribution"
+        given = (
+            "couplings"
+            if couplings
+            else "residual_zz"
+            if residual_zz
+            else "attribution"
+            if attribution
+            else "sites"
+            if sites is not None
+            else "zones"
+        )
         raise InvalidTypeError(
             f"pulse.quantum_system's {'model' if model is not _TRANSMON else given} builds a "
             "quantum system with qudits=; a registered name gives its own"
@@ -1706,7 +1782,8 @@ def _mlir_definitions(self: QuantumSystem) -> Mapping[str, str]:
     ``pulse.load`` runs a definition where a module calls it by name and
     holds no function of that name. Empty for a quantum system whose file
     holds no block, and for one built otherwise. ``as_dict`` writes the
-    block back, ``replace`` keeps it, and two quantum systems with
+    block back, ``replace`` keeps it, ``replace(mlir_definitions=...)``
+    gives the system with other definitions, and two quantum systems with
     different definitions are not equal; the ``fingerprint`` does not
     include them, as no compiled kernel reads them."""
     from types import MappingProxyType

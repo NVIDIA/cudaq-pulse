@@ -52,6 +52,20 @@ def Classical_CallableOp : ClassicalOp<"callable", [Symbol]> {
       outcome the request carries, or of the start of the submission when
       it carries none; `pulse-classical-check` rejects a schedule where it
       is not.
+
+    The verifier refuses more than 8 arguments or 4 results, a malformed
+    type descriptor, latencies out of order, an unknown `mode` or `submit`,
+    a `timeout_ns` that is missing in mode `"timeout"` or given in another
+    mode, a deadline that is not positive, a negative `device`, and a
+    `dispatch_key` that is not the hash of the name (without
+    `dispatch_key_override`).
+
+    ```mlir
+    classical.callable @estimate {dispatch_key = 2591041079 : i64, device = 1 : i64,
+        args = ["levels:1", "f64"], results = ["f64"],
+        latency_min_ns = 200.0, latency_nominal_ns = 400.0, latency_max_ns = 800.0,
+        mode = "timeout", timeout_ns = 1000.0, submit = "lazy"}
+    ```
   }];
   let arguments = (ins
     SymbolNameAttr:$sym_name,
@@ -77,7 +91,12 @@ def Classical_GetLinkOp : ClassicalOp<"get_link"> {
   let summary = "The link to one classical device";
   let description = [{
     The link of device `device`, at time 0. Like a line, it is a linear
-    value that each `classical.submit` consumes and returns.
+    value that each `classical.submit` consumes and returns. The verifier
+    refuses a negative `device`.
+
+    ```mlir
+    %link = classical.get_link {device = 0 : i64} : !classical.link
+    ```
   }];
   let arguments = (ins I64Attr:$device);
   let results = (outs Classical_LinkType:$link);
@@ -95,7 +114,21 @@ def Classical_SubmitOp : ClassicalOp<"submit",
     `bits`, `levels` or `iq` argument. The submission cannot start before
     its arguments are available, and it holds the link for the time the
     request takes to send. It returns the link and a future that becomes
-    available when the answer is due.
+    available when the answer is due. The verifier checks that `callee`
+    names a `classical.callable` and that the values match its argument
+    descriptors in number and type.
+
+    ```mlir
+    classical.callable @scale {dispatch_key = 2190941297 : i64, device = 0 : i64,
+        args = ["f64"], results = ["f64"],
+        latency_min_ns = 100.0, latency_nominal_ns = 200.0, latency_max_ns = 400.0,
+        mode = "bounded", submit = "eager"}
+    %x = arith.constant 0.5 : f64
+    %link = classical.get_link {device = 0 : i64} : !classical.link
+    %link1, %future = classical.submit %link, @scale(%x)
+        : (f64) -> (!classical.link, !classical.future)
+    %y = classical.wait %future, @scale : f64
+    ```
   }];
   let arguments = !con((ins
     Classical_LinkType:$link,
@@ -123,6 +156,23 @@ def Classical_WaitOp : ClassicalOp<"wait",
     With `timeout_ns` (or when the function's mode is `"timeout"`) the wait
     gives a leading `i1`, false when no answer came within the timeout;
     scheduling then budgets the timeout instead of the maximum latency.
+
+    The verifier checks that `callee` names a `classical.callable` that
+    returns something, the one the future was submitted to, and that the
+    result types are its answers'. The example of `classical.submit` waits
+    for one answer; a timeout gives the flag first:
+
+    ```mlir
+    classical.callable @fetch {dispatch_key = 2910765027 : i64, device = 0 : i64,
+        args = ["i64"], results = ["i64"],
+        latency_min_ns = 100.0, latency_nominal_ns = 200.0, latency_max_ns = 400.0,
+        mode = "timeout", timeout_ns = 300.0, submit = "eager"}
+    %k = arith.constant 3 : i64
+    %link = classical.get_link {device = 0 : i64} : !classical.link
+    %link1, %future = classical.submit %link, @fetch(%k)
+        : (i64) -> (!classical.link, !classical.future)
+    %arrived, %value = classical.wait %future, @fetch : i1, i64
+    ```
   }];
   let arguments = !con((ins Classical_FutureType:$future, FlatSymbolRefAttr:$callee,
                        OptionalAttr<F64Attr>:$timeout_ns),

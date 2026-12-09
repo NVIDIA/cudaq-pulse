@@ -1055,14 +1055,17 @@ module attributes {pulse.coupling_lines} {
 """
 
 
-def test_load_refuses_a_function_that_holds_a_coupling_line():
+def test_load_takes_a_coupling_line_in_a_module_that_says_it_holds_one():
+    """A function that fetches a coupling line loads from a module that
+    says it holds one (tests/test_load_coupling_lines.py loads them on
+    control systems); in a module without the mark, the line's op is
+    refused with the verifier's reason."""
     fetch = "%c = pulse.get_coupling_line %a : (!pulse.qudit) -> !pulse.coupling_line"
     held = _LOADED.replace("COUPLING", fetch)
-    # With the module's mark of a coupling line, and without it.
-    for text in (held, held.replace(" attributes {pulse.coupling_lines}", "", 1)):
-        with pytest.raises(pulse.UnsupportedError) as raised:
-            pulse.load(text, entry="tune", qudits=[A])
-        assert str(raised.value) == "load does not load a function that holds a coupling line yet"
+    assert len(pulse.load(held, entry="tune", qudits=[A]).schedule) == 1
+    unmarked = held.replace(" attributes {pulse.coupling_lines}", "", 1)
+    with pytest.raises(pulse.CompilationError, match="give the module the unit attribute "):
+        pulse.load(unmarked, entry="tune", qudits=[A])
     # Another module that is not valid keeps its own reasons.
     with pytest.raises(pulse.CompilationError) as other:
         pulse.load(_LOADED.replace("COUPLING", "%x = pulse.no_such_op"), entry="tune", qudits=[A])

@@ -176,6 +176,90 @@ An entry without ``levels`` would be the term of a ladder, which moves
 every pair state with both qudits excited; a pair may have one entry
 without ``levels`` and one for each pair of levels, and their terms add.
 
+Atoms at sites: a model of their own
+------------------------------------
+
+``NeutralAtomModel(c6_hz_um6=...)`` simulates atoms of two levels each, a
+ground level 0 and a Rydberg level 1, at the sites of their quantum system:
+``sites=[(x, y), ...]`` in micrometres, and ``PhysicalQudit(..., site=k)``
+for the site each atom is at. Two atoms both in their Rydberg level, ``r``
+micrometres apart, are raised by ``h C6 / r^6``. One drive line that
+reaches every atom, ``DriveLine(range(n), broadcast=True)``, is the global
+laser, and the offset of its tone is the laser's detuning. With every atom's
+ground-Rydberg transition taken out and seen from the laser's tone, the
+Hamiltonian the simulator evolves is, in rad/ns,
+
+.. math::
+
+   H = \sum_k \frac{\Omega}{2} \left(\cos\phi\, X_k - \sin\phi\, Y_k\right)
+       - \Delta \sum_k n_k + \sum_{a<b} V_{ab}\, n_a n_b,
+   \qquad V_{ab} = 2\pi\, \frac{C_6}{r_{ab}^6},
+
+with :math:`\Omega` the drive's amplitude times each atom's
+``amplitude_scale_rad_per_ns``, :math:`\phi` the tone's phase,
+:math:`\Delta` its offset and :math:`n_k` the projector on atom ``k``'s
+Rydberg level. ``shift_phase(line.tone, phi)`` turns the pulses after it
+about the axis at ``-phi``, as on every target (see
+:doc:`../../user_guide/conventions`). The state ``simulate`` returns
+(``density_matrix``) is seen from the atoms' own tones, each turning with
+its atom's ground-Rydberg transition, not from the laser's tone: with an
+offset :math:`\Delta`, it is the state :math:`H` gives with each Rydberg
+amplitude turned by :math:`e^{-i\Delta t}` at time :math:`t`; with no
+offset the two are the same. Two atoms at sites, driven by one global laser:
+
+.. literalinclude:: ../../../examples/neutral_atom/van_der_waals_blockade.py
+   :language: python
+   :start-after: # [start system]
+   :end-before: # [end system]
+
+.. code-block:: text
+   :class: output
+
+   blockade radius at 1 MHz: 9.76 um
+
+Closer than the blockade radius, where the interaction is far above the
+laser's Rabi rate, the laser cannot excite both atoms: a pulse of the
+collective pi time leaves the pair with one excitation shared by the two.
+Far apart, each atom turns on its own. The example checks each against the
+same Hamiltonian propagated in numpy from the positions alone:
+
+.. literalinclude:: ../../../examples/neutral_atom/van_der_waals_blockade.py
+   :language: python
+   :start-after: # [start blockade]
+   :end-before: # [end blockade]
+
+.. code-block:: text
+   :class: output
+
+    5.0 um (V =   55.2122 MHz): one excited 1.000, both 0.0002
+   20.0 um (V =    0.0135 MHz): one excited 0.315, both 0.6463
+
+The blockaded pair turns sqrt(2) times faster than one atom, as the pair
+of the section above does:
+
+.. literalinclude:: ../../../examples/neutral_atom/van_der_waals_blockade.py
+   :language: python
+   :start-after: # [start rate]
+   :end-before: # [end rate]
+
+.. code-block:: text
+   :class: output
+
+   collective rate / one atom's rate: 1.4141 (sqrt(2) = 1.4142)
+
+The model adds one ``ResidualZZ((a, b), rate_hz=C6 / r^6, levels=(1, 1))``
+term for each pair of atoms a program simulates, while it simulates: the
+system, its compiled programs and their exports hold no pair terms, so a
+program on atoms compiles and exports the same with or without the model.
+It simulates on the CPU, two levels per atom, and refuses by name more
+levels, the GPU, two or more atoms without sites, a system file, and a
+``residual_zz`` entry of the system with ``levels=(1, 1)`` on a pair it
+covers itself. The pair terms add: the state with every atom in its
+Rydberg level turns at their sum. When ``dt_ns`` is left out, the default
+step is shortened to a twentieth of the period of the sum of all pair
+terms; a ``dt_ns`` given is used as given, with a warning that names that
+sum and the strongest pair when it is longer.
+
 How fast a drive line's output may change
 -----------------------------------------
 

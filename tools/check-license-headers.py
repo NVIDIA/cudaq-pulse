@@ -33,8 +33,11 @@ OLD_LICENSE = "the terms of the Apache License 2.0"
 
 
 def problem(path: Path) -> str | None:
-    with path.open(encoding="utf-8", errors="replace") as handle:
-        head = "".join(islice(handle, HEAD_LINES))
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            head = "".join(islice(handle, HEAD_LINES))
+    except (FileNotFoundError, IsADirectoryError):
+        return None
     if OLD_LICENSE in head or any(m[0] != ENTITY for m in ANY_ENTITY.finditer(head)):
         return "has the old prose license header; use the two SPDX lines"
     if HEADER.search(head) is None:

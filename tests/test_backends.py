@@ -8,6 +8,7 @@ import dataclasses
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import cudaq_pulse as pulse
@@ -123,6 +124,19 @@ def test_a_registered_backend_takes_precedence_and_can_be_removed(installed):
         backends.register("not a name", Other)
 
 
+@pytest.mark.parametrize("name", [3, None, b"text", ["text"]])
+@pytest.mark.parametrize("registered", [False, True])
+def test_unregistering_a_name_that_is_not_a_str_raises(installed, name, registered):
+    if registered:
+        backends.register("text", object)
+    try:
+        with pytest.raises(pulse.InvalidTypeError, match="a backend name is a str"):
+            backends.unregister(name)
+        assert ("text" in backends.available()) == registered
+    finally:
+        backends.unregister("text")
+
+
 def test_unregistering_a_name_never_registered_does_nothing(installed):
     available_before = backends.available()
 
@@ -133,6 +147,80 @@ def test_unregistering_a_name_never_registered_does_nothing(installed):
     assert backends.unregister("dummy") is None
     assert backends.available() == available_before
     assert type(backends.get("dummy")).__name__ == "DummyBackend"
+
+
+class _Text:
+    name = "text"
+
+    def control_system(self):
+        return pulse.ControlSystem()
+
+    def emit(self, program):
+        return ""
+
+    def run(self, artifact, *, shots_count=1):
+        return artifact
+
+
+@pytest.fixture
+def empty_registry(monkeypatch):
+    """A registry of its own, so that a ``get`` that never returns cannot
+    hold the lock the other tests take."""
+    monkeypatch.setattr(backends, "_lock", threading.Lock())
+    monkeypatch.setattr(backends, "_registered", {})
+    monkeypatch.setattr(backends, "_loaded", {})
+
+
+def _start_get(name: str, got: list) -> threading.Thread:
+    thread = threading.Thread(target=lambda: got.append(backends.get(name)), daemon=True)
+    thread.start()
+    return thread
+
+
+def test_a_registered_factory_may_ask_the_registry(empty_registry):
+    def factory():
+        assert "text" in backends.available()
+        return backends.get("inner")
+
+    backends.register("inner", _Text)
+    backends.register("text", factory)
+    got: list = []
+    _start_get("text", got).join(10)
+    assert len(got) == 1  # nothing came back: the factory is still waiting
+    assert got[0] is backends.get("inner")
+
+
+def test_a_factory_replaced_while_it_runs_is_not_cached(empty_registry):
+    first, second = _Text(), _Text()
+
+    def factory():
+        backends.register("text", lambda: second)
+        return first
+
+    backends.register("text", factory)
+    got: list = []
+    _start_get("text", got).join(10)
+    assert got == [first]  # empty while register waits for the lock get holds
+    assert backends.get("text") is second
+
+
+def test_threads_asking_at_once_get_the_same_backend(empty_registry):
+    entered, release = threading.Semaphore(0), threading.Event()
+
+    def factory():
+        entered.release()
+        release.wait(10)
+        return _Text()
+
+    backends.register("text", factory)
+    got: list = []
+    threads = [_start_get("text", got) for _ in range(2)]
+    both_entered = entered.acquire(timeout=5) and entered.acquire(timeout=5)
+    release.set()
+    for thread in threads:
+        thread.join(10)
+    assert both_entered
+    assert len(got) == 2 and got[0] is got[1] is backends.get("text")
 
 
 def test_register_and_get_validate_name_and_factory(installed):

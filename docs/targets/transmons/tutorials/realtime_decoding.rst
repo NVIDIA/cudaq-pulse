@@ -149,6 +149,8 @@ the ancillas as 3 and 4:
    The chain that ``CHAIN``, ``qudits`` and ``couplings`` describe, each
    transmon at its frequency. Circles are data qubits, squares ancillas.
 
+.. _realtime-decoding-syndrome:
+
 Extract the syndrome with pulses
 --------------------------------
 

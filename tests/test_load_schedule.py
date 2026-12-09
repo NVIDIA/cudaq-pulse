@@ -195,23 +195,10 @@ def test_calls_on_several_controllers_are_placed_as_their_drives_are(case, polic
     an answer that crosses controllers: the program whose drives are calls
     is the program with a drive of the definition's in the place of each.
     These controllers share no reference clock, so their starts are known to
-    a cycle of their own: under resource limits the calls are refused."""
+    a cycle of their own: under resource limits each drive of a call waits on
+    a lane the other controller held last as a drive in place does."""
     _, text, qudits, machine, controllers = compiled_and_text(case, policy)
     bare = unscheduled(text)
-    if "rcp" in policy:
-        with pytest.raises(
-            pulse.CompilationError,
-            match="do not place a pulse.call under resource limits on controllers whose "
-            r"starts are not known exactly \(start_uncertainty_cycles\) yet",
-        ):
-            pulse.load(
-                with_calls(bare),
-                entry="main",
-                qudits=qudits,
-                control_system=machine,
-                schedule=policy,
-            )
-        return
     loaded = [
         pulse.load(form, entry="main", qudits=qudits, control_system=machine, schedule=policy)
         for form in (with_calls(bare), with_drives(bare))
@@ -539,12 +526,14 @@ def test_calls_in_rounds_of_rounds_load_under_resource_limits(outer, policy):
     listed = [(e.kind, e.start_cycles, e.duration_cycles) for e in loaded.schedule]
     assert len(listed) == outer * 5 * 5 + 11
     assert min(start for _, start, _ in listed) == 0
+    # Past the lanes, asap and alap load as rcp and alap_rcp place the module.
+    placed = loaded.options.schedule
     module = native.MLIRPipeline().parse_to_module(text)
-    limits = {"max_drives": 2, "max_readouts": 1} if "rcp" in policy else {}
-    module.schedule(policy, **limits)
+    limits = {"max_drives": 2, "max_readouts": 1} if "rcp" in placed else {}
+    module.schedule(placed, **limits)
     module.run_passes(["pulse-verify", "pulse-expand-calls"])
     assert listed == [(kind, start, cycles) for kind, _, _, start, cycles in module.events()]
-    if "rcp" in policy:
+    if "rcp" in placed:
         edges = sorted(
             edge
             for kind, start, cycles in listed
@@ -677,3 +666,80 @@ def test_asap_or_alap_within_the_limits_loads_as_it_places(policy, calls, clock_
         assert loaded.options.schedule == policy
         assert list(loaded.schedule) == list(compiled.schedule)
         assert exports(loaded) == exports(compiled)
+
+
+# One drive at once (max_concurrent_drives=1), on a control system with a
+# controller and on one with none; as given, and as the quantum system's own.
+LIMITED = {
+    "controller": lambda: _one_drive_at_once(1, 2.0),
+    "no_controllers": lambda: pulse.ControlSystem(max_concurrent_drives=1),
+}
+
+# The policy each policy places two drives at once by, and their starts, with
+# a controller or without: asap and alap fall back to the policies that keep
+# to the limit.
+PLACED = {
+    "asap": ("rcp", [0, 16]),
+    "alap": ("alap_rcp", [0, 16]),
+    "rcp": ("rcp", [0, 16]),
+    "alap_rcp": ("alap_rcp", [0, 16]),
+}
+
+
+@pytest.mark.parametrize("own", (False, True), ids=("given", "the_systems_own"))
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("limited", LIMITED)
+def test_load_places_past_a_limit_as_compile_does_with_and_without_a_controller(
+    limited, policy, own
+):
+    """Scheduled on load, two drives at once on a control system that plays
+    one are placed as compile places them for that control system, with a
+    controller or without: asap and alap fall back to rcp and alap_rcp, and
+    rcp and alap_rcp keep to the limit."""
+    machine = LIMITED[limited]()
+    system = pulse.quantum_system("transmon_surface17")
+    given = {"control_system": machine}
+    if own:
+        system = system.replace(control_system=machine)
+        given = {}
+    compiled = pulse.compile(
+        two_drives_at_once, quantum_system=system, schedule=policy, **given
+    ).lower(system.qudits[0], system.qudits[2])
+    placed, starts = PLACED[policy]
+    assert compiled.options.schedule == placed
+    assert [event.start_cycles for event in compiled.schedule] == starts
+    text, indices = module_of(compiled, None)
+    loaded = pulse.load(
+        unscheduled(text),
+        entry="main",
+        qudits=[system.qudits[i] for i in indices],
+        schedule=policy,
+        **given,
+    )
+    assert loaded.options.schedule == placed
+    assert list(loaded.schedule) == list(compiled.schedule)
+
+
+@pytest.mark.parametrize("limited", LIMITED)
+def test_a_schedule_past_a_limit_is_refused_where_compile_holds_to_it(limited):
+    """Two drives at once, scheduled as written: refused on the control
+    system with a controller and on the one without, which check the limit
+    as they check a compiled program; compile holds asap to it on both."""
+    machine = LIMITED[limited]()
+    system = pulse.quantum_system("transmon_surface17")
+    free = pulse.compile(two_drives_at_once, quantum_system=system, schedule="asap").lower(
+        system.qudits[0], system.qudits[2]
+    )
+    text, indices = module_of(free, None)
+    qudits = [system.qudits[i] for i in indices]
+    with pytest.raises(pulse.controller.ControllerLimitError) as refused:
+        pulse.load(text, entry="main", qudits=qudits, control_system=machine)
+    assert (
+        "2 drives play at once from cycle 0; the control system plays at most 1 "
+        "(max_concurrent_drives)" in str(refused.value)
+    )
+    compiled = pulse.compile(
+        two_drives_at_once, quantum_system=system, control_system=machine, schedule="asap"
+    ).lower(system.qudits[0], system.qudits[2])
+    assert compiled.options.schedule == "rcp"
+    assert [event.start_cycles for event in compiled.schedule] == [0, 16]

@@ -22,6 +22,8 @@ What you'll learn:
 All the code on this page is also one Python script,
 :download:`adaptive_calibration.py <../../../tutorials/scripts/adaptive_calibration.py>`.
 
+.. _adaptive-calibration-estimator:
+
 The estimator
 -------------
 
@@ -182,6 +184,8 @@ What the annotations decide:
    lower bound.
 
 What to notice: the dashed reset pulses play only when the qubit read 1.
+
+.. _adaptive-calibration-few-shots:
 
 Simulate a few shots
 --------------------

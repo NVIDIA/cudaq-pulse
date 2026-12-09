@@ -1,0 +1,80 @@
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+-->
+<svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="407.52pt" height="121.54pt" viewBox="0 0 407.52 121.54" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <title id="title">Instruction memory against the controller's limits</title>
+ <desc id="desc">What each program uses of a toy.sequencer, against its limits. Instruction memory, 256 pulses at most: 1,000-pulse train, no loop, 1,000 pulses; 1,000-pulse train, with loop, 1 pulse. The compiler refuses 1,000-pulse train, no loop.</desc>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 121.54
+L 407.52 121.54
+L 407.52 0
+L 0 0
+L 0 121.54
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 2.88 62.25
+L 404.64 62.25
+L 404.64 46.86
+L 2.88 46.86
+z
+" clip-path="url(#pb553b00261)" style="fill: #2c2f33"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 2.88 62.25
+L 404.64 62.25
+L 404.64 46.86
+L 2.88 46.86
+z
+" clip-path="url(#pb553b00261)" style="fill: #f06292"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 2.88 104.98
+L 404.64 104.98
+L 404.64 89.60
+L 2.88 89.60
+z
+" clip-path="url(#pb553b00261)" style="fill: #2c2f33"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 2.88 104.98
+L 3.97 104.98
+L 3.97 89.60
+L 2.88 89.60
+z
+" clip-path="url(#pb553b00261)" style="fill: #76b900"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 284.11 65.67
+L 284.11 43.44
+" clip-path="url(#pb553b00261)" style="fill: none; stroke: #eeeeee; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 284.11 108.40
+L 284.11 86.18
+" clip-path="url(#pb553b00261)" style="fill: none; stroke: #eeeeee; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="2.88" y="39.81" transform="rotate(-0 2.88 39.81)">1,000-pulse train, no loop: 1,000 pulses (cut), refused</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="2.88" y="82.55" transform="rotate(-0 2.88 82.55)">1,000-pulse train, with loop: 1 pulse</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 9.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="2.88" y="10.09" transform="rotate(-0 2.88 10.09)">instruction memory: holds 256</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pb553b00261">
+   <rect x="2.88" y="16.09" width="401.76" height="102.56"/>
+  </clipPath>
+ </defs>
+</svg>

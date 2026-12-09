@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """A loop that states its period (``pulse.period_cycles`` on an ``scf.for``).
 
-Each round of such a loop lies in ``[T + k * period, T + (k + 1) * period)``
-on the lines its body uses: the schedule places the round inside that span,
-the rest of it is idle, and every line the body uses leaves the loop at
-``T + trips * period``. A round that needs more is refused, naming the loop;
-a line the body does not use is not touched. The cases load a shot of gate
-calls with ``pulse.load(schedule=)`` under each policy.
+Round k of such a loop starts ``period`` cycles after round k - 1, and each
+op of its body repeats every period. A round may run on while the next
+starts on other lines, as the rounds of a loop that states none do, and each
+line leaves the loop once its last round is done with it. A round that needs
+more is refused, naming the loop; a line the body does not use is not
+touched. The cases load a shot of gate calls with ``pulse.load(schedule=)``
+under each policy.
 """
 
 from __future__ import annotations
@@ -91,21 +92,15 @@ def test_rounds_start_one_stated_period_apart(system, policy):
     assert starts(without, 1)[1] - starts(without, 1)[0] != 72
 
 
-def test_every_line_the_body_uses_leaves_at_the_end_of_the_last_round(system):
+def test_each_line_leaves_the_loop_once_its_last_round_is_done_with_it(system):
+    # x (40 cycles) on a ends its last round at 184, y (16) on b at 160.
     program = pulse.load(shot(72), entry="shot", qudits=system.qudits[:2], schedule="asap")
-    assert starts(program, 0) == [0, 72, 144, 216]
-    # y's last round ends at 160, but its line leaves with the loop's.
-    assert starts(program, 1) == [0, 72, 144, 216]
-    # As late as possible the rounds end where their boxes end: the idle time
-    # is at the start of each round.
+    assert starts(program, 0) == [0, 72, 144, 184]
+    assert starts(program, 1) == [0, 72, 144, 160]
+    # As late as possible, y's rounds end with the program's.
     program = pulse.load(shot(72), entry="shot", qudits=system.qudits[:2], schedule="alap")
-    assert starts(program, 0) == [32, 104, 176, 216]
-    assert starts(program, 1) == [56, 128, 200, 240]
-    # As late as possible the rounds end where their boxes end: the idle time
-    # is at the start of each round.
-    program = pulse.load(shot(72), entry="shot", qudits=system.qudits[:2], schedule="alap")
-    assert starts(program, 0) == [32, 104, 176, 216]
-    assert starts(program, 1) == [56, 128, 200, 240]
+    assert starts(program, 0) == [0, 72, 144, 184]
+    assert starts(program, 1) == [48, 120, 192, 208]
 
 
 @pytest.mark.parametrize("policy", POLICIES)
@@ -125,17 +120,15 @@ def test_a_round_longer_than_its_period_is_refused_naming_the_loop(system, polic
 @pytest.mark.parametrize("policy", ("asap", "rcp"))
 def test_a_line_the_loop_does_not_use_stays_free(system, policy):
     # y on qudit c starts at 0 beside the loop under asap; with one drive at
-    # a time it takes the lane in an idle span of a round, before the loop
-    # ends, which a line the loop held could not.
+    # a time it takes the lane wherever the rounds leave one.
     program = pulse.load(
         shot(72, beside=True), entry="shot", qudits=system.qudits[:3], schedule=policy
     )
     (alone,) = starts(program, 2)
     a = starts(program, 0)
-    assert alone < a[-1], (policy, alone, a)
     assert a[:3] == [a[0], a[0] + 72, a[0] + 144], a
     if policy == "asap":
-        assert alone == 0 and a == [0, 72, 144, 216]
+        assert alone == 0 and a == [0, 72, 144, 184]
 
 
 def test_a_loop_of_1e8_rounds_states_its_period_with_the_work_of_one_round(system):
@@ -153,7 +146,47 @@ def test_a_loop_of_1e8_rounds_states_its_period_with_the_work_of_one_round(syste
         program = run()
         assert program.metrics.op_count == 2 * rounds + 2
         last = program.schedule[len(program.schedule) - 1]
-        assert last.start_cycles == 72 * rounds, last
+        # y's last call, after the last round's y at 72 * (rounds - 1).
+        assert last.start_cycles == 72 * (rounds - 1) + 16, last
     assert work[10**8] == work[100], work
     timings = native_seconds_each(runs)
     assert timings[10**8] < 3 * timings[100] + 0.002, timings
+
+
+def _carried_amplitude(period: int | None) -> str:
+    """A drive whose amplitude each round makes from the one the round before
+    handed on (an f64 the loop carries), read in the same round."""
+    stated = "" if period is None else f" {{pulse.period_cycles = {period} : i64}}"
+    return f"""
+module {{
+  func.func @shot(%q: !pulse.qudit) {{
+    %d, %dt = pulse.get_drive_line %q : (!pulse.qudit) -> ({T})
+    %n40 = arith.constant 40 : i64
+    %a0 = arith.constant 0.5 : f64
+    %k = arith.constant 0.9 : f64
+    %zero = arith.constant 0.0 : f64
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c3 = arith.constant 3 : index
+    %o:3 = scf.for %i = %c0 to %c3 step %c1
+        iter_args(%d0 = %d, %dt0 = %dt, %amp = %a0) -> (!pulse.drive_line, !pulse.tone, f64) {{
+      %amp2 = arith.mulf %amp, %k : f64
+      %w = pulse.square %n40, %amp2, %zero : i64, f64, f64 -> !pulse.waveform
+      %d1, %dt1 = pulse.drive %d0, %w, %dt0 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {T}
+      scf.yield %d1, %dt1, %amp2 : {T}, f64
+    }}{stated}
+    return
+  }}
+}}
+"""
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_round_hands_the_next_a_value_it_makes_and_reads(system, policy):
+    # A value of no timed kind is there once the op that makes it is: it
+    # takes no time, as in the loop that states no period.
+    qudits = system.qudits[:1]
+    plain = pulse.load(_carried_amplitude(None), entry="shot", qudits=qudits, schedule=policy)
+    assert starts(plain, 0) == [0, 40, 80]
+    held = pulse.load(_carried_amplitude(72), entry="shot", qudits=qudits, schedule=policy)
+    assert starts(held, 0) == [0, 72, 144]

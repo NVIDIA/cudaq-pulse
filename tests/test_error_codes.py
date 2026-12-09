@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import math
 import pickle
 import re
 import subprocess
@@ -113,6 +114,35 @@ def test_a_misspelled_op_names_the_op_it_means_and_the_line():
     assert where.value == "drve"
     repaired = where.source.replace(where.value, error.did_you_mean, 1)
     assert repaired == "drive(d, square(8, 0.1))  # noqa: F821"
+
+
+def test_a_bare_round_duration_says_to_write_pulse_round_duration():
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        round_duration(d, 31)  # noqa: F821
+
+    error = _raised(k, Q[0])
+    assert str(error) == (
+        "unknown pulse op: round_duration; "
+        "write pulse.round_duration(...); it is not a bare name in a kernel"
+    )
+    assert error.code is ErrorCode.UNKNOWN_NAME
+    assert error.fix == "write pulse.round_duration(...); it is not a bare name in a kernel"
+    assert "pulse.round_duration" in error.fix
+    assert error.did_you_mean is None
+
+
+def test_round_duration_read_off_another_module_gets_no_pulse_hint():
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        math.round_duration(d, 31)
+
+    error = _raised(k, Q[0])
+    assert str(error) == "cannot resolve attribute 'round_duration' on module 'math'"
+    assert error.code is ErrorCode.UNKNOWN_ATTRIBUTE
+    assert not error.fix
 
 
 def test_a_misspelled_line_method_names_the_method_it_means():

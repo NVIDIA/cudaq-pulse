@@ -9,8 +9,8 @@ Needs matplotlib (the ``[viz]`` extra). Runs the code blocks of
 next to this file:
 
 - ``scheduling_policies.svg``, the page's ``prepare_and_reset`` under
-  ``asap``, ``alap``, ``rcp`` and ``alap_rcp`` for its control system with
-  two drive lanes;
+  ``asap`` and ``alap`` for its control system with no lanes, and under
+  ``rcp`` and ``alap_rcp`` for its control system with two drive lanes;
 - ``scheduling_idle.svg``, its ``excite_and_hold`` as early and as late as
   possible, with the time the read-out qudit waits excited.
 
@@ -58,12 +58,14 @@ def _on(timeline, label: str, kind: str = "drive"):
 
 def scheduling_policies(page) -> None:
     policies, lanes = page["policies"], page["two_lanes"].max_concurrent_drives
+    # asap and alap as they place the kernel with no lanes; for two lanes
+    # they are placed as rcp and alap_rcp are.
     timelines = [
         Timeline.of(
             pulse.compile(
                 page["prepare_and_reset"],
                 quantum_system=page["system"],
-                control_system=page["two_lanes"],
+                control_system=page["two_lanes"] if "rcp" in policy else page["no_lanes"],
                 schedule=policy,
             ).lower(*page["arguments"])
         )

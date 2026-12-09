@@ -42,7 +42,7 @@ def test_every_problem_of_a_config_is_reported_in_its_key_order():
             "measurement_run": "x",
             "name": TRANSMON_SURFACE17,
             "laout": [],  # codespell:ignore laout
-            "zones": [],
+            "moves": [],
         }
     )
     assert [(p.path, p.value) for p in error.problems] == [
@@ -50,7 +50,7 @@ def test_every_problem_of_a_config_is_reported_in_its_key_order():
         ("layout[2]", 0),
         ("measurement_run", "x"),
         ("laout", "laout"),  # codespell:ignore laout
-        ("zones", pulse.Problem.UNSET),
+        ("moves", pulse.Problem.UNSET),
     ]
     assert str(error).startswith("5 problems in the quantum system data:\n  layout[1]: carrier 99")
     assert "(it has 0..16)" in str(error)

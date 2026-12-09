@@ -30,7 +30,7 @@ func.func private @bit(%q: !pulse.qudit) -> i1 attributes {pulse.schedule_state 
 
 // -----
 
-// expected-error @+1 {{the definition rounds holds a 'scf.for'; a definition holds drives, readouts, waits, syncs, changes of a tone's phase or frequency and the values they read}}
+// expected-error @+1 {{the definition rounds holds a 'scf.for'; a definition holds drives, readouts, waits, syncs, changes of a tone's phase or frequency, pulses on coupling lines and the values they read}}
 func.func private @rounds(%q: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index

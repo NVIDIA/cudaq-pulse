@@ -455,13 +455,26 @@ size of 6, even at 8-12, and slower beyond: 1.2-1.4x at 24, 2-3x at 96 and
 more than 20x at 1500, where simulation dominates. The default, 8, is the
 crossover; ``benchmarks/compiler/unroll_threshold.py`` repeats the measurement.
 
-**Unrolled size.** An unrolled loop holds its body once per iteration, so
-its size has no limit of its own. A controller given
-``Controller(max_instructions=n)`` holds at most ``n`` operations as
-the kernel traces them: tracing stops as soon as the program grows past
-them, with a ``CompilationError`` at the line of the loop that unrolled it,
-naming the loop, about how many operations it unrolls to and the limit. A
-rolled loop holds its body once.
+**Unrolled size.** An unrolled loop holds its body once per iteration. A
+trace holds at most 100,000,000 operations
+(``compile(..., max_traced_operations=n)`` sets another limit): past it,
+tracing stops with a ``CompilationError`` at the line of the loop that
+unrolled it, naming the loop, about how many operations it unrolls to and
+how to keep it rolled. A ``range()`` loop of many rounds whose body is
+plain (no ``break`` or ``return``, no Python-level ``if``, no attribute or
+method, no call into a function of the kernel's own) and whose first
+rounds each trace as many operations is refused as soon as those are
+traced, where its rounds would pass the limit. A controller given
+``Controller(max_instructions=n)`` holds at most ``n`` instructions: the
+events of its export, each drive, readout, wait, sync, submission and
+answer, and each change of a tone's phase or frequency the export lists
+apart from a drive (most are folded into the next drive), every execution
+of each. A
+controller that runs loops holds a rolled loop's body once. The scheduled
+program is counted, as ``max_pulses`` counts its drives and readouts, and
+a program with more is a ``ControllerLimitError``
+(``12 instructions, a rolled loop's body counted once; the controller holds
+at most 10``).
 
 **Program length.** A program runs at most its controller's
 ``Controller(max_program_duration=...)``, a time or a number of ns,
@@ -485,13 +498,15 @@ says to bound it. So is a call of a blocking classical function
 operation of such a controller comes after its answer.
 
 Building the module from the traced kernel also sums the program op after
-op, every iteration of its loops (the longer arm of an ``if``), so that a
-program no schedule can save is refused before it is scheduled. The
+op, every iteration of its loops (the longer arm of an ``if``). The
 operations of one line follow each other, so a program on ``n`` lines that
-fits sums to at most ``n`` times the limit: past that, and past 2**60
-cycles without a limit, it is a ``CompilationError`` (for a wait whose
-length a float sets, a ``ValueError`` at the call). Without a controller
-limit the error is at the op or loop that passes 2**60 cycles. A line's ``delay_ns``
+fits sums to at most ``n`` times the limit. A program, or a call with its
+float wait lengths, whose schedule is longer than the limit is refused by
+its schedule, with the length it lasts (an ``InvalidValueError`` at the
+call).
+Past 2**60 cycles the sum is a ``CompilationError`` at the op or loop that
+passes them, which names the controller's longest program where there is
+one. A line's ``delay_ns``
 counts too: a delay longer than 2**60 cycles, or one that takes the
 scheduled program past them, is a ``CompilationError``.
 
@@ -501,8 +516,8 @@ vector, or any other finite iterable. These loops are always unrolled, one
 traced iteration per element, with ``break``, ``continue`` and ``else``
 behaving as in Python. An iterator may be endless, and a body that plays
 nothing never fills the controller, so tracing such a loop stops with a
-``CompilationError`` after 1,000,000 iterations; a controller's
-``max_instructions`` bounds these loops as it does ``range()`` ones. Lines
+``CompilationError`` after 1,000,000 iterations, or sooner at the trace's
+limit. Lines
 held in lists stay threaded through the loop:
 
 .. code-block:: python

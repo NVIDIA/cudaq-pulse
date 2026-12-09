@@ -288,9 +288,14 @@ def test_a_value_that_sets_a_length_is_put_in_when_the_function_loads(system):
             values={"width": 16, "amplitude": 0.2, "gap_ns": 8.0},
         ).export_to_controller()
     )
-    for name in ("width", "gap_ns"):
-        with pytest.raises(pulse.InvalidValueError, match=f"'{name}' sets a length"):
-            program.rebind({name: 20})
+    # A new number for a value that sets a length schedules the program
+    # again: it is the program a fresh load with that number gives.
+    assert program.rebind({"width": 20}).export_to_controller() == (
+        loaded(20, 8.0).export_to_controller()
+    )
+    assert program.rebind({"gap_ns": 20}).export_to_controller() == (
+        loaded(16, 20).export_to_controller()
+    )
     # Their numbers as loaded are taken: every value rebinds the generic.
     assert program.rebind({"width": 16, "gap_ns": 8.0}) is program
     again = program.generic.rebind({"width": 16, "amplitude": 0.1, "gap_ns": 8.0})
@@ -469,7 +474,7 @@ def _echo(q, tau: float, amplitude: float):
     drive(d, drag(40, amplitude, 10, 0.0))
 
 
-def test_rebind_of_a_compiled_kernel_keeps_the_lengths_its_values_set(system):
+def test_rebind_of_a_compiled_kernel_schedules_a_new_wait_length_again(system):
     q = system.qudits[0]
     compiled = pulse.compile(_echo, quantum_system=system)
     call = compiled.lower(q, 20.0, 0.25)
@@ -477,10 +482,9 @@ def test_rebind_of_a_compiled_kernel_keeps_the_lengths_its_values_set(system):
     stronger = call.rebind({"amplitude": 0.3})
     assert list(stronger.schedule) == list(call.schedule)
     assert stronger.export_to_controller() == compiled.lower(q, 20.0, 0.3).export_to_controller()
-    with pytest.raises(pulse.InvalidValueError, match="'tau' sets a length"):
-        call.rebind({"tau": 30.0})
+    longer = call.rebind({"tau": 30.0})
+    assert longer.export_to_controller() == compiled.lower(q, 30.0, 0.25).export_to_controller()
     assert call.rebind({"tau": 20.0}).arguments == call.arguments
-    longer = call.generic.bind([30.0, 0.25])
     assert longer.duration > call.duration
 
 
@@ -538,8 +542,11 @@ def test_a_loop_counts_a_value(system, policy):
     assert program.export_to_controller() == written.export_to_controller()
     longer = loaded(_looped(placed), {"reps": 3, "amp": 0.1})
     assert longer.duration > program.duration
-    with pytest.raises(pulse.InvalidValueError, match="'reps' sets a length"):
-        program.rebind({"reps": 3})
+    if placed:
+        with pytest.raises(pulse.InvalidValueError, match="'reps' sets a length"):
+            program.rebind({"reps": 3})
+    else:
+        assert program.rebind({"reps": 3}).export_to_controller() == (longer.export_to_controller())
     assert program.rebind({"reps": 2, "amp": 0.2}).export_to_controller() == (
         loaded(_looped(placed), {"reps": 2, "amp": 0.2}).export_to_controller()
     )
@@ -620,8 +627,7 @@ module attributes {{pulse.param_names = ["gap", "amp"]}} {{
     assert program.generic.parameters == ("amp",)
     longer = loaded(5.0)
     assert longer.duration > program.duration
-    with pytest.raises(pulse.InvalidValueError, match="'gap' sets a length"):
-        program.rebind({"gap": 5.0})
+    assert program.rebind({"gap": 5.0}).export_to_controller() == longer.export_to_controller()
     rebound = program.rebind({"gap": 3.0, "amp": 0.2})
     assert list(rebound.schedule) == list(program.schedule)
     assert rebound.export_to_controller() == loaded(3.0, 0.2).export_to_controller()
@@ -706,8 +712,19 @@ def test_a_value_sets_a_length_in_a_called_function(system, placed):
     assert timing(program) == [("drive", 0, 0, 16), ("wait", 0, 16, 8), ("drive", 0, 24, 16)]
     # The marks the loader puts on the values while it folds them are gone.
     assert "pulse.value_of" not in program.generic.mlir()
-    with pytest.raises(pulse.InvalidValueError, match="'gap' sets a length"):
-        program.rebind({"gap": 24.0})
+    if placed:
+        # Loaded again as written: the call states it lasts 40 cycles, and
+        # echo lasts 56 with the new gap.
+        with pytest.raises(
+            pulse.CompilationError,
+            match="shot calls echo, which lasts 56 cycles with the numbers the call passes, "
+            "and the call states duration_cycles = 40",
+        ):
+            program.rebind({"gap": 24.0})
+    else:
+        # The function is timed again for the new length (tests/test_rebind_lengths.py).
+        longer = program.rebind({"gap": 24.0})
+        assert timing(longer) == [("drive", 0, 0, 16), ("wait", 0, 16, 24), ("drive", 0, 40, 16)]
     assert program.rebind({"amp": 0.2}).arguments == (0.2,)
 
 

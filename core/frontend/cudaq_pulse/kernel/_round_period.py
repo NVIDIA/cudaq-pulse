@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import struct
 import sys
+from contextvars import ContextVar
 from types import FrameType
 from typing import Any
 
@@ -58,6 +59,18 @@ def _tracing_calls(tracer: Any) -> tuple[FrameType | None, FrameType | None]:
             break
         call = call.f_back
     return traced, rolled
+
+
+#: While a refused period is searched, in the build that searches it only:
+#: the period of each loop to build with instead of the one it states, by
+#: (file, line) of its round_period. Other builds, in other threads or
+#: contexts, see none.
+_PERIODS: ContextVar[dict[Any, Any] | None] = ContextVar(
+    "cudaq_pulse_searched_periods", default=None
+)
+#: The key of _PERIODS under which a search counts the loops each kernel
+#: line states, by (file, line).
+SEEN = "seen"
 
 
 def traced_round_period(tracer: Any, args: list[Any]) -> tuple[Any, ...]:
@@ -124,6 +137,16 @@ def traced_round_period(tracer: Any, args: list[Any]) -> tuple[Any, ...]:
     if prog is not None and isinstance(pc, int):
         filename, found, *_ = prog.location(pc)
         line = int(found or 0)
+    # A period refused is searched for the least the loop takes
+    # (_schedule_errors.with_least_periods): the program is built again with
+    # other periods of the loops it names, by their kernel lines.
+    searched = _PERIODS.get()
+    if searched:
+        period = searched.get((filename, line), period)
+        # The loops of this trace by line; a build traced again (placed by
+        # the limits) counts its loops once.
+        traced_here = searched[SEEN].setdefault((filename, line), {})
+        traced_here[id(builder)] = traced_here.get(id(builder), 0) + 1
     region = regions[-1]
     if "period" in region:
         raise CompilationError(

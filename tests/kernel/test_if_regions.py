@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 import cudaq_pulse as pulse
 import pytest
-from cudaq_pulse import Controller, ControlSystem
 from cudaq_pulse.kernel import _bytecode_normalize as bc
 from cudaq_pulse.kernel.ir_builder import CompilationError
 
@@ -186,31 +185,3 @@ def test_a_loop_traced_again_after_its_arms_finds_their_ends_taken_out(traced):
     _assert_clean(traced)
     assert lowered.mlir().count("scf.if") == 12
     assert len(traced.joins) == 2 + 2 + 12
-
-
-_UNROLLED_IN_AN_ARM = """\
-def k(a, b):
-    da = get_drive_line(a)
-    m = readout(get_readout_line(b), square(40, 0.05))
-    n = readout(get_readout_line(b), square(40, 0.05))
-    if m:
-        for w in [8] * 10**5:
-            if n:
-                drive(da, square(w, 0.1))
-            else:
-                wait(da, 8)
-    drive(da, square(16, 0.3))
-"""
-
-
-def test_the_instruction_limit_names_a_loop_unrolled_in_an_arm_around_an_if():
-    # The inner if's arms join at the loop's header: its end, written while
-    # its arms are traced, is not the loop's for line.
-    limited = ControlSystem(controllers=[Controller(max_instructions=4096)])
-    with pytest.raises(CompilationError) as info:
-        pulse.compile(_kernel(_UNROLLED_IN_AN_ARM), control_system=limited).lower(Q[0], Q[1])
-    assert str(info.value).startswith(
-        "for loop over a Python iterable unrolls to about 600,733 operations "
-        "(100,000 iterations of about 6), more than the 4,096"
-    )
-    assert 'File "<kernel>", line 5, in k' in "\n".join(info.value.__notes__)

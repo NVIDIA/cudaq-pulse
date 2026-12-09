@@ -33,6 +33,7 @@ def _tool():
 
 
 _TREE = {
+    "tests/test_challenges.py",
     "tests/test_frames.py",
     "tests/kernel/test_new.py",
     "tests/test_ci_changes.py",
@@ -164,6 +165,11 @@ def test_a_path_is_selected_only_as_the_plain_name_of_a_test_file():
         ("tests/levels.toml", ["test_levels"]),
         ("tests/conftest.py", ["test_ci_changed_tests", "test_levels"]),
         ("benchmarks/compiler/compile_time.py", []),
+        # A scorer, the shared exchange code or a hostile submission selects
+        # the challenge tests.
+        ("challenges/pi_pulse/score.py", ["test_challenges"]),
+        ("challenges/_exchange.py", ["test_challenges"]),
+        ("tests/challenge_submissions/golf_with_an_extra_wait.py", ["test_challenges"]),
     ],
 )
 def test_a_change_of_ci_policy_selects_the_tests_that_hold_it(path, tests):

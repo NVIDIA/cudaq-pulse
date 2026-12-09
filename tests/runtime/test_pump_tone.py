@@ -20,6 +20,7 @@ from __future__ import annotations
 import linecache
 import math
 import random
+import re
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -781,6 +782,222 @@ def test_a_kept_loop_places_a_followed_change_where_its_rounds_written_out_do(
         assert s0 == pytest.approx(s1)
         assert p0 == pytest.approx(p1, abs=1e-9)
         assert f0 == pytest.approx(f1, rel=1e-12)
+
+
+# Kept loops in a row, each round a storage drive, a sync of three lines, a
+# Z on the storage and a pump. The first pump of the first loop makes the
+# pump tone, so that loop is written out and the next is kept; with a pump
+# before the loops, every loop is kept.
+
+
+@pulse.kernel
+def pumped_loops_after_one(s, b, rounds: int):
+    ds = get_drive_line(s)
+    db = get_drive_line(b)
+    p = get_coupling_line(s, b)
+    for _ in range(rounds):
+        drive(ds, square(16, 0.1))
+        sync(ds, db, p)
+        shift_phase(ds.tone, 0.1)
+        drive(p, square(16, 0.1), tone=p.tone)
+    for _ in range(rounds):
+        drive(ds, square(16, 0.1))
+        sync(ds, db, p)
+        shift_phase(ds.tone, 0.1)
+        drive(p, square(16, 0.1), tone=p.tone)
+
+
+@pulse.kernel
+def pumped_loops_all_kept(s, b, rounds: int):
+    ds = get_drive_line(s)
+    db = get_drive_line(b)
+    p = get_coupling_line(s, b)
+    drive(p, square(16, 0.1), tone=p.tone)
+    for _ in range(rounds):
+        drive(ds, square(16, 0.1))
+        sync(ds, db, p)
+        shift_phase(ds.tone, 0.1)
+        drive(p, square(16, 0.1), tone=p.tone)
+    for _ in range(rounds):
+        drive(ds, square(16, 0.1))
+        sync(ds, db, p)
+        shift_phase(ds.tone, 0.1)
+        drive(p, square(16, 0.1), tone=p.tone)
+    for _ in range(rounds):
+        drive(ds, square(16, 0.1))
+        sync(ds, db, p)
+        shift_phase(ds.tone, 0.1)
+        drive(p, square(16, 0.1), tone=p.tone)
+
+
+@pulse.kernel
+def pumped_rounds_that_differ(s, b, rounds: int):
+    # The storage and the pump take rounds of other lengths, and the Z
+    # after the measured arm is where the storage's drive ends in the first
+    # round but where the pump's ends in the others.
+    ds = get_drive_line(s)
+    get_drive_line(b)
+    r = get_readout_line(b)
+    p = get_coupling_line(s, b)
+    t = p.tone
+    for _ in range(rounds):
+        shift_frequency(ds.tone, 1.0e5)
+        drive(p, square(60, 1.0), tone=t)
+        drive(ds, square(20, 0.05))
+        if readout(r, square(64, 0.05)):
+            shift_phase(ds.tone, 0.2)
+            drive(p, square(40, 1.0), tone=t)
+        shift_phase(ds.tone, 0.3)
+
+
+def _unplaced(kernel, rounds, schedule="asap"):
+    qs = _system()
+    text = (
+        pulse.compile(kernel, quantum_system=qs, schedule=schedule, unroll_threshold=0)
+        .lower(qs.qudits[0], qs.qudits[1], rounds)
+        .mlir()
+    )
+    return text.count("scf.for"), re.findall(r'pulse.unplaced = "([^"]*)"', text)
+
+
+@pytest.mark.parametrize("rounds", [2, 63, 64, 66, 70, 200])
+def test_a_pumped_kept_loop_after_another_is_placed_at_any_length(rounds):
+    # The Z's line in the second loop is free where the first loop's syncs
+    # leave it: 64 or more of them in a row were once not followed back.
+    loops, unplaced = _unplaced(pumped_loops_after_one, rounds)
+    assert loops == 1
+    assert unplaced == []
+
+
+@pytest.mark.parametrize("rounds", [2, 64, 70, 200, 5000, 1_000_000])
+def test_pumped_kept_loops_in_a_row_are_placed_at_any_length(rounds):
+    loops, unplaced = _unplaced(pumped_loops_all_kept, rounds)
+    assert loops == 3
+    assert unplaced == []
+
+
+@pytest.mark.parametrize("rounds", [3, 64, 200, 1_000_000])
+def test_a_kept_loop_whose_rounds_place_a_z_at_other_times_is_refused(rounds):
+    loops, unplaced = _unplaced(pumped_rounds_that_differ, rounds)
+    assert loops == 1
+    assert unplaced == [
+        f"in a kept loop of {rounds - 1} rounds, where the rounds written out place it "
+        "at other times in some rounds"
+    ]
+
+
+def _deep(depth: int, body: list[str]):
+    """A kernel of a chain of *depth* kept loops, the outermost of the
+    kernel's rounds and the others of 2, around *body*, after a pump."""
+    lines = [
+        "def deep(s, b, rounds: int):",
+        "    ds = get_drive_line(s)",
+        "    db = get_drive_line(b)",
+        "    r = get_readout_line(b)",
+        "    p = get_coupling_line(s, b)",
+        "    t = p.tone",
+        "    drive(p, square(16, 0.1), tone=t)",
+    ]
+    pad = "    "
+    for level in range(depth):
+        lines.append(pad + ("for _ in range(rounds):" if level == 0 else "for _ in range(2):"))
+        pad += "    "
+    source = "\n".join(lines + [pad + line for line in body]) + "\n"
+    name = f"<deep {depth} {len(body)}>"
+    linecache.cache[name] = (len(source), None, source.splitlines(True), name)
+    scope: dict = {}
+    exec(compile(source, name, "exec"), globals(), scope)
+    return pulse.kernel(scope["deep"])
+
+
+_SYNCED_PUMPED_ROUND = [
+    "drive(ds, square(16, 0.1))",
+    "sync(ds, db, p)",
+    "shift_phase(ds.tone, 0.1)",
+    "drive(p, square(16, 0.1), tone=t)",
+]
+
+_ROUND_THAT_DIFFERS = [
+    "shift_frequency(ds.tone, 1.0e5)",
+    "drive(p, square(60, 1.0), tone=t)",
+    "drive(ds, square(20, 0.05))",
+    "if readout(r, square(64, 0.05)):",
+    "    shift_phase(ds.tone, 0.2)",
+    "    drive(p, square(40, 1.0), tone=t)",
+    "shift_phase(ds.tone, 0.3)",
+]
+
+
+@pytest.mark.parametrize("depth", [8, 12])
+@pytest.mark.parametrize("rounds", [2, 1000, 1_000_000])
+def test_a_pumped_round_deep_in_kept_loops_is_placed(depth, rounds):
+    # The buffer line is carried only through the syncs of the three lines:
+    # 8 or more loops deep, it was once found round by round.
+    loops, unplaced = _unplaced(_deep(depth, _SYNCED_PUMPED_ROUND), rounds)
+    assert loops == depth
+    assert unplaced == []
+
+
+@pytest.mark.parametrize("rounds", [2, 1000])
+def test_rounds_that_differ_deep_in_kept_loops_are_refused(rounds):
+    loops, unplaced = _unplaced(_deep(8, _ROUND_THAT_DIFFERS), rounds)
+    assert loops == 8
+    assert unplaced == [
+        "in a kept loop of 2 rounds (inside 7 other loops), where its line is not free at one "
+        "time in each round, so it has no one place in each round that the rounds written out "
+        "give it"
+    ]
+
+
+def test_a_z_on_tones_a_kept_loop_swaps_each_round_is_refused_at_any_length():
+    # test/Dialect/Pulse/swapped_tones_in_kept_loops.mlir, at 3 to 40
+    # rounds: an inner kept loop passes two tones round to round in swapped
+    # places, so what it carries alternates from round to round; the Z on
+    # the carried tone is refused at every length, by a walk of the rounds
+    # where they are few and by sets of rounds where they are many.
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    driver = Path(pulse.__file__).parent.parent.parent / "bin" / "cudaq-pulse-opt"
+    found = str(driver) if driver.exists() else shutil.which("cudaq-pulse-opt")
+    if found is None:
+        pytest.skip("cudaq-pulse-opt is neither in the build tree nor on PATH")
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "test"
+        / "Dialect"
+        / "Pulse"
+        / "swapped_tones_in_kept_loops.mlir"
+    ).read_text()
+    for rounds in range(3, 41):
+        text = source.replace(
+            "%c3 = arith.constant 40 : index", f"%c3 = arith.constant {rounds} : index"
+        )
+        out = subprocess.run(
+            [found, "--pulse-frame-changes"],
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        ).stdout
+        refused = [
+            line.split(" = ", 1)[0].strip()
+            for line in out.splitlines()
+            if "written out place it at other times in some rounds" in line
+        ]
+        assert refused == ["%38"], (rounds, refused)
+
+
+@pytest.mark.parametrize("kernel", [pumped_loops_after_one, pumped_loops_all_kept])
+@pytest.mark.parametrize("rounds", [66, 70])
+def test_pumped_kept_loops_give_the_pumps_their_rounds_written_out_do(records_only, kernel, rounds):
+    written = _outcome(records_only, kernel, "asap", 1_000_000, (rounds,))
+    kept = _outcome(records_only, kernel, "asap", 0, (rounds,))
+    assert not isinstance(written, CompilationError), written
+    assert not isinstance(kept, CompilationError), kept
+    assert _same_records(kept, written)
 
 
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])

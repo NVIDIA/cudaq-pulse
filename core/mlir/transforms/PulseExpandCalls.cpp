@@ -36,6 +36,7 @@
 #include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
 #include "cudaq-pulse/Analysis/Affine.h"
+#include "cudaq-pulse/Analysis/CallTiming.h"
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Transforms/Passes.h"
@@ -44,7 +45,7 @@ namespace {
 
 static bool isLineType(mlir::Type type) {
   return mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType,
-                   pulse::MoveLineType>(type);
+                   pulse::MoveLineType, pulse::CouplingLineType>(type);
 }
 
 /// For each line argument of `callee`, a function a pulse.call runs, the
@@ -75,7 +76,8 @@ static llvm::DenseMap<unsigned, int64_t> lineEnds(mlir::func::FuncOp callee) {
     return found;
   };
   callee.walk([&](mlir::Operation *op) {
-    if (!mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(op))
+    if (!mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
+                   pulse::DriveBasebandOp>(op))
       return;
     llvm::SmallVector<int64_t, 2> last;
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(op, callee)) {
@@ -85,7 +87,7 @@ static llvm::DenseMap<unsigned, int64_t> lineEnds(mlir::func::FuncOp callee) {
       last.push_back(trips - 1);
     }
     std::optional<int64_t> start = pulse::scheduledStart(op, last);
-    std::optional<int64_t> duration = pulse::durationCycles(op);
+    std::optional<int64_t> duration = pulse::calls::durationCycles(op);
     int arg = rootArg(op->getOperand(0));
     if (!start || !duration || arg < 0)
       return;
@@ -135,13 +137,13 @@ expandCall(pulse::CallOp call, mlir::func::FuncOp callee, bool callSites) {
   mapping.map(body.getArguments(), call.getArgs());
   mlir::OpBuilder builder(call);
   auto shift = [&](mlir::Operation *op) {
-    std::optional<int64_t> local = pulse::startCycles(op);
+    std::optional<int64_t> local = pulse::calls::startCycles(op);
     if (!local)
       return;
-    pulse::setStartCycles(op, *start + *local);
+    pulse::calls::setStartCycles(op, *start + *local);
     llvm::SmallVector<int64_t> periods(outer);
-    llvm::append_range(periods, pulse::periodCycles(op));
-    pulse::setPeriodCycles(op, periods);
+    llvm::append_range(periods, pulse::calls::periodCycles(op));
+    pulse::calls::setPeriodCycles(op, periods);
   };
   for (mlir::Operation &op : body.without_terminator()) {
     mlir::Operation *copy = builder.clone(op, mapping);
@@ -254,9 +256,34 @@ static mlir::LogicalResult expandAllCalls(mlir::ModuleOp module,
     }
   order.insert(called.begin(), called.end());
   order.insert(sources.begin(), sources.end());
-  for (mlir::Operation *function : order)
-    if (mlir::SymbolTable::symbolKnownUseEmpty(function, module))
-      function->erase();
+  // The uses of each symbol are counted in one walk of the module, and a
+  // function taken out gives up the uses it held: asking the module about
+  // each function would walk all of it for each.
+  std::optional<mlir::SymbolTable::UseRange> uses =
+      mlir::SymbolTable::getSymbolUses(module.getOperation());
+  if (!uses) {
+    for (mlir::Operation *function : order)
+      if (mlir::SymbolTable::symbolKnownUseEmpty(function, module))
+        function->erase();
+    return mlir::success();
+  }
+  llvm::DenseMap<mlir::StringAttr, int64_t> count;
+  llvm::DenseMap<mlir::Operation *, llvm::SmallVector<mlir::StringAttr, 1>>
+      heldBy;
+  for (const mlir::SymbolTable::SymbolUse &use : *uses) {
+    mlir::StringAttr root = use.getSymbolRef().getRootReference();
+    ++count[root];
+    if (mlir::Operation *top =
+            module.getBody()->findAncestorOpInBlock(*use.getUser()))
+      heldBy[top].push_back(root);
+  }
+  for (mlir::Operation *function : order) {
+    if (count.lookup(mlir::SymbolTable::getSymbolName(function)) != 0)
+      continue;
+    for (mlir::StringAttr root : heldBy.lookup(function))
+      --count[root];
+    function->erase();
+  }
   return mlir::success();
 }
 

@@ -17,8 +17,12 @@ lit test of the step states (``test/Dialect/Pulse/make_callees.mlir``)."""
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -341,6 +345,38 @@ def test_a_shot_of_definitions_is_the_shot_with_the_gates_in_place(system, polic
     assert [(x.levels, round(x.probability, 12)) for x in a.branches] == [
         (x.levels, round(x.probability, 12)) for x in b.branches
     ]
+
+
+_WORKERS = """
+import os, sys
+import cudaq_pulse as pulse
+sys.path.insert(0, sys.argv[1])
+from tests.test_calibration_definitions import SHOT, VALUES, block, with_block
+plain = pulse.quantum_system("transmon_surface17")
+system = pulse.QuantumSystem.from_dict(with_block(plain, block()))
+for policy in ("asap", "rcp"):
+    pulse.load(SHOT, entry="shot", qudits=system.qudits[:2], values=VALUES, schedule=policy)
+names = [open(f"/proc/self/task/{t}/comm").read().strip() for t in os.listdir("/proc/self/task")]
+print(sum(name.startswith("llvm-worker") for name in names))
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_a_load_of_several_functions_runs_on_the_thread_that_loads():
+    # The shot and the callees of its definitions are several functions,
+    # which MLIR verifies and schedules side by side on a context's threads:
+    # where they ran then decided what memory the load left, and the perf
+    # gate's count of a load moved from run to run. A load's context runs
+    # that work on the thread that asks for it, and nothing here compiles.
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run(
+        [sys.executable, "-c", _WORKERS, str(root)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+    )
+    assert out.stdout.split() == ["0"], out.stderr
 
 
 def test_a_shot_of_definitions_takes_its_values_and_is_rebound(system):

@@ -32,12 +32,19 @@ def unknown(
     message: str, code: str, name: str, candidates: Any, call: bool = False
 ) -> CompilationError:
     """The error *message* for *name*, with ``did you mean`` the closest of
-    *candidates* when one is close."""
+    *candidates* when one is close. A bare ``round_duration`` call is not one
+    of those names: the fix says to write ``pulse.round_duration(...)``."""
     if name == "expectation" and call:
         # The statement is a name of cudaq_pulse.ops a kernel imports.
         return CompilationError(
             f"{message}: expectation() is imported, as in from cudaq_pulse.ops import expectation",
             code=code,
+        )
+    if call and name == "round_duration":
+        return CompilationError(
+            message,
+            code=code,
+            fix="write pulse.round_duration(...); it is not a bare name in a kernel",
         )
     names = [c for c in dict.fromkeys(candidates) if isinstance(c, str) and not c.startswith("__")]
     close = _closest(name, names)
@@ -397,42 +404,57 @@ def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError 
     return CompilationError(f"{form}: {written}{assigned}: {reason}", code="python_error")
 
 
-def instruction_limit_error(
-    op_count: int, limit: int, checks: dict[int, tuple[int, int]]
+def trace_limit_error(
+    op_count: int,
+    limit: int,
+    checks: dict[int, tuple[int, int]],
+    estimated: tuple[Any, int, int] | None = None,
 ) -> CompilationError:
-    """The error for a program grown to *op_count* ops, past the
-    controller's *limit*, noted at the ``for`` line of the widest loop
-    being unrolled."""
-    holds = f"more than the {limit:,} the controller holds (Controller.max_instructions)"
+    """The error for a trace grown to *op_count* operations, past *limit*
+    (compile's ``max_traced_operations``), noted at the ``for`` line of the
+    widest loop being unrolled, with about how many operations the trace
+    comes to in all once that loop's rounds are traced. With *estimated*,
+    (loop, operations a round, that total), of the loop whose first rounds
+    were counted (kernel/_watched.py)."""
+    past = f"traces more than {limit:,} operations"
+    raise_it = "raise compile(max_traced_operations=...)"
     loops = _unrolled_loops()
     if not loops:
-        return CompilationError(
-            f"the program holds {op_count:,} operations, {holds}", code="limit_exceeded"
-        )
-    loop, trips, started, frames = _widest(loops)
-    seen = checks.get(id(loop))
-    if seen is not None and started > seen[0]:
-        per = (op_count - seen[1]) / (started - seen[0])
+        return CompilationError(f"the kernel {past}; {raise_it}", code="limit_exceeded")
+    if estimated is not None:
+        watched, per_round, projected = estimated
+        found = [entry for entry in loops if entry[0] is watched]
+        loop, trips, started, frames = found[0] if found else _widest(loops)
+        per: float = per_round
     else:
-        per = op_count / max(started, 1)
+        loop, trips, started, frames = _widest(loops)
+        seen = checks.get(id(loop))
+        if seen is not None and started > seen[0]:
+            per = (op_count - seen[1]) / (started - seen[0])
+        else:
+            per = op_count / max(started, 1)
+        if trips is not None:
+            projected = op_count + round(per * max(trips - started, 0))
     each = f"{per:,.0f}" if per >= 10 or abs(per - round(per)) < 0.05 else f"{per:.1f}"
     if type(loop) is _Loop:
-        what = f"for loop over {loop.rng!r}"
-        why = (
-            "a range() loop stays rolled, held once, only when its body does not "
-            "read the loop variable or change Python state"
+        what = f"loop over {loop.rng!r}"
+        keep = (
+            "keep it rolled (a range() loop stays rolled, held once, only when its body "
+            "does not read the loop variable or change Python state)"
         )
     else:
-        what = "for loop over a Python iterable"
-        why = "loops over Python iterables are always unrolled"
+        what = "loop over a Python iterable"
+        keep = (
+            "a loop over a Python iterable is always unrolled: a range() loop whose body "
+            "does not read the loop variable stays rolled"
+        )
     if trips is None:
-        size = f"has unrolled {started:,} iterations of about {each} operations"
+        size = f"{started:,} iterations of about {each} so far"
     else:
-        size = (
-            f"unrolls to about {round(trips * per):,} operations "
-            f"({trips:,} iterations of about {each})"
-        )
-    error = CompilationError(f"{what} {size}, {holds}; {why}", code="limit_exceeded")
+        size = f"about {projected:,} in all: {trips:,} iterations of about {each}"
+    error = CompilationError(
+        f"the {what} {past} ({size}); {keep}, or {raise_it}", code="limit_exceeded"
+    )
     error.pulse_source = frames[0]  # type: ignore[attr-defined]
     error.pulse_callers = frames[1:]  # type: ignore[attr-defined]
     add_source_note(error)

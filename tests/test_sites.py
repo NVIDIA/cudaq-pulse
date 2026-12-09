@@ -1404,17 +1404,17 @@ def test_the_limit_of_path_states_is_exact_and_names_the_if():
 
 
 def test_the_sites_are_read_off_the_quantum_system():
-    from types import SimpleNamespace
-
-    system = SimpleNamespace(
-        sites=[(0.0, 0.0), (6.0, 0.0)],
+    system = pulse.quantum_system(
+        name="three_of_two",
         qudits={
-            0: SimpleNamespace(site=1),
-            1: SimpleNamespace(site=None, physical=SimpleNamespace(site=0)),
-            2: SimpleNamespace(),
+            0: PhysicalQudit(0, None, 0.0, 0.0, site=1),
+            1: PhysicalQudit(1, None, 0.0, 0.0, site=0),
+            2: PhysicalQudit(2, None, 0.0, 0.0),
         },
+        sites=[(0.0, 0.0), (6.0, 0.0)],
     )
-    assert READ_OFF(system) == ([(0.0, 0.0), (6.0, 0.0)], {0: 1, 1: 0})
+    assert READ_OFF(system) == (((0.0, 0.0), (6.0, 0.0)), {0: 1, 1: 0})
+    assert READ_OFF(QS) == ((), {})
 
 
 class NotSites(list):

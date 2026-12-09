@@ -146,6 +146,26 @@ def test_a_numpy_number_on_the_left_follows_the_same_rules(number):
         _ = ns * np.array([number])
 
 
+@pytest.mark.parametrize(
+    ("expression", "message"),
+    [
+        (lambda t, a: t + a, r"20 ns \+ a NumPy array .*\[t \+ x \* pulse\.ns for x in array\]"),
+        (lambda t, a: a + t, r"a NumPy array \+ 20 ns .*\[x \* pulse\.ns \+ t for x in array\]"),
+        (lambda t, a: t - a, r"20 ns - a NumPy array .*\[t - x \* pulse\.ns for x in array\]"),
+        (lambda t, a: a - t, r"a NumPy array - 20 ns .*\[x \* pulse\.ns - t for x in array\]"),
+        (lambda t, a: t / a, r"20 ns / a NumPy array .*\[t / x for x in array\]"),
+        (lambda t, a: a / t, r"a NumPy array / 20 ns: .*a number over a time is not a time"),
+    ],
+    ids=["t+a", "a+t", "t-a", "a-t", "t/a", "a/t"],
+)
+@pytest.mark.parametrize("array", [np.array([1, 2]), np.array(0)], ids=["1d", "0d"])
+def test_a_time_with_a_numpy_array_is_a_unit_error(expression, message, array):
+    with pytest.raises(TypeError, match=message) as error:
+        expression(20 * ns, array)
+    assert error.type.__name__ == "UnitError"
+    assert "bare numbers" in str(error.value)
+
+
 def test_a_time_never_hashes_like_a_number():
     times = [20 * ns, 0 * ns, -3 * us, 0.1 * us, 1 / 3 * ns]
     for t in times:

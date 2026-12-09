@@ -79,9 +79,11 @@ func.func private @long(%d: !d, %t: !t) -> (!d, !t) attributes {pulse.length_cyc
   return %d, %t : !d, !t
 }
 
-func.func @start_without_duration(%d0: !d, %t0: !t) {
-  // expected-error @+1 {{is placed with start_cycles and duration_cycles together, or with neither}}
-  %a:2 = pulse.call @long(%d0, %t0) <{start_cycles = 0 : i64}> : (!d, !t) -> (!d, !t)
+// A call that states its start alone lasts the length of the function it
+// runs; a length alone places nothing.
+func.func @duration_without_start(%d0: !d, %t0: !t) {
+  // expected-error @+1 {{states duration_cycles without start_cycles; a call is placed by its start}}
+  %a:2 = pulse.call @long(%d0, %t0) <{duration_cycles = 40 : i64}> : (!d, !t) -> (!d, !t)
   return
 }
 

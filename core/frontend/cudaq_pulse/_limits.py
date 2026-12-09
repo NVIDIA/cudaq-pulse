@@ -294,6 +294,14 @@ _FORMS: list[tuple[_Form, Callable[[re.Match[str]], Record]]] = [
     ),
     (
         _Form(
+            (" instructions",),
+            r"(\d+) instructions(?:, a rolled loop's body counted once)?; the controller "
+            r"holds at most (\d+)",
+        ),
+        lambda m: (None, "max_instructions", int(m[1]), int(m[2]), "instructions", None, None),
+    ),
+    (
+        _Form(
             (" plays samples made for ",),
             r"line (\d+): the .+? at (\d+) plays samples made for (\S+) GHz, and the "
             r"controller's lines play (\S+) GHz",

@@ -26,6 +26,7 @@ from ._errors import (
 )
 from .compiler import _DEFAULT_MACHINE, CompileOptions
 from .kernel._kernel import CompiledKernel
+from .kernel._unroll import MAX_TRACED_OPERATIONS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -254,6 +255,7 @@ class _IdleOptions(CompileOptions):
     # field-by-field copy of the unit warnings) keeps them.
     idle_replacement: IdleReplacement | None = None
     units: bool = False
+    max_traced_operations: int = MAX_TRACED_OPERATIONS
 
     def without_rule(self) -> CompileOptions:
         """The options of the same compilation with no idle replacement."""
@@ -261,7 +263,11 @@ class _IdleOptions(CompileOptions):
         if self.units:
             from .kernel._unit_warnings import with_unit_warnings
 
-            return with_unit_warnings(plain)
+            plain = with_unit_warnings(plain)
+        if self.max_traced_operations != MAX_TRACED_OPERATIONS:
+            from .kernel._trace_limit import limited
+
+            return limited(plain, self.max_traced_operations)
         return plain
 
     def traced(self, sites: Sites, keeps_schedule: bool = False) -> CompileOptions:
@@ -272,6 +278,7 @@ class _IdleOptions(CompileOptions):
         return _SiteOptions(
             **{f.name: getattr(self, f.name) for f in dataclasses.fields(CompileOptions)},
             units=self.units,
+            max_traced_operations=self.max_traced_operations,
             _sites=sites,
             keeps_schedule=keeps_schedule,
         )
@@ -290,6 +297,7 @@ class _SiteOptions(CompileOptions):
     replacement runs none of this."""
 
     units: bool = False
+    max_traced_operations: int = MAX_TRACED_OPERATIONS
     _sites: Sites | None = None
     #: A compilation of the program with fills keeps the schedule asap or
     #: alap gives, past a limit too (compiler._placed_by_limits).
@@ -298,6 +306,10 @@ class _SiteOptions(CompileOptions):
     unit_warnings = True
 
     def tracer(self, builder: Any, target: Any) -> Any:
+        if self.max_traced_operations != MAX_TRACED_OPERATIONS:
+            from .kernel._trace_limit import hold
+
+            hold(builder, self.max_traced_operations)
         checked = CompileOptions.tracer(self, builder, target) if self.units else None
         assert self._sites is not None
         return self._sites.attach(builder, checked)
@@ -339,7 +351,8 @@ class IdledKernel(CompiledKernel):  # type: ignore[type-arg]
         options = _IdleOptions(
             **{f.name: getattr(base, f.name) for f in dataclasses.fields(CompileOptions)},
             idle_replacement=rule,
-            units=bool(base.unit_warnings),
+            units=bool(base.units),
+            max_traced_operations=base.max_traced_operations,
         )
         kernel = compiled.kernel
         self.kernel = kernel

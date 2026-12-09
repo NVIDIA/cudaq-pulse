@@ -54,16 +54,14 @@ def test_each_kept_loop_has_a_row(system, policy):
             source_line=_line_of("pulse.round_period(72)"),
             trips=3,
             period_cycles=72,
-            needed_cycles=40,
-            padding_cycles=32,
+            held_cycles=40,
         ),
         LoopTiming(
             source_file=None,
             source_line=0,
             trips=5,
             period_cycles=None,
-            needed_cycles=80,
-            padding_cycles=0,
+            held_cycles=80,
         ),
     )
 
@@ -75,7 +73,7 @@ def test_the_report_lists_the_loops_that_state_their_period(system):
     line = _line_of("pulse.round_period(72)")
     assert str(program.timing).splitlines()[-2:] == [
         "loops that state their period:",
-        f"  test_loop_timing.py:{line}  3 rounds of 72 cycles: one needs 40, 32 idle",
+        f"  test_loop_timing.py:{line}  3 rounds of 72 cycles: one holds a line for at most 40",
     ]
 
 
@@ -95,13 +93,8 @@ def test_an_inner_loop_follows_the_loop_it_is_in(system):
         .timing.loops
     )
     # Three rounds of 48 inside each outer round, the last ending at 136.
-    assert (outer.trips, outer.period_cycles, outer.needed_cycles) == (4, None, 136)
-    assert (inner.trips, inner.period_cycles, inner.needed_cycles, inner.padding_cycles) == (
-        3,
-        48,
-        40,
-        8,
-    )
+    assert (outer.trips, outer.period_cycles, outer.held_cycles) == (4, None, 136)
+    assert (inner.trips, inner.period_cycles, inner.held_cycles) == (3, 48, 40)
 
 
 def test_a_loaded_loop_has_no_kernel_line(system):
@@ -112,8 +105,7 @@ def test_a_loaded_loop_has_no_kernel_line(system):
             source_line=0,
             trips=3,
             period_cycles=72,
-            needed_cycles=40,
-            padding_cycles=32,
+            held_cycles=40,
         ),
     )
 
@@ -130,8 +122,22 @@ def test_the_rows_of_a_loop_of_1e8_rounds_take_the_work_of_one_round(system):
         def read(program=program):
             return program.timing.loops
 
-        assert read()[0].trips == rounds and read()[0].padding_cycles == 32
+        assert read()[0].trips == rounds and read()[0].held_cycles == 40
         runs[rounds], work[rounds] = read, bytecodes(read)
     assert work[10**8] == work[100], work
     timings = native_seconds_each(runs, methods=("loop_timings",))
     assert timings[10**8] < 3 * timings[100] + 0.002, timings
+
+
+def test_a_loop_of_no_rounds_holds_no_line(system):
+    @pulse.kernel(unroll_threshold=0)
+    def none(a):
+        d = get_drive_line(a)
+        for _ in range(0):
+            pulse.round_period(72)
+            drive(d, square(40, 0.25))
+        drive(d, square(16, 0.1))
+
+    program = pulse.compile(none, quantum_system=system, schedule="asap").lower(system.qudits[0])
+    (loop,) = program.timing.loops
+    assert (loop.trips, loop.period_cycles, loop.held_cycles) == (0, 72, 0)

@@ -42,6 +42,7 @@ body:
     attributes:
       label: How cudaq-pulse was installed
       options:
+        - pip install cudaq-pulse from PyPI (with or without a CUDA extra)
         - Wheel from a GitHub release
         - Built from source (pip install . or CMake)
         - Other (describe above)

@@ -631,7 +631,7 @@ def test_shape_known_does_no_more_work_than_the_key_for_a_waveform_it_can_read()
     # A waveform without samples is shown whole, so a failure names it.
     assert [node.get("samples", node) for node, _ in more] == [None, 0], more
     for node, (*bytecodes, python_calls, other_calls) in more:
-        assert _outcome(lambda: shape_known(node))[0] is TypeError  # noqa: B023
+        assert _outcome(lambda: shape_known(node))[0] is pulse.InvalidTypeError  # noqa: B023
         assert bytecodes in ([], [0]) and python_calls == 0 and other_calls == 1
 
 
@@ -642,17 +642,51 @@ def test_shape_known_does_not_read_float_samples_one_by_one():
     assert _counted(lambda: shape_key(many) is not None)[2] > 2 * 4096
 
 
+_NOT_A_NODE = 'a waveform node of an exported program is a mapping with a "shape", got '
+_SCALE_WITHOUT_OPERAND = 'a waveform node of shape "scale" has one operand under "of", got '
+
+
 @pytest.mark.parametrize(
-    ("node", "error", "got"),
+    ("node", "error", "message"),
     [
-        (3, pulse.InvalidTypeError, "int 3"),
-        ([], pulse.InvalidTypeError, "list []"),
-        ({}, pulse.InvalidValueError, "{}"),
-        ({"shape": "neg", "of": [{"duration": 4}]}, pulse.InvalidValueError, "{'duration': 4}"),
+        (3, pulse.InvalidTypeError, _NOT_A_NODE + "int 3"),
+        ([], pulse.InvalidTypeError, _NOT_A_NODE + "list []"),
+        ({}, pulse.InvalidValueError, _NOT_A_NODE + "{}"),
+        (
+            {"shape": "neg", "of": [{"duration": 4}]},
+            pulse.InvalidValueError,
+            _NOT_A_NODE + "{'duration': 4}",
+        ),
+        (
+            {"shape": "scale"},
+            pulse.InvalidValueError,
+            _SCALE_WITHOUT_OPERAND + "{'shape': 'scale'}",
+        ),
+        (
+            {"shape": "scale", "of": []},
+            pulse.InvalidValueError,
+            _SCALE_WITHOUT_OPERAND + "{'shape': 'scale', 'of': []}",
+        ),
+        (
+            {"shape": "gaussian", "params": 3},
+            pulse.InvalidTypeError,
+            'a waveform node of shape "gaussian" has its parameters as a mapping under "params", '
+            "got int 3",
+        ),
+        (
+            {"shape": "custom_samples", "samples": 5},
+            pulse.InvalidTypeError,
+            'a waveform node of shape "custom_samples" has its samples as a list under "samples", '
+            "got int 5",
+        ),
+        (
+            {"shape": "add", "of": [{"shape": "neg", "of": 5}]},
+            pulse.InvalidTypeError,
+            'a waveform node of shape "neg" has its operands as a list under "of", got int 5',
+        ),
     ],
 )
-def test_what_is_not_a_waveform_node_is_refused(node, error, got):
-    message = f'a waveform node of an exported program is a mapping with a "shape", got {got}'
+def test_what_is_not_a_waveform_node_is_refused(node, error, message):
     for call in (shape_key, shape_known, lambda node: sample_waveform(node, 4)):
         with pytest.raises(error) as info:
             call(node)
@@ -1108,11 +1142,19 @@ def ramsey(q, phase: float):
 def test_float_arguments_are_exported_at_their_values():
     lowered = pulse.compile(ramsey).lower(Q[0], 0.75)
     assert lowered.generic is not lowered
-    with pytest.raises(ValueError, match="float parameters"):
+    with pytest.raises(pulse.InvalidValueError, match="float parameters"):
         lowered.generic.export_to_controller()
     program = lowered.export_to_controller()
     assert program["events"][1]["phase_rad"] == pytest.approx(0.75)
     assert not math.isnan(program["events"][0]["phase_rad"])
+
+
+@pytest.mark.parametrize("level", ["qop", "cudm", "llvm"])
+def test_mlir_past_the_pulse_level_needs_the_float_parameters_values(level):
+    generic = pulse.compile(ramsey).lower(Q[0], 0.75).generic
+    assert generic.parameters == ("phase",)
+    with pytest.raises(pulse.InvalidValueError, match="lower it with their values first"):
+        generic.mlir(level)
 
 
 def test_a_kernel_with_float_parameters_is_checked_when_compiled():

@@ -89,6 +89,7 @@ jobs:
           tests/test_docs_dialect_pages.py tests/test_docs_related_pages.py tests/test_docs_search.py
           tests/test_docs_built_html.py tests/test_docs_published_links.py
           tests/test_api_docs.py tests/test_code_highlighting.py tests/test_calibrations_page.py
+          tests/test_docs_ir_examples.py
           -q -p no:cacheprovider
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -247,7 +247,8 @@ Cost
 
 Importing cudaq-pulse neither imports the backend modules nor looks for
 installed backends; that happens on the first call to ``backends``. A
-control system without controllers adds nothing to compilation. The
+control system without controllers adds nothing to compilation but the
+check of the lanes it states. The
 export and the limit checks are native. Exporting in ``/1`` takes time and
 memory linear in a program's executions; in ``/2``, and for the checks, a
 loop whose iterations repeat costs as much as its first two iterations and

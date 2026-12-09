@@ -113,11 +113,18 @@ How much of each limit
 ----------------------
 
 Compiling for the control system checks every limit: a program that
-lowers is within all of them. ``summary(program)`` and the compile's
-``metrics`` say how much of each it uses. Read them against the
-controller's fields:
+lowers is within all of them. ``summary(program)`` says how much of each it
+uses, and the export lists the instructions the controller holds: one
+event for each drive, readout, wait and sync, and for each change of a tone
+the export lists apart from a drive (it folds most into the next drive), a
+kept loop's body once. Read them against the controller's fields:
 
 .. code-block:: python
+
+   def instructions(program):
+       events = program.export_to_controller()["events"]
+       return sum(1 for event in events if not any(event["iteration"]))
+
 
    program = compiled.lower(1, ancilla, *data)
    row = summary(program)
@@ -125,7 +132,7 @@ controller's fields:
 
    used = {
        "max_pulses": (row["pulses"], box.max_pulses),
-       "max_instructions": (program.metrics.op_count, box.max_instructions),
+       "max_instructions": (instructions(program), box.max_instructions),
        "waveform_memory_samples": (
            max(line["waveform_samples"] for line in lines),
            box.waveform_memory_samples,
@@ -153,14 +160,14 @@ controller's fields:
    :class: output
 
    max_pulses                        8 of       64  ( 12.5%)
-   max_instructions                 43 of      400  ( 10.8%)
+   max_instructions                 26 of      400  (  6.5%)
    waveform_memory_samples         400 of     1024  ( 39.1%)
    max_frequencies_per_line          1 of        2  ( 50.0%)
    max_concurrent_drives             4 of        4  (100.0%)
    max_program_duration (ns)       812 of   100000  (  0.8%)
 
 .. themed-figure:: ../../../tutorials/figures/headroom_round.svg
-   :alt: One bar per limit of the controller and its control system, filled to the share of it one round uses: max_pulses 8 of 64, 12.5%; max_instructions 43 of 400, 10.8%; waveform_memory_samples 400 of 1024, 39.1%; max_frequencies_per_line 1 of 2, 50.0%; max_concurrent_drives 4 of 4, 100.0%; max_program_duration (ns) 812 of 100000, 0.8%. The lanes are full; the round uses under half of every other limit.
+   :alt: One bar per limit of the controller and its control system, filled to the share of it one round uses: max_pulses 8 of 64, 12.5%; max_instructions 26 of 400, 6.5%; waveform_memory_samples 400 of 1024, 39.1%; max_frequencies_per_line 1 of 2, 50.0%; max_concurrent_drives 4 of 4, 100.0%; max_program_duration (ns) 812 of 100000, 0.8%. The lanes are full; the round uses under half of every other limit.
    :width: 100%
 
    How much of each limit one round uses, from ``used``.
@@ -209,18 +216,20 @@ past in ``exceeded``. A controller that holds 6 pulses, with 2 lanes:
 
    controllers[0] max_pulses 8 of 6 pulses
 
-Two limits are checked before a schedule exists, so they raise a
-``CompilationError`` while the kernel compiles and have no summary:
-``max_instructions``, while the kernel is traced, and
-``max_program_duration``, when the module is built.
+``max_instructions`` is checked on the schedule as ``max_pulses`` is, and
+is listed in ``exceeded`` too. ``max_program_duration`` is checked while
+the program is scheduled: a longer one raises a ``CompilationError`` that
+gives the length it lasts, and has no summary.
 
 Many rounds
 -----------
 
 A loop of more than 8 rounds stays a loop: the program holds the round
 once, and a controller that runs loops holds the loop's body once against
-``max_pulses``. Written out, every round is held again. ``unroll_threshold``
-sets how many rounds the compiler writes out:
+``max_pulses`` and ``max_instructions``, so the count is the same for 10
+rounds and for 100. Written out, every round is held again.
+``unroll_threshold`` sets how many rounds the compiler writes out; 20
+rounds written out pass three limits at once:
 
 .. code-block:: python
 
@@ -229,24 +238,29 @@ sets how many rounds the compiler writes out:
        print(
            rounds,
            "rounds kept in a loop:",
-           kept.metrics.op_count,
-           "operations held",
+           instructions(kept),
+           "instructions held",
        )
+
+   from cudaq_pulse.controller import ControllerLimitError
 
    written_out = pulse.compile(
        rounds_of, quantum_system=system, unroll_threshold=1000
    )
    try:
        written_out.lower(20, ancilla, *data)
-   except pulse.CompilationError as error:
-       print(str(error).split(";")[0])
+   except ControllerLimitError as error:
+       for violation in error.violations:
+           print(violation.split("; the")[0])
 
 .. code-block:: text
    :class: output
 
-   10 rounds kept in a loop: 45 operations held
-   100 rounds kept in a loop: 45 operations held
-   for loop over range(0, 20) unrolls to about 729 operations (20 iterations of about 36), more than the 400 the controller holds (Controller.max_instructions)
+   10 rounds kept in a loop: 52 instructions held
+   100 rounds kept in a loop: 52 instructions held
+   160 drives and readouts, a rolled loop's body counted once
+   520 instructions, a rolled loop's body counted once
+   5 drives play at once from cycle 32400
 
 A kept loop leaves ``max_program_duration`` as the limit on rounds. One
 round of the loop lasts its period, so the most rounds are the longest

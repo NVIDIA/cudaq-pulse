@@ -53,6 +53,12 @@ def adaptive(q):
     readout(r, square(300, 0.05))
 
 
+def test_a_handler_naming_no_function_of_the_program_is_an_error():
+    low = pulse.compile(feedback).lower(Q[0])
+    with pytest.raises(pulse.NotFoundError, match=r"handlers names 'dcod'.*did you mean 'decode'"):
+        emulation.emulate(low, handlers={"dcod": lambda bits: bits})
+
+
 def test_export_and_manifest_are_json():
     machine = ControlSystem(links={"host": Link(slot_bytes=256, slots=8)})
     low = pulse.compile(adaptive, control_system=machine).lower(Q[0])

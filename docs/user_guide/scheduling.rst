@@ -185,11 +185,12 @@ kernel arguments:
 
    arguments = (d1, d2, d3, 120 * pulse.ns, 0.1, 30 * pulse.ns)
 
-Compile it under each policy for a control system with two drive lanes,
-and print each program's length and the start cycle of every operation.
-``event.line`` numbers the kernel's lines in the order it takes them: 0, 1
-and 2 are the drive lines of D1, D2 and D3, and 3 is D3's readout line.
-D3's drive line has two starts, the long pulse and the conditional pulse.
+Compile it under ``"asap"`` and ``"alap"`` for a control system that
+states no lanes, and print each program's length and the start cycle of
+every operation. ``event.line`` numbers the kernel's lines in the order it
+takes them: 0, 1 and 2 are the drive lines of D1, D2 and D3, and 3 is D3's
+readout line. D3's drive line has two starts, the long pulse and the
+conditional pulse.
 
 .. code-block:: python
 
@@ -201,9 +202,9 @@ D3's drive line has two starts, the long pulse and the conditional pulse.
        return ", ".join(str(event.start) for event in program.schedule if event.line == line)
 
 
-   def compare(control_system):
+   def compare(control_system, asked=policies):
        print("asked     placed as  length  D1 drive  D2 drive  D3 drive   D3 readout")
-       for policy in policies:
+       for policy in asked:
            compiled = pulse.compile(
                prepare_and_reset,
                quantum_system=system,
@@ -218,8 +219,8 @@ D3's drive line has two starts, the long pulse and the conditional pulse.
            )
 
 
-   two_lanes = pulse.ControlSystem(max_concurrent_drives=2)
-   compare(two_lanes)
+   no_lanes = pulse.ControlSystem()
+   compare(no_lanes, ("asap", "alap"))
 
 .. code-block:: text
    :class: output
@@ -227,6 +228,21 @@ D3's drive line has two starts, the long pulse and the conditional pulse.
    asked     placed as  length  D1 drive  D2 drive  D3 drive   D3 readout
    asap      asap       460 ns  0         0, 80     0, 840     240
    alap      alap       460 ns  160       80, 160   0, 840     240
+
+Both drive three lines at once. Compile it under each policy for a
+control system with two drive lanes:
+
+.. code-block:: python
+
+   two_lanes = pulse.ControlSystem(max_concurrent_drives=2)
+   compare(two_lanes)
+
+.. code-block:: text
+   :class: output
+
+   asked     placed as  length  D1 drive  D2 drive  D3 drive   D3 readout
+   asap      rcp        500 ns  0         0, 80     80, 920    320
+   alap      alap_rcp   500 ns  80        160, 240  80, 920    320
    rcp       rcp        500 ns  0         0, 80     80, 920    320
    alap_rcp  alap_rcp   500 ns  80        160, 240  80, 920    320
 
@@ -234,18 +250,23 @@ D3's drive line has two starts, the long pulse and the conditional pulse.
    :alt: Four timelines of prepare_and_reset on the drive lines of D1, D2 and D3 and on D3's readout line: one pi pulse on D1, two on D2 and a Gaussian pulse of 120 ns on D3, then a sync, a readout of D3 and a pi pulse on D3 that plays only if the readout read 1. asap: D1 at 0 ns, D2 at 0 and 40 ns, D3 at 0 ns, readout at 120 ns, conditional pulse at 420 ns, done at 460 ns; alap: D1 at 80 ns, D2 at 40 and 80 ns, D3 at 0 ns, readout at 120 ns, conditional pulse at 420 ns, done at 460 ns; rcp: D1 at 0 ns, D2 at 0 and 40 ns, D3 at 40 ns, readout at 160 ns, conditional pulse at 460 ns, done at 500 ns; alap_rcp: D1 at 40 ns, D2 at 80 and 120 ns, D3 at 40 ns, readout at 160 ns, conditional pulse at 460 ns, done at 500 ns. asap and alap drive 3 lines at once; rcp and alap_rcp never more than 2.
    :width: 100%
 
-   ``prepare_and_reset`` under the four policies, for two drive lanes, on
-   one time axis in nanoseconds (one nanosecond is two cycles). The last
-   pulse on D3's drive line, drawn with a dashed outline, plays only if
-   the readout read 1. Dashed blue is a pulse's Q quadrature.
+   ``prepare_and_reset`` under the four policies, on one time axis in
+   nanoseconds (one nanosecond is two cycles): ``asap`` and ``alap`` for
+   the control system with no lanes, ``rcp`` and ``alap_rcp`` for two
+   drive lanes. The last pulse on D3's drive line, drawn with a dashed
+   outline, plays only if the readout read 1. Dashed blue is a pulse's Q
+   quadrature.
 
 What to notice:
 
 - ``"asap"`` and ``"alap"`` give programs of the same length. Only the
   pulses on D1 and D2, the lines with less to do, move: to the start, or
   up to the ``sync``.
-- Both play three drives at once. This control system has no controllers,
-  so it states two lanes and nothing checks them.
+- With two lanes, three drives at once is one too many, so the compiler
+  places the program as ``"rcp"`` and ``"alap_rcp"`` place it.
+  ``program.options.schedule``, the ``placed as`` column, names the policy
+  that placed the program. The control system has no controllers: its
+  lanes hold all the same.
 - ``"rcp"`` and ``"alap_rcp"`` never play more than two drives at once.
   D3's pulse waits for a lane, and everything after the ``sync`` starts 80
   cycles later.
@@ -256,7 +277,7 @@ A control system with controllers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Give the control system a controller, here one with 200 cycles (100 ns) of
-feedback latency, and two things change:
+feedback latency, and the conditional pulse moves:
 
 .. code-block:: python
 
@@ -277,10 +298,9 @@ What to notice:
 
 - Under every policy the conditional pulse now starts 200 cycles after the
   readout ends: feedback latency is hardware, so every schedule waits it.
-- The lanes are now checked under every policy. ``"asap"`` and ``"alap"``
-  place this kernel past them, so the compiler places it as ``"rcp"`` and
-  as ``"alap_rcp"`` would. ``program.options.schedule`` names the policy
-  that placed the program.
+- The lanes hold as they did without the controller: ``"asap"`` and
+  ``"alap"`` place this kernel past them, so the compiler places it as
+  ``"rcp"`` and as ``"alap_rcp"`` would.
 - A program that ``"asap"`` or ``"alap"`` places within the lanes keeps
   its schedule exactly. One that the resource-constrained placement cannot
   keep within the limits either fails to compile with a
@@ -362,7 +382,8 @@ What to notice:
   about 3% less often; as late as possible it waits in its ground state.
 
 A lane limit costs time in another way: the program gets longer, so every
-qudit idles more. Flip six qudits at once for the two drive lanes of
+qudit idles more. Flip six qudits, as ``"alap"`` places them with no lanes
+(``no_lanes``) and as ``"rcp"`` places them for the two drive lanes of
 ``two_lanes``:
 
 .. code-block:: python
@@ -375,9 +396,9 @@ qudit idles more. Flip six qudits at once for the two drive lanes of
 
 
    six = system.qudits[0:6]
-   for policy in ("alap", "rcp"):
+   for policy, control_system in (("alap", no_lanes), ("rcp", two_lanes)):
        compiled = pulse.compile(
-           flip_all, quantum_system=system, control_system=two_lanes, schedule=policy
+           flip_all, quantum_system=system, control_system=control_system, schedule=policy
        )
        program = compiled.lower(six)
        pulse_starts = [event.start for event in program.schedule]
@@ -436,11 +457,11 @@ feedback latency. ``"rcp"`` and ``"alap_rcp"`` also keep a lane busy for
 ``line_switch_penalty_cycles`` of the ``ControlSystem`` after each
 operation.
 
-Under ``"asap"`` and ``"alap"`` the lanes are checked only when the control
+Under ``"asap"`` and ``"alap"`` the lanes are checked when the control
 system states them (``ControlSystem(max_concurrent_drives=...)`` or
-``max_concurrent_readouts=...``) and has controllers. A program placed
-past them is then placed as ``"rcp"`` places it, for ``"asap"``, or as
-``"alap_rcp"`` does, for ``"alap"``, and its ``options.schedule`` names
+``max_concurrent_readouts=...``), with controllers or without. A program
+placed past them is then placed as ``"rcp"`` places it, for ``"asap"``, or
+as ``"alap_rcp"`` does, for ``"alap"``, and its ``options.schedule`` names
 that policy.
 
 .. _scheduling-stated-period:
@@ -478,11 +499,13 @@ cycles or a time:
 .. code-block:: text
    :class: output
 
-   asap [(0, 0), (1, 0), (0, 72), (1, 72), (0, 144), (1, 144), (0, 216), (1, 216)]
-   alap [(0, 32), (1, 56), (0, 104), (1, 128), (0, 176), (1, 200), (0, 216), (1, 240)]
+   asap [(0, 0), (1, 0), (0, 72), (1, 72), (0, 144), (1, 144), (0, 184), (1, 160)]
+   alap [(0, 0), (1, 48), (0, 72), (1, 120), (0, 144), (1, 192), (0, 184), (1, 208)]
 
 Without the statement the 40-cycle pulse would repeat every 40 cycles and
-the 16-cycle one every 16. The statement stands once, anywhere at the top
+the 16-cycle one every 16. With it both repeat every 72, and each line
+leaves the loop once its last round is done with it: line 0 at 184, line 1
+at 160 (as late as possible, line 1's rounds end with the program). The statement stands once, anywhere at the top
 level of the loop's body; in a branch, twice, in a function the loop calls
 or outside a loop it is refused. The loop must be kept as a loop: a short
 loop is written out round by round (see ``unroll_threshold`` in
@@ -492,55 +515,114 @@ loop is written out round by round (see ``unroll_threshold`` in
 program clock:
 
 .. code-block:: mlir
-   :class: fragment
 
-   %o:4 = scf.for %i = %c0 to %c3 step %c1 iter_args(...) -> (...) {
-     %a1, %at1 = pulse.call @x(%a0, %at0) : ...
-     %b1, %bt1 = pulse.call @y(%b0, %bt0) : ...
-     scf.yield %a1, %at1, %b1, %bt1 : ...
-   } {pulse.period_cycles = 72 : i64}
+   func.func @shot() {
+     %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+     %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+     %n = arith.constant 40 : i64
+     %amp = arith.constant 0.25 : f64
+     %zero = arith.constant 0.0 : f64
+     %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+     %c0 = arith.constant 0 : index
+     %c1 = arith.constant 1 : index
+     %c3 = arith.constant 3 : index
+     %o:2 = scf.for %i = %c0 to %c3 step %c1 iter_args(%d0 = %d, %t0 = %t)
+         -> (!pulse.drive_line, !pulse.tone) {
+       %d1, %t1 = pulse.drive %d0, %w, %t0 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+       scf.yield %d1, %t1 : !pulse.drive_line, !pulse.tone
+     } {pulse.period_cycles = 72 : i64}
+     return
+   }
 
-Each round then lies in ``[T + k * period, T + (k + 1) * period)`` on the
-lines its body uses, ``T`` being where those lines are all free before the
-loop:
+Round k then starts ``period`` cycles after round k - 1, and each
+operation of the body repeats every period:
 
-- the policy places the round inside its span (``"asap"`` and ``"rcp"``
-  from its start, ``"alap"`` and ``"alap_rcp"`` against its end), and the
-  rest of the span is idle: nothing is written for it; in a schedule block
-  (a kernel called with a ``schedule`` of its own) the block's policy
-  places it;
-- every line the body uses leaves the loop at ``T + trips * period``, also
-  a line whose last operation of the round ends earlier;
+- a round may run on while the next starts on other lines, as the rounds
+  of a loop that states no period do, but each line's operations of one
+  round end before its operations of the next begin;
+- the loop is scheduled as the same loop without a period, each operation
+  of a round starting no earlier than a period after it did in the round
+  before (as late as possible: ending no later than a period before it does
+  in the round after);
+- where the first rounds (as late as possible, the last) would come out
+  closer than the rest, as when an operation before the loop holds a line,
+  they are placed where the others put them, whole periods away: every
+  operation repeats every period from the first round to the last, and the
+  program holds one loop however many rounds it has;
+- under ``"alap"`` and ``"alap_rcp"``, where placing each operation as late
+  as possible cannot keep the period, the schedule that starts each as
+  soon as possible stands;
+- each line the body uses leaves the loop once its last round is done
+  with it;
 - a line the body does not use is not touched: other work runs on it while
   the loop runs;
-- a round that needs more than the period is refused, naming the loop:
+- a period shorter than the rounds can keep is refused, naming the loop
+  and the least period it takes:
   ``this loop states a period of 16 cycles, and one round of it needs 40
   (24 more); raise pulse.period_cycles or shorten the round``.
 
+Under every policy the least period a loop accepts is the period it runs
+at without one: its lines, lanes and switch penalty cost the stated loop
+what they cost the loop without a period. Where that loop repeats from its
+first round, stating its period gives its schedule; where it settles only
+after a few rounds, the stated loop places those first rounds at the
+period too. (Under ``"asap"`` and ``"alap"``, a program placed over the
+control system's limits is placed by ``"rcp"`` and ``"alap_rcp"`` instead,
+with or without periods: a loop that states its period may keep the limits
+where the loop without it does not, and then keeps that schedule.) A
+refused period names, for each loop, the least period the kernel compiles
+with; loops one kernel line states share it.
+
 ``program.timing.loops`` has one ``LoopTiming`` per loop kept as a loop,
-read once per loop: its trips, what one round needs, and for a loop that
-states its period, the period, the idle time in each round and the kernel
-line that states it. ``print(program.timing)`` lists the loops that state
-one.
+read once per loop: its trips, the most cycles one round holds one line
+(``held_cycles``: no period below it is accepted; lanes, switch
+penalties, syncs and carried values may ask more), and for a loop that
+states its period, the period and the kernel line that states it.
+``print(program.timing)`` lists the loops that state one.
 
 .. code-block:: python
 
    loop = program.timing.loops[0]
-   print(loop.trips, loop.period_cycles, loop.needed_cycles, loop.padding_cycles)
+   print(loop.trips, loop.period_cycles, loop.held_cycles)
 
 .. code-block:: text
    :class: output
 
-   3 72 40 32
+   3 72 40
 
-The loop is scheduled from one round, so the work does not grow with its
-trip count. Its trip count must be a constant, its round may hold no wait
-whose length is known only while it runs, the period must be a whole
-number of steps of the controllers' grid, and a value one round hands the
-next (a measurement it carries) must be ready where the next round reads
-it; each is refused, naming the loop. ``pulse.load(schedule=...)`` holds a
-loop to its period, and a function loaded as already scheduled is checked
-against it.
+A line with a delay starts each of its operations that much later in
+every round, so its rounds are still one period apart, and the delay takes
+no time from a round. The work does not grow with the loop's trip count. A
+value a round makes and hands the next (an amplitude it updates each
+round) is accepted as in a loop that states no period.
+
+Over lines of several controllers, each controller holds its own rounds
+to the period on its own clock: their rounds start within the
+controllers' start uncertainty of each other (``clock_skew_cycles``, and
+one cycle without a shared ``reference_clock_ghz``). The round boundary
+is no ``sync``. What ties lines in the body keeps its own check: a
+``sync`` in the round is held to ``alignment_tolerance_cycles``, and an
+operation that depends on another controller's readout waits for its
+feedback latency and both start uncertainties.
+
+A loop that states its period is refused, naming the loop, where:
+
+- ``pulse.period_cycles`` is on another op than an ``scf.for``, or is not
+  a positive i64;
+- its trip count is not a constant;
+- its body holds a wait whose length is known only while it runs;
+- the period is not a whole number of steps of the grid of the lines its
+  body uses (``that is not a whole number of steps of the grid of the
+  lines its body uses (8 cycles); state a multiple of 8``);
+- its rounds cannot start a period apart: what a round needs (its lines,
+  lanes and switch penalty, a value one round hands the next) takes more,
+  or its rounds do not start one period apart.
+
+``pulse.load(schedule=...)`` holds a loop to its period, and a function
+loaded as already scheduled is checked against it: each operation, read
+before its line's delay, repeats every period, no round holds a line
+longer, and each line and tone the body uses leaves the loop no earlier
+than its last round is done with it.
 
 .. _schedule-summary:
 
@@ -567,10 +649,15 @@ loaded when it is first imported:
        drive(dc, dc.get_calibration(pulse.gates.X))
        sync(da, db, dc)
 
-   lanes = pulse.ControlSystem(max_concurrent_drives=2)
+   lanes, no_lanes = pulse.ControlSystem(max_concurrent_drives=2), pulse.ControlSystem()
    rows = {
        policy: summary(
-           pulse.compile(three, quantum_system=qs, control_system=lanes, schedule=policy).lower(a, b, c)
+           pulse.compile(
+               three,
+               quantum_system=qs,
+               control_system=lanes if "rcp" in policy else no_lanes,
+               schedule=policy,
+           ).lower(a, b, c)
        )
        for policy in ("asap", "alap", "rcp", "alap_rcp")
    }
@@ -649,6 +736,11 @@ Times are clock cycles of the program (keys that end in ``_cycles``);
    per line, in the order of ``lines``, the line's own period, the cycles
    it is busy in a round and whether its last pulse ends the round.
 
+``min_feedback_cycles``
+   The fewest clock cycles from the end of a readout to the start of a
+   drive or readout conditioned on that readout's outcome, over the whole
+   program; ``None`` when nothing is conditioned on a readout.
+
 ``exact`` is false where the schedule does not fix the figures: timing
 that can move while the program runs (``program.timing`` says where; the
 figures are those of the schedule as placed), a module that still waits
@@ -671,15 +763,16 @@ The rows of the four policies, side by side, and the lines of two of them:
 
 .. code-block:: text
 
-   asap 160 3 ['max_concurrent_drives']
-   alap 160 3 ['max_concurrent_drives']
+   asap 160 3 []
+   alap 160 3 []
    rcp 240 2 []
    alap_rcp 240 2 []
    [{'idle_cycles': (80, 160)}, {'idle_cycles': (80, 160)}, {'idle_cycles': (0, 80)}]
 
-``"asap"`` and ``"alap"`` end 80 cycles sooner and drive three lines at
-once, one more than the two lanes: without a controller nothing holds
-them to the lanes, and the summary says they are past them.
+With no lanes to keep to, ``"asap"`` and ``"alap"`` end 80 cycles sooner
+and drive three lines at once, one more than the two lanes ``"rcp"`` and
+``"alap_rcp"`` keep to. For the two lanes they would be placed as those
+two place it.
 
 ``exceeded`` has one dict per limit, place and line the schedule is past:
 what exceeds it (``where``: the control system, a controller as
@@ -852,8 +945,8 @@ Latency between controllers
 Lanes
    ``ControlSystem(max_concurrent_drives=..., max_concurrent_readouts=...)``
    are the most drives and readouts the system plays at once. ``"rcp"``
-   and ``"alap_rcp"`` place by them; with controllers, they are checked
-   under every policy. See :doc:`../targets/transmons/tutorials/kernel_to_controller`.
+   and ``"alap_rcp"`` place by them, and they are checked under every
+   policy, with controllers or without. See :doc:`../targets/transmons/tutorials/kernel_to_controller`.
 
 Timesteps
    A controller with ``cycles_per_timestep`` starts and ends operations

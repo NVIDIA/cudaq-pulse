@@ -76,13 +76,18 @@ compiled = pulse.compile(rounds_of, quantum_system=system)
 
 
 # %% How much of each limit
+def instructions(program):
+    events = program.export_to_controller()["events"]
+    return sum(1 for event in events if not any(event["iteration"]))
+
+
 program = compiled.lower(1, ancilla, *data)
 row = summary(program)
 lines = row["lines"]
 
 used = {
     "max_pulses": (row["pulses"], box.max_pulses),
-    "max_instructions": (program.metrics.op_count, box.max_instructions),
+    "max_instructions": (instructions(program), box.max_instructions),
     "waveform_memory_samples": (
         max(line["waveform_samples"] for line in lines),
         box.waveform_memory_samples,
@@ -108,7 +113,7 @@ for limit, (value, bound) in used.items():
 
 # Prints:
 #   max_pulses                        8 of       64  ( 12.5%)
-#   max_instructions                 43 of      400  ( 10.8%)
+#   max_instructions                 26 of      400  (  6.5%)
 #   waveform_memory_samples         400 of     1024  ( 39.1%)
 #   max_frequencies_per_line          1 of        2  ( 50.0%)
 #   max_concurrent_drives             4 of        4  (100.0%)
@@ -145,22 +150,27 @@ for rounds in (10, 100):
     print(
         rounds,
         "rounds kept in a loop:",
-        kept.metrics.op_count,
-        "operations held",
+        instructions(kept),
+        "instructions held",
     )
+
+from cudaq_pulse.controller import ControllerLimitError
 
 written_out = pulse.compile(
     rounds_of, quantum_system=system, unroll_threshold=1000
 )
 try:
     written_out.lower(20, ancilla, *data)
-except pulse.CompilationError as error:
-    print(str(error).split(";")[0])
+except ControllerLimitError as error:
+    for violation in error.violations:
+        print(violation.split("; the")[0])
 
 # Prints:
-#   10 rounds kept in a loop: 45 operations held
-#   100 rounds kept in a loop: 45 operations held
-#   for loop over range(0, 20) unrolls to about 729 operations (20 iterations of about 36), more than the 400 the controller holds (Controller.max_instructions)
+#   10 rounds kept in a loop: 52 instructions held
+#   100 rounds kept in a loop: 52 instructions held
+#   160 drives and readouts, a rolled loop's body counted once
+#   520 instructions, a rolled loop's body counted once
+#   5 drives play at once from cycle 32400
 
 
 period = summary(

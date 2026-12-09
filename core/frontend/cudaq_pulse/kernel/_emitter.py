@@ -410,12 +410,15 @@ def _truth(value: StackVal) -> bool:
 
 class _NotMeasurement(_UndecidableComparisons):
     """``not value`` for a measurement result, or for the ``i1`` IR value
-    a condition on answers is tested as, pending use as a condition."""
+    a condition on answers is tested as, pending use as a condition.
+    *operand* is what the kernel took ``not`` of: the result, or the
+    condition."""
 
-    __slots__ = ("value",)
+    __slots__ = ("value", "operand")
 
-    def __init__(self, value: Any):
+    def __init__(self, value: Any, operand: Any = None):
         self.value = value
+        self.operand = operand
 
     def __bool__(self) -> bool:
         raise CompilationError(
@@ -1007,7 +1010,7 @@ def _widest(loops: list[Any]) -> Any:
 
 def note_unrolled_progress(op_count: int, checks: dict[int, tuple[int, int]]) -> None:
     """Remember how far the widest unrolled loop is, at *op_count* ops; the
-    instruction-limit error estimates the ops per iteration from it."""
+    error of a trace past its limit estimates the ops per iteration from it."""
     loops = _unrolled_loops()
     if loops:
         loop, _, started, _ = _widest(loops)
@@ -2193,24 +2196,22 @@ class PulseIREmitter:
                     push(arg(pop()))
 
                 elif op is _not:
-                    value = pop()
+                    operand = value = pop()
                     if _is_answer_condition(value):
                         value = _trace_condition(self.b, value)
                     if isinstance(value, IRValue):
-                        push(_NotMeasurement(value))
+                        push(_NotMeasurement(value, operand))
                     elif isinstance(value, _NotMeasurement):
-                        if value.value.vtype == "i1":
-                            # The truth of a condition on answers, which
-                            # a name may hold from here on. (The module
-                            # and the function are names this function
-                            # has already, and both ways through this test
-                            # end at the one push: this handler must stay
-                            # short enough for the jump over it to take no
-                            # second instruction; tests/test_cold_paths.py.)
-                            from ._conditions import held
+                        # What it negated; held keeps the truth of a
+                        # condition on answers as a value a name may hold
+                        # from here on. (The module and the function are
+                        # names this function has already, and the test of
+                        # the truth is in held: this handler must stay
+                        # short enough for the jump over it to take no
+                        # second instruction; tests/test_cold_paths.py.)
+                        from ._conditions import held
 
-                            held(self, value)
-                        push(value.value)
+                        push(held(self, value))
                     elif value.__class__ is _Choice:
                         push(_choice_map(operator.not_, value))
                     else:
@@ -2465,6 +2466,12 @@ class PulseIREmitter:
                 if error is not None:
                     _note_source(error, prog, pc - 1)
                     raise error from e.__cause__
+            elif hasattr(e, "unknown_line"):
+                # line= of get_drive_line or get_readout_line that names no
+                # line (_bind_positional): worded here, where the qudits are.
+                error = e.unknown_line(self.b)
+                _note_source(error, prog, pc - 1)
+                raise error from None
             _note_source(e, prog, pc - 1)
             raise
 
@@ -4819,6 +4826,13 @@ def _bind_positional(fn: Any, args: list[StackVal], kwargs: dict[str, StackVal])
                 from ._moves import Keywords
 
                 return [*bound.args, Keywords(keywords)]
+            if "line" in keywords and getattr(fn, "__name__", None) in _ACQUIRES:
+                # line= where no line has a name, transition or Rabi scale
+                # (_named_lines takes line= before the call binds where one
+                # does); the loop's handler words it with the trace's qudits.
+                from .._named_lines import LineKeywordError
+
+                raise LineKeywordError(fn.__name__, list(bound.args), keywords["line"])
             raise CompilationError(
                 f"{getattr(fn, '__name__', fn)}: keyword-only parameters",
                 code="wrong_argument",

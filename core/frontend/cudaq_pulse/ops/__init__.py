@@ -601,8 +601,11 @@ def custom(duration: int | Time, envelope_fn: Callable[[float], float]) -> Wavef
 def custom_samples(samples: Sequence[float], sample_rate_ghz: float | None = None) -> Waveform:
     """Create a waveform from pre-computed sample data.
 
-    Each sample is held until the next. The samples are made for one rate,
-    and play only on lines at that rate: by default one per clock cycle of
+    Each sample is held until the next. One waveform holds at most 252
+    samples (250 at a controller's own rate), the length of one sample
+    record; more samples than that are a ``CompilationError`` when the
+    kernel compiles. Use consecutive drives for a longer envelope. The samples are made
+    for one rate, and play only on lines at that rate: by default one per clock cycle of
     the quantum system (``QuantumSystem.clock_ghz``), or *sample_rate_ghz*. A line plays its
     controller's rate, its ``sample_rate_ghz``; samples made for another rate are a
     ``CompilationError``, never a change in how long they last. Resample
@@ -625,6 +628,16 @@ def custom_samples(samples: Sequence[float], sample_rate_ghz: float | None = Non
 def wf_add(left: Waveform, right: Waveform) -> Waveform:
     """Add two waveforms element-wise.
 
+    The two operands must have the same duration; a mismatch is a
+    ``CompilationError`` when the kernel compiles. The sum stays exact.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, wf_add(gaussian(40, 0.3, 10), gaussian(40, 0.1, 10)))
+
     Args:
         left: First waveform.
         right: Second waveform (must have same duration as *left*).
@@ -638,9 +651,20 @@ def wf_add(left: Waveform, right: Waveform) -> Waveform:
 def wf_sub(left: Waveform, right: Waveform) -> Waveform:
     """Subtract two waveforms element-wise.
 
+    The two operands must have the same duration; a mismatch is a
+    ``CompilationError`` when the kernel compiles. The difference stays
+    exact.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, wf_sub(gaussian(40, 0.3, 10), gaussian(40, 0.1, 10)))
+
     Args:
         left: First waveform.
-        right: Second waveform.
+        right: Second waveform (must have same duration as *left*).
 
     Returns:
         Difference waveform ``left - right``.
@@ -651,9 +675,22 @@ def wf_sub(left: Waveform, right: Waveform) -> Waveform:
 def wf_mul(left: Waveform, right: Waveform) -> Waveform:
     """Multiply two waveforms element-wise.
 
+    The two operands must have the same duration; a mismatch is a
+    ``CompilationError`` when the kernel compiles. The product is sampled
+    once per clock cycle into piecewise-constant samples, as
+    ``custom_samples`` would be, while ``wf_add``, ``wf_sub``, ``wf_scale``
+    and ``wf_neg`` stay exact.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, wf_mul(gaussian(40, 0.3, 10), gaussian(40, 0.1, 10)))
+
     Args:
         left: First waveform.
-        right: Second waveform.
+        right: Second waveform (must have same duration as *left*).
 
     Returns:
         Product waveform ``left * right``.
@@ -662,7 +699,15 @@ def wf_mul(left: Waveform, right: Waveform) -> Waveform:
 
 
 def wf_scale(waveform: Waveform, scalar: Numeric, /) -> Waveform:
-    """Scale a waveform by a constant factor.
+    """Scale a waveform by a constant factor. The scaled waveform stays
+    exact.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, wf_scale(gaussian(40, 0.3, 10), 0.5))
 
     Args:
         waveform: Waveform to scale.
@@ -675,7 +720,15 @@ def wf_scale(waveform: Waveform, scalar: Numeric, /) -> Waveform:
 
 
 def wf_neg(waveform: Waveform) -> Waveform:
-    """Negate a waveform (flip sign of all samples).
+    """Negate a waveform (flip sign of all samples). The negated waveform
+    stays exact.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, wf_neg(gaussian(40, 0.3, 10)))
 
     Args:
         waveform: Waveform to negate.

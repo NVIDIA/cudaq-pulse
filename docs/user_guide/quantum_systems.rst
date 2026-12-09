@@ -279,6 +279,47 @@ exposure report counts every decay out of level 1, since each one loses the
 qubit's state. A drift law moves one number and is refused on a T1 stated
 per transition.
 
+Sites and zones
+---------------
+
+Some quantum systems hold their qudits at places that can change, such as
+atoms in optical traps or ions in a segmented trap. Such a system gives its
+*sites*, the places a qudit can be, and each qudit gives the site it starts
+at. *Zones* are named sets of sites:
+
+.. code-block:: python
+
+   SITES = [(4.0 * i, 0.0) for i in range(16)] + [(4.0 * i, 20.0) for i in range(16)]
+   qs = pulse.quantum_system(
+       name="zoned_16",
+       qudits={i: PhysicalQudit(i, None, 0.0, 0.0, site=i) for i in range(16)},
+       sites=SITES,                                   # site k is at SITES[k], in um
+       zones={"storage": range(0, 16), "entangling": range(16, 32)},
+   )
+   qs.sites[17]              # (4.0, 20.0)
+   qs.zones["entangling"]    # frozenset({16, ..., 31})
+   qs.physical_qudits[3].site  # 3
+
+- A site is a position ``(x, y)`` or ``(x, y, z)`` in micrometres, numbered
+  from 0 in the order given. All sites have the same number of
+  coordinates, and no two sites share a position.
+- ``PhysicalQudit(..., site=i)`` starts a qudit at site ``i``, and a site
+  holds one qudit. A qudit may give no site, and a system without sites
+  refuses a qudit that gives one.
+- A zone is a name and a set of sites, and nothing else. Zones may overlap,
+  leave sites out or be empty. Zones are sets of sites, so they need
+  ``sites``.
+- Sites and zones build a system, so a registered name takes neither. They
+  enter the system's fingerprint: two systems that differ only in where a
+  qudit starts are two systems.
+
+A system file holds them as data: ``"sites": [[0.0, 0.0], ...]``,
+``"zones": {"storage": [0, 1, ...]}`` and a qudit's ``"site": 3``. Each
+problem is reported at its path (``sites[3]``, ``zones.entangling``,
+``qudits[2].site``). They are configuration of the quantum system: the
+controller export does not carry them, and a program compiled for a system
+with sites exports as it does for the same system without.
+
 Qudit handles
 -------------
 

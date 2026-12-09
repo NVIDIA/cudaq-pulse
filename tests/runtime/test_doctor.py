@@ -363,6 +363,15 @@ def test_system_reports_a_good_or_unreadable_file(tmp_path):
     assert output.startswith(f"{tmp_path / 'absent.json'}: error: cannot read the file: ")
 
 
+def test_system_says_one_qudit_in_the_singular(tmp_path):
+    path = tmp_path / "lab.json"
+    path.write_text('{"name": "transmon_surface17", "layout": [4]}')
+    assert _run("--system", str(path)) == (
+        0,
+        f"{path}: ok, quantum system transmon_surface17 with 1 qudit\n",
+    )
+
+
 def test_json_needs_system():
     with pytest.raises(SystemExit) as info:
         _run("--json")

@@ -29,6 +29,19 @@
      - Built
      - ``ResidualZZ((a, b), rate_hz=V, levels=(2, 2))``;
        :example:`neutral_atom/rydberg_blockade.py`.
+   * - Atoms of two levels, ground and Rydberg, at the sites of the system,
+       with a van der Waals interaction between Rydberg levels
+     - Built
+     - ``NeutralAtomModel(c6_hz_um6=...)``, the pair terms read from the
+       sites; on the CPU. :example:`neutral_atom/van_der_waals_blockade.py`.
+   * - Sites, the site each atom starts at, and zones as named sets of sites
+     - Built
+     - ``pulse.quantum_system(..., sites=..., zones=...)`` and
+       ``PhysicalQudit(..., site=k)``; zones are plain data.
+   * - Imaging the atoms
+     - Built
+     - ``FluorescenceReadout(error_1to0=..., error_0to1=...)``, a readout
+       reported through its two assignment errors.
    * - How fast a drive line's output may change
      - Built
      - ``DriveLine(i, max_slew_per_ns=...)`` or the controller's
@@ -36,8 +49,14 @@
 
 Coming next, with no date given:
 
-- a model of its own, ``NeutralAtomModel`` (today an atom is simulated
-  under ``TransmonModel``);
-- sites and zones, and moving atoms between them;
-- fluorescence readout;
+- ``NeutralAtomModel`` with three levels per atom, a qubit and its Rydberg
+  level (today an atom of three levels is simulated under ``TransmonModel``);
+- drive and readout lines that reach a zone, and moving atoms between
+  sites;
+- a detuning that changes during a drive, and one that differs from atom
+  to atom;
+- for many atoms, dropping the states a blockade makes unreachable;
+- an atom lost from its trap while it is imaged;
+- writing a system with ``FluorescenceReadout`` or ``NeutralAtomModel`` to a
+  system file (``as_dict()``): today both are refused by name;
 - a shipped neutral-atom system, and its page.

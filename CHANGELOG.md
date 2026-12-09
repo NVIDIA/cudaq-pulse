@@ -13,6 +13,83 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **Coupling lines in calibration definitions.** A definition in a system
+  file's `"calibrations"` block may get coupling lines
+  (`pulse.get_coupling_line` of one or more of its qudits) and drive them at
+  baseband (`pulse.drive_baseband`), so a gate made by a flux pulse is one
+  definition: a CZ that drives a coupler and one qudit's own tuning, turns
+  both drive tones and holds both drive lines, every number a value. The
+  callee takes each coupling line after every qudit's lines, in the order the
+  definition gets them, and states which qudits each reaches
+  (`pulse.coupling_qudits`); a call that hands it the coupling line of other
+  qudits is refused, naming both. `pulse.load(..., schedule=)` places calls
+  in a program that holds a coupling line, a call that takes coupling lines
+  included, as it places any call: by the function's use of each line, with
+  each coupling line's delay and timestep, and a pulse on one takes no lane
+  under resource limits. `rebind` gives such a program new values and
+  lengths, the program a fresh `load` gives. A backend that plays coupling
+  lines reads each pulse on one through the walk of the scheduled program
+  with its waveform and amplitude; the exports keep refusing such a program.
+  A coupling line driven at a tone in a definition is refused, yet.
+- **A call loaded as written runs its function timed for its numbers.**
+  Without `schedule=`, a call that passes a number setting a length in the
+  function it runs now runs the function timed for that number, as with
+  `schedule=`, where it used to be refused (`duration_cycles is 16, but the
+  operation takes 24 cycles`). A call may state its start alone
+  (`<{start_cycles = 16 : i64}>`) and then lasts its function's length; one
+  that states its length too must state that one, or is refused naming both.
+  `rebind` of such a length loads the program again where it used to refuse
+  it: every stated start is kept, and a call that runs into what follows it
+  is refused. One gate definition now serves qudits whose gates differ only
+  in their lengths.
+- **`QuantumSystem.replace(mlir_definitions=...)`: a device's gate
+  definitions built in Python.** The keyword gives a quantum system all its
+  calibration definitions, each Pulse MLIR text by its name, so adding,
+  replacing and removing one is a dict away:
+  `qs.replace(mlir_definitions={**qs.mlir_definitions, "x": text})`. Each
+  definition is checked as `QuantumSystem.load` checks a system file's
+  `"calibrations"` block, against the program clock, and what that read
+  would refuse is refused now, a `QuantumSystemDefinitionError` listing each
+  problem at the path the file would give it (`calibrations.definitions.x`).
+  Given alone, the quantum system is the same in all else, its calibration
+  and registered name kept: it equals the one `QuantumSystem.from_dict`
+  reads from its `as_dict()` with that block, and `as_dict()` writes the
+  file (`cudaq-pulse.system/2`, as before). An empty mapping gives a system
+  without the block, written as `cudaq-pulse.system/1`. With other changes,
+  the definitions are checked on the variant's program clock. Given alone,
+  the keyword refuses a quantum system at a drift age, which has the
+  definitions of the system it drifts from: give them to that one and drift
+  it. The format and its keys are unchanged.
+- **`rebind` takes new lengths.** `program.rebind({"q0.flux_length": 64})`
+  now gives a value that sets a length a new number, where it used to refuse
+  it. The program is scheduled again, and is exactly the program a fresh
+  `lower` or `load` with that number gives: the same text, schedule and
+  export, under every schedule policy, with resource limits, copies, calls
+  and loops kept as loops. A compiled kernel whose float value sets a wait's
+  length is scheduled again with it, as `generic.bind` does. A program
+  loaded with `schedule=` keeps what `load` was given. Its first length
+  rebind reads the module as `load` does and keeps one parse of it, the
+  length values arguments of its function; every later rebind, of it or of
+  a program a rebind gave, loads a copy of that parse with the new numbers
+  and does not read the module again (after a pickle, the first rebind
+  reads it again). Loading itself takes no longer. A loop that states no
+  period follows the new length. A program loaded without `schedule=` keeps
+  the starts its writer placed, so a new length for it is still refused,
+  with the reason. In a compiled kernel, a float that sets a waveform's
+  length still compiles the kernel again for each new number, with the
+  warning that says so.
+- **A function a call runs is timed again for another length.** A gate
+  definition in a system file, or a function of a loaded module that a call
+  runs, is timed at the numbers it is written with. A call that passes it
+  another number for a value that sets a length (with `load(schedule=)`)
+  now runs a copy of it timed for that number: each operation after that
+  length starts as much later (or earlier) as the latest end of what it
+  takes moved, a sync joins its lines at the latest of their ends, and the
+  copy records its new length. One copy is made per function and numbers.
+  Before, such a call was refused unless it passed the written number, and
+  under resource limits or on a coarser grid even the written number was
+  refused ("cannot determine the duration of this pulse"); it now loads.
+
 - **Readout errors of any shape, and each shot's true levels.** A readout's
   assignment error is a matrix, `DispersiveReadout(confusion=...)`: one row
   per true level and one column per reported level, `confusion[k][r]` the
@@ -96,10 +173,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   do (`program.generic.parameters`, `program.arguments`).
   `program.rebind({"amplitude": 0.3})`, on a loaded or a compiled program,
   gives the program with new numbers for some of its values and the others
-  kept, sharing its module: nothing is compiled or scheduled again, every
-  start stays, and amplitudes, phases and frequencies follow. A new number
-  for a value that sets a length is refused, naming it; its unchanged number
-  is taken. The entry may have
+  kept, sharing its module: for values that set no length nothing is
+  compiled or scheduled again, every start stays, and amplitudes, phases and
+  frequencies follow. A new number for a value that sets a length schedules
+  the program again (see "`rebind` takes new lengths" above). The entry may have
   any name.
 
 - **Calibrations as Pulse MLIR.** A system file's `"calibrations"` block
@@ -143,32 +220,58 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   changed, and every call that needs the copy runs it. A sync of lines on
   different grids is placed on their common grid, as in place. On one
   controller with a coarse grid a call no longer puts its definition's
-  operations off the grid. Still refused: calls on lines with a delay, in a
-  program with a longest duration, and under `rcp`/`alap_rcp` on
-  controllers whose starts are not known exactly.
+  operations off the grid. Under `rcp`/`alap_rcp` on controllers whose
+  starts are not known exactly, each pulse of a call keeps its controller's
+  gap on a lane another controller held last, as a pulse in place does; a
+  copy under the limits is scheduled on the controllers of the call's lines
+  and states how far apart their starts may be (`pulse.line_spreads`,
+  `.spread` in its name; `scheduled_definitions()` gives it as
+  `"line_spreads"`). On lines with a delay a call keeps its scheduled start
+  and runs a placed copy whose drives, readouts and waits on each line start
+  that line's delay later, and whose tone changes each fall in the same gap
+  of their tone as written in place: after the same drives and readouts of
+  the tone, before the same next one, where a change takes effect. A change
+  a call makes before its first pulse of a tone, or one written beside a
+  call, may be made at another time in that gap where the call starts later
+  than its tone and lines are free (a line delay, a lane gap under start
+  uncertainty, as already on a coarse grid); a frequency change so moved
+  changes the phase its tone gathers before that pulse. The copy is named
+  `@x.delay3.3` (one number per line and tone argument) and states
+  `pulse.line_delays`; `scheduled_definitions()` gives it as
+  `"line_delays"`. Still refused: calls in a program with a longest
+  duration.
 
 - **`ScheduledKernel.rebind_definitions(definitions)`: a recalibrated gate in
   a loaded program.** A program loaded with `schedule=` takes new
   definitions by the names its calls run as definitions (`{"x": text}`; a
   function the module holds itself is refused, as `load` refuses one that
-  is not the function its definition makes) and gives a new program: the
-  function loaded again from the module it was loaded from, with its values
-  as they are and its policy, equal to a fresh `pulse.load` with the new
-  definitions (the same events, export and text). Its loops keep their
-  periods: a loop that states one keeps it, a loop whose operations all
-  repeated at one period keeps that one as if it stated it (a shorter round
-  padded, a longer one refused naming the loop: "keeps the period of 40
-  cycles it had, and one round of it needs 64 with the new 'x' (24 more)"),
-  and a loop whose operations repeated at periods of their own is refused
-  where the swap would change them. A loop of 1e8 rounds swaps a definition
+  is not the function its definition makes) and gives a new program, with
+  its values as they are and its policy, equal to a fresh `pulse.load` with
+  the new definitions (the same events, export and text) under every
+  policy. The module is not read again: the first swap reads it once, the
+  program and the programs its swaps and rebinds keep that read, and a swap
+  makes the functions of the changed definitions alone. A definition with
+  the timing of the one it replaces (a new shape, amplitude, phase or
+  frequency) keeps every call where it is: nothing is scheduled again, the
+  calls are written out again in the schedule a swap of the program kept.
+  One that changes a length schedules the program again. A loop that
+  states its period keeps it, a shorter round padded and a longer one
+  refused naming the loop ("states a period of 72 cycles, and one round of
+  it needs 88 with the new 'x' (16 more)"); every other loop's rounds, and
+  what follows them, take the time the new definitions need, and a swap
+  back gives the program again. A loop of 1e8 rounds swaps a definition
   with the work of one of 100. A program loaded without `schedule=`, and a
-  compiled kernel, are refused.
+  compiled kernel, are refused. Two perf gate cases measure it on the
+  gate's loaded shot: `rebind_definitions_same_timing` and
+  `rebind_definitions_length`.
+
 - **`ScheduledKernel.timing.loops`: what each kept loop takes.** One
   `cudaq_pulse.compiler.LoopTiming` per loop a program keeps as a loop, outer
-  loops first in program order: its `trips`, the cycles one round needs
-  (`needed_cycles`), and for a loop that states its period the period
-  (`period_cycles`, else `None`), the idle cycles that leaves in each round
-  (`padding_cycles`) and the kernel line that states it (`source_file`,
+  loops first in program order: its `trips`, the most cycles one round
+  holds one line (`held_cycles`: no period below it is accepted; lanes,
+  switch penalties, syncs and carried values may ask more), and for a loop
+  that states its period the period (`period_cycles`, else `None`) and the
+  kernel line that states it (`source_file`,
   `source_line`; `None` and 0 for a program read from MLIR text). Each loop is
   read once, so a loop of 1e8 rounds costs what one of 100 does.
   `print(program.timing)` lists the loops that state their period. A loop's
@@ -178,7 +281,8 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   Written in the body of a `for` loop the kernel keeps as a loop, with an int
   number of cycles or a time (`pulse.round_period(36 * pulse.ns)`), it gives
   the loop `pulse.period_cycles`: each round starts one period after the one
-  before, and every line the loop uses leaves it at the end of its last round.
+  before, and every line the loop uses leaves it once its last round is
+  done with it.
   It stands once, anywhere at the top level of the body. Written in a branch,
   twice (both lines named), in a function or kernel the loop calls (named),
   outside a loop, in a loop written out round by round (a short loop, or one
@@ -189,23 +293,67 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   does not call it traces as before: the tracer learns the function where the
   program first names it.
 - **A loop can state its period.** An `scf.for` that carries
-  `pulse.period_cycles = N` (cycles of the program clock) has each round
-  placed in `[T + k * N, T + (k + 1) * N)` on the lines its body uses, `T`
-  being where those lines are all free before the loop, under all four
-  schedule policies: the policy places the round inside that span, the rest
-  of it is idle, every line the body uses leaves the loop at `T + trips * N`,
-  and a line the body does not use is not touched. A round that needs more
-  than `N` is refused, naming the loop ("this loop states a period of 16
-  cycles, and one round of it needs 40 (24 more)"), and so are a trip count
-  that is not a constant, a round that holds a wait of a run-time length, a
-  period off the controllers' grid and a carried measurement that is ready
-  after the next round reads it. Such a loop is scheduled from one round, so
-  its cost does not grow with its trip count (1e8 rounds schedule in the time
-  of 100). `pulse-verify` checks a scheduled loop against the period it
-  states, so a function loaded as already scheduled keeps it. The period is
-  a positive i64, checked on each loop that states it, and nothing need be
-  called first. In a schedule block the round takes the block's policy. A
-  program that keeps no loop as a loop is scheduled as before.
+  `pulse.period_cycles = N` (cycles of the program clock) starts round k
+  `N` cycles after round k - 1, under all four schedule policies, and each
+  op of its body repeats every `N`. A round may run on while the next
+  starts on other lines, as the rounds of a loop that states no period
+  pipeline, but each line's ops of one round end before its ops of the next
+  begin; each line leaves the loop once its last round is done with it, and
+  a line the body does not use is not touched. The loop is scheduled as the
+  same loop without a period, each op of a round starting no earlier than a
+  period after it did in the round before (as late as possible: ending no
+  later than a period before it does in the round after). Where the first
+  rounds (as late as possible, the last) would come out closer than the
+  rest, as when an op before the loop holds a line, they are placed where
+  the others put them, whole periods away, so every op repeats every period
+  from the first round to the last; a loop that states its period is never
+  peeled or written out round by round. Under `alap` and `alap_rcp`, where
+  placing each op as late as possible cannot keep the period, the schedule
+  that starts each op as soon as possible stands. Under every policy the
+  least period a loop accepts is the period it runs at without one: where
+  that loop repeats from its first round, stating its period gives its
+  schedule; where it settles only after a few rounds, the stated loop
+  places those first rounds at the period too. (Under `asap` and `alap`,
+  a program placed over the control system's limits is placed by `rcp`
+  and `alap_rcp` instead, with or without periods: a loop that states its
+  period may keep the limits under `asap` or `alap` where the loop without
+  it does not, and then keeps that schedule.) Line delays move
+  each line's ops alike in every round and take no time from one; a value a
+  round makes and hands the next (an amplitude it updates, a counter) is
+  accepted as in a loop that states no period; the cost does not grow with
+  the trip count (1e8 rounds schedule in the time of 100, and the program
+  holds one loop however many rounds it has). Over lines of
+  several controllers, each controller holds its own rounds to the period
+  on its own clock, and their rounds start within the controllers' start
+  uncertainty of each other (`clock_skew_cycles`, and one cycle without a
+  shared `reference_clock_ghz`): the round boundary is no `sync`. What ties
+  lines in the body keeps its own check: a `sync` in the round its
+  `alignment_tolerance_cycles`, a readout another controller's op depends
+  on its feedback latency with both start uncertainties. A loop that states
+  its period is refused, naming it ("this loop states a period of N cycles,
+  and ..."), where:
+  - `pulse.period_cycles` is on another op than an `scf.for`, or is not a
+    positive i64;
+  - its trip count is not a constant;
+  - its body holds a wait whose length is known only while it runs;
+  - the period is not a whole number of steps of the grid of the lines its
+    body uses;
+  - its rounds cannot start a period apart: what the round needs (its
+    lines, lanes and switch penalty, a value one round hands the next)
+    takes more: "one round of it needs 40 (24 more)" names, for each loop
+    that cannot keep its period, the least period the program compiles
+    with: the kernel is built again, as `compile` builds it (the controller
+    check and the placement by the limits included), at other periods of
+    those loops. Loops one kernel line states (a `round_period` in a Python
+    loop) share their period, and the error names the least they all take.
+    A kernel with list or qudit parameters, or a program read from Pulse
+    MLIR, names what one round came out needing in the schedule passes.
+  `pulse-verify` checks a scheduled loop against the period it states, each
+  operation read before its line's delay: each repeats every period, no
+  round holds a line longer, and each line and tone the body uses leaves
+  the loop no earlier than its last round is done with it, so a function
+  loaded as already scheduled keeps it. A program that keeps no loop as a
+  loop is scheduled as before.
 - **The map of a kernel, seen from the program's tones.**
   `pulse.simulate_map(kernel, *args, quantum_system=..., levels=...)` simulates
   a program from a basis of states of every simulated level and returns a
@@ -276,6 +424,30 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   is read-only), a
   coupling named in both orders is refused, and an age far past a law's time
   scale is quick (an hour of a millisecond process in milliseconds).
+- **A reference for the MLIR dialects.** Each dialect has an overview page,
+  Pulse, Classical, and the simulation dialects (`simulation`, `qop`,
+  `cudm`): how its operations work together, the module attributes, timing
+  and tone state, calls and the calibration definitions as `pulse.load` and
+  `pulse.call` see them, and the passes that write and read it. The
+  generated reference pages say what each verifier refuses and give each
+  operation an example, the `simulation` dialect has its generated page, and
+  a step figure on the dialects page follows a program through the dialects
+  and passes. Every MLIR example of the pages and of the ODS descriptions is
+  a whole program that `tests/test_docs_ir_examples.py` parses and verifies
+  with `cudaq-pulse-opt`, and each overview names every operation of its
+  dialect.
+- **Sites and zones of a quantum system.** `pulse.quantum_system(...,
+  sites=[(x, y), ...], zones={"entangling": range(16, 32)})` gives the places
+  its qudits can be (positions in micrometres) and named sets of them, and
+  `PhysicalQudit(..., site=i)` the site a qudit starts at, one qudit per site.
+  `QuantumSystem.sites` and `QuantumSystem.zones` read them back. They are
+  checked when the system is built (each problem at its path), enter its
+  fingerprint, pickle, and are written to and read from system files under
+  `"sites"`, `"zones"` and a qudit's `"site"`; the system-file keys `sites`
+  and `zones` are no longer reserved (`moves` and `transport` stay reserved).
+  The controller export is unchanged: it carries no site or zone. A system
+  without sites is built as before and loads none of this code.
+
 - **Targets in the documentation.** A new "Targets" section of Learn holds
   each kind of device the library is built for, with the same pages for each:
   a target page, a page per shipped system, the target's tutorials and its
@@ -299,6 +471,30 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   prose they share written once. The QPU picked on one tutorial is kept on the
   others, and `?target=cat-qubits` in a link picks it. Each tab's code runs
   and prints what the page shows, and downloads as a script of its own.
+- **"Your First Pulse Program" runs on neutral atoms.** Its Neutral Atoms
+  tab drives one atom to its Rydberg level under `NeutralAtomModel`, images
+  it with a `FluorescenceReadout` and reads the schedule, with a script of
+  its own; the neutral-atom target's index links it.
+- **Neutral atoms are simulated.**
+  `cudaq_pulse.quantum_systems.neutral_atom.NeutralAtomModel(c6_hz_um6=...)`
+  simulates atoms of two levels, ground and Rydberg, that interact as
+  C6 / r^6 when both are in the Rydberg level, with r read from the
+  system's sites. A drive on a broadcast line is the global laser and a
+  tone offset its detuning; the pair terms are added only while a program
+  is simulated, an `expectation` it takes and a pulse on a coupling line
+  included, so compiling and exporting are unchanged. It runs on the
+  CPU, refuses more than two levels, the GPU and atoms without sites by
+  name, and is checked against an independent numpy propagation: the
+  blockade and the sqrt(2) faster collective Rabi oscillation.
+- **A qudit read by fluorescence imaging.**
+  `cudaq_pulse.quantum_systems.neutral_atom.FluorescenceReadout(error_1to0=...,
+  error_0to1=...)` is the readout of an atom whose bright state scatters
+  photons onto a camera. `readout="model"` reports through its two
+  assignment errors as it does a `DispersiveReadout`'s, and
+  `"model_with_decay"` adds relaxation during the readout window. It has no
+  resonator: IQ points and readout crosstalk from it are refused by name, as
+  is writing it to a system file. The module is loaded only by code that
+  imports it.
 - **A drive line states how fast its output may change and how far its tone
   may move.** `DriveLine(0, max_slew_per_ns=0.2)` lets a drive's envelope
   change by at most 0.2 of full scale per ns on that line, and
@@ -383,10 +579,126 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   as a compiled kernel's are, with the latencies, links and controllers of
   the control system. `schedule=` for a function that is scheduled already
   is refused, and a `pulse.call` on a control system of several controllers
-  is refused by the schedule passes. On a control system with line delays
-  `schedule=` is refused as `load` is without it, in its own words: "load()
-  does not schedule a function on a control system with line delays yet;
-  load on a control system without line delays".
+  is refused by the schedule passes.
+- **`pulse.load` on a control system with line delays.** `load` refused any
+  control system with line delays ("load() keeps the function's schedule,
+  and this control system has line delays, which move it", and with
+  `schedule=` "load() does not schedule a function on a control system with
+  line delays yet"). With `schedule=` the entry is now scheduled as a
+  compiled kernel is and the passes then start each delayed line's
+  operations its delay later; a call on a delayed line runs the passes' copy
+  moved by the delays (`@x.delay3.3`), which `load` writes out. The program
+  is the kernel compiled on that control system: its schedule, export, fine
+  delays (`program.fine_delays`, `fine_delay_ns`) and simulation, in place
+  and with calls, under `asap`, `alap`, `rcp` and `alap_rcp`. Without
+  `schedule=` the schedule as written is in scheduled time (`timed`): `load`
+  writes its calls out, applies the control system's delays to every drive,
+  readout and wait, places the tone changes again where `compile` places
+  them after the delays, and verifies the program, now `placed`, so
+  a branch that starts before a delayed readout ends is refused. A function
+  whose delays are applied already (`placed`, as a compiled program's
+  module on delayed lines is), as the entry or as a function a call runs,
+  is refused by name: which delays it holds is not known. A fine delay the
+  controller does not add is refused as `compile` refuses it.
+- **`pulse.load` of a function that holds a coupling line.** `load` refused
+  any function that fetches a coupling line ("load does not load a function
+  that holds a coupling line yet"). A module that says it holds one
+  (`pulse.coupling_lines`) now loads, and each line gets what `compile`
+  gives a line a kernel fetches: from the control system the controller
+  that drives it, its delay (`CouplingLine.delay_ns`) and its own timestep;
+  for a line driven at its tone (a `pulse.tone` driven on that line alone),
+  the tone's frequency and its following of the qudits' drive tones
+  (`pulse.coupling_tone`) from the quantum system, as a drive line's tone
+  gets its qudit's frequency. What the module states of those, and its marks
+  of the changes the tone follows, are not read. The program is the kernel
+  compiled on that control system: its schedule, lines, check, the starts of
+  its pulses and tone changes, and its simulation, with and without
+  `schedule=` under `asap`, `alap`, `rcp` and `alap_rcp`, in place, in kept
+  loops and in measured ifs, on control systems with and without line
+  delays, a delay of the coupling line itself among them, and on two
+  controllers. Without `schedule=` a pulse on a coupling line starts its own
+  line's delay later, and placed calls are written out first; as for any
+  function loaded as written, a branch on a delayed readout keeps the start
+  the schedule gives it where it still verifies. What `compile` refuses of
+  a coupling line `load` refuses in the same words: a line the control
+  system does not have, a delay off the line's timestep, a `set_phase` or
+  `set_frequency` on a drive tone the line's tone follows, a call handed
+  such a tone, and beside a coupling line a classical call and a value a
+  measurement selects while the program runs (through an `if`'s result, a
+  loop's carried value or a call's argument too). A schedule block or a
+  select whose condition no measurement gives and is not a constant beside
+  a coupling line, and a pulse on a
+  coupling line at another line's tone or at a second tone of its line,
+  are refused by name. Its exports are
+  refused as a compiled program's are. The lines and tones are followed
+  back once for each value, so a function loads in time linear in its
+  pulses.
+- **`simulate_map` of a program that holds a coupling line.** It refused
+  such a program, as it read the drive lines' tones from the export, which
+  holds no pulse on a coupling line. It now reads them from the program's
+  lines: the map is the program's simulation of each state, seen from the
+  tone of each qudit's drive line as it ends (the frequency each line
+  states for its tone, a broadcast line's or a transition's, found by the
+  line itself as the export finds it); a coupling line's tone is no
+  qudit's reference.
+- **`pulse.load` on a controller with a longest program or an instruction
+  memory.** `load` refused any controller with `max_program_duration` or
+  `max_instructions` ("load() does not check a controller's max_instructions
+  or max_program_duration yet"). It now holds the loaded program to both as
+  `compile` holds a compiled one, and a program past either is refused with
+  the error `compile` gives for the same program. The longest program is the
+  schedule, as written or as `schedule=` makes it, to the end of its last
+  operation on the controller's lines, with the lines' delays and the
+  feedback latency a measured branch waits, every round of a kept loop, and
+  the operations of every call, placed in the module or by the schedule,
+  calls of the calibration database among them; a wait whose length an
+  answer sets counts at its highest length.
+- **`max_instructions` counts what the controller holds, and `compile`'s
+  count changed.** `compile` counted the operations the kernel traced
+  (line fetches and waveform constructors among them) and stopped tracing
+  past the limit, naming the loop that unrolled it. It now counts, as
+  `load` does, the events the controller's export lists: each drive,
+  readout, wait, sync, submission and answer the controller takes part in,
+  and each change of a tone the export lists apart from a drive (it folds
+  most into the next drive), every execution of each. A controller
+  that runs loops holds a rolled loop's body once, as `max_pulses` counts it.
+  The count is made on the walk that keeps loops rolled, a loop's body
+  times its rounds, so a kept loop of any length is counted at once; a
+  program that holds a coupling line, which has no export, counts the same
+  events of its check's walk, its tone changes included.
+  A program with more is a `ControllerLimitError`, like the controller's
+  other limits (`12 instructions, a rolled loop's body counted once; the
+  controller holds at most 10`), and `summary(...)["exceeded"]` lists it.
+  The count is made on the scheduled program; the trace has its own limit,
+  below.
+- **A trace holds at most 100,000,000 operations.** A kernel that traces
+  more, a loop unrolled for a very large number of rounds, is a
+  `CompilationError` that names the loop, about how many operations the
+  trace comes to in all, and how to keep it rolled: `the loop over
+  range(0, 1000000000000000) traces more than 100,000,000 operations (about
+  1,000,000,000,000,001 in all: ...); keep it rolled (...), or raise
+  compile(max_traced_operations=...)`. A `range()` loop of many rounds whose body is
+  plain (no `break` or `return`, no Python-level `if`, no attribute or
+  method, no call into a function of the kernel's own) and whose rounds,
+  watched a few at a time once the trace has grown to a few thousand
+  operations, each trace as many operations is refused as soon as those
+  are traced, where its rounds would pass the limit; any other kernel when
+  its trace reaches it. A trace that stays small runs none of this. It holds whatever the control system;
+  `compile(..., max_traced_operations=n)` sets another limit. A loop that
+  stays rolled traces its body once, whatever its rounds.
+- **A program past its controller's longest program is refused in one set
+  of words.** `compile` refused a program whose operations, summed one after
+  the other on every line it takes, passed the limit while it built the
+  module, with "the program lasts more than 1000 cycles, the longest program
+  of the controller (Controller.max_program_duration)" and the code
+  `wrong_argument`. Its schedule now refuses it, with the length it lasts
+  and the code `limit_exceeded`, as for any program past the limit:
+  `kernel 'shot' lasts 1004 cycles, more than controllers[0]'s
+  max_program_duration of 500 ns (1000 cycles); ...`. So is a call whose
+  float wait lengths take it past the limit (an `InvalidValueError` at the
+  call, in the same words), where it said "with these wait lengths the
+  program lasts more than ... op after op". A program past 2**60 cycles, which no schedule
+  counts, names the controller's longest program as well.
 - **`OscillatorModel`: a simulation model that is not named for one device.**
   `cudaq_pulse.quantum_systems.OscillatorModel` simulates qudits as weakly
   nonlinear oscillators coupled by exchange, the physics `TransmonModel`
@@ -540,6 +852,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 - **Glossary page.** A glossary page in the documentation lists words with a
   specific meaning in CUDA-Q Pulse and links to the user guide pages that
   explain them in full.
+- **Visuals page.** A Visuals page under Reference has a card for every
+  animated figure in the documentation, grouped by the part of the docs it
+  is in, and one for every interactive figure (the figures where you pick an
+  option, and the waveform explorer) under Interactive figures. Each card shows the
+  figure's still in both themes and links the section the figure is in.
+  The figure script of the instruction-set limits tutorial now also draws
+  the stills of its decoder animation and its two memory gauges. A test
+  fails when a figure has no card in its group, or a card links a section
+  without its figure or shows another figure's still.
 - **An `if` tests a number that several measurement results chose.** A number the arms of measurement-conditioned ifs or conditional expressions set (`lo = 1 if s0 else 0`, `hi = 2 if s1 else 0`) already took part in arithmetic and in pulse ops, and an `if` on it compiled where one result alone decided it; a test that depends on two or more results, such as `if lo + hi == 2:`, raised `CompilationError` ("would depend on more than one measurement"). It now compiles: the test is evaluated while the kernel traces for each combination of outcomes, and the `if` is traced as the nested ifs on the results that the same condition written on them gives (`if not s0 and s1:`), with the same IR, schedule and export for a single test. A result is not tested where the test comes out the same whichever way it went, given the results tested before it (`lo + hi >= 2` tests `s1` alone). An `if` / `elif` chain or a `match` on such a number tests each result once on the way to an arm: eight arms on a register of three results are eight conditional arms of three tests each. The controller export gains no term: every condition is `is_set` of one readout, as before. What such a number takes is what Python computes on each of its values: `+`, `-`, `*`, `/`, `//`, `%`, `**`, unary minus, `abs`, `min`, `max`, `int`, `float`, `round`, `divmod`, `str`, `isinstance`, pure functions such as `math.sqrt`, methods of the values, the six comparisons and `is`, on ints and floats; `&`, `|`, `^`, `~`, `<<` and `>>` on ints and bools (`if (lo + hi) & 2:`), which raised `CompilationError` or a `TypeError`; `in` and `not in` against a tuple, list, set, frozenset, dict or range of numbers known when the kernel traces (`if lo + hi in (1, 2):`), which raised a `CompilationError` that printed internal names; `and`, `or` and conditional expressions of such numbers; and a test kept in a name, negated, or combined with `and`, `or` and `not`. What Python raises for, for any combination of outcomes, is a `CompilationError` that names the kernel line and the combination by the readouts' numbers, where a bare `ZeroDivisionError`, `OverflowError` or `ValueError` escaped: a division by zero, an overflow, `int()` of a NaN; so are a float in a bitwise operation, a negative shift count, `~` of a bool, and an integer of more than 4,194,304 bits from `**`, `pow()` or `<<`. Such a number has no hash and no text while the kernel traces: as a member of a set or a key of a dict, in a lookup in one, in an f-string or under `%s`, and under `type()`, it gave a constant answer about the tracer's own value (`1 in {lo, hi}` and `str(n) == "2"` were always false) and is now a `CompilationError`, except `str(n)` and `format(n)`, which are the text of each value. The limit of 64 combinations of outcomes per number is unchanged (six results where every combination counts), one operation on three or more such numbers is evaluated for at most 4,096 combinations of their values, and a test that also depends on the answer of a classical call is refused as before. Numbers chosen in two loops that are not one inside the other do not combine, also where a tuple, a list or a conditional expression holds them: that is a `CompilationError`, where an amplitude made from both failed in lowering with a `RuntimeError`.
 - **`summary(program)` and `summary(compiled, *args)`: what a schedule
   takes of each resource, as plain data.** `from cudaq_pulse.summary import
@@ -979,8 +1300,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   a coupling line, a classical call, a kernel with its own `schedule=`
   (compile with `flatten_schedules=True`) and a value a measurement
   selects at run time (each an `UnsupportedError` that says so, even
-  when the line is never used). `pulse.load` does not load a function
-  that holds a coupling line yet, and raises `UnsupportedError`. A placed
+  when the line is never used). A placed
   call (`pulse.call`) may stand beside a coupling line of its caller. A
   coupling line does not cross a call (the call's own check refuses it
   as an argument and as a result), and a function that a call runs
@@ -1321,6 +1641,32 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **Compiling costs the same on any machine from 4 hardware threads up.**
+  Each MLIR context the compiler makes ran its passes on threads of its own,
+  one per hardware thread, and its first compile copied the pass pipeline
+  once per thread: 128 copies on a 128-thread machine, made again each time
+  a context is replaced (every 256 modules by default). Every shared compile
+  context now runs its passes on one pool of at most 4 threads, shared by
+  the whole process and kept for the contexts that come after, so the first
+  compile does the same work on any machine with 4 or more hardware
+  threads, and a module of many functions is still scheduled on several
+  threads. A forked child runs on a pool of its own. The JIT and the text
+  lowerings to QOp and cuDensityMat, whose passes each work on one thread,
+  run in a context of the calling thread's own with no threads at all.
+- **`pulse.load` reads its module once, on the thread that loads.** It parsed
+  the module once for its classical functions, once for its link names and
+  once for the function, and a module that calls a calibration database's
+  definitions was first parsed in a context of its own, resolved and printed
+  back to text with its types and locations: it is now parsed once, and its
+  calls of definitions are resolved in place; a rebind of a length loads a
+  copy of that one read. A loaded module holds its entry and the functions its
+  calls run, which MLIR verified and scheduled side by side on the compile
+  contexts' threads; a load now runs that work in order on the thread that
+  calls it, so that it does the same work in every run. What `load` accepts,
+  refuses and returns is unchanged.
+- The bytecode decoder skips source-position records for CPython's inline
+  caches, reducing peak memory while compiling large kernels. Source spans
+  for instructions are preserved.
 - **`DispersiveReadout(confusion=...)` replaces `error_1to0` and
   `error_0to1`.** The two assignment errors of a qubit are the matrix
   `[[1 - error_0to1, error_0to1], [error_1to0, 1 - error_1to0]]`; the
@@ -2162,6 +2508,180 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **The timeline labels each row with its line's role and qudits, in line order.**
+  `plot_schedule` of a scheduled kernel labelled rows only `line 0`, `line 1`,
+  ... in the order each line first played, so a figure did not say which row
+  was which qudit's line and could reorder between schedules. Rows are now
+  `drive q0`, `readout q0`, `coupling q1-q2` (the line's name for a named
+  line), ordered by line number, links last as before. A plain list of events
+  still draws `line N`.
+- **`pulse.load` of a function that calls many distinct functions takes
+  time linear in their number.** Loading looked up the function each call
+  runs by walking the module, to keep it, to place the call and to write it
+  out, and writing the calls out walked the whole module again for each
+  function it took out, so the time grew with the square of the functions.
+  Each function is now looked up in one table of the module, and the uses
+  of every function are counted in one walk, so the time grows linearly
+  with the number of called functions, with the same program (#671).
+- **alap gives one schedule for a loop, whether its rounds are walked or
+  skipped.** A branch on a readout yields the lines it holds once the
+  outcome reaches their controller, which can be after the program's last
+  operation when its arms hold no pulse. A walked round left that instant
+  out of the makespan, so the backward pass could not fit under it and
+  alap gave the forward schedule; the same loop with its rounds skipped
+  kept the instant and gave an alap schedule that ended a drive after the
+  last operation. The instant now counts as a sync's does, outside a
+  schedule block's body, which keeps its shape: the makespan reaches it,
+  and alap and alap_rcp end no operation after the forward schedule's last
+  one. Two cases still end one after it, by the makespan: a program that
+  holds a schedule block or a call keeps its makespan, as it does for a
+  sync; and where the round under the last operation cannot keep to it,
+  the round scheduled again without it stands, as for a sync, where before
+  the forward schedule stood. Such a program now schedules as alap under
+  both, as its rounds written out do. Under asap and rcp too, a classical
+  barrier after such a branch waits for the outcome: a blocking wait, a
+  variable wait, or a submission on a controller that blocks on calls
+  starts once the branch's lines are there, as it does after a sync.
+  Before, it started before the outcome, except after a loop whose rounds
+  the pass skipped.
+
+- **`pulse.load(..., values=...)` of a function that holds a coupling line,
+  on a controller with limits.** Where the controller stated `supports` or
+  `max_amplitude` and a value the function is given turns a tone (or sets
+  a drive's amplitude) through a call, the load was refused with the
+  export's coupling-line refusal (`this program holds a coupling line,
+  which is not exported ...`). It now loads as the kernel compiles with
+  the same float arguments: each call's values, at load and on
+  `rebind`, are checked by the check of programs that hold a coupling
+  line, and a value past a limit is refused in compile's words.
+- **A condition on answers kept in a name compiles with `not` on the right
+  of `or` or `and`.** `c = x > 0.1 or not n > 3` and then `if c:`, where `n`
+  and `x` are answers of classical calls, crashed Python with a
+  segmentation fault, and so did `and`, a conditional expression and an `if`
+  whose arm sets the name to `not` of a comparison. The `not` made its bit
+  inside the arm of the `or`, and the test after it read that bit where it
+  does not exist. That test now makes the bit itself from the condition the
+  `not` was taken of, so these compile and choose as Python would. A bit
+  made inside an arm from no such condition and tested after it raises a
+  `CompilationError` (#760).
+- **A quantum system at a drift age keeps its calibration definitions.**
+  `drift(qs, age)` of a quantum system with definitions gave one whose
+  `mlir_definitions` was empty and whose `as_dict()` had no
+  `"calibrations"` block, though it equalled `qs`, so `pulse.load` of a
+  call of a definition on its qudits was refused. It now has the
+  definitions of `qs`: `as_dict()` writes them, a call runs them, and
+  drifting it again or pickling it keeps them.
+- **`pulse.load` of a module with a coupling line on a quantum system with
+  calibration definitions.** On a quantum system with definitions, every
+  module that holds a coupling line was refused at parsing
+  (`custom op 'pulse.get_coupling_line' is unknown`), whether or not it
+  called a definition. A module that calls no function is now loaded as on
+  the system without definitions, and one that calls a definition is read
+  with the ops `load` reads it with.
+- **`simulate(handlers=)` and `emulate(handlers=)` refuse a key the program does not
+  call.** A misspelled handler name was kept and never read, so the function's
+  body answered instead, or the later error said the function "has no handler".
+  A key that names no classical function of the program, and no function's
+  template name, now raises `NotFoundError` naming the key and the functions
+  called, with the closest one as a hint, before anything is simulated. A
+  program with no classical call still accepts any mapping.
+- **`export_to_controller()` (format `/1`) and `mlir("qop" | "cudm" | "llvm")` raise
+  `InvalidValueError` for unresolved float parameters.** They raised a bare
+  `ValueError`, while `export_to_controller(version=2)` and `simulate` already
+  raised `InvalidValueError` for the same check, with the same message.
+  `InvalidValueError` is a `ValueError`, so `except ValueError` keeps working.
+- **`backends.unregister(name)` refuses a name that is not a `str`.** `register` and
+  `get` raised `InvalidTypeError` for such a name, but `unregister` silently
+  accepted a number, `None` or bytes, and raised a bare `TypeError` for a list
+  once any backend was registered. It now raises the same `InvalidTypeError`
+  before it touches the registry. An unregistered `str` still does nothing.
+- **`EstimateLog` checks what it records and what it reads back.**
+  `record` stored an iteration or a name of any type, and failed inside
+  `float()` for a value that is not a number; it now raises
+  `InvalidTypeError` naming the estimate and the argument
+  (`t1_us must be a number, got 'fast'`), as `ParameterStore.set` does, and
+  stores the optional numbers as floats like the value. `from_json` failed
+  inside the dataclass for text it did not expect; it now raises
+  `InvalidValueError` for text that is not a JSON array of objects, or an
+  estimate with a field missing or one an `Estimate` does not have, naming
+  its position (`estimate 0 has no "value"`).
+- **`python -m cudaq_pulse.doctor --system` says "1 qudit".** The summary line
+  always wrote "qudits", so a system file with one qudit read "with 1 qudits".
+  It now uses the same singular as the process line. The module docstring also
+  described `--system` twice; it now does so once, with the exit rule the code
+  follows.
+- **A time with a NumPy array and `+`, `-` or `/` is a `UnitError`.** With
+  the array on either side, the message names the time and the operation.
+  `+` raised NumPy's "truth value of an array is ambiguous" `ValueError`,
+  and `-` and `/` a `TypeError` that did not mention times.
+- **`doctor --setup-editor` reads every way of writing a table's header.** A
+  `pyproject.toml` whose `[tool.mypy]` or `[tool.ruff]` header had a comment
+  after it, or spaces inside the brackets, ended in a bare `AssertionError`;
+  it now gets the same change as a plain header. A table with no header of its
+  own (dotted keys) is reported with the line to add by hand, and the command
+  exits 1.
+- **A backend factory may use the registry.** `backends.get` no longer holds
+  the registry's lock while it calls a registered factory, so a factory that
+  calls `backends.available` or `backends.get` returns instead of hanging,
+  and a slow one no longer makes other threads wait. Threads that ask for a
+  new name at once may each call its factory; all get the same backend.
+- **Placing the phase changes of a kept loop takes time in proportion to
+  its rounds.** When a kept loop is written out round by round and each
+  round adds to a phase it carries, by a fixed step or by a measured
+  outcome, placing each round's phase change looked back through the
+  additions of every earlier round for the readouts the phase depends on and
+  when their outcomes are in, so this step took time that grew with the
+  square of the rounds. Each value's readouts, and when their outcomes are
+  in, are now found once, and the schedule is the same.
+- **`get_drive_line(q, line=...)` names the qudit and its lines when no
+  line has that name.** On a control system none of whose lines has a
+  name, transition or Rabi scale, or with no control system,
+  `get_drive_line(q, line="x")` and `get_readout_line(q, line="x")` were
+  refused with only `get_drive_line: keyword-only parameters`. Where a
+  line has one of those, a name that no line has was refused with the
+  control system's names but without naming the qudit. Both now say which
+  qudit has no line of that name, and then the names of its own lines;
+  or that its line has no name, which `get_drive_line(q)` takes, and the
+  declaration to add a name to; or that no line of that role reaches the
+  qudit; or that the quantum system has no control system. The names the
+  control system has follow.
+- **A control system without controllers holds programs to its
+  `max_concurrent_drives` and `max_concurrent_readouts`.** Only a system
+  with a controller checked them: on `ControlSystem(max_concurrent_drives=1)`
+  alone, given to `compile` or `load` or as the quantum system's own,
+  `schedule="asap"` placed two drives at cycle 0 and gave no error, and a
+  schedule written that way loaded as written, where with a `Controller`
+  the drives were placed as `"rcp"` places them, at 0 and 40, and the
+  written schedule was refused. The limits now hold with controllers or
+  without, for `compile` and `load` alike, as the `load` docstring says:
+  under `"asap"` and `"alap"` a program placed past them is placed as
+  `"rcp"` and `"alap_rcp"` place it (`program.options.schedule` names that
+  policy), a schedule kept as it is (`load` of a scheduled function, a call
+  whose values move its pulses) fails with `ControllerLimitError`, whose
+  message says the program does not fit the control system, and
+  `controller.check(program)` lists them. An `"asap"` or `"alap"` program
+  whose idle-replacement fill (`replace_idle`) plays past the lanes is
+  refused, as on a control system with one controller, where it was
+  filled and played past them. The scheduling guide's policy comparison
+  shows `"asap"` and `"alap"` on a control system with no lanes for their
+  own placement.
+- **A bare `round_duration(...)` in a kernel says to write
+  `pulse.round_duration(...)`.** It is not a pulse operation, so the call
+  raised `unknown pulse op: round_duration` and named nothing to write
+  instead. The error now says to write `pulse.round_duration(...)`, which
+  is not a bare name in a kernel. A misspelled operation still gets the
+  suggestion it got before (#610).
+- **A program with about 1,000 measured rounds simulates (Fixed #674).**
+  `simulate` walked the measurement tree with one Python call per measured
+  round, and raised `RecursionError` past the interpreter's recursion limit.
+  The walk is now iterative; a seed draws the same shots as before.
+- **A tone change on lines with a delay is made by the drive that plays
+  with it (Fixed #682).** Where a tone was driven on another qudit's line
+  whose delay was larger than its own line's, its change could be placed
+  after the drive that plays with it. Each line's timeline now starts its
+  delay late: a change is made where its line reaches it on that timeline
+  (after a sync, the sync's delay on that line; before any op, the line's
+  delay), and never later than the drive or readout that plays with it.
 - **Measured arms that leave 0.0 and -0.0 give each its own.** The arms of
   a measurement-conditioned if that set a name to `0.0` and `-0.0`, or
   return them (`if result: return 0.0`, then `return -0.0`), gave the first
@@ -2227,6 +2747,26 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   found directly, and Python's cyclic collector waits while a program is
   traced and built: it walked the growing trace several times over and found
   nothing to free. The MLIR, schedule and exports are unchanged. Fixed #665.
+- **A pumped kept loop of any length after another is placed.** A Z that a
+  pump follows in a kept loop is checked against where the loop's rounds
+  written out place it. That check followed a line back through at most 64
+  syncs, so a kept loop of 64 or more rounds after another such loop was
+  marked `pulse.unplaced` ("where the rounds written out place it at other
+  times in some rounds") and refused by `pulse.simulate`, and so was a kept
+  loop of more than 4,096 rounds. The check now finds each time it compares
+  in every round at once, as the latest of affine functions of the loops'
+  rounds (what a kept loop carries in closed form), and places the Z when
+  the set of rounds where the rounds written out place it elsewhere is empty
+  (MLIR's Presburger library). It answers exactly or not at all (below),
+  still refuses a loop whose rounds place the Z at other times, and takes
+  the same time at a million rounds as at a thousand, the issue's round 16
+  loops deep included. With 64 rounds or fewer in all, each round is walked
+  as before. With more, a check the affine functions cannot answer (more
+  than 512 of them in a value, iter args whose walks take more than 4,096
+  steps to repeat, more than 4,096 cells of rounds, a period over 64, or a
+  condition on two loops' rounds) is refused as not known ("where the check
+  does not find where the rounds written out place it") rather than walked
+  round by round. Fixed #664.
 
 - **A long program that changes a tone no drive plays with compiles in time
   linear in its length.** Scheduling placed each phase or frequency change by
@@ -2237,6 +2777,70 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   value's answer is now found once; 6,400 rounds compile in 0.5 s, with the
   same MLIR, schedule and exports. Fixed #648.
 
+- **Two kinds of loop on controllers of several grids are scheduled in the
+  same time for any number of rounds.** The schedule passes skipped a loop's
+  rounds once they repeated only when each round moved by whole steps of
+  every controller's grid, and compared the lanes of several controllers
+  lane by lane. A loop whose lines moved by whole steps of their own grids
+  only (lines on a 3-cycle grid by 66 cycles a round among controllers of
+  grids 4, 3 and 5), and one whose drive lanes took turns from round to
+  round under `rcp` or `alap_rcp` on controllers whose starts are known
+  exactly (no `start_uncertainty_cycles`), were gone through round by
+  round, kept calls or not, in time that grew with the rounds. Each now
+  takes as long at 10**8 rounds as at 100, with the same schedule. A loop
+  whose lines wait for an outcome read on a controller of another grid is
+  still gone through round by round, and so is one whose lines move by
+  whole steps of their own grids only when fewer than four rounds are left
+  to skip: skipping them takes longer than going through them. Where this
+  change skips rounds, they are written as going through every round
+  writes them; a loop whose drive lanes take turns, which was regrouped,
+  is now written as going through every round writes it, its operations at
+  the same cycles, and so is a loop that was already skipped but written
+  another way.
+
+- **A loop whose drive lanes swap from round to round on controllers whose
+  starts may differ is scheduled in the same time for any number of
+  rounds.** Where the controllers' starts are known only to some cycles
+  (`start_uncertainty_cycles`: a clock skew, or no shared reference clock),
+  a lane another controller held last is free only as long after it as the
+  two starts may be apart, so the schedule passes compare a loop's lanes
+  with the controller that held each. Under `rcp` and `alap_rcp` the two
+  drive lanes of a loop on several controllers often swap at every round,
+  and such a loop was gone through round by round, kept calls or not, in a
+  time that grew with its rounds. Once its lanes and their controllers
+  repeat every few rounds, the passes skip the rounds after, as on one
+  controller: such a loop alone, or two such loops in a row under `rcp`,
+  takes as long at 10**8 rounds as at 100, with the same schedule. Two such
+  loops in a row under `alap_rcp` are still gone through round by round, in
+  a time that grows with their rounds, as before this change. Where a
+  readout line's hold, a sync, or the outcome a branch on a readout waits
+  for ends after the last operation, the backward pass of `alap_rcp`, bounded by that last end,
+  still goes through such a loop round by round. One whose rounds move by
+  whole steps of its own controllers' grids only every few rounds (an `h` on
+  a 4-cycle grid and an `x` on a 3-cycle grid among grids 4, 3 and 5, four
+  rounds at a time) is first regrouped into that many rounds, and written
+  so, under `rcp` or `alap_rcp`: where its body holds no loop, branch or
+  readout, it is in no loop and, under `alap_rcp`, no loop follows it, its
+  rounds are whole runs, its lanes, their controllers and its times already
+  moved alike over its last few runs, rounds enough are left for the
+  regrouped loop to reach its lanes, and few rounds were gone through before
+  it in the round of scheduling against those left; until a pass has skipped
+  the regrouped rounds once, a pass that goes through them instead puts the
+  loop back as it was. A loop whose lanes and controllers never repeat
+  (under a `switch_penalty`, for one) is still gone through round by round:
+  its lanes are compared with their controllers over at most 4 × (2(d·r + d
+  + r) + 2) of its rounds, with d drive and r readout lanes (48 rounds for
+  two drive lanes and one readout lane), in each direction of each round of
+  scheduling, then no longer. The backward pass of `alap` and `alap_rcp` no
+  longer bounds its operations by the forward schedule's last end only
+  because the forward pass skipped a loop's rounds to its end, as it carries
+  their ends: the schedule is the same, and the bound made a backward pass
+  that goes through the rounds slower.
+
+- **`classical.random_index` raises `InvalidTypeError` for non-integer `n`.**
+  Passing a string, float, boolean, or `None` previously raised
+  `InvalidValueError`; it now raises `InvalidTypeError`, while NumPy integer
+  scalars such as `np.int64(4)` continue to work (#568).
 - **`simulate` with a NumPy `t_end` no longer warns "overflow encountered
   in scalar divide".** Each drive term that plays throughout raised one
   `RuntimeWarning`, while a Python float was silent; the states were already
@@ -4576,6 +5180,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   ns in examples 19 and 20), where it was the nearest cycle. The Uhrig
   sequence of `examples/13_dynamical_decoupling.py` places its pulses with
   `pulse.round_duration`, which changes nothing on such a line.
+- **`shape_key`, `shape_known` and `sample_waveform` refuse a waveform node
+  with malformed fields by name.** A node with a shape whose fields were not
+  those of an exported waveform failed inside them: a `"scale"` or `"neg"`
+  without an operand under `"of"` with `KeyError` or `IndexError`,
+  parameters that are not a mapping with `AttributeError`, and samples or
+  operands that are not a list with a bare `TypeError`. They now raise
+  `InvalidValueError` for a missing operand and `InvalidTypeError` for a
+  field of the wrong type, the same from each, naming the node and the
+  field. Well-formed nodes give the same keys and samples as before.
 ## [0.1.0] - 2026-11-13
 
 The first public release, a research preview: APIs, dialects and numerical

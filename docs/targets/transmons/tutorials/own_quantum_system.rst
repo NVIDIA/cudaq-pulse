@@ -129,6 +129,8 @@ the quantum system worked out.
 That amplitude turns the qubit by π. Its π/2 pulse, ``pulse.gates.X90``, is
 the same pulse at half the amplitude.
 
+.. _own-quantum-system-run:
+
 Run a kernel on it
 ------------------
 

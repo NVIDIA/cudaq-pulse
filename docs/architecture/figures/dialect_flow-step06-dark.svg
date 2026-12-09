@@ -1,0 +1,320 @@
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+-->
+<svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="408.90pt" height="305.13pt" viewBox="0 0 408.90 305.13" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <title id="title">The dialects and passes, step 6 of 6: On to the GPU</title>
+ <desc id="desc">Step 6 of 6, the whole path, the steps before it muted. A @pulse.kernel function becomes the pulse dialect, unscheduled, through pulse.compile, with the classical and simulation dialects beside it; the system file's calibrations join it through pulse.load and pulse::makeCallee; passes= and pulse-schedule-* make it scheduled, timed or placed. From there pulse-expand-calls and the controller export lead to a controller backend, and pulse-to-qop leads to qop. Now qop-to-cudm writes the cudm calls that build the operator and evolve the state, and cudm-to-llvm lowers them to the llvm dialect, calls into the cuDensityMat runtime that the JIT links.</desc>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 305.13
+L 408.90 305.13
+L 408.90 0
+L 0 0
+L 0 305.13
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 27.14 33.37
+L 159.94 33.37
+Q 163.29 33.37 163.29 30.04
+L 163.29 13.41
+Q 163.29 10.08 159.94 10.08
+L 27.14 10.08
+Q 23.79 10.08 23.79 13.41
+L 23.79 30.04
+Q 23.79 33.37 27.14 33.37
+L 27.14 33.37
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 127.58 94.35
+L 282.70 94.35
+Q 286.05 94.35 286.05 91.02
+L 286.05 74.39
+Q 286.05 71.07 282.70 71.07
+L 127.58 71.07
+Q 124.23 71.07 124.23 74.39
+L 124.23 91.02
+Q 124.23 94.35 127.58 94.35
+L 127.58 94.35
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 13.19 94.35
+L 81.82 94.35
+Q 85.17 94.35 85.17 91.02
+L 85.17 74.39
+Q 85.17 71.07 81.82 71.07
+L 13.19 71.07
+Q 9.84 71.07 9.84 74.39
+L 9.84 91.02
+Q 9.84 94.35 13.19 94.35
+L 13.19 94.35
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 328.46 94.35
+L 397.09 94.35
+Q 400.44 94.35 400.44 91.02
+L 400.44 74.39
+Q 400.44 71.07 397.09 71.07
+L 328.46 71.07
+Q 325.11 71.07 325.11 74.39
+L 325.11 91.02
+Q 325.11 94.35 328.46 94.35
+L 328.46 94.35
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke-dasharray: 4,2; stroke-dashoffset: 0; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 250.34 33.37
+L 383.14 33.37
+Q 386.49 33.37 386.49 30.04
+L 386.49 13.41
+Q 386.49 10.08 383.14 10.08
+L 250.34 10.08
+Q 246.99 10.08 246.99 13.41
+L 246.99 30.04
+Q 246.99 33.37 250.34 33.37
+L 250.34 33.37
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 116.42 155.34
+L 293.86 155.34
+Q 297.21 155.34 297.21 152.01
+L 297.21 135.38
+Q 297.21 132.05 293.86 132.05
+L 116.42 132.05
+Q 113.07 132.05 113.07 135.38
+L 113.07 152.01
+Q 113.07 155.34 116.42 155.34
+L 116.42 155.34
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 13.19 224.64
+L 168.31 224.64
+Q 171.66 224.64 171.66 221.31
+L 171.66 204.68
+Q 171.66 201.35 168.31 201.35
+L 13.19 201.35
+Q 9.84 201.35 9.84 204.68
+L 9.84 221.31
+Q 9.84 224.64 13.19 224.64
+L 13.19 224.64
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 32.72 285.62
+L 148.78 285.62
+Q 152.13 285.62 152.13 282.29
+L 152.13 265.66
+Q 152.13 262.33 148.78 262.33
+L 32.72 262.33
+Q 29.37 262.33 29.37 265.66
+L 29.37 282.29
+Q 29.37 285.62 32.72 285.62
+L 32.72 285.62
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 278.24 208.00
+L 360.82 208.00
+Q 364.17 208.00 364.17 204.68
+L 364.17 188.04
+Q 364.17 184.72 360.82 184.72
+L 278.24 184.72
+Q 274.89 184.72 274.89 188.04
+L 274.89 204.68
+Q 274.89 208.00 278.24 208.00
+L 278.24 208.00
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke-dasharray: 4,2; stroke-dashoffset: 0; stroke: #5a6066; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_11">
+    <path d="M 278.24 249.58
+L 360.82 249.58
+Q 364.17 249.58 364.17 246.26
+L 364.17 229.62
+Q 364.17 226.30 360.82 226.30
+L 278.24 226.30
+Q 274.89 226.30 274.89 229.62
+L 274.89 246.26
+Q 274.89 249.58 278.24 249.58
+L 278.24 249.58
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke-dasharray: 6.4,3.2; stroke-dashoffset: 0; stroke: #8fb8e8; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_12">
+    <path d="M 278.24 291.16
+L 360.82 291.16
+Q 364.17 291.16 364.17 287.84
+L 364.17 271.20
+Q 364.17 267.88 360.82 267.88
+L 278.24 267.88
+Q 274.89 267.88 274.89 271.20
+L 274.89 287.84
+Q 274.89 291.16 278.24 291.16
+L 278.24 291.16
+z
+" clip-path="url(#p4fa800e750)" style="fill: none; stroke-dasharray: 6.4,3.2; stroke-dashoffset: 0; stroke: #8fb8e8; stroke-width: 1.6; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="93.54" y="23.93" transform="rotate(-0 93.54 23.93)">@pulse.kernel function</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="205.14" y="84.92" transform="rotate(-0 205.14 84.92)">pulse, unscheduled</text>
+   </g>
+   <g id="text_3">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="47.50" y="84.92" transform="rotate(-0 47.50 84.92)">classical</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="362.77" y="84.92" transform="rotate(-0 362.77 84.92)">simulation</text>
+   </g>
+   <g id="patch_13">
+    <path d="M 95.44 34.55
+Q 149.34 52.22 202.28 69.58
+" style="fill: none; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 199.42 66.74
+L 202.28 69.58
+L 198.30 70.16
+z
+" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="143.76" y="54.30" transform="rotate(-0 143.76 54.30)">pulse.compile</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="316.74" y="23.93" transform="rotate(-0 316.74 23.93)">system file: calibrations</text>
+   </g>
+   <g id="patch_14">
+    <path d="M 314.83 34.55
+Q 260.94 52.22 207.99 69.58
+" style="fill: none; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 211.97 70.16
+L 207.99 69.58
+L 210.85 66.74
+z
+" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_7">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #b4bac1" x="266.52" y="54.30" transform="rotate(-0 266.52 54.30)">pulse.load, pulse::makeCallee</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="205.14" y="145.90" transform="rotate(-0 205.14 145.90)">pulse, scheduled: timed or placed</text>
+   </g>
+   <g id="patch_15">
+    <path d="M 205.14 96.90
+Q 205.14 113.20 205.14 128.49
+" style="fill: none; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 206.94 124.89
+L 205.14 128.49
+L 203.34 124.89
+z
+" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="199.56" y="115.28" transform="rotate(-0 199.56 115.28)">passes=, then pulse-schedule-*</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="90.75" y="215.20" transform="rotate(-0 90.75 215.20)">pulse and classical, calls written out</text>
+   </g>
+   <g id="text_11">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="90.75" y="276.18" transform="rotate(-0 90.75 276.18)">a controller backend</text>
+   </g>
+   <g id="patch_16">
+    <path d="M 203.28 156.62
+Q 147.95 178.34 93.55 199.70
+" style="fill: none; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 97.56 200.06
+L 93.55 199.70
+L 96.24 196.71
+z
+" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_12">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="142.36" y="180.42" transform="rotate(-0 142.36 180.42)">pulse-expand-calls</text>
+   </g>
+   <g id="patch_17">
+    <path d="M 90.75 227.19
+Q 90.75 243.48 90.75 258.78
+" style="fill: none; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 92.55 255.18
+L 90.75 258.78
+L 88.95 255.18
+z
+" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_13">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="85.17" y="245.56" transform="rotate(-0 85.17 245.56)">the controller export</text>
+   </g>
+   <g id="text_14">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="319.53" y="198.57" transform="rotate(-0 319.53 198.57)">qop</text>
+   </g>
+   <g id="patch_18">
+    <path d="M 207.08 156.37
+Q 262.34 170.03 316.61 183.44
+" style="fill: none; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 313.55 180.83
+L 316.61 183.44
+L 312.69 184.33
+z
+" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_15">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #b4bac1" x="267.91" y="163.23" transform="rotate(-0 267.91 163.23)">pulse-to-qop</text>
+   </g>
+   <g id="text_16">
+    <text style="font-weight: 700; font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #eeeeee" x="319.53" y="240.15" transform="rotate(-0 319.53 240.15)">cudm</text>
+   </g>
+   <g id="text_17">
+    <text style="font-weight: 700; font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #eeeeee" x="319.53" y="281.73" transform="rotate(-0 319.53 281.73)">llvm</text>
+   </g>
+   <g id="patch_19">
+    <path d="M 319.53 210.56
+Q 319.53 217.15 319.53 222.40
+" style="fill: none; stroke: #8fb8e8; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 321.33 218.80
+L 319.53 222.40
+L 317.73 218.80
+z
+" style="fill: #8fb8e8; stroke: #8fb8e8; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_18">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="325.11" y="219.23" transform="rotate(-0 325.11 219.23)">qop-to-cudm</text>
+   </g>
+   <g id="patch_20">
+    <path d="M 319.53 252.14
+Q 319.53 258.73 319.53 263.98
+" style="fill: none; stroke: #8fb8e8; stroke-width: 1.2; stroke-linecap: round"/>
+    <path d="M 321.33 260.38
+L 319.53 263.98
+L 317.73 260.38
+z
+" style="fill: #8fb8e8; stroke: #8fb8e8; stroke-width: 1.2; stroke-linecap: round"/>
+   </g>
+   <g id="text_19">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="325.11" y="260.81" transform="rotate(-0 325.11 260.81)">cudm-to-llvm</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p4fa800e750">
+   <rect x="4.26" y="2.88" width="401.76" height="299.37"/>
+  </clipPath>
+ </defs>
+</svg>

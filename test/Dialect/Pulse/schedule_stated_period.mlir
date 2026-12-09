@@ -10,11 +10,11 @@
 // RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=1" --pulse-verify > /dev/null
 // RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=1 alap" --pulse-verify > /dev/null
 
-// A loop that states its period (pulse.period_cycles) holds each round to
-// [T + k * period, T + (k + 1) * period) on the lines its body uses: the
-// policy places the round inside that span, the rest of it is idle, and
-// every line the body uses leaves the loop at T + trips * period. A line the
-// body does not use is not touched.
+// A loop that states its period (pulse.period_cycles) starts each round one
+// period after the one before; each op of its body repeats every period, a
+// round may run on while the next starts on other lines, and each line
+// leaves the loop once its last round is done with it. A line the body does
+// not use is not touched.
 
 !d = !pulse.drive_line
 !t = !pulse.tone
@@ -45,22 +45,22 @@ func.func private @y(%d: !d, %t: !t) -> (!d, !t) attributes {pulse.length_cycles
 // CHECK: scf.for
 // ASAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 72>, start_cycles = 0 : i64}>
 // ASAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 72>, start_cycles = 0 : i64}>
-// ALAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 72>, start_cycles = 32 : i64}>
-// ALAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 72>, start_cycles = 56 : i64}>
+// ALAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 72>, start_cycles = 0 : i64}>
+// ALAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 72>, start_cycles = 48 : i64}>
 // RCP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 72>, start_cycles = 0 : i64}>
 // RCP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 72>, start_cycles = 40 : i64}>
-// ALAPRCP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 72>, start_cycles = 16 : i64}>
-// ALAPRCP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 72>, start_cycles = 56 : i64}>
+// ALAPRCP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 72>, start_cycles = 0 : i64}>
+// ALAPRCP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 72>, start_cycles = 40 : i64}>
 // CHECK: } {pulse.period_cycles = 72 : i64}
+// Line a leaves after its last round's x, at 184; line b after its y, at 160.
 // ASAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, start_cycles = 0 : i64}>
-// ASAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, start_cycles = 216 : i64}>
-// ASAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, start_cycles = 216 : i64}>
-// ALAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, start_cycles = 216 : i64}>
-// ALAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, start_cycles = 240 : i64}>
+// ASAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, start_cycles = 184 : i64}>
+// ASAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, start_cycles = 160 : i64}>
+// ALAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, start_cycles = 184 : i64}>
+// ALAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, start_cycles = 208 : i64}>
 // RCP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, start_cycles = 216 : i64}>
 // RCP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, start_cycles = 256 : i64}>
 // CHECK-NOT: pulse.schedule_block
-// CHECK-NOT: pulse.round_of_period
 func.func @calls(%qa: !pulse.qudit, %qb: !pulse.qudit, %qc: !pulse.qudit) {
   %a, %at = pulse.get_drive_line %qa : (!pulse.qudit) -> (!d, !t)
   %b, %bt = pulse.get_drive_line %qb : (!pulse.qudit) -> (!d, !t)
@@ -84,14 +84,14 @@ func.func @calls(%qa: !pulse.qudit, %qb: !pulse.qudit, %qc: !pulse.qudit) {
 // CHECK: scf.for
 // ASAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 // ASAP: pulse.drive {{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
-// ALAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 64>, start_cycles = 24 : i64}>
+// ALAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 // ALAP: pulse.drive {{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 64>, start_cycles = 48 : i64}>
 // RCP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 // RCP: pulse.drive {{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 64>, start_cycles = 40 : i64}>
 // CHECK: } {pulse.period_cycles = 64 : i64}
 // ASAP: pulse.drive {{.*}}<{duration_cycles = 16 : i64, start_cycles = 0 : i64}>
-// ASAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 192 : i64}>
-// ASAP: pulse.drive {{.*}}<{duration_cycles = 16 : i64, start_cycles = 192 : i64}>
+// ASAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 168 : i64}>
+// ASAP: pulse.drive {{.*}}<{duration_cycles = 16 : i64, start_cycles = 144 : i64}>
 // CHECK-NOT: pulse.schedule_block
 func.func @in_place(%qa: !pulse.qudit, %qb: !pulse.qudit, %qc: !pulse.qudit) {
   %a, %at = pulse.get_drive_line %qa : (!pulse.qudit) -> (!d, !t)
@@ -117,12 +117,12 @@ func.func @in_place(%qa: !pulse.qudit, %qb: !pulse.qudit, %qc: !pulse.qudit) {
   return
 }
 
-// A loop that states its period inside one that does not: 3 rounds of 48
-// take 144 cycles of each outer round.
+// A loop that states its period inside one that does not: 3 rounds of 48,
+// the last done with line a at 136.
 // CHECK-LABEL: func.func @nested(
-// ASAP: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 160, 48>, start_cycles = 0 : i64}>
+// CHECK: pulse.call @x({{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 152, 48>, start_cycles = 0 : i64}>
 // CHECK: } {pulse.period_cycles = 48 : i64}
-// ASAP: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 160>, start_cycles = 144 : i64}>
+// CHECK: pulse.call @y({{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 152>, start_cycles = 136 : i64}>
 func.func @nested(%qa: !pulse.qudit, %qb: !pulse.qudit) {
   %a, %at = pulse.get_drive_line %qa : (!pulse.qudit) -> (!d, !t)
   %b, %bt = pulse.get_drive_line %qb : (!pulse.qudit) -> (!d, !t)

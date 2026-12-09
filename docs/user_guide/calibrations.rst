@@ -31,14 +31,21 @@ under its name, as the text of a module of one ``func.func``:
 A definition's text is a string or a list of its lines. The function is a
 function of the qudits it plays on, and of the ``f64`` and ``i64`` values it
 reads, in any order. It gets its lines from its qudits
-(``pulse.get_drive_line``, ``pulse.get_readout_line``), and it is scheduled
+(``pulse.get_drive_line``, ``pulse.get_readout_line``, and
+``pulse.get_coupling_line`` of one or more of them in a module that says
+``pulse.coupling_lines``), and it is scheduled
 on its own: it is marked ``pulse.schedule_state =
 #pulse.schedule_state<timed>``, and each drive, readout, wait and change of a
 tone's phase or frequency states its start and its length in cycles of the
 quantum system's program clock. It holds drives, readouts, waits, syncs,
-changes of a tone's phase or frequency, and the values they read; no loop,
-branch, call or classical operation. A readout definition may return the
-measurements its readouts make.
+changes of a tone's phase or frequency, pulses on coupling lines at baseband
+(``pulse.drive_baseband``), and the values they read; no loop, branch, call
+or classical operation, and no pulse on a coupling line at a tone yet. A
+readout definition may return the measurements its readouts make. A gate
+made by a flux pulse, such as a CZ that drives a coupler and one qudit's own
+tuning and turns both drive tones, is one definition: a program calls it
+with the coupling lines of its qudits, which the call is checked to hand it
+(:doc:`../architecture/calibration_database`).
 
 ``QuantumSystem.load`` and ``QuantumSystem.from_dict`` check every
 definition and refuse, by its path in the file, one that does not parse, is
@@ -154,7 +161,11 @@ system's numbers.
    readout 40 64
 
 The calls are placed by the schedule passes as any call is
-(:doc:`compilation`, "Loading a scheduled function"). A call that passes
+(:doc:`compilation`, "Loading a scheduled function"). On a controller with
+a longest program (``max_program_duration``) the shot is held to it with
+each call's operations where the call places them, as the shot with the
+gates written in place is, and refused past it with the error ``compile``
+gives. A call that passes
 other types than the definition takes, or of a name that is neither a
 function of the module nor a definition of the system, is refused. A
 module that holds its own function of a definition's name runs it only
@@ -173,11 +184,10 @@ Swap a gate's definition
 ------------------------
 
 A recalibration gives a gate a new definition. ``rebind_definitions`` gives
-the program with it, by the name the module calls, as a new program: the
-function is loaded again from the module it was loaded from, with its
-values as they are and its policy, so the result is what a fresh
-``pulse.load`` with the new definition in the block gives. Here ``x`` takes
-64 cycles, and the readout follows it:
+the program with it, by the name the module calls, as a new program, with
+its values as they are and its policy: what a fresh ``pulse.load`` with the
+new definition in the block gives. Here ``x`` takes 64 cycles, and the
+readout follows it:
 
 .. code-block:: python
 
@@ -193,17 +203,26 @@ values as they are and its policy, so the result is what a fresh
    drive 0 64
    readout 64 64
 
+The module is not read again. The first swap of a program reads it once,
+as ``load`` reads it, and the program and the programs its swaps and
+rebinds give keep that read: a swap makes the functions of the changed
+definitions alone. A new definition with the timing of the one it replaces
+(the same operations on the same lines, at the same starts and lengths,
+whatever they play and at whatever phase or frequency) leaves every call
+where it is, and nothing is scheduled again once a swap of the program has
+kept its schedule; one that changes a length schedules the program again,
+as ``rebind`` does for a value that sets a length.
+
 The program it is called on keeps its definitions. A swap is taken by a
 program loaded with ``schedule=``, for a name its calls run as a
 definition: a function the module holds itself is not swapped, as ``load``
 runs a module function of a definition's name only where it is the
-function the definition makes. Its loops keep their periods. A loop
-that states its period (:ref:`scheduling-stated-period`) keeps it, and a
-round that no longer fits is refused, naming the loop. A loop kept as a
-loop whose operations all repeated at one period keeps that one, as if it
-stated it: a shorter round is padded to it, and a longer one is refused,
-naming the loop. A loop whose operations repeated at periods of their own,
-which the swap would change, is refused: state its period. A name the
+function the definition makes. The result is exactly a fresh ``load``:
+a loop that states its period (:ref:`scheduling-stated-period`) keeps it,
+a shorter round padded to it and a longer one refused, naming the loop.
+Every other loop's rounds, and what follows them on every line, take the
+time the new definitions need, as a fresh ``load`` places them, and a swap
+back to the old definitions gives the program again. A name the
 module does not call, and a definition that is not one or that takes other
 values than its calls pass, are refused too.
 
@@ -260,20 +279,8 @@ object library ``CudaqPulseDefinitions``.
 
 The function takes the definition's values, then each line the definition
 gets with its tone, qudit by qudit, and returns the lines and tones,
-followed by what the definition returns. It keeps the definition's schedule
-and records its length. Its name is the definition's and a digest of the
-function itself: the same definition gives the same name in every process
-and on every platform, whatever else the module holds, and calls of one
-definition share one function. The digest follows MLIR's printer, so a new
-MLIR (an LLVM update) or a change to the dialect's printed form can rename
-the functions; the lit tests of the step state the digests, so that such a
-change shows there. Where a definition reads out a qudit whose
-controller has a drive line for it, the function takes the qudit's drive
-line as well and syncs it with the readout line before the first readout;
-the lines each qudit has are an argument of ``makeCallee``, which
-``pulse.load`` takes from the control system. ``cudaq-pulse-opt --pulse-make-callees`` makes
-the function of each private function of qudits in a module. Where the
-function has more pulses at once than a controller may run, the schedule
-passes run its copy under the limits, named after it: ``cx`` drives two
-lines at once, so under one drive at once its calls run
-``@cx.2fddadb8.limit1.1``.
+followed by what the definition returns; its name is the definition's and a
+digest of the function itself. :doc:`../architecture/calibration_database`
+gives the rules of the step, and the copies of the function the schedule
+passes run where it cannot run as written: ``cx`` drives two lines at once,
+so under one drive at once its calls run ``@cx.2fddadb8.limit1.1``.

@@ -106,6 +106,8 @@ Read first: :doc:`targets/transmons/tutorials/own_quantum_system`.
   in development).
 - Reference: :doc:`api/quantum_systems`,
   :doc:`api/quantum_system_components`.
+- The device's gates as Pulse MLIR in its system file, called by name, have
+  a section of their own: :doc:`tutorials/by_use_case/calibration_database`.
 - Examples: :example:`22_runtime_qudits.py`,
   :example:`23_define_a_qpu.py`.
 
@@ -147,7 +149,8 @@ tutorial.
   ancilla).
 - Guide: :doc:`simulation/index` (the section's own page),
   :doc:`user_guide/gpu_execution`, :doc:`targets/cat_qubits/target` (the
-  cat-qubit target, in development).
+  cat-qubit target, in development), :doc:`targets/neutral_atoms/target`
+  (atoms and their Rydberg blockade, in development).
 - Reference: :doc:`api/simulation`.
 - Examples: :example:`transmon/transmon_surface17_rabi.py`,
   :example:`transmon/transmon_surface17_evolve_gpu.py`,

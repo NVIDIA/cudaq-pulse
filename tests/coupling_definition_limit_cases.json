@@ -1,0 +1,979 @@
+{
+"cases": [
+{
+"case": "r1/case_1020.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 12 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 12 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 8 : i64\n    %u3 = pulse.duration_from_int %n3 : (i64) -> !pulse.duration\n    %v3 = pulse.wait %v2, %u3 <{duration_cycles = 8 : i64, start_cycles = 16 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 8 : i64, start_cycles = 24 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n5 = arith.constant 8 : i64\n    %w5 = pulse.square %n5, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v5, %v5t = pulse.drive %d0_0, %w5, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v6 = pulse.shift_phase %v5t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 24 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %v5, %u7 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n8 = arith.constant 8 : i64\n    %w8 = pulse.square %n8, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v8, %v8t = pulse.drive %d1_0, %w8, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v9 = pulse.shift_phase %v8t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n10 = arith.constant 24 : i64\n    %u10 = pulse.duration_from_int %n10 : (i64) -> !pulse.duration\n    %v10 = pulse.wait %v8, %u10 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+1.5,
+null
+],
+[
+[
+0
+],
+1.5,
+null
+],
+[
+[
+1
+],
+4.0,
+null
+],
+[
+[
+1,
+2
+],
+0.0,
+2
+],
+[
+[
+2
+],
+0.25,
+null
+]
+],
+"ddel": [
+1.0,
+1.0,
+0.0
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c0p4\", \"c0p5\", \"c1p0\", \"c2p0\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c0p4: f64, %c0p5: f64, %c1p0: f64, %c2p0: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3, %r1_4 = pulse.call @g0(%c0p0, %c0p1, %c0p2, %c0p3, %c0p4, %c0p5, %D2_0, %T2_0, %D1_0, %T1_0, %C2_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r2_0 = pulse.call @f(%c1p0, %C0_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r3_0 = pulse.call @f(%c2p0, %C1_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": -0.45,
+"c0p1": -0.182,
+"c0p2": 0.252,
+"c0p3": -0.156,
+"c0p4": -0.363,
+"c0p5": -0.106,
+"c1p0": 0.449,
+"c2p0": 0.442
+}
+},
+{
+"case": "r1/case_1413.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %p6: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c2_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 24 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c1_0, %w3 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 4 : i64\n    %u4 = pulse.duration_from_int %n4 : (i64) -> !pulse.duration\n    %v4 = pulse.wait %c2_0, %u4 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n5 = arith.constant 16 : i64\n    %w5 = pulse.square %n5, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v5 = pulse.drive_baseband %v4, %w5 <{duration_cycles = 16 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n6 = arith.constant 8 : i64\n    %w6 = pulse.square %n6, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v6, %v6t = pulse.drive %d0_0, %w6, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v7 = pulse.shift_phase %v6t, %p4 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 32 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %v6, %u8 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n9 = arith.constant 8 : i64\n    %w9 = pulse.square %n9, %p5, %z : i64, f64, f64 -> !pulse.waveform\n    %v9, %v9t = pulse.drive %d1_0, %w9, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v10 = pulse.shift_phase %v9t, %p6 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n11 = arith.constant 32 : i64\n    %u11 = pulse.duration_from_int %n11 : (i64) -> !pulse.duration\n    %v11 = pulse.wait %v9, %u11 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 24 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 24 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 12 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c1_0, %w3 <{duration_cycles = 12 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 12 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 12 : i64, start_cycles = 12 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v5 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 40 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %d0_0, %u6 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n7 = arith.constant 8 : i64\n    %w7 = pulse.square %n7, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v7, %v7t = pulse.drive %d1_0, %w7, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v8 = pulse.shift_phase %v7t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n9 = arith.constant 32 : i64\n    %u9 = pulse.duration_from_int %n9 : (i64) -> !pulse.duration\n    %v9 = pulse.wait %v7, %u9 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+4.0,
+2
+],
+[
+[
+1,
+2
+],
+2.0,
+null
+],
+[
+[
+0
+],
+1.5,
+null
+],
+[
+[
+1
+],
+0.5,
+null
+],
+[
+[
+2
+],
+2.0,
+null
+]
+],
+"ddel": [
+0.0,
+1.0,
+0.0
+],
+"limit": 1,
+"two": false
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c0p4\", \"c0p5\", \"c0p6\", \"c1p0\", \"c1p1\", \"c1p2\", \"c1p3\", \"c1p4\", \"c1p5\", \"c2p0\", \"c2p1\", \"c2p2\", \"c2p3\", \"c2p4\", \"c2p5\", \"c3p0\", \"c3p1\", \"c3p2\", \"c3p3\", \"c3p4\", \"c3p5\", \"c3p6\", \"c4p0\", \"c4p1\", \"c4p2\", \"c4p3\", \"c4p4\", \"c4p5\", \"c4p6\", \"c5p0\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c0p4: f64, %c0p5: f64, %c0p6: f64, %c1p0: f64, %c1p1: f64, %c1p2: f64, %c1p3: f64, %c1p4: f64, %c1p5: f64, %c2p0: f64, %c2p1: f64, %c2p2: f64, %c2p3: f64, %c2p4: f64, %c2p5: f64, %c3p0: f64, %c3p1: f64, %c3p2: f64, %c3p3: f64, %c3p4: f64, %c3p5: f64, %c3p6: f64, %c4p0: f64, %c4p1: f64, %c4p2: f64, %c4p3: f64, %c4p4: f64, %c4p5: f64, %c4p6: f64, %c5p0: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_1_0 = pulse.get_coupling_line %q0, %q1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3, %r1_4, %r1_5, %r1_6 = pulse.call @g0(%c0p0, %c0p1, %c0p2, %c0p3, %c0p4, %c0p5, %c0p6, %D1_0, %T1_0, %D2_0, %T2_0, %C2_0, %C1_0, %C1_2_0) : (f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r2_0, %r2_1, %r2_2, %r2_3, %r2_4, %r2_5 = pulse.call @g1(%c1p0, %c1p1, %c1p2, %c1p3, %c1p4, %c1p5, %r1_0, %r1_1, %r1_2, %r1_3, %r1_4, %r1_6) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r3_0, %r3_1, %r3_2, %r3_3, %r3_4, %r3_5 = pulse.call @g1(%c2p0, %c2p1, %c2p2, %c2p3, %c2p4, %c2p5, %r2_0, %r2_1, %D0_0, %T0_0, %C0_0, %C0_1_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r4_0, %r4_1, %r4_2, %r4_3, %r4_4, %r4_5, %r4_6 = pulse.call @g0(%c3p0, %c3p1, %c3p2, %c3p3, %c3p4, %c3p5, %c3p6, %r3_2, %r3_3, %r3_0, %r3_1, %r1_5, %r3_4, %r3_5) : (f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r5_0, %r5_1, %r5_2, %r5_3, %r5_4, %r5_5, %r5_6 = pulse.call @g0(%c4p0, %c4p1, %c4p2, %c4p3, %c4p4, %c4p5, %c4p6, %r4_0, %r4_1, %r4_2, %r4_3, %r4_4, %r4_5, %r4_6) : (f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r6_0, %r6_1 = pulse.call @x(%c5p0, %r5_2, %r5_3) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    return\n  }\n}",
+"values": {
+"c0p0": -0.289,
+"c0p1": 0.392,
+"c0p2": -0.457,
+"c0p3": 0.081,
+"c0p4": -0.04,
+"c0p5": -0.131,
+"c0p6": 0.067,
+"c1p0": -0.152,
+"c1p1": -0.094,
+"c1p2": -0.278,
+"c1p3": 0.13,
+"c1p4": 0.279,
+"c1p5": -0.232,
+"c2p0": 0.143,
+"c2p1": 0.114,
+"c2p2": -0.286,
+"c2p3": -0.153,
+"c2p4": 0.259,
+"c2p5": -0.075,
+"c3p0": -0.033,
+"c3p1": -0.32,
+"c3p2": 0.254,
+"c3p3": -0.35,
+"c3p4": -0.451,
+"c3p5": 0.003,
+"c3p6": -0.289,
+"c4p0": 0.235,
+"c4p1": 0.456,
+"c4p2": 0.033,
+"c4p3": -0.01,
+"c4p4": -0.194,
+"c4p5": -0.44,
+"c4p6": -0.09,
+"c5p0": -0.203
+}
+},
+{
+"case": "r1/case_1082.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 24 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c1_0, %w3 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4, %v4t = pulse.drive %d0_0, %w4, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v5 = pulse.shift_phase %v4t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 16 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %v4, %u6 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n7 = arith.constant 8 : i64\n    %w7 = pulse.square %n7, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v7, %v7t = pulse.drive %d1_0, %w7, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v8 = pulse.shift_phase %v7t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n9 = arith.constant 16 : i64\n    %u9 = pulse.duration_from_int %n9 : (i64) -> !pulse.duration\n    %v9 = pulse.wait %v7, %u9 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 4 : i64\n    %u3 = pulse.duration_from_int %n3 : (i64) -> !pulse.duration\n    %v3 = pulse.wait %v2, %u3 <{duration_cycles = 4 : i64, start_cycles = 12 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n4 = arith.constant 16 : i64\n    %w4 = pulse.square %n4, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 16 : i64, start_cycles = 16 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v5 = pulse.shift_phase %t0_0, %p2 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 32 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %d0_0, %u6 <{duration_cycles = 32 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %v7 = pulse.shift_phase %t1_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 32 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %d1_0, %u8 <{duration_cycles = 32 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+0.25,
+2
+],
+[
+[
+0
+],
+0.0,
+null
+],
+[
+[
+1
+],
+0.25,
+null
+],
+[
+[
+1,
+2
+],
+0.0,
+null
+],
+[
+[
+2
+],
+1.5,
+null
+]
+],
+"ddel": [
+0.0,
+1.0,
+0.5
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c0p4\", \"c0p5\", \"c1p0\", \"c2p0\", \"c2p1\", \"c2p2\", \"c2p3\", \"c3p0\", \"c3p1\", \"c3p2\", \"c3p3\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c0p4: f64, %c0p5: f64, %c1p0: f64, %c2p0: f64, %c2p1: f64, %c2p2: f64, %c2p3: f64, %c3p0: f64, %c3p1: f64, %c3p2: f64, %c3p3: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3, %r1_4, %r1_5 = pulse.call @g0(%c0p0, %c0p1, %c0p2, %c0p3, %c0p4, %c0p5, %D0_0, %T0_0, %D1_0, %T1_0, %C1_0, %C0_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r2_0 = pulse.call @f(%c1p0, %r1_4) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r3_0, %r3_1, %r3_2, %r3_3, %r3_4 = pulse.call @g1(%c2p0, %c2p1, %c2p2, %c2p3, %r1_2, %r1_3, %D2_0, %T2_0, %C1_2_0) : (f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r4_0, %r4_1, %r4_2, %r4_3, %r4_4 = pulse.call @g1(%c3p0, %c3p1, %c3p2, %c3p3, %r3_2, %r3_3, %r3_0, %r3_1, %r3_4) : (f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": -0.287,
+"c0p1": -0.297,
+"c0p2": 0.0,
+"c0p3": 0.141,
+"c0p4": -0.122,
+"c0p5": 0.479,
+"c1p0": -0.193,
+"c2p0": -0.401,
+"c2p1": -0.099,
+"c2p2": -0.109,
+"c2p3": 0.409,
+"c3p0": -0.266,
+"c3p1": 0.093,
+"c3p2": -0.169,
+"c3p3": -0.242
+}
+},
+{
+"case": "r1/case_1123.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %p6: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 4 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %c1_0, %u2 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 12 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 12 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 8 : i64, start_cycles = 16 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n5 = arith.constant 8 : i64\n    %w5 = pulse.square %n5, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v5, %v5t = pulse.drive %d0_0, %w5, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v6 = pulse.shift_phase %v5t, %p4 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 16 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %v5, %u7 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n8 = arith.constant 8 : i64\n    %w8 = pulse.square %n8, %p5, %z : i64, f64, f64 -> !pulse.waveform\n    %v8, %v8t = pulse.drive %d1_0, %w8, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v9 = pulse.shift_phase %v8t, %p6 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n10 = arith.constant 16 : i64\n    %u10 = pulse.duration_from_int %n10 : (i64) -> !pulse.duration\n    %v10 = pulse.wait %v8, %u10 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 12 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 12 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 8 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c1_0, %w3 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v5 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 24 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %d0_0, %u6 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %v7 = pulse.shift_phase %t1_0, %p4 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 24 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %d1_0, %u8 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+0.0,
+null
+],
+[
+[
+0
+],
+0.0,
+2
+],
+[
+[
+1
+],
+0.25,
+4
+],
+[
+[
+1,
+2
+],
+2.0,
+null
+],
+[
+[
+2
+],
+1.0,
+null
+]
+],
+"ddel": [
+0.0,
+0.0,
+1.0
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c1p0\", \"c2p0\", \"c2p1\", \"c2p2\", \"c2p3\", \"c2p4\", \"c2p5\", \"c2p6\"]} {\n  func.func @main(%c0p0: f64, %c1p0: f64, %c2p0: f64, %c2p1: f64, %c2p2: f64, %c2p3: f64, %c2p4: f64, %c2p5: f64, %c2p6: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %r1_0 = pulse.call @f(%c0p0, %C1_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r2_0 = pulse.call @f(%c1p0, %C2_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r3_0, %r3_1, %r3_2, %r3_3, %r3_4, %r3_5 = pulse.call @g0(%c2p0, %c2p1, %c2p2, %c2p3, %c2p4, %c2p5, %c2p6, %D2_0, %T2_0, %D1_0, %T1_0, %C1_2_0, %r1_0) : (f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": -0.09,
+"c1p0": 0.352,
+"c2p0": 0.054,
+"c2p1": -0.366,
+"c2p2": 0.232,
+"c2p3": 0.249,
+"c2p4": 0.129,
+"c2p5": 0.066,
+"c2p6": 0.052
+}
+},
+{
+"case": "r1/case_1221.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 24 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 24 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 16 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c1_0, %w3 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 8 : i64, start_cycles = 16 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v5 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 40 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %d0_0, %u6 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 4 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %c1_0, %u2 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 8 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 8 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 16 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 16 : i64, start_cycles = 12 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n5 = arith.constant 8 : i64\n    %w5 = pulse.square %n5, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v5, %v5t = pulse.drive %d0_0, %w5, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v6 = pulse.shift_phase %v5t, %p4 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 32 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %v5, %u7 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %v8 = pulse.shift_phase %t1_0, %p5 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n9 = arith.constant 40 : i64\n    %u9 = pulse.duration_from_int %n9 : (i64) -> !pulse.duration\n    %v9 = pulse.wait %d1_0, %u9 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g2": "module attributes {pulse.coupling_lines} {\n  func.func @g2(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v2, %v2t = pulse.drive %d0_0, %w2, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v3 = pulse.shift_phase %v2t, %p2 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n4 = arith.constant 16 : i64\n    %u4 = pulse.duration_from_int %n4 : (i64) -> !pulse.duration\n    %v4 = pulse.wait %v2, %u4 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n5 = arith.constant 8 : i64\n    %w5 = pulse.square %n5, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v5, %v5t = pulse.drive %d1_0, %w5, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v6 = pulse.shift_phase %v5t, %p4 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 16 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %v5, %u7 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+0.25,
+null
+],
+[
+[
+0
+],
+2.0,
+null
+],
+[
+[
+1
+],
+1.0,
+null
+],
+[
+[
+1,
+2
+],
+1.0,
+null
+],
+[
+[
+2
+],
+4.0,
+null
+]
+],
+"ddel": [
+1.0,
+0.5,
+0.0
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c1p0\", \"c1p1\", \"c1p2\", \"c1p3\", \"c2p0\", \"c2p1\", \"c2p2\", \"c2p3\", \"c2p4\", \"c3p0\", \"c3p1\", \"c3p2\", \"c3p3\", \"c4p0\", \"c5p0\"]} {\n  func.func @main(%c0p0: f64, %c1p0: f64, %c1p1: f64, %c1p2: f64, %c1p3: f64, %c2p0: f64, %c2p1: f64, %c2p2: f64, %c2p3: f64, %c2p4: f64, %c3p0: f64, %c3p1: f64, %c3p2: f64, %c3p3: f64, %c4p0: f64, %c5p0: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_1_0 = pulse.get_coupling_line %q0, %q1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1 = pulse.call @x(%c0p0, %D2_0, %T2_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r2_0, %r2_1, %r2_2, %r2_3 = pulse.call @g0(%c1p0, %c1p1, %c1p2, %c1p3, %D1_0, %T1_0, %C1_0, %C0_1_0) : (f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r3_0, %r3_1, %r3_2, %r3_3, %r3_4 = pulse.call @g2(%c2p0, %c2p1, %c2p2, %c2p3, %c2p4, %D0_0, %T0_0, %r2_0, %r2_1, %C0_0) : (f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r4_0, %r4_1, %r4_2, %r4_3 = pulse.call @g0(%c3p0, %c3p1, %c3p2, %c3p3, %r3_2, %r3_3, %r2_2, %r2_3) : (f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r5_0 = pulse.call @f(%c4p0, %r4_2) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r6_0, %r6_1 = pulse.call @x(%c5p0, %r4_0, %r4_1) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    return\n  }\n}",
+"values": {
+"c0p0": 0.019,
+"c1p0": 0.311,
+"c1p1": 0.222,
+"c1p2": -0.172,
+"c1p3": -0.318,
+"c2p0": 0.28,
+"c2p1": -0.198,
+"c2p2": -0.435,
+"c2p3": 0.282,
+"c2p4": -0.306,
+"c3p0": -0.119,
+"c3p1": 0.092,
+"c3p2": 0.469,
+"c3p3": 0.121,
+"c4p0": -0.133,
+"c5p0": 0.447
+}
+},
+{
+"case": "r1/case_1227.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 12 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 12 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c2_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 24 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %c1_0, %u2 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 12 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 12 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %u4 = pulse.duration_from_int %n4 : (i64) -> !pulse.duration\n    %v4 = pulse.wait %c2_0, %u4 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n5 = arith.constant 16 : i64\n    %w5 = pulse.square %n5, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v5 = pulse.drive_baseband %v4, %w5 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v6 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 40 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %d0_0, %u7 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n8 = arith.constant 8 : i64\n    %w8 = pulse.square %n8, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v8, %v8t = pulse.drive %d1_0, %w8, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v9 = pulse.shift_phase %v8t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n10 = arith.constant 32 : i64\n    %u10 = pulse.duration_from_int %n10 : (i64) -> !pulse.duration\n    %v10 = pulse.wait %v8, %u10 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %p6: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 24 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 24 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 8 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c1_0, %w3 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 4 : i64\n    %u4 = pulse.duration_from_int %n4 : (i64) -> !pulse.duration\n    %v4 = pulse.wait %v3, %u4 <{duration_cycles = 4 : i64, start_cycles = 8 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n5 = arith.constant 16 : i64\n    %w5 = pulse.square %n5, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v5 = pulse.drive_baseband %v4, %w5 <{duration_cycles = 16 : i64, start_cycles = 12 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n6 = arith.constant 8 : i64\n    %w6 = pulse.square %n6, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v6, %v6t = pulse.drive %d0_0, %w6, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v7 = pulse.shift_phase %v6t, %p4 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 24 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %v6, %u8 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n9 = arith.constant 8 : i64\n    %w9 = pulse.square %n9, %p5, %z : i64, f64, f64 -> !pulse.waveform\n    %v9, %v9t = pulse.drive %d1_0, %w9, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v10 = pulse.shift_phase %v9t, %p6 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n11 = arith.constant 24 : i64\n    %u11 = pulse.duration_from_int %n11 : (i64) -> !pulse.duration\n    %v11 = pulse.wait %v9, %u11 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+1.5,
+null
+],
+[
+[
+1,
+2
+],
+1.5,
+null
+],
+[
+[
+0
+],
+2.0,
+null
+],
+[
+[
+1
+],
+1.5,
+null
+],
+[
+[
+2
+],
+0.5,
+null
+]
+],
+"ddel": [
+0.0,
+0.0,
+0.0
+],
+"limit": 1,
+"two": false
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c1p0\", \"c1p1\", \"c1p2\", \"c1p3\", \"c1p4\", \"c1p5\", \"c1p6\"]} {\n  func.func @main(%c0p0: f64, %c1p0: f64, %c1p1: f64, %c1p2: f64, %c1p3: f64, %c1p4: f64, %c1p5: f64, %c1p6: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1 = pulse.call @x(%c0p0, %D1_0, %T1_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r2_0, %r2_1, %r2_2, %r2_3, %r2_4, %r2_5 = pulse.call @g1(%c1p0, %c1p1, %c1p2, %c1p3, %c1p4, %c1p5, %c1p6, %r1_0, %r1_1, %D2_0, %T2_0, %C2_0, %C1_2_0) : (f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": -0.069,
+"c1p0": 0.133,
+"c1p1": 0.093,
+"c1p2": 0.246,
+"c1p3": 0.41,
+"c1p4": -0.441,
+"c1p5": 0.242,
+"c1p6": 0.03
+}
+},
+{
+"case": "r1/case_1281.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 4 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %v1, %u2 <{duration_cycles = 4 : i64, start_cycles = 8 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 12 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 12 : i64, start_cycles = 12 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 16 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %c1_0, %w4 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v5 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 24 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %d0_0, %u6 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 24 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 16 : i64\n    %w2 = pulse.square %n2, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %c1_0, %w2 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 8 : i64\n    %w3 = pulse.square %n3, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v3, %v3t = pulse.drive %d0_0, %w3, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v4 = pulse.shift_phase %v3t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n5 = arith.constant 24 : i64\n    %u5 = pulse.duration_from_int %n5 : (i64) -> !pulse.duration\n    %v5 = pulse.wait %v3, %u5 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n6 = arith.constant 8 : i64\n    %w6 = pulse.square %n6, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v6, %v6t = pulse.drive %d1_0, %w6, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v7 = pulse.shift_phase %v6t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 24 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %v6, %u8 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+1.5,
+null
+],
+[
+[
+0
+],
+2.0,
+null
+],
+[
+[
+1
+],
+0.25,
+null
+],
+[
+[
+1,
+2
+],
+0.0,
+null
+],
+[
+[
+2
+],
+2.0,
+null
+]
+],
+"ddel": [
+1.0,
+0.0,
+0.0
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c1p0\", \"c1p1\", \"c1p2\", \"c1p3\", \"c1p4\", \"c1p5\", \"c2p0\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c1p0: f64, %c1p1: f64, %c1p2: f64, %c1p3: f64, %c1p4: f64, %c1p5: f64, %c2p0: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C0_1_0 = pulse.get_coupling_line %q0, %q1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3 = pulse.call @g0(%c0p0, %c0p1, %c0p2, %c0p3, %D0_0, %T0_0, %C0_1_0, %C1_0) : (f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r2_0, %r2_1, %r2_2, %r2_3, %r2_4, %r2_5 = pulse.call @g1(%c1p0, %c1p1, %c1p2, %c1p3, %c1p4, %c1p5, %r1_0, %r1_1, %D1_0, %T1_0, %r1_2, %r1_3) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r3_0, %r3_1 = pulse.call @x(%c2p0, %r2_0, %r2_1) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    return\n  }\n}",
+"values": {
+"c0p0": 0.141,
+"c0p1": 0.48,
+"c0p2": 0.316,
+"c0p3": 0.243,
+"c1p0": 0.159,
+"c1p1": -0.043,
+"c1p2": -0.202,
+"c1p3": 0.025,
+"c1p4": -0.011,
+"c1p5": 0.068,
+"c2p0": 0.497
+}
+},
+{
+"case": "r1/case_1299.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v2 = pulse.shift_phase %t0_0, %p1 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n3 = arith.constant 24 : i64\n    %u3 = pulse.duration_from_int %n3 : (i64) -> !pulse.duration\n    %v3 = pulse.wait %d0_0, %u3 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4, %v4t = pulse.drive %d1_0, %w4, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v5 = pulse.shift_phase %v4t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 16 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %v4, %u6 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 24 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %c1_0, %u2 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 16 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4, %v4t = pulse.drive %d0_0, %w4, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v5 = pulse.shift_phase %v4t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 32 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %v4, %u6 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n7 = arith.constant 8 : i64\n    %w7 = pulse.square %n7, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v7, %v7t = pulse.drive %d1_0, %w7, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v8 = pulse.shift_phase %v7t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n9 = arith.constant 32 : i64\n    %u9 = pulse.duration_from_int %n9 : (i64) -> !pulse.duration\n    %v9 = pulse.wait %v7, %u9 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+2.0,
+null
+],
+[
+[
+0
+],
+1.5,
+null
+],
+[
+[
+1
+],
+0.0,
+null
+],
+[
+[
+1,
+2
+],
+1.5,
+null
+],
+[
+[
+2
+],
+0.25,
+null
+]
+],
+"ddel": [
+0.0,
+0.0,
+0.5
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c0p4\", \"c0p5\", \"c1p0\", \"c2p0\", \"c3p0\", \"c3p1\", \"c3p2\", \"c3p3\", \"c4p0\", \"c5p0\", \"c5p1\", \"c5p2\", \"c5p3\", \"c5p4\", \"c5p5\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c0p4: f64, %c0p5: f64, %c1p0: f64, %c2p0: f64, %c3p0: f64, %c3p1: f64, %c3p2: f64, %c3p3: f64, %c4p0: f64, %c5p0: f64, %c5p1: f64, %c5p2: f64, %c5p3: f64, %c5p4: f64, %c5p5: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3, %r1_4, %r1_5 = pulse.call @g1(%c0p0, %c0p1, %c0p2, %c0p3, %c0p4, %c0p5, %D2_0, %T2_0, %D1_0, %T1_0, %C2_0, %C1_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r2_0 = pulse.call @f(%c1p0, %r1_4) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r3_0, %r3_1 = pulse.call @x(%c2p0, %D0_0, %T0_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r4_0, %r4_1, %r4_2, %r4_3, %r4_4 = pulse.call @g0(%c3p0, %c3p1, %c3p2, %c3p3, %r1_2, %r1_3, %r3_0, %r3_1, %r1_5) : (f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r5_0, %r5_1 = pulse.call @x(%c4p0, %r1_0, %r1_1) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r6_0, %r6_1, %r6_2, %r6_3, %r6_4, %r6_5 = pulse.call @g1(%c5p0, %c5p1, %c5p2, %c5p3, %c5p4, %c5p5, %r4_0, %r4_1, %r4_2, %r4_3, %r4_4, %C0_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": 0.056,
+"c0p1": -0.321,
+"c0p2": 0.49,
+"c0p3": -0.079,
+"c0p4": -0.378,
+"c0p5": 0.031,
+"c1p0": -0.266,
+"c2p0": -0.097,
+"c3p0": -0.35,
+"c3p1": 0.433,
+"c3p2": 0.4,
+"c3p3": -0.25,
+"c4p0": -0.013,
+"c5p0": -0.042,
+"c5p1": 0.428,
+"c5p2": 0.364,
+"c5p3": -0.049,
+"c5p4": -0.407,
+"c5p5": 0.2
+}
+},
+{
+"case": "r1/case_1310.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %p6: f64, %p7: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c2_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 24 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 4 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %c1_0, %u2 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 12 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 12 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %c2_0, %w4 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n5 = arith.constant 8 : i64\n    %w5 = pulse.square %n5, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v5 = pulse.drive_baseband %v4, %w5 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n6 = arith.constant 8 : i64\n    %w6 = pulse.square %n6, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v6, %v6t = pulse.drive %d0_0, %w6, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v7 = pulse.shift_phase %v6t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 24 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %v6, %u8 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n9 = arith.constant 8 : i64\n    %w9 = pulse.square %n9, %p6, %z : i64, f64, f64 -> !pulse.waveform\n    %v9, %v9t = pulse.drive %d1_0, %w9, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v10 = pulse.shift_phase %v9t, %p7 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n11 = arith.constant 24 : i64\n    %u11 = pulse.duration_from_int %n11 : (i64) -> !pulse.duration\n    %v11 = pulse.wait %v9, %u11 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+1.0,
+null
+],
+[
+[
+1,
+2
+],
+0.5,
+null
+],
+[
+[
+0
+],
+1.5,
+null
+],
+[
+[
+1
+],
+2.0,
+null
+],
+[
+[
+2
+],
+0.0,
+8
+]
+],
+"ddel": [
+0.5,
+0.0,
+1.0
+],
+"limit": 1,
+"two": false
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c0p4\", \"c0p5\", \"c0p6\", \"c0p7\", \"c1p0\", \"c1p1\", \"c1p2\", \"c1p3\", \"c1p4\", \"c1p5\", \"c1p6\", \"c1p7\", \"c2p0\", \"c2p1\", \"c2p2\", \"c2p3\", \"c2p4\", \"c2p5\", \"c2p6\", \"c2p7\", \"c3p0\", \"c4p0\", \"c4p1\", \"c4p2\", \"c4p3\", \"c4p4\", \"c4p5\", \"c4p6\", \"c4p7\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c0p4: f64, %c0p5: f64, %c0p6: f64, %c0p7: f64, %c1p0: f64, %c1p1: f64, %c1p2: f64, %c1p3: f64, %c1p4: f64, %c1p5: f64, %c1p6: f64, %c1p7: f64, %c2p0: f64, %c2p1: f64, %c2p2: f64, %c2p3: f64, %c2p4: f64, %c2p5: f64, %c2p6: f64, %c2p7: f64, %c3p0: f64, %c4p0: f64, %c4p1: f64, %c4p2: f64, %c4p3: f64, %c4p4: f64, %c4p5: f64, %c4p6: f64, %c4p7: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C0_1_0 = pulse.get_coupling_line %q0, %q1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3, %r1_4, %r1_5, %r1_6 = pulse.call @g0(%c0p0, %c0p1, %c0p2, %c0p3, %c0p4, %c0p5, %c0p6, %c0p7, %D0_0, %T0_0, %D1_0, %T1_0, %C0_1_0, %C1_0, %C0_0) : (f64, f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r2_0, %r2_1, %r2_2, %r2_3, %r2_4, %r2_5, %r2_6 = pulse.call @g0(%c1p0, %c1p1, %c1p2, %c1p3, %c1p4, %c1p5, %c1p6, %c1p7, %D2_0, %T2_0, %r1_2, %r1_3, %C1_2_0, %r1_5, %C2_0) : (f64, f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r3_0, %r3_1, %r3_2, %r3_3, %r3_4, %r3_5, %r3_6 = pulse.call @g0(%c2p0, %c2p1, %c2p2, %c2p3, %c2p4, %c2p5, %c2p6, %c2p7, %r1_0, %r1_1, %r2_2, %r2_3, %r1_4, %r2_5, %r1_6) : (f64, f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r4_0, %r4_1 = pulse.call @x(%c3p0, %r2_0, %r2_1) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r5_0, %r5_1, %r5_2, %r5_3, %r5_4, %r5_5, %r5_6 = pulse.call @g0(%c4p0, %c4p1, %c4p2, %c4p3, %c4p4, %c4p5, %c4p6, %c4p7, %r3_2, %r3_3, %r3_0, %r3_1, %r3_4, %r3_6, %r3_5) : (f64, f64, f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": 0.087,
+"c0p1": -0.272,
+"c0p2": 0.45,
+"c0p3": -0.473,
+"c0p4": -0.058,
+"c0p5": -0.137,
+"c0p6": -0.036,
+"c0p7": 0.405,
+"c1p0": 0.403,
+"c1p1": 0.231,
+"c1p2": -0.231,
+"c1p3": 0.133,
+"c1p4": 0.378,
+"c1p5": 0.28,
+"c1p6": -0.499,
+"c1p7": 0.062,
+"c2p0": 0.372,
+"c2p1": -0.183,
+"c2p2": 0.277,
+"c2p3": 0.381,
+"c2p4": 0.3,
+"c2p5": -0.138,
+"c2p6": 0.173,
+"c2p7": -0.114,
+"c3p0": -0.148,
+"c4p0": 0.013,
+"c4p1": -0.464,
+"c4p2": -0.472,
+"c4p3": 0.495,
+"c4p4": 0.208,
+"c4p5": 0.02,
+"c4p6": -0.308,
+"c4p7": -0.203
+}
+},
+{
+"case": "r1/case_1331.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c2_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %c1_0, %w2 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 12 : i64\n    %w3 = pulse.square %n3, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %c2_0, %w3 <{duration_cycles = 12 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v4 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n5 = arith.constant 24 : i64\n    %u5 = pulse.duration_from_int %n5 : (i64) -> !pulse.duration\n    %v5 = pulse.wait %d0_0, %u5 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %v6 = pulse.shift_phase %t1_0, %p4 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 24 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %d1_0, %u7 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 16 : i64\n    %w2 = pulse.square %n2, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %c1_0, %w2 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 8 : i64\n    %w3 = pulse.square %n3, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v3, %v3t = pulse.drive %d0_0, %w3, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v4 = pulse.shift_phase %v3t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n5 = arith.constant 24 : i64\n    %u5 = pulse.duration_from_int %n5 : (i64) -> !pulse.duration\n    %v5 = pulse.wait %v3, %u5 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n6 = arith.constant 8 : i64\n    %w6 = pulse.square %n6, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v6, %v6t = pulse.drive %d1_0, %w6, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v7 = pulse.shift_phase %v6t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 24 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %v6, %u8 <{duration_cycles = 24 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+2.0,
+null
+],
+[
+[
+1,
+2
+],
+4.0,
+null
+],
+[
+[
+0
+],
+0.0,
+8
+],
+[
+[
+1
+],
+1.0,
+null
+],
+[
+[
+2
+],
+4.0,
+null
+]
+],
+"ddel": [
+1.0,
+1.0,
+0.0
+],
+"limit": 1,
+"two": false
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c1p0\", \"c2p0\", \"c3p0\", \"c3p1\", \"c3p2\", \"c3p3\", \"c3p4\", \"c3p5\", \"c4p0\", \"c4p1\", \"c4p2\", \"c4p3\", \"c4p4\", \"c5p0\", \"c5p1\", \"c5p2\", \"c5p3\", \"c5p4\"]} {\n  func.func @main(%c0p0: f64, %c1p0: f64, %c2p0: f64, %c3p0: f64, %c3p1: f64, %c3p2: f64, %c3p3: f64, %c3p4: f64, %c3p5: f64, %c4p0: f64, %c4p1: f64, %c4p2: f64, %c4p3: f64, %c4p4: f64, %c5p0: f64, %c5p1: f64, %c5p2: f64, %c5p3: f64, %c5p4: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %C0_1_0 = pulse.get_coupling_line %q0, %q1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1 = pulse.call @x(%c0p0, %D1_0, %T1_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r2_0, %r2_1 = pulse.call @x(%c1p0, %D2_0, %T2_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r3_0 = pulse.call @f(%c2p0, %C1_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r4_0, %r4_1, %r4_2, %r4_3, %r4_4, %r4_5 = pulse.call @g1(%c3p0, %c3p1, %c3p2, %c3p3, %c3p4, %c3p5, %r1_0, %r1_1, %r2_0, %r2_1, %r3_0, %C2_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r5_0, %r5_1, %r5_2, %r5_3, %r5_4, %r5_5, %r5_6 = pulse.call @g0(%c4p0, %c4p1, %c4p2, %c4p3, %c4p4, %D0_0, %T0_0, %r4_0, %r4_1, %r4_4, %C0_0, %C0_1_0) : (f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    %r6_0, %r6_1, %r6_2, %r6_3, %r6_4, %r6_5, %r6_6 = pulse.call @g0(%c5p0, %c5p1, %c5p2, %c5p3, %c5p4, %r5_0, %r5_1, %r5_2, %r5_3, %r5_4, %r5_5, %r5_6) : (f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line, !pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": 0.337,
+"c1p0": 0.002,
+"c2p0": -0.257,
+"c3p0": 0.207,
+"c3p1": 0.067,
+"c3p2": -0.419,
+"c3p3": 0.23,
+"c3p4": -0.491,
+"c3p5": 0.248,
+"c4p0": -0.061,
+"c4p1": 0.215,
+"c4p2": -0.435,
+"c4p3": 0.034,
+"c4p4": -0.478,
+"c5p0": -0.118,
+"c5p1": -0.285,
+"c5p2": 0.46,
+"c5p3": -0.05,
+"c5p4": -0.061
+}
+},
+{
+"case": "r1/case_1370.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 16 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 16 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 4 : i64\n    %u3 = pulse.duration_from_int %n3 : (i64) -> !pulse.duration\n    %v3 = pulse.wait %v2, %u3 <{duration_cycles = 4 : i64, start_cycles = 16 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n4 = arith.constant 16 : i64\n    %w4 = pulse.square %n4, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %v3, %w4 <{duration_cycles = 16 : i64, start_cycles = 20 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n5 = arith.constant 8 : i64\n    %w5 = pulse.square %n5, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v5, %v5t = pulse.drive %d0_0, %w5, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v6 = pulse.shift_phase %v5t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n7 = arith.constant 32 : i64\n    %u7 = pulse.duration_from_int %n7 : (i64) -> !pulse.duration\n    %v7 = pulse.wait %v5, %u7 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n8 = arith.constant 8 : i64\n    %w8 = pulse.square %n8, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v8, %v8t = pulse.drive %d1_0, %w8, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v9 = pulse.shift_phase %v8t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n10 = arith.constant 32 : i64\n    %u10 = pulse.duration_from_int %n10 : (i64) -> !pulse.duration\n    %v10 = pulse.wait %v8, %u10 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+0.25,
+null
+],
+[
+[
+1,
+2
+],
+0.0,
+2
+],
+[
+[
+0
+],
+0.25,
+null
+],
+[
+[
+1
+],
+0.5,
+null
+],
+[
+[
+2
+],
+1.5,
+2
+]
+],
+"ddel": [
+0.5,
+0.0,
+1.0
+],
+"limit": 1,
+"two": false
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c1p0\", \"c2p0\", \"c3p0\", \"c3p1\", \"c3p2\", \"c3p3\", \"c3p4\", \"c3p5\", \"c4p0\", \"c5p0\"]} {\n  func.func @main(%c0p0: f64, %c1p0: f64, %c2p0: f64, %c3p0: f64, %c3p1: f64, %c3p2: f64, %c3p3: f64, %c3p4: f64, %c3p5: f64, %c4p0: f64, %c5p0: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %r1_0 = pulse.call @f(%c0p0, %C1_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r2_0, %r2_1 = pulse.call @x(%c1p0, %D1_0, %T1_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r3_0, %r3_1 = pulse.call @x(%c2p0, %D2_0, %T2_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r4_0, %r4_1, %r4_2, %r4_3, %r4_4 = pulse.call @g0(%c3p0, %c3p1, %c3p2, %c3p3, %c3p4, %c3p5, %r3_0, %r3_1, %r2_0, %r2_1, %C1_2_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r5_0, %r5_1 = pulse.call @x(%c4p0, %r4_2, %r4_3) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r6_0, %r6_1 = pulse.call @x(%c5p0, %D0_0, %T0_0) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    return\n  }\n}",
+"values": {
+"c0p0": -0.465,
+"c1p0": -0.186,
+"c2p0": 0.261,
+"c3p0": 0.441,
+"c3p1": -0.451,
+"c3p2": 0.24,
+"c3p3": -0.233,
+"c3p4": 0.4,
+"c3p5": -0.121,
+"c4p0": -0.242,
+"c5p0": -0.386
+}
+},
+{
+"case": "r1/case_1391.txt",
+"definitions": {
+"f": "module attributes {pulse.coupling_lines} {\n  func.func @f(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    return\n  }\n}",
+"g0": "module attributes {pulse.coupling_lines} {\n  func.func @g0(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a1 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 12 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1 = pulse.drive_baseband %c0_0, %w1 <{duration_cycles = 12 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %u2 = pulse.duration_from_int %n2 : (i64) -> !pulse.duration\n    %v2 = pulse.wait %c1_0, %u2 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n3 = arith.constant 16 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v4 = pulse.shift_phase %t0_0, %p2 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n5 = arith.constant 24 : i64\n    %u5 = pulse.duration_from_int %n5 : (i64) -> !pulse.duration\n    %v5 = pulse.wait %d0_0, %u5 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n6 = arith.constant 8 : i64\n    %w6 = pulse.square %n6, %p3, %z : i64, f64, f64 -> !pulse.waveform\n    %v6, %v6t = pulse.drive %d1_0, %w6, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v7 = pulse.shift_phase %v6t, %p4 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 16 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %v6, %u8 <{duration_cycles = 16 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g1": "module attributes {pulse.coupling_lines} {\n  func.func @g1(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0, %a1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %c1_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 4 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 4 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 4 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 16 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 16 : i64, start_cycles = 12 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 24 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4 = pulse.drive_baseband %c1_0, %w4 <{duration_cycles = 24 : i64, start_cycles = 0 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %v5 = pulse.shift_phase %t0_0, %p3 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 40 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %d0_0, %u6 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %v7 = pulse.shift_phase %t1_0, %p4 <{duration_cycles = 0 : i64, start_cycles = 0 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n8 = arith.constant 40 : i64\n    %u8 = pulse.duration_from_int %n8 : (i64) -> !pulse.duration\n    %v8 = pulse.wait %d1_0, %u8 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"g2": "module attributes {pulse.coupling_lines} {\n  func.func @g2(%p0: f64, %p1: f64, %p2: f64, %p3: f64, %p4: f64, %p5: f64, %a0: !pulse.qudit, %a1: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %d1_0, %t1_0 = pulse.get_drive_line %a1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c0_0 = pulse.get_coupling_line %a0 : (!pulse.qudit) -> !pulse.coupling_line\n    %n1 = arith.constant 8 : i64\n    %u1 = pulse.duration_from_int %n1 : (i64) -> !pulse.duration\n    %v1 = pulse.wait %c0_0, %u1 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line\n    %n2 = arith.constant 8 : i64\n    %w2 = pulse.square %n2, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v2 = pulse.drive_baseband %v1, %w2 <{duration_cycles = 8 : i64, start_cycles = 8 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n3 = arith.constant 24 : i64\n    %w3 = pulse.square %n3, %p1, %z : i64, f64, f64 -> !pulse.waveform\n    %v3 = pulse.drive_baseband %v2, %w3 <{duration_cycles = 24 : i64, start_cycles = 16 : i64}> : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line\n    %n4 = arith.constant 8 : i64\n    %w4 = pulse.square %n4, %p2, %z : i64, f64, f64 -> !pulse.waveform\n    %v4, %v4t = pulse.drive %d0_0, %w4, %t0_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v5 = pulse.shift_phase %v4t, %p3 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n6 = arith.constant 32 : i64\n    %u6 = pulse.duration_from_int %n6 : (i64) -> !pulse.duration\n    %v6 = pulse.wait %v4, %u6 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %n7 = arith.constant 8 : i64\n    %w7 = pulse.square %n7, %p4, %z : i64, f64, f64 -> !pulse.waveform\n    %v7, %v7t = pulse.drive %d1_0, %w7, %t1_0 <{duration_cycles = 8 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %v8 = pulse.shift_phase %v7t, %p5 <{duration_cycles = 0 : i64, start_cycles = 8 : i64}> : !pulse.tone, f64 -> !pulse.tone\n    %n9 = arith.constant 32 : i64\n    %u9 = pulse.duration_from_int %n9 : (i64) -> !pulse.duration\n    %v9 = pulse.wait %v7, %u9 <{duration_cycles = 32 : i64, start_cycles = 8 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    return\n  }\n}",
+"x": "module {\n  func.func @x(%p0: f64, %a0: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %z = arith.constant 0.0 : f64\n    %d0_0, %t0_0 = pulse.get_drive_line %a0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %n1 = arith.constant 16 : i64\n    %w1 = pulse.square %n1, %p0, %z : i64, f64, f64 -> !pulse.waveform\n    %v1, %v1t = pulse.drive %d0_0, %w1, %t0_0 <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    return\n  }\n}"
+},
+"desc": {
+"coupling": [
+[
+[
+0,
+1
+],
+2.0,
+4
+],
+[
+[
+0
+],
+0.0,
+null
+],
+[
+[
+1
+],
+1.5,
+2
+],
+[
+[
+1,
+2
+],
+0.25,
+4
+],
+[
+[
+2
+],
+0.0,
+null
+]
+],
+"ddel": [
+0.5,
+0.0,
+1.0
+],
+"limit": 1,
+"two": true
+},
+"policies": [
+"alap_rcp",
+"rcp"
+],
+"program": "module attributes {pulse.coupling_lines, pulse.param_names = [\"c0p0\", \"c0p1\", \"c0p2\", \"c0p3\", \"c0p4\", \"c1p0\", \"c1p1\", \"c1p2\", \"c1p3\", \"c1p4\", \"c1p5\", \"c2p0\", \"c2p1\", \"c2p2\", \"c2p3\", \"c2p4\", \"c3p0\", \"c4p0\", \"c5p0\", \"c5p1\", \"c5p2\", \"c5p3\", \"c5p4\", \"c5p5\", \"c6p0\"]} {\n  func.func @main(%c0p0: f64, %c0p1: f64, %c0p2: f64, %c0p3: f64, %c0p4: f64, %c1p0: f64, %c1p1: f64, %c1p2: f64, %c1p3: f64, %c1p4: f64, %c1p5: f64, %c2p0: f64, %c2p1: f64, %c2p2: f64, %c2p3: f64, %c2p4: f64, %c3p0: f64, %c4p0: f64, %c5p0: f64, %c5p1: f64, %c5p2: f64, %c5p3: f64, %c5p4: f64, %c5p5: f64, %c6p0: f64, %q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit) {\n    %D0_0, %T0_0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D1_0, %T1_0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %D2_0, %T2_0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %C0_1_0 = pulse.get_coupling_line %q0, %q1 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C0_0 = pulse.get_coupling_line %q0 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_0 = pulse.get_coupling_line %q1 : (!pulse.qudit) -> !pulse.coupling_line\n    %C1_2_0 = pulse.get_coupling_line %q1, %q2 : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line\n    %C2_0 = pulse.get_coupling_line %q2 : (!pulse.qudit) -> !pulse.coupling_line\n    %r1_0, %r1_1, %r1_2, %r1_3, %r1_4, %r1_5 = pulse.call @g1(%c0p0, %c0p1, %c0p2, %c0p3, %c0p4, %D0_0, %T0_0, %D1_0, %T1_0, %C0_1_0, %C0_0) : (f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r2_0, %r2_1, %r2_2, %r2_3, %r2_4 = pulse.call @g2(%c1p0, %c1p1, %c1p2, %c1p3, %c1p4, %c1p5, %r1_2, %r1_3, %D2_0, %T2_0, %C1_0) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r3_0, %r3_1, %r3_2, %r3_3, %r3_4, %r3_5 = pulse.call @g0(%c2p0, %c2p1, %c2p2, %c2p3, %c2p4, %r2_2, %r2_3, %r2_0, %r2_1, %C1_2_0, %r2_4) : (f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line, !pulse.coupling_line)\n    %r4_0, %r4_1 = pulse.call @x(%c3p0, %r1_0, %r1_1) : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)\n    %r5_0 = pulse.call @f(%c4p0, %C2_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    %r6_0, %r6_1, %r6_2, %r6_3, %r6_4 = pulse.call @g2(%c5p0, %c5p1, %c5p2, %c5p3, %c5p4, %c5p5, %r3_2, %r3_3, %r4_0, %r4_1, %r3_5) : (f64, f64, f64, f64, f64, f64, !pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line) -> (!pulse.drive_line, !pulse.tone, !pulse.drive_line, !pulse.tone, !pulse.coupling_line)\n    %r7_0 = pulse.call @f(%c6p0, %r5_0) : (f64, !pulse.coupling_line) -> (!pulse.coupling_line)\n    return\n  }\n}",
+"values": {
+"c0p0": 0.298,
+"c0p1": 0.229,
+"c0p2": 0.473,
+"c0p3": -0.076,
+"c0p4": 0.467,
+"c1p0": -0.091,
+"c1p1": -0.348,
+"c1p2": -0.199,
+"c1p3": 0.004,
+"c1p4": -0.077,
+"c1p5": 0.021,
+"c2p0": 0.349,
+"c2p1": 0.117,
+"c2p2": 0.141,
+"c2p3": -0.151,
+"c2p4": 0.421,
+"c3p0": -0.038,
+"c4p0": -0.39,
+"c5p0": 0.012,
+"c5p1": -0.454,
+"c5p2": -0.294,
+"c5p3": -0.191,
+"c5p4": 0.299,
+"c5p5": -0.133,
+"c6p0": 0.304
+}
+}
+]
+}

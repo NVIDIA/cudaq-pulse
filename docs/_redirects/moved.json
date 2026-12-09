@@ -10,6 +10,7 @@
   "api/quantum_systems.html#cudaq_pulse.quantum_systems.drift.TelegraphT1": "api/quantum_systems.html#cudaq_pulse.quantum_systems.drift.Telegraph",
   "api/quantum_systems.html#cudaq_pulse.quantum_systems.drift.TelegraphT1.dwell_time": "api/quantum_systems.html#cudaq_pulse.quantum_systems.drift.Telegraph.dwell_time",
   "api/quantum_systems.html#cudaq_pulse.quantum_systems.drift.TelegraphT1.low_fraction": "api/quantum_systems.html#cudaq_pulse.quantum_systems.drift.Telegraph.low_fraction",
+  "architecture/dialects.html#frames": "architecture/pulse_dialect.html#tone-state",
   "architecture/pipeline.html#stage-5-lowering-optional": "simulation/index.html#the-simulation-lowering-level-by-level",
   "examples.html#id1": "examples.html#start",
   "examples.html#id2": "examples.html#extend-the-compiler",

@@ -38,6 +38,15 @@ zero-copy FFI call via nanobind. The builder iterates the buffer and
 constructs typed MLIR operations (``pulse.drive``, ``pulse.gaussian``,
 etc.) directly into an ``mlir::ModuleOp``.
 
+A module another compiler wrote enters here instead: ``pulse.load`` reads
+its Pulse MLIR, as text or bytecode, runs the quantum system's calibration
+definitions where its calls name them, and either keeps the schedule the
+module states, then starts each operation on a line with a delay that
+line's delay later as a compiled program's are, or schedules it as Stage 4
+does (``schedule=``). It takes no ``passes=``: the passes of Stage 3 are
+``compile``'s.
+:doc:`calibration_database` follows a call of a definition through it.
+
 Stage 3: MLIR Passes
 ---------------------
 

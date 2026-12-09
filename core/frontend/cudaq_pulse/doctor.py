@@ -20,16 +20,15 @@ its own version, and whose ``--version`` must print it. GPU simulation is set
 up once a CUDA extra is installed or ``CUDAQ_PULSE_CUDA`` or
 ``CUDM_RUNTIME_LIB`` is set; then it must work too, so that a driver too old
 for the extra, or both extras installed, exits non-zero.
-``--system FILE`` instead runs the checks of ``pulse.QuantumSystem.load(FILE)`` and
-prints each problem as ``FILE:LINE:COLUMN: error: PATH: MESSAGE``, or with
-``--json`` as one JSON object; it exits 1 if the file has a problem.
+``--system FILE`` instead loads a system file (``QuantumSystem.as_dict()``) with
+``pulse.QuantumSystem.load(FILE)``, prints each problem of its definition as
+``FILE:LINE:COLUMN: error: PATH: MESSAGE``, or with ``--json`` as one JSON
+object, and shows its controllers, links and whether each controller's backend
+is installed; it exits non-zero if the file has a problem or names a backend
+that is not installed.
 ``--setup-editor`` instead shows the change to the mypy and ruff
 configuration of the project in the current directory (or ``--project``)
-and writes it only when confirmed, or with ``--yes``. ``--system`` loads a
-system file (``QuantumSystem.as_dict()``), lists every problem of its definition
-with its line, and shows its controllers, links and whether each
-controller's backend is installed; it exits non-zero if the file has a
-problem or names a backend that is not installed.
+and writes it only when confirmed, or with ``--yes``.
 """
 
 from __future__ import annotations
@@ -451,7 +450,8 @@ def _check_system(file: Path, as_json: bool, write: Callable[[str], None]) -> in
         return 1 if problems else 0
     if summary is not None:
         state = "ok" if not problems else "loads"
-        write(f"{file}: {state}, quantum system {summary['name']} with {summary['qudits']} qudits")
+        qudits = _count(summary["qudits"], "qudit")
+        write(f"{file}: {state}, quantum system {summary['name']} with {qudits}")
         for line in _control_lines(summary.get("control_system")):
             write(f"  {line}")
     for problem in problems:
