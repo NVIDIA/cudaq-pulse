@@ -56,6 +56,9 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
                 "rebind_definitions() takes a mapping of each definition's name to its "
                 f"Pulse MLIR text, got {type(name).__name__} {name!r}: {type(text).__name__}"
             )
+    if not definitions:
+        # Nothing to swap: the program itself, which a fresh load gives.
+        return program
     generic: Any = program.generic
     # A program loaded with values shares its record with its rebinds of a
     # length (``_reload``), which a rebind may have made a ``_Read`` of.
@@ -65,7 +68,7 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
     if read is None and hasattr(generic, "_fixed"):
         # A function loaded with values and without schedule= keeps a record
         # only where it holds a call (a rebind of a length loads it again).
-        raise _no_call(next(iter(definitions), None))
+        raise _no_call(next(iter(definitions)))
     if read is None:
         raise UnsupportedError(
             "rebind_definitions(): the program keeps no pulse.call: a compiled kernel "
@@ -76,11 +79,8 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
     module, entry, placed, _, _, _, schedule, _ = args
     if schedule is None:
         if not _holds_call(native.PulseModuleBuilder(), module, entry, program, placed):
-            raise _no_call(next(iter(definitions), None))
+            raise _no_call(next(iter(definitions)))
         raise _placed_by_module(entry)
-    if not definitions:
-        # Nothing to swap: the program itself, which a fresh load gives.
-        return program
     if type(read) is tuple or read.state is None:
         # The first swap of the program: its rebinds of a length and its
         # swaps share one state from here on.
@@ -202,13 +202,12 @@ def _placed_by_module(entry: str) -> Exception:
     )
 
 
-def _no_call(name: str | None) -> Exception:
+def _no_call(name: str) -> Exception:
     """The refusal of a swap of *name* in a program that holds no call."""
     from ._errors import InvalidValueError
 
-    named = "" if name is None else f" named {name!r}"
     return InvalidValueError(
-        f"rebind_definitions(): the program calls no definition{named}: it holds no call"
+        f"rebind_definitions(): the program calls no definition named {name!r}: it holds no call"
     )
 
 

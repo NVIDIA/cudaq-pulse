@@ -153,9 +153,10 @@ class _LoadedChecked(_CheckedPerCall):
 
 # The slots loaded() copies, by the class of the program load made; it
 # leaves out what a program fresh from load never holds (set by a first bind
-# or export) and the record a program given values keeps in _reload.
+# or export), the record a program given values keeps in _reload, and a
+# weak reference slot, which is not an attribute to copy.
 _COPIED: dict[type, tuple[str, ...]] = {}
-_NOT_COPIED = frozenset({"_arity", "_export_parts", "_loaded_from"})
+_NOT_COPIED = frozenset({"_arity", "_export_parts", "_loaded_from", "__weakref__"})
 
 
 def loaded(

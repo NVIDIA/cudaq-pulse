@@ -871,6 +871,7 @@ def test_a_program_that_holds_no_call_says_so(system, policy):
     with pytest.raises(InvalidValueError) as raised:
         scheduled.rebind_definitions({"x": gate("x", 64)})
     assert str(raised.value) == said
+    assert scheduled.rebind_definitions({}) is scheduled
     # As written, with no value and with one: not "placed by the module".
     as_written = drives.replace(
         "%a1, %at1 = pulse.drive %a, %w, %at :",
@@ -889,6 +890,8 @@ def test_a_program_that_holds_no_call_says_so(system, policy):
         with pytest.raises(InvalidValueError) as raised:
             program.rebind_definitions({"x": gate("x", 64)})
         assert str(raised.value) == said
+        # Nothing to swap: the program itself.
+        assert program.rebind_definitions({}) is program
 
 
 @pytest.mark.parametrize("policy", POLICIES)

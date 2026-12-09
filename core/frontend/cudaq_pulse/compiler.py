@@ -1572,7 +1572,8 @@ class ScheduledKernel:
         takes other values than its calls pass, or of a name the module
         holds a function of, a ``CompilationError``. A
         program whose module came scheduled (``load`` without *schedule*)
-        is a ``CompilationError``, and a compiled kernel, which writes the
+        is a ``CompilationError``, a program that holds no call an
+        ``InvalidValueError``, and a compiled kernel, which writes the
         kernels it calls in place, an ``UnsupportedError``."""
         from ._rebind_definitions import rebind_definitions
 
