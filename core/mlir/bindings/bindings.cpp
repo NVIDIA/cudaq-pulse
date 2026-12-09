@@ -4482,7 +4482,11 @@ public:
     }
     mlir::OwningOpRef<mlir::ModuleOp> module(module_->clone());
     mlir::SymbolTable symbols(*module);
-    for (auto &[was, now] : swaps) {
+    for (auto &swap : swaps) {
+      // Named references, not a structured binding: clang before 16 refuses
+      // a lambda that refers to a structured binding.
+      const auto &was = swap.first;
+      auto &now = swap.second;
       auto old = symbols.lookup<mlir::func::FuncOp>(was);
       auto fresh = mlir::cast<mlir::func::FuncOp>(now->clone());
       symbols.insert(fresh, mlir::Block::iterator(old));
