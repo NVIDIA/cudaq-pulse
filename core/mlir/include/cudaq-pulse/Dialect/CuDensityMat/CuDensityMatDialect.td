@@ -23,6 +23,10 @@ def CuDensityMatDialect : Dialect {
     - **Solver ops**: `cudm.evolve`, which the runtime integrates with its own
       rk1, rk2, rk4, Magnus or Crank-Nicolson stepper, and the reserved
       `cudm.sse_evolve` and `cudm.apply_decoherence`, which nothing lowers yet
+
+    The values are handles of objects the runtime holds: each `create_*` op
+    makes one on the library context (`!cudm.handle`) and its `destroy_*`
+    op releases it. The example of `cudm.evolve` is a whole program.
   }];
   let cppNamespace = "::cudm";
   let useDefaultTypePrinterParser = 1;

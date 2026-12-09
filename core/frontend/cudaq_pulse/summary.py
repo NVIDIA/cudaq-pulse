@@ -52,7 +52,13 @@ def summary(program: Any, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
     of small dicts: ``lines`` (by qudit and role, each with its ``line``
     number: pulses, busy and idle cycles, tones, waveform samples),
     ``detectors``, ``links`` (calls, slots held, least slack) and ``loops``
-    (trips, period, and per line its period and busy cycles in a round).
+    (trips, the loop it is in (``parent``), where its first round starts
+    (``start_cycles``), its period, and per line its period and busy cycles
+    in a round and whether its last pulse ends the round
+    (``line_ends_round``)). ``min_feedback_cycles`` is the fewest clock
+    cycles from the end of a readout to the start of a drive or readout
+    conditioned on that readout's outcome, over the whole program, or
+    ``None`` when nothing is conditioned on a readout.
     ``exceeded`` has one dict per limit, place and line the schedule is past
     (``where``, ``limit``, ``line``, ``count``, ``value``, ``bound``,
     ``unit``, ``cycle``), as ``ControllerLimitError.exceeded``, each with
@@ -392,7 +398,7 @@ def _summary(lowered: ScheduledKernel, error: ControllerLimitError | None = None
         for kind in _PLAYED
     }
     # The limits the program is past: those it was refused for, else the
-    # lanes, which nothing holds a schedule to without a controller.
+    # lanes, counted here.
     exceeded: tuple[dict[str, Any], ...] = ()
     if error is not None:
         exceeded, count = error.exceeded, len(error.violations)

@@ -48,15 +48,35 @@ def _is_figsize(figsize: Any) -> bool:
     )
 
 
+def _line_labels(program: ScheduledKernel) -> dict[int, str]:
+    """Each line's row label: its role and qudits, or its role and name for
+    a line the control system names (``DriveLine(0, name="ef")``), each
+    line by its own name where a qudit has several lines of a role."""
+    names = program._line_names()
+    labels = {}
+    for line in program.lines:
+        name = names.get(line.index)
+        if name is not None:
+            labels[line.index] = f"{line.role} {name}"
+        else:
+            labels[line.index] = f"{line.role} q{'-q'.join(map(str, line.qudits))}"
+    return labels
+
+
 def plot_schedule(
     schedule: ScheduledKernel | Sequence[ScheduledEvent],
     figsize: tuple[float, float] = (14, 4),
     title: str | None = None,
 ) -> Figure:
-    """Plot a pulse schedule timeline, one row per drive or readout line.
+    """Plot a pulse schedule timeline, one row per line.
 
-    The links of classical calls get rows of their own, below the lines: a
-    bar while a request is sent and a marker where its answer is taken.
+    Given a scheduled kernel, a row is labelled with its line's role and
+    qudits (``drive q0``, ``readout q0``, ``coupling q1-q2``; with the
+    line's name for a named line) and the rows are in line order, waits
+    drawn on their line's row. Given only a list of events, which carries
+    no roles, the rows are ``line N``, in line order. The links of
+    classical calls get rows of their own, below the lines: a bar while a
+    request is sent and a marker where its answer is taken.
 
     Args:
         schedule: A compiled kernel call (``kernel.lower(...)``) or its ``schedule``.
@@ -75,6 +95,7 @@ def plot_schedule(
     if isinstance(schedule, Sequence) and not isinstance(schedule, (str, bytes)):
         events = schedule
         names = {}
+        line_labels: dict[int, str] = {}
     else:
         from ..compiler import ScheduledKernel
 
@@ -85,6 +106,7 @@ def plot_schedule(
             )
         events = schedule.schedule
         names = dict(schedule.options.machine.link_names)
+        line_labels = _line_labels(schedule)
     if not _is_figsize(figsize):
         raise InvalidValueError(
             f"figsize is (width, height) in inches, two numbers greater than 0; got {figsize!r}"
@@ -112,7 +134,7 @@ def plot_schedule(
     for _, line, _, _ in spans:
         if line not in line_ids:
             line_ids.append(line)
-    line_ids.sort(key=lambda row: row[0])
+    line_ids.sort(key=lambda row: (row[0], row[1]))
 
     line_to_row = {lid: i for i, lid in enumerate(line_ids)}
     row_count = max(len(line_ids), 1)
@@ -151,7 +173,10 @@ def plot_schedule(
 
     ax.set_yticks(range(row_count))
     ax.set_yticklabels(
-        [(f"link {link_label.get(n, n)}" if link else f"line {n}") for link, n in line_ids]
+        [
+            (f"link {link_label.get(n, n)}" if link else line_labels.get(n, f"line {n}"))
+            for link, n in line_ids
+        ]
     )
     ax.set_xlabel("Time (clock cycles)", color=_TEXT_COLOR)
     ax.set_ylim(-0.5, row_count - 0.5)

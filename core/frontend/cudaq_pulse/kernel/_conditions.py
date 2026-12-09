@@ -161,14 +161,17 @@ def negated(value: _NotMeasurement) -> Any:
     return value
 
 
-def held(emitter: PulseIREmitter, value: _NotMeasurement) -> None:
-    """``not value`` is the bit that *value*, ``not`` of it, holds, the
-    truth of a condition on answers: the bit is a value from here on, one
-    that names can hold, and the loops that follow are looked at for a name
-    of it that their bodies rebind (``_loop_bits.hold``)."""
-    from ._loop_bits import hold
+def held(emitter: PulseIREmitter, value: _NotMeasurement) -> IRValue:
+    """``not value``: what *value*, ``not`` of it, negated. Where that is
+    the bit of the truth of a condition on answers, the bit is a value from
+    here on, one that names can hold, and the loops that follow are looked
+    at for a name of it that their bodies rebind (``_loop_bits.hold``)."""
+    bit: IRValue = value.value
+    if bit.vtype == "i1":
+        from ._loop_bits import hold
 
-    hold(emitter.b, value.value)
+        hold(emitter.b, bit)
+    return bit
 
 
 def answer_bit(value: Any) -> bool:
@@ -986,7 +989,7 @@ def chosen_value(
     else the choice between them. *first* is the first id made inside the
     if."""
     if bits_chosen(cond, a, b):
-        return bit_select(AnswerValue(cond.vid, "i1", scope), a, b)
+        return bit_select(AnswerValue(cond.vid, "i1", scope), _after(a, first), _after(b, first))
     if a.__class__ is _Choice or b.__class__ is _Choice:
         from ._kept import _chosen_of_choices
 
@@ -1005,6 +1008,22 @@ def chosen_value(
 
         return _left_inside(emitter, cond, a, b, name, line)
     return _Choice(cond, a, b, name, line, scope)
+
+
+def _after(value: Any, first: int) -> Any:
+    """*value*, a bool or a condition on answers that an arm of an if left,
+    as it is after the if (*first* is the first id made inside the if).
+    ``not`` of a condition traced inside the if tests an ``i1`` that does
+    not exist after it: the condition it was traced from is tested where it
+    is used instead, and one traced from no condition is refused there."""
+    if value.__class__ is not _NotMeasurement or value.value.vid < first:
+        return value
+    operand = value.operand
+    if operand is not None and operand is not value.value:
+        return UndecidableComparison(operand, "==", False)
+    from ._kept import _GONE
+
+    return UndecidableComparison(AnswerValue(value.value.vid, "i1", _GONE), "==", False)
 
 
 def filtered(emitter: PulseIREmitter, containers: list[tuple[Any, Any]]) -> bool:

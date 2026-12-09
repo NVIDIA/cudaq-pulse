@@ -21,7 +21,9 @@ def QOP_SpinOp : QOpOp<"spin", [Pure]> {
   let description = [{
     A Pauli or ladder operator on qubit `target`: `kind` is one of
     `spin_i`, `spin_x`, `spin_y`, `spin_z`, `spin_lowering` or
-    `spin_raising`. `pulse-to-qop` uses it for two-level qudits.
+    `spin_raising`. `pulse-to-qop` uses it for two-level qudits. The
+    verifier refuses a kind that is no spin operator's. The example of
+    `qop.evolve` uses it.
   }];
   let arguments = (ins I64:$target, QOP_HandlerKindAttr:$kind);
   let results = (outs QOP_HandlerType:$result);
@@ -70,7 +72,18 @@ def QOP_MatrixLeafOp : QOpOp<"matrix_leaf", [Pure]> {
     A dense operator on the modes `targets`, of `dimensions` levels each.
     `data` holds the matrix column-major with interleaved real and
     imaginary parts, as a `tensor<d x d x 2 x f64>`. `pulse-to-qop` uses
-    it for qudits of more than two levels.
+    it for qudits of more than two levels. The verifier requires at least
+    one target and one dimension per target.
+
+    The number operator of a qutrit:
+
+    ```mlir
+    %n = arith.constant dense<[[[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+                               [[0.0, 0.0], [1.0, 0.0], [0.0, 0.0]],
+                               [[0.0, 0.0], [0.0, 0.0], [2.0, 0.0]]]> : tensor<3x3x2xf64>
+    %number = qop.matrix_leaf(%n) {dimensions = array<i64: 3>, targets = array<i64: 0>}
+        : tensor<3x3x2xf64> -> !qop.handler
+    ```
   }];
   let arguments = (ins
     DenseI64ArrayAttr:$targets,
@@ -87,7 +100,8 @@ def QOP_MatrixLeafOp : QOpOp<"matrix_leaf", [Pure]> {
 def QOP_ConstScalarOp : QOpOp<"const_scalar", [Pure]> {
   let summary = "Create a constant complex scalar coefficient";
   let description = [{
-    The constant complex coefficient `real + i imag`.
+    The constant complex coefficient `real + i imag`. The example of
+    `qop.evolve` uses it.
   }];
   let arguments = (ins F64Attr:$real, F64Attr:$imag);
   let results = (outs QOP_ScalarType:$result);
@@ -100,7 +114,11 @@ def QOP_CallbackScalarOp : QOpOp<"callback_scalar", [Pure]> {
     A time-dependent coefficient: the drive envelope named `callback`.
     `pulse-to-qop` attaches the envelope's kind and parameters as
     attributes, which `qop-to-cudm` passes to the cuDensityMat runtime
-    for evaluation at each time step.
+    for evaluation at each time step. The verifier refuses an empty name.
+
+    ```mlir
+    %envelope = qop.callback_scalar @drive_envelope_0_x : !qop.scalar
+    ```
   }];
   let arguments = (ins FlatSymbolRefAttr:$callback);
   let results = (outs QOP_ScalarType:$result);
@@ -114,7 +132,7 @@ def QOP_MakeProductOp : QOpOp<"make_product", [Pure]> {
   let summary = "Create a tensor product of handlers with a coefficient";
   let description = [{
     The tensor product of the handlers `factors`, weighted by
-    `coefficient`.
+    `coefficient`. The example of `qop.evolve` uses it.
   }];
   let arguments = (ins QOP_ScalarType:$coefficient, Variadic<QOP_HandlerType>:$factors);
   let results = (outs QOP_ProductType:$result);
@@ -125,7 +143,8 @@ def QOP_MakeSumOp : QOpOp<"make_sum", [Pure]> {
   let summary = "Create a sum of product terms";
   let description = [{
     The sum of one or more product terms: the general operator, such as a
-    Hamiltonian or a collapse operator.
+    Hamiltonian or a collapse operator. The verifier refuses a sum of no
+    terms. The example of `qop.evolve` uses it.
   }];
   let arguments = (ins Variadic<QOP_ProductType>:$terms);
   let results = (outs QOP_OpType:$result);
@@ -217,7 +236,8 @@ def QOP_LindbladOp : QOpOp<"lindblad", [Pure]> {
     `-i [H, rho] + sum_k (L_k rho L_k^dagger - {L_k^dagger L_k, rho} / 2)`.
     `pulse-to-qop` builds one per program from the drives, couplings and
     the target's T1 and T2, for `qop.evolve` to evolve the state with, and
-    `qop-to-cudm` lowers it to a cuDensityMat operator.
+    `qop-to-cudm` lowers it to a cuDensityMat operator. The example of
+    `qop.evolve` builds one.
   }];
   let arguments = (ins QOP_OpType:$hamiltonian, Variadic<QOP_OpType>:$collapse_ops);
   let results = (outs QOP_SuperOpType:$result);
@@ -238,6 +258,15 @@ def QOP_EvolveOp : QOpOp<"evolve", [MemoryEffects<[MemWrite]>]> {
     `qop-to-cudm` lowers it to `cudm.evolve`.
 
     ```mlir
+    %c0 = arith.constant 0 : i64
+    %x = qop.spin(%c0) {kind = #qop<handler_kind spin_x>} : !qop.handler
+    %lower = qop.spin(%c0) {kind = #qop<handler_kind spin_lowering>} : !qop.handler
+    %rate = qop.const_scalar {real = 0.3 : f64, imag = 0.0 : f64} : !qop.scalar
+    %decay = qop.const_scalar {real = 0.01 : f64, imag = 0.0 : f64} : !qop.scalar
+    %drive = qop.make_product(%rate, %x) : !qop.product
+    %H = qop.make_sum(%drive) : !qop.op
+    %loss = qop.make_product(%decay, %lower) : !qop.product
+    %collapse = qop.make_sum(%loss) : !qop.op
     %L = qop.lindblad(%H, %collapse) : !qop.super_op
     qop.evolve %L : !qop.super_op
     ```

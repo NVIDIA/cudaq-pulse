@@ -86,6 +86,13 @@ DecodedModule decodeCoupled(
                                           nanobind::c_contig>> &readoutFreqs,
     CoupledFailure &failure);
 
+/// The following of the tones of the coupling lines of `module`, a loaded
+/// function bound to its qudits whose lines' tones are given
+/// (loader::placeCouplingLines), as the decoder follows a kernel's: each
+/// change of a drive tone such a tone follows is marked, and what it cannot
+/// follow is refused (a KernelRefused).
+void followLoadedCouplingTones(mlir::ModuleOp module, CoupledFailure &failure);
+
 /// PulseModule::events() of `module`, which holds a coupling line and is
 /// owned by the caller, who holds its lock.
 std::vector<CoupledEvent>
@@ -101,13 +108,14 @@ PyObject *coupledEventTree(const std::shared_ptr<mlir::MLIRContext> &context,
 
 /// PulseModule::controller_program() of such a module for the check of its
 /// controller's limits (PulseModule::coupled_controller_program), its walk
-/// knowing coupling lines; `runTime` is the module's. A new reference, or
-/// null with `failure` or a Python error set.
+/// knowing coupling lines, with `segments` and `rolled` as there; `runTime`
+/// is the module's. A new reference, or null with `failure` or a Python
+/// error set.
 PyObject *coupledControllerProgram(
     const std::shared_ptr<mlir::MLIRContext> &context, mlir::ModuleOp module,
     bool runTime, PyObject *parameters, PyObject *amplitudes,
     const std::optional<std::tuple<int64_t, int64_t, int64_t>> &own,
-    CoupledFailure &failure);
+    bool segments, bool rolled, CoupledFailure &failure);
 
 /// PulseModule::controller_events() of such a module (with `own`,
 /// controller_events_on()), its walk knowing coupling lines

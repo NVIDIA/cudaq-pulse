@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """``max_concurrent_drives`` and ``max_concurrent_readouts``, when a control
-system with controllers is given them, hold under every schedule: ``rcp``
-and ``alap_rcp`` keep to them, and a program another schedule places past
-them fails to compile, naming the limit, the count and the first cycle."""
+system is given them, with controllers or without, hold under every
+schedule: ``rcp`` and ``alap_rcp`` keep to them, and a program another
+schedule places past them fails to compile, naming the limit, the count and
+the first cycle."""
 
 from __future__ import annotations
 
@@ -303,10 +304,6 @@ def test_without_limits_given_nothing_is_checked():
     assert system.control_system.max_concurrent_drives is None
     lowered = _lower(drives_then_readouts, system, "asap", system.qudits[:13])
     assert controller.check(lowered) == []
-    # Nor is a control system without controllers, whatever it is given.
-    bare = pulse.ControlSystem(max_concurrent_drives=2, max_concurrent_readouts=1)
-    system = pulse.quantum_system("transmon_surface17", control_system=bare)
-    _lower(drives_then_readouts, system, "asap", system.qudits[:13])
     # A limit given checks that kind only.
     system = _system(max_concurrent_readouts=13)
     _lower(drives_then_readouts, system, "asap", system.qudits[:13])

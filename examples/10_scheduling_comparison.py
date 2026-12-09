@@ -40,9 +40,12 @@ def main():
     duration_step = 10 * pulse.ns
     sigma = 5 * pulse.ns
     args = [qs.qudits[:4], base_duration, duration_step, sigma]
-    control_system = pulse.ControlSystem(max_concurrent_drives=2, line_switch_penalty_cycles=5)
+    # Past the two lanes ASAP and ALAP would be placed as RCP places the
+    # kernel: they are compiled without lanes, RCP with them.
+    lanes = pulse.ControlSystem(max_concurrent_drives=2, line_switch_penalty_cycles=5)
     totals = {}
     for policy in ("asap", "alap", "rcp"):
+        control_system = lanes if policy == "rcp" else pulse.ControlSystem()
         scheduled = pulse.compile(
             four_qudit, schedule=policy, control_system=control_system, quantum_system=qs
         ).lower(*args)

@@ -22,11 +22,18 @@ def round_period(duration: int | Time) -> None:
     the loop starts *duration* after the one before, an int number of program
     cycles or a time (``552 * pulse.ns``) known while the kernel compiles.
 
-    The schedule places each round inside its period, from the round's start
-    under ``"asap"`` and ``"rcp"`` and against its end under ``"alap"`` and
-    ``"alap_rcp"``, and leaves the rest idle. Every line the loop uses leaves
-    it at the end of its last round; a line it does not use is not touched. A
-    round that needs more than the period is refused, naming the loop.
+    Each op of the loop's body repeats every period. A round may run on while
+    the next starts on other lines, as the rounds of a loop that states no
+    period do, but no round holds a line longer than the period; each line
+    leaves the loop once its last round is done with it, and a line the loop
+    does not use is not touched. A period the rounds cannot keep is refused,
+    naming the loop. A line's delay moves each of its rounds alike.
+
+    On lines of several controllers, each controller holds its own rounds to
+    the period on its own clock, within the controllers' start uncertainty
+    of each other; the round boundary is no ``sync``. A ``sync`` in the
+    body is held to ``alignment_tolerance_cycles``, and an operation that
+    depends on another controller's readout waits for its feedback latency.
 
     Write it once, anywhere at the top level of the loop's body: not in a
     branch, not in a function or kernel the loop calls, and not twice. The

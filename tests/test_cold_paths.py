@@ -219,9 +219,10 @@ def test_a_name_with_no_close_match_loads_no_difflib(tmp_path):
 
 
 def test_not_of_a_negated_measurement_result_hands_nothing_on(tmp_path):
-    # The handler of not hands only the truth of a condition on answers to
-    # kernel._conditions.held, which loads kernel._loop_bits; not of a
-    # negated measurement result runs the handler's test alone.
+    # The handler of not hands not of a negated value to
+    # kernel._conditions.held, which loads kernel._loop_bits only for the
+    # truth of a condition on answers; not of a negated measurement result
+    # loads nothing more.
     code = (
         "import sys\nimport cudaq_pulse as p\n\n@p.kernel\ndef k(q):\n"
         "    d = get_drive_line(q)\n    r = get_readout_line(q)\n"
@@ -492,6 +493,32 @@ def test_a_system_without_drift_loads_no_drift_module(tmp_path):
     assert _loaded(drifting, tmp_path, modules) == list(modules)
 
 
+def test_a_system_without_sites_loads_no_sites_module(tmp_path):
+    # Sites and zones are loaded only by a system built with them.
+    modules = ("cudaq_pulse.quantum_systems._sited", "cudaq_pulse._sites")
+    built = (
+        "from cudaq_pulse.quantum_systems import PhysicalQudit as Q\n"
+        "qs = p.quantum_system(name='q', qudits={0: Q(0, 5e9, 0.0, 0.0)})\n"
+        "p.QuantumSystem.from_dict(qs.as_dict())\n"
+    )
+    code = _PLAIN + built + "p.simulate(low)\nlow.export_to_controller()\n"
+    assert _loaded(code, tmp_path, modules) == []
+    sited = _PLAIN + (
+        "from cudaq_pulse.quantum_systems import PhysicalQudit as Q\n"
+        "p.quantum_system(name='q', qudits={0: Q(0, 5e9, 0.0, 0.0, site=0)}, sites=[(0, 0)])\n"
+    )
+    assert _loaded(sited, tmp_path, modules) == [modules[0]]
+
+
+def test_a_program_without_atoms_loads_no_neutral_atom_module(tmp_path):
+    # The neutral-atom target is loaded only by the code that imports it.
+    modules = ("cudaq_pulse.quantum_systems.neutral_atom",)
+    code = _PLAIN + "p.simulate(low, shots_count=10, seed=1, readout='model')\n"
+    assert _loaded(code + "low.export_to_controller()\n", tmp_path, modules) == []
+    imaged = code + "from cudaq_pulse.quantum_systems.neutral_atom import FluorescenceReadout\n"
+    assert _loaded(imaged, tmp_path, modules) == list(modules)
+
+
 def test_simulating_loads_no_numpy_typing(tmp_path):
     # numpy.typing compiles regular expressions on import; the simulator
     # names its types for checkers only.
@@ -638,7 +665,7 @@ def test_a_module_the_first_compile_imports_stays_under_its_ceiling(module):
 #   come, an instruction that names one numbered 128 or above takes a second
 #   instruction (``EXTENDED_ARG``) each time it runs, and the function has
 #   more than 128: a name added before the last ones moves them up by one.
-#   The handler of ``not`` hands the truth of a condition on answers to
+#   The handler of ``not`` hands ``not`` of a negated value to
 #   ``kernel._conditions.held`` by an import inside the function, which
 #   costs a kernel without such a ``not`` nothing only because
 #   ``_conditions`` and ``held`` are names the function has for other uses.
@@ -653,12 +680,13 @@ def test_a_module_the_first_compile_imports_stays_under_its_ceiling(module):
 # anything on, so a handler made longer, or a name added, is seen on the
 # interpreter that numbers it so.
 #
-# The handler of ``not`` is at that limit: the jump over it spans 255 units
-# on CPython 3.15 (254 on 3.14, 244 on 3.13, 223 on 3.12). Any code added
-# to it, even a statement that does nothing, makes the tests below fail on
-# 3.15. Do not change a count to make them pass: put what only some kernels
-# run into ``kernel._conditions.held`` (or another function of a module
-# loaded on first use), or make the handler shorter elsewhere.
+# The handler of ``not`` is below that limit: the jump over it spans 219
+# units on CPython 3.15 (218 on 3.14, 209 on 3.13, 189 on 3.12), and 37
+# more units added to it make the tests below fail on 3.15 (three more
+# made them fail on 3.14 and 3.15 once). Do not change a count to make them
+# pass: put what only some kernels run into ``kernel._conditions.held`` (or
+# another function of a module loaded on first use), or make the handler
+# shorter elsewhere.
 #
 # A CPython release can compile the same source to other code. On a release
 # the counts were not taken on, a test whose count does not hold is skipped
@@ -672,10 +700,15 @@ _LOOP_COUNTS = {
     # One jump more than before a dict keyed by qudit handles could be read
     # with a qudit: the subscript handler's jump back to the read's result,
     # taken only when Python refused the read.
-    (3, 12): ((150, 21, 78), {3, 15, 16}),
-    (3, 13): ((150, 21, 67), {18}),
-    (3, 14): ((150, 21, 83), {10}),
-    (3, 15): ((150, 21, 83), {2}),
+    # Two names, three instructions naming one at 128 or above and, on 3.12
+    # and 3.13, one jump more than before an unknown line= of get_drive_line
+    # or get_readout_line was worded with the trace's qudits: all in the
+    # function's exception handler, which runs only after an op raised. The
+    # code before the handler compiles to the same instructions as before.
+    (3, 12): ((152, 24, 79), {3, 15, 16}),
+    (3, 13): ((152, 24, 68), {18}),
+    (3, 14): ((152, 24, 83), {10}),
+    (3, 15): ((152, 24, 83), {2}),
 }
 
 

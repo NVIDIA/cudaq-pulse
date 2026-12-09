@@ -1175,11 +1175,25 @@ def test_a_function_with_a_qudit_of_its_own_is_refused(system):
         pulse.load(text, entry="round", qudits=system.qudits[:2])
 
 
-@pytest.mark.parametrize("limit", [{"max_instructions": 1000}, {"max_program_duration": 1e6}])
-def test_program_limits_are_not_checked_yet_and_say_so(system, limit):
-    machine = pulse.Controller(**limit)
-    with pytest.raises(pulse.UnsupportedError, match="max_instructions or max_program_duration"):
-        pulse.load(MODULE, entry="round", qudits=system.qudits[:2], control_system=machine)
+def test_a_controllers_instructions_are_counted(system):
+    # The round's export lists three events: two drives and a readout.
+    fits = pulse.Controller(max_instructions=3)
+    loaded = pulse.load(MODULE, entry="round", qudits=system.qudits[:2], control_system=fits)
+    assert events(loaded) == events(pulse.load(MODULE, entry="round", qudits=system.qudits[:2]))
+    fewer = pulse.Controller(max_instructions=2)
+    with pytest.raises(pulse.CompilationError, match=r"3 instructions, a rolled loop's body"):
+        pulse.load(MODULE, entry="round", qudits=system.qudits[:2], control_system=fewer)
+
+
+def test_a_controllers_longest_program_is_checked(system):
+    # The round lasts 96 cycles.
+    clock = system.clock_ghz
+    fits = pulse.Controller(max_program_duration=96 / clock)
+    loaded = pulse.load(MODULE, entry="round", qudits=system.qudits[:2], control_system=fits)
+    assert events(loaded) == events(pulse.load(MODULE, entry="round", qudits=system.qudits[:2]))
+    shorter = pulse.Controller(max_program_duration=95 / clock)
+    with pytest.raises(pulse.CompilationError, match=r"kernel 'round' lasts 96 cycles, more than"):
+        pulse.load(MODULE, entry="round", qudits=system.qudits[:2], control_system=shorter)
 
 
 def test_a_slower_link_is_refused(system):
@@ -2381,11 +2395,14 @@ def test_a_function_not_valid_as_written_is_refused_with_the_reasons(system, mon
         def __init__(self):
             self._real = real()
 
-        def load_callables(self, text):
-            return self._real.load_callables(text)
+        def read_module(self, *arguments):
+            return self._real.read_module(*arguments)
 
-        def load_link_names(self, text):
-            return self._real.load_link_names(text)
+        def load_callables(self, held):
+            return self._real.load_callables(held)
+
+        def load_link_names(self, held):
+            return self._real.load_link_names(held)
 
         def load_function(self, *arguments):
             raise RuntimeError(
@@ -3353,39 +3370,6 @@ def test_a_schedule_for_a_function_that_has_one_is_refused(system):
 def test_a_requested_schedule_is_one_of_compiles(system):
     with pytest.raises(pulse.InvalidValueError, match="Unknown schedule policy 'soon'"):
         pulse.load(UNSCHEDULED, entry="shot", qudits=system.qudits[:2], schedule="soon")
-
-
-def test_line_delays_are_refused_in_the_words_of_what_was_asked(system):
-    """A control system with line delays is refused with or without
-    *schedule*: without, because the schedule as written would move; with,
-    because the function is not scheduled on delayed lines yet."""
-    from cudaq_pulse.controller import DriveLine, ReadoutLine
-
-    delayed = pulse.ControlSystem(
-        controllers=[
-            pulse.Controller(
-                drive_lines=[DriveLine(q, delay_ns=1.5 if q == 0 else 0.0) for q in range(2)],
-                readout_lines=[ReadoutLine(q) for q in range(2)],
-            )
-        ]
-    )
-    with pytest.raises(
-        pulse.UnsupportedError,
-        match=r"load\(\) does not schedule a function on a control system with line delays yet; "
-        "load on a control system without line delays",
-    ):
-        pulse.load(
-            UNSCHEDULED,
-            entry="shot",
-            qudits=system.qudits[:2],
-            schedule="asap",
-            control_system=delayed,
-        )
-    with pytest.raises(
-        pulse.UnsupportedError,
-        match=r"load\(\) keeps the function's schedule, and this control system has line delays",
-    ):
-        pulse.load(MODULE, entry="round", qudits=system.qudits[:2], control_system=delayed)
 
 
 def test_a_module_given_as_bytecode_is_scheduled_as_its_assembly_is(system):

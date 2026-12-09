@@ -349,6 +349,17 @@ def program_reduce(lowered: Any) -> tuple[Any, ...]:
             fields[name] = getattr(lowered, name)
         except AttributeError:
             pass
+    # What a loaded program keeps for a rebind of a length and for
+    # rebind_definitions, one record where it is the same: pickled as its
+    # record does, the module compressed.
+    shared = fields.get("_loaded_from") is fields.get("_reload")
+    for kept in ("_reload", "_loaded_from"):
+        if type(fields.get(kept)) is tuple:
+            from ._load import _Read
+
+            fields[kept] = _Read(fields[kept])
+    if shared and "_reload" in fields:
+        fields["_loaded_from"] = fields["_reload"]
     proxies = tuple(name for name, value in fields.items() if type(value) is MappingProxyType)
     for name in proxies:
         fields[name] = dict(fields[name])

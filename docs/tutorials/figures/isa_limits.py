@@ -22,14 +22,20 @@ file:
   places it on the page's two toy controllers, and the page's QEC round with
   its decoder deadline. The feedback figure is what readers without
   JavaScript see in place of the flip_other animation.
+- ``correct_across.svg``, ``controller_memory-train.svg`` and
+  ``controller_memory-rabi.svg``, each with its ``-dark`` twin: the stills of
+  the correct_across animation and of the page's two memory gauges, drawn
+  from the same data, that the cards of ``docs/visuals.rst`` show.
 """
 
 import dataclasses
 import json
 import sys
 
-from _style import HERE, output_dir, page_namespace, save_themed
+import matplotlib.pyplot as plt
+from _style import HERE, WIDTH_IN, output_dir, page_namespace, plot_axes, save_themed
 from _timeline import Timeline, draw
+from matplotlib.patches import Rectangle
 
 sys.path.insert(0, str(HERE.parents[2] / "examples" / "isa_lowering"))
 
@@ -497,12 +503,212 @@ def deadline(page) -> None:
     )
 
 
+# ── The stills of the animations ──────────────────────────────────────
+
+# The rows and columns of each memory gauge of the page, by its first row.
+GAUGES = {
+    "train": (("train", "train_loop"), ("pulses",)),
+    "rabi": (("rabi", "widths", "hops"), ("samples", "frequencies")),
+}
+COLUMNS = {
+    "pulses": ("instruction memory", "pulse", "pulses"),
+    "samples": ("waveform memory", "sample", "samples"),
+    "frequencies": ("oscillators", "frequency", "frequencies"),
+}
+
+
+def amount(value: int, key: str) -> str:
+    _, one, many = COLUMNS[key]
+    return f"{value:,} {one if value == 1 else many}"
+
+
+# As in mem-gauge.js: the limit sits at this fraction of a track, and a use
+# past the end is cut there, with its number.
+LIMIT_AT = 0.7
+
+
+def decoder_still(scene: dict) -> None:
+    """The correct_across round as one picture: both outcomes' pulses, the
+    decoder's window and the poll, from the data the animation shows."""
+    lanes = []
+    for controller in scene["controllers"]:
+        for channel in controller["channels"]:
+            lanes.append((controller["id"], channel["name"], channel["role"], channel["qudit"]))
+    (call,) = scene["calls"]
+    shots = scene["shots"]
+    always = set.intersection(
+        *({(p["controller"], p["channel"], p["start_cycles"]) for p in s["pulses"]} for s in shots)
+    )
+    words = {0: "if in time", 1: "if late"}
+
+    def draw(p):
+        fig, ax = plot_axes(p, height_in=2.5)
+        rows = len(lanes) + 1
+        y_of = {(c, ch): rows - 1 - i for i, (c, ch, _, _) in enumerate(lanes)}
+        for c, ch, role, qudit in lanes:
+            ax.text(
+                -8,
+                y_of[(c, ch)],
+                f"controller {c} · q{qudit} {role}",
+                ha="right",
+                va="center",
+                color=p.muted,
+                fontsize=8.5,
+            )
+        ax.text(
+            -8,
+            0,
+            f"link L{call['link']} · {call['name']}",
+            ha="right",
+            va="center",
+            color=p.muted,
+            fontsize=8.5,
+        )
+        seen = set()
+        for number, shot in enumerate(shots):
+            for pl in shot["pulses"]:
+                key = (pl["controller"], pl["channel"], pl["start_cycles"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                color = p.readout if pl["kind"] == "readout" else p.drive
+                y = y_of[(pl["controller"], pl["channel"])]
+                solid = key in always
+                ax.add_patch(
+                    Rectangle(
+                        (pl["start_cycles"], y - 0.3),
+                        pl["duration_cycles"],
+                        0.6,
+                        facecolor=color if solid else "none",
+                        edgecolor=color,
+                        linewidth=1.4,
+                        linestyle="-" if solid else (0, (3, 2)),
+                    )
+                )
+                label = pl.get("bit") or words[number]
+                ax.text(
+                    pl["start_cycles"] + pl["duration_cycles"] + 4,
+                    y,
+                    label,
+                    va="center",
+                    color=p.text,
+                    fontsize=8,
+                )
+        ax.add_patch(
+            Rectangle(
+                (call["sent_cycles"], -0.3),
+                call["deadline_cycles"] - call["sent_cycles"],
+                0.6,
+                facecolor=p.classical,
+                alpha=p.fill_alpha,
+                edgecolor=p.classical,
+            )
+        )
+        ax.text(
+            (call["sent_cycles"] + call["deadline_cycles"]) / 2,
+            0,
+            "answer window",
+            ha="center",
+            va="center",
+            color=p.text,
+            fontsize=8,
+        )
+        ax.plot([call["submit_cycles"]] * 2, [-0.35, 0.35], color=p.classical, linewidth=2)
+        ax.axvline(call["taken_cycles"], color=p.muted, linewidth=0.9, linestyle=(0, (1, 2)))
+        ax.text(
+            call["taken_cycles"],
+            rows - 0.35,
+            f"poll at {call['taken_cycles']}",
+            ha="center",
+            va="bottom",
+            color=p.muted,
+            fontsize=8,
+        )
+        ax.set_xlim(0, scene["end_cycles"] + 60)
+        ax.set_ylim(-0.7, rows - 0.1)
+        ax.set_yticks([])
+        ax.grid(False)
+        ax.set_xlabel(f"cycles of the {scene['clock_ghz']:g} GHz clock")
+        return fig
+
+    pulses = [p for s in shots for p in s["pulses"] if p["kind"] == "drive"]
+    desc = (
+        f"The round of correct_across on two toy controllers, in cycles. Controller 0 reads "
+        f"q0 and q1 from 0 to {shots[0]['pulses'][0]['duration_cycles']} into m0 and m1, and "
+        f"submit sends them to the {call['name']} at {call['submit_cycles']}. Its answer may "
+        f"come from {call['sent_cycles']} to the deadline at {call['deadline_cycles']}, and "
+        f"both controllers poll at {call['taken_cycles']}. Outlined: the drives of one outcome "
+        f"only, q{pulses[0]['qudit']} when the answer is in time and q{pulses[1]['qudit']} "
+        "when it is late."
+    )
+    save_themed(draw, scene["name"], title=scene["title"], desc=desc)
+
+
+def gauge_still(data: dict, first: str) -> None:
+    """The memory gauges of the page whose first row is *first*, full, as
+    mem-gauge.js shows them to a reader who asks for reduced motion."""
+    rows, columns = GAUGES[first]
+    by_name = {row["name"]: row for row in data["rows"]}
+    shown = [by_name[name] for name in rows]
+
+    def draw(p):
+        fig, axs = plt.subplots(
+            1, len(columns), figsize=(WIDTH_IN, 0.55 * len(shown) + 0.75), squeeze=False
+        )
+        for ax, key in zip(axs[0], columns, strict=True):
+            limit = data["limits"][key]
+            ax.set_title(f"{COLUMNS[key][0]}: holds {limit:,}", loc="left", color=p.text)
+            for i, row in enumerate(shown):
+                y = len(shown) - 1 - i
+                scaled = row[key] / limit * LIMIT_AT
+                reach = min(scaled, 1.0)
+                color = p.readout if row[key] > limit else p.drive
+                ax.add_patch(
+                    Rectangle((0, y - 0.18), 1.0, 0.36, facecolor=p.grid, edgecolor="none")
+                )
+                ax.add_patch(
+                    Rectangle((0, y - 0.18), reach, 0.36, facecolor=color, edgecolor="none")
+                )
+                text = f"{row['label']}: {amount(row[key], key)}"
+                text += " (cut)" if scaled > 1 else ""
+                text += ", refused" if row["refused"] and row[key] > limit else ""
+                ax.text(0, y + 0.3, text, color=p.text, fontsize=8, va="bottom")
+                ax.plot([LIMIT_AT] * 2, [y - 0.26, y + 0.26], color=p.text, linewidth=1.2)
+            ax.set_xlim(0, 1.0)
+            ax.set_ylim(-0.5, len(shown) - 0.1)
+            ax.set_axis_off()
+        fig.subplots_adjust(wspace=0.12)
+        return fig
+
+    parts = []
+    for key in columns:
+        uses = "; ".join(f"{row['label']}, {amount(row[key], key)}" for row in shown)
+        limit = amount(data["limits"][key], key)
+        parts.append(f"{COLUMNS[key][0].capitalize()}, {limit} at most: {uses}.")
+    refused = [row["label"] for row in shown if row["refused"]]
+    if refused:
+        parts.append(f"The compiler refuses {' and '.join(refused)}.")
+    desc = f"What each program uses of a {data['model']}, against its limits. " + " ".join(parts)
+    title = " and ".join(COLUMNS[key][0] for key in columns)
+    save_themed(
+        draw,
+        f"controller_memory-{first}",
+        title=f"{title[0].upper()}{title[1:]} against the controller's limits",
+        desc=desc,
+    )
+
+
 def main() -> None:
     page = page_namespace(PAGE)
-    write_json("toy_flow.json", flow(page))
-    write_json("controller_memory.json", memory(page))
+    flows = flow(page)
+    gauges = memory(page)
+    write_json("toy_flow.json", flows)
+    write_json("controller_memory.json", gauges)
     feedback(page)
     deadline(page)
+    decoder_still(next(s for s in flows["scenes"] if s["name"] == "correct_across"))
+    for first in GAUGES:
+        gauge_still(gauges, first)
 
 
 if __name__ == "__main__":

@@ -141,10 +141,15 @@ def LineAttr : AttrDef<PulseDialect, "Line"> {
     cycle, so a readout's outcome is usable that much later than its
     scheduled end plus `delay_cycles`), and the index of the controller that
     plays it (`controller`, default 0). Fields at their default are not
-    printed.
+    printed. A module's `#pulse.control_system` lists its lines.
 
-    Example: `#pulse.line<readout, qudits = [5], delay_cycles = 24,
-    controller = 1>`.
+    ```mlir
+    module attributes {pulse.control_system = #pulse.control_system<
+        clock_period_fs = 500000,
+        lines = [#pulse.line<drive, qudits = [5]>,
+                 #pulse.line<readout, qudits = [5], delay_cycles = 24, controller = 1>],
+        controllers = [#pulse.controller<>, #pulse.controller<>]>} {}
+    ```
   }];
   let parameters = (ins EnumParameter<LineKind>:$kind,
       ArrayRefParameter<"int64_t", "qudits it reaches">:$qudits,
@@ -176,8 +181,8 @@ def ControllerAttr : AttrDef<PulseDialect, "Controller"> {
       as 0, and a program in which another controller has to learn when a
       wait of this one ended is refused. A stated 0 is printed.
     - `start_uncertainty_cycles`: how well its start is known (default 0).
-    - `persistent_frames`: its tones keep their frames from one shot to the
-      next.
+    - `persistent_frames`: its tones keep their tone state (frequency and
+      phase) from one shot to the next.
     - `blocks_on_calls`: it plays nothing while one of its classical calls is
       out.
     - `max_duration_cycles`: scheduling fails if the program is longer.
@@ -189,9 +194,15 @@ def ControllerAttr : AttrDef<PulseDialect, "Controller"> {
     uncertainty_u / ratio_u)` after; the starts of two controllers may be
     `ceil(uncertainty_a / ratio_a + uncertainty_b / ratio_b)` apart.
 
-    Example: `#pulse.controller<grid_cycles = 2, clock_ratio = 1/2,
-    feedback_latency_cycles = 50, peer_latency_cycles = {1 = 20},
-    start_uncertainty_cycles = 1>`.
+    ```mlir
+    module attributes {pulse.control_system = #pulse.control_system<
+        clock_period_fs = 500000,
+        controllers = [
+          #pulse.controller<grid_cycles = 2, clock_ratio = 1/2,
+                            feedback_latency_cycles = 50, peer_latency_cycles = {1 = 20},
+                            start_uncertainty_cycles = 1>,
+          #pulse.controller<peer_latency_cycles = 20, start_uncertainty_cycles = 1>]>} {}
+    ```
   }];
   let parameters = (ins
     "int64_t":$grid_cycles,

@@ -214,8 +214,9 @@ controller plays; so does a program that holds
 a coupling line beside a classical call, a kernel with its own
 ``schedule=`` (compile with ``flatten_schedules=True``) or a value a
 measurement selects while the program runs, even when the line is never
-used. ``pulse.load`` does not load a function that holds a coupling line
-yet (an ``UnsupportedError``). Idle replacement (``replace_idle``) counts a
+used. ``pulse.load`` loads a function that holds a coupling line as the
+compiled kernel (see "Loading a scheduled function" in the compilation
+guide). Idle replacement (``replace_idle``) counts a
 pulse on a coupling line as each qudit the line reaches being busy, as the
 qudit's own readout is: an idle window ends where the pulse starts, and the
 rest is filled. A fill plays on its qudit's drive line only. Beside none of those, a coupling line that is fetched and never
@@ -384,13 +385,15 @@ an ``int`` number of clock cycles or a time such as ``20 * pulse.ns``;
      - A Python function ``f(t)`` of the time in clock cycles, sampled while
        tracing (below)
    * - ``custom_samples(samples, sample_rate_ghz=None)``
-     - Waveform from a non-empty sequence of at most 252 real-valued samples,
-       made for one sample per clock cycle or for ``sample_rate_ghz``
-       (below)
+     - Waveform from a non-empty sequence of at most 252 real-valued samples
+       (250 at a controller's own rate), made for one sample per clock cycle
+       or for ``sample_rate_ghz`` (below)
 
 For ``gaussian_square``, ``width`` is the flat-top width;
 ``duration - width`` must be a positive even number of clock cycles so the
 two edges have the same integer duration.
+
+.. _operations-waveform-explorer:
 
 .. rubric:: Waveform explorer
 

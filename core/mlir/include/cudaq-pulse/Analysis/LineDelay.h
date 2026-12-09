@@ -57,6 +57,21 @@ public:
     return shifts[qudit];
   }
 
+  /// The delay of the drive or readout line `line` is a version of, or
+  /// that the tone `line` was fetched with: 0 for a value that continues
+  /// neither.
+  int64_t ofLine(mlir::Value line) {
+    mlir::Operation *allocation = trace(line);
+    if (!mlir::isa_and_nonnull<GetDriveLineOp, GetReadoutLineOp>(allocation))
+      return 0;
+    int64_t qudit = quditOf(allocation);
+    const llvm::SmallVector<int64_t> &shifts =
+        mlir::isa<GetDriveLineOp>(allocation) ? drive : readout;
+    if (qudit < 0 || qudit >= static_cast<int64_t>(shifts.size()))
+      return 0;
+    return shifts[qudit];
+  }
+
 private:
   const llvm::SmallVector<int64_t> &drive, &readout;
   AllocationTracer trace;

@@ -64,4 +64,5 @@ add_mlir_dialect_library(CudaqPulsePulseTransforms
   MLIRArithDialect
   MLIRSCFDialect
   MLIRTransformUtils
+  MLIRPresburger
 )

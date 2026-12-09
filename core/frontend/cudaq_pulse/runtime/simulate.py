@@ -508,7 +508,11 @@ def simulate(
         For a program that calls classical functions, what answers each call,
         by function name: a Python callable taking the call's arguments (bits
         and levels as lists of ints, numbers as floats), by default the
-        function's own body. Each call's answer is bound to its path, and the
+        function's own body. A key that names no function the program calls,
+        nor a function's template name, raises ``NotFoundError`` naming the
+        key and the functions called, before anything is simulated; a program
+        that calls no classical function accepts and ignores any mapping.
+        Each call's answer is bound to its path, and the
         path is scheduled again, so answers that set amplitudes, frequencies,
         branches or wait lengths take effect exactly.
     readout:
@@ -516,7 +520,8 @@ def simulate(
         reports through each qudit's assignment error, its
         ``DispersiveReadout``'s ``confusion`` (``confusion[k][r]``: the
         probability that true level ``k`` is reported ``r``; a level past its
-        last row, or a qudit without one, is reported as itself), and
+        last row, or a qudit without one, is reported as itself) or its
+        ``FluorescenceReadout``'s ``error_1to0`` and ``error_0to1``, and
         ``"model_with_decay"`` adds relaxation during the readout window. A
         mapping from qudits (quantum system indices or handles) to confusion
         matrices, as ``readout={q: [[0.98, 0.02], [0.1, 0.9]]}``, reports
@@ -695,7 +700,18 @@ def _simulate_lowered(
     if step is None:
         step = _step(lowered, target, levels, dt_ns)
     # _step refused a target without a model; a target does not change.
-    model: Callable[..., SimulationResult] = target.model._simulate  # type: ignore[union-attr]
+    simulates: SimulationModel = target.model  # type: ignore[assignment]
+    if simulates._with_terms is not None:
+        # Its own terms, which every path below simulates with.
+        target, step = simulates._with_terms(
+            lowered,
+            target,
+            levels=levels,
+            backend=backend,
+            dt_ns=step,
+            clock_ghz=compiled_for.clock_ghz,
+        )
+    model: Callable[..., SimulationResult] = simulates._simulate
     try:
         return model(
             lowered,
@@ -786,6 +802,7 @@ def _step(
     _simulation_model(target)
     _FOUND.groups = {}
     given = as_nanoseconds(dt_ns)
+    _FOUND.dt_given = given is not None
     step: float
     if given is None:
         step = _default_step(lowered, target, levels)
@@ -872,7 +889,9 @@ _MAX_STEPS = 256
 # thread's latest step found, by coupling and levels, which the terms of the
 # same simulation take (_operator_terms.operator_attributes): the operator is
 # called once per simulation. Emptied at each step; a simulation that takes
-# its step from _STEPS has no coupling operator.
+# its step from _STEPS has no coupling operator. And whether that step's
+# dt_ns was given (dt_given), which a model that shortens the default step
+# reads (NeutralAtomModel, whose steps are never kept in _STEPS).
 _FOUND = threading.local()
 _STEPS: dict[tuple[Any, ...], float] = {}
 # A weak reference to each target with steps in _STEPS, by id.
@@ -1613,7 +1632,11 @@ def _measurement_tree(
 
     def follow(paths: list[list[Any]]) -> None:
         """Walk the paths shots take from *paths*, each to its end."""
-        for path, projection in zip(paths, advance(paths), strict=True):
+        # The paths still to walk are on a stack, the next one last: a path
+        # is as deep as it has measurements, past any recursion limit.
+        pending = list(zip(paths, advance(paths), strict=True))[::-1]
+        while pending:
+            path, projection = pending.pop()
             if projection is None:
                 leaves.append((path[1], path[0], path[3]))
                 continue
@@ -1628,25 +1651,27 @@ def _measurement_tree(
             # still starts at t_start.
             t = max(measurement.end_ns, path[2])
             total = weights.sum()
-            follow(
-                [
-                    [[*path[0], (key, k)], branch / w, t, int(counts[k])]
-                    for k, (branch, w) in enumerate(zip(projected, weights, strict=False))
-                    if counts[k] and w > _NEGLIGIBLE * total
-                ]
-            )
+            children = [
+                [[*path[0], (key, k)], branch / w, t, int(counts[k])]
+                for k, (branch, w) in enumerate(zip(projected, weights, strict=False))
+                if counts[k] and w > _NEGLIGIBLE * total
+            ]
+            pending.extend(list(zip(children, advance(children), strict=True))[::-1])
 
-    def draw(path: list[Any]) -> None:
-        """Give the shots of *path* to its outcomes, as followed in order."""
-        if len(path) == 4:
-            leaves.append((path[1], path[0], path[3]))
-            return
-        measurement, weights, children = path[4:]
-        seen[(measurement.readout, measurement.iteration)] = measurement
-        counts = outcome_counts(path[3], weights)
-        for k, child in children:
-            child[3] = int(counts[k])
-            draw(child)
+    def draw(root: list[Any]) -> None:
+        """Give the shots of *root* to its outcomes, as followed in order."""
+        pending = [root]
+        while pending:
+            path = pending.pop()
+            if len(path) == 4:
+                leaves.append((path[1], path[0], path[3]))
+                continue
+            measurement, weights, children = path[4:]
+            seen[(measurement.readout, measurement.iteration)] = measurement
+            counts = outcome_counts(path[3], weights)
+            for k, child in children:
+                child[3] = int(counts[k])
+            pending.extend(child for _, child in reversed(children))
 
     norm = engine.weight(state)
     root = [[], state, t_start, shots]

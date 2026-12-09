@@ -24,7 +24,7 @@ void pulse::rethrowPastProgramLimit(const std::exception &error) {
     std::string_view sentence = text.substr(kernel);
     sentence = sentence.substr(0, sentence.find('\n'));
     if (sentence.find("' lasts ") < limit - kernel)
-      throw std::invalid_argument(std::string(sentence));
+      throw pulse::ValuesPastProgramLimit(std::string(sentence));
   }
   throw;
 }

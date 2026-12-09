@@ -83,6 +83,63 @@ def test_parameter_store_names_the_parameter_of_a_value_that_is_not_a_number(val
     assert store["amplitude"] == 0.25
 
 
+@pytest.mark.parametrize(
+    ("args", "keywords", "message"),
+    [
+        (("first", "t1_us", 18.0), {}, r"^t1_us: iteration must be an int, got 'first'$"),
+        ((True, "t1_us", 18.0), {}, r"^t1_us: iteration must be an int, got True$"),
+        ((0, 7, 18.0), {}, r"^an estimate name is a str, got 7$"),
+        ((0, "t1_us", "fast"), {}, r"^t1_us must be a number, got 'fast'$"),
+        ((0, "t1_us", None), {}, r"^t1_us must be a number, got None$"),
+        ((0, "t1_us", 18.0), {"uncertainty": "wide"}, r"^t1_us: uncertainty must be a number"),
+        ((0, "t1_us", 18.0), {"truth": [20.0]}, r"^t1_us: truth must be a number"),
+        ((0, "t1_us", 18.0), {"time_s": "now"}, r"^t1_us: time_s must be a number"),
+    ],
+    ids=["str-iteration", "bool-iteration", "int-name", "str-value", "none-value"]
+    + ["uncertainty", "truth", "time_s"],
+)
+def test_estimate_log_names_the_estimate_of_an_argument_of_the_wrong_type(args, keywords, message):
+    log = EstimateLog()
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        log.record(*args, **keywords)
+    assert len(log) == 0
+
+
+def test_estimate_log_stores_the_numbers_float_takes_as_floats():
+    log = EstimateLog()
+    log.record(np.int64(3), "t1_us", 18, uncertainty=np.float32(2.0), truth=20, time_s=None)
+    (estimate,) = log.entries
+    assert (estimate.value, estimate.uncertainty, estimate.truth) == (18.0, 2.0, 20.0)
+    assert {type(v) for v in (estimate.value, estimate.uncertainty, estimate.truth)} == {float}
+    assert estimate.time_s is None and estimate.iteration == 3 and type(estimate.iteration) is int
+    assert EstimateLog.from_json(log.to_json()).entries == log.entries
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            '{"iteration": 0, "name": "t1_us", "value": 1.0}',
+            r"^an estimate log is a JSON array of estimates, got dict",
+        ),
+        ("[1]", r"^estimate 0 is a JSON object, got int 1$"),
+        ('[{"iteration": 0, "name": "t1_us"}]', r'^estimate 0 has no "value"$'),
+        (
+            '[{"iteration": 0, "name": "a", "value": 1.0}, {"name": "a", "value": 2.0}]',
+            r'^estimate 1 has no "iteration"$',
+        ),
+        (
+            '[{"iteration": 0, "name": "t1_us", "value": 1.0, "unit": "us"}]',
+            r'^estimate 0 has fields an Estimate does not have: "unit"$',
+        ),
+    ],
+    ids=["one-object", "not-an-object", "no-value", "second-without-iteration", "extra-field"],
+)
+def test_estimate_log_from_json_says_which_estimate_is_malformed(text, message):
+    with pytest.raises(pulse.InvalidValueError, match=message):
+        EstimateLog.from_json(text)
+
+
 def test_parameter_store_reader_is_named_live_and_clamped():
     store = ParameterStore(x=2.0)
     reader = store.reader("x", bounds=(0.0, 3.0))

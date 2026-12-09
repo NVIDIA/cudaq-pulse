@@ -121,6 +121,62 @@ def test_z_follows_a_rabi_oscillation(quarters):
     assert got == pytest.approx(math.cos(rate * 10.0 * quarters), abs=2e-3)
 
 
+def test_an_expectation_on_qudits_that_give_no_frequency():
+    # Each tone an offset from its own qudit's carrier: the compile checks
+    # every drive's tone, and the statement is taken as on any system.
+    system = pulse.quantum_system(
+        name="carriers",
+        qudits={
+            i: PhysicalQudit(
+                i, None, 0.0, 0.0, drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0)
+            )
+            for i in range(2)
+        },
+    )
+    rate = math.pi / 40.0
+
+    @pulse.kernel
+    def driven(a, b):
+        drive(get_drive_line(a), square(_cycles(20.0), rate))
+        drive(get_drive_line(b), square(_cycles(40.0), rate))
+
+    @pulse.kernel
+    def taken(a, b):
+        drive(get_drive_line(a), square(_cycles(20.0), rate))
+        drive(get_drive_line(b), square(_cycles(40.0), rate))
+        return expectation(a, z), expectation(b, z)
+
+    a, b = system.qudits[0], system.qudits[1]
+    rho = pulse.simulate(driven, a, b, levels=2).density_matrix
+    z0 = (rho[0, 0] + rho[2, 2] - rho[1, 1] - rho[3, 3]).real
+    z1 = (rho[0, 0] + rho[1, 1] - rho[2, 2] - rho[3, 3]).real
+    got = pulse.simulate(taken, a, b, levels=2).returned
+    assert got == pytest.approx((z0, z1), abs=1e-9)
+    # A half and a whole pi pulse.
+    assert got == pytest.approx((0.0, -1.0), abs=2e-3)
+
+
+def test_an_expectation_with_idle_windows_replaced_is_refused_by_name():
+    @pulse.kernel
+    def echo(q, window):
+        line = get_drive_line(q)
+        wait(line, window)
+
+    @pulse.kernel
+    def idle_then_taken(a, b):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        drive(da, square(40, 0.1))
+        drive(db, square(400, 0.1))
+        sync(da, db)
+        return expectation(a, z)
+
+    rule = pulse.IdleReplacement(echo, threshold=100 * pulse.ns)
+    q = _system(-2.0e8, 2).qudits
+    with pytest.raises(pulse.CompilationError, match=r"replace_idle"):
+        pulse.compile(idle_then_taken).replace_idle(rule).lower(q[0], q[1])
+
+
 def test_an_expectation_leaves_the_final_state_as_it_was():
     @pulse.kernel
     def first(q):

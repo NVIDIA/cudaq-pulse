@@ -191,6 +191,8 @@ Choosing the integrator
 Long stretches where nothing plays, such as the CZ slot here, are
 propagated exactly on the host instead of stepped.
 
+.. _gpu-simulation-what-runs:
+
 What runs on the GPU
 --------------------
 

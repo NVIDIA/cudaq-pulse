@@ -95,15 +95,21 @@ def test_a_program_past_the_controllers_longest_program_names_the_limit():
     # 5000 ns on the 2 GHz clock of Q's quantum system: 10,000 cycles.
     machine = ControlSystem(controllers=[Controller(max_program_duration=5_000)])
     assert pulse.compile(_waits(100, 100), control_system=machine).lower(Q[0]) is not None
-    with pytest.raises(CompilationError, match=r"Controller\.max_program_duration"):
+    with pytest.raises(CompilationError) as info:
         pulse.compile(_waits(101, 100), control_system=machine).lower(Q[0])
+    assert info.value.code == "limit_exceeded"
+    assert str(info.value) == (
+        "kernel 'waits' lasts 10100 cycles, more than controllers[0]'s max_program_duration "
+        "of 5000 ns (10000 cycles); let its operations overlap, shorten them or raise "
+        "max_program_duration"
+    )
 
 
 def test_the_longest_program_may_be_a_time():
     assert Controller(max_program_duration=10 * pulse.us).max_program_duration == 10_000
     assert Controller(max_program_duration=1.5).max_program_duration == 1.5
     machine = ControlSystem(controllers=[Controller(max_program_duration=10 * pulse.us)])
-    with pytest.raises(CompilationError, match=r"Controller\.max_program_duration"):
+    with pytest.raises(CompilationError, match=r"duration of 10000 ns \(20000 cycles\)"):
         pulse.compile(_waits(1000, 100), control_system=machine).lower(Q[0])
 
 
@@ -115,7 +121,7 @@ def test_max_program_duration_is_positive_or_none(wrong):
 
 def test_a_long_rolled_loop_past_the_controllers_longest_program_fails_fast():
     machine = ControlSystem(controllers=[Controller(max_program_duration=10**6)])
-    with pytest.raises(CompilationError, match=r"Controller\.max_program_duration"):
+    with pytest.raises(CompilationError, match=r"lasts 4000000000000000 cycles, more than"):
         pulse.compile(_waits(10**15, 4), control_system=machine).lower(Q[0])
 
 
@@ -167,7 +173,7 @@ def test_a_call_fits_exactly_when_its_lengths_written_in_fit(trips, bounds):
             if fits:
                 assert compiled.lower(Q[0], x, y) is not None, (x, y)
             else:
-                with pytest.raises(ValueError, match=r"Controller\.max_program_duration"):
+                with pytest.raises(ValueError, match=r"more than controllers\[0\]'s max_program"):
                     compiled.lower(Q[0], x, y)
     assert outcomes == {True, False}
     waits = compiled.lower(Q[0], float(lowest), float(lowest)).generic.waits
@@ -224,8 +230,10 @@ def test_a_call_checks_twenty_thousand_waits_of_one_float(shape):
     assert again.ok.__code__.co_code == waits.ok.__code__.co_code
     for checked in (waits, again):
         checked.check([k + 0.49])
-        with pytest.raises(ValueError, match=r"Controller\.max_program_duration"):
-            checked.check([k + 0.5])
+        # Past the sum no schedule fits: the check leaves the call to its
+        # schedule, which refuses it in the words of every program past the
+        # limit (below).
+        checked.check([k + 0.5])
     # The kernel takes two lines, so op after op it may last twice the
     # longest program; its schedule may not, and decides.
     assert waits.length[1:3] == (4_000_000, 1)
@@ -234,7 +242,7 @@ def test_a_call_checks_twenty_thousand_waits_of_one_float(shape):
     # One half more rounds every wait up a cycle.
     with pytest.raises(ValueError, match=r"lasts \d+ cycles, more than controllers\[0\]'s"):
         compiled.lower(Q[0], fits + 0.5)
-    with pytest.raises(ValueError, match=r"Controller\.max_program_duration"):
+    with pytest.raises(ValueError, match=r"lasts \d+ cycles, more than controllers\[0\]'s"):
         compiled.lower(Q[0], k + 0.5)
     # One length for the waits of one float, and one test of their bounds.
     assert len({id(w.length) for w in waits.waits}) == len({id(w.length) for w in again.waits}) == 1
@@ -417,14 +425,21 @@ def test_operations_that_play_together_count_once():
     )
 
 
-def test_one_line_is_checked_as_it_is_built():
+def test_one_line_past_the_longest_program_is_refused_by_its_schedule():
+    # The schedule's words, with the length it lasts, as for any program.
     machine = ControlSystem(controllers=[Controller(max_program_duration=500)])
     assert pulse.compile(_together(1, 1000), control_system=machine).lower(Q[0], Q[1], Q[2])
-    with pytest.raises(CompilationError, match="the program lasts more than 1000 cycles"):
+    with pytest.raises(CompilationError) as info:
         pulse.compile(_together(1, 1004), control_system=machine).lower(Q[0], Q[1], Q[2])
+    assert info.value.code == "limit_exceeded"
+    assert str(info.value) == (
+        "kernel 'together' lasts 1004 cycles, more than controllers[0]'s max_program_duration "
+        "of 500 ns (1000 cycles); let its operations overlap, shorten them or raise "
+        "max_program_duration"
+    )
 
 
-def test_the_sum_stops_a_kernel_no_schedule_can_save():
+def test_a_kernel_no_schedule_can_save_is_refused_with_the_length_it_lasts():
     @pulse.kernel
     def runaway(a, b):
         d = get_drive_line(a)
@@ -434,7 +449,7 @@ def test_the_sum_stops_a_kernel_no_schedule_can_save():
             drive(e, square(100, 0.1))
 
     machine = ControlSystem(controllers=[Controller(max_program_duration=10**6)])
-    with pytest.raises(CompilationError, match="the program lasts more than 2000000 cycles"):
+    with pytest.raises(CompilationError, match="lasts 100000000000000000 cycles, more than"):
         pulse.compile(runaway, control_system=machine).lower(Q[0], Q[1])
 
     @pulse.kernel
@@ -448,13 +463,13 @@ def test_the_sum_stops_a_kernel_no_schedule_can_save():
             sync(d, e)
 
     # Two lines that take turns: 10,000 trips sum to the longest program
-    # and last it; one more trip is past it as scheduled, and twice as many
-    # and one are past what any schedule of two lines lasts.
+    # and last it; one more trip is past it as scheduled, and so are twice
+    # as many and one, which no schedule of two lines fits.
     compiled = pulse.compile(in_turn, control_system=machine, unroll_threshold=0)
     assert compiled.lower(Q[0], Q[1], 10_000) is not None
     with pytest.raises(CompilationError, match="lasts 2000200 cycles, more than controllers"):
         compiled.lower(Q[0], Q[1], 10_001)
-    with pytest.raises(CompilationError, match="the program lasts more than 2000000 cycles"):
+    with pytest.raises(CompilationError, match="lasts 4000200 cycles, more than controllers"):
         compiled.lower(Q[0], Q[1], 20_001)
 
 
@@ -938,8 +953,8 @@ def test_a_second_limit_keeps_the_module_under_the_lowest(monkeypatch, other, or
     waits = pulse.compile(one_float, control_system=machine).lower(Q[0], 4.0).generic.waits
     lowest = min(other, 1000)
     assert waits.length[1:3] == (lowest, 1)
-    with pytest.raises(ValueError, match=r"Controller\.max_program_duration"):
-        waits.check([float(lowest)])
+    # Past the sum the check leaves the call to its schedule.
+    waits.check([float(lowest)])
 
 
 # ── Such a wait with no highest length has nothing to hold to the limit ────
@@ -1080,3 +1095,21 @@ def test_a_blocking_call_whose_answer_nothing_uses_holds_every_line():
         pulse.compile(_blocked(False, True), control_system=_two_controllers(1)(100_000)).lower(
             Q[0], Q[1]
         )
+
+
+def test_a_call_past_the_longest_program_is_an_invalid_value():
+    # Its values are what is wrong, in the words of every program past the
+    # limit: from a call and from a bind alike.
+    @pulse.kernel
+    def param(q, n: float):
+        d = get_drive_line(q)
+        wait(d, n, bounds=(4, 10**6))
+
+    machine = ControlSystem(controllers=[Controller(max_program_duration=1000)])
+    compiled = pulse.compile(param, control_system=machine)
+    words = r"^kernel 'param' lasts 5000 cycles, more than controllers\[0\]'s max_program_duration"
+    with pytest.raises(pulse.InvalidValueError, match=words):
+        compiled.lower(Q[0], 5000.0)
+    generic = compiled.lower(Q[0], 4.0).generic
+    with pytest.raises(pulse.InvalidValueError, match=words):
+        generic.bind([5000.0]).schedule  # noqa: B018

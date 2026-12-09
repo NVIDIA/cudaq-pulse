@@ -173,7 +173,30 @@ the least common multiple of its lines' grids, and a call whose function
 does not fit them runs a copy of the function scheduled again for them, the
 same way, named after it and the grid of each line argument
 (``@two.grid4``, ``@cx.grid4.3``; under limits followed by the limits'
-part), and stating ``pulse.line_grids`` too.
+part), and stating ``pulse.line_grids`` too. Under limits on controllers
+whose starts are not known exactly, a copy under the limits is scheduled
+on the controllers of the call's lines, so each of its pulses takes a lane
+another controller held last only as long after it as their starts may be
+apart; it is named after those spreads (``.spread`` and the spread of each
+line argument with itself and each later one) and states
+``pulse.line_spreads``.
+On lines with a delay a call keeps the start it is scheduled at, and once
+its function is scheduled runs a copy of the function it runs, placed,
+whose drives, readouts and waits on each line start that line's delay
+later, as the pass moves those written in place, and whose tone changes are
+placed by pulse-frame-changes' rule within the copy: each falls in the same
+gap of its tone (after the same drives and readouts of the tone, before the
+same next one) as the same change written in place, where a change takes
+effect. A change made before the copy's first pulse of its tone is made at
+the call's start on its line's timeline, which can be later in that gap
+than in place, as for a call on a coarse grid or after a lane gap of
+controllers whose starts are not known exactly. The
+copy is named after the delay of the line of each line and tone argument,
+after the function's own name and any grid and limits part (``@x.delay3.3``,
+``@cx.grid4.3.delay3.3.0.0``; then ``.own`` and the line argument each tone
+argument was fetched with where that is not the one just before it), and
+states ``pulse.line_delays``; the call lasts until the copy's last operation
+ends.
 
 pulse-schedule-asap, pulse-schedule-alap
    Place each operation as early, or as late, as its dependencies allow; a
@@ -202,8 +225,51 @@ pulse-unroll-classical-loops
    Fully unrolls loops that hold classical calls; simulation runs it on its
    copy of the module before scheduling it.
 
+pulse-run-out-loops
+   Runs a loop that is left at run time (``pulse.leave_if``) for its whole
+   budget: the op becomes a bit the loop carries, set where the flag is
+   set, and everything the loop does is under it, so the rounds after it is
+   left do nothing and what follows the loop starts at one time, whatever
+   the program measures. ``pulse.compile`` runs it for a control system
+   that cannot leave a counted loop early, the ``loop_exit="run_out"`` of
+   :doc:`../user_guide/kernels`.
+
+pulse-frame-changes
+   Places the tone changes of a scheduled program on their tones'
+   timelines, each where it takes effect, and marks those some path never
+   plays with. The schedule passes' copies of a call's function take the
+   same rule, as the calls on delayed lines above say. Runs after a
+   schedule.
+
+Calls
+-----
+
+pulse-make-callees
+   Makes the function a ``pulse.call`` runs of each private function of the
+   module that takes a qudit, as ``pulse::makeCallee`` makes it of a
+   calibration definition, with both lines for each qudit, and named after
+   that function and a digest (:doc:`calibration_database`). The functions
+   it is made of stay.
+
+pulse-expand-calls
+   Writes each placed ``pulse.call`` out at its start, from the function it
+   runs. Then it removes each function a call ran, each copy the schedule
+   passes made and the function it was made of, once nothing else in the
+   module uses it.
+
 Lowering
 --------
+
+pulse-broadcast-lines
+   Gives each broadcast drive line its qudits and its tone's frequency: a
+   broadcast line, one drive line whose one tone reaches several qudits
+   (:ref:`control-systems-broadcast-lines`), is traced as acquired from its
+   lowest qudit while the module lists the broadcast lines of its control
+   system (``pulse.broadcast_lines``), and the pass gives each
+   ``pulse.get_drive_line`` of a listed line's lowest qudit the line's
+   other qudits and the frequency of its tone, and drops the list.
+   ``pulse.compile`` runs it, before scheduling, only for a control system
+   with a broadcast line.
 
 ``pulse-to-qop``, ``qop-to-cudm`` and ``cudm-to-llvm`` lower a scheduled
 module for GPU simulation; see :doc:`../simulation/index`.

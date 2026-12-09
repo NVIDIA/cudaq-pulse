@@ -16,3 +16,4 @@ program and on to control electronics or a simulator.
    pipeline
    dialects
    mlir_passes
+   calibration_database

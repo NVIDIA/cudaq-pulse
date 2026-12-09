@@ -14,9 +14,16 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 namespace pulse {
+/// A call's values that take its schedule past a controller's longest
+/// program (rethrowPastProgramLimit); InvalidValueError in Python.
+struct ValuesPastProgramLimit : std::invalid_argument {
+  using std::invalid_argument::invalid_argument;
+};
+
 std::unique_ptr<mlir::Pass> createPulseToQOpPass();
 
 std::unique_ptr<mlir::Pass> createPulseVerifyPass();
@@ -104,10 +111,19 @@ mlir::LogicalResult checkCalls(mlir::ModuleOp module);
 /// (PulseProgramLimits.cpp). The program as scheduled is the schedule
 /// passes' to check.
 mlir::LogicalResult checkWaitLimits(mlir::ModuleOp module);
+/// The schedule passes' check of the scheduled main function of `module`
+/// against the module's pulse.program_limits, for a function scheduled
+/// before it came here (a loaded one): fails if it lasts longer than a
+/// controller's longest program, to the end of its last op on that
+/// controller's lines, line delays included (already in its starts where
+/// it is placed). `readoutLatency`: the feedback latency its schedule waits
+/// after a readout, which the error names (ScheduleAlap.cpp).
+mlir::LogicalResult checkScheduledLimits(mlir::ModuleOp module,
+                                         int64_t readoutLatency);
 /// For the handler of a schedule that failed with a call's values, `error`:
 /// where the schedule's check said the program then lasts longer than a
 /// controller's longest program, throws that sentence as an error of the
-/// values (std::invalid_argument); else throws `error` again (the
+/// values (ValuesPastProgramLimit); else throws `error` again (the
 /// extension's ProgramLimitError.cpp).
 [[noreturn]] void rethrowPastProgramLimit(const std::exception &error);
 /// Whether `module` holds a pulse.call.

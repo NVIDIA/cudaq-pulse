@@ -48,6 +48,11 @@
 
 namespace pulse {
 
+/// The attribute of a callee whose definition gets coupling lines: for each
+/// of its coupling-line arguments, in order, the places among the
+/// definition's qudits of the qudits that line reaches.
+inline constexpr char kCouplingQuditsAttr[] = "pulse.coupling_qudits";
+
 /// The lines a qudit has on its controller.
 struct QuditLines {
   bool drive = true;
@@ -60,7 +65,11 @@ struct QuditLines {
 ///
 /// The callee takes the definition's f64 and i64 arguments in their order,
 /// then, for each qudit in order, its drive line and tone and then its
-/// readout line and tone, each where the definition gets that line. A
+/// readout line and tone, each where the definition gets that line, and
+/// last each coupling line the definition gets, in the order it gets them
+/// (pulse.get_coupling_line of its qudits; kCouplingQuditsAttr says which
+/// qudits each reaches). A qudit the definition reaches through coupling
+/// lines alone has no line argument of its own. A
 /// definition that reads out a qudit whose controller has a drive line takes
 /// that drive line too, and the callee syncs it with the readout line before
 /// the qudit's first readout: what follows the qudit's gates on its drive
@@ -92,8 +101,9 @@ struct QuditLines {
 /// most of each qudit it takes and at least one, uses a qudit for nothing
 /// else, gets no line its qudit's controller lacks, and holds drives,
 /// readouts, waits, syncs, changes of a tone's phase or frequency and the
-/// values they read: no region, call, classical operation, qudit of its own,
-/// coupling line, or wait of a run-time length.
+/// values they read, pulses on coupling lines (pulse.drive_baseband) among
+/// them: no region, call, classical operation, qudit of its own, coupling
+/// line driven at a tone, or wait of a run-time length.
 mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
                                                llvm::StringRef name,
                                                llvm::ArrayRef<QuditLines> lines,

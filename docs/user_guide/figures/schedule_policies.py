@@ -5,10 +5,11 @@
 Usage: python docs/user_guide/figures/schedule_policies.py
 
 Needs matplotlib (the ``[viz]`` extra). Writes ``schedule_policies.svg`` and
-its ``-dark`` twin next to this file: one kernel compiled under ``asap``,
-``alap``, ``rcp`` and ``alap_rcp`` for a control system with two drive
-lanes, each schedule read from its controller export. The page has no
-kernel on which the four differ, so the kernel is the one below.
+its ``-dark`` twin next to this file: one kernel compiled under ``asap``
+and ``alap`` for a control system that states no lanes, and under ``rcp``
+and ``alap_rcp`` for one with two drive lanes, each schedule read from its
+controller export. The page has no kernel on which the four differ, so the
+kernel is the one below.
 """
 
 import sys
@@ -38,12 +39,18 @@ def three_lines(a, b, c):
 
 def schedule_policies() -> None:
     qs = pulse.quantum_system("transmon_surface17")
-    control_system = pulse.ControlSystem(max_concurrent_drives=LANES)
+    # Past the lanes asap and alap would be placed as rcp and alap_rcp are:
+    # they are drawn as they place the kernel with no lanes to keep to.
+    lanes = pulse.ControlSystem(max_concurrent_drives=LANES)
+    no_lanes = pulse.ControlSystem()
     qudits = [qs.qudit(name) for name in QUDITS]
     timelines = [
         Timeline.of(
             pulse.compile(
-                three_lines, quantum_system=qs, control_system=control_system, schedule=policy
+                three_lines,
+                quantum_system=qs,
+                control_system=lanes if "rcp" in policy else no_lanes,
+                schedule=policy,
             ).lower(*qudits)
         )
         for policy in POLICIES

@@ -9,10 +9,12 @@ run ``reps`` times. ``tools/perf-gate.py`` runs this file in three modes:
 - ``--structural``: natively, printing each case's program sizes (op count,
   packed program bytes, export bytes) as JSON, with the cases' own
   tolerances. The sizes are the same on every platform.
-- ``--measure LIB``: under Callgrind with instrumentation off. Around each
-  case's repetitions it calls the Callgrind client requests in LIB (built
-  from ``marks.c``), which zero the counters, instrument the repetitions and
-  dump the counts under the case's name.
+- ``--measure LIB [--state S]``: under Callgrind with instrumentation off,
+  from starting state S (``starting_state``). Around each case's
+  repetitions it calls the Callgrind client requests in LIB (built from
+  ``marks.c``), which zero the counters, instrument the repetitions and
+  dump the counts under the case's name. The gate runs it from several
+  states and takes each case's median.
 - ``--python-work``: natively, after the Callgrind runs, printing each
   case's Python-level work per repetition (``PYTHON_WORK``) as JSON. When
   the instructions move but this work does not, the cause is below Python:
@@ -20,8 +22,13 @@ run ``reps`` times. ``tools/perf-gate.py`` runs this file in three modes:
 
 Caches are handled the same way in every run: ``first_compile`` is the first
 compile in the process (the MLIR context, lazy imports and the interpreter's
-specializations are created in it); every other case runs its operation
-``warmup`` times before it is measured, so it measures the steady state.
+specializations are created in it); every other case runs its operation at
+least ``STEADY_WARMUP`` times (and at least its ``warmup``) before it is
+measured, so it measures the steady state: CPython 3.12 specializes an
+instruction again only after 52 misses. So that a case's count does not
+depend on the cases run before it, the package's counters are moved past
+the small ints first (``_steady_counters``) and the allocator's free
+memory is settled before each case (``_settle_heap``).
 The cyclic garbage collector is run before each case and is off while it is
 measured, so where a collection falls does not move counts between cases.
 """
@@ -31,6 +38,7 @@ from __future__ import annotations
 import argparse
 import gc
 import importlib.util
+import itertools
 import json
 import sys
 import types
@@ -42,6 +50,59 @@ from typing import Any
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+
+# Starting states. Below Python, the instructions a case runs also depend on
+# state its own code does not decide: CPython's method cache is indexed by a
+# type's version tag (the next value of a process-wide counter when the type
+# is first looked up; heap types and immutable C types count apart) and by the
+# address of the attribute's name, and dictionaries, sets and MLIR's uniquing
+# tables probe by addresses. Whatever ran before the case sets these, so a
+# change anywhere in the package moved cases it did not touch (with the same
+# Python work and output: export_to_emulator by 0.66%). As Stabilizer does
+# (Curtsinger and Berger, ASPLOS 2013), the gate runs the cases from several
+# starting states and compares each case's median: state S, before anything
+# else is imported, moves both version-tag counters on by amounts of its own
+# (a few probe types, each modified and looked up again, the same few in
+# every state), and allocates blocks of its own, which moves the addresses
+# of what is allocated after them. State 0 changes nothing.
+STATE_HEAP_TAGS = 1229
+STATE_IMMUTABLE_TAGS = 37
+STATE_BLOCKS = 97
+# Python 3.13 gives one type at most 1,000 version tags (3.12 has no such
+# limit): the heap tags are taken by several probe types, each at most
+# PROBE_TAGS times, so that every state moves the counter as far on 3.13
+# as on 3.12.
+PROBE_TAGS = 900
+STATE_PROBES = -(-4095 // PROBE_TAGS)
+
+
+def starting_state(state: int) -> list[bytearray]:
+    """Puts the process in starting state *state*; returns the blocks it
+    allocated, which must stay alive."""
+    if state == 0:
+        return []
+    import array
+    import ctypes
+
+    modified = ctypes.pythonapi.PyType_Modified
+    modified.argtypes = [ctypes.py_object]
+    probes = [type(f"_StateProbe{i}", (), {"x": 0}) for i in range(STATE_PROBES)]
+    for k in range(state * STATE_HEAP_TAGS % 4096):
+        probe = probes[k // PROBE_TAGS]
+        modified(probe)
+        probe.x  # noqa: B018 - a lookup takes the next heap type tag
+    for _ in range(state * STATE_IMMUTABLE_TAGS % 509):
+        modified(array.array)
+        array.array.append  # noqa: B018 - and the next immutable type tag
+    return [bytearray(16 * (1 + i % 32)) for i in range(state * STATE_BLOCKS)]
+
+
+_STATE = (
+    starting_state(int(sys.argv[sys.argv.index("--state") + 1]))
+    if __name__ == "__main__" and "--state" in sys.argv
+    else []
+)
 
 import cudaq_pulse as pulse  # noqa: E402
 from cudaq_pulse import Controller, ControlSystem  # noqa: E402
@@ -340,6 +401,238 @@ def _simulate_setup() -> Op:
     return lambda i: pulse.simulate(lowered, levels=2, dt_ns=0.5, seed=0)
 
 
+# ── Loaded programs: Pulse MLIR another compiler wrote ─────────────────────
+
+_D, _T, _R = "!pulse.drive_line", "!pulse.tone", "!pulse.readout_line"
+_TIMED = "attributes {pulse.schedule_state = #pulse.schedule_state<timed>}"
+_SQUARE = "i64, f64, f64 -> !pulse.waveform"
+_DRIVE = f"{_D}, !pulse.waveform, {_T} -> {_D}, {_T}"
+
+# A calibration database's gates, as a system file's "calibrations" block
+# holds them (tests/test_calibration_definitions.py): each takes its length
+# and its amplitude as values, as a database stores them, and is timed at
+# the length it is written for; cx, which drives two lines at once, has a
+# fixed length, so that under one drive at a time rcp can schedule it
+# again (a function whose length is a value it cannot).
+_CAL_X = f"""module {{
+  func.func @x(%n: i64, %amp: f64, %q: !pulse.qudit) {_TIMED} {{
+    %zero = arith.constant 0.0 : f64
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({_D}, {_T})
+    %w = pulse.square %n, %amp, %zero : {_SQUARE}
+    %d1, %t1 = pulse.drive %d, %w, %t <{{duration_cycles = 40 : i64, start_cycles = 0 : i64}}>
+        : {_DRIVE}
+    return
+  }}
+}}"""
+_CAL_CX = f"""module {{
+  func.func @cx(%amp: f64, %c: !pulse.qudit, %u: !pulse.qudit) {_TIMED} {{
+    %n = arith.constant 96 : i64
+    %zero = arith.constant 0.0 : f64
+    %dc, %tc = pulse.get_drive_line %c : (!pulse.qudit) -> ({_D}, {_T})
+    %du, %tu = pulse.get_drive_line %u : (!pulse.qudit) -> ({_D}, {_T})
+    %w = pulse.square %n, %amp, %zero : {_SQUARE}
+    %s:2 = pulse.sync %dc, %du : {_D}, {_D} -> {_D}, {_D}
+    %dc1, %tc1 = pulse.drive %s#0, %w, %tc <{{duration_cycles = 96 : i64, start_cycles = 0 : i64}}>
+        : {_DRIVE}
+    %du1, %tu1 = pulse.drive %s#1, %w, %tu <{{duration_cycles = 96 : i64, start_cycles = 0 : i64}}>
+        : {_DRIVE}
+    %e:2 = pulse.sync %dc1, %du1 : {_D}, {_D} -> {_D}, {_D}
+    return
+  }}
+}}"""
+_CAL_MZ = f"""module {{
+  func.func @mz(%amp: f64, %q: !pulse.qudit) -> !pulse.measurement {_TIMED} {{
+    %n = arith.constant 64 : i64
+    %zero = arith.constant 0.0 : f64
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({_D}, {_T})
+    %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> ({_R}, {_T})
+    %w = pulse.square %n, %amp, %zero : {_SQUARE}
+    %r1, %rt1, %m = pulse.readout %r, %w, %rt, iq
+        <{{duration_cycles = 64 : i64, start_cycles = 0 : i64}}>
+        : {_R}, !pulse.waveform, {_T} -> {_R}, {_T}, !pulse.measurement
+    %e:2 = pulse.sync %d, %r1 : {_D}, {_R} -> {_D}, {_R}
+    return %m : !pulse.measurement
+  }}
+}}"""
+_SHOT_VALUES = {
+    "x_length": 40,
+    "x_amplitude": 0.25,
+    "cx_amplitude": 0.2,
+    "readout_amplitude": 0.1,
+}
+
+
+def _calibrated() -> Any:
+    """The gate's quantum system with the calibration database above."""
+    data = _DEVICE.as_dict() | {
+        "format": "cudaq-pulse.system/2",
+        "calibrations": {
+            "format": "cudaq-pulse.calibrations/1",
+            "definitions": {"x": _CAL_X, "cx": _CAL_CX, "mz": _CAL_MZ},
+        },
+    }
+    return pulse.QuantumSystem.from_dict(data)
+
+
+def _shot(qudits: int, rounds: int) -> str:
+    """A shot of the database's gates on *qudits* qudits in a line: *rounds*
+    rounds of x on every qudit and cx on each neighbouring pair, then mz on
+    every qudit ((2 * qudits - 1) * rounds + qudits calls): calls of the
+    definitions by name, not placed, with x's length and the amplitudes the
+    shot's values."""
+    lines = []
+    drive = {}
+    for i in range(qudits):
+        lines.append(
+            f"    %d{i}_0, %t{i}_0 = pulse.get_drive_line %q{i} : (!pulse.qudit) -> ({_D}, {_T})"
+        )
+        lines.append(
+            f"    %r{i}_0, %rt{i}_0 = pulse.get_readout_line %q{i} : (!pulse.qudit) -> ({_R}, {_T})"
+        )
+        drive[i] = 0
+
+    def at(i: int) -> str:
+        return f"%d{i}_{drive[i]}, %t{i}_{drive[i]}"
+
+    def step(i: int) -> str:
+        drive[i] += 1
+        return f"%d{i}_{drive[i]}, %t{i}_{drive[i]}"
+
+    for _ in range(rounds):
+        for i in range(qudits):
+            given = at(i)
+            lines.append(
+                f"    {step(i)} = pulse.call @x(%xn, %xa, {given})\n"
+                f"        : (i64, f64, {_D}, {_T}) -> ({_D}, {_T})"
+            )
+        for i in range(qudits - 1):
+            given = f"{at(i)}, {at(i + 1)}"
+            lines.append(
+                f"    {step(i)}, {step(i + 1)} = pulse.call @cx(%ca, {given})\n"
+                f"        : (f64, {_D}, {_T}, {_D}, {_T}) -> ({_D}, {_T}, {_D}, {_T})"
+            )
+    for i in range(qudits):
+        given = f"{at(i)}, %r{i}_0, %rt{i}_0"
+        lines.append(
+            f"    {step(i)}, %r{i}_1, %rt{i}_1, %m{i} = pulse.call @mz(%ra, {given})\n"
+            f"        : (f64, {_D}, {_T}, {_R}, {_T})\n"
+            f"        -> ({_D}, {_T}, {_R}, {_T}, !pulse.measurement)"
+        )
+    names = ", ".join(f'"{name}"' for name in _SHOT_VALUES)
+    qudit_args = ", ".join(f"%q{i}: !pulse.qudit" for i in range(qudits))
+    body = "\n".join(lines)
+    return (
+        f"module attributes {{pulse.param_names = [{names}]}} {{\n"
+        f"  func.func @shot(%xn: i64, %xa: f64, %ca: f64, %ra: f64, {qudit_args}) {{\n"
+        f"{body}\n    return\n  }}\n}}"
+    )
+
+
+# 4 qudits, 4 rounds: 32 calls.
+_SHOT_QUDITS, _SHOT_ROUNDS = 4, 4
+
+
+def _load_calls(schedule: str, control_system: Any = None) -> Op:
+    system = _calibrated()
+    text = _shot(_SHOT_QUDITS, _SHOT_ROUNDS)
+    qudits = system.qudits[:_SHOT_QUDITS]
+    return lambda i: pulse.load(
+        text,
+        entry="shot",
+        qudits=qudits,
+        control_system=control_system,
+        schedule=schedule,
+        values=_SHOT_VALUES,
+    )
+
+
+def _load_calls_asap() -> Op:
+    return _load_calls("asap")
+
+
+def _load_calls_rcp() -> Op:
+    # One drive at a time: rcp places the calls one after another, and runs
+    # cx, which drives two lines at once, as its copy scheduled again under
+    # the limit.
+    machine = ControlSystem(
+        controllers=[Controller(clock_ghz=_DEVICE.clock_ghz)], max_concurrent_drives=1
+    )
+    return _load_calls("rcp", machine)
+
+
+def _kept_loop(trips: int) -> str:
+    """A loop of *trips* rounds, kept as a loop: a drive on qudit 0, a
+    readout of qudit 1 after it, and a drive on qudit 0 if the readout's
+    record is set. Not scheduled; its amplitudes are values."""
+    lines = f"{_D}, {_T}, {_R}, {_T}"
+    return f"""module attributes {{pulse.param_names = ["amplitude", "readout_amplitude"]}} {{
+  func.func @shot(%amp: f64, %ra: f64, %q0: !pulse.qudit, %q1: !pulse.qudit) {{
+    %zero = arith.constant 0.0 : f64
+    %n40 = arith.constant 40 : i64
+    %n64 = arith.constant 64 : i64
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %trips = arith.constant {trips} : index
+    %d0, %t0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> ({_D}, {_T})
+    %r1, %rt1 = pulse.get_readout_line %q1 : (!pulse.qudit) -> ({_R}, {_T})
+    %w = pulse.square %n40, %amp, %zero : {_SQUARE}
+    %v = pulse.square %n64, %ra, %zero : {_SQUARE}
+    %o:4 = scf.for %i = %c0 to %trips step %c1
+        iter_args(%x = %d0, %y = %t0, %r = %r1, %rt = %rt1) -> ({lines}) {{
+      %x1, %y1 = pulse.drive %x, %w, %y : {_DRIVE}
+      %s:2 = pulse.sync %x1, %r : {_D}, {_R} -> {_D}, {_R}
+      %r2, %rt2, %m = pulse.readout %s#1, %v, %rt, iq
+          : {_R}, !pulse.waveform, {_T} -> {_R}, {_T}, !pulse.measurement
+      %u:2 = pulse.sync %s#0, %r2 : {_D}, {_R} -> {_D}, {_R}
+      %bit = pulse.is_set %m : !pulse.measurement -> i1
+      %k:2 = scf.if %bit -> ({_D}, {_T}) {{
+        %z0, %z1 = pulse.drive %u#0, %w, %y1 : {_DRIVE}
+        scf.yield %z0, %z1 : {_D}, {_T}
+      }} else {{
+        scf.yield %u#0, %y1 : {_D}, {_T}
+      }}
+      scf.yield %k#0, %k#1, %u#1, %rt2 : {lines}
+    }}
+    return
+  }}
+}}"""
+
+
+def _load_kept_loop() -> Op:
+    text = _kept_loop(1000)
+    qudits = (Q[0], Q[1])
+    values = {"amplitude": 0.25, "readout_amplitude": 0.1}
+    return lambda i: pulse.load(text, entry="shot", qudits=qudits, schedule="asap", values=values)
+
+
+def _rebind_amplitude() -> Op:
+    program = _load_calls_asap()(0)
+    # A new amplitude in every repetition: nothing is scheduled again.
+    return lambda i: program.rebind({"x_amplitude": 0.001 * (i + 1)})
+
+
+def _cx(shape: float, cycles: int = 96) -> str:
+    """cx of the database with the square pulse's third number *shape*,
+    which changes what it plays and not when, and of *cycles*."""
+    return _CAL_CX.replace("arith.constant 0.0 : f64", f"arith.constant {shape!r} : f64").replace(
+        "96 : i64", f"{cycles} : i64"
+    )
+
+
+def _rebind_definitions_same_timing() -> Op:
+    program = _load_calls_asap()(0)
+    # A new cx in every repetition, of cx's timing: every call stays where
+    # it is, and the calls are written out again.
+    return lambda i: program.rebind_definitions({"cx": _cx(0.001 * (i + 1))})
+
+
+def _rebind_definitions_length() -> Op:
+    program = _load_calls_asap()(0)
+    # A new cx in every repetition, 8 or 16 cycles longer: the shot is
+    # scheduled again from the read of its module.
+    return lambda i: program.rebind_definitions({"cx": _cx(0.001 * (i + 1), 104 + 8 * (i % 2))})
+
+
 def _workload(name: str) -> Callable[[], Op]:
     kernel, n = _WORKLOADS[name]
     return _compile(kernel, tuple(Q[i] for i in range(n)))
@@ -464,11 +757,53 @@ CASES: tuple[Case, ...] = (
         _simulate_setup,
         3,
         sizes=_simulation_size,
-        # The one case whose identical Callgrind runs have differed: by up
-        # to 0.0098% (169 instructions per repetition) on CI, where every
-        # other case repeated exactly. Its limit is the default 0.4% plus
-        # four times that difference.
+        # The one case whose Callgrind runs from the same starting state
+        # have differed: by up to 0.0098% (169 instructions per repetition)
+        # on CI, where every other case repeated exactly. Its limit is the
+        # default 0.4% plus four times that difference.
         tolerance=0.0045,
+    ),
+    Case(
+        "load_calls_asap",
+        "load a calibration database's shot of 32 calls with values= (asap)",
+        _load_calls_asap,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "load_calls_rcp",
+        "load the same shot under one drive at a time (rcp)",
+        _load_calls_rcp,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "load_kept_loop",
+        "load a loop of 1000 rounds kept as a loop, with a measured if (asap)",
+        _load_kept_loop,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "rebind_amplitude",
+        "rebind() of an amplitude on the loaded shot (nothing scheduled again)",
+        _rebind_amplitude,
+        200,
+        sizes=_op_count,
+    ),
+    Case(
+        "rebind_definitions_same_timing",
+        "rebind_definitions() of cx with another shape on the loaded shot (no schedule)",
+        _rebind_definitions_same_timing,
+        10,
+        sizes=_op_count,
+    ),
+    Case(
+        "rebind_definitions_length",
+        "rebind_definitions() of a longer cx on the loaded shot (scheduled again)",
+        _rebind_definitions_length,
+        5,
+        sizes=_op_count,
     ),
 )
 
@@ -500,26 +835,107 @@ def _structural() -> dict[str, dict[str, int]]:
         packed_ir_builder.PackedIRBuilder.get_buffer = get_buffer  # type: ignore[method-assign]
 
 
-def _measure(library: str, only: set[str] | None) -> dict[str, int]:
+# Runs of a warmed case before it is measured: an instruction run once per
+# operation is specialized again only after 52 misses. With 60, the medians
+# of 11 states were within 0.31% of those with 120 (two medians differ that
+# much), where the cases' own warmups left bind_cached 0.6% from 60's.
+STEADY_WARMUP = 60
+
+# The interpreter keeps one int object for each of -5 to 256 and makes a new
+# one for any other: a process-wide counter (an itertools.count, such as the
+# compile cache's ticks) that has passed 256 makes and frees an int on every
+# next(). Every counter of the package is moved past them before the cases,
+# as in a process that has run a while, so that a case does not measure
+# whether the cases before it moved a counter that far.
+SMALL_INTS = 257
+
+
+# What the earlier cases freed stays in the allocator, and a case's
+# allocations then take, merge and sort it (malloc_consolidate walked 1,630
+# free chunks in simulate_setup after the other cases, 108 alone: 5% of its
+# count); and glibc raises its mmap and trim thresholds when a mapped chunk
+# is freed, so whether a large block is mapped depends on what was freed
+# before. Before each case is measured, _settle_heap sets both thresholds to
+# glibc's defaults, fixed; empties its cache of small chunks (it takes as
+# many of each cached size as the cache keeps, and frees them after the
+# case); merges the free chunks and gives back what it can (malloc_trim);
+# and has them sorted into their bins (one request larger than any cached
+# size), so that the case does not pay for what the cases before it freed.
+HEAP_CACHED_SIZES = 64  # glibc's tcache: chunks of 32 to 1040 bytes
+HEAP_CACHED_COUNT = 7  # its default count per size
+HEAP_SORT_REQUEST = 64 << 10  # above the cache, below the mmap threshold
+M_TRIM_THRESHOLD, M_MMAP_THRESHOLD = -1, -3  # mallopt's parameters
+HEAP_THRESHOLD = 128 << 10  # glibc's default for both
+
+
+def _settle_heap() -> Callable[[], None]:
+    import ctypes
+
+    libc = ctypes.CDLL(None)
+    trim = getattr(libc, "malloc_trim", None)
+    if trim is None:
+        return lambda: None
+    libc.malloc.restype = ctypes.c_void_p
+    libc.malloc.argtypes = [ctypes.c_size_t]
+    libc.free.argtypes = [ctypes.c_void_p]
+    libc.mallopt(M_TRIM_THRESHOLD, HEAP_THRESHOLD)
+    libc.mallopt(M_MMAP_THRESHOLD, HEAP_THRESHOLD)
+    # A request of 16 k + 8 bytes takes a chunk of 16 k + 16, cache size k.
+    held = [
+        libc.malloc(16 * k + 8)
+        for k in range(1, HEAP_CACHED_SIZES + 1)
+        for _ in range(HEAP_CACHED_COUNT)
+    ]
+    trim(0)
+    libc.free(libc.malloc(HEAP_SORT_REQUEST))
+
+    def release() -> None:
+        for pointer in held:
+            libc.free(pointer)
+
+    return release
+
+
+def _steady_counters() -> None:
+    for name, module in list(sys.modules.items()):
+        if name == "cudaq_pulse" or name.startswith("cudaq_pulse."):
+            for value in list(vars(module).values()):
+                if isinstance(value, itertools.count):
+                    for _ in range(SMALL_INTS):
+                        next(value)
+
+
+def _ready(case: Case, warmup: int) -> Op:
+    """*case*'s operation, set up and warmed as both measuring modes run it:
+    run at least *warmup* times (and at least its own warmup), with indices
+    past the measured ones, so that a case of new values sees new ones.
+    first_compile, which measures the first compile, is never warmed."""
+    op = case.setup()
+    for i in range(max(case.warmup, warmup) if case.warmup else 0):
+        op(case.reps + i)
+    return op
+
+
+def _measure(library: str, only: set[str] | None, warmup: int = STEADY_WARMUP) -> dict[str, int]:
     import ctypes
 
     marks = ctypes.CDLL(library)
     marks.perf_gate_stop.argtypes = [ctypes.c_char_p]
+    _steady_counters()
     reps = {}
     for case in CASES:
         if only is not None and case.name not in only and case.name != "first_compile":
             continue
-        op = case.setup()
-        # Indices past the measured ones: a case of new values sees new ones.
-        for i in range(case.warmup):
-            op(case.reps + i)
+        op = _ready(case, warmup)
         gc.collect()
+        release = _settle_heap()
         gc.disable()
         marks.perf_gate_start()
         for i in range(case.reps):
             op(i)
         marks.perf_gate_stop(case.name.encode())
         gc.enable()
+        release()
         reps[case.name] = case.reps
     return reps
 
@@ -530,7 +946,7 @@ def _measure(library: str, only: set[str] | None) -> dict[str, int]:
 PYTHON_WORK = ("bytecodes", "python_calls", "c_calls")
 
 
-def _python_work(only: set[str] | None) -> dict[str, dict[str, float]]:
+def _python_work(only: set[str] | None, warmup: int = STEADY_WARMUP) -> dict[str, dict[str, float]]:
     """Each case's Python-level work per repetition, to a thousandth, run
     as ``_measure`` runs the cases (natively: the callbacks would weigh on
     Callgrind's counts), or nothing before Python 3.12."""
@@ -558,14 +974,14 @@ def _python_work(only: set[str] | None) -> dict[str, dict[str, float]]:
     monitoring.register_callback(tool, events.CALL, on_call)
     counted = events.INSTRUCTION | events.PY_START | events.CALL
     work = {}
+    _steady_counters()
     try:
         for case in CASES:
             if only is not None and case.name not in only and case.name != "first_compile":
                 continue
-            op = case.setup()
-            for i in range(case.warmup):
-                op(case.reps + i)
+            op = _ready(case, warmup)
             gc.collect()
+            release = _settle_heap()
             gc.disable()
             counts[:] = [0, 0, 0]
             monitoring.set_events(tool, counted)
@@ -573,6 +989,7 @@ def _python_work(only: set[str] | None) -> dict[str, dict[str, float]]:
                 op(i)
             monitoring.set_events(tool, 0)
             gc.enable()
+            release()
             work[case.name] = {
                 k: round(n / case.reps, 3) for k, n in zip(PYTHON_WORK, counts, strict=True)
             }
@@ -596,6 +1013,18 @@ def main() -> int:
     )
     mode.add_argument("--list", action="store_true", help="print the cases")
     parser.add_argument("--only", nargs="+", help="measure only these cases")
+    parser.add_argument(
+        "--warmup",
+        type=int,
+        default=STEADY_WARMUP,
+        help="run each warmed case at least this many times before it is measured",
+    )
+    parser.add_argument(
+        "--state",
+        type=int,
+        default=0,
+        help="the starting state to measure from (applied as the file is loaded)",
+    )
     args = parser.parse_args()
     if args.list:
         for case in CASES:
@@ -608,9 +1037,9 @@ def main() -> int:
         return 0
     only = set(args.only) if args.only else None
     if args.python_work:
-        print(json.dumps(_python_work(only)))
+        print(json.dumps(_python_work(only, args.warmup)))
         return 0
-    print(json.dumps(_measure(args.measure, only)))
+    print(json.dumps(_measure(args.measure, only, args.warmup)))
     return 0
 
 

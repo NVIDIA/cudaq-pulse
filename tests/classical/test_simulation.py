@@ -332,6 +332,39 @@ def test_handlers_override_and_are_required_for_external_functions():
     assert result.density_matrix[1, 1].real == pytest.approx(1.0, abs=1e-6)
 
 
+def test_a_handler_naming_no_function_of_the_program_is_an_error():
+    from cudaq_pulse import classical
+
+    @pulse.classical(max_latency_ns=0)
+    def flip(bits: pulse.Length[pulse.Bits, 1]) -> int:
+        return 1 - bits[0]
+
+    @classical.external(max_latency_ns=0)
+    def remote(bits: pulse.Length[pulse.Bits, 1]) -> int:
+        return int()
+
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        m = readout(r, square(100, 0.05))
+        n = flip.submit([m]).result() + remote.submit([m]).result()
+        if n == 3:
+            drive(d, square(40, PI_AMP))
+
+    dev = _device()
+    low = pulse.compile(k, quantum_system=dev).lower(dev.qudits[0])
+    good = {"flip": lambda bits: 1, "remote": lambda bits: 3}
+    with pytest.raises(
+        pulse.NotFoundError,
+        match=r"handlers names 'flp', which this program does not call; it calls "
+        r"'flip', 'remote' \(did you mean 'flip'\?\)",
+    ):
+        pulse.simulate(low, handlers={**good, "flp": good["flip"]}, levels=2)
+    with pytest.raises(pulse.NotFoundError, match=r"handlers names 'remote_typo'"):
+        pulse.simulate(low, handlers={**good, "remote_typo": good["remote"]}, levels=2)
+
+
 def test_an_answer_of_the_wrong_length_is_an_error_every_run():
     from cudaq_pulse import classical
 

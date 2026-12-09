@@ -224,26 +224,45 @@ class Machine:
     """A control system of several controllers: the cycles between the
     instants each can start an operation (``grids``), and the controller
     of each qudit's drive and readout line (``owners``; None for a qudit
-    whose lines no controller lists, which are on every grid)."""
+    whose lines no controller lists, which are on every grid), and how
+    many cycles each controller's starts may be off by (``uncertainty``;
+    none by default), and the delay of each listed qudit's lines
+    (``delays``, by qudit; none by default)."""
 
     grids: tuple[int, ...]
     owners: tuple[int | None, ...]
+    uncertainty: tuple[int, ...] = ()
+    delays: tuple[int, ...] = ()
 
     def grid(self, qudit: int) -> int:
         """The grid of the lines of *qudit*."""
         owner = self.owners[qudit]
         return math.lcm(*self.grids) if owner is None else self.grids[owner]
 
+    def delay(self, qudit: int) -> int:
+        """How much later than scheduled the lines of *qudit* play."""
+        if not self.delays or self.owners[qudit] is None:
+            return 0
+        return self.delays[qudit]
+
     def attribute(self) -> str:
         lines = ", ".join(
-            f"#pulse.line<{kind}, qudits = [{qudit}], controller = {owner}>"
+            f"#pulse.line<{kind}, qudits = [{qudit}]"
+            + (f", delay_cycles = {self.delay(qudit)}" if self.delay(qudit) else "")
+            + f", controller = {owner}>"
             for qudit, owner in enumerate(self.owners)
             if owner is not None
             for kind in ("drive", "readout")
         )
+        uncertainty = self.uncertainty or (0,) * len(self.grids)
         controllers = ", ".join(
-            "#pulse.controller<" + (f"grid_cycles = {grid}" if grid > 1 else "") + ">"
-            for grid in self.grids
+            "#pulse.controller<"
+            + ", ".join(
+                ([f"grid_cycles = {grid}"] if grid > 1 else [])
+                + ([f"start_uncertainty_cycles = {off}"] if off else [])
+            )
+            + ">"
+            for grid, off in zip(self.grids, uncertainty, strict=True)
         )
         return (
             "pulse.control_system = #pulse.control_system<clock_period_fs = 1000000,"

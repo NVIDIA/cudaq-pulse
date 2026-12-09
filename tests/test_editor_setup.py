@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import configparser
 import io
+import json
 import os
 import subprocess
 import sys
@@ -61,6 +62,53 @@ def test_pyproject_with_both_tools(tmp_path):
     code, out = setup(tmp_path)
     assert code == 0
     assert "mypy:" in out and out.count("is already set up") == 2
+
+
+@pytest.mark.parametrize("header", ["[tool.{}]  # project-wide settings", "[ tool . {} ]"])
+@pytest.mark.parametrize("tool,key", [("mypy", "plugins"), ("ruff", "builtins")])
+def test_pyproject_header_with_a_comment_or_spaces(tmp_path, tool, key, header):
+    path = tmp_path / "pyproject.toml"
+    header = header.format(tool)
+    path.write_text(f"{header}\nline-length = 100\n")
+    code, out = setup(tmp_path, "--yes")
+    assert code == 0, out
+    assert path.read_text().startswith(f"{header}\n{key} = [\n")
+    data = tomllib.loads(path.read_text())
+    assert data["tool"][tool][key] == ([PLUGIN] if tool == "mypy" else OPS)
+    assert data["tool"][tool]["line-length"] == 100
+
+
+def test_header_with_a_comment_ends_the_table_before_it(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.ruff]\nline-length = 100\n\n[tool.other]  # not ruff\nbuiltins = ["theirs"]\n'
+    )
+    code, out = setup(tmp_path, "--yes")
+    assert code == 0, out
+    data = tomllib.loads((tmp_path / "pyproject.toml").read_text())
+    assert data["tool"]["ruff"]["builtins"] == OPS
+    assert data["tool"]["other"] == {"builtins": ["theirs"]}
+
+
+@pytest.mark.parametrize("tool,key", [("mypy", "plugins"), ("ruff", "builtins")])
+def test_pyproject_table_without_a_header_is_reported(tmp_path, tool, key):
+    text = f'tool.{tool}.{key} = ["mine"]\n'
+    (tmp_path / "pyproject.toml").write_text(text)
+    code, out = setup(tmp_path, "--yes")
+    assert code == 1, out
+    wanted = [PLUGIN] if tool == "mypy" else OPS
+    line = f"{key} = {json.dumps(['mine', *wanted])}"
+    assert f"{tool}: pyproject.toml defines tool.{tool} without a [tool.{tool}] header" in out
+    assert f"add {line} to it by hand" in out
+    assert (tmp_path / "pyproject.toml").read_text() == text
+
+
+def test_a_table_without_a_header_does_not_stop_the_other_tool(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("tool.mypy.strict = true\n\n[tool.ruff]\n")
+    code, out = setup(tmp_path, "--yes")
+    assert code == 1, out
+    data = tomllib.loads((tmp_path / "pyproject.toml").read_text())
+    assert data["tool"]["mypy"] == {"strict": True}
+    assert data["tool"]["ruff"]["builtins"] == OPS
 
 
 def test_mypy_ini_comes_first_and_keeps_its_plugins(tmp_path):

@@ -40,6 +40,14 @@ def QOP_HandlerKind : I32EnumAttr<"HandlerKind",
   let genSpecializedAttr = 0;
 }
 
-def QOP_HandlerKindAttr : EnumAttr<QOpDialect, QOP_HandlerKind, "handler_kind">;
+def QOP_HandlerKindAttr : EnumAttr<QOpDialect, QOP_HandlerKind, "handler_kind"> {
+  let description = [{
+    The `kind` of `qop.spin`, `qop.boson` and `qop.fermion`, written
+    `#qop<handler_kind spin_x>`: the identity, a Pauli or ladder operator of
+    a qubit (`spin_*`), or the identity, creation, annihilation or number
+    operator of a bosonic or fermionic mode. `matrix` is the kind of a
+    `qop.matrix_leaf`.
+  }];
+}
 
 #endif // CUDAQ_PULSE_DIALECT_QOP_ATTRS

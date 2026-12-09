@@ -259,6 +259,13 @@ def _pump(emitter: Any, line: IRValue) -> _Pump:
     the model's exchange) turns in the qudits' references at one frequency
     has a tone there (decision 1776); any other line is refused by name."""
     _, reached = _line_qudits(emitter, line)
+    return _pump_of(emitter.b, reached)
+
+
+def _pump_of(builder: Any, reached: list[int | None]) -> _Pump:
+    """``_pump`` of the coupling line of the qudits *reached* (their indices
+    in the system), for the builder *builder* (or what ``pulse.load``
+    gives in its place, ``_Loaded``)."""
     if len(reached) != 2:
         raise CompilationError(
             "a coupling line of one qudit (its tuning) has no tone: it plays a baseband "
@@ -271,7 +278,7 @@ def _pump(emitter: Any, line: IRValue) -> _Pump:
             "annotated Qudit) is not available yet; pass the qudit as a static argument",
             code="unknown_attribute",
         )
-    target = getattr(getattr(emitter.b, "line_tones", None), "__self__", None)
+    target = getattr(getattr(builder, "line_tones", None), "__self__", None)
     if target is None:
         raise CompilationError(
             "line.tone of a coupling line needs the quantum system: compile the kernel for one",
@@ -293,7 +300,7 @@ def _pump(emitter: Any, line: IRValue) -> _Pump:
         changes = [(-1, 1)]
     else:
         changes = []
-    frequencies = {q: emitter.b.line_tones(q, False) for q in (a, b)}
+    frequencies = {q: builder.line_tones(q, False) for q in (a, b)}
     fa, fb = (tones[default] for default, tones in (frequencies[a], frequencies[b]))
     offsets = getattr(described, "_frame", None) == "shared_reference"
     turning: dict[float, list[tuple[int, int]]] = {}
@@ -849,3 +856,50 @@ def attribute_error(name: str) -> CompilationError:
         if name in ("tone", "tones")
         else "a coupling line is driven with drive(line, waveform)",
     )
+
+
+class _Loaded:
+    """What ``get_coupling_line`` and ``line.tone`` read of the builder of a
+    kernel, for a function ``pulse.load`` loads: the control system it is
+    loaded on (*machine*), the quantum system's tones and the clock plan's
+    grids (*traced*, what the plan was set on)."""
+
+    __slots__ = ("clock_ghz", "line_grid", "line_tones", "machine")
+
+    def __init__(self, machine: Any, target: Any, traced: Any) -> None:
+        self.machine = machine
+        self.clock_ghz = target.clock_ghz
+        self.line_tones = target._line_tones
+        self.line_grid = getattr(traced, "line_grid", None)
+
+
+def place_loaded_lines(bound: Any, machine: Any, target: Any, traced: Any, classical: bool) -> bool:
+    """Each coupling line of *bound*, a function ``pulse.load`` bound to its
+    qudits, gets what compile gives a line it fetches: the controller that
+    drives it, its delay and its own timestep from the control system, and
+    for a line driven at its tone, that tone's frequency and following from
+    the quantum system. What compile refuses of a line, this refuses in
+    the same words, a classical call (*classical*, whether the function
+    calls one) beside a line among it. Whether some coupling line has a
+    delay."""
+    lines = bound.coupling_lines()
+    if not lines:
+        return False
+    if classical:
+        raise UnsupportedError(
+            "a program that holds a coupling line cannot hold a classical call yet"
+        )
+    b = _Loaded(machine, target, traced)
+    facts = []
+    for qudits, toned in lines:
+        reached: list[int | None] = list(qudits)
+        _require_declared(b, reached)
+        owner, delay, grid = _scheduled_on(b, reached)
+        pump = None
+        if toned:
+            found = _pump_of(b, reached)
+            (a, sa), (c, sc) = zip(found.qudits, found.scales, strict=True)
+            pump = (found.frequency_hz, a, sa, c, sc)
+        facts.append((list(qudits), owner, delay, grid, pump))
+    bound.place_coupling_lines(facts)
+    return any(delay for _, _, delay, _, _ in facts)

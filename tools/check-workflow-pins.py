@@ -24,8 +24,12 @@ _CONTAINER = re.compile(r"^\s*container:\s*(?P<image>[^\s#$][^\s#]*)")
 
 
 def check(path: Path) -> list[str]:
+    try:
+        text = path.read_text()
+    except (FileNotFoundError, IsADirectoryError):
+        return []
     errors = []
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
+    for number, line in enumerate(text.splitlines(), start=1):
         match = _USES.match(line)
         if match:
             ref = match.group("ref").strip("'\"")

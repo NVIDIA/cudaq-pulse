@@ -97,6 +97,8 @@ outcome of its own, and the simulation follows each, with its probability:
    The photon numbers the readout finds: the probability of each
    outcome, the Poisson distribution, and the shots.
 
+.. _storage-mode-losing-photons:
+
 Losing photons
 --------------
 
@@ -196,6 +198,8 @@ level of the transmon:
    The phase the mode gains with the transmon in ``|1>``, against the
    idle time, from the example's ``idle`` kernel at other waits.
 
+.. _storage-mode-parity:
+
 The parity, read through the ancilla
 ------------------------------------
 
@@ -261,6 +265,8 @@ What to notice: the two cats differ only in the sign of their fringes,
 and that sign is their parity: the even cat's Wigner function is
 positive at the origin, the odd cat's negative. The parity readout
 measures exactly that.
+
+.. _storage-mode-phase-change:
 
 ``X`` as a phase change
 -----------------------

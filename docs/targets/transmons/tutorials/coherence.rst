@@ -339,6 +339,8 @@ ground state for every wait, with no fringes.
 What to notice: what's left of the echo is a slow rise from decay and
 dephasing during the wait.
 
+.. _coherence-any-detuning:
+
 Any detuning, not only this one
 -------------------------------
 

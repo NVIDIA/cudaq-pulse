@@ -14,6 +14,7 @@ API Reference
    controller
    quantum_systems
    quantum_system_components
+   calibration_database
    kernel
    ops
    viz

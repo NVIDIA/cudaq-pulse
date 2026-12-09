@@ -115,6 +115,7 @@ say "simulates".
 | [`neutral_atom/transition_carriers.py`](neutral_atom/transition_carriers.py) | An atom of three levels, each transition driven on a carrier of its own, against the two-level closed form | CPU, simulates |
 | [`neutral_atom/decay_per_transition.py`](neutral_atom/decay_per_transition.py) | An atom's decay and dephasing stated per transition (`t1_us` and `t2_star_us` mappings), against closed forms | CPU, simulates |
 | [`neutral_atom/rydberg_blockade.py`](neutral_atom/rydberg_blockade.py) | Two atoms driven at once, with and without `ResidualZZ(..., levels=(2, 2))`: the blockade | CPU, simulates |
+| [`neutral_atom/van_der_waals_blockade.py`](neutral_atom/van_der_waals_blockade.py) | Two atoms at sites under one global laser, simulated by `NeutralAtomModel`: the blockade and the collective Rabi rate, against numpy | CPU, simulates |
 
 ## Extend the compiler
 

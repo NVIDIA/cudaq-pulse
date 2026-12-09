@@ -162,15 +162,36 @@ func.func @definition_holds_a_call(%d0: !d, %t0: !t) -> (!d, !t) {
 
 // -----
 
-module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [0], delay_cycles = 3>], controllers = [#pulse.controller<>]>} {
+module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [0], delay_cycles = -3>], controllers = [#pulse.controller<>]>} {
   func.func private @x(%d: !pulse.drive_line, %t: !pulse.tone) -> (!pulse.drive_line, !pulse.tone) attributes {pulse.length_cycles = 0 : i64, pulse.schedule_state = #pulse.schedule_state<timed>} {
     return %d, %t : !pulse.drive_line, !pulse.tone
   }
 
-  // expected-error @+1 {{the schedule passes do not place a pulse.call on lines with a delay yet}}
-  func.func @a_line_with_a_delay(%d0: !pulse.drive_line, %t0: !pulse.tone) -> (!pulse.drive_line, !pulse.tone) {
+  func.func @a_line_that_plays_early() {
+    %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+    %d0, %t0 = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    // expected-error @+1 {{calls @x on a line with a delay of -3 cycles; a call runs on lines whose delays are at least 0}}
     %a:2 = pulse.call @x(%d0, %t0) : (!pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)
-    return %a#0, %a#1 : !pulse.drive_line, !pulse.tone
+    return
+  }
+}
+
+// -----
+
+module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [0], delay_cycles = 3>], controllers = [#pulse.controller<>]>} {
+  func.func private @x(%d: !pulse.drive_line, %t: !pulse.tone) -> (!pulse.drive_line, !pulse.tone) attributes {pulse.length_cycles = 0 : i64, pulse.schedule_state = #pulse.schedule_state<timed>} {
+    return %d, %t : !pulse.drive_line, !pulse.tone
+  }
+  func.func private @x.delay3.3(%d: !pulse.drive_line, %t: !pulse.tone) -> (!pulse.drive_line, !pulse.tone) attributes {pulse.length_cycles = 0 : i64, pulse.schedule_state = #pulse.schedule_state<timed>} {
+    return %d, %t : !pulse.drive_line, !pulse.tone
+  }
+
+  func.func @a_copy_name_taken() {
+    %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+    %d0, %t0 = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    // expected-error @+1 {{calls @x on lines with a delay, and the module holds a @x.delay3.3 that is not @x with those delays}}
+    %a:2 = pulse.call @x(%d0, %t0) : (!pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)
+    return
   }
 }
 

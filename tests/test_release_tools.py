@@ -9,7 +9,10 @@ import hashlib
 import importlib.util
 import json
 import re
+import subprocess
+import sys
 import tarfile
+import tomllib
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
@@ -417,6 +420,70 @@ def test_workflow_pins(tmp_path):
         "      - uses: ./.github/actions/local\n"
     )
     assert len(check(bad)) == 3
+    assert check(tmp_path / "missing.yml") == []
+    assert check(tmp_path) == []
+
+
+def test_limited_api_from_pyproject():
+    tool = _load("check-limited-api")
+    with (_TOOLS.parent / "pyproject.toml").open("rb") as f:
+        config = tomllib.load(f)
+
+    api = config["tool"]["scikit-build"]["wheel"]["py-api"]
+    minor = int(api[3:])
+    expected = f"0x{((3 << 24) | (minor << 16)):08X}"
+
+    assert tool.limited_api() == expected
+
+
+@pytest.mark.parametrize(
+    "api, expected",
+    [
+        ("cp313", "0x030D0000"),
+        ("abi3", None),
+    ],
+)
+def test_limited_api_from_temporary_config(tmp_path, monkeypatch, api, expected):
+    tool = _load("check-limited-api")
+    (tmp_path / "pyproject.toml").write_text(f'[tool.scikit-build.wheel]\npy-api = "{api}"\n')
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+
+    if expected is None:
+        with pytest.raises(SystemExit, match="is not cp3XX"):
+            tool.limited_api()
+    else:
+        assert tool.limited_api() == expected
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["-o", "output.o"],
+        ["-ooutput.o"],
+        ["-MF", "output.d"],
+        ["-MFoutput.d"],
+        ["-MT", "target"],
+        ["-MTtarget"],
+        ["-MQ", "target"],
+        ["-MQtarget"],
+        ["-c"],
+        ["-MD"],
+        ["-MMD"],
+        ["-MD", "-MF", "output.d", "-c", "-ooutput.o"],
+    ],
+)
+def test_limited_api_syntax_check(flags):
+    tool = _load("check-limited-api")
+    command = ["c++", "-O2", *flags, "-DFOO", "src.cpp"]
+
+    assert tool.syntax_check(command, "0x030C0000") == [
+        "c++",
+        "-O2",
+        "-DFOO",
+        "src.cpp",
+        "-fsyntax-only",
+        "-DPy_LIMITED_API=0x030C0000",
+    ]
 
 
 def test_release_hygiene(tmp_path):
@@ -523,6 +590,12 @@ def test_license_header_accepts_the_spdx_pair(tmp_path, header):
     path = tmp_path / "f"
     path.write_text("\n".join([*header, "", "code"]) + "\n")
     assert _load("check-license-headers").problem(path) is None
+
+
+def test_license_header_skips_missing_paths_and_directories(tmp_path):
+    problem = _load("check-license-headers").problem
+    assert problem(tmp_path / "missing") is None
+    assert problem(tmp_path) is None
 
 
 @pytest.mark.parametrize(
@@ -686,3 +759,116 @@ def test_mlir_fetch_from_file(fetch_mlir, tmp_path, monkeypatch, capsys):
     target = cache / name
     assert capsys.readouterr().out.strip() == str(target)
     assert (target / _MLIR_CONFIG).is_file()
+
+
+def _native_tree(tmp_path, native=("_cudaq_pulse_native.abi3.so",), walk=("_walk_native.abi3.so",)):
+    """A package tree of empty files named like a built package's libraries."""
+    package = tmp_path / "cudaq_pulse"
+    for folder, names in (("_native", native), ("backends", walk)):
+        (package / folder).mkdir(parents=True)
+        for name in names:
+            (package / folder / name).touch()
+    (package / "lib").mkdir()
+    (package / "lib" / "libcudaq_pulse.so").touch()
+    return tmp_path
+
+
+def _fake_nm(monkeypatch, tool, symbols):
+    """Replace subprocess.run so nm answers the given symbols per library."""
+
+    def run(command, **kwargs):
+        lines = "".join(f"0 T {name}\n" for name in symbols[Path(command[-1]).name])
+        return subprocess.CompletedProcess(command, 0, stdout=lines)
+
+    monkeypatch.setattr(tool.subprocess, "run", run)
+
+
+@pytest.mark.parametrize(
+    "platform, flags",
+    [("linux", ["-D", "--defined-only"]), ("darwin", ["-gU"])],
+)
+def test_exported_symbols_runs_nm_for_the_platform(monkeypatch, platform, flags):
+    tool = _load("check-native-exports")
+    monkeypatch.setattr(tool.sys, "platform", platform)
+    seen = []
+
+    def run(command, **kwargs):
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="0 T alpha\n\n0 D beta\n")
+
+    monkeypatch.setattr(tool.subprocess, "run", run)
+    assert tool.exported_symbols(Path("libx.so")) == ["alpha", "beta"]
+    assert seen == [["nm", *flags, "libx.so"]]
+
+
+@pytest.mark.parametrize(
+    "native, walk, name",
+    [
+        ((), ("_walk_native.abi3.so",), "_cudaq_pulse_native"),
+        (
+            ("_cudaq_pulse_native.abi3.so", "_cudaq_pulse_native2.abi3.so"),
+            ("_walk_native.abi3.so",),
+            "_cudaq_pulse_native",
+        ),
+        (("_cudaq_pulse_native.abi3.so",), (), "_walk_native"),
+    ],
+)
+def test_native_exports_main_needs_one_of_each_extension(
+    tmp_path, monkeypatch, capsys, native, walk, name
+):
+    tool = _load("check-native-exports")
+    root = _native_tree(tmp_path, native, walk)
+    monkeypatch.setattr(sys, "argv", ["check-native-exports.py", str(root)])
+    assert tool.main() == 1
+    assert f"expected one {name} extension in" in capsys.readouterr().out
+
+
+def test_native_exports_main_fails_an_extension_over_max_exports(tmp_path, monkeypatch, capsys):
+    tool = _load("check-native-exports")
+    root = _native_tree(tmp_path)
+    _fake_nm(
+        monkeypatch,
+        tool,
+        {
+            "_cudaq_pulse_native.abi3.so": ["a", "b", "c"],
+            "_walk_native.abi3.so": ["d"],
+            # A runtime library may export any number of symbols.
+            "libcudaq_pulse.so": ["x"] * 50,
+        },
+    )
+    monkeypatch.setattr(tool, "import_ms", lambda *args: 0.0)
+    argv = ["check-native-exports.py", str(root), "--max-exports", "2"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert tool.main() == 1
+    out = capsys.readouterr().out
+    assert "FAIL: 3 exports, more than 2" in out
+    assert out.count("FAIL:") == 1
+
+
+def test_native_exports_main_passes_within_max_exports(tmp_path, monkeypatch, capsys):
+    tool = _load("check-native-exports")
+    root = _native_tree(tmp_path)
+    _fake_nm(
+        monkeypatch,
+        tool,
+        {
+            "_cudaq_pulse_native.abi3.so": ["a", "b"],
+            "_walk_native.abi3.so": ["c"],
+            "libcudaq_pulse.so": ["x"] * 50,
+        },
+    )
+    monkeypatch.setattr(tool, "import_ms", lambda *args: 0.0)
+    argv = ["check-native-exports.py", str(root), "--max-exports", "8"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert tool.main() == 0
+    out = capsys.readouterr().out
+    assert "FAIL:" not in out
+    assert "import cudaq_pulse: 0.0 ms (median)" in out
+
+
+def test_check_native_exports_refuses_a_tree_without_the_extensions(monkeypatch, tmp_path, capsys):
+    tool = _load("check-native-exports")
+    (tmp_path / "cudaq_pulse").mkdir()
+    monkeypatch.setattr(sys, "argv", ["check-native-exports.py", str(tmp_path)])
+    assert tool.main() == 1
+    assert "expected one _cudaq_pulse_native extension" in capsys.readouterr().out

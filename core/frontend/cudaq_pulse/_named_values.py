@@ -6,7 +6,10 @@ of a function, the programs it makes of them, and ``rebind``.
 A loaded function keeps the schedule it came with, or the one ``load`` gave
 it: its values set no length (``load`` puts in those that do), so a program
 with other values has the same schedule, and its module with the values put
-in is not scheduled again (``PulseModule.with_values``). ``compiler`` and
+in is not scheduled again (``PulseModule.with_values``). A new number for a
+value that sets a length loads the function again (``_load._Read``), from
+one parse of its module the program's rebinds share, when ``load``
+scheduled it. ``compiler`` and
 ``_load`` import it when a program has values to give or to change.
 """
 
@@ -112,10 +115,14 @@ def _viewed(view: ScheduledKernel) -> ScheduledKernel:
 
 class _Loaded(ScheduledKernel):
     """A loaded function that takes values, without them. ``_fixed`` gives
-    the values ``load`` put in, which set a length, by name."""
+    the values ``load`` put in, which set a length, by name, and
+    ``_reload`` what ``load`` read of the module, to load it again with
+    other numbers for them (None where ``load`` kept the schedule as
+    written)."""
 
-    __slots__ = ("_fixed",)
+    __slots__ = ("_fixed", "_reload")
     _fixed: dict[str, int | float]
+    _reload: Any
 
     def bind(self, values: Sequence[float]) -> ScheduledKernel:
         return _viewed(ScheduledKernel.bind(self, values))
@@ -124,8 +131,9 @@ class _Loaded(ScheduledKernel):
 class _LoadedClocked(_ClockedLowered):
     """A ``_Loaded`` function on several clocks."""
 
-    __slots__ = ("_fixed",)
+    __slots__ = ("_fixed", "_reload")
     _fixed: dict[str, int | float]
+    _reload: Any
 
     def bind(self, values: Sequence[float]) -> ScheduledKernel:
         return _viewed(ScheduledKernel.bind(self, values))
@@ -135,34 +143,61 @@ class _LoadedChecked(_CheckedPerCall):
     """A ``_Loaded`` function whose controller limits each call's values are
     checked against."""
 
-    __slots__ = ("_fixed",)
+    __slots__ = ("_fixed", "_reload")
     _fixed: dict[str, int | float]
+    _reload: Any
 
     def bind(self, values: Sequence[float]) -> ScheduledKernel:
         return self._accept(_viewed(ScheduledKernel.bind(self, values)))
 
 
+# The slots loaded() copies, by the class of the program load made; it
+# leaves out what a program fresh from load never holds (set by a first bind
+# or export), the record a program given values keeps in _reload, and a
+# weak reference slot, which is not an attribute to copy.
+_COPIED: dict[type, tuple[str, ...]] = {}
+_NOT_COPIED = frozenset({"_arity", "_export_parts", "_loaded_from", "__weakref__"})
+
+
 def loaded(
-    program: ScheduledKernel, given: Mapping[str, int | float], kept: tuple[str, ...]
+    program: ScheduledKernel,
+    given: Mapping[str, int | float],
+    kept: tuple[str, ...],
+    read: Any = None,
 ) -> ScheduledKernel:
     """*program*, a loaded function given the values *given*, of which it
     keeps *kept* as its float parameters: with those values, or itself when
-    it keeps none."""
+    it keeps none. *read* is what ``load`` read of the module, when it
+    scheduled the function: a rebind loads it again from that."""
     cls: type[ScheduledKernel]
-    if isinstance(program, _CheckedPerCall):
+    if type(program) is _CheckedPerCall:
         cls = _LoadedChecked
+    elif isinstance(program, _CheckedPerCall):
+        # One that holds a coupling line keeps its own check of each call:
+        # the walks of the other check refuse it.
+        from ._coupling_limits import _CoupledPerCall, _LoadedCoupled
+
+        cls = _LoadedCoupled if isinstance(program, _CoupledPerCall) else _LoadedChecked
     elif isinstance(program, _ClockedLowered):
         cls = _LoadedClocked
     else:
         cls = _Loaded
     generic: Any = cls.__new__(cls)
-    for klass in type(program).__mro__:
-        for name in getattr(klass, "__slots__", ()):
-            try:
-                setattr(generic, name, getattr(program, name))
-            except AttributeError:
-                pass
+    names = _COPIED.get(type(program))
+    if names is None:
+        names = _COPIED[type(program)] = tuple(
+            name
+            for klass in type(program).__mro__
+            for name in getattr(klass, "__slots__", ())
+            if name not in _NOT_COPIED
+        )
+    for name in names:
+        try:
+            setattr(generic, name, getattr(program, name))
+        except AttributeError:
+            pass
     generic._fixed = {name: number for name, number in given.items() if name not in kept}
+    generic._reload = read
     if not kept:
         return generic  # type: ignore[no-any-return]
     return generic.bind([float(given[name]) for name in kept])  # type: ignore[no-any-return]
@@ -187,18 +222,19 @@ def rebind(program: ScheduledKernel, values: Any) -> ScheduledKernel:
     fixed: Mapping[str, int | float] = getattr(generic, "_fixed", {})
     before = dict(zip(names, program.arguments, strict=True)) if program.arguments else {}
     after = dict(before)
+    lengths: dict[str, int | float] = {}
     for name, value in values.items():
         if not isinstance(name, str):
             raise InvalidTypeError(
                 f"rebind() names each value by a str, got {type(name).__name__} {name!r}"
             )
         if name in fixed:
-            # The number it was loaded with is the program's already.
-            if _real("rebind()", name, value) != fixed[name]:
-                raise InvalidValueError(
-                    f"rebind(): the value {name!r} sets a length, and the program keeps "
-                    "its lengths: load the function again with the new value"
-                )
+            number = _length("rebind()", name, value)
+            # The number it was loaded with is the program's already; a float
+            # for one given as an int is checked as load checks it.
+            was = fixed[name]
+            if number != was or (isinstance(number, float) and not isinstance(was, float)):
+                lengths[name] = number
             continue
         if name not in names:
             known = ", ".join(repr(n) for n in names)
@@ -215,17 +251,41 @@ def rebind(program: ScheduledKernel, values: Any) -> ScheduledKernel:
             + (" is" if len(missing) == 1 else " are")
             + " not given; give every value the first time"
         )
+    if lengths:
+        read = getattr(generic, "_reload", None)
+        if type(read) is tuple:
+            # The arguments load kept: the record its rebinds share.
+            from ._load import _Read
+
+            read = generic._reload = _Read(read)  # type: ignore[attr-defined]
+        if read is None:
+            name = next(iter(lengths))
+            raise InvalidValueError(
+                f"rebind(): the value {name!r} sets a length, and the program keeps the "
+                "schedule its module was written with (it was loaded without schedule=): "
+                "load the function again with the new value"
+            )
+        # Loaded again from the module load parsed, as load loads it with
+        # these numbers: scheduled again, and checked as a load checks it.
+        return read.again({**fixed, **after, **lengths})  # type: ignore[no-any-return]
     if after == before:
         return program
-    if generic.waits is not None and before:
-        # A compiled kernel whose float values set a wait's length.
-        with generic._lock:
-            roles = generic._module.parameter_roles()
-        for name, role in zip(names, roles, strict=False):
-            if "timing" in role and after[name] != before[name]:
-                raise InvalidValueError(
-                    f"rebind(): the value {name!r} sets a length, and the program "
-                    "keeps its lengths: give the new value to program.generic.bind(), "
-                    "which schedules the program again"
-                )
+    # A compiled kernel whose float values set a wait's length is scheduled
+    # again with them by bind, as lower() schedules it.
     return generic.bind([after[name] for name in names])
+
+
+def _length(where: str, name: str, value: Any) -> int | float:
+    """*value*, a new number for the value *name* that sets a length, as
+    ``load(values=)`` takes it: an ``int`` given as an integer, or a finite
+    ``float``."""
+    from ._errors import InvalidValueError
+
+    if _integer(value):
+        whole = operator.index(value)
+        if whole not in _I64:
+            raise InvalidValueError(
+                f"{where}: the value of {name!r} is {whole}, outside the 64-bit integers"
+            )
+        return whole
+    return _real(where, name, value)

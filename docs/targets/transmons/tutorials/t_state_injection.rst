@@ -167,6 +167,8 @@ from ``|0>`` in the three levels simulated per transmon:
    reference they are one vector. Turned by the phase each kernel left the
    tone at, as the next pulse sees them, ``with_t`` is π/4 further on.
 
+.. _t-state-tomography:
+
 Tomography
 ----------
 
@@ -369,6 +371,8 @@ The code from here on comes from :example:`28_t_state_injection.py`:
    :start-after: # [start herald]
    :end-before: # [end herald]
 
+.. _t-state-repeat-until-success:
+
 Repeat until success
 --------------------
 
@@ -411,6 +415,8 @@ What to notice: the two arms of an attempt end together, so the program
 has one length whichever way a shot goes. A shot that succeeds at once
 plays its ``|T>`` pulses at the end of the program, when a second attempt
 would play them, and spends the time before them in ``|0>``.
+
+.. _t-state-keep-successes:
 
 Keep the shots that succeeded
 -----------------------------
@@ -611,6 +617,8 @@ What is and isn't simulated on this chain:
   middle qubit's thermal start;
 - two levels per transmon, so no leakage to a third level;
 - the two outer qubits start in ``|0>``.
+
+.. _t-state-cnot:
 
 A CNOT from a cross-resonance pulse
 -----------------------------------

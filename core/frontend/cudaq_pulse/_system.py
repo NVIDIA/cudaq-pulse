@@ -1079,11 +1079,15 @@ class Controller:
     allowed.
     ``max_pulses``: the drives and readouts of one program; a controller
     that supports ``"loop"`` holds a rolled loop's body once.
-    ``max_instructions``: the operations one program may hold, as the
-    kernel traces them (``None``: no limit). An unrolled loop holds its
-    body once per iteration, a rolled one once; tracing stops when the
-    program grows past the limit, and the error names the loop that
-    unrolled it. Exports list it among the limits only when it is set.
+    ``max_instructions``: the instructions one program may hold
+    (``None``: no limit): the events the controller's export lists, each
+    drive, readout, wait, sync, submission and answer it takes part in and
+    each change of a tone's phase or frequency the export lists apart from
+    a drive (most are folded into the next drive), every execution of each; a
+    controller that supports ``"loop"`` holds a rolled loop's body once.
+    The scheduled program is counted, compiled or loaded alike, and one
+    with more is a ``ControllerLimitError``. Exports list it among the
+    limits only when it is set.
     ``max_program_duration``: the longest program the controller runs, a
     time or a number of ns (``None``: no limit). The scheduled program,
     to the end of its last operation on the controller's lines (line delays
@@ -1094,12 +1098,11 @@ class Controller:
     call). A wait whose length is known only when the program runs counts at
     its highest length for the lines it holds back, and is a compile error
     where it has no highest, as is a blocking classical call that an
-    operation on those lines follows. When the module is built the compiler
-    also sums the
-    traced program op after op, every iteration of its loops, and refuses it
-    where the sum passes the limit times the lines the program takes: no
-    schedule of it fits then. Without the limit, a program may last up to
-    2**60 cycles. Exports list it only when it is set.
+    operation on those lines follows. A call whose float wait lengths take
+    the program past it is an ``InvalidValueError`` at the call, in the
+    same words.
+    Without the limit, a program may last up to 2**60 cycles.
+    Exports list it only when it is set.
     ``max_fine_delay_ns``: the longest delay, below one grid step, each line
     can add to its output (0: none), a time or a number of ns; it plays the
     part of a line's calibrated delay (``DriveLine``, ``ReadoutLine``) that
@@ -1865,8 +1868,8 @@ class ControlSystem:
     docstring.
 
     A system without controllers states only its links, lanes, reference
-    clock and line delays, and nothing checks what its controllers can
-    play.
+    clock and line delays: its lanes are checked as a system's with
+    controllers, and nothing checks what its controllers can play.
     ``links`` are the links to classical services, by name (``"feedback"``,
     ``"controller"``); a classical function's ``link=`` names one, or gives
     its id: the links' positions, so the first is link 0, the default. A
@@ -1875,9 +1878,11 @@ class ControlSystem:
     and latencies apply to every schedule, because they are hardware.
     ``max_concurrent_drives`` and ``max_concurrent_readouts``, when given,
     are the most drives and readouts the system plays at once, counted on
-    every controller: the ``rcp`` and ``alap_rcp`` schedules keep to them,
-    and a program whose schedule plays more at once fails to compile under
-    any schedule. ``None`` (not given): the ``rcp`` schedules play at most 4
+    every controller, with controllers or without: the ``rcp`` and
+    ``alap_rcp`` schedules keep to them, a program ``asap`` or ``alap``
+    places past them is placed as ``rcp`` or ``alap_rcp`` places it, and a
+    program whose schedule still plays more at once fails to compile.
+    ``None`` (not given): the ``rcp`` schedules play at most 4
     drives and 2 readouts at once, and nothing else checks them.
     ``max_concurrent_drives``, ``max_concurrent_readouts`` and
     ``line_switch_penalty_cycles`` apply to the ``rcp`` and ``alap_rcp``
@@ -2081,9 +2086,9 @@ class ControlSystem:
         links: dict[int | str, Link] = {name: link for name, link in self.links.items()}
         one = controllers[0] if single else None
         # Programs are checked against the system as one controller (or,
-        # without controllers, not at all) when that controller plays every
-        # line, supports everything, computes nothing, and no link reaches
-        # only some controllers.
+        # without controllers, against its lanes only) when that controller
+        # plays every line, supports everything, computes nothing, and no
+        # link reaches only some controllers.
         alone = not controllers or (
             one is not None
             and self._plays_everything
@@ -3572,7 +3577,7 @@ _QUDIT_FIELDS = (
     "thermal_population",
 )
 # Written only when a qudit gives them.
-_QUDIT_EXTRAS = ("calibrations", "metadata")
+_QUDIT_EXTRAS = ("calibrations", "metadata", "site")
 _COUPLING_FIELDS = ("qudits", "strength_hz", "calibrations")
 _RESIDUAL_ZZ_FIELDS = ("qudits", "rate_hz")
 # The keys an entry must give, with the fix for each.
@@ -3663,6 +3668,8 @@ def _qudit_data(q: Any) -> dict[str, Any]:
         data["calibrations"] = _calibration_data(q._calibrations)
     if q.metadata:
         data["metadata"] = _plain(q.metadata)
+    if q.site is not None:
+        data["site"] = q.site
     return data
 
 
@@ -3754,6 +3761,10 @@ def _device_data(quantum_system: QuantumSystem) -> dict[str, Any]:
             from ._device import _offset_readouts_in_file
 
             _offset_readouts_in_file(quantum_system, base)
+        if base.sites:
+            data["sites"] = [list(position) for position in base.sites]
+            if base.zones:
+                data["zones"] = {name: sorted(z) for name, z in base.zones.items()}
     data["layout"] = list(quantum_system.layout)
     if base.frames != "dressed":
         data["frames"] = base.frames
@@ -3982,24 +3993,35 @@ class _Reader:
         if "model" in system:
             rest["model"] = self.model(system["model"], "model")
         try:
-            return _Description(
+            described = _Description(
                 name=system["name"],
                 qudits=qudits,
                 couplings=[c for _, c in entries["couplings"]],
                 residual_zz=[x for _, x in entries["residual_zz"]],
                 **rest,
             )
+            from ._device import _SITE, _UNSITED
+
+            sites, zones = system.get("sites"), system.get("zones")
+            if sites is not None or zones is not None or not _UNSITED(map(_SITE, qudits.values())):
+                from .quantum_systems._sited import sited
+
+                described = sited(described, sites, zones)
+            return described
         except QuantumSystemDefinitionError as error:
             # The path in the file of an entry's problem, which the system
             # gives as couplings[3]... by its own index: entries the file
             # gives that could not be read are not in the system. A qudit's
             # problem is at qudits[i] by the qudit's index, so it is found
-            # by where that qudit is in the file's list.
+            # by where that qudit is in the file's list. Sites and zones are
+            # at their own paths.
             def in_file(entry_path: str) -> str:
                 kind, _, rest = entry_path.partition("[")
                 index, _, tail = rest.partition("]")
                 if kind == "qudits":
                     return f"qudits[{positions[int(index)]}]{tail}"
+                if kind not in entries:
+                    return entry_path
                 return f"{kind}[{entries[kind][int(index)][0]}]{tail}"
 
             self.problems.extend(

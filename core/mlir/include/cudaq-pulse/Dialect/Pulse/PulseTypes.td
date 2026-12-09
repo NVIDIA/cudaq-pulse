@@ -34,6 +34,14 @@ def QuditType : PulseType<"Qudit", "qudit"> {
 
 def MeasurementType : PulseType<"Measurement", "measurement"> {
   let summary = "The level a readout observed";
+  let description = [{
+    What a `pulse.readout` gives: the level it observed, available at the
+    end of the readout and, on a controller with a feedback latency, that
+    many cycles later. `pulse.outcome` reads the level and `pulse.is_set`
+    whether it is nonzero; an op conditioned on either starts after the
+    measurement is available. A `classical.submit` sends measurements to a
+    classical function.
+  }];
 }
 
 //===----------------------------------------------------------------------===//
@@ -46,6 +54,8 @@ def DriveLineType : PulseType<"DriveLine", "drive_line"> {
     A `drive_line` represents a physical drive channel. It is a linear resource:
     each value is produced exactly once and consumed exactly once. Operations
     that consume a drive line produce a new value with advanced time state.
+    `pulse.get_drive_line` gives a qudit's, with its tone; `pulse-verify`
+    checks that each value is consumed once.
   }];
 }
 
@@ -54,6 +64,7 @@ def ReadoutLineType : PulseType<"ReadoutLine", "readout_line"> {
   let description = [{
     A `readout_line` represents a physical readout channel. Like drive lines,
     readout lines are linear resources with time state.
+    `pulse.get_readout_line` gives a qudit's, with its readout tone.
   }];
 }
 
@@ -64,18 +75,32 @@ def ReadoutLineType : PulseType<"ReadoutLine", "readout_line"> {
 def ToneType : PulseType<"Tone", "tone"> {
   let summary = "Carrier signal tone (frequency and phase, linear resource)";
   let description = [{
-    A `tone` represents a carrier tone tracking frequency and phase. Tones are
-    separate from physical lines, enabling cross-resonance and
-    position-independent calibrations.
+    A `tone` represents a carrier tone and its tone state: a frequency and
+    a phase. Tones are separate from physical lines, enabling
+    cross-resonance and position-independent calibrations. A tone is a
+    linear value: `pulse.drive`, `pulse.readout` and the phase and frequency
+    ops take it and return its next value. A line's own tone comes with it
+    from `pulse.get_drive_line` or `pulse.get_readout_line`; `pulse.tone`
+    makes another.
   }];
 }
 
 def TimepointType : PulseType<"Timepoint", "timepoint"> {
   let summary = "Abstract point in time on a line";
+  let description = [{
+    The time a line has reached, from `pulse.get_current_time`, in clock
+    cycles from the start of the program. `pulse.timepoint_subtract` gives
+    the duration between two and `pulse.timepoint_to_int` the cycles.
+  }];
 }
 
 def DurationType : PulseType<"Duration", "duration"> {
   let summary = "Time interval in clock cycles";
+  let description = [{
+    A length of time in clock cycles, as `pulse.wait` and `pulse.move`
+    take: from an `i64` with `pulse.duration_from_int`, or between two
+    timepoints with `pulse.timepoint_subtract`.
+  }];
 }
 
 //===----------------------------------------------------------------------===//
@@ -87,6 +112,9 @@ def WaveformType : PulseType<"Waveform", "waveform"> {
   let description = [{
     A `waveform` represents a time-domain pulse envelope. Waveforms are value
     types and can be freely passed around and applied to multiple lines.
+    The envelope ops (`pulse.square`, `pulse.gaussian` and the others) make
+    one, and the waveform algebra (`pulse.add`, `pulse.scale`, ...) combines
+    them; its length in clock cycles is the envelope's `duration`.
   }];
 }
 
@@ -96,6 +124,11 @@ def WaveformType : PulseType<"Waveform", "waveform"> {
 
 def IQDataType : PulseType<"IQData", "iq_data"> {
   let summary = "Raw IQ signal data from readout (value type)";
+  let description = [{
+    One demodulated IQ point, from `pulse.iq_acquire` or
+    `pulse.create_iq`. `pulse.extract_iq`, `pulse.iq_magnitude` and
+    `pulse.iq_phase` read it.
+  }];
 }
 
 //===----------------------------------------------------------------------===//
@@ -163,7 +196,8 @@ def AnyLineType : Type<
 // the links and call handles of the classical dialect.
 def AnyTimedType : Type<
   Or<[DriveLineType.predicate, ReadoutLineType.predicate,
-      MoveLineType.predicate, ToneType.predicate, MeasurementType.predicate,
+      MoveLineType.predicate, CouplingLineType.predicate, ToneType.predicate,
+      MeasurementType.predicate,
       CPred<"$_self.getDialect().getNamespace() == \"classical\"">]>,
   "a pulse line, tone, measurement, link or call handle"
 >;

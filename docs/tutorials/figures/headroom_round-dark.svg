@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="441.36pt" height="172.36pt" viewBox="0 0 441.36 172.36" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">How much of each limit one round uses</title>
- <desc id="desc">One bar per limit of the controller and its control system, filled to the share of it one round uses: max_pulses 8 of 64, 12.5%; max_instructions 43 of 400, 10.8%; waveform_memory_samples 400 of 1024, 39.1%; max_frequencies_per_line 1 of 2, 50.0%; max_concurrent_drives 4 of 4, 100.0%; max_program_duration (ns) 812 of 100000, 0.8%. The lanes are full; the round uses under half of every other limit.</desc>
+ <desc id="desc">One bar per limit of the controller and its control system, filled to the share of it one round uses: max_pulses 8 of 64, 12.5%; max_instructions 26 of 400, 6.5%; waveform_memory_samples 400 of 1024, 39.1%; max_frequencies_per_line 1 of 2, 50.0%; max_concurrent_drives 4 of 4, 100.0%; max_program_duration (ns) 812 of 100000, 0.8%. The lanes are full; the round uses under half of every other limit.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -215,8 +215,8 @@ z
    </g>
    <g id="patch_12">
     <path d="M 127.96 44.90
-L 151.37 44.90
-L 151.37 32.38
+L 142.11 44.90
+L 142.11 32.38
 L 127.96 32.38
 z
 " clip-path="url(#p46aee89332)" style="fill: #76b900; stroke: #76b900; stroke-width: 0.8; stroke-linejoin: miter"/>
@@ -256,7 +256,7 @@ L 345.69 141.48
     <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="350.69" y="63.21" transform="rotate(-0 350.69 63.21)">400 of 1024  (39%)</text>
    </g>
    <g id="text_18">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="350.69" y="40.85" transform="rotate(-0 350.69 40.85)">43 of 400  (11%)</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="350.69" y="40.85" transform="rotate(-0 350.69 40.85)">26 of 400  (6%)</text>
    </g>
    <g id="text_19">
     <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="350.69" y="18.50" transform="rotate(-0 350.69 18.50)">8 of 64  (12%)</text>

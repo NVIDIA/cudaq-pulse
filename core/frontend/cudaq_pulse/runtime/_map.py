@@ -284,14 +284,22 @@ def _end_tones(lowered: ScheduledKernel, duration_ns: float) -> dict[int, tuple[
     outcomes: the last drive or change on that tone. Refused when that tone
     ends in a way known only at run time, or one way on one path of
     outcomes and another on another."""
-    exported = lowered.export_to_controller()
     # Each drive line: the qudit the walk names it by, the qudits it reaches
     # and the frequency its tone starts at.
     lines: dict[int, tuple[int, tuple[int, ...], float]] = {}
-    for line in exported["lines"]:
-        if line.get("role") == "drive":
-            reached = tuple(line.get("qudits") or (line["qudit"],))
-            lines[line["line"]] = (line["qudit"], reached, float(line["native_frequency_hz"]))
+    try:
+        exported = lowered.export_to_controller()
+    except UnsupportedError as refused:
+        from .._coupling_limits import refused as coupled
+
+        if not coupled(refused):
+            raise
+        lines = _drive_lines(lowered)
+    else:
+        for line in exported["lines"]:
+            if line.get("role") == "drive":
+                reached = tuple(line.get("qudits") or (line["qudit"],))
+                lines[line["line"]] = (line["qudit"], reached, float(line["native_frequency_hz"]))
     by_root: dict[int, int] = {}
     for index, (root, _, _) in lines.items():
         by_root.setdefault(root, index)
@@ -331,6 +339,63 @@ def _end_tones(lowered: ScheduledKernel, duration_ns: float) -> dict[int, tuple[
         for qudit in reached:
             tones.setdefault(qudit, (native, phase))
     return tones
+
+
+def _drive_lines(lowered: ScheduledKernel) -> dict[int, tuple[int, tuple[int, ...], float]]:
+    """The drive lines of *lowered*, a program that holds a coupling line,
+    which is not exported, as the export gives them: by the number the
+    export gives each drive and readout line, the qudit the line's row
+    names, the qudits its output reaches and the frequency of its own tone.
+    That frequency is the one the line states (a broadcast line's tone, a
+    line of a transition of its own), found by the line's place among the
+    qudit's lines as the export finds it, else the quantum system's drive
+    frequency of the qudit. A coupling line's tone is no qudit's reference."""
+    rows = [row for row in lowered.lines if row.role != "coupling"]
+    drives = [row for row in rows if row.role == "drive"]
+    if not drives:
+        return {}
+    _, table, _ = lowered.quantum_system._frequency_tables(
+        max(q for row in drives for q in (*row.qudits, *(row.output_qudits or ()))) + 1
+    )
+    system = lowered.options.machine._system
+    stated: list[float | None] = [None] * len(rows)
+    if system is not None:
+        from .._named_lines import _NamedModel
+
+        if isinstance(system._machine, _NamedModel):
+            from .._named_lines import table as named
+
+            # As _named_lines._own_frequencies gives an export's lines theirs.
+            module = lowered._concrete()
+            with lowered._lock:
+                acquired = [row for row in module.lines() if row[0] != "coupling"]
+                found = module.line_frequencies()
+                places = module.line_places()
+            on = named(system).on
+            for index, (role, qudits) in enumerate(acquired):
+                place = places[index] if index < len(places) else 0
+                specs = on.get((role, qudits[0])) if qudits else None
+                spec = specs[place] if specs is not None and place < len(specs) else None
+                if spec is not None and (
+                    spec.broadcast or (role == "drive" and spec.transition is not None)
+                ):
+                    stated[index] = found[index] if index < len(found) else None
+        else:
+            from .._broadcast_lines import _lines
+
+            broadcast = _lines(system)
+            for index, row in enumerate(rows):
+                line = broadcast.get(row.qudits[0])
+                if row.role == "drive" and line is not None and len(row.output_qudits or ()) > 1:
+                    stated[index] = line[3]
+    found_lines: dict[int, tuple[int, tuple[int, ...], float]] = {}
+    for index, row in enumerate(rows):
+        if row.role != "drive":
+            continue
+        hz = stated[index]
+        native = float(table[row.qudits[0]]) if hz is None else float(hz)
+        found_lines[index] = (row.qudits[0], tuple(row.output_qudits or row.qudits), native)
+    return found_lines
 
 
 def _reference_turns(lowered: ScheduledKernel, simulated: Any, duration_ns: float) -> list[float]:
@@ -386,7 +451,8 @@ def simulate_map(
 
     Each qudit's output is seen from the tone of the drive line that
     reaches it (a broadcast line reaches every qudit it names) as it is at
-    the end of the program. That tone must end one way: a program that
+    the end of the program; the tone of a coupling line is no qudit's
+    reference. That tone must end one way: a program that
     changes it on a branch of a measurement so that it ends differently on
     different paths of outcomes, or sets it from a value known only at run
     time, is refused with ``UnsupportedError``, as is one that changes it on

@@ -31,9 +31,12 @@ PULSE_VARIANT_OPEN
 /// they come to it.
 ///
 /// The schedule passes and pulse-verify ask this of every op in walks they
-/// make anyway, so it is inlined and asks the common dialects first.
+/// make anyway, so it is inlined and asks the common dialects first. It
+/// reads a registered op's dialect inline (Operation::getDialect is left a
+/// call where a large unit runs out of inlining room).
 LLVM_ATTRIBUTE_ALWAYS_INLINE bool untimed(mlir::Operation *op) {
-  if (mlir::Dialect *dialect = op->getDialect()) {
+  std::optional<mlir::RegisteredOperationName> info = op->getRegisteredInfo();
+  if (mlir::Dialect *dialect = info ? &info->getDialect() : op->getDialect()) {
     if (mlir::isa<PulseDialect, mlir::arith::ArithDialect>(*dialect) ||
         mlir::isa<mlir::scf::ForOp, mlir::scf::IfOp>(op))
       return false;

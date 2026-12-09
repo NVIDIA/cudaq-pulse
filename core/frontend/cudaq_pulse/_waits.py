@@ -235,11 +235,9 @@ class _WaitLengths:
             if cycles > most:
                 kernel = timed[0].kernel
                 if controller:
-                    raise InvalidValueError(
-                        f"{kernel}(): with these wait lengths the program lasts more than "
-                        f"{most} cycles op after op, more than any schedule of it fits in the "
-                        "longest program of the controller (Controller.max_program_duration)"
-                    )
+                    # No schedule of it fits: the call's schedule refuses
+                    # it, in the words of every program past the limit.
+                    return
                 raise InvalidValueError(
                     f"{kernel}(): with these wait lengths the program lasts more than 2**60 "
                     "cycles, more than a schedule counts"

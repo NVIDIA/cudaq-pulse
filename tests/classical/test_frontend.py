@@ -10,6 +10,7 @@ import typing
 from collections.abc import Sequence
 
 import cudaq_pulse as pulse
+import numpy as np
 import pytest
 from cudaq_pulse import ControlSystem, classical
 from cudaq_pulse.classical import Link, wire
@@ -81,6 +82,26 @@ def test_dispatch_key_and_random_index_check_the_name(call, error, message):
     with pytest.raises(error, match=f"^a classical function name {message}"):
         call()
     assert classical.dispatch_key("_syndromes__3") == 0xABFCD049
+
+
+@pytest.mark.parametrize(
+    ("value", "error", "message"),
+    [
+        ("3", pulse.InvalidTypeError, "takes an int number of values, got '3'"),
+        (4.0, pulse.InvalidTypeError, "takes an int number of values, got 4.0"),
+        (True, pulse.InvalidTypeError, "takes an int number of values, got True"),
+        (None, pulse.InvalidTypeError, "takes an int number of values, got None"),
+        (1, pulse.InvalidValueError, "needs at least 2 values, got 1"),
+    ],
+)
+def test_random_index_validates_n(value, error, message):
+    with pytest.raises(error, match=message):
+        classical.random_index(value)
+
+
+def test_random_index_accepts_numpy_int():
+    fn = classical.random_index(np.int64(4))
+    assert isinstance(fn, classical.ClassicalFunction)
 
 
 def test_declaration_keeps_the_schema_and_timing():

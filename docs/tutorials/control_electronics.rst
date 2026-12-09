@@ -336,6 +336,8 @@ What to notice:
 - a program the backend has no instruction for is refused with
   ``IncompatibleBackendError`` rather than run as something else.
 
+.. _control-electronics-lower:
+
 Lower it to instructions
 ------------------------
 
@@ -426,6 +428,8 @@ has done the rest:
 - on several controllers, an outcome read by one and used by another also
   waits the reader's ``peer_latency_cycles``; :doc:`../targets/transmons/tutorials/control_systems` and
   :doc:`isa_limits` show it.
+
+.. _control-electronics-runtime-wait:
 
 A wait of run-time length
 -------------------------

@@ -64,10 +64,12 @@ nanobind_add_module(
   LengthInference.cpp
   Lines.cpp
   ModuleLoader.cpp
+  LoaderCoupled.cpp
   CoupledSites.cpp
   ProgramLimitError.cpp
   SegmentBoundaries.cpp
   TimingBreaks.cpp
+  InPlacePool.cpp
   # The pulse-broadcast-lines pass, which registers itself (transforms/).
   $<TARGET_OBJECTS:CudaqPulseBroadcastLines>
   $<TARGET_OBJECTS:CudaqPulseRunOutLoops>
@@ -76,6 +78,11 @@ nanobind_add_module(
   $<TARGET_OBJECTS:CudaqPulseDefinitions>
   CalibrationDefinitions.cpp
 )
+
+# It derives from an LLVM class, whose type information an LLVM built
+# without RTTI does not have.
+set_source_files_properties(InPlacePool.cpp PROPERTIES COMPILE_OPTIONS
+  "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-rtti>")
 
 # The bytecode the extension writes states the dialect source.
 add_dependencies(_cudaq_pulse_native CudaqPulseDialectSourceInc)

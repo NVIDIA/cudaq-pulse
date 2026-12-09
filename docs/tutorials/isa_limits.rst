@@ -99,6 +99,8 @@ it reads 1:
        if outcome:
            drive(drive_line, flip)
 
+.. _isa-limits-default-wait:
+
 The default schedule waits for it
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -345,6 +347,8 @@ the train is refused, with the reason:
    rolled loops are unrolled for it: the loop of 1000 iterations
    from cycle 0 plays 999 more
 
+.. _isa-limits-loops:
+
 On a controller with loops
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -542,6 +546,8 @@ condition says which one:
 
 Result 0 is the in-time flag. Result 1 is the decoder's first value.
 
+.. _isa-limits-decoder-across:
+
 A decoder between two controllers
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -665,6 +671,8 @@ An amplitude sweep compiles once, with a ``float`` argument:
    play ch0 w0 0.4
 
 Every value plays the same entry, ``w0``, at its own gain.
+
+.. _isa-limits-new-shapes:
 
 New shapes and new frequencies
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

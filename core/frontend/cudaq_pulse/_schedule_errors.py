@@ -6,7 +6,7 @@ Loaded when scheduling fails."""
 import linecache
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from ._break_errors import WaitLines, refusals
@@ -168,7 +168,7 @@ def declared_limit_error(
         return _value_of_a_loop_round_error(kernel)
     periods = _stated_periods(text)
     if periods:
-        return _stated_period_error(periods, kernel)
+        return _stated_period_error(periods, kernel, clock_ghz)
     messages = _diagnostics(text)
     if not messages:
         return None
@@ -282,12 +282,28 @@ def _stated_periods(text: str) -> list[re.Match[str]] | None:
     return found
 
 
-def _stated_period_error(periods: list[re.Match[str]], kernel: str) -> CompilationError:
+# The period a refusal names: what one round needs, or what the rounds come
+# out at. A period at least that long; the lanes may ask for more.
+_LEAST = re.compile(r"(?:needs|to|for) (\d+)(?: \(| cycles apart)")
+
+
+def _stated_period_error(
+    periods: list[re.Match[str]], kernel: str, clock_ghz: float
+) -> CompilationError:
     """The error for loops that state a period (``pulse.round_period``) and
-    cannot keep it, each named by the kernel line that states it."""
+    cannot keep it, each named by the kernel line that states it; the fix
+    names a period it needs at least, in ns of the program clock (*clock_ghz*)."""
     problems: list[Problem] = []
     for found in periods:
-        fix = "raise its pulse.round_period() or shorten the round" if found["fix"] else ""
+        fix = ""
+        if found["fix"]:
+            least = _LEAST.search(found["what"])
+            fix = (
+                f"raise its pulse.round_period() to at least {int(least[1]) / clock_ghz:g} ns, "
+                "or shorten the round"
+                if least
+                else "raise its pulse.round_period() or shorten the round"
+            )
         file, line = found["file"], int(found["line"] or 0)
         if file and line:
             source = linecache.getline(file, line).strip()
@@ -295,9 +311,118 @@ def _stated_period_error(periods: list[re.Match[str]], kernel: str) -> Compilati
         else:
             problems.append(Problem(found["what"], fix=fix))
     one = "the period a loop states" if len(problems) == 1 else "the periods its loops state"
-    return CompilationError(
+    error = CompilationError(
         f"kernel '{kernel}' cannot keep {one}", problems=problems, code="timing"
     )
+    error._stated_periods = [  # type: ignore[attr-defined]
+        (found["file"], int(found["line"] or 0), int(stated[1]))
+        for found in periods
+        if (stated := _STATED.search(found["what"]))
+        and (_LEAST.search(found["what"]) or "one period apart" in found["what"])
+    ]
+    return error
+
+
+_STATED = re.compile(r"states a period of (\d+) cycles")
+_MULTIPLE = re.compile(r"state a multiple of (\d+)")
+_NEEDS = re.compile(r"one round of it needs (\d+) \(\d+ more\)")
+
+
+def with_least_periods(
+    error: CompilationError,
+    accepts: Callable[
+        [dict[tuple[str, int], int], dict[tuple[str, int], dict[int, int]]], Exception | None
+    ],
+    clock_ghz: float,
+) -> CompilationError:
+    """*error*, a loop's stated period refused (``_stated_period_error``),
+    naming each loop that cannot keep its period with the least period the
+    program compiles with: the program is built again (*accepts*: ``None``
+    where it compiles at the periods given, by each loop's kernel line, else
+    its error; it counts the loops each line states in its second argument),
+    the other loops at the least found for them. A period is a whole number
+    of steps of the grid of the loop's lines. Loops one kernel line states
+    (a round_period in a Python loop) share their period: the least is the
+    one they all take, and the error says so."""
+    loops: dict[tuple[str, int], tuple[int, int, Problem]] = {}
+
+    def note(refused: CompilationError) -> bool:
+        stated = getattr(refused, "_stated_periods", None) or []
+        if len(stated) != len(refused.problems):
+            return False
+        added = False
+        for (file, line, period), problem in zip(stated, refused.problems, strict=True):
+            if not file or not line or (file, line) in loops:
+                continue
+            found = _LEAST.search(problem.message)
+            need = max(int(found[1]) if found else period + 1, period + 1)
+            loops[(file, line)] = (period, need, problem)
+            added = True
+        return added
+
+    if not note(error):
+        return error
+    least = {key: need for key, (_, need, _) in loops.items()}
+    seen: dict[tuple[str, int], dict[int, int]] = {}
+    # Every loop refused, found where the others are at their need.
+    for _ in range(16):
+        refused = accepts(least, seen)
+        if not isinstance(refused, CompilationError) or not note(refused):
+            break
+        least = {key: least.get(key, need) for key, (_, need, _) in loops.items()}
+    for key, (period, need, _) in loops.items():
+
+        def text(cycles: int, key: tuple[str, int] = key) -> Exception | None:
+            return accepts({**least, key: cycles}, {})
+
+        step = 1
+        probe = text(need + 1)
+        multiple = _MULTIPLE.search(str(probe)) if probe is not None else None
+        if multiple:
+            step = int(multiple[1])
+        high = least[key]
+        for _ in range(12):
+            if text(high) is None:
+                break
+            high = (2 * high + step - 1) // step * step
+        else:
+            continue
+        low = period
+        while high - low > step:
+            mid = (low + (high - low) // 2 + step - 1) // step * step
+            if mid >= high:
+                break
+            if text(mid) is None:
+                high = mid
+            else:
+                low = mid
+        least[key] = high
+    seen.clear()
+    accepts(least, seen)
+    problems = []
+    for key, (period, _, problem) in loops.items():
+        cycles = least[key]
+        what = (
+            f"this loop states a period of {period} cycles, and one round of it needs "
+            f"{cycles} ({cycles - period} more)"
+        )
+        loops_here = max(seen.get(key, {}).values(), default=1)
+        if loops_here > 1:
+            what += f", the least all {loops_here} loops this kernel line states take"
+        fix = (
+            f"raise its pulse.round_period() to at least {cycles / clock_ghz:g} ns, "
+            "or shorten the round"
+        )
+        problems.append(
+            Problem(what, fix=fix, file=problem.file, line=problem.line, source=problem.source)
+        )
+    one = "the period a loop states" if len(problems) == 1 else "the periods its loops state"
+    kernel = error.args[0].split("'")[1] if error.args[0].count("'") >= 2 else "kernel"
+    out = CompilationError(f"kernel '{kernel}' cannot keep {one}", problems=problems, code="timing")
+    out._stated_periods = [  # type: ignore[attr-defined]
+        (key[0], key[1], period) for key, (period, _, _) in loops.items()
+    ]
+    return out
 
 
 def _value_of_a_loop_round_error(kernel: str) -> CompilationError:

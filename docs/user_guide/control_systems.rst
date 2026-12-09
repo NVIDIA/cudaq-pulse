@@ -102,8 +102,9 @@ limit is in its own clock cycles.
        timeout.
    * - ``max_instructions``
      - ``None``
-     - The operations one program may hold, as the kernel traces them;
-       ``None`` is no limit.
+     - The instructions one program may hold: the events of the
+       controller's export, a rolled loop's body once on a controller that
+       runs loops; ``None`` is no limit.
    * - ``max_program_duration``
      - ``None``
      - The longest program the controller runs, a time or a number of ns;
@@ -1328,8 +1329,9 @@ parameter exceed, such as the tones a frequency shift adds or the memory
 a waveform width takes, is checked when a call supplies the values, once
 per distinct values, so a call that compiles also exports.
 ``cudaq_pulse.controller.check(compiled, limits)`` returns the violations
-without raising. A control system without controllers checks nothing
-more. A ``ControllerLimitError`` also has each violated limit as data,
+without raising. A control system without controllers checks only its
+lanes (``max_concurrent_drives`` and ``max_concurrent_readouts``). A
+``ControllerLimitError`` also has each violated limit as data,
 ``error.exceeded``: per limit, place and line, how many violations it has,
 the value furthest past the limit, and the first cycle. ``summary(compiled,
 *args)`` (``cudaq_pulse.summary``) gives the summary of the schedule a

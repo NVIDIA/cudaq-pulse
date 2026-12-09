@@ -253,13 +253,15 @@ choose which.
    :width: 100%
 
    The four policies on one kernel: an X pulse on D1, one on D2 and two on
-   D3, then a ``sync`` of the three lines, for a control system with two
-   drive lanes (``max_concurrent_drives=2``) and no controllers. ``asap``
-   starts each pulse as early as its line allows and ``alap`` as late, and
-   without controllers neither is held to the lanes. ``rcp`` and
-   ``alap_rcp`` place operations in program order and never move a later
-   one ahead of an earlier one, so here D1 and D2 take both lanes first and
-   D3's pulses wait, though an order starting with D3 would end at 80 ns.
+   D3, then a ``sync`` of the three lines. ``asap`` starts each pulse as
+   early as its line allows and ``alap`` as late, drawn for a control
+   system that states no lanes. ``rcp`` and ``alap_rcp`` are drawn for two
+   drive lanes (``max_concurrent_drives=2``); ``asap`` and ``alap`` would
+   be past them, so for those lanes they are placed as ``rcp`` and
+   ``alap_rcp`` place them. ``rcp`` and ``alap_rcp`` place operations in
+   program order and never move a later one ahead of an earlier one, so
+   here D1 and D2 take both lanes first and D3's pulses wait, though an
+   order starting with D3 would end at 80 ns.
    ``alap_rcp`` hands out lanes from the end in reverse program order, so
    D1 here gets the first slot. Dashed blue is a pulse's Q quadrature.
 
@@ -566,14 +568,21 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
 ``.rebind(values)``
    The program with new numbers for some of its float values, by name
    (``generic.parameters``), and the others as they are, sharing its module.
-   Nothing is compiled or scheduled again: every start stays where it is,
-   and the amplitudes, phases and frequencies computed from a value follow
-   it. The program itself does not change. A program ``pulse.load`` read
+   For values that set no length nothing is compiled or scheduled again:
+   every start stays where it is, and the amplitudes, phases and
+   frequencies computed from a value follow it. The program itself does not change. A program ``pulse.load`` read
    names the values its function takes (:ref:`loaded-values`); a compiled
    kernel names its float parameters. A name the program does not have is
-   refused, and so is a new number for a value that sets a length: a
-   compiled kernel whose float values set a wait's length is scheduled again
-   by ``generic.bind(values)`` instead.
+   refused.
+
+   A new number for a value that sets a length (a wait's, or a loaded
+   program's waveform length or loop trips) schedules the program again,
+   from the module it holds: what follows the length moves, and the result
+   is the program a fresh ``lower`` or ``load`` with that number gives, under
+   every policy and control system. A loop that states no period follows
+   the new length. A compiled kernel's float that sets a waveform's length
+   is specialized on, so it is no value of the program: give it to
+   ``lower``, which compiles the kernel again for it.
 
 .. code-block:: python
 
@@ -708,10 +717,75 @@ lines or tones of two qudits, two tones made apart or two links as one
 result is refused, and so is a loop that yields another than it takes in:
 what follows would play on a line that depends on the path. A qudit picked
 by an operation such as ``arith.select``, or passed through a branch or a
-loop, is refused too. A control system
-with line delays, or a controller with ``max_instructions`` or
-``max_program_duration``, is refused: ``load`` does not apply or check those
-yet.
+loop, is refused too. The program is held to each controller's
+``max_program_duration`` as a compiled one is: the schedule, as written or
+as ``schedule=`` makes it, to the end of its last operation on that
+controller's lines, with the lines' delays, the feedback latency it waits
+after a readout, every round of a loop and the operations of every call;
+a longer one is refused with the error ``compile`` gives for it
+(``kernel 'shot' lasts 1004 cycles, more than controllers[0]'s
+max_program_duration of 500 ns (1000 cycles); ...``). It is held to each
+controller's ``max_instructions`` as a compiled one is: the events the
+controller's export lists, a rolled loop's body once on a controller that
+runs loops, each call's events written out; a program with more is refused
+(``ControllerLimitError``) with the words ``compile`` gives.
+
+On a control system with line delays (a line's ``delay_ns``, see
+:ref:`line-delays`) the schedule as written is in scheduled time, before
+the delays (``pulse.schedule_state = #pulse.schedule_state<timed>``), and
+``load`` places it as ``compile`` places a kernel after scheduling it: every
+drive, readout and wait on a delayed line starts that line's delay later,
+the changes of the tones are then placed again where ``compile`` places
+them after the delays (whatever starts the module gave them), and the rest of a delay that is not a whole step of the
+line's grid is the line's fine delay (``program.fine_delays``,
+``fine_delay_ns`` in the export). Calls are written out first, so each
+operation of a call moves with its line. The program is then placed, and
+verified so: a branch that starts before a delayed readout ends is
+refused, and so is a fine delay the controller does not add, as ``compile``
+refuses it. A function whose delays are applied already
+(``pulse.schedule_state = #pulse.schedule_state<placed>``, as in a compiled
+program's module on delayed lines), as the entry or as a function a call
+runs, is refused: which delays such a schedule holds is not known, and
+``load`` applies the control system's own. With ``schedule=`` (below) the
+entry is scheduled on its delayed lines as a kernel is, and placed by the
+schedule passes.
+
+A function may hold coupling lines (``pulse.get_coupling_line``, see
+:ref:`coupling-lines`) in a module that says so with the unit attribute
+``pulse.coupling_lines``. Each line gets what ``compile`` gives a line a
+kernel fetches: from the control system, the controller that drives it,
+its delay (``CouplingLine.delay_ns``) and its own timestep; for a line
+driven at its tone, the tone's frequency and its following of the drive
+tones of the line's qudits (``pulse.coupling_tone``), from the quantum
+system, as a drive line's tone gets its qudit's frequency. The line's tone
+is the ``pulse.tone`` a pulse on the line is driven at, and it is driven on
+that line alone: a pulse on a coupling line at another line's tone, or at
+a second tone of its line, is refused. What the module states of those,
+and its marks of the tone changes the line's tone follows, are not read.
+The loaded program is then the kernel compiled on that control system,
+with and without ``schedule=``: as written, a pulse on a coupling line
+starts its own line's delay later, and each placed call is written out
+first. One limit is the one above for any function as written: on a
+readout line with a delay, a branch on that readout keeps the start the
+schedule gives it where it still verifies, where ``compile`` places it
+later; with ``schedule=`` it is placed as ``compile`` places it. What
+``compile`` refuses of a coupling line ``load`` refuses in the same words:
+a line the control system does not have, a delay off the line's timestep,
+an absolute ``set_phase`` or ``set_frequency`` of a drive tone the line's
+tone follows, a call handed such a tone, and, beside a coupling line, a
+classical call and a value a measurement selects while the program runs,
+whether the measurement reaches the select directly, through the result of
+an ``scf.if``, a loop's carried value or the argument of a function a
+``pulse.call`` runs. A schedule block, and a select whose condition no
+measurement gives (a value argument compared, say) and is not a constant,
+beside a coupling line are refused by name. Its exports
+are refused as a compiled program's are; a backend reads its pulses on
+coupling lines through the walk of the scheduled program. A call may hand
+its function coupling lines, as it hands drive and readout lines: a
+calibration definition that gets coupling lines (a flux CZ) is called with
+the coupling lines of its qudits, and the call is placed, with and without
+``schedule=``, by the function's use of each of its lines
+(:doc:`../architecture/calibration_database`).
 
 Assembly is the form to pass between different builds: it holds an
 operation's properties by name. Bytecode holds them by position, in the
@@ -878,8 +952,11 @@ to schedule it with, one of ``compile``'s (``"asap"``, ``"alap"``, ``"rcp"``,
 system), as in ``pulse.load(text, entry="shot", qudits=qudits,
 schedule="asap")``, and ``load`` then schedules the entry where a compiled
 program is scheduled: on its qudits, with the control system's clocks on it.
-Only the entry is scheduled: a function it calls is kept as it is, and a
-call of a function that is not scheduled is refused.
+On lines with a delay the passes then start each line's operations its
+delay later, as for a compiled kernel, and the loaded program is the kernel
+compiled on that control system: the same schedule, export, fine delays and
+simulation. Only the entry is scheduled: a function it calls is kept as it
+is, and a call of a function that is not scheduled is refused.
 
 A call in such a function states no start and is placed by the function it
 runs, on each line: a line that function first uses at its cycle 40 is free
@@ -920,10 +997,39 @@ A call is one unit: the operations of its definition keep their places
 relative to each other. Where the lines of a gate are on different grids,
 the operations written in place may move apart inside it under ``"alap"``,
 ``"rcp"`` or ``"alap_rcp"``, and the two schedules differ there; each line
-plays the same operations in the same order. Calls on lines with a delay,
-in a program with a longest duration, and under ``"rcp"`` or ``"alap_rcp"``
-on controllers whose starts are not known exactly (no shared reference
-clock, or a clock skew), are refused.
+plays the same operations in the same order. Under ``"rcp"`` or
+``"alap_rcp"`` on controllers whose starts are not known exactly (no shared
+reference clock, or a clock skew), each drive or readout of a call takes a
+lane another controller's pulse held last only as long after it as the two
+starts may be apart, as a pulse written in place does. A definition with
+more pulses at once than the lanes allow runs a copy scheduled under the
+limits on the controllers of the call's lines, named after how far apart
+the starts of each two of them may be (``@mz2.limit2.1.spread0.2.0``) and
+stating ``pulse.line_spreads``. Calls in a program with a longest duration are
+refused.
+
+On lines with a delay (a line's ``delay_ns``) the schedule passes, run on
+such a module, keep each call at the start they schedule it at and have it
+run a copy of its definition, placed, whose drives, readouts and waits on
+each line start that line's delay later, and whose tone changes each fall
+in the same gap of their tone as the same changes written in place: after
+the same drives and readouts of the tone, before the same next one. A
+change takes effect at the drive or readout that plays with it, so within
+that gap its time is free. Where a call starts later than its tone and its
+lines are free, a change it makes before its first drive or readout of the
+tone may be made at another time in that gap than in place, as may a change
+written beside the call; so do the same changes when a call starts on the
+common grid of its lines' controllers, or after a lane gap under ``"rcp"``
+or ``"alap_rcp"`` on controllers whose starts are not known exactly. A
+frequency change made at another time in its gap changes the phase its
+tone gathers before that next drive or readout. The copy is named after the
+definition, with any grid and limits part, and the delay in program cycles
+of the line of each line and tone argument (``@x.delay3.3`` for a drive
+line and its tone 3 cycles late, ``@cx.grid12.5.delay3.3.0.0``), states
+``pulse.line_delays``, and is shared by every call with those delays.
+``pulse.load(..., schedule=)`` on a control system with line delays
+schedules the entry so, and writes each call out from the function it runs,
+the copy included.
 
 A readout is a gate like any other: the function a call runs may return
 the measurement its readout makes, and whatever reads it (a branch, a
@@ -1110,13 +1216,45 @@ program, as a compiled kernel's do: ``program.generic.parameters`` names
 them and ``program.arguments`` holds their numbers.
 
 ``program.rebind(values)`` gives the program with new numbers for some of
-them, the others kept. Nothing is loaded, compiled or scheduled again: the
-program shares its module, every start stays where it is, and what is
-computed from a value (an amplitude, a phase, a frequency) follows it in
-the schedule, the export and a simulation. A new number for a value that
-sets a length is refused, naming it: load the function again with it. Its
-number as loaded is taken, so ``program.generic.rebind(values)`` with every
-value gives the program again.
+them, the others kept. For values that set no length nothing is loaded,
+compiled or scheduled again: the program shares its module, every start
+stays where it is, and what is computed from a value (an amplitude, a
+phase, a frequency) follows it in the schedule, the export and a
+simulation.
+
+A new number for a value that sets a length is taken too, by name, when the
+function was loaded with ``schedule=``. The first such rebind reads the
+module as ``load`` does and keeps one parse of it, with that value an
+argument of the function; every later one, of the program or of a program
+a rebind gave (``program = program.rebind(...)``), loads a copy of that
+parse with the new number and does not read the module again. Every later
+step of ``load`` runs as for a fresh load. What follows the
+length moves, the calls are placed again, the limits of the control system
+are checked again, and the result is the program ``load`` gives with that
+number: the same text, schedule and export. A loop that states no period
+follows the new length. A function a call runs is timed at the numbers it
+is written with; for another number it is timed again, as a gate
+definition is (:doc:`../architecture/calibration_database`). Without
+``schedule=`` the writer placed every operation, so a new number for a
+value that sets a length is refused, naming it: load the function again
+with it. Its number as loaded is taken, so
+``program.generic.rebind(values)`` with every value gives the program again.
+
+.. code-block:: python
+
+   program = pulse.load(
+       text,
+       entry="shot",
+       qudits=[system.qudits[0]],
+       schedule="asap",
+       values={"width": 16, "amplitude": 0.1, "gap_ns": 8.0},
+   )
+   longer = program.rebind({"width": 40})
+   print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
+
+.. code-block:: text
+
+   [(0, 40), (40, 8), (48, 40)]
 
 Threads
 -------

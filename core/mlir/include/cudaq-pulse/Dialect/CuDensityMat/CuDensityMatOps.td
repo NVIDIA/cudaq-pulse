@@ -315,6 +315,47 @@ def CUDM_EvolveOp : CuDensityMatOp<"evolve", [MemoryEffects<[MemWrite]>]> {
     crank_nicolson), writing the final state to `state_out`, which is
     also the result. `cudm-to-llvm` lowers it to the runtime's
     `cudm_evolve` followed by a capture of the result for the host.
+
+    A whole program, as `qop-to-cudm` writes one: a qubit's density matrix
+    evolved for 20 ns under `0.3 X`, applied on the ket side, then
+    everything it made destroyed in reverse order.
+
+    ```mlir
+    %h = cudm.init_handle : !cudm.handle
+    %rho_in = cudm.create_state %h {data_type = #cudm<compute_type f64>,
+        mode_extents = array<i64: 2>, purity = #cudm<purity mixed>}
+        : (!cudm.handle) -> !cudm.state
+    %rho_out = cudm.create_state %h {data_type = #cudm<compute_type f64>,
+        mode_extents = array<i64: 2>, purity = #cudm<purity mixed>}
+        : (!cudm.handle) -> !cudm.state
+    %ws = cudm.create_workspace %h : (!cudm.handle) -> !cudm.workspace
+    %op = cudm.create_operator %h {mode_extents = array<i64: 2>}
+        : (!cudm.handle) -> !cudm.operator
+    %x = arith.constant dense<[[[0.0, 0.0], [1.0, 0.0]], [[1.0, 0.0], [0.0, 0.0]]]>
+        : tensor<2x2x2xf64>
+    %e = cudm.create_elementary_op %h, %x {data_type = #cudm<compute_type f64>,
+        mode_extents = array<i64: 2>, sparsity = #cudm<sparsity none>}
+        : !cudm.handle, tensor<2x2x2xf64> -> !cudm.elementary_op
+    %term = cudm.create_op_term %h {mode_extents = array<i64: 2>}
+        : (!cudm.handle) -> !cudm.op_term
+    cudm.append_elementary_product %h, %term, %e {coeff_imag = 0.0 : f64,
+        coeff_real = 0.3 : f64, duality = array<i32: 0>, modes_acted_on = array<i32: 0>}
+        : !cudm.handle, !cudm.op_term, !cudm.elementary_op
+    cudm.operator_append_term %h, %op, %term {coeff_imag = 0.0 : f64,
+        coeff_real = 1.0 : f64, duality = 0 : i32}
+        : !cudm.handle, !cudm.operator, !cudm.op_term
+    %rho = cudm.evolve %h, %op, %rho_in, %rho_out, %ws {integrator = #cudm<integrator rk4>,
+        step_count = 20 : i64, t_end = 20.0 : f64, t_start = 0.0 : f64}
+        : !cudm.handle, !cudm.operator, !cudm.state, !cudm.state, !cudm.workspace
+        -> !cudm.state
+    cudm.destroy_operator %op : !cudm.operator
+    cudm.destroy_op_term %term : !cudm.op_term
+    cudm.destroy_elementary_op %e : !cudm.elementary_op
+    cudm.destroy_workspace %ws : !cudm.workspace
+    cudm.destroy_state %rho_out : !cudm.state
+    cudm.destroy_state %rho_in : !cudm.state
+    cudm.destroy_handle %h : !cudm.handle
+    ```
   }];
   let arguments = (ins
     CUDM_HandleType:$handle, CUDM_OperatorType:$op,

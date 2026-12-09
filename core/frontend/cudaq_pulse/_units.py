@@ -81,6 +81,11 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, numbers.Real) and not isinstance(value, (bool, Time))
 
 
+def _is_array(value: Any) -> bool:
+    numpy = sys.modules.get("numpy")
+    return numpy is not None and isinstance(value, numpy.ndarray)
+
+
 class UnitError(TypeError):
     """Arithmetic that mixes a time with a number of cycles, or makes
     something other than a time."""
@@ -195,28 +200,42 @@ class Time(float):
             if n == 0:
                 raise ZeroDivisionError(f"{self} / {other!r} divides a time by zero")
             return _make(*_reduced(self._n * d, self._d * n))
+        if _is_array(other):
+            raise UnitError(
+                f"{self} / a NumPy array would hold bare numbers, not times; divide by "
+                "its elements instead: [t / x for x in array]"
+            )
         return NotImplemented
 
     def __rtruediv__(self, other: Any) -> Any:
         if _is_number(other):
             raise UnitError(f"{other!r} / {self} is a number over a time, which is not a time")
+        if _is_array(other):
+            raise UnitError(
+                f"a NumPy array / {self}: the array holds bare numbers, and a number over "
+                "a time is not a time"
+            )
         return NotImplemented
 
     def __add__(self, other: Any) -> Time:
         if other.__class__ is Time:
             b, d = self._d, other._d
             return _make(*_reduced(self._n * d + other._n * b, b * d))
-        if other == 0 and other.__class__ is int:
+        if other.__class__ is int and other == 0:
             return self
         if _is_number(other):
             raise _mixed(self, "+", other)
+        if _is_array(other):
+            raise _with_array(f"{self} + a NumPy array", "add to its elements", "t + x * pulse.ns")
         return NotImplemented
 
     def __radd__(self, other: Any) -> Time:
-        if other == 0 and other.__class__ is int:
+        if other.__class__ is int and other == 0:
             return self
         if _is_number(other):
             raise _mixed(other, "+", self)
+        if _is_array(other):
+            raise _with_array(f"a NumPy array + {self}", "add to its elements", "x * pulse.ns + t")
         return NotImplemented
 
     def __sub__(self, other: Any) -> Time:
@@ -225,11 +244,19 @@ class Time(float):
             return _make(*_reduced(self._n * d - other._n * b, b * d))
         if _is_number(other):
             raise _mixed(self, "-", other)
+        if _is_array(other):
+            raise _with_array(
+                f"{self} - a NumPy array", "subtract its elements", "t - x * pulse.ns"
+            )
         return NotImplemented
 
     def __rsub__(self, other: Any) -> Any:
         if _is_number(other):
             raise _mixed(other, "-", self)
+        if _is_array(other):
+            raise _with_array(
+                f"a NumPy array - {self}", "subtract from its elements", "x * pulse.ns - t"
+            )
         return NotImplemented
 
     def __neg__(self) -> Time:
@@ -361,6 +388,13 @@ def _mixed(left: Any, op: str, right: Any) -> UnitError:
     return UnitError(
         f"{left!r} {op} {right!r} mixes a time with {cycles!r} cycles; give both with "
         f"units ({cycles!r} * pulse.ns) or both in cycles"
+    )
+
+
+def _with_array(expression: str, advice: str, element: str) -> UnitError:
+    return UnitError(
+        f"{expression} would hold bare numbers, not times; {advice} instead: "
+        f"[{element} for x in array]"
     )
 
 

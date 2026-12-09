@@ -502,6 +502,8 @@ The two arms then go behind one ``branch``:
    :class: fragment
    :pyobject: branch_code
 
+.. _isa-lowering-together:
+
 Putting it together
 ~~~~~~~~~~~~~~~~~~~
 

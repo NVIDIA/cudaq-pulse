@@ -62,7 +62,7 @@ def written_out(nodes: list[Any], depth: int = 0, rounds: tuple[int, ...] = ()) 
     for node in nodes:
         kind = node[0]
         if kind in ("drive", "readout", "wait"):
-            _, _, line, _, start, duration, shifts, _ = node
+            _, _, line, _, start, duration, shifts, _ = node[:8]
             at = start + sum(shift * k for shift, k in zip(shifts, rounds, strict=True))
             out.append((kind, line, at, duration))
         elif kind == "for":
@@ -71,6 +71,27 @@ def written_out(nodes: list[Any], depth: int = 0, rounds: tuple[int, ...] = ()) 
         elif kind == "if":
             out += written_out(node[1], depth, rounds) + written_out(node[2], depth, rounds)
     return out
+
+
+def bare(tree: Any) -> Any:
+    """A tree ``backends._program_tree`` gave, without the waveform and
+    amplitude it appends to each pulse of no tone on a coupling line: the
+    walk's own tree."""
+
+    def strip(nodes: list[Any]) -> list[Any]:
+        out: list[Any] = []
+        for node in nodes:
+            if node[0] == "drive" and len(node) == 10:
+                out.append(node[:8])
+            elif node[0] == "for":
+                out.append((node[0], node[1], strip(node[2])))
+            elif node[0] == "if":
+                out.append((node[0], strip(node[1]), strip(node[2])))
+            else:
+                out.append(node)
+        return out
+
+    return (tree[0], strip(tree[1]), {k: strip(v) for k, v in tree[2].items()}, *tree[3:])
 
 
 def nodes_of(nodes: list[Any], kinds: tuple[str, ...]) -> list[Any]:
@@ -264,7 +285,12 @@ class Sequencer:
 def test_a_backend_that_plays_coupling_lines_is_given_them():
     lowered = detune.lower(A, D, 0.31)
     tree = backends._program_tree(Sequencer(), lowered)
-    assert tree == tree_of(lowered)
+    assert bare(tree) == tree_of(lowered)
+    # Each pulse of no tone on a coupling line carries its waveform and
+    # amplitude, as the controller export gives a drive's.
+    baseband = [n for n in nodes_of(tree[1], ("drive",)) if n[3] == -1]
+    assert [n[8]["shape"] for n in baseband] == ["square", "square"]
+    assert all(n[9]["im"] == 0.0 for n in baseband)
     assert Sequencer().emit(tree) == [
         "   0 coupling(0,) drive 120 baseband",
         "  80 drive0 drive 40 tone 2",
@@ -287,7 +313,7 @@ def test_any_other_backend_is_refused_by_name(says):
     assert "coupling_lines = True" in message
     # A program without a coupling line is given to any backend.
     lowered = plain.lower(A)
-    assert backends._program_tree(Sequencer(coupling_lines=says), lowered) == tree_of(lowered)
+    assert bare(backends._program_tree(Sequencer(coupling_lines=says), lowered)) == tree_of(lowered)
 
 
 @pulse.kernel

@@ -27,6 +27,8 @@ A card whose last line names one target leads to a tutorial of that
 target. A
 card that names several leads to a tutorial with a tab for each: pick the
 target at its top.
+A device's gates kept as Pulse MLIR in its system file have a section of
+their own: :doc:`calibration_database`.
 All the groups are on :doc:`../index`.
 
 .. toctree::

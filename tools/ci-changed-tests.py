@@ -59,6 +59,7 @@ MAX_CASES = 1000
 #: The paths a test file reads, beside itself. Prefixes end in "/"; anything
 #: else is a whole path.
 WATCHES = {
+    "tests/test_challenges.py": ("challenges/", "tests/challenge_submissions/"),
     "tests/test_ci_changes.py": (".github/", "tools/ci-changes.py", "tools/ci-ok.py"),
     "tests/test_ci_changed_tests.py": (
         ".github/",

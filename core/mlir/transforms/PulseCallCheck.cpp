@@ -34,6 +34,7 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
+#include "cudaq-pulse/Analysis/CallTiming.h"
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Transforms/Passes.h"
@@ -42,7 +43,7 @@ namespace {
 
 static bool isTimedOp(mlir::Operation *op) {
   return mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                   pulse::MoveOp>(op);
+                   pulse::MoveOp, pulse::DriveBasebandOp>(op);
 }
 
 /// The values a callee's `value` may continue: entry-block arguments of
@@ -111,12 +112,12 @@ static mlir::LogicalResult checkCallee(mlir::func::FuncOp callee) {
   bool failed = false;
   auto threaded = [](mlir::Type type) {
     return mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType,
-                     pulse::ToneType, classical::LinkType, pulse::MoveLineType>(
-        type);
+                     pulse::ToneType, classical::LinkType, pulse::MoveLineType,
+                     pulse::CouplingLineType>(type);
   };
   callee.walk([&](mlir::Operation *op) {
     if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp,
-                  classical::GetLinkOp>(op)) {
+                  classical::GetLinkOp, pulse::GetCouplingLineOp>(op)) {
       op->emitError("@") << callee.getSymName()
                          << " is run by pulse.call, and takes its lines "
                             "and links as arguments; it cannot acquire one";
@@ -195,20 +196,20 @@ static mlir::LogicalResult checkCallee(mlir::func::FuncOp callee) {
       periods = call.getPeriodCycles();
     } else if (isTimedOp(op) ||
                mlir::isa<classical::SubmitOp, classical::WaitOp>(op)) {
-      start = pulse::startCycles(op);
-      duration = pulse::durationCycles(op);
-      periods = pulse::periodCycles(op);
+      start = pulse::calls::startCycles(op);
+      duration = pulse::calls::durationCycles(op);
+      periods = pulse::calls::periodCycles(op);
     } else if (mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
                          pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op)) {
       // A placed frame change is written out at its start too, so it ends
       // the callee as well (it lasts no time unless it says otherwise). One
       // not placed yet is placed after the call is written out
       // (pulse-frame-changes), as in any program.
-      start = pulse::startCycles(op);
+      start = pulse::calls::startCycles(op);
       if (!start)
         return;
-      duration = pulse::durationCycles(op).value_or(0);
-      periods = pulse::periodCycles(op);
+      duration = pulse::calls::durationCycles(op).value_or(0);
+      periods = pulse::calls::periodCycles(op);
     } else {
       return;
     }
@@ -246,9 +247,6 @@ bool callsVerified();
 /// Refuses each pulse.call of `function`, which the schedule pass was run
 /// on alone: calls are placed when it runs on the module.
 mlir::LogicalResult refuseCalls(mlir::func::FuncOp function);
-/// Refuses each pulse.call of `function`, in a module that holds a coupling
-/// line: the schedule passes place none there yet.
-mlir::LogicalResult refuseCoupledCalls(mlir::func::FuncOp function);
 /// checkCallee, for a caller that writes calls out itself (pulse.load).
 mlir::LogicalResult checkCalledFunction(mlir::func::FuncOp callee);
 } // namespace pulse
@@ -262,18 +260,6 @@ mlir::LogicalResult pulse::refuseCalls(mlir::func::FuncOp function) {
         << call.getCallee()
         << "); run it on the module, which holds the function the call "
            "runs";
-    return mlir::WalkResult::interrupt();
-  });
-  return mlir::failure(found.wasInterrupted());
-}
-
-mlir::LogicalResult pulse::refuseCoupledCalls(mlir::func::FuncOp function) {
-  if (!callsVerified())
-    return mlir::success();
-  mlir::WalkResult found = function.walk([](pulse::CallOp call) {
-    call.emitError("the schedule passes do not place a pulse.call in a "
-                   "program that holds a coupling line yet; write the ops of @")
-        << call.getCallee() << " in its place before scheduling";
     return mlir::WalkResult::interrupt();
   });
   return mlir::failure(found.wasInterrupted());

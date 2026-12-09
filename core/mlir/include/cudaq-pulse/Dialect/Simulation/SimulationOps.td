@@ -39,7 +39,17 @@ def ExpectationOp : Op<SimulationDialect, "expectation", []> {
     `operator_name` names the operator, a function of the qudits' lowering
     operators that the program holds by that name.
 
+    A statement that takes no line of its own names its qudits instead, in
+    `simulation.qudits = array<i64: ...>`. The verifier requires a line or
+    that list (of distinct qudits the program has), gives back each line
+    as the type it came in, and, placed, lasts 0 cycles.
+
     ```mlir
+    %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+    %d0, %t0 = pulse.get_drive_line %q0
+        : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    %r0, %u0 = pulse.get_readout_line %q0
+        : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
     %d1, %r1 = simulation.expectation %d0, %r0 <{duration_cycles = 0 : i64, start_cycles = 40 : i64}>
         {number = 0 : i64, operator_name = "number__0"}
         : !pulse.drive_line, !pulse.readout_line

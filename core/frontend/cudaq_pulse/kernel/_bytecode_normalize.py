@@ -38,6 +38,7 @@ import opcode
 import operator as _op
 import sys
 from bisect import bisect_right
+from itertools import islice
 from types import CodeType
 from typing import TYPE_CHECKING, Any
 
@@ -493,7 +494,7 @@ class _Instr:
 def _instructions(code: CodeType) -> list[_Instr]:
     infos = _OP_INFO
     raw = code.co_code
-    positions = [dis.Positions(*p) for p in code.co_positions()]
+    positions = iter(code.co_positions())
     consts, names, local = code.co_consts, code.co_names, code._varname_from_oparg  # type: ignore[attr-defined]
     compare_shift = _COMPARE_ARG_SHIFT
     out: list[_Instr] = []
@@ -530,10 +531,13 @@ def _instructions(code: CodeType) -> list[_Instr]:
                 argval = dis.cmp_op[arg >> compare_shift]
             else:
                 argval = names[arg >> 2]
-        ins = _Instr(name, op, arg, argval, i, positions[i >> 1])
+        ins = _Instr(name, op, arg, argval, i, dis.Positions(*next(positions)))
         if op == _INTRINSIC_1 and arg is not None:
             ins.argrepr = _INTRINSIC_1_NAMES[arg]
         append(ins)
+        # Advance past cache words without materializing their source spans.
+        if caches:
+            next(islice(positions, caches, caches), None)
         i += 2 + 2 * caches
     return out
 

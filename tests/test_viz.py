@@ -64,7 +64,11 @@ def test_each_line_is_a_row_and_each_event_a_bar(lowered):
     for event in lowered.schedule:
         rows.setdefault(event.line, len(rows))
     assert len(rows) == 3
-    assert [t.get_text() for t in ax.get_yticklabels()] == [f"line {line}" for line in rows]
+    assert [t.get_text() for t in ax.get_yticklabels()] == [
+        "drive q0",
+        "drive q1",
+        "readout q0",
+    ]
     expected = sorted(
         (e.start_cycles, e.duration_cycles, rows[e.line], _COLORS[e.kind]) for e in lowered.schedule
     )
@@ -81,9 +85,67 @@ def test_a_schedule_list_plots_like_its_program(lowered):
     from_program = viz.plot_schedule(lowered).axes[0]
     from_list = viz.plot_schedule(list(lowered.schedule)).axes[0]
     assert _bars(from_list) == _bars(from_program)
-    assert [t.get_text() for t in from_list.get_yticklabels()] == [
-        t.get_text() for t in from_program.get_yticklabels()
+    # A list of events carries no roles, so its labels stay "line N".
+    assert [t.get_text() for t in from_list.get_yticklabels()] == [f"line {n}" for n in range(3)]
+    assert [t.get_text() for t in from_program.get_yticklabels()] == [
+        "drive q0",
+        "drive q1",
+        "readout q0",
     ]
+
+
+def test_rows_are_in_line_order_even_when_the_later_line_plays_first():
+    @pulse.kernel
+    def k(q0, q1):
+        d0 = get_drive_line(q0)
+        d1 = get_drive_line(q1)
+        drive(d1, square(40, 0.1))
+        drive(d0, square(40, 0.1))
+
+    (ax,) = viz.plot_schedule(k.lower(Q[0], Q[1])).axes
+    assert [t.get_text() for t in ax.get_yticklabels()] == ["drive q0", "drive q1"]
+    assert [row for _, _, row, _ in _bars(ax)] == [0, 1]
+
+
+@pulse.kernel
+def _ge_then_ef(q):
+    ge = get_drive_line(q)
+    ef = get_drive_line(q, line="ef")
+    drive(ef, square(40, 0.1))
+    drive(ge, square(40, 0.1))
+
+
+@pulse.kernel
+def _ef_then_ge(q):
+    ef = get_drive_line(q, line="ef")
+    ge = get_drive_line(q)
+    drive(ge, square(40, 0.1))
+    drive(ef, square(40, 0.1))
+
+
+@pytest.mark.parametrize(
+    ("kernel", "listed", "expected"),
+    [
+        (_ge_then_ef, "plain first", ["drive q0", "drive ef"]),
+        (_ef_then_ge, "plain first", ["drive ef", "drive q0"]),
+        (_ge_then_ef, "named first", ["drive q0", "drive ef"]),
+        (_ef_then_ge, "named first", ["drive ef", "drive q0"]),
+    ],
+)
+def test_each_line_of_a_qudit_with_a_named_line_is_labelled_by_its_own_line(
+    kernel, listed, expected
+):
+    # Qudit 0 has a plain drive line and one named "ef": each row names its
+    # own line, whichever the kernel takes first and the controller lists first.
+    from cudaq_pulse.controller import DriveLine
+
+    ef = DriveLine(0, name="ef", transition=(1, 2))
+    lines = [0, ef] if listed == "plain first" else [ef, 0]
+    control = pulse.ControlSystem(
+        controllers=[pulse.Controller(drive_lines=lines, readout_lines=[0])]
+    )
+    (ax,) = viz.plot_schedule(pulse.compile(kernel, control_system=control).lower(Q[0])).axes
+    assert [t.get_text() for t in ax.get_yticklabels()] == expected
 
 
 def test_an_empty_schedule_plots_an_empty_axis():

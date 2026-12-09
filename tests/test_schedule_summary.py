@@ -196,7 +196,12 @@ def test_lines_are_listed_by_qudit_and_role_with_their_line_number():
 
 
 def test_two_schedules_compare_with_plain_python():
-    rows = {s: summary(compiled_lines(three_lines, s).lower(*Q)) for s in POLICIES}
+    # asap and alap with no lanes to keep to, as the scheduling guide has them.
+    no_lanes = pulse.ControlSystem()
+    rows = {
+        s: summary(compiled_lines(three_lines, s, LANES if "rcp" in s else no_lanes).lower(*Q))
+        for s in POLICIES
+    }
     assert {s: row["duration_cycles"] for s, row in rows.items()} == {
         "asap": 160,
         "alap": 160,
@@ -205,9 +210,8 @@ def test_two_schedules_compare_with_plain_python():
     }
     assert rows["rcp"] == rows["alap_rcp"]
     assert rows["asap"] != rows["rcp"]
-    # asap and alap are both past the lanes, from another cycle.
-    assert {k for k in rows["asap"] if rows["asap"][k] != rows["alap"][k]} == {"exceeded"}
-    assert [row["exceeded"][0]["cycle"] for row in (rows["asap"], rows["alap"])] == [0, 80]
+    assert rows["asap"] == rows["alap"]
+    assert rows["asap"]["lanes"]["drive"] == {"peak": 3, "most": None}
     differ = [
         {k: (x[k], y[k]) for k in x if x[k] != y[k]}
         for x, y in zip(rows["asap"]["lines"], rows["rcp"]["lines"], strict=True)
@@ -442,16 +446,36 @@ def test_a_schedule_refused_for_several_limits_lists_each():
     }
 
 
-def test_lanes_nothing_holds_a_schedule_to_are_in_its_summary():
-    # Without a controller nothing refuses asap past the lanes; the summary says it is.
-    program = compiled_lines(three_lines, "asap").lower(*Q)
+@pytest.mark.parametrize("policy", ["asap", "alap"])
+def test_a_program_placed_past_the_lanes_without_a_controller_is_summarized_as_placed_by_them(
+    policy,
+):
+    program = compiled_lines(three_lines, policy).lower(*Q)
+    assert program.options.schedule == {"asap": "rcp", "alap": "alap_rcp"}[policy]
     row = summary(program)
+    assert row["lanes"]["drive"] == {"peak": 2, "most": 2}
+    assert row["exceeded"] == () and row["violation_count"] == 0
+    assert row == summary(compiled_lines(three_lines, program.options.schedule).lower(*Q))
+
+
+def test_lanes_past_which_a_schedule_is_refused_without_a_controller_are_in_its_summary(
+    monkeypatch,
+):
+    from cudaq_pulse import compiler
+
+    monkeypatch.setattr(compiler, "_PLACED_BY_LIMITS", {})
+    # Lanes of LANES, with a cache key of their own: no program placed by them is reused.
+    lanes = pulse.ControlSystem(max_concurrent_drives=2, max_concurrent_readouts=4)
+    compiled = compiled_lines(three_lines, "asap", lanes)
+    error = _refused(compiled, *Q)
+    row = summary(compiled, *Q)
     assert row["lanes"]["drive"] == {"peak": 3, "most": 2}
     assert [(e["limit"], e["value"], e["bound"], e["unit"]) for e in row["exceeded"]] == [
         ("max_concurrent_drives", 3, 2, "drives")
     ]
+    assert row["exceeded"] == error.exceeded
     assert row["violation_count"] == 1
-    assert summary(compiled_lines(three_lines, "rcp").lower(*Q))["violation_count"] == 0
+    assert summary(compiled_lines(three_lines, "rcp", lanes).lower(*Q))["violation_count"] == 0
 
 
 def test_the_violations_of_a_rolled_loop_are_entries_however_many_rounds():
@@ -1205,10 +1229,12 @@ def three_then_four(a, b, c, d):
         drive(line, line.get_calibration(pulse.gates.X))
 
 
-def test_a_lane_entry_has_the_most_at_once_not_the_first_count():
+def test_a_lane_entry_has_the_most_at_once_not_the_first_count(monkeypatch):
+    from cudaq_pulse import compiler
+
+    monkeypatch.setattr(compiler, "_PLACED_BY_LIMITS", {})
     compiled = compiled_lines(three_then_four, "asap")
-    program = compiled.lower(*Q, QS.qudit("D4"))
-    row = summary(program)
+    row = summary(compiled, *Q, QS.qudit("D4"))
     (entry,) = row["exceeded"]
     assert (entry["value"], entry["bound"], entry["cycle"], entry["count"]) == (4, 2, 0, 1)
     assert row["lanes"]["drive"] == {"peak": 4, "most": 2}

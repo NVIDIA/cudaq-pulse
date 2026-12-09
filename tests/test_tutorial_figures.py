@@ -25,7 +25,8 @@ The scripts of guide and reference pages listed in ``_PAGE_SCRIPTS`` are
 rerun the same way, against the figures committed beside each script; none
 of their figures embeds an image. The tests of both themes and the alt
 text, and that every figure is a ``themed-figure`` and every SVG in a
-``figures`` folder is used, read every page of the docs.
+``figures`` folder is used, by a page or by a card's ``themed-thumbnail``,
+read every page of the docs.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ _PAGE_SCRIPTS = [
     _DOCS.parent / "user_guide" / "figures" / "schedule_policies.py",
     _DOCS.parent / "user_guide" / "figures" / "scheduling.py",
     _DOCS.parent / "architecture" / "figures" / "pipeline.py",
+    _DOCS.parent / "architecture" / "figures" / "dialect_flow.py",
     _DOCS.parent / "api" / "figures" / "waveform_spectra.py",
 ]
 _SCRIPTS = sorted(p for p in _FIGURES.glob("*.py") if not p.name.startswith("_")) + _PAGE_SCRIPTS
@@ -179,7 +181,13 @@ def test_every_figure_follows_the_theme_and_every_svg_is_used():
             if not m[2].startswith("_static/")
         ]
         assert plain == [], f"{page.name} has a figure that isn't a themed-figure"
-        for light, _ in _themed_figures(page):
+        # A card's thumbnail on the Visuals page uses the still of an animation
+        # that no page shows (tests/test_docs_visuals.py).
+        thumbnails = re.findall(r"^\s*\.\. themed-thumbnail:: (\S+)", text, re.M)
+        for light in [
+            *(page.parent / t for t in thumbnails),
+            *(f for f, _ in _themed_figures(page)),
+        ]:
             used |= {light.resolve(), light.with_name(f"{light.stem}-dark{light.suffix}").resolve()}
     drawn = sorted(p for p in docs.rglob("*.svg") if p.parent.name == "figures")
     assert [str(p.relative_to(docs)) for p in drawn if p.resolve() not in used] == []

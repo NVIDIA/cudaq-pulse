@@ -5,9 +5,12 @@ program sizes of its cases, which are the same on every platform."""
 
 from __future__ import annotations
 
+import ctypes
 import importlib.util
 import json
 import os
+import statistics
+import subprocess
 import sys
 from pathlib import Path
 
@@ -207,10 +210,10 @@ def test_the_verdict_follows_the_change_in_instructions(measured, verdict):
     assert _verdict([measured]).verdict == verdict
 
 
-def test_the_lowest_of_identical_runs_is_compared_and_their_spread_reported():
-    row = _verdict([1_000_100, 1_000_000])
-    assert row.measured == 1_000_000
-    assert row.spread == pytest.approx(1e-4)
+def test_the_median_of_the_runs_from_their_states_is_compared_and_their_spread_reported():
+    row = _verdict([1_000_300, 1_000_000, 1_000_100])
+    assert row.measured == 1_000_100
+    assert row.spread == pytest.approx(300 / 1_000_100)
 
 
 def test_a_case_may_carry_its_own_tolerance():
@@ -225,12 +228,20 @@ def test_any_change_in_program_size_fails():
     assert row.sizes == "op_count 15 -> 16"
 
 
-def test_new_removed_and_unmeasured_cases_fail():
-    rows = gate.compare(_baseline(), {"d": {}}, {"d": gate.Measured([1.0], [1.0])})
+def test_removed_and_unmeasured_cases_fail_and_a_new_one_is_reported_and_passes():
+    runs = gate.Measured([1_000_300.0, 1_000_000.0, 1_000_100.0], [1.0] * 3)
+    rows = gate.compare(_baseline(), {"d": {"op_count": 7}}, {"d": runs})
     assert {r.name: r.verdict for r in rows} == {"c": "removed", "d": "new"}
+    new = rows[1]
+    # Its sizes and counts are reported, with nothing to compare them with.
+    assert new.sizes == "op_count 7"
+    assert (new.baseline, new.measured, new.delta) == (None, 1_000_100, None)
+    assert new.spread == pytest.approx(300 / 1_000_100)
+    assert "| d |  | 1,000,100 |  | 0.03% |" in gate.render(rows, markdown=True)
     row = _verdict([1_000_000], {"cases": {"c": {"op_count": 15}}})
     assert row.verdict == "no baseline"
-    assert set(gate.FAILING) >= {"slower", "improved", "sizes", "new", "removed", "no baseline"}
+    assert set(gate.FAILING) >= {"slower", "improved", "sizes", "removed", "no baseline"}
+    assert "new" not in gate.FAILING
 
 
 def test_without_instruction_counts_only_the_sizes_are_compared():
@@ -249,7 +260,9 @@ def test_a_baseline_without_instruction_counts_keeps_the_previous_ones():
     assert kept["environment"] == {"python": "3.12.15"}
     assert kept["source"] == _SOURCE
     assert kept["cases"]["c"] == {"instructions": 1_000_000, "op_count": 16, "tolerance": 0.0045}
-    runs = {"c": gate.Measured([2_000_000.4, 2_000_100.0], [3_000_000.0, 3_000_001.0])}
+    runs = {
+        "c": gate.Measured([2_000_100.0, 2_000_000.4, 1_999_000.0], [3_000_000.0, 3_000_001.0, 2.0])
+    }
     taken = gate.as_baseline({"python": "other"}, {"c": {"op_count": 16}}, runs, previous, {})
     assert taken["environment"] == {"python": "other"}
     assert "source" not in taken
@@ -293,6 +306,9 @@ def test_the_baseline_must_record_the_tolerances_the_cases_declare():
     assert gate.tolerance_error(baseline, {"c": 0.0045}) is None
     assert "declares" in gate.tolerance_error(baseline, {"c": 0.005})
     assert "declares" in gate.tolerance_error(baseline, {})
+    # A case the baseline does not have yet brings its tolerance with its
+    # first baseline.
+    assert gate.tolerance_error(baseline, {"c": 0.0045, "d": 0.0042}) is None
     assert "declares" in gate.tolerance_error(_baseline(), {"c": 0.0045})
 
 
@@ -304,6 +320,119 @@ def test_counts_from_another_environment_are_named():
     assert "'mlir-toolchain-22.1.8' -> 'mlir-toolchain-23.1.4'" in error
     assert "python" not in error
     assert "valgrind None ->" in gate.environment_error(baseline, {**same, "valgrind": "3.22"})
+
+
+def test_the_visible_cpu_count_is_the_affinity_mask_where_there_is_one(monkeypatch):
+    monkeypatch.setattr(gate.os, "sched_getaffinity", lambda pid: {0, 1, 2, 3}, raising=False)
+    monkeypatch.setattr(gate.os, "cpu_count", lambda: 128)
+    assert gate.visible_cpus() == 4
+    monkeypatch.delattr(gate.os, "sched_getaffinity", raising=False)
+    assert gate.visible_cpus() == 128
+    assert gate._environment(sys.executable)[gate.VISIBLE_CPUS] == 128
+
+
+def test_a_run_that_sees_as_many_cpus_as_the_baseline_is_not_refused():
+    baseline = {"environment": {"python": "3.12.15", "visible_cpus": 4}}
+    environment = {"python": "3.12.15", "visible_cpus": 4}
+    assert gate.cpu_refusal(baseline, environment) is None
+    assert gate.cpu_warning(baseline, environment) is None
+    assert gate.environment_error(baseline, environment) is None
+
+
+def test_a_run_that_sees_another_cpu_count_is_refused():
+    baseline = {"environment": {"python": "3.12.15", "visible_cpus": 4}}
+    environment = {"python": "3.12.15", "visible_cpus": 128}
+    refused = gate.cpu_refusal(baseline, environment)
+    assert refused.startswith(
+        "Perf gate refused: the baseline was measured with 4 visible CPUs, this run sees 128; "
+        "pin the run to 4 CPUs (docker run --cpuset-cpus=0-3 or taskset -c 0-3; "
+        "docker run --cpus does not change the count)"
+    )
+    assert "visible_cpus 4 -> 128" in gate.environment_error(baseline, environment)
+    assert gate.cpu_warning(baseline, environment) is None
+
+
+def test_a_baseline_without_a_cpu_count_is_compared_with_a_warning():
+    baseline = {"environment": {"python": "3.12.15"}}
+    environment = {"python": "3.12.15", "visible_cpus": 128}
+    assert gate.cpu_refusal(baseline, environment) is None
+    assert gate.environment_error(baseline, environment) is None
+    warning = gate.cpu_warning(baseline, environment)
+    assert "does not record how many CPUs" in warning and "which sees 128" in warning
+    # Other keys the baseline lacks still differ.
+    assert "valgrind None ->" in gate.environment_error(baseline, {**environment, "valgrind": "x"})
+
+
+def _cpus(count):
+    def edit(baseline):
+        baseline["environment"]["visible_cpus"] = count
+
+    return edit
+
+
+def _without_cpus(baseline):
+    del baseline["environment"]["visible_cpus"]
+
+
+def test_the_gate_refuses_another_cpu_count_before_it_measures(fake_gate, monkeypatch):
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 128)
+    code, log, summary, taken = fake_gate(1_000_000, _WORK, edit=_cpus(4))
+    assert code == 1
+    assert "the baseline was measured with 4 visible CPUs, this run sees 128" in log
+    assert "Perf gate refused" in summary
+    assert taken is None and not fake_gate.states.exists()
+
+
+def test_the_gate_measures_with_the_baselines_cpu_count(fake_gate, monkeypatch):
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 4)
+    code, log, summary, taken = fake_gate(1_000_000, _WORK, edit=_cpus(4))
+    assert code == 0 and "Perf gate passed." in log and "CPUs" not in log + summary
+    assert taken["environment"]["visible_cpus"] == 4
+
+
+@pytest.mark.parametrize("args", [["--sizes-only"], ["--update"]])
+def test_a_run_that_gates_no_count_is_not_refused(fake_gate, monkeypatch, args):
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 128)
+    code, log, _, _ = fake_gate(1_000_000, _WORK, edit=_cpus(4), args=args)
+    assert code == 0 and "refused" not in log
+
+
+def test_cis_run_that_takes_a_baseline_measures_another_cpu_count(fake_gate, monkeypatch):
+    # The perf_baseline run: in GitHub Actions, without --strict or --update.
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 2)
+    code, log, summary, taken = fake_gate(1_000_000, _WORK, edit=_cpus(4))
+    assert "refused" not in log and fake_gate.states.exists()
+    # It fails on the environment, as any change of pin does, and its
+    # measurements, the new baseline, record the new count.
+    assert code == 1 and "visible_cpus 4 -> 2" in log
+    assert taken["environment"]["visible_cpus"] == 2
+    assert taken["cases"]["c"]["instructions"] == 1_000_000
+
+
+def test_a_strict_ci_run_with_another_cpu_count_is_refused(fake_gate, monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 2)
+    monkeypatch.setattr(gate, "_no_aslr", lambda: ["env"])
+    code, log, _, taken = fake_gate(1_000_000, _WORK, edit=_cpus(4), args=["--strict"])
+    assert code == 1 and "::error title=Perf gate::Perf gate refused" in log
+    assert taken is None and not fake_gate.states.exists()
+
+
+def test_an_update_does_not_warn_of_a_baseline_without_a_cpu_count(fake_gate, monkeypatch):
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 128)
+    code, log, _, _ = fake_gate(1_000_000, _WORK, edit=_without_cpus, args=["--update"])
+    assert code == 0 and "does not record how many CPUs" not in log
+
+
+def test_the_gate_warns_on_a_baseline_without_a_cpu_count(fake_gate, monkeypatch):
+    monkeypatch.setattr(gate, "visible_cpus", lambda: 128)
+    code, log, summary, taken = fake_gate(1_000_000, _WORK, edit=_without_cpus)
+    assert code == 0 and "Perf gate passed." in log
+    assert "Warning: the baseline does not record how many CPUs" in log
+    assert "which sees 128" in log and "which sees 128" in summary
+    # This run's measurements, the next baseline, record the count.
+    assert taken["environment"]["visible_cpus"] == 128
 
 
 def _differences(*values):
@@ -468,6 +597,8 @@ if sys.argv[1:] == ["--version"]:
     print("valgrind-3.22.0 (fake)")
     raise SystemExit
 out = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--callgrind-out-file="))
+with open(here / "states", "a") as states:
+    states.write(sys.argv[sys.argv.index("--state") + 1] + "\\n")
 counts = json.loads((here / "instructions.json").read_text())
 if pathlib.Path("core/frontend/ir.py").exists():
     counts = json.loads(pathlib.Path("core/frontend/ir.py").read_text())
@@ -536,9 +667,14 @@ def fake_gate(tmp_path, monkeypatch, capsys):
         argv += args
         monkeypatch.setattr(sys, "argv", argv)
         code = gate.main()
-        return code, capsys.readouterr().out, summary.read_text(), json.loads(out.read_text())
+        # A refused run measures nothing and writes no measurements; --update
+        # writes no summary.
+        taken = json.loads(out.read_text()) if out.exists() else None
+        text = summary.read_text() if summary.exists() else ""
+        return code, capsys.readouterr().out, text, taken
 
     run.varies = tmp_path / "varies"
+    run.states = tmp_path / "bin" / "states"
     return run
 
 
@@ -636,6 +772,95 @@ def test_a_strict_run_passes_on_measured_counts_without_randomization(strict_gat
         code, log, _, _ = strict_gate(strict)
         assert code == 0 and "Perf gate passed." in log, log
         assert "address randomization off (setarch -R)" in log
+
+
+_NEW_CASE = """\
+import json, pathlib, sys
+here = pathlib.Path(__file__).parent
+if "--structural" in sys.argv:
+    sizes = {"c": {"op_count": 15}, "load_new": {"op_count": 44}}
+    print(json.dumps({"sizes": sizes, "tolerances": {"load_new": 0.0042}}))
+elif "--python-work" in sys.argv:
+    print((here / "python_work.json").read_text())
+"""
+
+
+def _with_new_case(strict_gate, monkeypatch):
+    """The strict fake gate on a tree that has a case, load_new, which the
+    stored baseline (taken from main's CI) does not have yet."""
+    cases = gate.CASES
+    cases.write_text(_NEW_CASE)
+    bin_dir = cases.parent / "bin"
+    original = gate.main
+
+    def measured(*args, **kwargs):
+        (bin_dir / "instructions.json").write_text(
+            json.dumps({"c": 1_000_000, "load_new": 17_500_000})
+        )
+        (cases.parent / "python_work.json").write_text(
+            json.dumps({"c": _WORK, "load_new": {**_WORK, "bytecodes": 900.0}})
+        )
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(gate, "main", measured)
+    return strict_gate(True)
+
+
+def test_a_case_the_baseline_does_not_have_is_reported_and_passes_a_strict_run(
+    strict_gate, monkeypatch
+):
+    code, log, summary, taken = _with_new_case(strict_gate, monkeypatch)
+    assert code == 0, log
+    assert "Perf gate passed." in log
+    note = (
+        "1 case(s) not in the baseline yet (load_new): measured and reported, not gated, "
+        "until a baseline taken from main's CI includes them."
+    )
+    assert note in log and note in summary
+    assert "| load_new |  | 17,500,000 |  |" in summary and "| op_count 44 |  | new |" in summary
+    # This run's measurements, the baseline main's CI will give, have it.
+    assert taken["cases"]["load_new"]["instructions"] == 17_500_000
+    assert taken["cases"]["load_new"]["tolerance"] == 0.0042
+
+
+@pytest.mark.parametrize(("ref", "kind"), [("refs/heads/main", "warning"), ("", "notice")])
+def test_a_new_case_is_a_warning_on_main_and_a_notice_elsewhere(
+    strict_gate, monkeypatch, ref, kind
+):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_RUN_ID", "47716396957")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    if ref:
+        monkeypatch.setenv("GITHUB_REF", ref)
+    code, log, _, _ = _with_new_case(strict_gate, monkeypatch)
+    assert code == 0, log
+    line = (
+        f"::{kind} title=Perf gate::load_new is not in the baseline: 17,500,000 instructions "
+        "per repetition, not gated; take the baseline from this run's perf-gate-baseline "
+        "artifact: gh run download 47716396957 -R o/r -n perf-gate-baseline "
+        "-D benchmarks/baselines"
+    )
+    assert line in log.splitlines()
+
+
+def test_a_sizes_only_update_keeps_a_new_case_new():
+    # --update without Valgrind (or the hint of tolerance_error): the sizes
+    # of a case the baseline does not have are not written without a count,
+    # which would make it "no baseline" and fail every strict run.
+    previous = {"environment": {"python": "3.12.15"}, "source": _SOURCE, **_baseline()}
+    sizes = {"c": {"op_count": 16}, "load_new": {"op_count": 44}}
+    kept = gate.as_baseline({}, sizes, None, previous, {"load_new": 0.0042})
+    assert set(kept["cases"]) == {"c"}
+    assert gate.unmeasured_baseline(kept) is None
+    runs = {name: gate.Measured([1_000_000.0], [1.0]) for name in sizes}
+    rows = gate.compare(kept, sizes, runs)
+    assert {r.name: r.verdict for r in rows} == {"c": "ok", "load_new": "new"}
+    # A baseline with no cases yet (a bootstrap's first sizes) takes every one.
+    assert set(gate.as_baseline({}, sizes, None, {}, {})["cases"]) == {"c", "load_new"}
+    # A run with counts takes it.
+    taken = gate.as_baseline({}, sizes, runs, previous, {})
+    assert taken["cases"]["load_new"]["instructions"] == 1_000_000
+    assert taken["cases"]["load_new"]["op_count"] == 44
 
 
 def test_a_strict_run_still_fails_a_regression_as_any_run_does(strict_gate):
@@ -868,7 +1093,38 @@ def test_the_program_sizes_match_the_baseline(tmp_path):
         name: {k: v for k, v in case.items() if k not in gate.NOT_SIZES}
         for name, case in BASELINE["cases"].items()
     }
-    assert sizes == expected, "update with: python tools/perf-gate.py --update"
+    # A case the baseline does not have yet is new: the gate reports it,
+    # and the next baseline taken from main's CI records its sizes.
+    assert set(expected) <= set(sizes), "a case of the baseline is no longer a case"
+    measured = {name: sizes[name] for name in expected}
+    assert measured == expected, "update with: python tools/perf-gate.py --update"
+    assert all(sizes[name] for name in set(sizes) - set(expected))
+
+
+def test_the_load_and_rebind_cases_measure_the_programs_they_say():
+    cases = _cases()
+    by_name = {case.name: case for case in cases.CASES}
+    asap = by_name["load_calls_asap"].setup()(0)
+    rcp = by_name["load_calls_rcp"].setup()(0)
+    # 32 calls of the database's gates, written out where they are placed.
+    assert cases._shot(4, 4).count("pulse.call @") == 32
+    assert asap.options.schedule == "asap" and rcp.options.schedule == "rcp"
+    assert "pulse.call" not in asap.mlir()
+    # One drive at a time: rcp plays the 44 pulses one after another.
+    drives = sorted((e.start_cycles, e.duration_cycles) for e in rcp.schedule if e.kind == "drive")
+    assert all(a + n <= b for (a, n), (b, _) in zip(drives, drives[1:], strict=False))
+
+    def end(program):
+        return max(e.start_cycles + e.duration_cycles for e in program.schedule)
+
+    assert end(rcp) > end(asap)
+    loop = by_name["load_kept_loop"].setup()(0)
+    text = loop.mlir()
+    assert text.count("scf.for") == 1 and text.count("scf.if") == 1
+    rebind = by_name["rebind_amplitude"].setup()
+    first, second = rebind(0), rebind(1)
+    assert list(first.schedule) == list(second.schedule) == list(asap.schedule)
+    assert first.export_to_controller() != second.export_to_controller()
 
 
 def test_the_workload_op_counts_agree_with_compile_time_json():
@@ -1542,10 +1798,10 @@ def _judge_pair(label):
     for n, c in cases.items():
         base_calls = {(o, f): b for o, f, b, _ in c["calls"]}
         tree_calls[n] = {(o, f): t for o, f, _, t in c["calls"]}
-        native[n] = (float(c["base"]["instructions"]), c["base"]["python_work"], base_calls)
+        native[n] = (float(c["base"]["instructions"]), c["base"]["python_work"], [base_calls])
     scope = "the change touches measured code: core/mlir/x.cpp"
     rows = gate.compare(
-        baseline, {n: {} for n in cases}, instructions, work, None, scope, native, tree_calls
+        baseline, {n: {} for n in cases}, instructions, work, None, scope, native, [tree_calls]
     )
     return {r.name: r for r in rows}
 
@@ -1626,7 +1882,7 @@ def _judge_rule(label, case, scope="the change touches measured code: core/mlir/
     }
     base_calls = {(o, f): b for o, f, b, _ in c["calls"]}
     tree_calls = {(o, f): t for o, f, _, t in c["calls"]}
-    native = {case: (float(c["base"]["instructions"]), c["base"]["python_work"], base_calls)}
+    native = {case: (float(c["base"]["instructions"]), c["base"]["python_work"], [base_calls])}
     rows = gate.compare(
         baseline,
         {case: {}},
@@ -1635,7 +1891,7 @@ def _judge_rule(label, case, scope="the change touches measured code: core/mlir/
         None,
         scope,
         native if built else None,
-        {case: tree_calls},
+        [{case: tree_calls}],
         None,
         "base1234",
     )
@@ -1735,8 +1991,8 @@ def test_a_python_only_change_whose_own_calls_differ_is_judged_against_the_basel
         {"c": (1_002_000.0, _WORK)},
         "",
         None,
-        {"c": {("lib.so", "f()"): 3, ("libc.so.6", "malloc"): 9}},
-        {"c": {("lib.so", "f()"): 2, ("libc.so.6", "malloc"): 8}},
+        [{"c": {("lib.so", "f()"): 3, ("libc.so.6", "malloc"): 9}}],
+        [{"c": {("lib.so", "f()"): 2, ("libc.so.6", "malloc"): 8}}],
         "base1234",
     )
     row = rows[0]
@@ -1856,7 +2112,7 @@ def _keyed_row(case, after, before, tree_calls, base_calls, baseline=None):
         "slower",
         base_name="8311de57",
     )
-    gate.judge_row(row, gate.judge_address_keyed(after, before, tree_calls, base_calls))
+    gate.judge_row(row, [gate.judge_address_keyed(after, before, tree_calls, base_calls)])
     return row
 
 
@@ -1968,7 +2224,7 @@ def test_a_row_whose_listed_functions_did_not_move_is_not_judged_this_way():
 def test_only_a_regression_is_judged_this_way():
     for verdict in ("improved", "layout", "ok", "faster"):
         row = gate.Row("first_compile", 1.0, 2.0, 0.0, None, "same", verdict)
-        gate.apply_address_keyed([row], {"first_compile": "x"}, {"first_compile": "x"})
+        gate.apply_address_keyed([row], [{"first_compile": "x"}], [{"first_compile": "x"}])
         assert row.verdict == verdict and row.keyed is None
 
 
@@ -2022,7 +2278,7 @@ def _walks_row(case, edit=None):
     row = gate.Row(
         case, c["baseline"], sum(after.values()) / c["reps"], 0.0, None, "same", "slower"
     )
-    gate.judge_row(row, gate.judge_records(after, calls, c["records"], c["baseline"], c["reps"]))
+    gate.judge_row(row, [gate.judge_records(after, calls, c["records"], c["baseline"], c["reps"])])
     return row
 
 
@@ -2135,11 +2391,11 @@ def test_the_gate_judges_a_regression_against_the_records_for_its_repetitions():
     row = gate.Row(
         "case", baseline, sum(gate.dump_costs(dearer).values()) / 10, 0.0, None, "same", "slower"
     )
-    gate.apply_address_keyed([row], {"case": dearer}, {}, records, {"case": 10})
+    gate.apply_address_keyed([row], [{"case": dearer}], [], records, {"case": 10})
     assert row.verdict == "address-keyed" and row.keyed.records
     # Without the case's repetitions, nothing judges it against the records.
     other = gate.Row("case", baseline, row.measured, 0.0, None, "same", "slower")
-    gate.apply_address_keyed([other], {"case": dearer}, {}, records, {})
+    gate.apply_address_keyed([other], [{"case": dearer}], [], records, {})
     assert other.verdict == "slower" and other.keyed is None
 
 
@@ -2217,10 +2473,10 @@ def test_the_built_base_runs_from_the_trees_own_paths(repo, tmp_path, monkeypatc
     work = tmp_path / "work"
     work.mkdir()
     native, why = gate.measure_native_base(
-        base, sys.executable, str(pythonpath), work, work / "dumps"
+        base, sys.executable, str(pythonpath), 2, work, work / "dumps"
     )
     assert why == ""
-    assert native == {"c": (10.0, {}, {})}
+    assert native == {"c": (10.0, {}, [])}  # no run folders, so no calls
     # The base's package and sources, at the tree's paths.
     assert seen == {
         "pythonpath": str(pythonpath),
@@ -2245,7 +2501,7 @@ def test_a_base_that_fails_to_measure_leaves_the_tree_as_it_was(repo, tmp_path, 
     work = tmp_path / "work"
     work.mkdir()
     native, why = gate.measure_native_base(
-        base, sys.executable, str(pythonpath), work, work / "dumps"
+        base, sys.executable, str(pythonpath), 2, work, work / "dumps"
     )
     assert native is None
     assert why == "the base could not be measured: Callgrind run failed (run0):"
@@ -2287,3 +2543,252 @@ def test_a_measured_process_starts_with_the_same_strings_in_every_run(monkeypatc
     }
     monkeypatch.setattr(gate, "ROOT", tmp_path)
     assert gate.run_dir() == tmp_path / "build" / "perf-gate"
+
+
+def test_each_run_starts_from_its_own_state(fake_gate):
+    code, log, _, _ = fake_gate(1_000_000, _WORK)
+    assert code == 0, log
+    states = (fake_gate.varies.parent / "bin" / "states").read_text().split()
+    assert sorted(map(int, states)) == list(range(gate.STATES))
+
+
+def _cases():
+    spec = importlib.util.spec_from_file_location("perf_gate_cases", gate.CASES)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault(spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_starting_state_allocates_its_own_blocks():
+    cases = _cases()
+    assert cases.starting_state(0) == []
+    blocks = cases.starting_state(3)
+    assert len(blocks) == 3 * cases.STATE_BLOCKS
+    assert [len(b) for b in blocks] == [len(b) for b in cases.starting_state(3)]
+
+
+class _Mallinfo2(ctypes.Structure):
+    _fields_ = [
+        (name, ctypes.c_size_t)
+        for name in (
+            "arena",
+            "ordblks",
+            "smblks",
+            "hblks",
+            "hblkhd",
+            "usmblks",
+            "fsmblks",
+            "uordblks",
+            "fordblks",
+            "keepcost",
+        )
+    ]
+
+
+def test_settling_the_heap_merges_the_free_chunks_and_empties_the_cache():
+    """Before a case, glibc's free fast chunks are merged (none is left in a
+    fast bin) and its cache of small chunks is taken (a chunk freed into it
+    comes back to the next request of its size only after the release);
+    elsewhere settling does nothing."""
+    cases = _cases()
+    libc = ctypes.CDLL(None)
+    if getattr(libc, "malloc_trim", None) is None or getattr(libc, "mallinfo2", None) is None:
+        assert cases._settle_heap()() is None
+        pytest.skip("glibc's allocator only")
+    libc.mallinfo2.restype = _Mallinfo2
+    libc.malloc.restype = ctypes.c_void_p
+    libc.malloc.argtypes = [ctypes.c_size_t]
+    libc.free.argtypes = [ctypes.c_void_p]
+    # Small chunks freed past what the cache keeps go to the fast bins.
+    for p in [libc.malloc(24) for _ in range(64)]:
+        libc.free(p)
+    assert libc.mallinfo2().smblks > 0
+    cached = libc.malloc(40)
+    libc.free(cached)  # into the cache: the next request of 40 takes it
+    release = cases._settle_heap()
+    assert libc.mallinfo2().smblks == 0
+    again = libc.malloc(40)
+    assert again != cached
+    libc.free(again)
+    release()
+
+
+# Run in a new process per state, as the gate runs them: cases.py's state
+# code alone (without the package), and how far it moved the heap-type tag
+# counter and array.array's tag, read from the type objects (their tag is the
+# word that a new type's lookup sets one past the last one's).
+_TAG_PROBE = """\
+import array, ctypes, sys
+source = open(sys.argv[1]).read()
+names = {}
+exec(source[source.index("STATE_HEAP_TAGS ="):source.index("_STATE = (")], names)
+
+def words(t):
+    return (ctypes.c_uint32 * 120).from_address(id(t))
+
+def fresh():
+    t = type("P", (), {})
+    t.__init__
+    return t
+
+kept = [fresh() for _ in range(4)]
+firsts = [list(words(t)) for t in kept]
+at = [i for i in range(120) if firsts[0][i] and all(
+    firsts[j + 1][i] - firsts[j][i] == 1 for j in range(3))][0]
+tag = lambda t: words(t)[at]
+before = tag(fresh())
+array.array.append
+array_before = tag(array.array)
+blocks = names["starting_state"](int(sys.argv[2]))
+print(tag(array.array) - array_before, tag(fresh()) - before - 1)
+"""
+
+
+def test_every_starting_state_moves_the_type_tags_by_its_own_amounts(tmp_path):
+    """On 3.12 and on 3.13+, where one type takes at most 1,000 tags, each
+    state moves the counters by its own amount, give or take the probe
+    types' own first tags: the gate keeps all its distinct states."""
+    if sys.implementation.name != "cpython":
+        pytest.skip("type version tags are CPython's")
+    probe = tmp_path / "probe.py"
+    probe.write_text(_TAG_PROBE)
+    cases = _cases()
+    moved = []
+    for state in range(gate.STATES):
+        out = subprocess.run(
+            [sys.executable, str(probe), str(gate.CASES), str(state)],
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 0, out.stderr
+        array_moved, heap_moved = map(int, out.stdout.split())
+        assert 0 <= heap_moved - state * cases.STATE_HEAP_TAGS % 4096 <= 1, state
+        assert 0 <= array_moved - state * cases.STATE_IMMUTABLE_TAGS % 509 <= 1, state
+        moved.append(heap_moved)
+    assert len(set(moved)) == gate.STATES
+    assert cases.PROBE_TAGS < 1000 and cases.STATE_PROBES * cases.PROBE_TAGS >= 4095
+
+
+def _history_independence_skip() -> str | None:
+    if gate.shutil.which("valgrind") is None:
+        return "valgrind is not installed"
+    if (gate.platform.system(), gate.platform.machine()) != ("Linux", "x86_64"):
+        return "the gate measures on Linux x86_64"
+    if sys.version_info[:2] != (3, 12):
+        return "the gate's warmup is set for Python 3.12's specializer"
+    return None
+
+
+# Cases from across the list, run alone (and first_compile, and each other):
+# where the full run puts every other case before each of them. bind_cached
+# measured the compile cache's tick counter passing the small ints, and
+# simulate_setup the free chunks the earlier cases had left in the heap.
+_ALONE = ("bind_cached", "specialize_wait", "export_to_controller", "simulate_setup")
+
+
+@pytest.mark.level2
+@pytest.mark.skipif(
+    _history_independence_skip() is not None, reason=str(_history_independence_skip())
+)
+def test_a_cases_count_does_not_depend_on_the_cases_run_before_it(tmp_path):
+    """The median of a case's counts from the starting states is the same
+    whether every case runs or only it does (and first_compile, which every
+    run starts with), within half the gate's limit (simulate_setup: within
+    its own)."""
+    pythonpath = str(Path(cudaq_pulse.__file__).parent.parent)
+    env = gate._run_env(pythonpath, str(tmp_path / "home"))
+    marks = gate._build_marks(tmp_path)
+    prefix = gate._no_aslr()
+
+    def medians(label, extra):
+        def run(k):
+            return gate._callgrind(
+                sys.executable, env, marks, tmp_path / f"{label}{k}", prefix, k, extra
+            )[0]
+
+        with gate.concurrent.futures.ThreadPoolExecutor(gate.STATES) as pool:
+            runs = list(pool.map(run, range(gate.STATES)))
+        return {n: gate.count([r[n]["instructions"] for r in runs]) for n in _ALONE}
+
+    every = medians("every", ())
+    alone = medians("alone", ("--only", *_ALONE))
+    # simulate_setup, which allocates most per instruction, still moves by
+    # 0.2% to 0.4% with what ran before it (the heap's free chunks): it is
+    # held to its own limit, every other case to half the default one.
+    limits = {case.name: case.tolerance or gate.REGRESSION / 2 for case in _cases().CASES}
+    moved = {name: f"{100 * (alone[name] / every[name] - 1):+.3f}%" for name in _ALONE}
+    assert all(abs(alone[n] / every[n] - 1) < limits[n] for n in _ALONE), moved
+
+
+def test_heap_growth_and_trimming_are_allocation():
+    for name in ("__glibc_morecore", "systrim.constprop.0", "systrim", "sysmalloc", "sbrk"):
+        assert gate.layout_class(("libc.so.6", name)) == "allocation", name
+
+
+def test_calls_are_judged_on_most_runs_against_the_base_s_runs_from_the_same_states():
+    base = [{("lib.so", "f()"): 2, ("libc.so.6", "malloc"): 8} for _ in range(5)]
+
+    def tree(moved_f):
+        return [
+            {("lib.so", "f()"): 3 if k < moved_f else 2, ("libc.so.6", "malloc"): 9}
+            for k in range(5)
+        ]
+
+    # f() moved in 2 of 5 runs: layout moved it there, the row is layout only.
+    calls, on_base = gate.judge_calls(tree(2), base)
+    assert on_base
+    assert calls == [
+        ("lib.so:f() (2 -> 3) in 2 of 5 runs", None),
+        ("libc.so.6:malloc (8 -> 9)", "allocation"),
+    ]
+    assert "outside them, in fewer than half the runs: lib.so:f()" in gate._by_class(calls)
+    # In 3 of 5: the code calls it more.
+    assert gate.judge_calls(tree(3), base)[1] is False
+    # Runs that do not pair up are not compared.
+    assert gate.judge_calls(tree(3), base[:4])[1] is False
+
+
+def test_the_records_are_the_median_of_the_runs():
+    texts = [_keyed_dump(1000, cost, 10, 5_000, 2_000_000) for cost in (500_000, 510_000, 900_000)]
+    records = gate.address_keyed_records_of_runs(texts, 10)
+    assert records == {"mlir::StorageUniquer::getParametricStorageTypeImpl(x)": [101.0, 51_500.0]}
+
+
+def _planted(delta):
+    """A case's dump in a run with a planted cost of 0.45% outside the
+    address-keyed functions, and *delta* in their own instructions."""
+    base_total = 2_505_000
+    return _keyed_dump(1000, 500_000 + delta, 10, 5_000, 2_000_000 + round(0.0045 * base_total))
+
+
+def test_a_planted_cost_fails_though_one_run_s_listed_functions_moved_up():
+    """A real cost of 0.45% outside the address-keyed functions, in every
+    run; their own cost moved up in run 0 alone (+0.113% of the row, as one
+    state's layout did on the specialize_amplitude row of a planted run)
+    and down a little in the others. Judged run by run, the median rest is
+    +0.45% and the row fails; judged on run 0's listed functions alone, as
+    the gate did, it passed."""
+    base = _keyed_dump(1000, 500_000, 10, 5_000, 2_000_000)
+    deltas = [2_831] + [-500] * (gate.STATES - 1)
+    trees = [{"case": _planted(d)} for d in deltas]
+    bases = [{"case": base} for _ in deltas]
+    baseline = sum(gate.dump_costs(base).values()) / 10
+    runs = [sum(gate.dump_costs(t["case"]).values()) / 10 for t in trees]
+
+    def row(runs):
+        r = gate.Row("case", baseline, statistics.median(runs), 0.0, None, "same", "slower")
+        r.runs = list(runs)
+        return r
+
+    judged = row(runs)
+    assert judged.delta > judged.tolerance
+    gate.apply_address_keyed([judged], trees, bases)
+    assert judged.verdict == "slower"
+    assert judged.keyed.against_baseline == pytest.approx(0.0045, abs=2e-5)
+    assert judged.keyed.runs == gate.STATES
+    assert "the median of 11 runs" in gate.failure_reason(judged)
+    # Run 0's listed functions taken out of the median: it passed.
+    once = row([statistics.median(runs)])
+    gate.judge_row(once, [gate.address_keyed_judgement(trees[0]["case"], base)])
+    assert once.verdict == "address-keyed"

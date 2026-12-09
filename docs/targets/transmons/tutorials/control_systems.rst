@@ -498,6 +498,8 @@ This is not a logical error rate. It leaves out the CZ errors, crosstalk
 and wrong readouts. It shows one thing only: what the extra length of a
 round costs the data qubits.
 
+.. _control-systems-tutorial-side-by-side:
+
 Side by side
 ------------
 

@@ -81,27 +81,28 @@ class ReservedAnswer:
 @dataclass(frozen=True)
 class LoopTiming:
     """One loop the program keeps as a loop, from ``ScheduledKernel.timing.loops``,
-    however often it runs: it runs ``trips`` rounds, and one round spans
-    ``needed_cycles``, from the start of its first operation to the end of
-    its last (its inner loops' rounds included).
+    however often it runs: it runs ``trips`` rounds, and one round holds a
+    line for at most ``held_cycles``, from the start of its first operation
+    on the line to the end of its last there (its inner loops' rounds
+    included). No period below it is accepted; lanes, switch penalties,
+    syncs and the values one round hands the next may ask more. Rounds may
+    overlap on other lines. A line's delay starts each of its operations
+    that much later in every round alike, and takes no time from a round.
 
     ``period_cycles`` is the period the loop states (``pulse.round_period``
     in a kernel, ``pulse.period_cycles`` in Pulse MLIR): each round starts
-    that many cycles after the one before, and ``padding_cycles``, the
-    period less what a round needs, is idle in every round. A loop that
-    states no period has ``None`` and no padding: its rounds repeat at the
-    period the schedule found for them. ``source_file`` and ``source_line``
-    are the kernel line that states the period (``None`` and 0 where the
-    program does not know one: a loop that states none, or a program read
-    from MLIR text).
+    that many cycles after the one before. A loop that states no period has
+    ``None``: its rounds repeat at the period the schedule found for them.
+    ``source_file`` and ``source_line`` are the kernel line that states the
+    period (``None`` and 0 where the program does not know one: a loop that
+    states none, or a program read from MLIR text).
     """
 
     source_file: str | None
     source_line: int
     trips: int
     period_cycles: int | None
-    needed_cycles: int
-    padding_cycles: int
+    held_cycles: int
 
 
 class Timing:
@@ -237,8 +238,8 @@ class Timing:
                 if loop.source_file is not None:
                     where = f"{os.path.basename(loop.source_file)}:{loop.source_line}"
                 out.append(
-                    f"  {where}  {loop.trips} rounds of {loop.period_cycles} cycles: one needs "
-                    f"{loop.needed_cycles}, {loop.padding_cycles} idle"
+                    f"  {where}  {loop.trips} rounds of {loop.period_cycles} cycles: one holds "
+                    f"a line for at most {loop.held_cycles}"
                 )
         # Only once a controller has stated a shot time (_shot_time.stated).
         if _SHOTS_STATED:
@@ -311,7 +312,7 @@ def report(program: ScheduledKernel) -> Timing:
     with program._lock:
         found_loops = module.loop_timings()
     loops = []
-    for trips, stated, _, _, needed, _, file, line in found_loops:
+    for trips, stated, _, _, held, _, file, line in found_loops:
         # A place of a module read from MLIR text is no kernel line.
         known = bool(file) and file != "-" and line > 0
         loops.append(
@@ -320,8 +321,7 @@ def report(program: ScheduledKernel) -> Timing:
                 source_line=line if known else 0,
                 trips=trips,
                 period_cycles=stated or None,
-                needed_cycles=needed,
-                padding_cycles=max(stated - needed, 0) if stated else 0,
+                held_cycles=held,
             )
         )
     return Timing(

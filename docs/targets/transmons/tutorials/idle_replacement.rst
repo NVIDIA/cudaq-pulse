@@ -162,6 +162,8 @@ during which Z2's resonator rings down.
    ``data_beside_readout`` with the window ``listed`` reports shaded: from
    the end of D5's first quarter turn to the start of its second.
 
+.. _idle-replacement-echoes:
+
 Filling it with echoes
 ----------------------
 

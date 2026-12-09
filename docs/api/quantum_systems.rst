@@ -116,6 +116,12 @@ Parameter drift
 .. automodule:: cudaq_pulse.quantum_systems.drift
    :members: Drift, OrnsteinUhlenbeck, Telegraph, RandomWalk, ConstantRate, LogWalk, ParameterDrift
 
+Neutral atoms
+-------------
+
+.. automodule:: cudaq_pulse.quantum_systems.neutral_atom
+   :members: NeutralAtomModel, FluorescenceReadout
+
 Calibrations and the transmon circuit model
 -------------------------------------------
 

@@ -51,8 +51,8 @@ Limits
 - What is not played is not compared: a frame change that is put back before the next pulse
   leaves that pulse as it was, and passes.
 
-``"asap"`` and ``"alap"`` do not look at the first limit and the compiler does not complain: the
-scorer counts what plays at once. ``"rcp"`` and ``"alap_rcp"`` keep it.
+``"rcp"`` and ``"alap_rcp"`` keep the first limit. A program ``"asap"`` or ``"alap"`` places past
+it is placed as ``"rcp"`` or ``"alap_rcp"`` places it, and the scorer counts what plays at once.
 
 Rungs
 -----

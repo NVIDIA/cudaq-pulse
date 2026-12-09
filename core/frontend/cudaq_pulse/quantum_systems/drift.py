@@ -707,7 +707,7 @@ class Drift:
         seconds = _seconds(age, "the drift's age")
         twin = (
             quantum_system._twin
-            if quantum_system.__class__ is _DriftingQuantumSystem
+            if isinstance(quantum_system, _DriftingQuantumSystem)
             else quantum_system
         )
         if twin.model is None:
@@ -864,6 +864,8 @@ class _DriftingQuantumSystem(QuantumSystem):
         couplings: tuple[Coupling, ...],
         age_ns: float,
     ) -> _DriftingQuantumSystem:
+        if twin.mlir_definitions:
+            cls = _with_definitions()
         made = cls.__new__(cls)
         state = vars(made)
         state.update(vars(twin))
@@ -912,6 +914,26 @@ class _DriftingQuantumSystem(QuantumSystem):
             f"<QuantumSystem {self.name} ({_count(len(self.layout), 'qudit')}) at drift age "
             f"{Time(self._age_ns)}>"
         )
+
+
+_WITH_DEFINITIONS: list[type[_DriftingQuantumSystem]] = []
+
+
+def _with_definitions() -> type[_DriftingQuantumSystem]:
+    """The class of a quantum system at a drift age whose twin has
+    calibration definitions: it has them too, ``as_dict`` writes them, and
+    ``pulse.load`` runs them. Made at its first use, as the module of the
+    definitions is loaded only for a system that has some."""
+    if not _WITH_DEFINITIONS:
+        from .._calibration_definitions import _WithDefinitions
+
+        made = type(
+            "_DriftingWithDefinitions",
+            (_DriftingQuantumSystem, _WithDefinitions),
+            {"__doc__": "A quantum system at a drift age, with its twin's definitions."},
+        )
+        _WITH_DEFINITIONS.append(made)
+    return _WITH_DEFINITIONS[0]
 
 
 def _rebuilt(

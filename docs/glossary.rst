@@ -17,6 +17,13 @@ them in full.
       values with their provenance alongside the quantum system. See
       :doc:`user_guide/quantum_systems`.
 
+   calibration database
+      A device's gates kept as Pulse MLIR definitions in the
+      ``"calibrations"`` block of its system file
+      (``QuantumSystem.mlir_definitions``), which a module loaded with
+      ``pulse.load`` calls by name. See
+      :doc:`architecture/calibration_database`.
+
    clock cycle
       One period of the quantum system's program clock (``clock_ghz``, 2 GHz
       by default, or 0.5 ns per cycle). A bare ``int`` duration counts clock
@@ -40,6 +47,24 @@ them in full.
       lowers a scheduled program to the controller's instructions. See
       :doc:`user_guide/control_systems` and :doc:`user_guide/writing_backends`.
 
+   copy (of a function a call runs)
+      The function a ``pulse.call`` runs, made again where its own
+      schedule cannot run: scheduled again under a control system's limits
+      on drives or readouts at once (``@cx.2fddadb8.limit1.1``), on
+      controllers whose starts are not known exactly
+      (``@mz2.limit2.1.spread0.2.0``) or for lines on a coarser grid
+      (``@late.5c90b2c8.grid4``), or with its operations on lines with a
+      delay moved that delay later (``@x.delay3.3``). Each line keeps its
+      operations in the function's order, and the function itself stays
+      as written. See :doc:`architecture/calibration_database`.
+
+   definition
+      One gate of a calibration database: a scheduled function of the
+      qudits it plays on and of the numbers it reads, kept as Pulse MLIR
+      text under its name. A call of it runs the function
+      ``pulse::makeCallee`` makes of it, named after it and a digest
+      (``@x.1d093cdc``). See :doc:`user_guide/calibrations`.
+
    kernel
       A Python function decorated with ``@pulse.kernel`` that expresses a
       pulse-level quantum program. Its bytecode is traced into an
@@ -48,11 +73,16 @@ them in full.
       :doc:`user_guide/compilation`.
 
    line
-      A qudit's drive channel (``get_drive_line(qudit)``) or readout channel
-      (``get_readout_line(qudit)``), on which pulses and waits play in
-      sequence and which ``sync(line1, line2)`` aligns in time with other
-      lines. See :doc:`user_guide/operations` and
-      :doc:`user_guide/kernels`.
+      A channel that pulses and waits play on in sequence and that
+      ``sync(line1, line2)`` aligns in time with other lines, of one of
+      four kinds: a qudit's drive channel (``get_drive_line(qudit)``) or
+      readout channel (``get_readout_line(qudit)``); a coupling line of a
+      control of the quantum system (``get_coupling_line(*qudits)``), which
+      drives a real, baseband waveform and has no tone; or a move line of
+      the control system (``get_move_line(line=...)``), which carries
+      qudits between sites with ``move``. See :doc:`user_guide/operations`
+      and :doc:`user_guide/kernels` for drive, readout and coupling lines,
+      and :doc:`api/ops` for ``get_move_line`` and ``move``.
 
    lower
       To compile and schedule a kernel for one call's arguments without
