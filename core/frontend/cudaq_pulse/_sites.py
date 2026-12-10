@@ -48,6 +48,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ._errors import CompilationError
+from .kernel._watched import Watched
 
 if TYPE_CHECKING:
     from .kernel._emitter import PulseIREmitter
@@ -69,7 +70,14 @@ _MOST_WIDENINGS = 3
 _MOST_PEELED = 3
 _MOST_WRITTEN_OUT = 1024
 
-_RANGE_ITERATORS = (type(iter(range(0))), type(iter(range(1 << 64))))
+# A range's own iterators, and the iterator of a loop of many rounds whose
+# next rounds are watched against the trace's limit (kernel/_watched.py),
+# which runs as the range's.
+_RANGE_ITERATORS: tuple[type, ...] = (
+    type(iter(range(0))),
+    type(iter(range(1 << 64))),
+    Watched,
+)
 
 # A path state is ``(sites, outcomes)``: ``sites`` a tuple of sites in the
 # order of ``Sites.qudits``; ``outcomes`` the results of measured ifs that
@@ -85,15 +93,12 @@ def system_sites(
     without a site are left out). The one place that reads them off the
     system: ``QuantumSystem.sites`` and ``PhysicalQudit.site``."""
     positions = getattr(system, "sites", None) or ()
-    start: dict[int, int] = {}
-    qudits = getattr(system, "qudits", {})
-    for index, qudit in qudits.items():
-        site = getattr(qudit, "site", None)
-        if site is None:
-            site = getattr(getattr(qudit, "physical", None), "site", None)
-        if site is not None:
-            start[index] = site
-    return positions, start
+    if not positions:
+        return (), {}
+    # A QuantumSystem's qudits are its handles; its carriers, by index, are
+    # physical_qudits.
+    qudits = system.physical_qudits
+    return positions, {index: q.site for index, q in qudits.items() if q.site is not None}
 
 
 def _system_of(tracer: PulseIREmitter) -> Any:

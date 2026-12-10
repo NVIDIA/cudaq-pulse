@@ -39,6 +39,17 @@ choice, then shows that QPU's code.
       All the code of this tab is also one Python script,
       :download:`several_qubits-cat-qubits.py <scripts/several_qubits-cat-qubits.py>`.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      The code runs on atoms built in Python with ``NeutralAtomModel``: three
+      atoms at sites far apart make the register, and two atoms under one
+      global laser are the coupled pair. The target is in development:
+      :doc:`../targets/neutral_atoms/target` says what of it runs today.
+
+      All the code of this tab is also one Python script,
+      :download:`several_qubits-neutral-atoms.py <scripts/several_qubits-neutral-atoms.py>`.
+
 What you'll learn:
 
 - how to drive a register of qudits in parallel;
@@ -116,6 +127,55 @@ iterates like a list.
              for qudit in qudits:
                  drive_line = get_drive_line(qudit)
                  drive(drive_line, square(20 * pulse.ns, 0.1))
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      Build three atoms, A1, A2 and A3, at sites 20 µm apart in a row, each
+      with its own laser line, and a kernel that drives a π pulse on each atom
+      of the register. The numbers are illustrative, not those of a device:
+
+      .. code-block:: python
+
+         import math
+
+         import cudaq_pulse as pulse
+         from cudaq_pulse.quantum_systems import Drive, PhysicalQudit
+         from cudaq_pulse.quantum_systems.neutral_atom import (
+             FluorescenceReadout,
+             NeutralAtomModel,
+         )
+
+         system = pulse.quantum_system(
+             name="three-atoms",
+             qudits={
+                 k: PhysicalQudit(
+                     k,
+                     None,
+                     t1_us=150.0,
+                     t2_star_us=4.0,
+                     label=f"A{k + 1}",
+                     drive=Drive(
+                         amplitude_scale_rad_per_ns=2 * math.pi * 2e6 * 1e-9
+                     ),
+                     readout=FluorescenceReadout(
+                         error_1to0=0.02, error_0to1=0.01
+                     ),
+                     site=k,
+                 )
+                 for k in range(3)
+             },
+             sites=[(0.0, 0.0), (20.0, 0.0), (40.0, 0.0)],
+             model=NeutralAtomModel(c6_hz_um6=862.69e9),
+             clock_ghz=1.0,
+         )
+         data = system.qudits[0:3]
+
+
+         @pulse.kernel
+         def flip_all(qudits):
+             for qudit in qudits:
+                 drive(get_drive_line(qudit), square(250 * pulse.ns, 1.0))
 
 The loop runs while the kernel compiles, once per qudit. Lower it to see
 when each pulse is driven:
@@ -224,6 +284,62 @@ when each pulse is driven:
       The simulation holds the three modes the program uses, 8 levels
       each: a 512-dimensional space.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         scheduled = flip_all.lower(data)
+
+         print(f"{'kind':6} {'qudit':>5} {'start':>6}")
+         for event in scheduled.schedule:
+             start = event.start_cycles
+             print(f"{event.kind:6} {event.qudit:>5} {start:>6}")
+
+      .. code-block:: text
+         :class: output
+
+         kind   qudit  start
+         drive      0      0
+         drive      1      0
+         drive      2      0
+
+      .. themed-figure:: figures/atom_register.svg
+         :alt: Timeline of flip_all on 3 laser lines, A1 drive, A2 drive, A3 drive. Each drives a square pi pulse, all from 0 to 250 ns.
+         :width: 100%
+
+         ``flip_all`` on A1, A2 and A3.
+
+      What to notice: each atom has its own laser line here, so the three
+      π pulses are driven at the same time.
+
+      Each atom ends close to its Rydberg level:
+
+      .. code-block:: python
+
+         result = pulse.simulate(flip_all, data)
+         for qudit in data:
+             label = system.physical_qudits[qudit.index].label
+             rydberg = result.level_populations(qudit)[1]
+             print(f"{label} Rydberg: {rydberg:.3f}")
+
+      .. code-block:: text
+         :class: output
+
+         A1 Rydberg: 0.984
+         A2 Rydberg: 0.984
+         A3 Rydberg: 0.984
+
+      .. themed-figure:: figures/atom_sites.svg
+         :alt: The atoms A1, A2, A3 at their sites, 20 µm apart in a row, each drawn with its blockade radius at the 2 MHz Rabi rate, 8.7 µm: no atom is inside another's radius.
+         :width: 100%
+
+         The three atoms at their sites, each with its blockade radius.
+
+      What to notice: the atoms sit well outside each other's blockade
+      radius, so each flips as if it were alone. Closer together, they would
+      not: see the coupled pair below.
+
 Line pulses up with sync
 ------------------------
 
@@ -286,6 +402,31 @@ pulses, lines everything up, and reads both qudits:
              sync(first_drive, second_drive, first_readout, second_readout)
              readout(first_readout, count)
              readout(second_readout, count)
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      An image reads an atom by fluorescence:
+
+      .. code-block:: python
+
+         @pulse.kernel
+         def uneven(first, second):
+             first_drive = get_drive_line(first)
+             second_drive = get_drive_line(second)
+             first_readout = get_readout_line(first)
+             second_readout = get_readout_line(second)
+             flip = square(250 * pulse.ns, 1.0)
+             image = square(10 * pulse.us, 0.1)
+
+             for _ in range(3):
+                 drive(first_drive, flip)
+             drive(second_drive, flip)
+
+             # Both images start after the last pulse.
+             sync(first_drive, second_drive, first_readout, second_readout)
+             readout(first_readout, image)
+             readout(second_readout, image)
 
 Two scheduling policies
 -----------------------
@@ -371,6 +512,35 @@ Compile with each and find the second qudit's pulse:
         is measured; a storage mode with a ``t1_us`` loses photons while
         it waits.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         for policy in ("alap", "asap"):
+             compiled = pulse.compile(uneven, schedule=policy)
+             program = compiled.lower(data[0], data[1])
+             starts = []
+             for event in program.schedule:
+                 if event.qudit == 1 and event.kind == "drive":
+                     starts.append(event.start_cycles)
+             print(f"{policy}: second atom's pulse at cycle {starts}")
+
+      .. code-block:: text
+         :class: output
+
+         alap: second atom's pulse at cycle [500]
+         asap: second atom's pulse at cycle [0]
+
+      .. themed-figure:: figures/atom_alap_asap.svg
+         :alt: Two timelines of the uneven kernel on the atoms A1 and A2. A1 is driven with three pi pulses and A2 with one, and both images start at 750 ns, cut at the right edge. As late as possible, A2's pulse starts at 500 ns, right before the images; as early as possible, at 0 ns, and A2 then waits in its Rydberg level until it is imaged.
+         :width: 100%
+
+         ``uneven`` under both policies, in nanoseconds of the 1 GHz clock, the images cut short.
+
+      What to notice: only the second atom's pulse moves; as early as
+      possible, its Rydberg level then decays while it waits to be imaged.
+
 Two coupled qubits
 ------------------
 
@@ -449,6 +619,57 @@ Two coupled qubits
 
       What to notice: the shift is megahertz, not kilohertz: here it is
       wanted, as the way an ancilla reads a cat's photon-number parity.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      Two atoms in their Rydberg level push each other apart in energy, by the
+      van der Waals interaction ``C6 / r^6``. Closer than the *blockade
+      radius*, where the interaction is above the laser's Rabi rate, one
+      global laser cannot excite both. Put two atoms on one drive line that
+      reaches both:
+
+      .. literalinclude:: ../../examples/neutral_atom/van_der_waals_blockade.py
+         :language: python
+         :start-after: # [start system]
+         :end-before: # [end system]
+
+      .. code-block:: text
+         :class: output
+
+         blockade radius at 1 MHz: 9.76 um
+
+      .. themed-figure:: figures/atom_interaction.svg
+         :alt: The interaction of two atoms in their Rydberg level against their distance, from 3 to 30 µm on log scales, falling as the sixth power of the distance, and the laser's Rabi rate of 1 MHz. They cross at the blockade radius, 9.76 µm. At 5 µm the interaction is 55.2122 MHz and at 20 µm the interaction is 0.0135 MHz.
+         :width: 80%
+
+         The interaction of two atoms in their Rydberg level against their distance, and the laser's Rabi rate.
+
+      A collective π pulse, at 5 µm and at 20 µm, checked against the same
+      Hamiltonian in numpy:
+
+      .. literalinclude:: ../../examples/neutral_atom/van_der_waals_blockade.py
+         :language: python
+         :start-after: # [start blockade]
+         :end-before: # [end blockade]
+
+      .. code-block:: text
+         :class: output
+
+          5.0 um (V =   55.2122 MHz): one excited 1.000, both 0.0002
+         20.0 um (V =    0.0135 MHz): one excited 0.315, both 0.6463
+
+      .. themed-figure:: figures/atom_blockade_distance.svg
+         :alt: The pair of atoms after a collective pi pulse of 354 ns from both in the ground level, against their distance from 3 to 20 µm: the population with one atom excited (circles, solid) and with both (squares, dashed). Well inside the blockade radius of 9.76 µm, up to 7 µm, one atom is excited with at least 0.987 and both with at most 0.011; at 20 µm, 0.315 and 0.646.
+         :width: 100%
+
+         The pair after the collective π pulse, against the distance between the atoms.
+
+      What to notice: inside the blockade radius the pair holds one
+      excitation, shared by the two atoms, and almost never two; far outside
+      it each atom flips on its own. The interaction is megahertz here, not
+      the kilohertz of a residual coupling: on atoms it is the entangling
+      resource.
 
 A Ramsey sequence sees it
 -------------------------
@@ -576,6 +797,38 @@ neighbour in its ground state and excited.
 
       What to notice: the points lie on one straight line through zero:
       the phase grows at one steady rate, chi, from the very start.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      The blockade changes how fast the pair turns: from both atoms in the
+      ground level, the global laser drives the pair to one shared excitation
+      ``√2`` times faster than it drives one atom. Fit the rate:
+
+      .. literalinclude:: ../../examples/neutral_atom/van_der_waals_blockade.py
+         :language: python
+         :start-after: # [start rate]
+         :end-before: # [end rate]
+
+      .. code-block:: text
+         :class: output
+
+         collective rate / one atom's rate: 1.4141 (sqrt(2) = 1.4142)
+
+      .. themed-figure:: figures/atom_global_laser.svg
+         :alt: Timeline of the laser kernel on the pair of atoms: one square pulse from 0 to 354 ns on the one drive line that reaches both atoms.
+         :width: 100%
+
+         The global laser's kernel on the pair: one pulse, on one line that reaches both atoms.
+
+      .. themed-figure:: figures/atom_collective_rabi.svg
+         :alt: The population of the blockaded pair with one atom excited, at 5 µm, against the laser's duration from 20 to 1200 ns, simulated, with the fitted oscillation at 1.4141 times one atom's rate, close to the square root of 2, and, dashed, one atom's own oscillation for comparison: the pair turns faster.
+         :width: 100%
+
+         The population with one atom excited against the laser's duration, at 5 µm.
+
+      What to notice: the blockaded pair turns at ``√2`` times one atom's rate,
+      and the simulated points follow that curve, not one atom's.
 
 Where to go next
 ----------------

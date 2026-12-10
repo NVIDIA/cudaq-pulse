@@ -33,7 +33,9 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "cudaq-pulse/Dialect/Pulse/PulseDialect.h.inc"
 #include "cudaq-pulse/Dialect/Pulse/PulseEnums.h.inc"
@@ -53,6 +55,7 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
+#include "cudaq-pulse/Analysis/CallTiming.h"
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 
@@ -68,7 +71,13 @@ bool isToneChange(mlir::Operation *op) {
 }
 
 bool isTimed(mlir::Operation *op) {
-  return mlir::isa<DriveOp, ReadoutOp, WaitOp>(op);
+  return mlir::isa<DriveOp, ReadoutOp, WaitOp, DriveBasebandOp>(op);
+}
+
+/// A line's type, a coupling line's included: what a callee takes and
+/// returns the last version of.
+bool isLineOfCallee(mlir::Type type) {
+  return isLinearPulseType(type) || mlir::isa<CouplingLineType>(type);
 }
 
 /// The argument of `entry` that `value` continues, or null.
@@ -105,6 +114,8 @@ struct Qudit {
   /// The drive line is only synced with the qudit's other lines, and its
   /// controller has none: the callee leaves it out.
   bool dropDrive = false;
+  /// A coupling line the definition gets reaches the qudit.
+  bool coupled = false;
 };
 
 /// The drive line `acquisition` gets and each version of it the syncs make,
@@ -287,14 +298,19 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
   mlir::Block &body = definition.getBody().front();
   for (mlir::Operation &op : body) {
     if (op.getNumRegions() || mlir::isa<CallOp, mlir::func::CallOp>(op) ||
-        mlir::isa<QuditAllocOp, GetCouplingLineOp, DriveBasebandOp>(op) ||
+        mlir::isa<QuditAllocOp>(op) ||
         op.getName().getDialectNamespace() == "classical" ||
         op.hasAttr("pulse.variable_wait"))
       return refuse() << "holds a '" << op.getName().getStringRef()
                       << "'; a definition holds drives, readouts, waits, "
-                         "syncs, changes of a tone's phase or frequency and "
-                         "the values they read";
-    if ((isTimed(&op) || isToneChange(&op)) && !startCycles(&op))
+                         "syncs, changes of a tone's phase or frequency, "
+                         "pulses on coupling lines and the values they read";
+    if (auto drive = mlir::dyn_cast<DriveOp>(op);
+        drive && mlir::isa<CouplingLineType>(drive->getOperand(0).getType()))
+      return refuse() << "drives a coupling line at a tone; a definition "
+                         "drives a coupling line at baseband "
+                         "(pulse.drive_baseband) only, yet";
+    if ((isTimed(&op) || isToneChange(&op)) && !calls::startCycles(&op))
       return refuse() << "holds a '" << op.getName().getStringRef()
                       << "' that is not placed: a definition is scheduled on "
                          "its own";
@@ -308,6 +324,10 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
       continue;
     Qudit &qudit = found[place];
     for (mlir::Operation *user : argument.getUsers()) {
+      if (mlir::isa<GetCouplingLineOp>(user)) {
+        qudit.coupled = true;
+        continue;
+      }
       bool drive = mlir::isa<GetDriveLineOp>(user);
       if (!drive && !mlir::isa<GetReadoutLineOp>(user))
         return refuse() << "uses its qudit " << place
@@ -320,7 +340,7 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
       got = user;
     }
     QuditLines has = lines.empty() ? QuditLines{} : lines[place];
-    if (!qudit.drive && !qudit.readout)
+    if (!qudit.drive && !qudit.readout && !qudit.coupled)
       return refuse() << "gets no line of its qudit " << place
                       << "; a definition plays on each qudit it takes";
     if (qudit.drive && !has.drive) {
@@ -370,12 +390,56 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
   place = 0;
   for (Qudit &qudit : found) {
     QuditLines has = lines.empty() ? QuditLines{} : lines[place++];
-    if (qudit.drive || has.drive)
+    // A drive line the definition gets, or one to sync with a readout; a
+    // qudit reached through coupling lines alone takes none.
+    if (qudit.drive || (has.drive && qudit.readout))
       take(qudit.drive, DriveLineType::get(context), qudit.driveLine,
            qudit.driveTone);
     if (qudit.readout)
       take(qudit.readout, ReadoutLineType::get(context), qudit.readoutLine,
            qudit.readoutTone);
+  }
+  // Then each coupling line the definition gets, in the order it gets
+  // them: an argument of the callee, which states the places of the qudits
+  // each reaches (pulse.coupling_qudits), so that a call can be checked to
+  // hand it the line of the qudits it passes the other lines of.
+  llvm::SmallVector<mlir::Attribute> reached;
+  // Only a definition that gets a coupling line looks for its fetches.
+  if (llvm::any_of(found, [](const Qudit &qudit) { return qudit.coupled; }))
+      [[unlikely]] {
+    llvm::DenseMap<mlir::Value, int64_t> places;
+    int64_t at = 0;
+    for (mlir::BlockArgument argument : entry.getArguments())
+      if (mlir::isa<QuditType>(argument.getType()))
+        places[argument] = at++;
+    llvm::SmallVector<GetCouplingLineOp> fetches(
+        entry.getOps<GetCouplingLineOp>());
+    std::set<std::vector<int64_t>> seen;
+    for (GetCouplingLineOp fetch : fetches) {
+      std::vector<int64_t> qudits;
+      for (mlir::Value qudit : fetch.getQudits()) {
+        auto found = places.find(qudit);
+        if (found == places.end())
+          return refuse() << "gets a coupling line of a qudit it does not take";
+        qudits.push_back(found->second);
+      }
+      std::vector<int64_t> key = qudits;
+      llvm::sort(key);
+      if (!seen.insert(key).second)
+        return refuse() << "gets the coupling line of its qudits "
+                        << llvm::join(llvm::map_range(key,
+                                                      [](int64_t place) {
+                                                        return std::to_string(
+                                                            place);
+                                                      }),
+                                      ", ")
+                        << " twice";
+      mlir::BlockArgument line = entry.addArgument(
+          CouplingLineType::get(context), definition.getLoc());
+      fetch.getLine().replaceAllUsesWith(line);
+      fetch.erase();
+      reached.push_back(mlir::DenseI64ArrayAttr::get(context, qudits));
+    }
   }
   for (unsigned index = entry.getNumArguments(); index-- > 0;)
     if (mlir::isa<QuditType>(entry.getArgument(index).getType()))
@@ -385,7 +449,8 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
   llvm::DenseMap<mlir::Value, int64_t> free;
   auto timeOf = [&](mlir::Operation &op) {
     if (isTimed(&op)) {
-      free[op.getResult(0)] = *startCycles(&op) + *durationCycles(&op);
+      free[op.getResult(0)] =
+          *calls::startCycles(&op) + *calls::durationCycles(&op);
     } else if (mlir::isa<SyncOp>(op)) {
       int64_t at = 0;
       for (mlir::Value line : op.getOperands())
@@ -423,7 +488,7 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
           return rootOf(line, entry) == qudit.driveLine;
         }))
       continue;
-    int64_t start = *startCycles(first);
+    int64_t start = *calls::startCycles(first);
     int64_t driven = free.lookup(latest);
     if (driven > start)
       return refuse() << "reads out its qudit " << at << " at cycle " << start
@@ -442,10 +507,10 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
     line.replaceAllUsesExcept(sync->getResult(1), sync);
     for (mlir::Operation *op = sync->getNextNode(); op; op = op->getNextNode())
       if (isTimed(op) && rootOf(op->getOperand(0), entry) == qudit.driveLine &&
-          *startCycles(op) < held)
+          *calls::startCycles(op) < held)
         return refuse() << "has a '" << op->getName().getStringRef()
                         << "' on the drive line of its qudit " << at
-                        << " at cycle " << *startCycles(op)
+                        << " at cycle " << *calls::startCycles(op)
                         << ", which the sync before the qudit's first "
                            "readout holds until cycle "
                         << held;
@@ -458,10 +523,11 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
     last[argument] = argument;
   int64_t length = 0;
   for (mlir::Operation &op : entry) {
-    if (std::optional<int64_t> start = startCycles(&op))
-      length = std::max(length, *start + durationCycles(&op).value_or(0));
+    if (std::optional<int64_t> start = calls::startCycles(&op))
+      length =
+          std::max(length, *start + calls::durationCycles(&op).value_or(0));
     for (mlir::Value result : op.getResults())
-      if (isLinearPulseType(result.getType()))
+      if (isLineOfCallee(result.getType()))
         if (mlir::BlockArgument root = rootOf(result, entry))
           last[root] = result;
   }
@@ -469,7 +535,7 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
   llvm::SmallVector<mlir::Value> results;
   llvm::SmallVector<mlir::Type> resultTypes;
   for (mlir::BlockArgument argument : entry.getArguments())
-    if (isLinearPulseType(argument.getType())) {
+    if (isLineOfCallee(argument.getType())) {
       results.push_back(last[argument]);
       resultTypes.push_back(argument.getType());
     }
@@ -486,6 +552,9 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
       mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64), length));
   (*made)->setAttr(kScheduleStateAttr,
                    ScheduleStateAttr::get(context, ScheduleState::Timed));
+  if (!reached.empty())
+    (*made)->setAttr(kCouplingQuditsAttr,
+                     mlir::ArrayAttr::get(context, reached));
 
   std::string symbol = (name + "." + digestOf(printed(*made))).str();
   made->setSymName(symbol);

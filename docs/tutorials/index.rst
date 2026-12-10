@@ -48,7 +48,7 @@ For everyone, after :doc:`../getting_started`. Read first:
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Several Qubits: Registers, Sync and Scheduling
       :link: several_qubits
@@ -59,7 +59,7 @@ For everyone, after :doc:`../getting_started`. Read first:
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
 This group has a page of its own: :doc:`by_use_case/start`.
 
@@ -197,7 +197,7 @@ decoders and estimators. Read first: :doc:`measure_and_react`.
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Calling Classical Code During Quantum Runtime
       :link: ../targets/transmons/tutorials/classical_calls
@@ -290,7 +290,7 @@ first: :doc:`schedule_resources`.
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Checking a Program Against Controller Limits
       :link: ../targets/transmons/tutorials/controller_headroom
@@ -334,7 +334,7 @@ first: :doc:`schedule_resources`.
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Performance and Cost
       :link: ../performance
@@ -363,7 +363,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Simulating on a GPU
       :link: ../targets/transmons/tutorials/gpu_simulation
@@ -396,7 +396,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
 This group has a page of its own: :doc:`by_use_case/simulate`.
 
@@ -415,7 +415,7 @@ one of the use cases. Read first: :doc:`calibration_database`.
       :link-type: doc
       :link-alt: Keeping a Device's Gates in Its System File
 
-      Write two gates as definitions, load a shot that calls them, then give a gate a new number and a new shape
+      Write two gates as kernels, keep them in the system file, load a shot that calls them, then give a gate a new number and a new shape
 
    .. grid-item-card:: One Gate for Each Qudit
       :link: calibration_database_qudits

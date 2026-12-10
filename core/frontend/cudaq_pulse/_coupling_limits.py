@@ -401,17 +401,17 @@ def _found(
     shared: Sequence[str] = (),
 ) -> tuple[Sequence[str], bool]:
     """The limits *lowered* exceeds whatever its float values, and whether
-    that is exact (``controller._compile_check``): of *limits* (one
+    that is exact (``controller._counted_check``): of *limits* (one
     controller) or of the controllers of *system*; *shared*, a shared
     line's violations, come first, before the plain lines' and the
     coupling lines', as compiling lists them."""
-    from .controller import _compile_check
+    from .controller import _counted_check
 
     owners = _owners(lowered)
     if controllers is not None:
         # Checked for a controller it was not compiled for: its lines.
         owners = dict.fromkeys(owners, 0)
-    found, exact = _compile_check(_plain_view(lowered, owners), limits, system)
+    found, exact = _counted_check(_plain_view(lowered, owners), limits, system)
     found = _joined(shared, found) if shared else found
     unresolved: list[str] = []
     found = _coupling_violations(lowered, found, unresolved, controllers)
@@ -425,24 +425,26 @@ class _CoupledPerCall(_CheckedPerCall):
 
     __slots__ = ()
 
-    def _accept(self, view: ScheduledKernel, placement: bytes = b"") -> ScheduledKernel:
-        from ._programs import _ACCEPTED_CALLS, _bits
-        from .controller import _limit_error
+    _own_check = True
 
-        arguments = view.arguments
-        for v in arguments:
-            if v.__class__ is not float and v.__class__ is not int or v - v != 0.0:
-                arguments = tuple(view._checked_arguments())
-                break
-        key = _bits(arguments) + placement
-        if key not in self._accepted:
-            violations = _quiet(_call_violations, view)
-            if violations:
-                raise _limit_error(view, violations)
-            if len(self._accepted) >= _ACCEPTED_CALLS:
-                self._accepted.clear()
-            self._accepted.add(key)
-        return view
+    def _violations(self, view: ScheduledKernel, check: Any = None) -> Sequence[str]:
+        return _quiet(_call_violations, view)  # type: ignore[no-any-return]
+
+
+class _LoadedCoupled(_CoupledPerCall):
+    """A loaded function (``_named_values._LoadedChecked``) that holds a
+    coupling line: each call's values are checked as ``_CoupledPerCall``'s
+    are."""
+
+    __slots__ = ("_fixed", "_reload")
+    _fixed: dict[str, int | float]
+    _reload: Any
+
+    def bind(self, values: Sequence[float]) -> ScheduledKernel:
+        from ._named_values import _viewed
+        from .compiler import ScheduledKernel
+
+        return self._accept(_viewed(ScheduledKernel.bind(self, values)))
 
 
 def _call_violations(view: ScheduledKernel) -> Sequence[str]:

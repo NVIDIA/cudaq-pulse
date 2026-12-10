@@ -202,6 +202,53 @@ def _placed_outputs(controllers: Sequence[Any]) -> dict[tuple[str, int, int], tu
     return found
 
 
+def names(
+    rows: Sequence[tuple[str, tuple[int, ...]]], machine: Any, places: Sequence[int]
+) -> dict[int, str]:
+    """By index among *rows* (the native ``lines()``), the name of each
+    drive or readout line of the module that the control system of
+    *machine* names: the line of its role at the line's place on its qudit
+    (*places*, the module's ``line_places()``), as ``table`` finds its
+    output. A line without a name, a coupling line and the line of a qudit
+    not bound yet are not listed."""
+    system = machine._system
+    if system is not None:
+        controllers: tuple[Any, ...] = tuple(system.controllers)
+    elif machine.controller is not None:
+        controllers = (machine.controller,)
+    else:
+        return {}
+    # By (role, qudit, place), the name of each named line, its place
+    # counted as in _placed_outputs.
+    named: dict[tuple[str, int, int], str] = {}
+    counts: dict[tuple[str, int], int] = {}
+    for controller in controllers:
+        for role, listed in (
+            ("drive", controller.drive_lines),
+            ("readout", controller.readout_lines),
+        ):
+            for line in listed:
+                name = getattr(line, "name", None)
+                for qudit in line.qudits:
+                    place = counts.get((role, qudit), 0)
+                    counts[role, qudit] = place + 1
+                    if name is not None:
+                        named[role, qudit, place] = name
+    found: dict[int, str] = {}
+    acquired = 0
+    for index, (role, reached) in enumerate(rows):
+        if role == "coupling":
+            continue
+        place = places[acquired] if acquired < len(places) else 0
+        acquired += 1
+        qudits = tuple(sorted(reached))
+        if qudits[0] >= 0:
+            name = named.get((role, qudits[0], place))
+            if name is not None:
+                found[index] = name
+    return found
+
+
 def _reached(quantum_system: QuantumSystem, qudits: tuple[int, ...]) -> Callable[[Any], Any] | None:
     """What a coupling line of *qudits* reaches in *quantum_system*: the
     tuning of one qudit, the control of the coupling of two; None for more,

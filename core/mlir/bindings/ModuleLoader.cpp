@@ -59,6 +59,7 @@
 #include "cudaq-pulse/Analysis/LineDelay.h"
 #include "cudaq-pulse/Analysis/LineTrace.h"
 #include "cudaq-pulse/Analysis/Timing.h"
+#include "cudaq-pulse/Analysis/CallTiming.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Passes.h"
@@ -123,12 +124,15 @@ private:
   mlir::ScopedDiagnosticHandler handler_;
 };
 
-/// Parse `text`, raising with the parser diagnostics on failure.
+/// Parse `text`, verified unless `verify` is false, raising with the
+/// parser's and the verifier's diagnostics on failure.
 mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
                                               mlir::MLIRContext *ctx,
-                                              const std::string &what) {
+                                              const std::string &what,
+                                              bool verify = true) {
   DiagnosticCollector diagnostics(ctx);
-  auto module = mlir::parseSourceString<mlir::ModuleOp>(text, ctx);
+  mlir::ParserConfig config(ctx, verify);
+  auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config);
   if (!module) {
     // A module that takes an expectation, read again by the caller in a
     // context with the simulation dialect.
@@ -157,9 +161,11 @@ public:
   /// so is any operation with a symbol table of its own below the module,
   /// so every symbol is one of the module's own table.
   static constexpr int kMostNesting = 256;
-  static mlir::OwningOpRef<mlir::ModuleOp>
-  parseForeign(const std::string &text, mlir::MLIRContext *ctx) {
-    auto source = parseModule(text, ctx, "load: cannot read the module");
+  static mlir::OwningOpRef<mlir::ModuleOp> parseForeign(const std::string &text,
+                                                        mlir::MLIRContext *ctx,
+                                                        bool verify = true) {
+    auto source =
+        parseModule(text, ctx, "load: cannot read the module", verify);
     // Depth first with an explicit stack: (operation, depth of its regions).
     llvm::SmallVector<std::pair<mlir::Operation *, int>> open;
     for (mlir::Operation &op : *source->getBody())
@@ -418,11 +424,11 @@ public:
   /// return, and no loop, schedule block or qudit of its own. With
   /// `copies`, for calls the schedule passes placed, it may be one of their
   /// copies for lines with a delay, which is placed.
-  static mlir::func::FuncOp calledFunction(mlir::ModuleOp source,
+  static mlir::func::FuncOp calledFunction(mlir::SymbolTable &source,
                                            const std::string &caller,
                                            const std::string &name,
                                            bool copies) {
-    auto callee = source.lookupSymbol<mlir::func::FuncOp>(name);
+    auto callee = source.lookup<mlir::func::FuncOp>(name);
     if (!callee || callee.isDeclaration())
       throw std::invalid_argument("load: " + caller + " calls " + name +
                                   ", which the module does not define");
@@ -447,6 +453,26 @@ public:
   /// period per loop around it, as every timed operation there has. A
   /// function a call runs is `called`: it has no loop, and its calls take the
   /// periods of the call it is written for.
+  /// Refuses `call`, about to be written out of `entry`, where it states a
+  /// length shorter than the function it runs (of `source`): the verifier
+  /// leaves that to the load for a call that passes numbers, which may time
+  /// its function for them.
+  static void refuseShorter(pulse::CallOp call, mlir::ModuleOp source,
+                            const std::string &entry) {
+    std::optional<int64_t> stated = call.getDurationCycles();
+    if (!stated)
+      return;
+    auto runs = source.lookupSymbol<mlir::func::FuncOp>(call.getCallee());
+    auto length =
+        runs ? runs->getAttrOfType<mlir::IntegerAttr>(pulse::kLengthCyclesAttr)
+             : mlir::IntegerAttr();
+    if (length && *stated < length.getInt())
+      throw std::invalid_argument(
+          "load: " + entry + " calls " + shownName(call.getCallee()) + " for " +
+          std::to_string(*stated) + " cycles, and it is " +
+          std::to_string(length.getInt()) + " cycles long");
+  }
+
   static void refuseUnplaced(pulse::CallOp call, const std::string &caller,
                              bool called) {
     std::string callee = call.getCallee().str();
@@ -523,7 +549,7 @@ public:
   /// being counted: one met again calls itself. A function counted before
   /// is not counted again, and is held to the same bounds from what was
   /// kept of it: how deep its calls go below it, and how deep they nest.
-  static Written writtenBy(mlir::ModuleOp source, const std::string &caller,
+  static Written writtenBy(mlir::SymbolTable &source, const std::string &caller,
                            const std::string &name,
                            llvm::StringMap<Written> &known,
                            llvm::SmallVectorImpl<std::string> &open,
@@ -579,6 +605,8 @@ public:
                   mlir::func::FuncOp main, const std::string &entry) {
     llvm::StringSet<> kept;
     llvm::SmallVector<mlir::func::FuncOp> open{main};
+    // Each function looked up once, in one table of the module.
+    mlir::SymbolTable symbols(source);
     while (!open.empty()) {
       mlir::func::FuncOp function = open.pop_back_val();
       std::string caller =
@@ -587,7 +615,7 @@ public:
         std::string name = call.getCallee().str();
         if (!kept.insert(name).second)
           return;
-        auto callee = source.lookupSymbol<mlir::func::FuncOp>(name);
+        auto callee = symbols.lookup<mlir::func::FuncOp>(name);
         if (!callee || callee.isDeclaration())
           throw std::invalid_argument("load: " + caller + " calls " + name +
                                       ", which the module does not define");
@@ -623,10 +651,17 @@ public:
       return false;
     llvm::StringMap<Written> counts;
     int64_t written = 0;
+    // Each function looked up once, in one table of the module.
+    mlir::SymbolTable symbols(source);
     for (pulse::CallOp call : calls) {
       refuseUnplaced(call, entry, /*called=*/false);
+      // As written from the source: a call is held to its function's length
+      // here (stateCallLengths holds the calls kept to be timed; the schedule
+      // passes give a call its function's length).
+      if (!present)
+        refuseShorter(call, source, entry);
       llvm::SmallVector<std::string> open{entry};
-      Written below = writtenBy(source, entry, call.getCallee().str(), counts,
+      Written below = writtenBy(symbols, entry, call.getCallee().str(), counts,
                                 open, present);
       if (regionsAround(call) + below.nesting > kMostNesting - 2)
         refuseNesting(entry);
@@ -644,7 +679,7 @@ public:
             "loaded function takes");
       if (!present)
         module.push_back(
-            source.lookupSymbol<mlir::func::FuncOp>(counted.getKey())->clone());
+            symbols.lookup<mlir::func::FuncOp>(counted.getKey())->clone());
     }
     DiagnosticCollector diagnostics(ctx_);
     // Each called function keeps the rules for one (its results continue
@@ -668,11 +703,9 @@ public:
 
   /// The name the module gives each link it states (`classical.links`), by
   /// link id; a link without a name is absent.
-  std::map<int64_t, std::string> load_link_names(const std::string &text) {
-    auto source = parseForeign(text, ctx_);
+  std::map<int64_t, std::string> load_link_names(mlir::ModuleOp source) {
     std::map<int64_t, std::string> out;
-    auto links = source->getOperation()->getAttrOfType<mlir::DictionaryAttr>(
-        "classical.links");
+    auto links = source->getAttrOfType<mlir::DictionaryAttr>("classical.links");
     if (!links)
       return out;
     for (mlir::NamedAttribute entry : links) {
@@ -735,8 +768,7 @@ public:
   /// The classical functions a module declares, in its order: name, dispatch
   /// key, link, argument and result descriptors, (min, nominal, max) latency
   /// in ns, mode, submit policy, timeout, deadline and reaction deadline.
-  std::vector<LoadedCallable> load_callables(const std::string &text) {
-    auto source = parseForeign(text, ctx_);
+  std::vector<LoadedCallable> load_callables(mlir::ModuleOp source) {
     auto strings = [](mlir::ArrayAttr values) {
       std::vector<std::string> out;
       for (mlir::Attribute value : values)
@@ -748,7 +780,7 @@ public:
                    : std::nullopt;
     };
     std::vector<LoadedCallable> out;
-    for (mlir::Operation &op : *source->getBody())
+    for (mlir::Operation &op : *source.getBody())
       if (auto fn = mlir::dyn_cast<classical::CallableOp>(op))
         out.emplace_back(
             fn.getSymName().str(), static_cast<int64_t>(fn.getDispatchKey()),
@@ -762,13 +794,7 @@ public:
     return out;
   }
 
-  /// The module as load_function() reads it: parsed, and held to the
-  /// bounds parseForeign() sets.
-  mlir::OwningOpRef<mlir::ModuleOp> parse(const std::string &text) {
-    return parseForeign(text, ctx_);
-  }
-
-  /// `source` (a module parse() gave, which this takes and changes) loaded
+  /// `source` (a module read() gave, which this takes and changes) loaded
   /// as `entry`: see loader::function().
   mlir::OwningOpRef<mlir::ModuleOp>
   load_function(mlir::OwningOpRef<mlir::ModuleOp> source,
@@ -918,19 +944,32 @@ public:
     module->push_back(main);
     // What the calls wrote starts a call's start later, each level adding
     // its own: it is held to the range again.
-    bool keepsCalls = false, wrote = false;
+    bool keepsCalls = false, wrote = false, written = false;
     if (!schedule.empty())
       keepsCalls = keepCalled(*source, *module, main, entry);
+    else if (putIn && holdsCall(main)) [[unlikely]]
+      // As written, with values put in: the calls are kept until each runs
+      // its function timed for the numbers it passes (below).
+      written = keepCalled(*source, *module, main, entry);
     else
       wrote = writeCalls(*source, *module, main, entry);
     // A value a call passes on reaches the lengths of the operations it
     // wrote: they are folded too, and the marks of the values go.
     if (putIn)
-      putInLengths(main, entry, wrote, keepsCalls);
+      putInLengths(main, entry, wrote, keepsCalls || written);
     // A call that gives a function it runs another length than the one the
     // function is timed at runs its copy timed for that length.
-    if (keepsCalls)
+    if (keepsCalls || written)
       retimeCalled(*module, main, copies);
+    if (written) {
+      // Each call keeps the start it states and lasts what it runs, then is
+      // written out as a call the passes placed is.
+      stateCallLengths(*module, main, entry);
+      restoreArguments(*module);
+      wrote = writeCalls(*module, *module, main, entry);
+      if (putIn)
+        putInLengths(main, entry, wrote, /*kept=*/false);
+    }
     if (wrote)
       refuseUnsupported(main, /*called=*/false, /*written=*/true);
     // One walk finds the links the function gets and what its lines, tones,
@@ -1384,6 +1423,120 @@ public:
         symbols.erase(function);
   }
 
+  /// Whether `function` holds a pulse.call.
+  static bool holdsCall(mlir::func::FuncOp function) {
+    return function
+        .walk([](pulse::CallOp) { return mlir::WalkResult::interrupt(); })
+        .wasInterrupted();
+  }
+
+  /// For a function loaded as written whose calls run the functions
+  /// retimeCalled chose: a call that states its start alone lasts the
+  /// length of the function it runs; a call that runs a copy timed for the
+  /// numbers it passes and states its length states the copy's, else it is
+  /// refused naming both. A call that runs its function as written keeps
+  /// the length it states.
+  /// The name of the definition a callee or its copy is named after: its
+  /// name without the digests (`.` and 8 hex digits) its making added.
+  static std::string shownName(llvm::StringRef name) {
+    while (name.size() > 9 && name[name.size() - 9] == '.' &&
+           llvm::all_of(name.take_back(8), llvm::isHexDigit))
+      name = name.drop_back(9);
+    return name.str();
+  }
+
+  [[gnu::cold, gnu::noinline]] static void
+  stateCallLengths(mlir::ModuleOp module, mlir::func::FuncOp main,
+                   const std::string &entry) {
+    mlir::SymbolTable symbols(module);
+    main.walk([&](pulse::CallOp call) {
+      auto runs = symbols.lookup<mlir::func::FuncOp>(call.getCallee());
+      if (!runs || !call.getStartCycles())
+        return;
+      auto length =
+          runs->getAttrOfType<mlir::IntegerAttr>(pulse::kLengthCyclesAttr);
+      if (!length)
+        return;
+      std::optional<int64_t> stated = call.getDurationCycles();
+      if (!stated) {
+        call.setDurationCycles(length.getInt());
+        return;
+      }
+      // A copy for the numbers is named after the function it was made of
+      // and a digest; the function as written keeps its own name.
+      bool copied =
+          runs->hasAttr(kArgumentOfAttr) ||
+          llvm::any_of(runs.getBody().front(), [](mlir::Operation &op) {
+            return op.hasAttr(kArgumentOfAttr);
+          });
+      if (!copied && *stated < length.getInt())
+        throw std::invalid_argument(
+            "load: " + entry + " calls " + shownName(call.getCallee()) +
+            " for " + std::to_string(*stated) + " cycles, and it is " +
+            std::to_string(length.getInt()) + " cycles long");
+      if (copied && *stated != length.getInt())
+        throw std::invalid_argument(
+            "load: " + entry + " calls " + shownName(call.getCallee()) +
+            ", which lasts " + std::to_string(length.getInt()) +
+            " cycles with the numbers the call passes, and the call states " +
+            "duration_cycles = " + std::to_string(*stated) +
+            "; state its start alone, or the length it lasts");
+    });
+    // Each call keeps the start it states: what follows a call on one of
+    // its lines starts no earlier than the call now ends.
+    std::string named = entry;
+    main.walk([&](mlir::Operation *op) {
+      std::optional<int64_t> start;
+      if (auto call = mlir::dyn_cast<pulse::CallOp>(op))
+        start = call.getStartCycles();
+      else
+        start = pulse::calls::startCycles(op);
+      if (!start || !pulse::calls::periodCycles(op).empty())
+        return;
+      for (mlir::Value operand : op->getOperands()) {
+        auto before = operand.getDefiningOp<pulse::CallOp>();
+        if (!before || before->getBlock() != op->getBlock() ||
+            !before.getStartCycles() || !before.getDurationCycles() ||
+            !before.getPeriodCycles().empty())
+          continue;
+        int64_t end = *before.getStartCycles() + *before.getDurationCycles();
+        if (*start >= end)
+          continue;
+        // The values the call passes that time what it runs.
+        std::string values;
+        for (mlir::Value argument : before.getArgs()) {
+          mlir::Operation *made = argument.getDefiningOp();
+          auto mark = made ? made->getAttrOfType<mlir::StringAttr>(kValueOfAttr)
+                           : mlir::StringAttr();
+          if (!mark)
+            continue;
+          std::string number;
+          llvm::raw_string_ostream os(number);
+          if (auto value = made->getAttrOfType<mlir::IntegerAttr>("value"))
+            os << value.getInt();
+          else if (auto real = made->getAttrOfType<mlir::FloatAttr>("value"))
+            os << real.getValueAsDouble();
+          values += (values.empty() ? " with " : ", ") + mark.getValue().str() +
+                    " = " + number;
+        }
+        std::string what =
+            mlir::isa<pulse::CallOp>(op)
+                ? "the call of " +
+                      shownName(mlir::cast<pulse::CallOp>(op).getCallee())
+                : "a '" + op->getName().getStringRef().str() + "'";
+        throw std::invalid_argument(
+            "load: " + named + " calls " + shownName(before.getCallee()) +
+            " at cycle " + std::to_string(*before.getStartCycles()) +
+            ", which lasts " + std::to_string(*before.getDurationCycles()) +
+            " cycles" + values + ", until cycle " + std::to_string(end) +
+            ", and " + what + " that follows it on one of its lines starts " +
+            "at cycle " + std::to_string(*start) +
+            ": a call loaded as written keeps the start it states (load with "
+            "schedule= to place it again)");
+      }
+    });
+  }
+
   /// Once the calls are placed: each number retimeCalled put into a copy
   /// (and into the copies the passes made of it) is the copy's argument
   /// again. Whether any was.
@@ -1601,6 +1754,12 @@ public:
   /// length changed; a function with a branch whose lengths change is
   /// refused.
   static bool retime(mlir::func::FuncOp function) {
+    // A line, a coupling line's included, or a tone: what an op's end is
+    // followed on.
+    auto followed = [](mlir::Type type) {
+      return pulse::isLinearPulseType(type) ||
+             mlir::isa<pulse::CouplingLineType>(type);
+    };
     mlir::Block &body = function.getBody().front();
     // By line or tone: (its end as written, its end now).
     llvm::DenseMap<mlir::Value, std::pair<int64_t, int64_t>> ends;
@@ -1618,7 +1777,7 @@ public:
       // tones alone: a tone follows its line, which may have moved since).
       int64_t was = 0, latest = 0, moved = INT64_MIN, toneMoved = INT64_MIN;
       for (mlir::Value operand : op.getOperands())
-        if (pulse::isLinearPulseType(operand.getType())) {
+        if (followed(operand.getType())) {
           auto [before, after] = endOf(operand);
           was = std::max(was, before);
           latest = std::max(latest, after);
@@ -1628,8 +1787,8 @@ public:
         }
       if (moved == INT64_MIN)
         moved = toneMoved == INT64_MIN ? 0 : toneMoved;
-      std::optional<int64_t> start = pulse::startCycles(&op);
-      std::optional<int64_t> duration = pulse::durationCycles(&op);
+      std::optional<int64_t> start = pulse::calls::startCycles(&op);
+      std::optional<int64_t> duration = pulse::calls::durationCycles(&op);
       std::pair<int64_t, int64_t> end{was, latest};
       if (start && duration) {
         std::optional<int64_t> cycles;
@@ -1637,22 +1796,24 @@ public:
           cycles = lengthOf(drive.getPulse());
         else if (auto readout = mlir::dyn_cast<pulse::ReadoutOp>(op))
           cycles = lengthOf(readout.getPulse());
-        else if (auto wait = mlir::dyn_cast<pulse::WaitOp>(op))
+        else if (auto wait = mlir::dyn_cast<pulse::WaitOp>(op)) {
           if (auto made =
                   wait.getDuration().getDefiningOp<pulse::DurationFromIntOp>())
             cycles = lengthOf(made.getCycles());
+        } else if (auto baseband = mlir::dyn_cast<pulse::DriveBasebandOp>(op))
+          cycles = lengthOf(baseband.getPulse());
         int64_t length = cycles ? *cycles : *duration;
         if (moved || length != *duration) {
           changed = true;
-          pulse::setTiming(&op, *start + moved, length,
-                           pulse::periodCycles(&op));
+          pulse::calls::setTiming(&op, *start + moved, length,
+                                  pulse::calls::periodCycles(&op));
         }
         end = {*start + *duration, *start + moved + length};
         written = std::max(written, end.first);
         now = std::max(now, end.second);
       }
       for (mlir::Value result : op.getResults())
-        if (pulse::isLinearPulseType(result.getType()))
+        if (followed(result.getType()))
           ends[result] = end;
     }
     if (!changed)
@@ -2157,13 +2318,22 @@ PyObject *tupleOf(std::initializer_list<PyObject *> items) {
 
 } // namespace
 
-PyObject *callables(mlir::MLIRContext *ctx, PyObject *module) {
+mlir::OwningOpRef<mlir::ModuleOp> read(mlir::MLIRContext *ctx, PyObject *module,
+                                       bool verify) {
   std::string text = bytesOf(module);
-  std::vector<Loader::LoadedCallable> rows;
-  {
-    Released released;
-    rows = Loader(ctx).load_callables(text);
-  }
+  Released released;
+  return Loader::parseForeign(text, ctx, verify);
+}
+
+void verify(mlir::ModuleOp module) {
+  DiagnosticCollector diagnostics(module.getContext());
+  if (mlir::failed(mlir::verify(module)))
+    diagnostics.fail("load: cannot read the module");
+}
+
+PyObject *callables(mlir::ModuleOp module) {
+  std::vector<Loader::LoadedCallable> rows =
+      Loader(module.getContext()).load_callables(module);
   Owned list(PyList_New(static_cast<Py_ssize_t>(rows.size())));
   if (!list.object)
     return nullptr;
@@ -2185,13 +2355,9 @@ PyObject *callables(mlir::MLIRContext *ctx, PyObject *module) {
   return list.release();
 }
 
-PyObject *linkNames(mlir::MLIRContext *ctx, PyObject *module) {
-  std::string text = bytesOf(module);
-  std::map<int64_t, std::string> names;
-  {
-    Released released;
-    names = Loader(ctx).load_link_names(text);
-  }
+PyObject *linkNames(mlir::ModuleOp module) {
+  std::map<int64_t, std::string> names =
+      Loader(module.getContext()).load_link_names(module);
   Owned table(PyDict_New());
   if (!table.object)
     return nullptr;
@@ -2270,18 +2436,10 @@ std::string entryOf(PyObject *entry, std::string &schedule, GivenValues &given,
   return textOf(PyTuple_GetItem(entry, 0));
 }
 
-mlir::OwningOpRef<mlir::ModuleOp> parsed(mlir::MLIRContext *ctx,
-                                         PyObject *module) {
-  std::string text = bytesOf(module);
-  Released released;
-  return Loader(ctx).parse(text);
-}
-
 mlir::OwningOpRef<mlir::ModuleOp>
-function(mlir::MLIRContext *ctx, PyObject *module, PyObject *entry,
+function(mlir::OwningOpRef<mlir::ModuleOp> module, PyObject *entry,
          double clockGHz, int64_t qudits, PyObject *latencies, PyObject *keys,
-         PyObject *devices, mlir::OwningOpRef<mlir::ModuleOp> source) {
-  std::string text = source ? std::string() : bytesOf(module);
+         PyObject *devices) {
   std::string schedule;
   GivenValues given;
   bool copies = false;
@@ -2306,12 +2464,10 @@ function(mlir::MLIRContext *ctx, PyObject *module, PyObject *entry,
     links[integerOf(key)] = integerOf(value);
   });
   Released released;
-  Loader loader(ctx);
-  // A module parsed before comes as a copy: the load changes what it reads.
-  mlir::OwningOpRef<mlir::ModuleOp> read =
-      source ? std::move(source) : loader.parse(text);
-  return loader.load_function(std::move(read), name, clockGHz, qudits, stated,
-                              dispatch, links, schedule, given, copies);
+  mlir::MLIRContext *ctx = module->getContext();
+  return Loader(ctx).load_function(std::move(module), name, clockGHz, qudits,
+                                   stated, dispatch, links, schedule, given,
+                                   copies);
 }
 
 bool writeCalls(mlir::MLIRContext *ctx, mlir::ModuleOp module) {

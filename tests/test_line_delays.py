@@ -623,3 +623,56 @@ def test_a_call_is_scheduled_again_only_for_lines_the_control_system_lists():
     two = pulse.compile(for_any, control_system=machine)
     assert [e.start for e in two.lower(Q[0], Q[1]).schedule][1] == 100 + 100
     assert [e.start for e in two.lower(Q[2], Q[3]).schedule][1] == 100 + 300
+
+
+@pulse.kernel
+def borrowed_tone(q, r):
+    d = get_drive_line(q)
+    e = get_drive_line(r)
+    drive(e, square(40, 0.1), tone=d.tone)
+    shift_phase(d.tone, 0.5)
+    drive(d, square(40, 0.1))
+
+
+@pulse.kernel(unroll_threshold=0)
+def borrowed_tone_rounds(q, r):
+    d = get_drive_line(q)
+    e = get_drive_line(r)
+    for _ in range(4):
+        drive(e, square(40, 0.1), tone=d.tone)
+        drive(d, square(40, 0.1))
+
+
+@pulse.kernel(schedule="asap")
+def borrowed_tone_block(q, r):
+    d = get_drive_line(q)
+    e = get_drive_line(r)
+    drive(e, square(40, 0.1), tone=d.tone)
+
+
+@pulse.kernel
+def borrowed_tone_after_block(q, r):
+    d = get_drive_line(q)
+    borrowed_tone_block(q, r)
+    drive(d, square(40, 0.1))
+
+
+@pytest.mark.parametrize(
+    ("kernel", "schedule"),
+    [
+        (kernel, schedule)
+        for kernel in (borrowed_tone, borrowed_tone_rounds, borrowed_tone_after_block)
+        for schedule in ("asap", "alap", "rcp", "alap_rcp")
+        # rcp and alap_rcp refuse a kernel called with its own schedule=.
+        if kernel is not borrowed_tone_after_block or schedule in ("asap", "alap")
+    ],
+)
+def test_a_tone_driven_on_lines_of_other_delays_keeps_its_pulses_apart(kernel, schedule):
+    # Qudit 1's drive line is 7 cycles late, so qudit 0's tone played there
+    # ends 7 cycles later than placed. Every drive plays that tone.
+    machine = _delayed({("drive", 1): 3.5})
+    lowered = pulse.compile(kernel, schedule=schedule, control_system=machine).lower(Q[0], Q[1])
+    drives = sorted((e.start_cycles, e.start_cycles + e.duration_cycles) for e in lowered.schedule)
+    assert all(end <= start for (_, end), (start, _) in zip(drives, drives[1:], strict=False))
+    if kernel is borrowed_tone and schedule == "asap":
+        assert _starts(lowered) == [(1, 7), (0, 47)]

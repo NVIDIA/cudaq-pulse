@@ -21,7 +21,7 @@ For everyone. New here? Start with :doc:`../../getting_started`, then
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Several Qubits: Registers, Sync and Scheduling
       :link: ../several_qubits
@@ -32,7 +32,7 @@ For everyone. New here? Start with :doc:`../../getting_started`, then
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
 A card whose last line names one target leads to a tutorial of that
 target. A

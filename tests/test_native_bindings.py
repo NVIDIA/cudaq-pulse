@@ -22,17 +22,17 @@ def _public(cls):
 def test_module_builder_exposes_only_the_packed_decoder_and_the_loaders():
     assert _public(native.PulseModuleBuilder) == {
         "build_from_packed",
-        # A kept module, or the module parsed again once its context is retired.
+        # Whether a module read_module read is in the context loads use now.
         "held_here",
         "load",
         "load_callables",
         "load_function",
-        # load_function of a kept module, without parsing it again.
+        # load_function of a copy of a module read_module read, which it keeps.
         "load_function_from",
         "load_link_names",
         "load_submissions",
-        # Reads a module once for a load that rebinds values.
-        "parse_foreign",
+        # Reads a module once: parsed, its definitions resolved, verified.
+        "read_module",
     }
 
 

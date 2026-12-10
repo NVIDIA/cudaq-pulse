@@ -37,12 +37,28 @@ def page():
         printed = [line.rstrip() for line in out.getvalue().splitlines()]
         assert printed == (shown or []), f"block {number}: printed {printed!r}, shows {shown!r}"
         checked += shown is not None
-    assert checked == 2
+    assert checked == 3
     return namespace
 
 
 def test_the_page_runs_and_prints_what_it_shows(page):
-    assert {"system", "program"} <= page.keys()
+    assert {"device", "system", "program"} <= page.keys()
+
+
+def test_the_shot_loads_the_same_on_the_kernels_and_on_the_texts(page):
+    import cudaq_pulse as pulse
+
+    def schedule(system):
+        program = pulse.load(
+            page["SHOT"],
+            entry="shot",
+            qudits=[system.qudits[0]],
+            schedule="asap",
+            values={"q0.x_amplitude": 0.25, "q0.readout_amplitude": 0.1},
+        )
+        return [(e.kind, e.start_cycles, e.duration_cycles) for e in program.schedule]
+
+    assert schedule(page["device"]) == schedule(page["system"])
 
 
 def test_the_callee_the_page_shows_is_the_one_made_of_its_x(page):

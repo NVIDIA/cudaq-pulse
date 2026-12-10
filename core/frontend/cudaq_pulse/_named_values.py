@@ -151,6 +151,27 @@ class _LoadedChecked(_CheckedPerCall):
         return self._accept(_viewed(ScheduledKernel.bind(self, values)))
 
 
+# By type of program: the slots ``loaded`` copies to the loaded function,
+# all but those often unset: what a program keeps for itself between calls
+# (``_pickling._KEPT``), and ``_arity``, which a generic module's first bind
+# sets.
+_COPIED: dict[type, tuple[str, ...]] = {}
+
+
+def _copied(cls: type) -> tuple[str, ...]:
+    names = _COPIED.get(cls)
+    if names is None:
+        from ._pickling import _KEPT
+
+        found: list[str] = []
+        for klass in cls.__mro__:
+            slots = getattr(klass, "__slots__", ())
+            found.extend(name for name in ((slots,) if isinstance(slots, str) else slots))
+        names = tuple(name for name in found if name not in _KEPT and name != "_arity")
+        _COPIED[cls] = names
+    return names
+
+
 def loaded(
     program: ScheduledKernel,
     given: Mapping[str, int | float],
@@ -162,19 +183,24 @@ def loaded(
     it keeps none. *read* is what ``load`` read of the module, when it
     scheduled the function: a rebind loads it again from that."""
     cls: type[ScheduledKernel]
-    if isinstance(program, _CheckedPerCall):
+    if type(program) is _CheckedPerCall:
         cls = _LoadedChecked
+    elif isinstance(program, _CheckedPerCall):
+        # One that holds a coupling line keeps its own check of each call:
+        # the walks of the other check refuse it.
+        from ._coupling_limits import _CoupledPerCall, _LoadedCoupled
+
+        cls = _LoadedCoupled if isinstance(program, _CoupledPerCall) else _LoadedChecked
     elif isinstance(program, _ClockedLowered):
         cls = _LoadedClocked
     else:
         cls = _Loaded
     generic: Any = cls.__new__(cls)
-    for klass in type(program).__mro__:
-        for name in getattr(klass, "__slots__", ()):
-            try:
-                setattr(generic, name, getattr(program, name))
-            except AttributeError:
-                pass
+    for name in _copied(type(program)):
+        try:
+            setattr(generic, name, getattr(program, name))
+        except AttributeError:
+            pass
     generic._fixed = {name: number for name, number in given.items() if name not in kept}
     generic._reload = read
     if not kept:

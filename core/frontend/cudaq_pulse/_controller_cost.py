@@ -149,6 +149,8 @@ class FunctionCost:
 
     @property
     def runs_on_processor(self) -> bool:
+        """Whether the body can run on a processor: true when ``violations``
+        is empty."""
         return not self.violations
 
     def processor_cycles(self, cycles_per_op: OpCycles, loops: bool) -> int:

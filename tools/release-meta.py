@@ -52,6 +52,13 @@ def release_version(tag: str) -> tuple[str, bool]:
 
 def main() -> int:
     args = sys.argv[1:]
+    if any(arg in ("-h", "--help") for arg in args):
+        print(__doc__)
+        return 0
+    for arg in args:
+        if arg.startswith("-") and arg != "--prerelease":
+            print(f"error: unrecognized option {arg!r}", file=sys.stderr)
+            return 2
     prerelease_only = "--prerelease" in args
     tags = [a for a in args if a != "--prerelease"]
     if len(tags) != 1:

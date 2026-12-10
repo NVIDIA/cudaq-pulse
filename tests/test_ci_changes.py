@@ -5,6 +5,7 @@ conditions the workflows put on their jobs, and the summary that holds a run
 to them, tools/ci-ok.py (source tree only)."""
 
 import importlib.util
+import io
 import itertools
 import json
 import os
@@ -28,6 +29,50 @@ def _classify(paths):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.classify(paths)
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_classifier_prints_help_without_reading_stdin(flag, monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location("ci_changes", _TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    paths = io.StringIO("README.md\n")
+    monkeypatch.setattr(sys, "stdin", paths)
+    assert tool.main([flag]) == 0
+    output = capsys.readouterr()
+    assert "Usage:" in output.out and "--all" in output.out
+    assert output.err == "" and paths.tell() == 0
+
+
+@pytest.mark.parametrize("args", [["-x"], ["--all", "-x"]])
+def test_classifier_rejects_unknown_options_without_reading_stdin(args, monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location("ci_changes", _TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    paths = io.StringIO("README.md\n")
+    monkeypatch.setattr(sys, "stdin", paths)
+    assert tool.main(args) == 2
+    output = capsys.readouterr()
+    assert output.out == "" and paths.tell() == 0
+    assert len(output.err.splitlines()) == 1 and "-x" in output.err
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        ([], "native=false\npython=false\ndocs=true\n"),
+        (["--all"], "native=true\npython=true\ndocs=true\n"),
+    ],
+)
+def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, capsys):
+    spec = importlib.util.spec_from_file_location("ci_changes", _TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    paths = io.StringIO("README.md\n")
+    monkeypatch.setattr(sys, "stdin", paths)
+    assert tool.main(args) == 0
+    assert capsys.readouterr() == (expected, "")
+    assert (paths.tell() == 0) == bool(args)
 
 
 META, DOCS, PYTHON, NATIVE = (

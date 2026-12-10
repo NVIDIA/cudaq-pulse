@@ -875,7 +875,7 @@ def _slews(
     most = limits.slew
     assert most is not None
     per_sample = limits.rate_ghz
-    bound = f"the line plays at most {most:g} per ns ({limits.slew_by}.max_slew_per_ns)"
+    bound = f"the line drives at most {most:g} per ns ({limits.slew_by}.max_slew_per_ns)"
     ends: dict[int, list[_Played]] = {}
     starts: dict[int, list[_Played]] = {}
     for p in played:
@@ -1009,7 +1009,7 @@ def _together(
             continue
         others = sorted(lines[n]["qudit"] for n in chosen if n != number)
         named = _said(limits, number, line["qudit"])
-        bound = f"the line plays at most {limits.slew:g} per ns ({limits.slew_by}.max_slew_per_ns)"
+        bound = f"the line drives at most {limits.slew:g} per ns ({limits.slew_by}.max_slew_per_ns)"
         p.texts.append(
             (
                 f"{named}: the drive at ",

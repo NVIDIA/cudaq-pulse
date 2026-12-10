@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Say which CI jobs a change needs, from the paths it touches.
 
+Usage: python tools/ci-changes.py [--all]
+
 Reads the changed paths, one per line, from standard input and prints three
 lines, ``native=``, ``python=`` and ``docs=``, each ``true`` or ``false``:
 
@@ -99,6 +101,13 @@ def classify(paths: list[str]) -> dict[str, bool]:
 
 
 def main(argv: list[str]) -> int:
+    if any(arg in ("-h", "--help") for arg in argv):
+        print(__doc__)
+        return 0
+    for arg in argv:
+        if arg.startswith("-") and arg != "--all":
+            print(f"error: unrecognized option {arg!r}", file=sys.stderr)
+            return 2
     answers = classify([] if "--all" in argv else sys.stdin.read().splitlines())
     for name, value in answers.items():
         print(f"{name}={'true' if value else 'false'}")

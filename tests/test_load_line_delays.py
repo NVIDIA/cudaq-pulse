@@ -215,7 +215,9 @@ def test_a_change_after_a_pulse_on_a_less_delayed_line_is_made_where_compile_mak
     after it) and it is driven on qudit 0's line, 7 cycles late. Scheduled as
     written and loaded on the delayed control system, the change is made
     where compile makes it, once the tone's last pulse ends on qudit 1's
-    line: not where that pulse ends moved by qudit 0's delay."""
+    line: not where that pulse ends moved by qudit 0's delay. Compile starts
+    the drive on qudit 0's line once that pulse has ended, as played; the
+    loaded program keeps the later start its writer placed."""
     control = delayed(3.5, 0.0)
     text, qudits = as_written(compiled_on(tone_driven_elsewhere, delayed(0.0, 0.0), policy))
     loaded = pulse.load(text, entry="main", qudits=qudits, control_system=control)
@@ -225,9 +227,13 @@ def test_a_change_after_a_pulse_on_a_less_delayed_line_is_made_where_compile_mak
         found = re.findall(r"pulse\.shift_frequency [^\n]*start_cycles = (\d+)", program.mlir())
         return [int(start) for start in found]
 
+    def starts(program) -> list[tuple[int, int]]:
+        return [(e.qudit, e.start_cycles) for e in program.schedule]
+
     assert changes(compiled)
     assert changes(loaded) == changes(compiled)
-    assert seen(loaded) == seen(compiled)
+    assert starts(compiled) == [(1, 0), (0, 36)]
+    assert starts(loaded) == [(1, 0), (0, 43)]
 
 
 def test_a_schedule_that_reads_a_delayed_readout_too_early_is_refused():

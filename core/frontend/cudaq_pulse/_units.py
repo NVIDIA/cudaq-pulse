@@ -23,7 +23,7 @@ import math
 import numbers
 import sys
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
 
 from ._errors import InvalidTypeError, InvalidValueError
 
@@ -58,6 +58,34 @@ def _exact(value: Any) -> tuple[int, int]:
     else:
         denominator *= 10**-shift
     return _reduced(numerator, denominator)
+
+
+# The shortest text that names numerator/denominator exactly: ``1.234567``,
+# ``20``, ``-2.5``, ``1e+291``. A value no decimal names exactly (a third) is
+# given as the float nearest it, as repr gives that float.
+def _decimal_text(numerator: int, denominator: int) -> str:
+    numerator, denominator = _reduced(numerator, denominator)
+    nearest = repr(numerator / denominator)
+    rest, twos, fives = denominator, 0, 0
+    while rest % 2 == 0:
+        rest //= 2
+        twos += 1
+    while rest % 5 == 0:
+        rest //= 5
+        fives += 1
+    if rest != 1:
+        return nearest
+    places = max(twos, fives)
+    digits = str(abs(numerator) * 10**places // denominator).rjust(places + 1, "0")
+    whole, fraction = digits[: len(digits) - places], digits[len(digits) - places :]
+    text = ("-" if numerator < 0 else "") + whole
+    if fraction:
+        text += "." + fraction.rstrip("0")
+    # The float's repr is shorter for a large or small power of ten, and is
+    # used only when it names this same value.
+    if len(nearest) < len(text) and _exact(float(nearest)) == (numerator, denominator):
+        return nearest
+    return text
 
 
 def _reduced(numerator: int, denominator: int) -> tuple[int, int]:
@@ -154,13 +182,32 @@ class Time(float):
         n, d = self._n, self._d
         for unit, scale in (("s", 10**9), ("ms", 10**6), ("us", 10**3)):
             if abs(n) >= scale * d:
-                return f"{n / (d * scale):g} {unit}"
-        return f"{n / d:g} ns"
+                return f"{_decimal_text(n, d * scale)} {unit}"
+        return f"{_decimal_text(n, d)} ns"
 
     __str__ = __repr__
 
     def __format__(self, spec: str) -> str:
         return repr(self) if not spec else float.__format__(self, spec)
+
+    def __round__(self, ndigits: SupportsIndex | None = None, /) -> NoReturn:
+        args = f"{self}" if ndigits is None else f"{self}, {ndigits}"
+        raise UnitError(
+            f"round({args}) would give a bare number, which a duration reads as clock cycles; "
+            "use pulse.round_duration(line, t) in a kernel or float(t) for nanoseconds"
+        )
+
+    def __floor__(self) -> NoReturn:
+        raise UnitError(
+            f"floor({self}) would give a bare number, which a duration reads as clock cycles; "
+            "use pulse.round_duration(line, t) in a kernel or float(t) for nanoseconds"
+        )
+
+    def __ceil__(self) -> NoReturn:
+        raise UnitError(
+            f"ceil({self}) would give a bare number, which a duration reads as clock cycles; "
+            "use pulse.round_duration(line, t) in a kernel or float(t) for nanoseconds"
+        )
 
     # ── Arithmetic that keeps the unit ──────────────────────────────────
 

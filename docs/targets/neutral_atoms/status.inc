@@ -29,15 +29,43 @@
      - Built
      - ``ResidualZZ((a, b), rate_hz=V, levels=(2, 2))``;
        :example:`neutral_atom/rydberg_blockade.py`.
+   * - Atoms of two levels, ground and Rydberg, at the sites of the system,
+       with a van der Waals interaction between Rydberg levels
+     - Built
+     - ``NeutralAtomModel(c6_hz_um6=...)``, the pair terms read from the
+       sites; on the CPU. :example:`neutral_atom/van_der_waals_blockade.py`.
+   * - Sites, the site each atom starts at, and zones as named sets of sites
+     - Built
+     - ``pulse.quantum_system(..., sites=..., zones=...)`` and
+       ``PhysicalQudit(..., site=k)``; zones are plain data.
+   * - Imaging the atoms
+     - Built
+     - ``FluorescenceReadout(error_1to0=..., error_0to1=...)``, a readout
+       reported through its two assignment errors.
+   * - A shipped system: an array of atoms in a row or on a grid
+     - Built
+     - ``pulse.quantum_system("atom_array:N")`` (``"atom_array:N:grid"``),
+       or ``quantum_systems.neutral_atom.atom_array(n)``, with illustrative
+       values; :doc:`/targets/neutral_atoms/atom_array`.
    * - How fast a drive line's output may change
      - Built
      - ``DriveLine(i, max_slew_per_ns=...)`` or the controller's
        ``max_slew_per_ns``; :example:`neutral_atom/drive_line_slew.py`.
+   * - The controller's lines: the global laser, a deflector's spot on
+       each atom, moving tweezers and the camera
+     - Built
+     - A broadcast ``DriveLine``, named ``DriveLine(k, name=...)`` lines, a
+       ``MoveLine`` subclass carrying atoms between the system's sites
+       (compiled and scheduled; no export) and one ``ReadoutLine``;
+       :example:`neutral_atom/control_electronics.py`.
 
 Coming next, with no date given:
 
-- a model of its own, ``NeutralAtomModel`` (today an atom is simulated
-  under ``TransmonModel``);
-- sites and zones, and moving atoms between them;
-- fluorescence readout;
-- a shipped neutral-atom system, and its page.
+- ``NeutralAtomModel`` with three levels per atom, a qubit and its Rydberg
+  level (today an atom of three levels is simulated under ``TransmonModel``);
+- drive and readout lines that reach a zone, a deflector line that
+  several atoms share beside the global laser, and an export of moves;
+- a detuning that changes during a drive, and one that differs from atom
+  to atom;
+- for many atoms, dropping the states a blockade makes unreachable;
+- an atom lost from its trap while it is imaged;

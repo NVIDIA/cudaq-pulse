@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from functools import partial
 from itertools import repeat
-from operator import attrgetter, itemgetter
+from operator import attrgetter, itemgetter, methodcaller
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -1079,11 +1079,15 @@ class Controller:
     allowed.
     ``max_pulses``: the drives and readouts of one program; a controller
     that supports ``"loop"`` holds a rolled loop's body once.
-    ``max_instructions``: the operations one program may hold, as the
-    kernel traces them (``None``: no limit). An unrolled loop holds its
-    body once per iteration, a rolled one once; tracing stops when the
-    program grows past the limit, and the error names the loop that
-    unrolled it. Exports list it among the limits only when it is set.
+    ``max_instructions``: the instructions one program may hold
+    (``None``: no limit): the events the controller's export lists, each
+    drive, readout, wait, sync, submission and answer it takes part in and
+    each change of a tone's phase or frequency the export lists apart from
+    a drive (most are folded into the next drive), every execution of each; a
+    controller that supports ``"loop"`` holds a rolled loop's body once.
+    The scheduled program is counted, compiled or loaded alike, and one
+    with more is a ``ControllerLimitError``. Exports list it among the
+    limits only when it is set.
     ``max_program_duration``: the longest program the controller runs, a
     time or a number of ns (``None``: no limit). The scheduled program,
     to the end of its last operation on the controller's lines (line delays
@@ -1094,12 +1098,11 @@ class Controller:
     call). A wait whose length is known only when the program runs counts at
     its highest length for the lines it holds back, and is a compile error
     where it has no highest, as is a blocking classical call that an
-    operation on those lines follows. When the module is built the compiler
-    also sums the
-    traced program op after op, every iteration of its loops, and refuses it
-    where the sum passes the limit times the lines the program takes: no
-    schedule of it fits then. Without the limit, a program may last up to
-    2**60 cycles. Exports list it only when it is set.
+    operation on those lines follows. A call whose float wait lengths take
+    the program past it is an ``InvalidValueError`` at the call, in the
+    same words.
+    Without the limit, a program may last up to 2**60 cycles.
+    Exports list it only when it is set.
     ``max_fine_delay_ns``: the longest delay, below one grid step, each line
     can add to its output (0: none), a time or a number of ns; it plays the
     part of a line's calibrated delay (``DriveLine``, ``ReadoutLine``) that
@@ -1350,8 +1353,16 @@ class Controller:
                 raise InvalidValueError(
                     f"Controller.{name} must be a bool, got {getattr(self, name)!r}"
                 )
-        if self.clock_ghz is not None and not self.clock_ghz > 0:
-            raise InvalidValueError(f"Controller.clock_ghz must be positive, got {self.clock_ghz}")
+        clock = self.clock_ghz
+        if clock is not None:
+            if isinstance(clock, bool) or not isinstance(clock, numbers.Real):
+                raise InvalidTypeError(
+                    f"Controller.clock_ghz must be a positive number or None, got {clock!r}"
+                )
+            if not (math.isfinite(clock) and clock > 0):
+                raise InvalidValueError(
+                    f"Controller.clock_ghz must be a positive number or None, got {clock!r}"
+                )
         from .controller import WaveformMemoryScope
 
         try:
@@ -3574,7 +3585,7 @@ _QUDIT_FIELDS = (
     "thermal_population",
 )
 # Written only when a qudit gives them.
-_QUDIT_EXTRAS = ("calibrations", "metadata")
+_QUDIT_EXTRAS = ("calibrations", "metadata", "site")
 _COUPLING_FIELDS = ("qudits", "strength_hz", "calibrations")
 _RESIDUAL_ZZ_FIELDS = ("qudits", "rate_hz")
 # The keys an entry must give, with the fix for each.
@@ -3615,12 +3626,30 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _component_kinds() -> dict[str, Mapping[str, type[Any]]]:
+def _atoms(load: bool) -> Any:
+    """The neutral-atom module, loaded when *load* is true; else the module
+    if a program has loaded it, or None: a value of its types exists only
+    once it is loaded, so a file without atoms never loads it."""
+    import sys
+
+    module = sys.modules.get(f"{__package__}.quantum_systems.neutral_atom")
+    if module is None and load:
+        from .quantum_systems import neutral_atom as module
+    return module
+
+
+def _component_kinds(load: bool = False) -> dict[str, Mapping[str, Any]]:
     """The modality components of a qudit a system file holds, by the member
-    they set and the kind it writes."""
+    they set and the kind it writes; with *load*, the neutral-atom ones are
+    loaded (else ``None`` until a program loads them)."""
     from .quantum_systems.base import _DRIVE_KINDS, DispersiveReadout
 
-    return {"drive": _DRIVE_KINDS, "readout": {"dispersive": DispersiveReadout}}
+    atoms = _atoms(load)
+    fluorescence = None if atoms is None else atoms.FluorescenceReadout
+    return {
+        "drive": _DRIVE_KINDS,
+        "readout": {"dispersive": DispersiveReadout, "fluorescence": fluorescence},
+    }
 
 
 def _component_data(member: str, component: Any) -> dict[str, Any] | None:
@@ -3665,28 +3694,49 @@ def _qudit_data(q: Any) -> dict[str, Any]:
         data["calibrations"] = _calibration_data(q._calibrations)
     if q.metadata:
         data["metadata"] = _plain(q.metadata)
+    if q.site is not None:
+        data["site"] = q.site
     return data
 
 
-def _model_kinds() -> dict[str, type]:
-    """The simulation models a system file holds, by the kind it writes."""
+def _model_kinds(load: bool = False) -> dict[str, Any]:
+    """The simulation models a system file holds, by the kind it writes;
+    with *load*, the neutral-atom one is loaded (else ``None`` until a
+    program loads it)."""
     from .quantum_systems.models import SimulationModel, TransmonModel
 
-    return {"transmon": TransmonModel, "generic": SimulationModel}
+    atoms = _atoms(load)
+    return {
+        "transmon": TransmonModel,
+        "generic": SimulationModel,
+        "neutral_atom": None if atoms is None else atoms.NeutralAtomModel,
+    }
+
+
+# The keys a model of each kind holds besides its kind: the levels it gives
+# qudits, or the keywords it is made with.
+_MODEL_KEYS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"transmon": ("levels",), "generic": ("levels",), "neutral_atom": ("c6_hz_um6",)}
+)
 
 
 def _model_data(model: Any) -> dict[str, Any] | None:
-    """A simulation model as data: its kind and the levels it gives qudits."""
+    """A simulation model as data: its kind and the levels it gives qudits,
+    or the keywords it is made with."""
     if model is None:
         return None
-    kind = next((k for k, cls in _model_kinds().items() if type(model) is cls), None)
+    kinds = _model_kinds()
+    kind = next((k for k, cls in kinds.items() if type(model) is cls), None)
     if kind is None:
         raise InvalidValueError(
-            f"a system file holds the simulation models transmon and generic only; "
-            f"{type(model).__name__} is neither, so give the quantum system by registered name"
+            f"a system file holds the simulation models {', '.join(kinds)} only; "
+            f"{type(model).__name__} is none of them, so give the quantum system by "
+            "registered name"
         )
     data: dict[str, Any] = {"kind": kind}
-    if model._levels:
+    if kind == "neutral_atom":
+        data["c6_hz_um6"] = model.c6_hz_um6
+    elif model._levels:
         data["levels"] = {str(q): n for q, n in model._levels.items()}
     return data
 
@@ -3716,7 +3766,8 @@ def _quantum_data(target: _Description) -> dict[str, Any]:
 # of a frequency in Hz (or of none given; _device adds a float type it has
 # looked at, as numpy.float64), and whether some types are all among them.
 _READOUT = itemgetter("readout")
-_READOUT_HZ = itemgetter("frequency_hz")
+# A readout without a frequency (a FluorescenceReadout) writes none.
+_READOUT_HZ = methodcaller("get", "frequency_hz")
 _HZ_TYPES = {float, int, type(None)}
 _ONLY_HZ = _HZ_TYPES.issuperset
 
@@ -3756,6 +3807,10 @@ def _device_data(quantum_system: QuantumSystem) -> dict[str, Any]:
             from ._device import _offset_readouts_in_file
 
             _offset_readouts_in_file(quantum_system, base)
+        if base.sites:
+            data["sites"] = [list(position) for position in base.sites]
+            if base.zones:
+                data["zones"] = {name: sorted(z) for name, z in base.zones.items()}
     data["layout"] = list(quantum_system.layout)
     if base.frames != "dressed":
         data["frames"] = base.frames
@@ -3894,11 +3949,11 @@ class _Reader:
     def component(self, data: Any, path: str, member: str) -> Any:
         """A qudit's *member* (``drive`` or ``readout``): the component of the
         kind *data* names, with its fields."""
-        kinds = _component_kinds()[member]
         if not isinstance(data, Mapping):
             self.problem(path, f"must be a mapping, got {type(data).__name__}", data)
             return None
         kind = data.get("kind")
+        kinds = _component_kinds(load=kind == "fluorescence")[member]
         made = kinds.get(kind) if isinstance(kind, str) else None
         if made is None:
             self.problem(
@@ -3909,7 +3964,7 @@ class _Reader:
             )
             return None
         known = made._fields
-        if member == "readout" and not {"error_1to0", "error_0to1"}.isdisjoint(data):
+        if kind == "dispersive" and not {"error_1to0", "error_0to1"}.isdisjoint(data):
             # Written before the readout stated its confusion matrix: its two
             # assignment errors are that matrix of two levels.
             data = _two_level_confusion(data, path, self)
@@ -3984,24 +4039,35 @@ class _Reader:
         if "model" in system:
             rest["model"] = self.model(system["model"], "model")
         try:
-            return _Description(
+            described = _Description(
                 name=system["name"],
                 qudits=qudits,
                 couplings=[c for _, c in entries["couplings"]],
                 residual_zz=[x for _, x in entries["residual_zz"]],
                 **rest,
             )
+            from ._device import _SITE, _UNSITED
+
+            sites, zones = system.get("sites"), system.get("zones")
+            if sites is not None or zones is not None or not _UNSITED(map(_SITE, qudits.values())):
+                from .quantum_systems._sited import sited
+
+                described = sited(described, sites, zones)
+            return described
         except QuantumSystemDefinitionError as error:
             # The path in the file of an entry's problem, which the system
             # gives as couplings[3]... by its own index: entries the file
             # gives that could not be read are not in the system. A qudit's
             # problem is at qudits[i] by the qudit's index, so it is found
-            # by where that qudit is in the file's list.
+            # by where that qudit is in the file's list. Sites and zones are
+            # at their own paths.
             def in_file(entry_path: str) -> str:
                 kind, _, rest = entry_path.partition("[")
                 index, _, tail = rest.partition("]")
                 if kind == "qudits":
                     return f"qudits[{positions[int(index)]}]{tail}"
+                if kind not in entries:
+                    return entry_path
                 return f"{kind}[{entries[kind][int(index)][0]}]{tail}"
 
             self.problems.extend(
@@ -4071,14 +4137,27 @@ class _Reader:
     def model(self, data: Any, path: str) -> Any:
         if data is None:
             return None
-        entry = self.mapping(data, path, ("kind", "levels"))
+        if not isinstance(data, Mapping):
+            self.problem(path, f"must be a mapping, got {type(data).__name__}", data)
+            return None
+        kind = data.get("kind")
+        kinds = _model_kinds(load=kind == "neutral_atom")
+        cls = kinds.get(kind) if isinstance(kind, str) else None
+        if cls is None:
+            self.problem(f"{path}.kind", f"must be one of {', '.join(kinds)}", kind)
+            return None
+        entry = self.mapping(data, path, ("kind", *_MODEL_KEYS[str(kind)]))
         if entry is None:
             return None
-        kinds = _model_kinds()
-        cls = kinds.get(str(entry.get("kind")))
-        if cls is None:
-            self.problem(f"{path}.kind", f"must be one of {', '.join(kinds)}", entry.get("kind"))
-            return None
+        if kind == "neutral_atom":
+            if "c6_hz_um6" not in entry:
+                self.problem(
+                    f"{path}.c6_hz_um6",
+                    "is missing",
+                    fix="give the van der Waals coefficient C6 / h in Hz um^6",
+                )
+                return None
+            return self.build(f"{path}.c6_hz_um6", cls, c6_hz_um6=entry["c6_hz_um6"])
         levels = entry.get("levels")
         if isinstance(levels, Mapping):
             try:

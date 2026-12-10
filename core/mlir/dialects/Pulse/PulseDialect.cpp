@@ -8,6 +8,7 @@
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 
+#include <tuple>
 #include <type_traits>
 
 #include "cudaq-pulse/Dialect/Pulse/CouplingLines.h"
@@ -39,15 +40,24 @@ MLIR_DEFINE_EXPLICIT_TYPE_ID(::pulse::MoveLineType)
 
 namespace pulse {
 
-/// A type of the dialect: the generated parser's, then !pulse.coupling_line
-/// and !pulse.move_line, in a context that registers them.
+/// A type of the dialect: a generated one (parsedTypes), then
+/// !pulse.coupling_line and !pulse.move_line, in a context that registers
+/// them.
 Type PulseDialect::parseType(DialectAsmParser &parser) const {
   llvm::SMLoc typeLoc = parser.getCurrentLocation();
   llvm::StringRef mnemonic;
-  Type genType;
-  auto parseResult = generatedTypeParser(parser, &mnemonic, genType);
-  if (parseResult.has_value())
-    return genType;
+  if (succeeded(parser.parseOptionalKeyword(&mnemonic))) {
+    // Every generated type, without the generated parser's lookup of it.
+    for (const auto &[name, type] : parsedTypes)
+      if (name == mnemonic)
+        return type;
+  } else {
+    // No keyword: the generated parser says what it expected.
+    Type genType;
+    auto parseResult = generatedTypeParser(parser, &mnemonic, genType);
+    if (parseResult.has_value())
+      return genType;
+  }
   if (mnemonic == CouplingLineType::getMnemonic() &&
       holdsCouplingLines(*getContext()))
     return CouplingLineType::get(getContext());
@@ -98,6 +108,15 @@ void PulseDialect::initialize() {
 #define GET_TYPEDEF_LIST
 #include "cudaq-pulse/Dialect/Pulse/PulseTypes.cpp.inc"
       >();
+  [this]<typename... Types>(List<Types...>) {
+    static_assert(sizeof...(Types) == std::tuple_size_v<decltype(parsedTypes)>);
+    size_t k = 0;
+    ((parsedTypes[k++] = {Types::getMnemonic(), Types::get(getContext())}),
+     ...);
+  }(List<
+#define GET_TYPEDEF_LIST
+#include "cudaq-pulse/Dialect/Pulse/PulseTypes.cpp.inc"
+      >{});
   [this]<typename... Ops>(List<Ops...>) {
     ((std::is_same_v<Ops, GetCouplingLineOp> ||
               std::is_same_v<Ops, DriveBasebandOp> ||

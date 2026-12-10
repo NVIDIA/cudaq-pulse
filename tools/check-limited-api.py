@@ -84,7 +84,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("build", type=Path, help="a configured CMake build directory (ninja)")
     args = parser.parse_args()
-    cache = (args.build / "CMakeCache.txt").read_text()
+    cache_file = args.build / "CMakeCache.txt"
+    if not cache_file.is_file():
+        print(
+            f"error: {args.build} is not a configured CMake build directory "
+            "(no CMakeCache.txt); run cmake --preset dev first",
+            file=sys.stderr,
+        )
+        return 2
+    cache = cache_file.read_text()
     if re.search(r"^CUDAQ_PULSE_FREE_THREADED:BOOL=ON$", cache, re.MULTILINE):
         print(f"error: {args.build} is a free-threaded build", file=sys.stderr)
         return 1

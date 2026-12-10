@@ -170,13 +170,26 @@ def _ramsey(q, phase: float):
     drive(d, gaussian(40, 0.3, 10.0))
 
 
-def test_a_phase_from_a_float_folds_into_the_drive_once_bound():
-    bound = pulse.compile(_ramsey).lower(Q[0], 0.25)
-    assert "pulse.shift_phase" in bound.generic.mlir()
-    assert "pulse.shift_phase" not in bound.mlir()
-    assert "frame_phase_offset = 2.500000e-01" in bound.mlir()
-    # Without fold_phases the frame change stays, bound or not.
-    assert "pulse.shift_phase" in pulse.compile(_ramsey, passes=()).lower(Q[0], 0.25).mlir()
+@pulse.kernel
+def _ramsey_written(q):
+    d = get_drive_line(q)
+    drive(d, gaussian(40, 0.3, 10.0))
+    shift_phase(d.tone, 0.25)
+    drive(d, gaussian(40, 0.3, 10.0))
+
+
+def test_a_phase_from_a_float_stays_a_phase_change_once_bound():
+    """What a program holds does not depend on a value it is called with: a
+    phase from a float stays a change of the tone's phase, bound to any value,
+    zero too. A phase written in the kernel folds into the drive."""
+    compiled = pulse.compile(_ramsey)
+    for phase in (0.25, 0.0, -0.0):
+        bound = compiled.lower(Q[0], phase)
+        assert "pulse.shift_phase" in bound.mlir()
+        assert bound.schedule == compiled.lower(Q[0], 0.5).schedule
+    written = pulse.compile(_ramsey_written).lower(Q[0])
+    assert "pulse.shift_phase" not in written.mlir()
+    assert "frame_phase_offset = 2.500000e-01" in written.mlir()
 
 
 @pulse.kernel
@@ -186,12 +199,24 @@ def _two_squares(q, a: float, b: float):
     drive(d, square(50, b))
 
 
-def test_squares_of_amplitudes_bound_equal_fuse():
+@pulse.kernel
+def _two_written_squares(q):
+    d = get_drive_line(q)
+    drive(d, square(50, 0.2))
+    drive(d, square(50, 0.2))
+
+
+def test_squares_of_amplitudes_bound_equal_stay_two_and_written_equal_fuse():
     compiled = pulse.compile(_two_squares)
-    assert "fused" in compiled.lower(Q[0], 0.2, 0.2).mlir()
-    assert "fused" not in compiled.lower(Q[0], 0.2, 0.3).mlir()
-    unfused = pulse.compile(_two_squares, passes=("verify", "fold_constants", "fold_phases"))
-    assert "fused" not in unfused.lower(Q[0], 0.2, 0.2).mlir()
+    equal = compiled.lower(Q[0], 0.2, 0.2)
+    assert "fused" not in equal.mlir()
+    assert equal.schedule == compiled.lower(Q[0], 0.2, 0.3).schedule
+    assert len(equal.schedule) == 2
+    assert "fused" in pulse.compile(_two_written_squares).lower(Q[0]).mlir()
+    unfused = pulse.compile(
+        _two_written_squares, passes=("verify", "fold_constants", "fold_phases")
+    )
+    assert "fused" not in unfused.lower(Q[0]).mlir()
 
 
 def test_passes_are_members_or_their_names():

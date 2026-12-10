@@ -39,6 +39,18 @@ choice, then shows that QPU's code.
       All the code of this tab is also one Python script,
       :download:`schedule_resources-cat-qubits.py <scripts/schedule_resources-cat-qubits.py>`.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      The code runs on a quantum system built in Python with
+      ``NeutralAtomModel``: two atoms at sites 3 µm apart, close enough for the
+      blockade, each read out by fluorescence imaging. The target is in
+      development: :doc:`../targets/neutral_atoms/target` says what of it runs
+      today.
+
+      All the code of this tab is also one Python script,
+      :download:`schedule_resources-neutral-atoms.py <scripts/schedule_resources-neutral-atoms.py>`.
+
 What you'll learn:
 
 - how long a program lasts and how many pulses it holds, before it runs;
@@ -183,6 +195,63 @@ A round to size
              if odd:
                  drive(d, square(2 * quarter_ns * pulse.ns, rate))
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      Two atoms, each with a ground level 0 and a Rydberg level 1. The round
+      drives both at once for 250 ns, then images both. The numbers are
+      illustrative, not those of a device:
+
+      .. code-block:: python
+
+         import math
+
+         import cudaq_pulse as pulse
+         from cudaq_pulse.quantum_systems import Drive, PhysicalQudit
+         from cudaq_pulse.quantum_systems.neutral_atom import (
+             FluorescenceReadout,
+             NeutralAtomModel,
+         )
+         from cudaq_pulse.summary import summary
+
+         system = pulse.quantum_system(
+             name="atom-pair",
+             qudits={
+                 k: PhysicalQudit(
+                     k,
+                     None,
+                     t1_us=150.0,
+                     t2_star_us=4.0,
+                     label=f"A{k + 1}",
+                     drive=Drive(
+                         amplitude_scale_rad_per_ns=2 * math.pi * 2e6 * 1e-9
+                     ),
+                     readout=FluorescenceReadout(
+                         error_1to0=0.02, error_0to1=0.01
+                     ),
+                     site=k,
+                 )
+                 for k in range(2)
+             },
+             sites=[(0.0, 0.0), (3.0, 0.0)],
+             model=NeutralAtomModel(c6_hz_um6=862.69e9),
+             clock_ghz=1.0,
+         )
+         names = {q.index: q.label for q in system.physical_qudits.values()}
+
+
+         @pulse.kernel
+         def check(a, b):
+             da, db = get_drive_line(a), get_drive_line(b)
+             ra, rb = get_readout_line(a), get_readout_line(b)
+
+             drive(da, square(250 * pulse.ns, 1.0))
+             drive(db, square(250 * pulse.ns, 1.0))
+             sync(da, db, ra, rb)
+             readout(ra, square(10 * pulse.us, 0.1))
+             readout(rb, square(10 * pulse.us, 0.1))
+             sync(da, db, ra, rb)
+
 Its length and its pulses
 -------------------------
 
@@ -237,6 +306,28 @@ and, per resource, a tuple of small dicts.
          780 ns, 6 operations
          1560 cycles at 2.0 GHz
          5 pulses on 3 lines
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         program = check.lower(*system.qudits)
+         row = summary(program)
+
+         print(
+             f"{float(program.duration):g} ns, "
+             f"{len(program.schedule)} operations"
+         )
+         print(row["duration_cycles"], "cycles at", row["clock_ghz"], "GHz")
+         print(row["pulses"], "pulses on", len(row["lines"]), "lines")
+
+      .. code-block:: text
+         :class: output
+
+         10250 ns, 4 operations
+         10250 cycles at 1.0 GHz
+         4 pulses on 4 lines
 
 Times in a summary are clock cycles of the program (its keys end in
 ``_cycles``), and ``clock_ghz`` is there once, so ``cycles / clock_ghz`` is
@@ -328,6 +419,41 @@ would hold.
         the ancilla's two quarter turns share a 40-sample shape, and its
         flip is another of 80.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         for line in row["lines"]:
+             who = f"{names[line['qudit']]} {line['role']}"
+             print(
+                 f"{who:11} {line['pulses']} pulses, "
+                 f"busy {line['busy_cycles']:5}, "
+                 f"idle {line['idle_cycles']:5}, {line['tones']} tone, "
+                 f"{line['waveform_samples']} samples"
+             )
+
+      .. code-block:: text
+         :class: output
+
+         A1 drive    1 pulses, busy   250, idle 10000, 1 tone, 250 samples
+         A1 readout  1 pulses, busy 10000, idle   250, 1 tone, 10000 samples
+         A2 drive    1 pulses, busy   250, idle 10000, 1 tone, 250 samples
+         A2 readout  1 pulses, busy 10000, idle   250, 1 tone, 10000 samples
+
+      .. themed-figure:: figures/resources_atoms.svg
+         :alt: Bars for each line of the neutral-atom round on two atoms, the length of the round, 10250 ns: the busy part solid, the idle part hatched. A1 drive busy 250 ns in 1 pulse; A1 readout busy 10000 ns in 1 pulse; A2 drive busy 250 ns in 1 pulse; A2 readout busy 10000 ns in 1 pulse. The imaging lines are busy for almost all of the round; the drive lines idle for most of it.
+         :width: 100%
+
+         Each line's busy and idle time in one round on the two atoms, from ``row["lines"]``.
+
+      What to notice:
+
+      - The imaging lines are busy for almost all of the round: fluorescence
+        imaging takes 10 µs, forty times the drive.
+      - Waveform samples count each distinct shape once: a readout line holds
+        its 10 µs pulse as 10,000 samples at the 1 GHz clock.
+
 How many at once
 ----------------
 
@@ -414,6 +540,31 @@ say what the limit costs:
       the storage's displacement, and the round is 40 cycles (20 ns)
       longer. No line gets a pulse more; every line idles 40 cycles more.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         lanes = pulse.ControlSystem(max_concurrent_drives=1)
+         one_lane = system.replace(control_system=lanes)
+         limited = pulse.compile(check, quantum_system=one_lane, schedule="rcp")
+         row_two = summary(limited.lower(*one_lane.qudits))
+
+         print(row["lanes"]["drive"], row["duration_cycles"])
+         print(row_two["lanes"]["drive"], row_two["duration_cycles"])
+         print([key for key in row if row[key] != row_two[key]])
+
+      .. code-block:: text
+         :class: output
+
+         {'peak': 2, 'most': None} 10250
+         {'peak': 1, 'most': 1} 10500
+         ['duration_cycles', 'lanes', 'lines']
+
+      What to notice: with one lane, the second atom's drive waits for the
+      first, and the round is 250 ns longer. It also changes the program: the
+      two atoms are no longer driven at the same time.
+
 Many rounds
 -----------
 
@@ -486,6 +637,35 @@ compile's ``metrics.op_count`` counts the operations the program holds:
 
       A round in the loop is 1520 cycles, 40 fewer than one round alone:
       the next round's displacement starts during this round's last flip.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         @pulse.kernel
+         def rounds_of(rounds: int, a, b):
+             for _ in range(rounds):
+                 check(a, b)
+
+
+         for rounds in (1, 10, 10_000):
+             many = rounds_of.lower(rounds, *system.qudits)
+             found = summary(many)
+             periods = [loop["period_cycles"] for loop in found["loops"]]
+             us = found["duration_cycles"] / found["clock_ghz"] / 1000
+             held = many.metrics.op_count
+             print(
+                 f"{rounds:>5} rounds: {us:.2f} us, {found['pulses']} pulses, "
+                 f"{held} operations held, loop periods {periods}"
+             )
+
+      .. code-block:: text
+         :class: output
+
+             1 rounds: 10.25 us, 4 pulses, 14 operations held, loop periods []
+            10 rounds: 102.50 us, 40 pulses, 16 operations held, loop periods [10250]
+         10000 rounds: 102500.00 us, 40000 pulses, 16 operations held, loop periods [10250]
 
 What to notice: the length and the pulses grow with the rounds; the
 operations the program holds do not, once the loop is kept. A controller

@@ -3724,3 +3724,37 @@ def test_an_int_subclass_is_a_threshold_in_cycles():
     plain = _windows(host, Q[0], Q[1], threshold=100)
     assert _windows(host, Q[0], Q[1], threshold=Cycles.HUNDRED) == plain
     assert _windows(host, Q[0], Q[1], threshold=Cycles.HUNDRED + 0) == plain
+
+
+@pulse.kernel(unroll_threshold=0)
+def rolled_round(q, rounds: int):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    for _ in range(rounds):
+        drive(d, square(40, 0.1))
+        sync(d, r)
+        wait(r, 2000)
+        sync(d, r)
+    drive(d, square(40, 0.1))
+
+
+@pytest.mark.parametrize("schedule", _POLICIES)
+def test_a_rolled_loop_of_one_round_is_filled_as_each_round_of_more(schedule):
+    # A loop kept rolled at one trip has no second copy to read a sync's
+    # shift per round from; its one round is filled all the same.
+    filled = pulse.compile(rolled_round, schedule=schedule).replace_idle(
+        pulse.IdleReplacement(echo, threshold=512)
+    )
+    once, twice = filled.lower(Q[0], 1), filled.lower(Q[0], 2)
+    assert [(w.start, w.end, w.rounds, w.result) for w in once.idle_windows] == [
+        (40, 2040, 1, "filled by echo()")
+    ]
+    assert [(w.start, w.end, w.rounds, w.filled) for w in twice.idle_windows] == [
+        (40, 2040, 2, True)
+    ]
+
+    def drives(program):
+        return [(e.start, e.end) for e in program.schedule if e.kind == "drive"]
+
+    assert drives(once) == [(0, 40), (1020, 1060), (2040, 2080)]
+    assert drives(twice)[:2] == drives(once)[:2]

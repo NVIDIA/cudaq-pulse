@@ -191,6 +191,9 @@ def main(argv: list[str]) -> int:
     if len(argv) > 1 or (argv and argv[0].startswith("-")):
         print("usage: ci-changed-tests.py [FILE]", file=sys.stderr)
         return 2
+    if argv and not Path(argv[0]).is_file():
+        print(f"error: {argv[0]} does not exist", file=sys.stderr)
+        return 2
     text = Path(argv[0]).read_text(errors="replace") if argv else sys.stdin.read()
     root = Path(__file__).resolve().parents[1]
     selection = select(text.splitlines(), lambda path: (root / path).is_file())

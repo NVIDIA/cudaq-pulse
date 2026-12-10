@@ -108,13 +108,14 @@ PyObject *coupledEventTree(const std::shared_ptr<mlir::MLIRContext> &context,
 
 /// PulseModule::controller_program() of such a module for the check of its
 /// controller's limits (PulseModule::coupled_controller_program), its walk
-/// knowing coupling lines; `runTime` is the module's. A new reference, or
-/// null with `failure` or a Python error set.
+/// knowing coupling lines, with `segments` and `rolled` as there; `runTime`
+/// is the module's. A new reference, or null with `failure` or a Python
+/// error set.
 PyObject *coupledControllerProgram(
     const std::shared_ptr<mlir::MLIRContext> &context, mlir::ModuleOp module,
     bool runTime, PyObject *parameters, PyObject *amplitudes,
     const std::optional<std::tuple<int64_t, int64_t, int64_t>> &own,
-    CoupledFailure &failure);
+    bool segments, bool rolled, CoupledFailure &failure);
 
 /// PulseModule::controller_events() of such a module (with `own`,
 /// controller_events_on()), its walk knowing coupling lines

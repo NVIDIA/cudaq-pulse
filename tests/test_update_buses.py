@@ -1132,12 +1132,10 @@ def test_new_delays_alone_give_a_float_amplitude_the_pulses_of_a_fresh_compile()
     assert again.rescheduled_for_line_delays and not fresh.rescheduled_for_line_delays
     assert again.schedule == fresh.schedule
     assert check(again, machine.controllers[0]) == []
-    # The two drives on line 0 are two events, where a fresh compile's
-    # call merges them into one of their summed length.
-    assert _drives(again) == [(0, 10, 8), (0, 18, 12), (2, 1, 8), (1, 8, 16)]
-    assert _drives(fresh) == [(0, 10, 20), (2, 1, 8), (1, 8, 16)]
+    # The two drives on line 0 are two events in both: an amplitude given
+    # equal to the one written does not merge them.
+    assert _drives(again) == _drives(fresh) == [(0, 10, 8), (0, 18, 12), (2, 1, 8), (1, 8, 16)]
     assert _pulses(again, machine) == _pulses(fresh, machine)
-    assert again.mlir() != fresh.mlir()
 
 
 @pytest.mark.parametrize("policy", POLICIES)

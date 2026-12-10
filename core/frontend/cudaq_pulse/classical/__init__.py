@@ -1309,14 +1309,21 @@ class Answer:
         self._value = value
 
     def done(self) -> bool:
+        """Always true; ``submit`` ran the body before it made this answer."""
         return True
 
     def result(self, timeout: float | Time | None = None) -> Any:
+        """The declared results; with ``timeout`` (a time, or a number of
+        nanoseconds) ``(in_time, *results)``, whose ``in_time`` is always
+        true, the body having already run."""
         if timeout is not None:
             if isinstance(self._value, tuple):
                 return (True, *self._value)
             return (True, self._value)
         return self._value
+
+    def __repr__(self) -> str:
+        return f"<Answer {self._value!r}>"
 
 
 class _Options(TypedDict, total=False):

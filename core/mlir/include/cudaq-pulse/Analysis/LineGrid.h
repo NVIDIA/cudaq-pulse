@@ -141,6 +141,11 @@ public:
   /// The least common multiple of every line's grid: where all can meet.
   int64_t lcm() const { return common; }
 
+#if PULSE_COUPLED
+  /// Whether some coupling line states a timestep of its own.
+  bool couplingTimesteps() const { return ownGrids; }
+#endif
+
   /// Whether lines have different grids, so `of` traces them.
   bool perLine() const {
 #if PULSE_COUPLED

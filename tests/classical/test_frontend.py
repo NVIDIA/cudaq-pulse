@@ -438,6 +438,15 @@ def test_calling_outside_a_kernel_runs_the_body():
     assert echo([1]) == [1]
 
 
+def test_an_answer_shows_its_value_in_its_repr():
+    @pulse.classical(max_latency_ns=100)
+    def pair(x: float) -> tuple[float, int]:
+        return (2 * x, 1)
+
+    assert repr(double.submit(2.0)) == "<Answer 4.0>"
+    assert repr(pair.submit(1.5)) == "<Answer (3.0, 1)>"
+
+
 def test_external_function_has_no_body():
     @classical.external(max_latency_ns=5, link="feedback")
     def remote(syndrome: pulse.Length[pulse.Bits, 4], gain: float) -> pulse.Length[pulse.Bits, 2]:

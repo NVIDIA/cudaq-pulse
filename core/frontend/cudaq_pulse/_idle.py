@@ -26,6 +26,7 @@ from ._errors import (
 )
 from .compiler import _DEFAULT_MACHINE, CompileOptions
 from .kernel._kernel import CompiledKernel
+from .kernel._unroll import MAX_TRACED_OPERATIONS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -71,20 +72,36 @@ def _threshold(value: Any) -> int | Time:
     return value
 
 
-def _fill(fill: Any) -> Kernel[...] | None:
-    """*fill* as the kernel that replaces a window, or None."""
+def _fill(fill: Any, staggered: bool) -> Kernel[...] | None:
+    """*fill* as the kernel that replaces a window, or None; a staggered
+    rule's fill takes the qudit's colour too."""
     if fill is None:
         return None
     from .kernel._kernel import Kernel
 
     if not isinstance(fill, Kernel):
+        takes = "(qudit, window, colour)" if staggered else "(qudit, window)"
         raise InvalidTypeError(
-            "IdleReplacement(): fill is a @pulse.kernel that takes (qudit, window), or None "
+            f"IdleReplacement(): fill is a @pulse.kernel that takes {takes}, or None "
             f"to list the idle windows only, not {fill!r}"
         )
     parameters = list(fill.__signature__.parameters.values())
     positional = [p for p in parameters if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
-    plain = len(positional) == len(parameters) == 2 and not fill.runtime_parameters
+    taken = 3 if staggered else 2
+    plain = len(positional) == len(parameters) == taken and not fill.runtime_parameters
+    if not plain and staggered:
+        raise InvalidTypeError(
+            f"IdleReplacement(): fill {fill.__name__}{fill.__signature__} does not take "
+            "(qudit, window, colour): with stagger= a fill takes the idle qudit, the window's "
+            "length in clock cycles and the qudit's colour (0, 1, ...), none annotated float "
+            "or Qudit"
+        )
+    if not plain and len(positional) == len(parameters) == 3:
+        raise InvalidTypeError(
+            f"IdleReplacement(): fill {fill.__name__}{fill.__signature__} does not take "
+            "(qudit, window); a third parameter, the qudit's colour, is given only with "
+            "stagger=True or groups"
+        )
     if not plain:
         raise InvalidTypeError(
             f"IdleReplacement(): fill {fill.__name__}{fill.__signature__} does not take "
@@ -119,6 +136,36 @@ def _qudits(qudits: Iterable[Qudit] | None) -> tuple[Qudit, ...] | None:
     return chosen
 
 
+def _stagger(value: Any) -> bool | tuple[tuple[Qudit, ...], ...]:
+    """*value* as a rule's stagger: False, True (each qudit by itself), or
+    groups of qudits, each of which takes one colour."""
+    if value is True or value is False:
+        return value
+    from ._device import Qudit
+
+    try:
+        groups = tuple(tuple(group) for group in value)
+    except TypeError:
+        groups = ()
+    plain = all(group and all(isinstance(q, Qudit) for q in group) for group in groups)
+    if not groups or not plain:
+        raise InvalidTypeError(
+            "IdleReplacement(): stagger is True, False, or groups of qudit handles that each "
+            f"take one colour, as [(qs.qudits[0], qs.qudits[1]), ...], not {value!r}"
+        )
+    seen: dict[Qudit, int] = {}
+    for number, group in enumerate(groups):
+        for qudit in group:
+            if qudit in seen:
+                where = "twice in one group" if seen[qudit] == number else "in two groups"
+                raise InvalidValueError(
+                    f"IdleReplacement(): stagger names {qudit!r} {where}; a qudit is in one "
+                    "group, once"
+                )
+            seen[qudit] = number
+    return groups
+
+
 class IdleReplacement:
     """What ``compiled.replace_idle(rule)`` replaces idle time with.
 
@@ -145,11 +192,28 @@ class IdleReplacement:
     leaves over, rounded down to the line's timestep, and the wait after it
     takes the rest, so the fill sits early by less than one timestep.
 
+    *stagger* colours the qudits so that coupled ones differ, and traces
+    each window's fill as ``fill(qudit, window, colour)``: fills whose
+    flips toggle their qudits with orthogonal sign patterns (different
+    Walsh functions), or one flip train offset by colour, keep little or
+    none of the ZZ between coupled qudits whose windows coincide.
+    ``stagger=True`` colours each qudit; groups, ``stagger=[(a, b), (c,
+    d)]``, give each group one colour (its qudits flip alike). Two qudits,
+    or groups, joined by a coupling of the quantum system or a
+    ``ResidualZZ`` entry differ, unless their ZZ rate is under a
+    millihertz: the rate of each pair is E11 - E10 - E01 + E00 of the
+    pair's own Hamiltonian; one not known (a coupling of unknown strength)
+    weighs as the largest known, and with none known every pair weighs
+    alike. Only the qudits whose lines the program uses (those with idle
+    windows) and the rule may fill are coloured. A window's ``result``
+    names its colour, ``"filled by walsh(), colour 1 of 2"``. A staggered
+    rule's *align* is ``"center"``.
+
     A rule is immutable; two rules are equal when they hold the same kernel
     and settings.
     """
 
-    __slots__ = ("fill", "threshold", "qudits", "leading", "trailing", "align")
+    __slots__ = ("fill", "threshold", "qudits", "leading", "trailing", "align", "stagger")
 
     fill: Kernel[...] | None
     threshold: int | Time
@@ -157,6 +221,7 @@ class IdleReplacement:
     leading: bool
     trailing: bool
     align: str
+    stagger: bool | tuple[tuple[Qudit, ...], ...]
 
     def __init__(
         self,
@@ -168,6 +233,7 @@ class IdleReplacement:
         leading: bool = False,
         trailing: bool = False,
         align: str = "center",
+        stagger: bool | Iterable[Iterable[Qudit]] = False,
     ) -> None:
         if align not in _ALIGNS:
             close = _closest(str(align), _ALIGNS)
@@ -179,13 +245,26 @@ class IdleReplacement:
         for name, flag in (("leading", leading), ("trailing", trailing)):
             if flag is not True and flag is not False:
                 raise InvalidTypeError(f"IdleReplacement(): {name} is True or False, not {flag!r}")
+        staggered = _stagger(stagger)
+        if staggered:
+            if fill is None:
+                raise InvalidValueError(
+                    "IdleReplacement(): stagger= colours the fills, and fill is None; give a "
+                    "fill, or leave stagger out to list the windows"
+                )
+            if align != "center":
+                raise InvalidValueError(
+                    f"IdleReplacement(): align={align!r} with stagger=; a staggered fill is "
+                    "centred in its window, and its colour sets where its pulses go"
+                )
         fields = (
-            _fill(fill),
+            _fill(fill, bool(staggered)),
             _threshold(threshold),
             _qudits(qudits),
             leading,
             trailing,
             align,
+            staggered,
         )
         for name, value in zip(self.__slots__, fields, strict=True):
             object.__setattr__(self, name, value)
@@ -208,6 +287,7 @@ class IdleReplacement:
             self.leading,
             self.trailing,
             self.align,
+            self.stagger,
         )
 
     def __eq__(self, other: object) -> bool:
@@ -233,14 +313,31 @@ class IdleReplacement:
             parts.append("trailing=True")
         if self.align != "center":
             parts.append(f"align={self.align!r}")
+        if self.stagger is True:
+            parts.append("stagger=True")
+        elif self.stagger:
+            groups = ", ".join(repr(tuple(q.index for q in group)) for group in self.stagger)
+            parts.append(f"stagger=[{groups}]")
         return f"IdleReplacement({', '.join(parts)})"
 
 
 def _rebuilt(
-    fill: Any, threshold: Any, qudits: Any, leading: bool, trailing: bool, align: str
+    fill: Any,
+    threshold: Any,
+    qudits: Any,
+    leading: bool,
+    trailing: bool,
+    align: str,
+    stagger: Any = False,
 ) -> IdleReplacement:
     return IdleReplacement(
-        fill, threshold=threshold, qudits=qudits, leading=leading, trailing=trailing, align=align
+        fill,
+        threshold=threshold,
+        qudits=qudits,
+        leading=leading,
+        trailing=trailing,
+        align=align,
+        stagger=stagger,
     )
 
 
@@ -254,6 +351,7 @@ class _IdleOptions(CompileOptions):
     # field-by-field copy of the unit warnings) keeps them.
     idle_replacement: IdleReplacement | None = None
     units: bool = False
+    max_traced_operations: int = MAX_TRACED_OPERATIONS
 
     def without_rule(self) -> CompileOptions:
         """The options of the same compilation with no idle replacement."""
@@ -261,7 +359,11 @@ class _IdleOptions(CompileOptions):
         if self.units:
             from .kernel._unit_warnings import with_unit_warnings
 
-            return with_unit_warnings(plain)
+            plain = with_unit_warnings(plain)
+        if self.max_traced_operations != MAX_TRACED_OPERATIONS:
+            from .kernel._trace_limit import limited
+
+            return limited(plain, self.max_traced_operations)
         return plain
 
     def traced(self, sites: Sites, keeps_schedule: bool = False) -> CompileOptions:
@@ -272,6 +374,7 @@ class _IdleOptions(CompileOptions):
         return _SiteOptions(
             **{f.name: getattr(self, f.name) for f in dataclasses.fields(CompileOptions)},
             units=self.units,
+            max_traced_operations=self.max_traced_operations,
             _sites=sites,
             keeps_schedule=keeps_schedule,
         )
@@ -290,6 +393,7 @@ class _SiteOptions(CompileOptions):
     replacement runs none of this."""
 
     units: bool = False
+    max_traced_operations: int = MAX_TRACED_OPERATIONS
     _sites: Sites | None = None
     #: A compilation of the program with fills keeps the schedule asap or
     #: alap gives, past a limit too (compiler._placed_by_limits).
@@ -298,7 +402,15 @@ class _SiteOptions(CompileOptions):
     unit_warnings = True
 
     def tracer(self, builder: Any, target: Any) -> Any:
+        if self.max_traced_operations != MAX_TRACED_OPERATIONS:
+            from .kernel._trace_limit import hold
+
+            hold(builder, self.max_traced_operations)
         checked = CompileOptions.tracer(self, builder, target) if self.units else None
+        # A waveform length that float arguments set is put in for each
+        # value, as a static parameter, with the warning: the windows are
+        # read from a schedule (_waits.WaveformLengthValue).
+        builder.specializes_lengths = True
         assert self._sites is not None
         return self._sites.attach(builder, checked)
 
@@ -339,7 +451,8 @@ class IdledKernel(CompiledKernel):  # type: ignore[type-arg]
         options = _IdleOptions(
             **{f.name: getattr(base, f.name) for f in dataclasses.fields(CompileOptions)},
             idle_replacement=rule,
-            units=bool(base.unit_warnings),
+            units=bool(base.units),
+            max_traced_operations=base.max_traced_operations,
         )
         kernel = compiled.kernel
         self.kernel = kernel
@@ -531,10 +644,13 @@ def specialize(
 
     rule = options.idle_replacement
     assert rule is not None
-    for qudit in rule.qudits or ():
+    grouped = () if rule.stagger is True or not rule.stagger else rule.stagger
+    named = [("qudits=", q) for q in rule.qudits or ()]
+    named += [("stagger=", q) for group in grouped for q in group]
+    for keyword, qudit in named:
         if qudit.quantum_system.fingerprint != target.fingerprint:
             raise InvalidValueError(
-                f"idle replacement: qudits= names {qudit!r}, a qudit of another quantum "
+                f"idle replacement: {keyword} names {qudit!r}, a qudit of another quantum "
                 f"system than the one {kernel.__name__}() is compiled for ({target.name})"
             )
     sites = Sites()
@@ -565,6 +681,14 @@ def specialize(
         for crowded_qudit in crowded(lines, module, options.machine):
             found.pop(crowded_qudit, None)
     threshold, chosen = _cycles(rule.threshold, target.clock_ghz), _chosen(rule)
+    if rule.stagger:
+        import functools
+
+        from ._stagger import colours
+
+        # The qudits the program drives are coloured, and every plan names
+        # each window's colour.
+        plan = functools.partial(plan, colours=colours(target, rule, found))
     forward = options.schedule in ("asap", "rcp")
     if rule.fill is None:
         windows = report(found, rule, sites.log, threshold, chosen, forward)
@@ -881,6 +1005,7 @@ def _filled(
     assert rule is not None and rule.fill is not None
     try:
         filling = Sites(planned, rule)
+        filling.colours = planned.colours
         entry = kernel._specialize(values, target, options.traced(filling, keeps_schedule=True))
         filling.finish()
         if filling.nothing:
@@ -989,7 +1114,41 @@ def _filled(
     lowered.options = options.without_rule()
     lowered.metrics.idle_windows = windows  # type: ignore[attr-defined]
     _guard_fill(entry, rule)
+    if planned.colours is not None:
+        _guard_colours(entry, target, rule, planned.colours)
     return entry
+
+
+def _guard_colours(
+    entry: Any, target: Any, rule: IdleReplacement, made: tuple[dict[int, int], int]
+) -> None:
+    """Keep *entry* while its colours hold too, on a quantum system whose
+    couplings state their own operators: those may read values that
+    change, and with them the ZZ rates and the colours."""
+    from ._stagger import colours, operator_matrices, operator_reads, same_matrices
+
+    used = tuple(made[0])
+    reads = operator_reads(target, used)
+    if not reads:
+        return
+    from .kernel._guard import Guard
+
+    # What each operator gave at compile time: read once per operator and
+    # orientation at each check, and the colours made again only when one
+    # changed (a change that leaves them as they were is the new baseline).
+    seen = [operator_matrices(reads)]
+
+    def holds() -> bool:
+        now = operator_matrices(reads)
+        if same_matrices(seen[0], now):
+            return True
+        if colours(target, rule, used) != made:
+            return False
+        seen[0] = now
+        return True
+
+    host = entry.guard
+    entry.guard = Guard(lambda: host.check() and holds(), host.reads, host.impure, (), 0)
 
 
 def _guard_fill(entry: Any, rule: IdleReplacement) -> None:

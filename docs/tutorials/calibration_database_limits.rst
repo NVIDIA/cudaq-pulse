@@ -28,58 +28,48 @@ The device's gates
 
 The device keeps three gates, each a square drive at the amplitude it
 takes: ``x``, 40 cycles on one qudit; ``both``, 40 cycles on two qudits at
-once; and ``late``, 16 cycles that start at the gate's cycle 1.
+once; and ``late``, 16 cycles that start at the gate's cycle 1. ``x`` and
+``both`` are kernels. ``late`` is text: its drive starts at cycle 1 with
+nothing before it, which a kernel does not write (a kernel states the gap
+as a wait, below).
 
 .. code-block:: python
 
    import cudaq_pulse as pulse
+   from cudaq_pulse import Qudit
+   from cudaq_pulse.ops import drive, get_drive_line, square, wait
+
+
+   @pulse.kernel
+   def x(amplitude: float, q: Qudit):
+       drive(get_drive_line(q), square(40, amplitude))
+
+
+   @pulse.kernel
+   def both(amplitude: float, a: Qudit, b: Qudit):
+       drive(get_drive_line(a), square(40, amplitude))
+       drive(get_drive_line(b), square(40, amplitude))
+
 
    STATE = "#pulse.schedule_state<timed>"
-   TIMED = f"attributes {{pulse.schedule_state = {STATE}}}"
    DRIVE = "!pulse.drive_line, !pulse.tone"
-   DRIVE_TYPES = "!pulse.drive_line, !pulse.waveform, !pulse.tone"
+   LATE_GATE = f"""module {{
+     func.func @late(%amp: f64, %q: !pulse.qudit)
+         attributes {{pulse.schedule_state = {STATE}}} {{
+       %n = arith.constant 16 : i64
+       %zero = arith.constant 0.0 : f64
+       %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+       %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({DRIVE})
+       %e, %f = pulse.drive %d, %w, %t
+           <{{duration_cycles = 16 : i64, start_cycles = 1 : i64}}>
+           : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {DRIVE}
+       return
+     }}
+   }}"""
 
-
-   def at(start, cycles):
-       return (
-           f"<{{duration_cycles = {cycles} : i64, "
-           f"start_cycles = {start} : i64}}>"
-       )
-
-
-   def drives(name, qudits, start, cycles):
-       """A gate of `qudits` qudits that drives each of them at once."""
-       args = ", ".join(f"%q{k}: !pulse.qudit" for k in range(qudits))
-       body = "".join(
-           f"    %d{k}, %t{k} = pulse.get_drive_line %q{k}"
-           f" : (!pulse.qudit) -> ({DRIVE})\n"
-           f"    %e{k}, %f{k} = pulse.drive %d{k}, %w, %t{k}"
-           f" {at(start, cycles)}\n"
-           f"        : {DRIVE_TYPES} -> {DRIVE}\n"
-           for k in range(qudits)
-       )
-       return (
-           "module {\n"
-           f"  func.func @{name}(%amp: f64, {args}) {TIMED} {{\n"
-           f"    %n = arith.constant {cycles} : i64\n"
-           "    %zero = arith.constant 0.0 : f64\n"
-           "    %w = pulse.square %n, %amp, %zero\n"
-           "        : i64, f64, f64 -> !pulse.waveform\n"
-           f"{body}    return\n  }}\n}}"
-       )
-
-
-   data = pulse.quantum_system("transmon_surface17").as_dict()
-   data["format"] = "cudaq-pulse.system/2"
-   data["calibrations"] = {
-       "format": "cudaq-pulse.calibrations/1",
-       "definitions": {
-           "x": drives("x", 1, 0, 40),
-           "both": drives("both", 2, 0, 40),
-           "late": drives("late", 1, 1, 16),
-       },
-   }
-   device = pulse.QuantumSystem.from_dict(data)
+   device = pulse.quantum_system("transmon_surface17").replace(
+       mlir_definitions={"x": x, "both": both, "late": LATE_GATE}
+   )
    print(device.clock_ghz)
 
 .. code-block:: text
@@ -213,6 +203,46 @@ The call of ``late`` runs a copy scheduled again for the grid: its drive
 starts as early as its line allows, at cycle 0, so the copy lasts 16
 cycles, and ``x`` starts at cycle 16, on the grid. A copy keeps the order
 of each line's operations, not a gap its writer left without a wait.
+
+Written as a kernel, the same gate states its gap as a wait of one cycle,
+and a wait is kept: the 1 GHz controller cannot wait one cycle of the
+2 GHz clock, so loading the shot there is refused, and names the fix:
+
+.. code-block:: python
+
+   from cudaq_pulse.controller import ControllerLimitError
+
+
+   @pulse.kernel
+   def late(amplitude: float, q: Qudit):
+       line = get_drive_line(q)
+       wait(line, 1)
+       drive(line, square(16, amplitude))
+
+
+   waited = device.replace(
+       mlir_definitions={**device.mlir_definitions, "late": late}
+   )
+   try:
+       pulse.load(
+           LATE,
+           entry="shot",
+           qudits=waited.qudits[:2],
+           control_system=one_controller(1.0),
+           schedule="asap",
+           values={"amp": 0.25},
+       )
+   except ControllerLimitError as error:
+       print("isn't a whole number of timesteps" in str(error))
+
+.. code-block:: text
+   :class: output
+
+   True
+
+A gap left unwaited, as the text above leaves it, is one a copy may move;
+a wait is a length the gate asks for, and every controller that runs the
+gate must keep it.
 
 Where the copies are
 --------------------

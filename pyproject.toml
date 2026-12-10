@@ -302,9 +302,13 @@ exclude = [
     "examples/cat/storage_mode_displacement.py",
     # 72: docs/tutorials/several_qubits.rst (tabs), cat qubits' storage_mode.rst
     "examples/cat/dispersive_shift.py",
+    # 72: docs/tutorials/several_qubits.rst (tabs), neutral atoms' target.rst
+    "examples/neutral_atom/van_der_waals_blockade.py",
     # 76: cat qubits' storage_mode.rst
     "examples/cat/storage_mode_loss.py",
     "examples/cat/photon_number_parity.py",
+    # 76: neutral atoms' target.rst
+    "examples/neutral_atom/control_electronics.py",
     # 76: transmons' t_state_injection.rst
     "examples/28_t_state_injection.py",
 ]

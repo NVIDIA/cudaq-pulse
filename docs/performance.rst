@@ -30,9 +30,9 @@ schedules. It grows with the operations the kernel *holds*, not with the
 operations a run *executes*:
 
 - a loop the compiler keeps rolled holds its body once, whatever its trip
-  count; a loop unrolled while tracing holds its body once per iteration
-  (``Controller.max_instructions`` in :doc:`api/quantum_systems` describes
-  the two);
+  count, on a controller that runs loops; a loop unrolled while tracing
+  holds its body once per iteration (``Controller.max_instructions`` in
+  :doc:`api/quantum_systems` counts both);
 - ``scheduled.metrics`` gives each stage's time for any program
   (``trace_ms``, ``ffi_ms``, ``passes_ms``, ``schedule_ms``, ``total_ms``;
   see "Inspecting a compilation" in :doc:`user_guide/compilation`).

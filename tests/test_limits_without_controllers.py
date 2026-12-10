@@ -160,16 +160,22 @@ def test_compile_places_a_kernel_past_the_lanes_as_rcp_with_or_without_a_control
     assert controller.check(without) == []
 
 
-def test_compile_refuses_a_call_whose_values_place_drives_past_the_lanes_without_a_controller():
-    found = []
+def test_a_call_whose_values_place_drives_past_the_lanes_is_placed_as_rcp_without_a_controller():
+    q, r = _QS.qudits[:2]
+    placed = []
     for system in _systems(max_concurrent_drives=1):
         compiled = pulse.compile(
             after_a_wait, quantum_system=_QS, control_system=system, schedule="asap"
         )
-        q, r = _QS.qudits[:2]
-        compiled.lower(q, r, 40.0)
-        with pytest.raises(ControllerLimitError) as error:
-            compiled.lower(q, r, 20.0)
-        found.append(error.value.violations)
-    assert found[0] == found[1]
-    assert "2 drives play at once from cycle 20;" in found[0][0]
+        assert compiled.lower(q, r, 40.0).options.schedule == "asap"
+        call = compiled.lower(q, r, 20.0)
+        assert call.options.schedule == "rcp"
+        assert _most_at_once(call, "drive") == 1
+        placed.append(_events(call))
+    fresh = pulse.compile(
+        after_a_wait,
+        quantum_system=_QS,
+        control_system=_systems(max_concurrent_drives=1)[0],
+        schedule="rcp",
+    ).lower(q, r, 20.0)
+    assert placed[0] == placed[1] == _events(fresh)

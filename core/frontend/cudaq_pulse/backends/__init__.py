@@ -355,7 +355,13 @@ def _program_tree(backend: Any, scheduled: Any) -> Any:
     ``coupling_lines = True``: a drive on such a line is the line's own
     samples, at baseband or at the line's tone, which a backend that reads
     every drive as a qudit's would play on a qudit's drive output. Any other
-    backend is refused with ``IncompatibleBackendError``.
+    backend is refused with ``IncompatibleBackendError``. A pulse on such a
+    line with no tone is a ``"drive"`` node of tone -1 with two more
+    fields, ``waveform`` and ``amplitude``, as the controller export gives
+    them for a drive (``{"shape": ..., "params": ...}`` or
+    ``{"shape": "custom_samples", "samples": [...]}``, and ``{"re": ...,
+    "im": ...}``), with the program's values in; both are None in the
+    nodes of a function a kept call runs.
 
     A program that moves qudits is given only to a backend that says it
     plays move lines, with ``move_lines = True``; any other backend is
@@ -376,18 +382,158 @@ def _program_tree(backend: Any, scheduled: Any) -> Any:
     )
     with scheduled._lock:
         tree: Any = read(module).tree()
-    if getattr(backend, "coupling_lines", False) is not True:
-        for index, line in enumerate(tree[0]):
-            if line[0] == "coupling":
-                name = getattr(backend, "name", None) or type(backend).__name__
-                raise IncompatibleBackendError(
-                    f"backend {name!r} does not play coupling lines, and this program holds "
-                    f"one (line {index}, {line!r}); a backend that plays them on their own "
-                    "outputs says so with coupling_lines = True"
-                )
+    coupled = False
+    for index, line in enumerate(tree[0]):
+        if line[0] != "coupling":
+            continue
+        coupled = True
+        if getattr(backend, "coupling_lines", False) is not True:
+            name = getattr(backend, "name", None) or type(backend).__name__
+            raise IncompatibleBackendError(
+                f"backend {name!r} does not play coupling lines, and this program holds "
+                f"one (line {index}, {line!r}); a backend that plays them on their own "
+                "outputs says so with coupling_lines = True"
+            )
+    if coupled:
+        tree = _with_coupling_waveforms(scheduled, tree)
     if module.moves:
         tree = _moved_tree(backend, scheduled, tree)
     return tree
+
+
+def _drive_tones(backend: Any, scheduled: Any) -> Any:
+    """``(lines, drives)`` of *scheduled* (a ``ScheduledKernel``) for
+    *backend*: the drives whose tone is not their own line's tone, which a
+    backend that tells the tones of a line apart reads instead of walking
+    the whole ``_program_tree``. An empty ``drives`` says every drive plays
+    its own line's tone.
+
+    ``lines`` are ``_program_tree``'s. ``drives`` lists each such drive, in
+    the order of the program, as ``(node, trips, arms)``: ``node`` is the
+    drive's node of ``_program_tree`` (its tone, element 3, is another
+    line's number for a drive at that line's tone, -1 for a tone that is no
+    line's own); ``trips`` the rounds of the loops around it, outermost
+    first (None for rounds known only when the program runs); ``arms`` the
+    arms of the branches around it, outermost first (True for "then"). A
+    drive in a function a kept call runs is given in the caller's numbers:
+    its line and tone are the caller's lines, its start the call's plus its
+    own, its shifts the call's then its own loops'.
+
+    The module is read where it is, with no copy. A program that holds a
+    coupling line or moves qudits is read through ``_program_tree``, which
+    also refuses a backend that does not play such lines; there a drive in
+    a called function is listed with the tone None (unknown).
+    """
+    module = (
+        scheduled._concrete() if scheduled.rescheduled or scheduled.carriers else scheduled._module
+    )
+    with scheduled._lock:
+        found: Any = module.drive_tones()
+    if found is None:
+        lines, nodes, definitions, *_ = _program_tree(backend, scheduled)
+        found = (lines, _off_line(nodes, definitions, (), (), None))
+    return found
+
+
+def _off_line(
+    nodes: Any,
+    definitions: Any,
+    trips: tuple[Any, ...],
+    arms: tuple[bool, ...],
+    call: Any,
+) -> list[Any]:
+    """The drives of tree *nodes* whose tone is not their line's own, as
+    ``_drive_tones`` lists them. In the nodes of a function a call runs
+    (*call* is that call's node), each drive is given on the call's line,
+    at the call's start plus its own, with the tone None."""
+    out: list[Any] = []
+    for node in nodes:
+        kind = node[0]
+        if kind == "drive":
+            if call is None:
+                if node[3] == node[2] and node[2] >= 0:
+                    continue
+            else:
+                _, site, place, _, start, duration, shifts, *rest = node
+                taken = call[4]
+                line = taken[place] if 0 <= place < len(taken) else -1
+                start = None if start is None or call[2] is None else call[2] + start
+                shifts = [*call[3], *shifts] if start is not None else []
+                node = ("drive", site, line, None, start, duration, shifts, *rest)
+            out.append((node, trips, arms))
+        elif kind == "for":
+            out += _off_line(node[2], definitions, (*trips, node[1]), arms, call)
+        elif kind == "if":
+            out += _off_line(node[1], definitions, trips, (*arms, True), call)
+            out += _off_line(node[2], definitions, trips, (*arms, False), call)
+        elif kind == "call" and node[1] in definitions:
+            if call is not None:
+                # A call in a called function: its lines and start in the
+                # outer caller's numbers.
+                taken = call[4]
+                lines = tuple(taken[k] if 0 <= k < len(taken) else -1 for k in node[4])
+                at = None if node[2] is None or call[2] is None else call[2] + node[2]
+                node = ("call", node[1], at, [*call[3], *node[3]], lines)
+            out += _off_line(definitions[node[1]], definitions, trips, arms, node)
+    return out
+
+
+def _with_coupling_waveforms(scheduled: Any, tree: Any) -> Any:
+    """*tree*, of a program that holds a coupling line, with the waveform
+    and amplitude of each pulse on such a line with no tone appended to its
+    node, from the walk that checks the coupling lines' limits (it lists a
+    long rolled loop's events once). A node is matched to the first event
+    of the same line and start in a loop's first round, in the order of the
+    program; the nodes of a function a kept call runs get None for both.
+    The walk reads the program with its values in."""
+    from ..controller import _AMPLITUDES, _PARAMETERS
+
+    module = scheduled._concrete()
+    with scheduled._lock:
+        _, events = module.coupled_controller_events(_PARAMETERS, _AMPLITUDES, None, [], [])
+    found: dict[tuple[int, int], list[Any]] = {}
+    for event in events:
+        if event.get("kind") != "drive" or event.get("frequency_hz") is not None:
+            continue
+        if any(event.get("iteration") or ()):
+            continue
+        found.setdefault((event["line"], event["start_cycles"]), []).append(event)
+
+    lines = tree[0]
+
+    def coupling(line: int, called: bool) -> bool:
+        # In a called function's nodes a line is the place of a line
+        # argument, whose role the tree does not say: every pulse there of
+        # no tone is on a coupling line (pulse.drive_baseband).
+        return called or (0 <= line < len(lines) and lines[line][0] == "coupling")
+
+    def given(nodes: Any, events: dict[tuple[int, int], list[Any]] | None) -> list[Any]:
+        out: list[Any] = []
+        for node in nodes:
+            kind = node[0]
+            if kind == "drive" and node[3] == -1 and coupling(node[2], events is None):
+                event = None
+                if events is not None:
+                    waiting = events.get((node[2], node[4]))
+                    event = waiting.pop(0) if waiting else None
+                waveform = None if event is None else event.get("waveform")
+                amplitude = None if event is None else event.get("amplitude")
+                out.append((*node, waveform, amplitude))
+            elif kind == "for":
+                out.append((kind, node[1], given(node[2], events)))
+            elif kind == "if":
+                out.append((kind, given(node[1], events), given(node[2], events)))
+            else:
+                out.append(node)
+        return out
+
+    nodes, definitions = tree[1], tree[2]
+    return (
+        lines,
+        given(nodes, found),
+        {name: given(body, None) for name, body in definitions.items()},
+        *tree[3:],
+    )
 
 
 def _moved_tree(backend: Any, scheduled: Any, tree: Any) -> Any:

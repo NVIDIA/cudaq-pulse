@@ -631,7 +631,7 @@ def test_shape_known_does_no_more_work_than_the_key_for_a_waveform_it_can_read()
     # A waveform without samples is shown whole, so a failure names it.
     assert [node.get("samples", node) for node, _ in more] == [None, 0], more
     for node, (*bytecodes, python_calls, other_calls) in more:
-        assert _outcome(lambda: shape_known(node))[0] is TypeError  # noqa: B023
+        assert _outcome(lambda: shape_known(node))[0] is pulse.InvalidTypeError  # noqa: B023
         assert bytecodes in ([], [0]) and python_calls == 0 and other_calls == 1
 
 
@@ -642,17 +642,51 @@ def test_shape_known_does_not_read_float_samples_one_by_one():
     assert _counted(lambda: shape_key(many) is not None)[2] > 2 * 4096
 
 
+_NOT_A_NODE = 'a waveform node of an exported program is a mapping with a "shape", got '
+_SCALE_WITHOUT_OPERAND = 'a waveform node of shape "scale" has one operand under "of", got '
+
+
 @pytest.mark.parametrize(
-    ("node", "error", "got"),
+    ("node", "error", "message"),
     [
-        (3, pulse.InvalidTypeError, "int 3"),
-        ([], pulse.InvalidTypeError, "list []"),
-        ({}, pulse.InvalidValueError, "{}"),
-        ({"shape": "neg", "of": [{"duration": 4}]}, pulse.InvalidValueError, "{'duration': 4}"),
+        (3, pulse.InvalidTypeError, _NOT_A_NODE + "int 3"),
+        ([], pulse.InvalidTypeError, _NOT_A_NODE + "list []"),
+        ({}, pulse.InvalidValueError, _NOT_A_NODE + "{}"),
+        (
+            {"shape": "neg", "of": [{"duration": 4}]},
+            pulse.InvalidValueError,
+            _NOT_A_NODE + "{'duration': 4}",
+        ),
+        (
+            {"shape": "scale"},
+            pulse.InvalidValueError,
+            _SCALE_WITHOUT_OPERAND + "{'shape': 'scale'}",
+        ),
+        (
+            {"shape": "scale", "of": []},
+            pulse.InvalidValueError,
+            _SCALE_WITHOUT_OPERAND + "{'shape': 'scale', 'of': []}",
+        ),
+        (
+            {"shape": "gaussian", "params": 3},
+            pulse.InvalidTypeError,
+            'a waveform node of shape "gaussian" has its parameters as a mapping under "params", '
+            "got int 3",
+        ),
+        (
+            {"shape": "custom_samples", "samples": 5},
+            pulse.InvalidTypeError,
+            'a waveform node of shape "custom_samples" has its samples as a list under "samples", '
+            "got int 5",
+        ),
+        (
+            {"shape": "add", "of": [{"shape": "neg", "of": 5}]},
+            pulse.InvalidTypeError,
+            'a waveform node of shape "neg" has its operands as a list under "of", got int 5',
+        ),
     ],
 )
-def test_what_is_not_a_waveform_node_is_refused(node, error, got):
-    message = f'a waveform node of an exported program is a mapping with a "shape", got {got}'
+def test_what_is_not_a_waveform_node_is_refused(node, error, message):
     for call in (shape_key, shape_known, lambda node: sample_waveform(node, 4)):
         with pytest.raises(error) as info:
             call(node)

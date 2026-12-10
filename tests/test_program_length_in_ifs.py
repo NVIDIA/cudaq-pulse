@@ -21,7 +21,8 @@ from tests._handles import Q
 
 # 5000 ns on the 2 GHz clock of Q's quantum system: 10,000 cycles.
 MACHINE = ControlSystem(controllers=[Controller(max_program_duration=5_000)])
-# Either check's own sentence: the sum's, or the schedule's.
+# Either check's own sentence: a call's sum of its wait lengths, or the
+# schedule's.
 LIMIT = (
     r"the longest program of the controller \(Controller\.max_program_duration\)"
     r"|lasts \d+ cycles, more than controllers\[0\]'s max_program_duration of"
@@ -140,10 +141,13 @@ def test_an_unpickled_module_checks_waits_in_ifs_as_compiled():
     assert again.length == waits.length and len(waits.length) == 5
     assert again.ok.__code__.co_code == waits.ok.__code__.co_code
     again.check([5000.0, 4.0])
-    # Within twice the longest program the sum passes, and the schedule decides.
+    # Within twice the longest program the sum passes, and the schedule
+    # decides; past it too, in the words of every program past the limit.
     again.check([5000.0, 6000.0])
-    with pytest.raises(ValueError, match=LIMIT):
-        again.check([5000.0, 16_000.0])
+    again.check([5000.0, 16_000.0])
+    compiled = pulse.compile(_kernel("longer other arm"), control_system=MACHINE)
+    with pytest.raises(ValueError, match=r"lasts \d+ cycles, more than controllers\[0\]'s"):
+        compiled.lower(Q[0], 5000.0, 16_000.0)
 
 
 def test_waits_outside_ifs_keep_the_sum():
@@ -180,6 +184,8 @@ def test_two_lines_that_play_together_in_an_arm_count_once():
     # Past the limit as scheduled, the schedule refuses it, as the sum did.
     with pytest.raises(CompilationError, match="lasts 10052 cycles, more than controllers"):
         pulse.compile(_two_lines_in_an_arm(9952), control_system=MACHINE).lower(Q[0], Q[1])
-    # Past what three lines can last, the sum refuses it before any schedule.
-    with pytest.raises(CompilationError, match="the program lasts more than 10000 cycles"):
+    # Past what three lines can last, the schedule refuses it in the same
+    # words, with the length it lasts.
+    with pytest.raises(CompilationError, match="lasts 16100 cycles, more than controllers") as info:
         pulse.compile(_two_lines_in_an_arm(16_000), control_system=MACHINE).lower(Q[0], Q[1])
+    assert info.value.code == "limit_exceeded"

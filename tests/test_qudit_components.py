@@ -26,7 +26,7 @@ from cudaq_pulse.runtime._call_tree import ReadoutModel
 from cudaq_pulse.runtime._calls import IQModel
 
 
-class _Fluorescence(Readout):
+class _Unmodelled(Readout):
     """A readout no model knows."""
 
     __slots__ = ()
@@ -130,7 +130,7 @@ def test_the_depletion_comes_from_the_readout():
     assert from_kappa.depletion_ns == pytest.approx(math.log(100) / (2 * math.pi * 1e-3))
     assert PhysicalQudit(0, 5e9, 1, 1, anharmonicity_hz=-2e8).depletion_ns == 0.0
     assert (
-        PhysicalQudit(0, 5e9, 1, 1, anharmonicity_hz=-2e8, readout=_Fluorescence()).depletion_ns
+        PhysicalQudit(0, 5e9, 1, 1, anharmonicity_hz=-2e8, readout=_Unmodelled()).depletion_ns
         == 0.0
     )
 
@@ -233,10 +233,10 @@ def test_drive_amplitude_scale_error_includes_the_value(made, value):
 
 
 def test_a_readout_no_model_knows_is_refused():
-    target = _target(readout=_Fluorescence())
-    with pytest.raises(pulse.UnsupportedError, match="no readout model for _Fluorescence"):
+    target = _target(readout=_Unmodelled())
+    with pytest.raises(pulse.UnsupportedError, match="no readout model for _Unmodelled"):
         IQModel(target._description, (0,), decay=False)
-    with pytest.raises(pulse.UnsupportedError, match="no readout model for _Fluorescence"):
+    with pytest.raises(pulse.UnsupportedError, match="no readout model for _Unmodelled"):
         ReadoutModel(target._description, (0,), (2,), decay=False)
     # Without a readout, ideal reports, and no IQ points.
     assert ReadoutModel(_target()._description, (0,), (2,), decay=True).reports(0, 1) == [(1, 1.0)]

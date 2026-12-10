@@ -46,6 +46,19 @@ _Played = tuple[int, int, Mapping[str, Any], tuple[Any, ...]]
 _Item = tuple[Any, int, tuple[Any, ...]]
 
 
+# The controller module, imported once violations first needs it: its _walk
+# is looked up on it at each call.
+_CONTROLLER: Any = None
+
+
+def _load_controller() -> Any:
+    global _CONTROLLER
+    from . import controller
+
+    _CONTROLLER = controller
+    return controller
+
+
 def violations(lowered: ScheduledKernel) -> tuple[list[str], bool]:
     """What *lowered* plays at once past the limits its control system
     gives, and whether that is exact: ``False`` when a pulse's time depends
@@ -56,8 +69,7 @@ def violations(lowered: ScheduledKernel) -> tuple[list[str], bool]:
     }
     if not limits:
         return [], True
-    from .controller import _walk
-
+    _walk = (_CONTROLLER or _load_controller())._walk
     shifts: Mapping[tuple[str, int], int] = {}
     if machine._line_delays:
         from .compiler import _line_delays

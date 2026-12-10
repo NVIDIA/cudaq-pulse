@@ -54,6 +54,7 @@ it.
 | [`32_qutrit_second_line.py`](32_qutrit_second_line.py) | A qutrit with two named drive lines, the second on its 1-2 transition with its own Rabi rate: the two lines in the export and the 1-2 Rabi oscillation | CPU, simulates |
 | [`29_waveform_envelopes.py`](29_waveform_envelopes.py) | The samples each built-in envelope plays, from `sample_waveform`, printed and plotted | CPU |
 | [`neutral_atom/drive_line_slew.py`](neutral_atom/drive_line_slew.py) | A drive line that limits how fast its output may change: a square pulse refused at compile time, a Gaussian of the same area kept | CPU |
+| [`neutral_atom/control_electronics.py`](neutral_atom/control_electronics.py) | An atom array's electronics as lines of one controller: the global Rydberg laser, a deflector's spots, moving tweezers and the camera, and the schedule they execute | CPU |
 | [`transmon/transmon_surface17_multiplexed_readout.py`](transmon/transmon_surface17_multiplexed_readout.py) | One readout feedline shared by four qudits: the tones it plays at once, and its tone slots in the controller export | CPU |
 
 ## Calibrate a device
@@ -115,6 +116,7 @@ say "simulates".
 | [`neutral_atom/transition_carriers.py`](neutral_atom/transition_carriers.py) | An atom of three levels, each transition driven on a carrier of its own, against the two-level closed form | CPU, simulates |
 | [`neutral_atom/decay_per_transition.py`](neutral_atom/decay_per_transition.py) | An atom's decay and dephasing stated per transition (`t1_us` and `t2_star_us` mappings), against closed forms | CPU, simulates |
 | [`neutral_atom/rydberg_blockade.py`](neutral_atom/rydberg_blockade.py) | Two atoms driven at once, with and without `ResidualZZ(..., levels=(2, 2))`: the blockade | CPU, simulates |
+| [`neutral_atom/van_der_waals_blockade.py`](neutral_atom/van_der_waals_blockade.py) | Two atoms at sites under one global laser, simulated by `NeutralAtomModel`: the blockade and the collective Rabi rate, against numpy | CPU, simulates |
 
 ## Extend the compiler
 

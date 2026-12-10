@@ -49,11 +49,14 @@ import tarfile
 import zipfile
 from email.message import Message
 from email.parser import Parser
+from functools import cache
 from pathlib import Path
+from types import ModuleType
 
 _ROOT = Path(__file__).resolve().parents[1]
 
 
+@cache
 def _licenses(project: Path) -> list[str]:
     return [
         "LICENSE",
@@ -63,16 +66,21 @@ def _licenses(project: Path) -> list[str]:
     ]
 
 
-_LICENSES = _licenses(_ROOT)
 _TOOLS = "cudaq-pulse-tools"
-_TOOLS_LICENSES = _licenses(_ROOT / "packaging" / _TOOLS)
 _DRIVER = "cudaq-pulse-opt"
-_spec = importlib.util.spec_from_file_location(
-    "third_party_notices", _ROOT / "tools" / "third-party-notices.py"
-)
-assert _spec is not None and _spec.loader is not None
-notices = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(notices)
+
+
+@cache
+def _notices() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "third_party_notices", _ROOT / "tools" / "third-party-notices.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 _PLATFORMS = re.compile(r"(manylinux_2_28_(x86_64|aarch64)|macosx_11_0_arm64)")
 # The file name each wheel tag gives an extension: the abi3 one for GIL
 # builds of 3.12 and newer, and a per-version one for free-threaded CPython,
@@ -105,6 +113,7 @@ def _check_notices(
     """THIRD_PARTY_NOTICES is generated, lists LLVM and every grafted library,
     and License-Expression names each license it lists and no GPL or LGPL;
     the wheel bundles no CUDA and no GPL or LGPL library."""
+    notices = _notices()
     problems = []
     for item in sorted(names):
         if _BUNDLED_CUDA.search(item):
@@ -202,6 +211,7 @@ def _check_tools_requirement(metadata: Message, version: str) -> list[str]:
 
 
 def check_tools_wheel(path: Path) -> list[str]:
+    licenses = _licenses(_ROOT / "packaging" / _TOOLS)
     name, version, python_tag, abi_tag, platform_tag = _wheel_name(path) or [""] * 5
     problems = []
     if (python_tag, abi_tag) != ("py3", "none"):
@@ -218,10 +228,10 @@ def check_tools_wheel(path: Path) -> list[str]:
         elif not (wheel.getinfo(executable).external_attr >> 16) & 0o111:
             problems.append(f"{executable} is not executable")
         problems += _check_notices(wheel, names, dist_info, metadata)
-        problems += _check_licenses(wheel, dist_info, metadata, _TOOLS_LICENSES)
+        problems += _check_licenses(wheel, dist_info, metadata, licenses)
     expected = {executable, *(f"{dist_info}/{f}" for f in ("METADATA", "WHEEL", "RECORD"))}
-    expected |= {f"{dist_info}/licenses/{f}" for f in _TOOLS_LICENSES}
-    expected |= {item for item in names if notices.GRAFTED_DIR.search(item)}
+    expected |= {f"{dist_info}/licenses/{f}" for f in licenses}
+    expected |= {item for item in names if _notices().GRAFTED_DIR.search(item)}
     # auditwheel and delocate write an entry for every directory.
     problems += [f"contains {item}" for item in sorted(names - expected) if not item.endswith("/")]
     if metadata.get_all("Requires-Dist"):
@@ -255,7 +265,7 @@ def check_wheel(path: Path) -> list[str]:
                 wheel.read("__builtins__.pyi").decode(),
                 wheel.read("cudaq_pulse/ops/__init__.py").decode(),
             )
-        problems += _check_licenses(wheel, dist_info, metadata, _LICENSES)
+        problems += _check_licenses(wheel, dist_info, metadata, _licenses(_ROOT))
 
     required = [
         "__builtins__.pyi",
@@ -314,7 +324,7 @@ def check_sdist(path: Path) -> list[str]:
         metadata = Parser().parsestr(file.read().decode()) if file is not None else None
         # The tools wheel is built from an unpacked sdist too; its license
         # files are links in the repository, and must be files here.
-        for f in _TOOLS_LICENSES:
+        for f in _licenses(_ROOT / "packaging" / _TOOLS):
             item = f"packaging/{_TOOLS}/{f}"
             member = members.get(item)
             if member is None:
@@ -332,7 +342,7 @@ def check_sdist(path: Path) -> list[str]:
                 content = sdist.extractfile(member)
                 if content is not None and b"--hash=" in content.read():
                     problems.append(f"ships {name}, a requirements file with hashes")
-    problems += [f"missing {f}" for f in _LICENSES if f not in members]
+    problems += [f"missing {f}" for f in _licenses(_ROOT) if f not in members]
     if metadata is None:
         problems.append("missing PKG-INFO")
     else:
@@ -354,7 +364,15 @@ def check(files: list[Path]) -> list[str]:
 
 
 def main() -> int:
-    files = [Path(arg) for arg in sys.argv[1:]]
+    args = sys.argv[1:]
+    if any(arg in ("-h", "--help") for arg in args):
+        print(__doc__)
+        return 0
+    for arg in args:
+        if arg.startswith("-"):
+            print(f"error: unrecognized option {arg!r}", file=sys.stderr)
+            return 2
+    files = [Path(arg) for arg in args]
     if not files:
         print(__doc__, file=sys.stderr)
         return 2

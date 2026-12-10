@@ -8,7 +8,7 @@ Idle Replacement: Echoing a Readout's Crosstalk
 When an ancilla qubit is read out, the photons in its resonator can shift
 a data qubit beside it. The data qubit then turns by an angle that depends
 on the ancilla's state. No gate played before the readout's outcome is
-known removes that conditional phase; a frame change conditioned on the
+known removes that conditional phase; a tone change conditioned on the
 outcome could, once it arrives (:doc:`../../../tutorials/measure_and_react`). This tutorial
 declares such a crosstalk on ``transmon_surface17``, measures the
 conditional phase it leaves on the data qubit, and fills the data qubit's
@@ -64,7 +64,7 @@ The photons ring up while the readout plays and ring down after it, in
 about ``1 / kappa``, 13 ns for Z2; they ring up about half as fast. Played
 at the midpoint between the frequencies Z2's two states pull its resonator
 to, the readout fills it with the same photons whichever state Z2 is in.
-D5's shift is then the same too, and a frame change could take it out.
+D5's shift is then the same too, and a tone change could take it out.
 This page plays the readout 2.9 MHz higher, on the resonator as Z2's
 ground state pulls it. There the resonator holds 4.9 photons with Z2 in
 its ground state and 2.6 with Z2 excited, so D5's shift depends on Z2's

@@ -32,8 +32,8 @@ namespace pulse {
 /// The types AnyTimedType admits: lines, tones, measurements, and the
 /// classical dialect's links and call handles.
 static bool isTimedValueType(Type type) {
-  return isa<DriveLineType, ReadoutLineType, MoveLineType, ToneType,
-             MeasurementType>(type) ||
+  return isa<DriveLineType, ReadoutLineType, MoveLineType, CouplingLineType,
+             ToneType, MeasurementType>(type) ||
          type.getDialect().getNamespace() == "classical";
 }
 
@@ -61,9 +61,11 @@ LogicalResult CallOp::verify() {
   if (std::optional<int64_t> duration = getDurationCycles();
       duration && *duration < 0)
     return emitOpError("lasts ") << *duration << " cycles";
-  if (getStartCycles().has_value() != getDurationCycles().has_value())
-    return emitOpError("is placed with start_cycles and duration_cycles "
-                       "together, or with neither");
+  // A call that states its start alone lasts the length of the function it
+  // runs, which pulse.load gives it.
+  if (getDurationCycles().has_value() && !getStartCycles().has_value())
+    return emitOpError("states duration_cycles without start_cycles; a call "
+                       "is placed by its start");
   return success();
 }
 
@@ -92,7 +94,16 @@ LogicalResult CallOp::verifySymbolUses(SymbolTableCollection &symbols) {
     return emitOpError("is placed, but @")
            << getCallee() << " has no schedule of its own ("
            << kLengthCyclesAttr << ")";
-  if (*getDurationCycles() < length.getInt())
+  // A call that states its start alone lasts the callee's length. One that
+  // passes numbers may time the callee for them (pulse.load runs it timed
+  // so, and checks the length it states against that).
+  auto numbers = [&] {
+    return llvm::any_of(getArgs().getTypes(), [](Type type) {
+      return type.isF64() || type.isInteger(64);
+    });
+  };
+  if (getDurationCycles() && *getDurationCycles() < length.getInt() &&
+      !numbers())
     return emitOpError("lasts ")
            << *getDurationCycles() << " cycles, but @" << getCallee() << " is "
            << length.getInt() << " cycles long";

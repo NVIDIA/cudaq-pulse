@@ -4,9 +4,12 @@
 
 from __future__ import annotations
 
+import abc
 import numbers
+import operator
 import sys
 import threading
+import types
 from collections.abc import Callable, Iterable
 from dataclasses import Field, dataclass
 from itertools import compress, repeat
@@ -66,6 +69,8 @@ _DATACLASS_NAMES = frozenset(
     + (("__replace__",) if sys.version_info >= (3, 13) else ())
 )
 _DATACLASS_LOCK = threading.RLock()
+# The copies a class made when used was made from, whose hook ran on them.
+_MADE_FROM: list[type] = []
 
 
 class _WhenUsed(tuple[type, str, Any]):
@@ -80,51 +85,112 @@ class _WhenUsed(tuple[type, str, Any]):
         cls, name, _ = self
         with _DATACLASS_LOCK:
             if cls.__dict__.get(name) is self:
-                # The class becomes the dataclass. Its __init__ is never
-                # missing meanwhile, so that a thread that makes an instance
-                # as this one makes the class never finds object.__init__
-                # ("takes no arguments"): the placeholder gives way to an
-                # __init__ that waits for the class, then to the
-                # dataclass's own. dataclass keeps an __init__ the class
-                # has, so the dataclass's own is made first, from a copy of
-                # the class. (Here, not in a function of the module: this
-                # runs once per class, and importing the module stays as
-                # it was.)
-                init: Any = None
-                if cls.__dict__.get("__init__").__class__ is _WhenUsed:
-                    namespace = {
-                        key: value[2] if value.__class__ is _WhenUsed else value
-                        for key, value in cls.__dict__.items()
-                        if key not in ("__dict__", "__weakref__")
-                        and not (value.__class__ is _WhenUsed and value[2] is None)
-                    }
-                    namespace["__qualname__"] = cls.__qualname__
-                    copy = type(cls)(cls.__name__, cls.__bases__, namespace)
-                    init = dataclass(frozen=True)(copy).__dict__["__init__"]
-
-                    def waiting(self: Any, *args: Any, **kwargs: Any) -> None:
-                        with _DATACLASS_LOCK:
-                            pass
-                        init(self, *args, **kwargs)
-
-                    cls.__init__ = waiting  # type: ignore[misc]
-                for placeholder in [v for v in cls.__dict__.values() if v.__class__ is _WhenUsed]:
-                    if placeholder[2] is None:
-                        delattr(cls, placeholder[1])
-                    else:
-                        setattr(cls, placeholder[1], placeholder[2])
-                dataclass(frozen=True)(cls)
-                if init is not None:
-                    cls.__init__ = init  # type: ignore[misc]
-                # What the class asks to run once it is made.
-                when_made = cls.__dict__.get("_when_made")
+                # The class becomes the dataclass. No name it holds is ever
+                # missing meanwhile: a thread that read one that was (an
+                # instance's ==, hash, repr or setattr, or __init__) would
+                # get object's, and not wait for the lock. So the dataclass
+                # is made from a copy of the class, and each of the copy's
+                # names takes the place of the class's placeholder at once,
+                # its methods bound to the class where they name the copy
+                # (a frozen dataclass's __setattr__ and __delattr__ do).
+                # (Here, not in a function of the module: this runs once per
+                # class, and importing the module stays as it was.)
+                # The class's own slots (and their descriptors) are made
+                # anew for the copy and stay the class's.
+                slots = cls.__dict__.get("__slots__", ())
+                own = {"__dict__", "__weakref__", *((slots,) if slots.__class__ is str else slots)}
+                namespace = {
+                    key: value[2] if value.__class__ is _WhenUsed else value
+                    for key, value in cls.__dict__.items()
+                    if key not in own and not (value.__class__ is _WhenUsed and value[2] is None)
+                }
+                namespace["__qualname__"] = cls.__qualname__
+                copy = type(cls)(cls.__name__, cls.__bases__, namespace)
+                # What making the copy set (its metaclass's state, what a
+                # base's __init_subclass__ sets) is not dataclass's: the
+                # class keeps its own.
+                before = dict(vars(copy))
+                made = vars(dataclass(frozen=True)(copy))
+                # What the class asks to run once it is made runs on the
+                # copy, so that what it sets (Controller's native __init__)
+                # reaches the class in the same one assignment. The copy is
+                # kept: what the hook made may name it without holding it.
+                when_made = namespace.get("_when_made")
                 if when_made is not None:
-                    when_made(cls)
+                    when_made(copy)
+                    _MADE_FROM.append(copy)
+                # What dataclass set or changed (a placeholder's value, a
+                # __hash__ an __eq__ of the class body left None, a missing
+                # docstring) takes the class's name in one assignment.
+                seen: dict[int, Any] = {}
+                for key, value in list(made.items()):
+                    if key in own or (key in before and value is before[key]):
+                        continue
+                    setattr(cls, key, _rebound(value, copy, cls, seen))
+                for key in before:
+                    if key not in made and key in cls.__dict__ and key not in own:
+                        # What dataclass took away: a field whose field()
+                        # gave no default (a factory).
+                        delattr(cls, key)
+                for key, value in list(cls.__dict__.items()):
+                    if value.__class__ is _WhenUsed:
+                        # A placeholder dataclass set nothing for (the
+                        # signature a hook may give).
+                        delattr(cls, key)
+                abc.update_abstractmethods(cls)
         value = cls.__dict__.get(name, self)
         if value is self:
             return getattr(owner or cls, name) if instance is None else getattr(instance, name)
         get = getattr(value.__class__, "__get__", None)
         return value if get is None else get(value, instance, owner)
+
+
+def _rebound(value: Any, old: type, new: type, seen: dict[int, Any]) -> Any:
+    """*value*, a function ``dataclass`` made for the class *old*, with each
+    cell that holds *old* holding *new* (and so the functions it wraps or,
+    on Python 3.14 and later, annotates); anything else as it is."""
+    if value.__class__ is not types.FunctionType:
+        return value
+    done = seen.get(id(value))
+    if done is not None:
+        # Rebound already, or being rebound (a function its own cells reach).
+        return done
+    seen[id(value)] = value
+    cells = value.__closure__ or ()
+    moved = tuple(_rebound_cell(cell, old, new, seen) for cell in cells)
+    wrapped = value.__dict__.get("__wrapped__")
+    rewrapped = None if wrapped is None else _rebound(wrapped, old, new, seen)
+    annotate = getattr(value, "__annotate__", None)
+    reannotate = None if annotate is None else _rebound(annotate, old, new, seen)
+    if all(map(operator.is_, moved, cells)) and rewrapped is wrapped and reannotate is annotate:
+        return value
+    function = types.FunctionType(
+        value.__code__, value.__globals__, value.__name__, value.__defaults__, moved or None
+    )
+    function.__qualname__ = value.__qualname__
+    function.__kwdefaults__ = value.__kwdefaults__
+    function.__doc__ = value.__doc__
+    function.__module__ = value.__module__
+    function.__dict__.update(value.__dict__)
+    if rewrapped is not wrapped:
+        function.__dict__["__wrapped__"] = rewrapped
+    if reannotate is not None:
+        setattr(function, "__annotate__", reannotate)  # noqa: B010 (3.14's attribute)
+    else:
+        function.__annotations__ = value.__annotations__
+    seen[id(value)] = function
+    return function
+
+
+def _rebound_cell(cell: Any, old: type, new: type, seen: dict[int, Any]) -> Any:
+    try:
+        contents = cell.cell_contents
+    except ValueError:
+        return cell
+    if contents is old:
+        return types.CellType(new)
+    rebound = _rebound(contents, old, new, seen)
+    return cell if rebound is contents else types.CellType(rebound)
 
 
 # ``dataclass(frozen=True)``, applied when the class is first used, for

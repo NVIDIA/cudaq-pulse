@@ -732,8 +732,8 @@ Here are the three programs against the channel's memories:
    :rows: rabi widths hops
    :columns: samples frequencies
 
-Phase is cheaper still. The compiler folds constant phase shifts into
-the next pulse's frame, as it did with the Ramsey sequence's virtual Z.
+Phase is cheaper still. The compiler folds a constant phase shift, a tone
+change, into the next pulse, as it did with the Ramsey sequence's virtual Z.
 
 Takeaway: your description's memory sizes are checked for you, before
 anything reaches the hardware.

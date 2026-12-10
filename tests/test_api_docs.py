@@ -61,6 +61,7 @@ PUBLIC_MODULES = [
     "cudaq_pulse.classical.calibration",
     "cudaq_pulse.classical.loop",
     "cudaq_pulse.quantum_systems.drift",
+    "cudaq_pulse.quantum_systems.neutral_atom",
     "cudaq_pulse.summary",
 ]
 

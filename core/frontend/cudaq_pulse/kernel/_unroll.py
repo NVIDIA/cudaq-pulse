@@ -16,6 +16,12 @@ from .._errors import InvalidValueError
 
 DEFAULT_UNROLL_THRESHOLD = 8
 
+# The most operations a trace holds by default (compile's
+# max_traced_operations): a loop that unrolls past it is refused by name
+# rather than traced on. The largest programs the package compiles stay far
+# below it: a loop of many rounds stays rolled, its body traced once.
+MAX_TRACED_OPERATIONS = 100_000_000
+
 
 def resolve_unroll_threshold(value: int | None = None) -> int:
     """The unroll threshold: *value* if given, else
@@ -26,4 +32,14 @@ def resolve_unroll_threshold(value: int | None = None) -> int:
         raise InvalidValueError(
             f"unroll_threshold must be a non-negative int (0 means never unroll), got {value!r}"
         )
+    return value
+
+
+def resolve_max_traced_operations(value: int | None = None) -> int:
+    """The most operations a trace holds: *value* if given, else
+    ``MAX_TRACED_OPERATIONS``."""
+    if value is None:
+        return MAX_TRACED_OPERATIONS
+    if type(value) is not int or value < 1:
+        raise InvalidValueError(f"max_traced_operations must be a positive int, got {value!r}")
     return value

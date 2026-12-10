@@ -12,7 +12,7 @@ qudits=..., couplings=..., model=...)`` builds a quantum system
 components of their drive and readout, their gate calibrations and the
 simulation models, and the shipped quantum systems.
 
-.. autoclass:: cudaq_pulse.quantum_systems.PhysicalQudit(index, frequency_hz, t1_us, t2_star_us, tuning=None, *, anharmonicity_hz=None, label='', drive=None, readout=None, t2_echo_us=None, thermal_population=0.0, calibrations={}, metadata={})
+.. autoclass:: cudaq_pulse.quantum_systems.PhysicalQudit(index, frequency_hz, t1_us, t2_star_us, tuning=None, *, anharmonicity_hz=None, label='', drive=None, readout=None, t2_echo_us=None, thermal_population=0.0, calibrations={}, metadata={}, site=None)
    :members:
    :undoc-members:
 
@@ -189,8 +189,10 @@ levels have names says in its docstring which number each name has.
    :members: levels, default_transition, levels_of, energies_hz, transitions_hz
 
 .. autoclass:: cudaq_pulse.quantum_systems.OscillatorModel
+   :members: energies_hz
 
 .. autoclass:: cudaq_pulse.quantum_systems.TransmonModel
+   :members: energies_hz
 
 Shipped quantum systems
 -----------------------

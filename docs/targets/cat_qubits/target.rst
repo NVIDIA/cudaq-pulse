@@ -681,8 +681,9 @@ ancillas is out of reach for a density matrix. So the target's model will
 choose, per register, between the dense density matrix that the transmon
 target uses, where it fits, and *trajectories* beyond: each shot is one
 stochastic state vector, and every value a simulation returns is a mean
-over shots with its statistical error. A transmon program keeps the
-density matrix.
+over shots with its statistical error. The trajectory stepper is built,
+with every mean's error; what is planned is the public model that chooses
+it, ``CatModel``. A transmon program keeps the density matrix.
 
 How it maps onto the library
 ----------------------------

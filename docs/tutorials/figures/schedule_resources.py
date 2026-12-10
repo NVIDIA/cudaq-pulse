@@ -15,7 +15,12 @@ next to this file:
 and, from the cat-qubit tab:
 
 - ``resources_parity.svg``, each line's busy and idle time in its parity
-  round.
+  round;
+
+and, from the neutral-atom tab:
+
+- ``resources_atoms.svg``, each line's busy and idle time in its round on
+  two atoms.
 """
 
 from _style import end_label, page_namespace, plot_axes, save_themed
@@ -214,6 +219,29 @@ def cat_claims(page) -> None:
     assert flips[0].start < displacements[1].start < flips[0].end
 
 
+def resources_atoms(page) -> None:
+    row, names = page["row"], page["names"]
+    drives = [line for line in row["lines"] if line["role"] == "drive"]
+    images = [line for line in row["lines"] if line["role"] == "readout"]
+    assert all(line["busy_cycles"] == 40 * drives[0]["busy_cycles"] for line in images)
+    assert all(line["waveform_samples"] == 10_000 for line in images)
+    limited = page["limited"].lower(*page["one_lane"].qudits)
+    pulses = sorted((e.start, e.end) for e in limited.schedule if e.kind == "drive")
+    assert pulses[0][1] <= pulses[1][0]
+    assert page["row_two"]["duration_cycles"] - row["duration_cycles"] == 250
+    desc = _bars_desc("the neutral-atom round on two atoms", row, names).replace(
+        "Every line is idle for most of the round.",
+        "The imaging lines are busy for almost all of the round; the drive lines idle for "
+        "most of it.",
+    )
+    save_themed(
+        lambda p: _lines_figure(row, names, p, height_in=1.9),
+        "resources_atoms",
+        title="Busy and idle time on each line of the round on two atoms",
+        desc=desc,
+    )
+
+
 def main() -> None:
     page = page_namespace("schedule_resources.rst")
     resources_round(page)
@@ -226,6 +254,11 @@ def cat_qubits() -> None:
     cat_claims(page)
 
 
+def neutral_atoms() -> None:
+    resources_atoms(page_namespace("schedule_resources.rst", target="neutral-atoms"))
+
+
 if __name__ == "__main__":
     main()
     cat_qubits()
+    neutral_atoms()

@@ -220,6 +220,14 @@ def _amplitude(q, amp: float):
     drive(d, gaussian(44, amp, 10.0))
 
 
+@pulse.kernel
+def _length_and_amplitude(q, tau: float, amp: float):
+    d = get_drive_line(q)
+    drive(d, gaussian(40, amp, 10.0))
+    wait(d, tau * pulse.ns)
+    drive(d, square(tau * pulse.ns, amp))
+
+
 def _tone_list(iteration_count: int) -> Any:
     # tests/kernel/ir_corpus.py: tone_list_loop.
     @pulse.kernel
@@ -350,6 +358,15 @@ def _specialize_amplitude() -> Op:
     return lambda i: compiled.lower(Q[0], 0.01 * (i + 1)).mlir()
 
 
+def _specialize_length_and_amplitude() -> Op:
+    compiled = pulse.compile(_length_and_amplitude, quantum_system=_DEVICE)
+    compiled.lower(Q[0], 8.0, 0.1)
+    compiled.lower(Q[0], 12.0, 0.1)
+    # Two lengths in turn, each call with a new amplitude: a call takes the
+    # module kept for its lengths and puts its amplitude in.
+    return lambda i: compiled.lower(Q[0], 8.0 + 4.0 * (i % 2), 0.01 * (i + 1)).mlir()
+
+
 def _submit() -> Op:
     return lambda i: _SUBMIT.submit([1], 0.1, 0.2, 0.3, 0.4, 0.5).result()
 
@@ -399,6 +416,248 @@ def _simulate_setup() -> Op:
     # seed keeps its generator from being seeded with the system's entropy,
     # different in every run.
     return lambda i: pulse.simulate(lowered, levels=2, dt_ns=0.5, seed=0)
+
+
+# ── Loaded programs: Pulse MLIR another compiler wrote ─────────────────────
+
+_D, _T, _R = "!pulse.drive_line", "!pulse.tone", "!pulse.readout_line"
+_TIMED = "attributes {pulse.schedule_state = #pulse.schedule_state<timed>}"
+_SQUARE = "i64, f64, f64 -> !pulse.waveform"
+_DRIVE = f"{_D}, !pulse.waveform, {_T} -> {_D}, {_T}"
+
+# A calibration database's gates, as a system file's "calibrations" block
+# holds them (tests/test_calibration_definitions.py): each takes its length
+# and its amplitude as values, as a database stores them, and is timed at
+# the length it is written for; cx, which drives two lines at once, has a
+# fixed length, so that under one drive at a time rcp can schedule it
+# again (a function whose length is a value it cannot).
+_CAL_X = f"""module {{
+  func.func @x(%n: i64, %amp: f64, %q: !pulse.qudit) {_TIMED} {{
+    %zero = arith.constant 0.0 : f64
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({_D}, {_T})
+    %w = pulse.square %n, %amp, %zero : {_SQUARE}
+    %d1, %t1 = pulse.drive %d, %w, %t <{{duration_cycles = 40 : i64, start_cycles = 0 : i64}}>
+        : {_DRIVE}
+    return
+  }}
+}}"""
+_CAL_CX = f"""module {{
+  func.func @cx(%amp: f64, %c: !pulse.qudit, %u: !pulse.qudit) {_TIMED} {{
+    %n = arith.constant 96 : i64
+    %zero = arith.constant 0.0 : f64
+    %dc, %tc = pulse.get_drive_line %c : (!pulse.qudit) -> ({_D}, {_T})
+    %du, %tu = pulse.get_drive_line %u : (!pulse.qudit) -> ({_D}, {_T})
+    %w = pulse.square %n, %amp, %zero : {_SQUARE}
+    %s:2 = pulse.sync %dc, %du : {_D}, {_D} -> {_D}, {_D}
+    %dc1, %tc1 = pulse.drive %s#0, %w, %tc <{{duration_cycles = 96 : i64, start_cycles = 0 : i64}}>
+        : {_DRIVE}
+    %du1, %tu1 = pulse.drive %s#1, %w, %tu <{{duration_cycles = 96 : i64, start_cycles = 0 : i64}}>
+        : {_DRIVE}
+    %e:2 = pulse.sync %dc1, %du1 : {_D}, {_D} -> {_D}, {_D}
+    return
+  }}
+}}"""
+_CAL_MZ = f"""module {{
+  func.func @mz(%amp: f64, %q: !pulse.qudit) -> !pulse.measurement {_TIMED} {{
+    %n = arith.constant 64 : i64
+    %zero = arith.constant 0.0 : f64
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({_D}, {_T})
+    %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> ({_R}, {_T})
+    %w = pulse.square %n, %amp, %zero : {_SQUARE}
+    %r1, %rt1, %m = pulse.readout %r, %w, %rt, iq
+        <{{duration_cycles = 64 : i64, start_cycles = 0 : i64}}>
+        : {_R}, !pulse.waveform, {_T} -> {_R}, {_T}, !pulse.measurement
+    %e:2 = pulse.sync %d, %r1 : {_D}, {_R} -> {_D}, {_R}
+    return %m : !pulse.measurement
+  }}
+}}"""
+_SHOT_VALUES = {
+    "x_length": 40,
+    "x_amplitude": 0.25,
+    "cx_amplitude": 0.2,
+    "readout_amplitude": 0.1,
+}
+
+
+def _calibrated() -> Any:
+    """The gate's quantum system with the calibration database above."""
+    data = _DEVICE.as_dict() | {
+        "format": "cudaq-pulse.system/2",
+        "calibrations": {
+            "format": "cudaq-pulse.calibrations/1",
+            "definitions": {"x": _CAL_X, "cx": _CAL_CX, "mz": _CAL_MZ},
+        },
+    }
+    return pulse.QuantumSystem.from_dict(data)
+
+
+def _shot(qudits: int, rounds: int) -> str:
+    """A shot of the database's gates on *qudits* qudits in a line: *rounds*
+    rounds of x on every qudit and cx on each neighbouring pair, then mz on
+    every qudit ((2 * qudits - 1) * rounds + qudits calls): calls of the
+    definitions by name, not placed, with x's length and the amplitudes the
+    shot's values."""
+    lines = []
+    drive = {}
+    for i in range(qudits):
+        lines.append(
+            f"    %d{i}_0, %t{i}_0 = pulse.get_drive_line %q{i} : (!pulse.qudit) -> ({_D}, {_T})"
+        )
+        lines.append(
+            f"    %r{i}_0, %rt{i}_0 = pulse.get_readout_line %q{i} : (!pulse.qudit) -> ({_R}, {_T})"
+        )
+        drive[i] = 0
+
+    def at(i: int) -> str:
+        return f"%d{i}_{drive[i]}, %t{i}_{drive[i]}"
+
+    def step(i: int) -> str:
+        drive[i] += 1
+        return f"%d{i}_{drive[i]}, %t{i}_{drive[i]}"
+
+    for _ in range(rounds):
+        for i in range(qudits):
+            given = at(i)
+            lines.append(
+                f"    {step(i)} = pulse.call @x(%xn, %xa, {given})\n"
+                f"        : (i64, f64, {_D}, {_T}) -> ({_D}, {_T})"
+            )
+        for i in range(qudits - 1):
+            given = f"{at(i)}, {at(i + 1)}"
+            lines.append(
+                f"    {step(i)}, {step(i + 1)} = pulse.call @cx(%ca, {given})\n"
+                f"        : (f64, {_D}, {_T}, {_D}, {_T}) -> ({_D}, {_T}, {_D}, {_T})"
+            )
+    for i in range(qudits):
+        given = f"{at(i)}, %r{i}_0, %rt{i}_0"
+        lines.append(
+            f"    {step(i)}, %r{i}_1, %rt{i}_1, %m{i} = pulse.call @mz(%ra, {given})\n"
+            f"        : (f64, {_D}, {_T}, {_R}, {_T})\n"
+            f"        -> ({_D}, {_T}, {_R}, {_T}, !pulse.measurement)"
+        )
+    names = ", ".join(f'"{name}"' for name in _SHOT_VALUES)
+    qudit_args = ", ".join(f"%q{i}: !pulse.qudit" for i in range(qudits))
+    body = "\n".join(lines)
+    return (
+        f"module attributes {{pulse.param_names = [{names}]}} {{\n"
+        f"  func.func @shot(%xn: i64, %xa: f64, %ca: f64, %ra: f64, {qudit_args}) {{\n"
+        f"{body}\n    return\n  }}\n}}"
+    )
+
+
+# 4 qudits, 4 rounds: 32 calls.
+_SHOT_QUDITS, _SHOT_ROUNDS = 4, 4
+
+
+def _load_calls(schedule: str, control_system: Any = None) -> Op:
+    system = _calibrated()
+    text = _shot(_SHOT_QUDITS, _SHOT_ROUNDS)
+    qudits = system.qudits[:_SHOT_QUDITS]
+    return lambda i: pulse.load(
+        text,
+        entry="shot",
+        qudits=qudits,
+        control_system=control_system,
+        schedule=schedule,
+        values=_SHOT_VALUES,
+    )
+
+
+def _load_calls_asap() -> Op:
+    return _load_calls("asap")
+
+
+def _load_calls_rcp() -> Op:
+    # One drive at a time: rcp places the calls one after another, and runs
+    # cx, which drives two lines at once, as its copy scheduled again under
+    # the limit.
+    machine = ControlSystem(
+        controllers=[Controller(clock_ghz=_DEVICE.clock_ghz)], max_concurrent_drives=1
+    )
+    return _load_calls("rcp", machine)
+
+
+# 4 qudits, 16 rounds: 116 calls, on lines of other delays.
+_DELAYED_ROUNDS = 16
+
+
+def _load_calls_delayed() -> Op:
+    # The drive lines of qudits 1 and 3 play late, by other delays: a
+    # call's footprint is as played on its own lines, measured once for each
+    # definition and each delays of the lines a call is given.
+    from cudaq_pulse.controller import DriveLine
+
+    system = _calibrated()
+    machine = ControlSystem(
+        controllers=[
+            Controller(
+                clock_ghz=_DEVICE.clock_ghz,
+                drive_lines=[0, DriveLine(1, delay_ns=2.0), 2, DriveLine(3, delay_ns=5.0)],
+                readout_lines=[0, 1, 2, 3],
+            )
+        ]
+    )
+    text = _shot(_SHOT_QUDITS, _DELAYED_ROUNDS)
+    qudits = system.qudits[:_SHOT_QUDITS]
+    return lambda i: pulse.load(
+        text,
+        entry="shot",
+        qudits=qudits,
+        control_system=machine,
+        schedule="asap",
+        values=_SHOT_VALUES,
+    )
+
+
+def _kept_loop(trips: int) -> str:
+    """A loop of *trips* rounds, kept as a loop: a drive on qudit 0, a
+    readout of qudit 1 after it, and a drive on qudit 0 if the readout's
+    record is set. Not scheduled; its amplitudes are values."""
+    lines = f"{_D}, {_T}, {_R}, {_T}"
+    return f"""module attributes {{pulse.param_names = ["amplitude", "readout_amplitude"]}} {{
+  func.func @shot(%amp: f64, %ra: f64, %q0: !pulse.qudit, %q1: !pulse.qudit) {{
+    %zero = arith.constant 0.0 : f64
+    %n40 = arith.constant 40 : i64
+    %n64 = arith.constant 64 : i64
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %trips = arith.constant {trips} : index
+    %d0, %t0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> ({_D}, {_T})
+    %r1, %rt1 = pulse.get_readout_line %q1 : (!pulse.qudit) -> ({_R}, {_T})
+    %w = pulse.square %n40, %amp, %zero : {_SQUARE}
+    %v = pulse.square %n64, %ra, %zero : {_SQUARE}
+    %o:4 = scf.for %i = %c0 to %trips step %c1
+        iter_args(%x = %d0, %y = %t0, %r = %r1, %rt = %rt1) -> ({lines}) {{
+      %x1, %y1 = pulse.drive %x, %w, %y : {_DRIVE}
+      %s:2 = pulse.sync %x1, %r : {_D}, {_R} -> {_D}, {_R}
+      %r2, %rt2, %m = pulse.readout %s#1, %v, %rt, iq
+          : {_R}, !pulse.waveform, {_T} -> {_R}, {_T}, !pulse.measurement
+      %u:2 = pulse.sync %s#0, %r2 : {_D}, {_R} -> {_D}, {_R}
+      %bit = pulse.is_set %m : !pulse.measurement -> i1
+      %k:2 = scf.if %bit -> ({_D}, {_T}) {{
+        %z0, %z1 = pulse.drive %u#0, %w, %y1 : {_DRIVE}
+        scf.yield %z0, %z1 : {_D}, {_T}
+      }} else {{
+        scf.yield %u#0, %y1 : {_D}, {_T}
+      }}
+      scf.yield %k#0, %k#1, %u#1, %rt2 : {lines}
+    }}
+    return
+  }}
+}}"""
+
+
+def _load_kept_loop() -> Op:
+    text = _kept_loop(1000)
+    qudits = (Q[0], Q[1])
+    values = {"amplitude": 0.25, "readout_amplitude": 0.1}
+    return lambda i: pulse.load(text, entry="shot", qudits=qudits, schedule="asap", values=values)
+
+
+def _rebind_amplitude() -> Op:
+    program = _load_calls_asap()(0)
+    # A new amplitude in every repetition: nothing is scheduled again.
+    return lambda i: program.rebind({"x_amplitude": 0.001 * (i + 1)})
 
 
 def _workload(name: str) -> Callable[[], Op]:
@@ -485,6 +744,13 @@ CASES: tuple[Case, ...] = (
         sizes=_mlir_bytes,
     ),
     Case(
+        "specialize_length_and_amplitude",
+        "a call's MLIR text with a kept length and a new amplitude (two lengths in turn)",
+        _specialize_length_and_amplitude,
+        20,
+        sizes=_mlir_bytes,
+    ),
+    Case(
         "submit",
         "a classical function's submit().result() outside a kernel (1 bit + 5 floats)",
         _submit,
@@ -530,6 +796,41 @@ CASES: tuple[Case, ...] = (
         # on CI, where every other case repeated exactly. Its limit is the
         # default 0.4% plus four times that difference.
         tolerance=0.0045,
+    ),
+    Case(
+        "load_calls_asap",
+        "load a calibration database's shot of 32 calls with values= (asap)",
+        _load_calls_asap,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "load_calls_rcp",
+        "load the same shot under one drive at a time (rcp)",
+        _load_calls_rcp,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "load_calls_delayed",
+        "load a shot of 116 calls on drive lines of other delays (asap)",
+        _load_calls_delayed,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "load_kept_loop",
+        "load a loop of 1000 rounds kept as a loop, with a measured if (asap)",
+        _load_kept_loop,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "rebind_amplitude",
+        "rebind() of an amplitude on the loaded shot (nothing scheduled again)",
+        _rebind_amplitude,
+        200,
+        sizes=_op_count,
     ),
 )
 

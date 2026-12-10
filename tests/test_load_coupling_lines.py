@@ -919,3 +919,172 @@ def test_a_select_beside_a_coupling_line_is_refused_in_the_words_of_its_conditio
             schedule="asap",
             values={"pv": 0.7},
         )
+
+
+# ── Named values beside a coupling line, on a controller with limits ────────
+
+_DT = "!pulse.drive_line, !pulse.tone"
+_TIMED = "attributes {pulse.schedule_state = #pulse.schedule_state<timed>}"
+
+# A gate that turns its qudit's drive tone by one value it is called with,
+# then drives it at the other.
+_TURN = f"""module {{
+  func.func @turn(%phi: f64, %amp: f64, %q: !pulse.qudit) {_TIMED} {{
+    %n = arith.constant 8 : i64
+    %zero = arith.constant 0.0 : f64
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({_DT})
+    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+    %t1 = pulse.shift_phase %t, %phi <{{duration_cycles = 0 : i64, start_cycles = 0 : i64}}> :
+          !pulse.tone, f64 -> !pulse.tone
+    %d1, %t2 = pulse.drive %d, %w, %t1 <{{duration_cycles = 8 : i64, start_cycles = 0 : i64}}> :
+          !pulse.drive_line, !pulse.waveform, !pulse.tone -> {_DT}
+    return
+  }}
+}}"""
+
+
+def _turned(named: bool) -> str:
+    """A pulse on the coupling line of qudits 0 and 1 of amplitude ``amp``,
+    then a call of ``turn`` by ``phi`` at ``amp`` on qudit 0: both named
+    values of the function when *named*, else constants (0.25 and 0.3)."""
+    names = '["phi", "amp"]' if named else "[]"
+    args = "%phi: f64, %amp: f64, " if named else ""
+    constants = (
+        ""
+        if named
+        else "    %phi = arith.constant 0.25 : f64\n    %amp = arith.constant 0.3 : f64\n"
+    )
+    return f"""module attributes {{pulse.coupling_lines, pulse.param_names = {names}}} {{
+  func.func @main({args}%a: !pulse.qudit, %b: !pulse.qudit) {_TIMED} {{
+{constants}    %n = arith.constant 8 : i64
+    %zero = arith.constant 0.0 : f64
+    %c = pulse.get_coupling_line %a, %b : (!pulse.qudit, !pulse.qudit) -> !pulse.coupling_line
+    %s = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+    %c1 = pulse.drive_baseband %c, %s <{{duration_cycles = 8 : i64, start_cycles = 0 : i64}}> :
+          !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
+    %d, %t = pulse.get_drive_line %a : (!pulse.qudit) -> ({_DT})
+    %d1, %t1 = pulse.call @turn(%phi, %amp, %d, %t)
+          <{{duration_cycles = 8 : i64, start_cycles = 8 : i64}}> : (f64, f64, {_DT}) -> ({_DT})
+    return
+  }}
+}}"""
+
+
+# A controller that states no limit a value can exceed, and two that do:
+# one that cannot turn a tone by a value computed while the program runs,
+# and one that bounds a drive's amplitude.
+_LIMITS = {
+    "no_limits": {},
+    "supports": {"supports": ["play", "readout", "wait", "sync", "branch", "loop"]},
+    "max_amplitude": {"max_amplitude": 1.0},
+}
+
+
+def _tuned_pair(max_volts: float | None = None, **limits):
+    """Two flux-tuned transmons whose coupling line (of *max_volts*, at one
+    volt per unit amplitude) tunes their exchange, on one controller with
+    *limits*, and ``turn`` as a definition."""
+    from cudaq_pulse.quantum_systems.tuning import ExchangeControl, FluxTuning
+
+    tuning = FluxTuning(ec_hz=1.65e8, ej_max_hz=2.6e10, asymmetry=0.47, idle_flux=0.0)
+    exchange = ExchangeControl(
+        unit="flux_quantum", amplitudes=(-0.4, 0.0, 0.4), exchange_hz=(9.0e6, 4.0e6, 9.0e6)
+    )
+    controller = Controller(
+        drive_lines=[0, 1], readout_lines=[0, 1], feedback_latency_cycles=30, **limits
+    ).with_coupling_lines([CouplingLine((0, 1), amplitude_per_volt=1.0, max_volts=max_volts)])
+    return pulse.quantum_system(
+        name="tuned_pair",
+        qudits={
+            i: PhysicalQudit(i, f, 40.0, 20.0, anharmonicity_hz=-2e8, tuning=tuning)
+            for i, f in ((0, 4.6e9), (1, 4.4e9))
+        },
+        couplings=[Coupling((0, 1), 4.0e6, control=exchange)],
+        control_system=ControlSystem(controllers=[controller]),
+    ).replace(mlir_definitions={"turn": _TURN})
+
+
+def _shown(program) -> list:
+    """The schedule, the check and the simulation of *program*."""
+    return [
+        [(e.kind, e.line, e.start_cycles, e.duration_cycles) for e in program.schedule],
+        list(pulse.controller.check(program)),
+        np.asarray(pulse.simulate(program, levels=2).density_matrix).round(12).tolist(),
+    ]
+
+
+@pytest.mark.parametrize("limits", _LIMITS)
+def test_a_call_that_turns_a_tone_by_a_named_value_beside_a_coupling_line_loads(limits):
+    """A function that holds a coupling line and calls a gate that turns a
+    tone by a named value loads with its values on a controller that states
+    limits as on one that states none, and is the function with the values
+    written in as constants (once the export refused such a program, on a
+    controller with ``supports`` or ``max_amplitude``)."""
+    system = _tuned_pair(**_LIMITS[limits])
+    named = pulse.load(
+        _turned(True), entry="main", qudits=system.qudits, values={"phi": 0.25, "amp": 0.3}
+    )
+    constant = pulse.load(_turned(False), entry="main", qudits=system.qudits)
+    assert named.generic.parameters == ("phi", "amp")
+    assert _shown(named) == _shown(constant)
+    plain = pulse.load(
+        _turned(True),
+        entry="main",
+        qudits=_tuned_pair().qudits,
+        values={"phi": 0.25, "amp": 0.3},
+    )
+    assert _shown(named) == _shown(plain)
+    # Another value is checked and taken as a loaded one is.
+    assert _shown(named.rebind({"phi": 0.5})) == _shown(
+        pulse.load(
+            _turned(True), entry="main", qudits=system.qudits, values={"phi": 0.5, "amp": 0.3}
+        )
+    )
+
+
+@pulse.kernel
+def _turned_kernel(a, b, phi: float, amp: float):
+    c = get_coupling_line(a, b)
+    da = get_drive_line(a)
+    drive(c, square(8, amp))
+    sync(c, da)
+    shift_phase(da.tone, phi)
+    drive(da, square(8, amp))
+
+
+@pytest.mark.parametrize("limits", _LIMITS)
+def test_a_named_value_beside_a_coupling_line_loads_as_the_kernel_compiles(limits):
+    """Loaded with its values, the function is the kernel compiled with the
+    same float arguments on the same controller, and rebinds as it does."""
+    system = _tuned_pair(**_LIMITS[limits])
+    compiled = pulse.compile(_turned_kernel, quantum_system=system)
+    call = compiled.lower(*system.qudits, 0.25, 0.3)
+    loaded = pulse.load(
+        _turned(True), entry="main", qudits=system.qudits, values={"phi": 0.25, "amp": 0.3}
+    )
+    assert _shown(loaded) == _shown(call)
+    assert _shown(loaded.rebind({"amp": 0.2})) == _shown(call.rebind({"amp": 0.2}))
+
+
+def test_a_named_value_past_a_limit_beside_a_coupling_line_is_refused_as_compile_refuses_it():
+    """The limits still hold for each call's values: a pulse on the
+    coupling line past its ``max_volts`` is refused on load and on a
+    rebind, in the words compile refuses it in."""
+    system = _tuned_pair(max_volts=0.35, max_amplitude=1.0)
+    compiled = pulse.compile(_turned_kernel, quantum_system=system)
+    words = refused(lambda: compiled.lower(*system.qudits, 0.25, 0.38))
+    assert words[0] == "ControllerLimitError"
+    assert "0.38 V" in words[1]
+    assert (
+        refused(
+            lambda: pulse.load(
+                _turned(True), entry="main", qudits=system.qudits, values={"phi": 0.25, "amp": 0.38}
+            )
+        )
+        == words
+    )
+    loaded = pulse.load(
+        _turned(True), entry="main", qudits=system.qudits, values={"phi": 0.25, "amp": 0.3}
+    )
+    assert _shown(loaded) == _shown(compiled.lower(*system.qudits, 0.25, 0.3))
+    assert refused(lambda: loaded.rebind({"amp": 0.38})) == words

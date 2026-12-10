@@ -24,48 +24,29 @@ All the code on this page is also one Python script,
 Two X gates
 -----------
 
-The device keeps two definitions: ``x``, a square drive of 40 cycles,
-and ``x_q1``, the X gate qudit 1 is tuned for, a longer drive
-of 56 cycles. Both take their amplitude as a value.
+The device keeps two gates, each written as a kernel: ``x``, a square
+drive of 40 cycles, and ``x_q1``, the X gate qudit 1 is tuned for, a
+longer drive of 56 cycles. Both take their amplitude as a value.
 
 .. code-block:: python
 
    import cudaq_pulse as pulse
-   from cudaq_pulse import CompilationError
-
-   STATE = "#pulse.schedule_state<timed>"
-   TIMED = f"attributes {{pulse.schedule_state = {STATE}}}"
-   DRIVE = "!pulse.drive_line, !pulse.tone"
+   from cudaq_pulse import CompilationError, Qudit
+   from cudaq_pulse.ops import drive, get_drive_line, square
 
 
-   def drive_definition(name, cycles):
-       return f"""module {{
-     func.func @{name}(%amp: f64, %q: !pulse.qudit) {TIMED} {{
-       %n = arith.constant {cycles} : i64
-       %zero = arith.constant 0.0 : f64
-       %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({DRIVE})
-       %w = pulse.square %n, %amp, %zero
-           : i64, f64, f64 -> !pulse.waveform
-       %d1, %t1 = pulse.drive %d, %w, %t
-           <{{duration_cycles = {cycles} : i64, start_cycles = 0 : i64}}>
-           : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {DRIVE}
-       return
-     }}
-   }}"""
+   @pulse.kernel
+   def x(amplitude: float, q: Qudit):
+       drive(get_drive_line(q), square(40, amplitude))
 
 
-   def device_with(definitions):
-       data = pulse.quantum_system("transmon_surface17").as_dict()
-       data["format"] = "cudaq-pulse.system/2"
-       data["calibrations"] = {
-           "format": "cudaq-pulse.calibrations/1",
-           "definitions": definitions,
-       }
-       return pulse.QuantumSystem.from_dict(data)
+   @pulse.kernel
+   def x_q1(amplitude: float, q: Qudit):
+       drive(get_drive_line(q), square(56, amplitude))
 
 
-   device = device_with(
-       {"x": drive_definition("x", 40), "x_q1": drive_definition("x_q1", 56)}
+   device = pulse.quantum_system("transmon_surface17").replace(
+       mlir_definitions={"x": x, "x_q1": x_q1}
    )
    print(list(device.mlir_definitions))
 
@@ -73,6 +54,10 @@ of 56 cycles. Both take their amplitude as a value.
    :class: output
 
    ['x', 'x_q1']
+
+Nothing in ``x_q1`` ties it to qudit 1: it is a gate of one qudit, and the
+name is the device's way of saying which qudit it is for. The shot below
+says which qudit each call acts on.
 
 One gate, a number for each qudit
 ---------------------------------
@@ -83,6 +68,7 @@ qudit in ``pulse.param_names``:
 
 .. code-block:: python
 
+   DRIVE = "!pulse.drive_line, !pulse.tone"
    NAMES = '["q0.x_amplitude", "q1.x_amplitude"]'
    SHOT = f"""module attributes {{pulse.param_names = {NAMES}}} {{
      func.func @shot(%a0: f64, %a1: f64, %q0: !pulse.qudit,

@@ -57,6 +57,7 @@ class _UnitWarningOptions(CompileOptions):
     the same options without them, since the program is the same."""
 
     unit_warnings = True
+    units = True
 
     def __repr__(self) -> str:
         return repr(CompileOptions(*(getattr(self, f.name) for f in dataclasses.fields(self))))

@@ -69,6 +69,9 @@ def PulseDialect : Dialect {
     /// out: addCouplingLines() calls this (MoveLinesDialect.cpp).
     void addMoveLines();
     ::mlir::Type parseType(::mlir::DialectAsmParser &parser) const override;
+    /// The generated types by mnemonic, made once (initialize()): a parse
+    /// finds its type here without a lookup in the context's uniquer.
+    std::array<std::pair<::llvm::StringRef, ::mlir::Type>, 9> parsedTypes;
     void printType(::mlir::Type type,
                    ::mlir::DialectAsmPrinter &printer) const override;
   }];

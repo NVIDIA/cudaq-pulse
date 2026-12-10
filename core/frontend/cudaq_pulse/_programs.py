@@ -9,6 +9,7 @@ controller limits each call's values are checked against (``_CheckedPerCall``).
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -369,6 +370,8 @@ class _CheckedPerCall(ScheduledKernel):
 
     __slots__ = ("_accepted", "clocks", "fine_delays", "_reused_trace", "_unspaced")
     _concrete = _concrete_general
+    # Whether its _violations check is its own, used on every call.
+    _own_check = False
 
     def __init__(self, lowered: ScheduledKernel) -> None:
         super().__init__(
@@ -386,13 +389,14 @@ class _CheckedPerCall(ScheduledKernel):
         self._reused_trace = lowered._reused_trace
         self.clocks = lowered.clocks
         self.fine_delays = lowered.fine_delays
-        self._accepted: set[bytes] = set()
+        # The keys of calls within the limits (and a _KeptChecked's lengths of them).
+        self._accepted: set[Any] = set()
 
     def bind(self, values: Sequence[float]) -> ScheduledKernel:
         return self._accept(super().bind(values))
 
     def _with_values(self, values: Sequence[float]) -> ScheduledKernel:
-        return self._accept(super()._with_values(values))
+        return self._accept(ScheduledKernel._with_values(self, values))
 
     def _accept(self, view: ScheduledKernel, placement: bytes = b"") -> ScheduledKernel:
         """*view*, once its values are within the limits (checked once per
@@ -404,16 +408,120 @@ class _CheckedPerCall(ScheduledKernel):
                 arguments = tuple(view._checked_arguments())
                 break
         key = _bits(arguments) + placement
-        if key not in self._accepted:
-            from .controller import _call_violations, _limit_error
-
-            violations = _call_violations(view)
-            if violations:
-                raise _limit_error(view, violations)
-            if len(self._accepted) >= _ACCEPTED_CALLS:
-                self._accepted.clear()
-            self._accepted.add(key)
+        accepted = self._accepted
+        if key in accepted:
+            return view
+        # The first call with its values (*key*): within the limits; or, when
+        # asap or alap place it past one, placed as the policy that keeps to
+        # them places it (rcp or alap_rcp), as compile() places a program
+        # with those values. Either is kept for the values.
+        if _PLACED in accepted and key + _PLACED in accepted:
+            return self._place(view)
+        # The controller module, read once: its functions are looked up on it
+        # at each call.
+        controller = _CONTROLLER or _controller()
+        if self._own_check:
+            violations = self._violations(view, controller._call_violations)
+        else:
+            try:
+                violations = controller._call_violations(view)
+            except NotImplementedError:
+                violations = self._violations(view, controller._call_violations)
+        if violations:
+            # Raised here, where the call's view is (schedule_summary reads it).
+            error = controller._limit_error(view, violations)
+            if not _placeable(view.options):
+                raise error
+            placed = self._place(view)
+            if self._violations(placed, controller._call_violations):
+                raise error from None
+            view = placed
+            key += _PLACED
+            if len(accepted) >= _ACCEPTED_CALLS:
+                accepted.clear()
+            # Some values are placed: their keys end in _PLACED.
+            accepted.add(_PLACED)
+        elif len(accepted) >= _ACCEPTED_CALLS:
+            accepted.clear()
+        accepted.add(key)
         return view
+
+    def _place(self, view: ScheduledKernel) -> ScheduledKernel:
+        """*view* placed by the limits (``_placed``)."""
+        return _placed(view)
+
+    def _violations(self, view: ScheduledKernel, check: Callable[..., Any]) -> Any:
+        """The limits *view*'s values exceed (``controller._call_violations``,
+        *check*)."""
+        try:
+            return check(view)
+        except NotImplementedError as refused:
+            # The walks refuse a program that holds a coupling line: its own
+            # check walks it, as for a program checked when compiled.
+            from ._coupling_limits import _call_violations as coupled
+            from ._coupling_limits import _quiet
+            from ._coupling_limits import refused as walked
+
+            if not walked(refused):
+                raise
+            return _quiet(coupled, view)
+
+
+_CONTROLLER: Any = None
+
+
+def _controller() -> Any:
+    global _CONTROLLER
+    from . import controller
+
+    _CONTROLLER = controller
+    return controller
+
+
+# The end of a key of _CheckedPerCall._accepted whose values asap or alap
+# place past a limit: the call is placed by the limits (_placed).
+_PLACED = b"\x00placed"
+
+
+def _placeable(options: Any) -> bool:
+    """Whether a call that *options* place past a limit is placed by the
+    limits, as compile() places such a program (compiler._limits_policy)."""
+    from .compiler import _PLACED_BY_LIMITS
+
+    machine = options.machine
+    return (
+        options.schedule in _PLACED_BY_LIMITS
+        and not getattr(options, "keeps_schedule", False)
+        and (
+            machine.max_concurrent_drives is not None or machine.max_concurrent_readouts is not None
+        )
+    )
+
+
+def _placed(view: ScheduledKernel) -> ScheduledKernel:
+    """A copy of *view*, a call that asap or alap place past a limit of its
+    control system, placed as rcp or alap_rcp places it: its module is
+    scheduled with that policy when it is used."""
+    from .compiler import _PLACED_BY_LIMITS
+
+    policy = _PLACED_BY_LIMITS.get(view.options.schedule)
+    if policy is None:
+        # Placed already (a first bind checks its call twice).
+        return view
+    made = object.__new__(type(view))
+    from ._named_values import _copied
+
+    for name in _copied(type(view)):
+        if name in ("__weakref__", "__dict__"):
+            continue
+        try:
+            setattr(made, name, getattr(view, name))
+        except AttributeError:
+            pass
+    made._text = None
+    made._concrete_module = None
+    made.options = dataclasses.replace(view.options, schedule=policy)
+    return made
 
 
 class _CheckedPlaced(_CheckedPerCall):
@@ -452,12 +560,25 @@ class _CheckedPlaced(_CheckedPerCall):
         )
 
 
+def _checked(lowered: ScheduledKernel) -> _CheckedPerCall:
+    """*lowered*, a compile's program, as one whose calls' values are checked
+    against its controllers' limits: a ``_KeptChecked`` when a call takes the
+    module kept for its lengths (``_kept_lengths``)."""
+    if lowered._role is not None:
+        return _CheckedPlaced(lowered)
+    if lowered.waits is not None and lowered._module.keeps_lengths():
+        from ._kept_lengths import kept_checked
+
+        return kept_checked(lowered)
+    return _CheckedPerCall(lowered)
+
+
 def _schedule_args(
     options: CompileOptions, clocks: _clocks.ClockPlan | None
 ) -> tuple[str, int, int, int, int]:
     """The scheduler's arguments, with *clocks*' readout latency when its
     controllers count it in their own cycles."""
-    args = options.schedule_args()
+    args = options._scheduler_args
     if clocks is None or clocks.readout_latency_cycles is None:
         return args
     return (*args[:3], clocks.readout_latency_cycles, args[4])

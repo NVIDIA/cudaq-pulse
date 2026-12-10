@@ -10,52 +10,32 @@ the page, not this file.
 
 # %% The device's gates
 import cudaq_pulse as pulse
+from cudaq_pulse import Qudit
+from cudaq_pulse.ops import drive, get_drive_line, get_readout_line, readout, square
 
-STATE = "#pulse.schedule_state<timed>"
-TIMED = f"attributes {{pulse.schedule_state = {STATE}}}"
-DRIVE = "!pulse.drive_line, !pulse.tone"
-READ = "!pulse.readout_line, !pulse.tone"
 
-X = f"""module {{
-  func.func @x(%amp: f64, %q: !pulse.qudit) {TIMED} {{
-    %n = arith.constant 40 : i64
-    %zero = arith.constant 0.0 : f64
-    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({DRIVE})
-    %w = pulse.square %n, %amp, %zero
-        : i64, f64, f64 -> !pulse.waveform
-    %d1, %t1 = pulse.drive %d, %w, %t
-        <{{duration_cycles = 40 : i64, start_cycles = 0 : i64}}>
-        : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {DRIVE}
-    return
-  }}
-}}"""
+@pulse.kernel
+def x(amplitude: float, q: Qudit):
+    drive(get_drive_line(q), square(40, amplitude))
 
-MZ = f"""module {{
-  func.func @mz(%amp: f64, %q: !pulse.qudit) -> !pulse.measurement
-      {TIMED} {{
-    %n = arith.constant 64 : i64
-    %zero = arith.constant 0.0 : f64
-    %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> ({READ})
-    %w = pulse.square %n, %amp, %zero
-        : i64, f64, f64 -> !pulse.waveform
-    %r1, %rt1, %m = pulse.readout %r, %w, %rt, iq
-        <{{duration_cycles = 64 : i64, start_cycles = 0 : i64}}>
-        : !pulse.readout_line, !pulse.waveform, !pulse.tone
-        -> {READ}, !pulse.measurement
-    return %m : !pulse.measurement
-  }}
-}}"""
 
-data = pulse.quantum_system("transmon_surface17").as_dict()
-data["format"] = "cudaq-pulse.system/2"
-data["calibrations"] = {
-    "format": "cudaq-pulse.calibrations/1",
-    "definitions": {"x": X, "mz": MZ},
-}
-device = pulse.QuantumSystem.from_dict(data)
+@pulse.kernel
+def mz(amplitude: float, q: Qudit):
+    return readout(get_readout_line(q), square(64, amplitude))
+
+
+device = pulse.quantum_system("transmon_surface17").replace(
+    mlir_definitions={"x": x, "mz": mz}
+)
+print(device.mlir_definitions["mz"].splitlines()[-3].strip())
+
+# Prints:
+#   return %result : !pulse.measurement
 
 
 # %% A shot that reacts to its readout
+DRIVE = "!pulse.drive_line, !pulse.tone"
+READ = "!pulse.readout_line, !pulse.tone"
 NAMES = '["q0.x_amplitude", "q0.readout_amplitude"]'
 SHOT = f"""module attributes {{pulse.param_names = {NAMES}}} {{
   func.func @shot(%amp: f64, %ro: f64, %q: !pulse.qudit) {{

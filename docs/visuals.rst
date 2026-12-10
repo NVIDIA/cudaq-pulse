@@ -200,6 +200,22 @@ Control electronics tutorials
       A Rabi sweep, 30 pulse widths and 3 frequencies on one line against
       a channel's waveform memory and oscillators.
 
+Calibration database tutorials
+------------------------------
+
+.. grid:: 1 2 2 3
+   :gutter: 3
+
+   .. grid-item-card:: From a gate's kernel to the program
+      :link: calibration-database-shot
+      :link-type: ref
+      :link-alt: From a gate's kernel to the program
+
+      .. themed-thumbnail:: tutorials/figures/calibration_path-step04.svg
+
+      An X gate written as a kernel, the definition the system file keeps,
+      the shot's call of it, and where ``pulse.load`` places the call.
+
 Architecture
 ------------
 

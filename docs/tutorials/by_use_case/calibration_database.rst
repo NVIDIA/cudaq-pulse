@@ -17,7 +17,7 @@ write programs that call them by name. Read first:
       :link-type: doc
       :link-alt: Keeping a Device's Gates in Its System File
 
-      Write two gates as definitions, load a shot that calls them, then give a gate a new number and a new shape
+      Write two gates as kernels, keep them in the system file, load a shot that calls them, then give a gate a new number and a new shape
 
    .. grid-item-card:: One Gate for Each Qudit
       :link: ../calibration_database_qudits

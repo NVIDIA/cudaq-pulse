@@ -176,6 +176,93 @@ An entry without ``levels`` would be the term of a ladder, which moves
 every pair state with both qudits excited; a pair may have one entry
 without ``levels`` and one for each pair of levels, and their terms add.
 
+Atoms at sites: a model of their own
+------------------------------------
+
+``NeutralAtomModel(c6_hz_um6=...)`` simulates atoms of two levels each, a
+ground level 0 and a Rydberg level 1, at the sites of their quantum system:
+``sites=[(x, y), ...]`` in micrometres, and ``PhysicalQudit(..., site=k)``
+for the site each atom is at. Two atoms both in their Rydberg level, ``r``
+micrometres apart, are raised by ``h C6 / r^6``. One drive line that
+reaches every atom, ``DriveLine(range(n), broadcast=True)``, is the global
+laser, and the offset of its tone is the laser's detuning. With every atom's
+ground-Rydberg transition taken out and seen from the laser's tone, the
+Hamiltonian the simulator evolves is, in rad/ns,
+
+.. math::
+
+   H = \sum_k \frac{\Omega}{2} \left(\cos\phi\, X_k - \sin\phi\, Y_k\right)
+       - \Delta \sum_k n_k + \sum_{a<b} V_{ab}\, n_a n_b,
+   \qquad V_{ab} = 2\pi\, \frac{C_6}{r_{ab}^6},
+
+with :math:`\Omega` the drive's amplitude times each atom's
+``amplitude_scale_rad_per_ns``, :math:`\phi` the tone's phase,
+:math:`\Delta` its offset and :math:`n_k` the projector on atom ``k``'s
+Rydberg level. ``shift_phase(line.tone, phi)`` turns the pulses after it
+about the axis at ``-phi``, as on every target (see
+:doc:`../../user_guide/conventions`). The state ``simulate`` returns
+(``density_matrix``) is seen from the atoms' own tones, each turning with
+its atom's ground-Rydberg transition, not from the laser's tone: with an
+offset :math:`\Delta`, it is the state :math:`H` gives with each Rydberg
+amplitude turned by :math:`e^{-i\Delta t}` at time :math:`t`; with no
+offset the two are the same. Two atoms at sites, driven by one global laser:
+
+.. literalinclude:: ../../../examples/neutral_atom/van_der_waals_blockade.py
+   :language: python
+   :start-after: # [start system]
+   :end-before: # [end system]
+
+.. code-block:: text
+   :class: output
+
+   blockade radius at 1 MHz: 9.76 um
+
+Closer than the blockade radius, where the interaction is far above the
+laser's Rabi rate, the laser cannot excite both atoms: a pulse of the
+collective pi time leaves the pair with one excitation shared by the two.
+Far apart, each atom turns on its own. The example checks each against the
+same Hamiltonian propagated in numpy from the positions alone:
+
+.. literalinclude:: ../../../examples/neutral_atom/van_der_waals_blockade.py
+   :language: python
+   :start-after: # [start blockade]
+   :end-before: # [end blockade]
+
+.. code-block:: text
+   :class: output
+
+    5.0 um (V =   55.2122 MHz): one excited 1.000, both 0.0002
+   20.0 um (V =    0.0135 MHz): one excited 0.315, both 0.6463
+
+The blockaded pair turns sqrt(2) times faster than one atom, as the pair
+of the section above does:
+
+.. literalinclude:: ../../../examples/neutral_atom/van_der_waals_blockade.py
+   :language: python
+   :start-after: # [start rate]
+   :end-before: # [end rate]
+
+.. code-block:: text
+   :class: output
+
+   collective rate / one atom's rate: 1.4141 (sqrt(2) = 1.4142)
+
+The model adds one ``ResidualZZ((a, b), rate_hz=C6 / r^6, levels=(1, 1))``
+term for each pair of atoms a program simulates, while it simulates: the
+system, its compiled programs and their exports hold no pair terms, so a
+program on atoms compiles and exports the same with or without the model.
+It simulates on the CPU, two levels per atom, and refuses by name more
+levels, the GPU, two or more atoms without sites, and a
+``residual_zz`` entry of the system with ``levels=(1, 1)`` on a pair it
+covers itself. A system file holds the model as
+``{"kind": "neutral_atom", "c6_hz_um6": ...}``, and a qudit's
+``FluorescenceReadout`` as ``{"kind": "fluorescence", "error_1to0": ...,
+"error_0to1": ...}``. The pair terms add: the state with every atom in its
+Rydberg level turns at their sum. When ``dt_ns`` is left out, the default
+step is shortened to a twentieth of the period of the sum of all pair
+terms or less, a whole fraction of a clock cycle; a ``dt_ns`` given is used as given, with a warning that names that
+sum and the strongest pair when it is longer.
+
 How fast a drive line's output may change
 -----------------------------------------
 
@@ -203,12 +290,122 @@ steps faster, naming the line, the step and the limit:
 .. code-block:: text
    :class: output
 
-   line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its start; the line plays at most 0.01 per ns (DriveLine.max_slew_per_ns)
+   line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
    the Gaussian, amplitude 0.199: compiled, 320 ns
 
 How each step is read, on a line several qudits share and across branches
 and loops, is in "How fast a line's output may change" of
 :doc:`../../user_guide/control_systems`.
+
+The control electronics
+-----------------------
+
+An atom array is driven by light, and the light is shaped by radio
+frequency. A controller for one is a set of radio-frequency channels,
+each a tone of a frequency, phase and amplitude that a sequencer changes
+on its clock. Those channels feed acousto-optic parts, triggers and a
+camera:
+
+- **The global Rydberg laser.** A laser that lights every atom at once
+  passes an acousto-optic modulator (AOM). The modulator's radio-frequency
+  tone sets the light's amplitude, phase and frequency offset, so a pulse
+  on that tone is a pulse of the laser on every atom. The modulator takes
+  some time to rise and fall. In the library this is one drive line that
+  reaches every atom, ``DriveLine(atoms, broadcast=True)``. The offset of
+  its tone is the laser's detuning, and ``max_slew_per_ns`` is a rate:
+  full scale over the modulator's rise time.
+- **A steered beam.** An acousto-optic deflector (AOD) points a beam by
+  the frequency of its radio-frequency tone. One tone gives one spot, on
+  one atom, and several tones give several spots. In the library each spot
+  is a drive line of the atom it reaches, named apart from the global
+  laser's line, as ``DriveLine(k, name="steered2")``.
+- **Tweezers that carry atoms.** The same kind of deflector holds atoms in
+  moving tweezers. Sweeping its tones carries the atoms between sites, at
+  a speed the atoms survive. In the library this is a move line,
+  ``Controller(move_lines=[...])``: a subclass of ``MoveLine`` whose
+  ``shortest_ns`` states that speed, and a kernel's
+  ``move(line, *atoms, to=sites)``.
+- **The static traps.** A spatial light modulator (SLM) writes a hologram
+  that holds the array of traps. It is set before a shot and is not
+  changed by a pulse, so in the library it is not a line. It is the system's
+  ``sites``, and ``PhysicalQudit(..., site=k)`` says which trap each atom
+  starts in.
+- **The camera.** One exposure images every atom, and the counts in each
+  atom's region against a threshold give its level. In the library this is
+  one readout line that reaches every atom. Each atom's readout is a
+  ``FluorescenceReadout`` with the errors of that threshold, and the time
+  from the exposure to a decision is the controller's
+  ``feedback_latency_cycles``.
+
+Four atoms in a row and two parking sites below it, on one controller with
+those lines:
+
+.. literalinclude:: ../../../examples/neutral_atom/control_electronics.py
+   :language: python
+   :start-after: # [start lines]
+   :end-before: # [end lines]
+
+.. code-block:: text
+   :class: output
+
+   (DriveLine([0, 1, 2, 3], broadcast=True, name='rydberg', max_slew_per_ns=0.01), DriveLine(0, name='steered0'), DriveLine(1, name='steered1'), DriveLine(2, name='steered2'), DriveLine(3, name='steered3'))
+
+A program parks two atoms, drives the other two with the steered beam,
+then lights all four with the global laser and images them:
+
+.. literalinclude:: ../../../examples/neutral_atom/control_electronics.py
+   :language: python
+   :start-after: # [start program]
+   :end-before: # [end program]
+
+.. code-block:: text
+   :class: output
+
+   kind     qudit   start  length
+   drive        2   40000     800
+   drive        3   40000     800
+   drive        0   40800     800
+   readout      0   41600   10000
+   readout      1   41600   10000
+   readout      2   41600   10000
+   readout      3   41600   10000
+   total: 51.6 us
+   b and c: 18.5 MHz in the row, 10.4 kHz parked
+   a and b, parked: 18.5 MHz
+
+Parking is what lets the laser drive the row's atoms apart: in the row,
+the second atom blockades the third, and parked below it, far less than
+the Rabi rate; the two parked atoms stay blockaded with each other. The
+move is not an event of any atom's line. It is the time before the
+first drive, which the move line's speed sets for the distance to the
+parking sites. The global
+laser's drive is one event of its one line, listed under the first atom it
+reaches. The compiler holds each line to what its part can do. A square
+pulse is faster than the modulator rises, so the compiler refuses it and
+names the line:
+
+.. literalinclude:: ../../../examples/neutral_atom/control_electronics.py
+   :language: python
+   :start-after: # [start limits]
+   :end-before: # [end limits]
+
+.. code-block:: text
+   :class: output
+
+   the program does not fit the control system:
+     drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by 1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
+     drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by 1 per ns into idle at its end; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
+
+What the library does not state yet:
+
+- a deflector line that several atoms share and that also shares atoms
+  with the global laser: today the control system refuses two lines that
+  each reach several of the same atoms unless both are broadcast lines,
+  so each spot is a line of its own and no limit says how many spots one
+  deflector makes at once;
+- one name for the spots of every atom: each line has a name of its own;
+- an export of a move: ``/1`` and ``/2`` have no event for one, so a backend
+  of an atom array reads its moves from the scheduled program itself.
 
 How it maps onto the library
 ----------------------------
@@ -233,5 +430,18 @@ How it maps onto the library
      - ``ResidualZZ((a, b), rate_hz=V, levels=(2, 2))``
    * - A laser's modulator
      - A ``DriveLine`` with ``max_slew_per_ns``
+   * - The global Rydberg laser
+     - One ``DriveLine(atoms, broadcast=True)``, its tone's offset the
+       detuning
+   * - A deflector's spot on one atom
+     - A named ``DriveLine(k, name=...)`` of that atom
+   * - Moving tweezers
+     - A ``MoveLine`` subclass in ``Controller(move_lines=[...])``, and
+       ``move(line, *atoms, to=sites)`` in a kernel
+   * - The traps a spatial light modulator holds
+     - The system's ``sites``, and each atom's ``site``
+   * - The camera
+     - One readout line that reaches every atom, a ``FluorescenceReadout``
+       per atom, the controller's ``feedback_latency_cycles``
    * - How it is simulated
      - The density matrix of the atoms' levels, as for every target today

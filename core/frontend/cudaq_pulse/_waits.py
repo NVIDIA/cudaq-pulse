@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""The checks of a module's variable waits, which bind runs on every call's
-values. Only a kernel with a wait whose length a float sets loads them."""
+"""The checks of a module's variable lengths, which bind runs on every call's
+values: its waits and its waveforms whose lengths floats set. Only a kernel
+with such a length loads them."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from types import FunctionType
 from typing import Any
 
 from ._errors import InvalidValueError
-from .kernel.ir_builder import MAX_CYCLES
+from .kernel.ir_builder import MAX_CYCLES, _SymbolicNumber
 
 # Longest wait a call may ask for: lengths stay exact in a float.
 _MAX_WAIT_CYCLES = MAX_CYCLES
@@ -116,6 +117,203 @@ class _WaitLength:
             )
 
 
+class WaveformLengthValue(_SymbolicNumber):
+    """A length of a *name* waveform that the packed builder writes, as an
+    integer operand of its op: its duration, or with *width* (a flat top)
+    gaussian_square's edge, ``(duration - width) // 2``. Either may be
+    computed from float arguments, or be an int.
+
+    The builder takes its value id with ``length_vid``: rounded to the
+    nearest cycle, as a wait's length is, and without specializing on the
+    arguments, so the module is scheduled with each call's values, and each
+    call checks the length as a compile with them would
+    (``WaveformLength``). A length that is not ``+ - * /`` of float
+    arguments and numbers specializes on them, as before."""
+
+    __slots__ = ("duration", "name", "width")
+
+    def __init__(self, name: str, duration: Any, width: Any = None) -> None:
+        self.name = name
+        self.duration = duration
+        self.width = width
+
+    # Any: a ParameterExpression in the base class, which this is not.
+    def __sub__(self, width: Any) -> Any:
+        # duration - width, of gaussian_square's edge: either one may be this.
+        if width.__class__ is WaveformLengthValue:
+            width = width.width
+        return WaveformLengthValue(self.name, self.duration, width)
+
+    def __rsub__(self, duration: Any) -> Any:
+        return WaveformLengthValue(self.name, duration, self.width)
+
+    def __floordiv__(self, two: Any) -> Any:
+        return self
+
+    def length_vid(self, builder: Any) -> int:
+        from .kernel.ir_builder import ParameterExpression, is_arithmetic
+
+        value, width = self.duration, self.width
+        if vars(builder).get("specializes_lengths") or _spaces_updates(builder):
+            # Idle replacement reads a schedule, and a controller that spaces
+            # its updates spaces the compiled one: specialized, as before.
+            value = value if width is None else (value - width) // 2
+            return builder._get_numeric_vid(value, "i64")  # type: ignore[no-any-return]
+        if width is None:
+            if not is_arithmetic(value):
+                return builder._get_numeric_vid(value, "i64")  # type: ignore[no-any-return]
+        elif not (is_arithmetic(value) and is_arithmetic(width)):
+            edge = (value - width) // 2
+            return builder._get_numeric_vid(edge, "i64")  # type: ignore[no-any-return]
+        # Computed in floats and rounded once, as a wait's length: an
+        # integer operation of the arguments would specialize on them. Each
+        # call checks that both lengths are whole cycles and differ by an
+        # even number, so the edge rounds to their difference's half.
+        cycles = value if width is None else (value - width) * 0.5
+        rounded = ParameterExpression("cast", ParameterExpression("add", cycles, 0.5), dtype="i64")
+        vid: int = builder._get_numeric_vid(rounded, "i64", specializes=False)
+        builder.variable_waits.append(WaveformLength(self.name, value, width))
+        builder.waveform_lengths = True
+        if builder.wait_grids is not None:
+            builder.wait_grids.append(1)
+        return vid
+
+
+def _spaces_updates(builder: Any) -> bool:
+    """Whether a controller of *builder*'s control system spaces the updates
+    of its buses (``Controller.space_updates``): compile spaces the schedule
+    it makes, which a call's schedule would not be."""
+    machine = getattr(builder, "machine", None)
+    if machine is None:
+        return False
+    system = machine._system
+    given = (machine.controller,) if system is None else system.controllers
+    return any(c is not None and c.space_updates and c.update_buses for c in given)
+
+
+# A waveform length within _WHOLE cycles of a whole number of them is that
+# number: a time converts to cycles exactly when the kernel is compiled for
+# a value, and in floats when the value is a call's. To _WHOLE is added what
+# the float of a length that large may be off by (4 units in its last
+# place, x * 2**-50), up to _ULPS_AT_MOST: never near half a cycle.
+_WHOLE = 1e-9
+_ULPS = 2.0**-50
+_ULPS_AT_MOST = 1e-3
+
+
+class WaveformLength:
+    """A waveform whose length the module computes from its float
+    arguments: *name*'s duration in cycles, and for gaussian_square its flat
+    top *width* (an expression, or an int).
+
+    The module rounds each to the nearest cycle and is scheduled with each
+    call's values. A call is checked as a compile with its values would be:
+    each length a whole number of cycles, the duration at least 1 cycle and
+    at most 2**53, and gaussian_square's flat top shorter than its duration
+    by an even number of cycles, so that its two edges are equal.
+    """
+
+    __slots__ = ("name", "source", "length", "text", "width", "width_text", "kernel")
+
+    def __init__(self, name: str, duration: Any, width: Any = None) -> None:
+        from .kernel.ir_builder import arithmetic_source, arithmetic_text
+
+        def source(value: Any) -> str:
+            # A length a number gives (an int), or one the arguments do.
+            return repr(value) if value.__class__ is int else str(arithmetic_source(value))
+
+        self.name = name
+        self.source = source(duration)
+        self.text = arithmetic_text(duration)
+        self.width = None if width is None else source(width)
+        self.width_text = None if width is None else arithmetic_text(width)
+        self.length = _computed(f"({self.source}, {self.width or 0})")
+        self.kernel = ""
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (
+            _rebuilt_waveform,
+            (self.name, self.source, self.text, self.width, self.width_text, self.kernel),
+        )
+
+    def test(self) -> str:
+        """The test of ``_WaitLengths.ok`` for this length."""
+        tests = [_whole_test(self.source, 1)]
+        if self.width is not None:
+            tests.append(_whole_test(self.width, 0))
+            # An even difference of whole lengths, the flat top the shorter.
+            duration = f"(({self.source}) + 0.5) // 1"
+            width = f"(({self.width}) + 0.5) // 1"
+            tests.append(f"{width} < {duration} and ({duration} - {width}) % 2 == 0")
+        return " and ".join(tests)
+
+    def check(self, values: Sequence[float]) -> None:
+        """Raise ``InvalidValueError`` saying why the length is not allowed."""
+        try:
+            x, w = self.length(values)
+        except ZeroDivisionError:
+            x = w = math.nan
+        duration = self._cycles(x, f"{self.name} length {self.text}", 1)
+        if self.width_text is None:
+            return
+        width = self._cycles(w, f"{self.name} flat top {self.width_text}", 0)
+        if width >= duration or (duration - width) % 2:
+            rule = (
+                "the flat top must be shorter than the length"
+                if width >= duration
+                else "their difference must be even, so that its two edges are equal"
+            )
+            top = self.width_text
+            if top != str(width):
+                top = f"{top} = {width}"
+            raise InvalidValueError(
+                f"{self.kernel}(): the {self.name} length {self.text} is {duration} clock "
+                f"cycles and its flat top {top}; {rule}"
+            )
+
+    def _cycles(self, x: float, what: str, least: int) -> int:
+        """*x*, the value of *what*, as a whole number of cycles from *least*
+        to 2**53, or the error saying why it is not one."""
+        if not math.isfinite(x):
+            raise InvalidValueError(
+                f"{self.kernel}(): the {what} is {x!r}; it must be a finite number of clock cycles"
+            )
+        cycles = math.floor(x + 0.5)
+        if abs(x - cycles) > _WHOLE + min(abs(x) * _ULPS, _ULPS_AT_MOST):
+            rule = "a waveform lasts a whole number of cycles"
+        elif cycles < least:
+            rule = "a waveform lasts at least 1 cycle" if least else "a flat top cannot be negative"
+        elif cycles > MAX_CYCLES:
+            rule = "a waveform lasts at most 2**53 cycles"
+        else:
+            return cycles
+        raise InvalidValueError(f"{self.kernel}(): the {what} = {x!r} clock cycles; {rule}")
+
+
+def _whole_test(source: str, least: int) -> str:
+    """The test that *source* is a whole number of cycles from *least* to
+    MAX_CYCLES, as ``WaveformLength._cycles`` takes it (NaN fails it)."""
+    # No builtins: from -0.5 up, abs(x) * _ULPS is at most that of x + 1.
+    x, cycles = f"({source})", f"(({source}) + 0.5) // 1"
+    ulps = f"({x} + 1.0) * {_ULPS!r}"
+    whole = f"({_WHOLE!r} + ({ulps} if {ulps} < {_ULPS_AT_MOST!r} else {_ULPS_AT_MOST!r}))"
+    return f"{least} <= {cycles} <= {MAX_CYCLES} and -{whole} <= {x} - {cycles} <= {whole}"
+
+
+def _rebuilt_waveform(
+    name: str, source: str, text: str, width: str | None, width_text: str | None, kernel: str
+) -> WaveformLength:
+    shape = WaveformLength.__new__(WaveformLength)
+    shape.name = name
+    shape.source = source
+    shape.text = text
+    shape.width = width
+    shape.width_text = width_text
+    shape.length = _computed(f"({source}, {width or 0})")
+    shape.kernel = kernel
+    return shape
+
+
 class _WaitLengths:
     """The variable waits of a module, checked together on every call, and
     with them the program's length: (its cycles op after op with each wait
@@ -125,9 +323,12 @@ class _WaitLengths:
     ``PulseModule.program_length()`` gives it. Under a controller's longest
     program the most it may last op after op is that length times the lines
     the program takes: past it no schedule fits, and within it the schedule
-    of each call is checked."""
+    of each call is checked. With them, its waveforms whose lengths floats
+    set (``shapes``), each checked as ``WaveformLength.check`` says; the
+    program's length counts none of them, and each call's schedule its
+    own."""
 
-    __slots__ = ("length", "ok", "waits")
+    __slots__ = ("length", "ok", "shapes", "waits")
 
     # By wait, the steps of the lengths a controller with a coarser clock
     # than the program's can time (none: every length).
@@ -139,12 +340,16 @@ class _WaitLengths:
         kernel: str,
         grids: Sequence[int] = (),
         length: _Length | None = None,
+        shapes: Sequence[WaveformLength] = (),
     ) -> None:
         self.waits = tuple(
             _WaitLength(wait[0], wait[1], wait[2], kernel, wait[3] if len(wait) > 3 else None)
             for wait in waits
         )
         self.length = length
+        for shape in shapes:
+            shape.kernel = kernel
+        self.shapes = tuple(shapes)
         # The program's length within the most it may last, tested on its
         # own unless the waits' bounds already keep it there, or the one
         # wait it depends on has a highest length that does.
@@ -187,9 +392,10 @@ class _WaitLengths:
             )
         if lasts is not None:
             tests.append(f"{lasts} <= {most}")
+        tests.extend(shape.test() for shape in self.shapes)
         # Each test once, where it first comes: waits of one length and
         # bounds pass or fail it together, so the others add nothing.
-        self.ok = eval(f"lambda a: {' and '.join(dict.fromkeys(tests))}", {"__builtins__": {}})
+        self.ok = _computed(" and ".join(dict.fromkeys(tests)) or "True")
 
     def _timed(self) -> tuple[_WaitLength, ...]:
         """The waits the program's length counts at their lowest length."""
@@ -201,7 +407,10 @@ class _WaitLengths:
         # The check as compiled: the stamp of the pickle names the Python
         # whose marshal format wrote it.
         check = marshal.dumps(self.ok.__code__)
-        return (_rebuilt_wait_lengths, (type(self), self.waits, self.grids, check, self.length))
+        return (
+            _rebuilt_wait_lengths,
+            (type(self), self.waits, self.grids, check, self.length, self.shapes),
+        )
 
     def check(self, values: Sequence[float]) -> None:
         try:
@@ -209,6 +418,8 @@ class _WaitLengths:
                 return
         except ZeroDivisionError:
             pass
+        for shape in self.shapes:
+            shape.check(values)
         for wait in self.waits:
             wait.check(values)
         for wait, grid in zip(self.waits, self.grids, strict=False):
@@ -235,11 +446,9 @@ class _WaitLengths:
             if cycles > most:
                 kernel = timed[0].kernel
                 if controller:
-                    raise InvalidValueError(
-                        f"{kernel}(): with these wait lengths the program lasts more than "
-                        f"{most} cycles op after op, more than any schedule of it fits in the "
-                        "longest program of the controller (Controller.max_program_duration)"
-                    )
+                    # No schedule of it fits: the call's schedule refuses
+                    # it, in the words of every program past the limit.
+                    return
                 raise InvalidValueError(
                     f"{kernel}(): with these wait lengths the program lasts more than 2**60 "
                     "cycles, more than a schedule counts"
@@ -259,9 +468,10 @@ class _GridWaitLengths(_WaitLengths):
         kernel: str,
         grids: Sequence[int],
         length: _Length | None = None,
+        shapes: Sequence[WaveformLength] = (),
     ) -> None:
         self.grids = tuple(grids)
-        super().__init__(waits, kernel, self.grids, length)
+        super().__init__(waits, kernel, self.grids, length, shapes)
 
 
 def _highest(wait: _WaitLength) -> int:
@@ -331,19 +541,26 @@ def _longer_in_ifs(
 
 
 def wait_lengths(
-    waits: Sequence[tuple[Any, ...]],
+    waits: Sequence[Any],
     kernel: str,
     grid: int,
     grids: Sequence[int] | None = None,
     length: _Length | None = None,
 ) -> _WaitLengths:
     """The checks of *waits*, each on *grid*, or on its own of *grids*, and
-    of the program's *length*."""
+    of the program's *length*. Its waveform lengths (``WaveformLength``),
+    which the trace lists with its waits, are checked on their own."""
+    shapes = [wait for wait in waits if wait.__class__ is WaveformLength]
+    if shapes:
+        kept = [i for i, wait in enumerate(waits) if wait.__class__ is not WaveformLength]
+        waits = [waits[i] for i in kept]
+        if grids is not None:
+            grids = [grids[i] for i in kept]
     if grids is not None:
-        return _GridWaitLengths(waits, kernel, grids, length)
+        return _GridWaitLengths(waits, kernel, grids, length, shapes)
     if grid == 1:
-        return _WaitLengths(waits, kernel, (), length)
-    return _GridWaitLengths(waits, kernel, [grid] * len(waits), length)
+        return _WaitLengths(waits, kernel, (), length, shapes)
+    return _GridWaitLengths(waits, kernel, [grid] * len(waits), length, shapes)
 
 
 def _rebuilt_wait(
@@ -365,10 +582,12 @@ def _rebuilt_wait_lengths(
     grids: tuple[int, ...],
     check: bytes,
     length: _Length | None = None,
+    shapes: tuple[WaveformLength, ...] = (),
 ) -> _WaitLengths:
     lengths = cls.__new__(cls)
     lengths.waits = waits
     lengths.length = length
+    lengths.shapes = shapes
     if isinstance(lengths, _GridWaitLengths):
         lengths.grids = grids
     lengths.ok = FunctionType(marshal.loads(check), {"__builtins__": {}})

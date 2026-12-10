@@ -140,9 +140,9 @@ def test_a_square_steps_by_its_amplitude_times_the_sample_rate():
     messages = [str(v) for v in error.violations]
     assert messages == [
         "line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its "
-        "start; the line plays at most 0.05 per ns (DriveLine.max_slew_per_ns)",
+        "start; the line drives at most 0.05 per ns (DriveLine.max_slew_per_ns)",
         "line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns into idle at its "
-        "end; the line plays at most 0.05 per ns (DriveLine.max_slew_per_ns)",
+        "end; the line drives at most 0.05 per ns (DriveLine.max_slew_per_ns)",
     ]
     # Two samples per ns: twice the step per ns.
     fast = pulse.ControlSystem(
@@ -770,10 +770,10 @@ def test_two_squares_that_start_together_on_a_shared_line_step_its_output_by_the
     # are not one, and 0.2 is the most the step can be.
     assert texts == [
         "line 0 (drive of qudit 0): the drive at 0 changes by 0.2 per ns at its start together "
-        "with the drives of qudit 1 on its output, the sum of its tones; the line plays at most "
+        "with the drives of qudit 1 on its output, the sum of its tones; the line drives at most "
         "0.15 per ns (DriveLine.max_slew_per_ns)",
         "line 0 (drive of qudit 0): the drive at 0 changes by 0.2 per ns at its end together "
-        "with the drives of qudit 1 on its output, the sum of its tones; the line plays at most "
+        "with the drives of qudit 1 on its output, the sum of its tones; the line drives at most "
         "0.15 per ns (DriveLine.max_slew_per_ns)",
     ]
     assert {e["limit"] for e in error.exceeded} == {"max_slew_per_ns"}
@@ -833,7 +833,7 @@ def test_a_step_past_the_limit_alone_also_names_the_larger_step_of_the_output():
 
     error = _refused(big_and_small, _shared_box(0.15), Q[0], Q[1])
     texts = [str(v) for v in error.violations]
-    bound = "the line plays at most 0.15 per ns (DriveLine.max_slew_per_ns)"
+    bound = "the line drives at most 0.15 per ns (DriveLine.max_slew_per_ns)"
     together = "together with the drives of qudit 1 on its output, the sum of its tones"
     assert texts == [
         f"line 0 (drive of qudit 0): the drive at 0 changes by 0.2 per ns from idle at its "

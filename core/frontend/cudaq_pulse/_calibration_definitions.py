@@ -13,8 +13,9 @@ A definition is a module of one ``func.func``: a scheduled function of the
 qudits it plays on, and of the ``f64`` and ``i64`` values it reads, the form
 the native callee step takes (``cudaq-pulse/Transforms/Definitions.h``).
 Read only from a file that holds the block, or given by
-``QuantumSystem.replace(mlir_definitions=...)``: a quantum system without
-one never loads this module."""
+``QuantumSystem.replace(mlir_definitions=...)``, as text or as a kernel
+whose module the native step ``definition_of_kernel`` makes a definition
+of: a quantum system without one never loads this module."""
 
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from ._device import QuantumSystem
 
 if TYPE_CHECKING:
     from ._errors import Problem
+    from .kernel._kernel import Kernel
 
 FORMAT = "cudaq-pulse.calibrations/1"
 # The format of a system file that holds the block; one without it is
@@ -162,18 +164,20 @@ def attach(system: QuantumSystem, definitions: Mapping[str, str]) -> QuantumSyst
 
 
 def replaced(
-    system: QuantumSystem, definitions: Mapping[str, str], changes: dict[str, Any]
+    system: QuantumSystem, definitions: Mapping[str, Any], changes: dict[str, Any]
 ) -> QuantumSystem:
     """``system.replace(mlir_definitions=definitions, **changes)``: the
     variant *changes* make (*system* itself, copied, without them) with
-    *definitions*, each checked as a system file's block is read, against
-    the variant's program clock; none, a system without the block."""
+    *definitions*, each a kernel lowered on the variant or a text, each
+    checked as a system file's block is read, against the variant's program
+    clock; none, a system without the block."""
     from ._errors import InvalidTypeError, InvalidValueError, QuantumSystemDefinitionError, _count
 
     if not isinstance(definitions, Mapping):
         raise InvalidTypeError(
             "QuantumSystem.replace(): mlir_definitions must be a mapping of each "
-            f"definition's name to its Pulse MLIR text, got {type(definitions).__name__}"
+            "definition's name to its kernel or its Pulse MLIR text, got "
+            f"{type(definitions).__name__}"
         )
     if changes:
         made = QuantumSystem.replace(system, **changes)
@@ -187,14 +191,126 @@ def replaced(
         made = _copy(system)
     if not definitions:
         return made
+    from .kernel._kernel import Kernel
+
     problems: list[Problem] = []
-    texts = read({"format": FORMAT, "definitions": definitions}, made.clock_ghz, problems)
-    if texts is None:
+    given = dict(definitions)
+    for name, value in given.items():
+        if isinstance(value, Kernel) and isinstance(name, str) and _NAME.fullmatch(name):
+            given[name] = of_kernel(value, name, made, problems)
+    lowered = len(problems)
+    texts = read(
+        {"format": FORMAT, "definitions": {n: v for n, v in given.items() if v is not None}},
+        made.clock_ghz,
+        problems,
+    )
+    if texts is None or lowered:
         raise QuantumSystemDefinitionError(
             f"QuantumSystem.replace(): {_count(len(problems), 'problem')} in mlir_definitions",
             problems=problems,
         )
     return attach(made, texts)
+
+
+def of_kernel(kernel: Any, name: str, system: QuantumSystem, problems: list[Problem]) -> str | None:
+    """The text of the definition *name* that *kernel* makes on *system*:
+    each ``float`` parameter an ``f64`` argument and each ``Qudit`` a qudit,
+    in order, its schedule as it compiles, and the measurements it returns
+    the function's results; or ``None`` with a ``Problem`` added to
+    *problems*."""
+    from ._errors import Problem
+
+    found = _lowered(kernel, name, system)
+    if isinstance(found, str):
+        # A file's lines end at "\n": the printed module's last one ends none.
+        return found.removesuffix("\n")
+    message, fix = found
+    problems.append(
+        Problem(
+            f"is the kernel {kernel.__name__}(), which {message}",
+            path=f"calibrations.definitions.{name}",
+            fix=fix,
+        )
+    )
+    return None
+
+
+def _lowered(kernel: Any, name: str, system: QuantumSystem) -> str | tuple[str, str]:
+    """``of_kernel``'s text, or what is wrong with *kernel* and its fix."""
+    import warnings
+
+    from ._errors import PulseError, _SpecializationWarning
+    from ._native import _cudaq_pulse_native as native
+    from .kernel._kernel import _FLOAT, _QUDIT
+
+    def traced_with() -> str:
+        # Float parameters tracing made static: their values would be kept.
+        static = [kernel._names[i] for i in kernel._split[0] if kernel._kinds.get(i) == _FLOAT]
+        return ", ".join(map(repr, static))
+
+    annotate = "annotate each qudit parameter Qudit and each value float"
+    as_numbers = (
+        "write the lengths and the Python control flow of a definition with numbers; "
+        "its float values go to the waveforms"
+    )
+    names, kinds = kernel._names, kernel._kinds
+    others = [n for i, n in enumerate(names) if kinds.get(i) not in (_FLOAT, _QUDIT)]
+    if others:
+        taken = ", ".join(map(repr, others))
+        return f"takes {taken}; a definition takes qudits and float values", annotate
+    if traced_with():
+        return f"needs {traced_with()} while it traces", as_numbers
+    count = sum(kind == _QUDIT for kind in kinds.values())
+    if not count:
+        return "takes no qudit; a definition is a function of the qudits it acts on", annotate
+    if count > len(system.qudits):
+        return f"takes {count} qudits, and the quantum system has {len(system.qudits)}", ""
+    stand_ins = iter(system.qudits)
+    values = tuple(0.0 if kinds[i] == _FLOAT else next(stand_ins) for i in range(len(names)))
+    failed = None
+    with warnings.catch_warnings():
+        # A float the trace needs is refused below, in place of the warning
+        # that the kernel compiles again for each of its values.
+        warnings.simplefilter("ignore", _SpecializationWarning)
+        try:
+            entry = kernel._dispatch.lookup(values)
+        except PulseError as error:
+            failed = error
+    if traced_with():
+        return f"needs {traced_with()} while it traces", as_numbers
+    if failed is not None:
+        return f"does not compile: {failed}", ""
+    returned = _readouts(entry.returns)
+    if returned is None:
+        return (
+            "returns something other than measurements; a definition returns nothing, "
+            "the measurement of a readout, or a tuple of them",
+            "",
+        )
+    try:
+        text: str = native.definition_of_kernel(entry.lowered.mlir(), name, returned)
+    except ValueError as error:
+        return f"makes no definition: {error}", ""
+    return text
+
+
+def _readouts(returns: Any) -> list[int] | None:
+    """The numbers of the readouts whose measurements *returns*, what a
+    kernel returns as its program describes it, holds in order; ``None``
+    where it holds anything else."""
+    from .kernel._kernel import _Measured, _Sequence
+
+    if returns is None:
+        return []
+    if isinstance(returns, _Measured):
+        return [returns.readout]
+    if (
+        isinstance(returns, _Sequence)
+        and returns.kind in (tuple, list)
+        and all(isinstance(item, _Measured) for item in returns.items)
+    ):
+        return [item.readout for item in returns.items]
+    return None
 
 
 def _inputs(system: QuantumSystem) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -219,34 +335,12 @@ def _copy(system: QuantumSystem) -> QuantumSystem:
     return _rebuilt(system._description, inputs, state, None)
 
 
-def resolve(
-    text: bytes,
-    definitions: Mapping[str, str],
-    entry: str,
-    carriers: tuple[int, ...],
-    machine: Any,
-) -> bytes:
-    """The module *text* with each call of a definition of *definitions*
-    that it does not hold running that definition's callee, made by the
-    native callee step with the lines each qudit has on the control system
-    of *machine*: the qudits of the function *entry*, in order, are the
-    carriers *carriers*. *text* itself when it calls none."""
-    from ._errors import CompilationError
-    from ._native import _cudaq_pulse_native as native
-
-    try:
-        resolved: bytes = native.resolve_definitions(
-            text, dict(definitions), entry, _lines(carriers, machine)
-        )
-    except ValueError as error:
-        raise CompilationError(str(error), code="wrong_argument") from None
-    return resolved or text
-
-
-def _lines(carriers: tuple[int, ...], machine: Any) -> list[tuple[bool, bool]]:
-    """Per carrier of *carriers*, whether the control system of *machine*
-    has a drive line and a readout line for it; empty where it plays every
-    line."""
+def lines_of(carriers: tuple[int, ...], machine: Any) -> list[tuple[bool, bool]]:
+    """Per carrier of *carriers*, the qudits of a loaded entry in order,
+    whether the control system of *machine* has a drive line and a readout
+    line for it; empty where it plays every line. ``load`` resolves the
+    calls of the definitions with them (the extension's ``read_module``):
+    the callee step makes each definition's callee for those lines."""
     from ._system import _one_controller
 
     system = machine._system
@@ -279,7 +373,7 @@ class _WithDefinitions(QuantumSystem):
         return data
 
     def replace(
-        self, *, mlir_definitions: Mapping[str, str] | None = None, **changes: Any
+        self, *, mlir_definitions: Mapping[str, str | Kernel[...]] | None = None, **changes: Any
     ) -> QuantumSystem:
         if mlir_definitions is not None:
             return replaced(self, mlir_definitions, changes)

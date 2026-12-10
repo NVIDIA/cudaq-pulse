@@ -196,7 +196,8 @@ def AnyLineType : Type<
 // the links and call handles of the classical dialect.
 def AnyTimedType : Type<
   Or<[DriveLineType.predicate, ReadoutLineType.predicate,
-      MoveLineType.predicate, ToneType.predicate, MeasurementType.predicate,
+      MoveLineType.predicate, CouplingLineType.predicate, ToneType.predicate,
+      MeasurementType.predicate,
       CPred<"$_self.getDialect().getNamespace() == \"classical\"">]>,
   "a pulse line, tone, measurement, link or call handle"
 >;

@@ -102,8 +102,9 @@ limit is in its own clock cycles.
        timeout.
    * - ``max_instructions``
      - ``None``
-     - The operations one program may hold, as the kernel traces them;
-       ``None`` is no limit.
+     - The instructions one program may hold: the events of the
+       controller's export, a rolled loop's body once on a controller that
+       runs loops; ``None`` is no limit.
    * - ``max_program_duration``
      - ``None``
      - The longest program the controller runs, a time or a number of ns;
@@ -779,10 +780,14 @@ with controllers, they are checked under every schedule, counted the same
 way. A program that ``asap`` places past them is placed as ``rcp`` places
 it, and one that ``alap`` places past them as ``alap_rcp`` does; its
 ``options.schedule`` names the policy that placed it. A program that ``asap``
-or ``alap`` places within them keeps its schedule exactly. It fails to compile with a
+or ``alap`` places within them keeps its schedule exactly. A call whose float values set a
+length (a wait's or a waveform's) is placed the same way, call by call: a
+call that ``asap`` or ``alap`` places past the limits is placed as ``rcp``
+or ``alap_rcp`` places it, and is the program a compile with those lengths
+gives, ``options.schedule`` included. It fails to compile with a
 ``ControllerLimitError`` naming the count and the first cycle when that
-placement does not keep to every limit either, or when the values a call
-binds place its pulses past one.
+placement does not keep to every limit either; so does a call whose
+values place its pulses past one that way.
 
 A wait whose length is computed at run time (``wait(line, value,
 bounds=(low, high))``) is scheduled at its lowest length, and what follows
@@ -844,6 +849,8 @@ of a line belongs to the line, as its controller declares it:
 ``readout_lines``, as times (``2.3 * pulse.ns``) or numbers of ns; a bare
 carrier index is an undelayed line. Every operation on a delayed line starts
 that much later than scheduled.
+A tone played on lines of other delays, such as a qudit's tone driven on
+another qudit's line, starts each pulse once its last one has ended as played.
 Whole :ref:`timesteps <timestep>` of the line move its operations, which
 are then checked against the controller's limits like any others; the rest,
 less than one timestep, is the line's ``fine_delay_ns`` in the export, for
@@ -879,8 +886,8 @@ time, with the line delays it was last compiled with, the first time it
 is compiled with line delays at all (only a compile with line delays keeps
 its trace), for a kernel with list or qudit parameters, and after a change
 to what the kernel read while it was traced. A call's ``rescheduled`` says
-something else: whether its float values set a wait length (see
-:ref:`wait-lengths`).
+something else: whether its float values set a length and stay values
+(see :ref:`wait-lengths` and :ref:`waveform-lengths`).
 
 .. _control-systems-shared-lines:
 

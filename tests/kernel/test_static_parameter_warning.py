@@ -49,11 +49,23 @@ def test_a_wait_length_from_the_friction_log_compiles_once_without_a_warning():
     assert t1_shot.runtime_parameters == ("wait_ns",)
 
 
-def test_a_waveform_duration_warns_once():
+def test_a_waveform_duration_compiles_once_without_a_warning():
     @pulse.kernel
     def k(q, width: float):
         d = get_drive_line(q)
         drive(d, square(width, 0.1))
+
+    caught, compiled = _lower_three(k, 40.0, step=8.0)
+    assert caught == []
+    assert compiled == 1
+    assert k.runtime_parameters == ("width",)
+
+
+def test_a_waveform_duration_through_floor_division_still_warns_once():
+    @pulse.kernel
+    def k(q, width: float):
+        d = get_drive_line(q)
+        drive(d, square(width // 2, 0.1))
 
     caught, compiled = _lower_three(k, 40.0, step=8.0)
     assert compiled == 3
@@ -134,7 +146,7 @@ def test_the_warning_follows_filters_on_pulse_warnings_and_runtime_warnings():
 def test_a_use_in_a_helper_names_the_kernel_line_and_the_helper_line():
     k = _exec_kernel(
         "def pulse_of(width):\n"
-        "    return square(width, 0.1)\n"
+        "    return square(width // 2, 0.1)\n"
         "def k(q, width: float):\n"
         "    d = get_drive_line(q)\n"
         "    drive(d, pulse_of(width))\n",
@@ -150,7 +162,7 @@ def test_the_warning_is_once_per_kernel_and_parameter_not_per_call():
     k = _exec_kernel(
         "def k(q, width: float, amp: float):\n"
         "    d = get_drive_line(q)\n"
-        "    drive(d, square(width, 0.1))\n"
+        "    drive(d, square(width // 2, 0.1))\n"
         "    drive(d, square(40, abs(amp)))\n"
     )
     first, second = pulse.compile(k), pulse.compile(k)
@@ -180,7 +192,7 @@ def test_compiles_tracing_at_once_warn_once():
     def k(q, width: float):
         d = get_drive_line(q)
         meet()
-        drive(d, square(width, 0.1))
+        drive(d, square(width // 2, 0.1))
 
     compiled = [pulse.compile(k), pulse.compile(k)]
     errors: list[BaseException] = []

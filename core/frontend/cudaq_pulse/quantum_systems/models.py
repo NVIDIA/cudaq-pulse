@@ -18,7 +18,7 @@ coupled by exchange. ``TransmonModel`` is that model for transmons.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -54,6 +54,14 @@ class SimulationModel:
 
     __slots__ = ("_levels",)
     _levels: Mapping[int, int]
+
+    # A model that adds terms of its own to what is simulated (the pair
+    # terms of NeutralAtomModel) sets this to a method
+    # ``(lowered, target, *, levels, backend, dt_ns, clock_ghz)`` that gives
+    # the target with them and the step: ``simulate`` calls it once, before
+    # it chooses a path, so a program that takes an expectation or holds a
+    # coupling line is simulated with the terms too.
+    _with_terms: ClassVar[Callable[..., tuple[Any, float]] | None] = None
 
     def __init__(self, levels: dict[int, int] | None = None) -> None:
         own: dict[int, int] = {}
@@ -143,6 +151,9 @@ class OscillatorModel(SimulationModel):
     __slots__ = ()
 
     def energies_hz(self, qudit: PhysicalQudit, levels: int) -> list[float]:
+        """The energies of *qudit*'s first *levels* levels, in Hz from its ground
+        level: level ``k`` at ``k f01 + k (k - 1) / 2 alpha``, with ``alpha`` 0
+        for a qudit that gives no anharmonicity (a linear mode)."""
         f01, alpha = qudit._frame_hz, qudit.anharmonicity_hz
         if alpha is None:
             alpha = 0.0
@@ -176,6 +187,12 @@ class TransmonModel(OscillatorModel):
     __slots__ = ()
 
     def energies_hz(self, qudit: PhysicalQudit, levels: int) -> list[float]:
+        """The energies of *qudit*'s first *levels* levels, in Hz from its ground
+        level: level ``k`` at ``k f01 + k (k - 1) / 2 alpha``. A qudit of three
+        or more levels that gives neither a frequency nor an anharmonicity has
+        every level at 0 Hz, each transition at a carrier of its own (see the
+        class); one that gives a frequency but no anharmonicity raises
+        ``InvalidValueError``."""
         f01, alpha = qudit._frame_hz, qudit.anharmonicity_hz
         if alpha is None:
             if levels > 2:

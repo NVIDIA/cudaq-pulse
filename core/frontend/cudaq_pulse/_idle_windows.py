@@ -123,6 +123,9 @@ class Sites:
         # By (qudit, window) once the fill has been traced: the other
         # qudits whose drive lines it drives, each with its length there.
         self.reached: dict[tuple[int, int], dict[int, int]] = {}
+        # A staggered rule's colour of each qudit and the number of
+        # colours: its fill is traced as fill(qudit, window, colour).
+        self.colours: tuple[dict[int, int], int] | None = None
 
     def attach(self, builder: Any, tracer: type[PulseIREmitter] | None) -> type[PulseIREmitter]:
         """Record what *builder* is given from here on; returns the tracer
@@ -610,7 +613,25 @@ class _SiteTracer:
         try:
             if getattr(fill, "schedule", None) is not None:
                 raise filling.refuse("has a schedule= of its own")
-            self._dispatch_call(fill, [IRValue(held.key[0], "qref"), window], None)
+            arguments: list[Any] = [IRValue(held.key[0], "qref"), window]
+            if sites.colours is None:
+                self._dispatch_call(fill, arguments, None)
+            else:
+                colour, count = sites.colours[0][qudit], sites.colours[1]
+                arguments.append(colour)
+                try:
+                    self._dispatch_call(fill, arguments, None)
+                except CompilationError as error:
+                    # A fill with fewer patterns than there are colours,
+                    # say: the error names the colour it was given.
+                    text, *rest = error.args
+                    error.args = (
+                        f"{text} (while tracing {name}(qudit {qudit}, window {window}, colour "
+                        f"{colour}); the qudits of this program take {count} colours, 0 to "
+                        f"{count - 1})",
+                        *rest,
+                    )
+                    raise
             self.stack.pop()  # type: ignore[attr-defined]
         finally:
             sites.filling = None
@@ -1374,6 +1395,11 @@ def _sync_shifts(
         event.shifts = shifts or (0,) * len(event.path)
         if event.site is not None and any(copy for _, copy, _ in event.path):
             found.setdefault(_where(event), []).append(shifts)
+        elif event.site is not None and event.path and all(t == 1 for _, _, t in event.path):
+            # In loops that each run once there is no second copy and no
+            # shift per round to agree on: the sync meets once, as in any
+            # round of more.
+            found.setdefault(_where(event), []).append(shifts or (0,) * len(event.path))
         for index in event.lines:
             free[index] = _Timed(latest.at if latest is not None else 0, event)
     crowded: set[tuple[int, int]] = set()
@@ -1807,6 +1833,9 @@ class Plan:
     # their places among them, the window's gap, and the same of the
     # windows before, or None. For ``stretches``.
     passed: tuple[Any, ...] | None = None
+    # A staggered rule's colour of each qudit, which its fills are given,
+    # and the number of colours.
+    colours: tuple[dict[int, int], int] | None = None
 
     def __init__(self, pads: bool = False) -> None:
         self.before: dict[int, list[Tile]] = {}
@@ -2287,10 +2316,12 @@ def plan(
     earlier: dict[tuple[int, int], str] | None = None,
     nothing: frozenset[tuple[int, int]] = frozenset(),
     busy: dict[tuple[int, int], str] | None = None,
+    colours: tuple[dict[int, int], int] | None = None,
 ) -> tuple[Plan, IdleWindows]:
     """What to write for *rule* into the gaps *found*, and the windows with
-    what is done in each; *forward* says whether the schedule places
-    operations as soon as possible. With *allowed* (windows as (qudit, end)),
+    what is done in each (with *colours*, a staggered rule's colouring,
+    each filled window names its qudit's colour); *forward* says whether
+    the schedule places operations as soon as possible. With *allowed* (windows as (qudit, end)),
     only those windows are filled: the others are left alone, those in
     *refused* for the rcp policies' lane accounting (``LANES``), those in
     *earlier* (the reasons a plan without *allowed* gave the windows it did
@@ -2299,11 +2330,16 @@ def plan(
     alone and says so, and so is one in *busy* (by (qudit, end), with the
     reason: what ``reaching`` found of the other qudits its fill drives)."""
     planned = Plan(pads)
-    name = "a wait" if pads else f"{rule.fill.__name__}()"
+    if colours is not None:
+        planned.colours = colours
+    plain = "a wait" if pads else f"{rule.fill.__name__}()"
     rows: list[IdleWindow] = []
     for qudit in sorted(found):
         if chosen is not None and qudit not in chosen:
             continue
+        name = plain
+        if colours is not None and qudit in colours[0]:
+            name = f"{plain}, colour {colours[0][qudit]} of {colours[1]}"
         listed = found[qudit]
         # By place in listed: the cycles a gap loses to the last round of
         # a loop's gap written before it, or what is left of it.

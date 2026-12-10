@@ -155,6 +155,10 @@ RELATED: dict[str, Entry] = {
         "start": None,
         "see": ["api/quantum_system_components", "simulation/index"],
     },
+    "targets/neutral_atoms/atom_array": {
+        "start": None,
+        "see": ["api/quantum_systems", "user_guide/control_systems"],
+    },
     "architecture/index": {"start": None, "see": []},
     "architecture/simulation_dialects": {"start": None, "see": ["user_guide/gpu_execution"]},
     # The index lists its pages, and these four name their guide pages in

@@ -404,7 +404,7 @@ def test_list_promoted_to_static_warns():
     @pulse.kernel
     def k(q: Qudit, lengths: list[float]):
         d = get_drive_line(q)
-        drive(d, square(lengths[0], 0.1))
+        drive(d, square(lengths[0] // 2, 0.1))
 
     with pytest.warns(RuntimeWarning, match="lengths"):
         k.lower(H[0], [20.0])

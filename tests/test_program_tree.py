@@ -72,6 +72,9 @@ def as_sites(nodes: list[Any]) -> list[Any]:
             node = ("for", node[1], as_sites(node[2]))
         elif kind == "if":
             node = ("if", as_sites(node[1]), as_sites(node[2]))
+        elif kind == "move":
+            # site_tree() lists a move's qudits and sites as lists.
+            node = (*node[:8], *map(list, node[8:]))
         out.append(node)
     return out
 
@@ -86,6 +89,10 @@ def read_flat(nodes: list[Any], lines: list[Any], definition: bool = False) -> l
         if kind in ("drive", "readout", "wait"):
             _, _, line, _, start, duration, shifts, _ = node
             qudit = None if definition else lines[line][1] if line >= 0 else -1
+            if line >= 0:
+                # event_tree numbers the lines of qudits only: a move line
+                # before this one is not counted.
+                line -= sum(1 for entry in lines[:line] if entry[0] == "move")
             out.append((kind, line, qudit, start, duration, shifts))
         elif kind == "submit":
             _, _, link, start, duration, shifts = node
@@ -100,7 +107,15 @@ def read_flat(nodes: list[Any], lines: list[Any], definition: bool = False) -> l
         elif kind == "if":
             out += read_flat(node[1], lines, definition) + read_flat(node[2], lines, definition)
         else:
-            assert kind in ("sync", "shift_phase", "set_phase", "shift_frequency", "set_frequency")
+            # A move is no event of a line (event_tree has none).
+            assert kind in (
+                "sync",
+                "shift_phase",
+                "set_phase",
+                "shift_frequency",
+                "set_frequency",
+                "move",
+            )
     return out
 
 
@@ -135,7 +150,8 @@ def agree(module: Any) -> tuple[Any, ...]:
     tree = read(module).tree()
     lines, nodes, definitions = tree
     site_lines, sites = module.site_tree()
-    assert lines == site_lines
+    # A move line is ("move", (), index) here and ("move", index) there.
+    assert [line[::2] if line[0] == "move" else line for line in lines] == site_lines
     assert as_sites(nodes) == sites
     assert definitions == {}
     assert as_event_tree(tree) == module.event_tree(-1)

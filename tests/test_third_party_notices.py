@@ -5,6 +5,8 @@ check's license, notice, CUDA and GPL rules (source tree only)."""
 
 import importlib.util
 import io
+import shutil
+import subprocess
 import sys
 import tarfile
 import types
@@ -35,6 +37,42 @@ def notices():
 @pytest.fixture(scope="module")
 def checker():
     return _load("check-wheel-contents")
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_wheel_contents_prints_help(checker, flag, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["check-wheel-contents.py", flag])
+    assert checker.main() == 0
+    output = capsys.readouterr()
+    assert "Usage:" in output.out and "DIST_FILE" in output.out
+    assert output.err == ""
+
+
+@pytest.mark.parametrize("args", [["-x"], ["missing.whl", "-x"]])
+def test_wheel_contents_rejects_unknown_options(checker, args, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["check-wheel-contents.py", *args])
+    assert checker.main() == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert len(output.err.splitlines()) == 1 and "-x" in output.err
+
+
+@pytest.mark.parametrize("flag, expected", [("--help", 0), ("-h", 0), ("-x", 2)])
+def test_wheel_contents_cli_needs_no_checker_inputs(tmp_path, flag, expected):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    script = tools / "check-wheel-contents.py"
+    shutil.copyfile(_TOOLS / script.name, script)
+    # No LICENSES directory, third-party-notices.py or toolchain lock exists.
+    done = subprocess.run(
+        [sys.executable, str(script), flag], capture_output=True, text=True, timeout=10
+    )
+    assert done.returncode == expected, done.stdout + done.stderr
+    if expected == 0:
+        assert "Usage:" in done.stdout and done.stderr == ""
+    else:
+        assert done.stdout == ""
+        assert len(done.stderr.splitlines()) == 1 and flag in done.stderr
 
 
 _LD64_MAP = """# Path: bin/cudaq-pulse-opt
@@ -231,7 +269,7 @@ def _wheel(
         "cudaq_pulse/backends/_walk_native.abi3.so": "",
         "cudaq_pulse/quantum_systems/calibrations/transmon_surface17.json": "{}",
     }
-    for name in checker._LICENSES:
+    for name in checker._licenses(_ROOT):
         source = _ROOT / name
         files[f"{dist_info}/licenses/{name}"] = (
             notices_text
@@ -251,7 +289,7 @@ def _wheel(
     if expression:
         metadata.append(f"License-Expression: {expression}")
     metadata += [
-        f"License-File: {f}" for f in (checker._LICENSES if declared is None else declared)
+        f"License-File: {f}" for f in (checker._licenses(_ROOT) if declared is None else declared)
     ]
     files[f"{dist_info}/METADATA"] = "\n".join(metadata) + "\n\n"
     path = tmp_path / "cudaq_pulse-0.1.0-cp312-abi3-macosx_11_0_arm64.whl"
@@ -267,6 +305,18 @@ def _problems(checker, path):
 
 def test_a_complete_wheel_passes(tmp_path, checker):
     assert _problems(checker, _wheel(tmp_path, checker)) == []
+
+
+def test_wheel_contents_checks_all_workflow_files(tmp_path, checker, monkeypatch, capsys):
+    licenses = {
+        name: (_ROOT / name).read_text()
+        for name in checker._licenses(_ROOT / "packaging" / "cudaq-pulse-tools")
+        if name != "THIRD_PARTY_NOTICES"
+    }
+    files = [_wheel(tmp_path, checker), _tools_wheel(tmp_path, checker, texts=licenses)]
+    monkeypatch.setattr(sys, "argv", ["check-wheel-contents.py", *map(str, files)])
+    assert checker.main() == 0
+    assert capsys.readouterr() == ("2 distribution file(s) OK\n", "")
 
 
 @pytest.mark.parametrize(
@@ -301,7 +351,7 @@ def test_our_own_gpu_runtime_is_not_a_cuda_library(tmp_path, checker):
 def test_license_files_are_required_and_declared(tmp_path, checker, dropped):
     licenses = f"cudaq_pulse-0.1.0.dist-info/licenses/{dropped}"
     assert f"missing {licenses}" in _problems(checker, _wheel(tmp_path, checker, drop=[licenses]))
-    undeclared = [f for f in checker._LICENSES if f != dropped]
+    undeclared = [f for f in checker._licenses(_ROOT) if f != dropped]
     assert f"METADATA does not name License-File {dropped}" in _problems(
         checker, _wheel(tmp_path, checker, declared=undeclared)
     )
@@ -379,7 +429,7 @@ def _tools_wheel(tmp_path, checker, *, extra=(), drop=(), expression=None, texts
     dist_info = "cudaq_pulse_tools-0.1.0.dist-info"
     package = _ROOT / "packaging" / "cudaq-pulse-tools"
     files = {"cudaq_pulse_tools-0.1.0.data/scripts/cudaq-pulse-opt": "", f"{dist_info}/WHEEL": ""}
-    for name in checker._TOOLS_LICENSES:
+    for name in checker._licenses(package):
         files[f"{dist_info}/licenses/{name}"] = (package / name).read_text()
     for name, text in (texts or {}).items():
         files[f"{dist_info}/licenses/{name}"] = text
@@ -391,7 +441,7 @@ def _tools_wheel(tmp_path, checker, *, extra=(), drop=(), expression=None, texts
         expression = _EXPRESSION.replace(" AND BSD-3-Clause AND MIT", "")
     metadata = ["Metadata-Version: 2.4", "Name: cudaq-pulse-tools", "Version: 0.1.0"]
     metadata.append(f"License-Expression: {expression}")
-    metadata += [f"License-File: {f}" for f in checker._TOOLS_LICENSES]
+    metadata += [f"License-File: {f}" for f in checker._licenses(package)]
     files[f"{dist_info}/METADATA"] = "\n".join(metadata) + "\n\n"
     files[f"{dist_info}/RECORD"] = ""
     path = tmp_path / "cudaq_pulse_tools-0.1.0-py3-none-macosx_11_0_arm64.whl"
@@ -405,8 +455,9 @@ def _tools_wheel(tmp_path, checker, *, extra=(), drop=(), expression=None, texts
 
 
 def test_a_complete_driver_wheel_passes(tmp_path, checker):
-    assert "THIRD_PARTY_NOTICES" in checker._TOOLS_LICENSES
-    assert "LICENSES/LLVM-LICENSE.txt" in checker._TOOLS_LICENSES
+    licenses = checker._licenses(_ROOT / "packaging" / "cudaq-pulse-tools")
+    assert "THIRD_PARTY_NOTICES" in licenses
+    assert "LICENSES/LLVM-LICENSE.txt" in licenses
     assert _problems(checker, _tools_wheel(tmp_path, checker)) == []
 
 
@@ -469,7 +520,7 @@ def _tools_licenses(checker):
     """The tools license files as the sdist must store them."""
     return {
         f"packaging/cudaq-pulse-tools/{f}": (_ROOT / "packaging/cudaq-pulse-tools" / f).read_bytes()
-        for f in checker._TOOLS_LICENSES
+        for f in checker._licenses(_ROOT / "packaging" / "cudaq-pulse-tools")
     }
 
 
@@ -481,7 +532,7 @@ def _sdist(tmp_path, checker, requires, tools=None, links=()):
     metadata = ["Metadata-Version: 2.4", "Name: cudaq-pulse", "Version: 0.1.0"]
     metadata += [f"Requires-Dist: {r}" for r in requires]
     files = {"PKG-INFO": ("\n".join(metadata) + "\n\n").encode()}
-    files |= dict.fromkeys(checker._LICENSES, b"")
+    files |= dict.fromkeys(checker._licenses(_ROOT), b"")
     files |= _tools_licenses(checker) if tools is None else tools
     with tarfile.open(path, "w:gz") as sdist:
         for name, data in files.items():

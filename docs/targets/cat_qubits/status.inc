@@ -59,8 +59,14 @@
        limits, and ``pulse.simulate`` takes it in the rotating-wave form.
    * - A density matrix where it fits, trajectories beyond, each result with
        its statistical error
-     - Planned
-     - A second stepper, chosen by the model.
+     - Built, chosen by no public model yet
+     - A second stepper: state vectors with quantum jumps, one per shot,
+       for a register larger than the model's limit, and the density
+       matrix below it. Every mean states its error, a bound that holds
+       for any distribution of the trajectories' values (see the
+       simulation page), programs with a coupling line included
+       (``tests/runtime/test_pumped_operator_couplings.py``). ``CatModel``
+       will choose it.
    * - ``expectation(q, operator)`` in a kernel, and
        ``result.code_state(qudit)``
      - Built, outside loops and ifs

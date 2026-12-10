@@ -169,7 +169,7 @@ def test_times_load_no_fractions(tmp_path):
     # Times do their exact arithmetic on ints.
     code = (
         _PLAIN + "t = (0.1 * p.us + 3 * p.ns) / 7 - p.ns\n"
-        "assert repr(t) == '13.7143 ns' and t < low.duration and t // p.ns == 13\n"
+        "assert repr(t) == '13.714285714285714 ns' and t < low.duration and t // p.ns == 13\n"
         "assert (t % p.ns) * 7 == 5 * p.ns and abs(-t) == t\n"
         "dev2 = p.quantum_system('transmon_surface17', clock_ghz=1.5)\n"
         "low2 = p.compile(k).lower(dev2.qudits[0])\n"
@@ -219,9 +219,10 @@ def test_a_name_with_no_close_match_loads_no_difflib(tmp_path):
 
 
 def test_not_of_a_negated_measurement_result_hands_nothing_on(tmp_path):
-    # The handler of not hands only the truth of a condition on answers to
-    # kernel._conditions.held, which loads kernel._loop_bits; not of a
-    # negated measurement result runs the handler's test alone.
+    # The handler of not hands not of a negated value to
+    # kernel._conditions.held, which loads kernel._loop_bits only for the
+    # truth of a condition on answers; not of a negated measurement result
+    # loads nothing more.
     code = (
         "import sys\nimport cudaq_pulse as p\n\n@p.kernel\ndef k(q):\n"
         "    d = get_drive_line(q)\n    r = get_readout_line(q)\n"
@@ -394,6 +395,125 @@ def test_a_dataclass_made_when_used_is_the_dataclass_made_where_defined():
     assert used == eager
 
 
+def test_a_dataclass_made_when_used_shows_no_other_thread_objects_methods():
+    # While one thread makes the class, another that compares, hashes or
+    # sets an attribute of an instance gets the dataclass's methods (after
+    # waiting), never object's: equal instances compare equal and hash
+    # alike, and a field cannot be set.
+    import dataclasses
+    import threading
+
+    from cudaq_pulse._errors import _dataclass_when_used
+
+    def trial() -> list[str]:
+        class Row:
+            """A row."""
+
+            index: int
+
+            def __init__(self, index: int) -> None:
+                object.__setattr__(self, "index", index)
+
+        made = _dataclass_when_used(frozen=True)(Row)
+        a, b = made(1), made(1)
+        go = threading.Event()
+        seen: list[str] = []
+
+        def watch() -> None:
+            go.wait()
+            for _ in range(300):
+                if a != b:
+                    seen.append("unequal")
+                if hash(a) != hash(b):
+                    seen.append("hashed apart")
+                try:
+                    a.index = 2  # type: ignore[misc]
+                    seen.append("set a field")
+                except dataclasses.FrozenInstanceError:
+                    pass
+
+        watcher = threading.Thread(target=watch)
+        watcher.start()
+        go.set()
+        repr(a)
+        watcher.join()
+        return seen
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        seen = [what for _ in range(100) for what in trial()]
+    finally:
+        sys.setswitchinterval(interval)
+    assert seen == []
+
+
+def _awkward_classes() -> dict[str, type]:
+    # A class body's __eq__ (which leaves __hash__ None), a default factory
+    # whose cells reach itself, and slots of the class's own.
+    from dataclasses import field
+
+    def factory():
+        def again(n: int = 0) -> list[int]:
+            return [] if n > 3 else again(n + 1)
+
+        return again
+
+    class Equal:
+        """e"""
+
+        x: int
+
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, Equal) and self.x == other.x
+
+    class Factory:
+        """f"""
+
+        a: list[int] = field(default_factory=factory())
+
+    class Slotted:
+        """s"""
+
+        __slots__ = ("x",)
+        x: int
+
+        def __init__(self, x: int) -> None:
+            object.__setattr__(self, "x", x)
+
+    return {"Equal": Equal, "Factory": Factory, "Slotted": Slotted}
+
+
+@pytest.mark.parametrize("name", ["Equal", "Factory", "Slotted"])
+def test_a_dataclass_made_when_used_behaves_as_one_made_where_defined(name):
+    import dataclasses
+    import pickle
+
+    from cudaq_pulse._errors import _dataclass_when_used
+
+    def behaviour(cls: type) -> list[str]:
+        made = cls() if name == "Factory" else cls(1)
+        again = cls() if name == "Factory" else cls(1)
+        out = []
+        for check in (
+            lambda: repr(made),
+            lambda: made == again,
+            lambda: hash(made) == hash(again),
+            lambda: setattr(made, "x", 2),
+            lambda: [f.name for f in dataclasses.fields(cls)],
+            lambda: pickle.loads(pickle.dumps(made)) == made,
+        ):
+            try:
+                out.append(repr(check()))
+            except Exception as error:
+                out.append(type(error).__name__)
+        return out
+
+    eager = behaviour(dataclasses.dataclass(frozen=True)(_awkward_classes()[name]))
+    lazy = behaviour(_dataclass_when_used(frozen=True)(_awkward_classes()[name]))
+    assert lazy == eager
+
+
 def test_a_dataclass_made_when_used_has_every_name_a_dataclass_sets():
     from dataclasses import dataclass, field
 
@@ -490,6 +610,32 @@ def test_a_system_without_drift_loads_no_drift_module(tmp_path):
     assert _loaded(code, tmp_path, modules) == []
     drifting = _PLAIN + "from cudaq_pulse.quantum_systems.drift import Drift\n"
     assert _loaded(drifting, tmp_path, modules) == list(modules)
+
+
+def test_a_system_without_sites_loads_no_sites_module(tmp_path):
+    # Sites and zones are loaded only by a system built with them.
+    modules = ("cudaq_pulse.quantum_systems._sited", "cudaq_pulse._sites")
+    built = (
+        "from cudaq_pulse.quantum_systems import PhysicalQudit as Q\n"
+        "qs = p.quantum_system(name='q', qudits={0: Q(0, 5e9, 0.0, 0.0)})\n"
+        "p.QuantumSystem.from_dict(qs.as_dict())\n"
+    )
+    code = _PLAIN + built + "p.simulate(low)\nlow.export_to_controller()\n"
+    assert _loaded(code, tmp_path, modules) == []
+    sited = _PLAIN + (
+        "from cudaq_pulse.quantum_systems import PhysicalQudit as Q\n"
+        "p.quantum_system(name='q', qudits={0: Q(0, 5e9, 0.0, 0.0, site=0)}, sites=[(0, 0)])\n"
+    )
+    assert _loaded(sited, tmp_path, modules) == [modules[0]]
+
+
+def test_a_program_without_atoms_loads_no_neutral_atom_module(tmp_path):
+    # The neutral-atom target is loaded only by the code that imports it.
+    modules = ("cudaq_pulse.quantum_systems.neutral_atom",)
+    code = _PLAIN + "p.simulate(low, shots_count=10, seed=1, readout='model')\n"
+    assert _loaded(code + "low.export_to_controller()\n", tmp_path, modules) == []
+    imaged = code + "from cudaq_pulse.quantum_systems.neutral_atom import FluorescenceReadout\n"
+    assert _loaded(imaged, tmp_path, modules) == list(modules)
 
 
 def test_simulating_loads_no_numpy_typing(tmp_path):
@@ -593,7 +739,12 @@ _FIRST_COMPILE = {
     # (a qudit with a carrier per transition) carries the transition's levels
     # after its frequency and phase, in a branch of its own, so that a tone
     # of a qudit with a ladder writes its three words as before.
-    "cudaq_pulse.kernel.packed_ir_builder": 12_267,
+    # And 41 nodes (12,267 -> 12,308): a waveform length that float
+    # arguments may set is handed, as it is traced, to
+    # _waits.WaveformLengthValue, loaded there, which keeps it a value of the
+    # module (a duration's and a flat top's import and call, and where the
+    # integer of a value would make it static, the test for one).
+    "cudaq_pulse.kernel.packed_ir_builder": 12_308,
 }
 # The standard library's modules packed_ir_builder imports with it.
 _FIRST_COMPILE_STDLIB = {"array", "struct", "_struct"}
@@ -638,7 +789,7 @@ def test_a_module_the_first_compile_imports_stays_under_its_ceiling(module):
 #   come, an instruction that names one numbered 128 or above takes a second
 #   instruction (``EXTENDED_ARG``) each time it runs, and the function has
 #   more than 128: a name added before the last ones moves them up by one.
-#   The handler of ``not`` hands the truth of a condition on answers to
+#   The handler of ``not`` hands ``not`` of a negated value to
 #   ``kernel._conditions.held`` by an import inside the function, which
 #   costs a kernel without such a ``not`` nothing only because
 #   ``_conditions`` and ``held`` are names the function has for other uses.
@@ -653,12 +804,13 @@ def test_a_module_the_first_compile_imports_stays_under_its_ceiling(module):
 # anything on, so a handler made longer, or a name added, is seen on the
 # interpreter that numbers it so.
 #
-# The handler of ``not`` is at that limit: the jump over it spans 255 units
-# on CPython 3.15 (254 on 3.14, 244 on 3.13, 223 on 3.12). Any code added
-# to it, even a statement that does nothing, makes the tests below fail on
-# 3.15. Do not change a count to make them pass: put what only some kernels
-# run into ``kernel._conditions.held`` (or another function of a module
-# loaded on first use), or make the handler shorter elsewhere.
+# The handler of ``not`` is below that limit: the jump over it spans 219
+# units on CPython 3.15 (218 on 3.14, 209 on 3.13, 189 on 3.12), and 37
+# more units added to it make the tests below fail on 3.15 (three more
+# made them fail on 3.14 and 3.15 once). Do not change a count to make them
+# pass: put what only some kernels run into ``kernel._conditions.held`` (or
+# another function of a module loaded on first use), or make the handler
+# shorter elsewhere.
 #
 # A CPython release can compile the same source to other code. On a release
 # the counts were not taken on, a test whose count does not hold is skipped

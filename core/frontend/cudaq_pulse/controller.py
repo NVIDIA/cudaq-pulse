@@ -68,6 +68,7 @@ from ._errors import (
     ExecutionError,
     InvalidTypeError,
     InvalidValueError,
+    PulseError,
     UnsupportedError,
 )
 from .kernel.ir_builder import CompilationError
@@ -389,31 +390,42 @@ def shape_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
     known while the program compiles.
     The operands of a sum keep every number, since their amplitudes are no
     overall factor; those of a product drop theirs.
+
+    A node that is not a mapping with a ``"shape"``, or whose ``"of"``,
+    ``"params"``, ``"samples"`` or ``"values"`` the key cannot read (a
+    ``"scale"`` or ``"neg"`` without an operand, parameters that are not a
+    mapping), raises ``InvalidValueError`` for a missing field and
+    ``InvalidTypeError`` for one of the wrong type, naming the node.
     """
     if node is None:
         return None
     try:
         shape = node["shape"]
-    except (TypeError, LookupError):
-        raise _not_a_node(node) from None
-    if shape in ("scale", "neg"):
-        return shape_key(node["of"][0])
-    if shape == "custom_samples":
-        samples = node.get("samples", [])
-        peak = max((abs(v) for v in samples), default=0.0) or 1.0
-        return (shape, tuple(round(v / peak, 12) for v in samples))
-    params = node.get("params")
-    if params is None:
-        key = shape_key if shape == "mul" else _exact_key
-        children = tuple(key(child) for child in node.get("of", ()))
-        if any(child is None for child in children):
+        if shape in ("scale", "neg"):
+            return shape_key(node["of"][0])
+        if shape == "custom_samples":
+            samples = node.get("samples", [])
+            peak = max((abs(v) for v in samples), default=0.0) or 1.0
+            return (shape, tuple(round(v / peak, 12) for v in samples))
+        params = node.get("params")
+        if params is None:
+            key = shape_key if shape == "mul" else _exact_key
+            children = tuple(key(child) for child in node.get("of", ()))
+            if any(child is None for child in children):
+                return None
+            return (shape, tuple(node.get("values", ())), children)
+        skip = _AMPLITUDE_NAMES.get(shape, frozenset())
+        kept = tuple((k, v) for k, v in params.items() if k not in skip)
+        if any(v is None or isinstance(v, dict) for _, v in kept):
             return None
-        return (shape, tuple(node.get("values", ())), children)
-    skip = _AMPLITUDE_NAMES.get(shape, frozenset())
-    kept = tuple((k, v) for k, v in params.items() if k not in skip)
-    if any(v is None or isinstance(v, dict) for _, v in kept):
-        return None
-    return (shape, node.get("name"), kept)
+        return (shape, node.get("name"), kept)
+    except PulseError:
+        raise
+    except (TypeError, LookupError, AttributeError):
+        error = _first_not_a_node(node)
+        if error is None:
+            raise
+        raise error from None
 
 
 def _exact_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
@@ -453,38 +465,43 @@ def shape_known(node: Mapping[str, Any] | None) -> bool:
         return False
     try:
         shape = node["shape"]
-    except (TypeError, LookupError):
-        raise _not_a_node(node) from None
-    if shape in ("scale", "neg"):
-        return shape_known(node["of"][0])
-    if shape == "custom_samples":
-        samples = node.get("samples", [])
-        peak = max(map(abs, samples), default=0.0) or 1.0
-        # Floats alone have a quotient by their largest magnitude and a
-        # rounding each: nothing a key would stop at.
-        if samples.__class__ is list and (not samples or {*map(type, samples)} <= {float}):
+        if shape in ("scale", "neg"):
+            return shape_known(node["of"][0])
+        if shape == "custom_samples":
+            samples = node.get("samples", [])
+            peak = max(map(abs, samples), default=0.0) or 1.0
+            # Floats alone have a quotient by their largest magnitude and a
+            # rounding each: nothing a key would stop at.
+            if samples.__class__ is list and (not samples or {*map(type, samples)} <= {float}):
+                return True
+            for v in samples:
+                round(v / peak, 12)
             return True
-        for v in samples:
-            round(v / peak, 12)
-        return True
-    params = node.get("params")
-    if params is None:
+        params = node.get("params")
+        if params is None:
+            known = True
+            test = shape_known if shape == "mul" else _exact_key
+            for child in node.get("of", ()):
+                if not test(child):
+                    known = False
+            if known:
+                tuple(node.get("values", ()))
+            return known
+        skip = _AMPLITUDE_NAMES.get(shape, frozenset())
         known = True
-        test = shape_known if shape == "mul" else _exact_key
-        for child in node.get("of", ()):
-            if not test(child):
+        for k, v in params.items():
+            if k not in skip and known and (v is None or isinstance(v, dict)):
                 known = False
         if known:
-            tuple(node.get("values", ()))
+            node.get("name")
         return known
-    skip = _AMPLITUDE_NAMES.get(shape, frozenset())
-    known = True
-    for k, v in params.items():
-        if k not in skip and known and (v is None or isinstance(v, dict)):
-            known = False
-    if known:
-        node.get("name")
-    return known
+    except PulseError:
+        raise
+    except (TypeError, LookupError, AttributeError):
+        error = _first_not_a_node(node)
+        if error is None:
+            raise
+        raise error from None
 
 
 # The terms of the expressions of run-time values; see evaluate_expression.
@@ -720,6 +737,10 @@ def _failed(what: str) -> ExecutionError:
     return ExecutionError(f"the controller fails the run: {what}")
 
 
+# sample_waveform's rates as fractions, by the float of the rate.
+_RATE_FRACTIONS: dict[float, Any] = {}
+
+
 def sample_waveform(
     node: Mapping[str, Any], duration_cycles: int, samples_per_cycle: float = 1
 ) -> npt.NDArray[np.complex128]:
@@ -762,10 +783,15 @@ def sample_waveform(
             f"samples_per_cycle must be a positive finite number, got {samples_per_cycle!r}"
         )
     # The rate as the decimal it is written as, so that rates such as 2.4
-    # samples per cycle divide exactly.
+    # samples per cycle divide exactly; made once for each rate.
+    fraction = _RATE_FRACTIONS.get(rate)
+    if fraction is None:
+        if len(_RATE_FRACTIONS) >= 64:
+            _RATE_FRACTIONS.clear()
+        fraction = _RATE_FRACTIONS[rate] = Fraction(repr(rate))
     try:
-        return _sample(node, cycles, Fraction(repr(rate)), np.empty)
-    except (TypeError, LookupError):
+        return _sample(node, cycles, fraction, np.empty)
+    except (TypeError, LookupError, AttributeError):
         error = _first_not_a_node(node)
         if error is None:
             raise
@@ -774,14 +800,42 @@ def sample_waveform(
 
 def _first_not_a_node(node: Any) -> InvalidTypeError | InvalidValueError | None:
     """The error for the first node of the tree *node* that is not a
-    waveform node, if one is not."""
+    waveform node, or whose fields are not well formed, if one is."""
     if not isinstance(node, Mapping) or "shape" not in node:
         return _not_a_node(node)
+    error = _malformed_fields(node)
+    if error is not None:
+        return error
     of = node.get("of", ())
     for child in of if isinstance(of, (list, tuple)) else ():
         error = _first_not_a_node(child)
         if error is not None:
             return error
+    return None
+
+
+def _malformed_fields(node: Mapping[str, Any]) -> InvalidTypeError | InvalidValueError | None:
+    """The error for a waveform node whose ``"of"``, ``"params"``,
+    ``"samples"`` or ``"values"`` cannot be read, if one cannot: a missing
+    or empty operand of ``"scale"`` and ``"neg"`` is ``InvalidValueError``, a
+    field of the wrong type ``InvalidTypeError``."""
+    shape = node["shape"]
+    where = f'a waveform node of shape "{shape}"'
+    for field, what in (("of", "operands"), ("samples", "samples"), ("values", "values")):
+        if field in node and not isinstance(node[field], Iterable):
+            value = node[field]
+            return InvalidTypeError(
+                f'{where} has its {what} as a list under "{field}", '
+                f"got {type(value).__name__} {value!r}"
+            )
+    if shape in ("scale", "neg") and not node.get("of"):
+        return InvalidValueError(f'{where} has one operand under "of", got {dict(node)!r}')
+    params = node.get("params")
+    if params is not None and not isinstance(params, Mapping):
+        return InvalidTypeError(
+            f'{where} has its parameters as a mapping under "params", '
+            f"got {type(params).__name__} {params!r}"
+        )
     return None
 
 
@@ -1030,7 +1084,7 @@ def _walk(
                     exportable=values,
                 )
     if own is not None:
-        from . import _clocks
+        _clocks = _CLOCKS or _load_clocks()
 
         if waveforms and ratio != 1:
             # The events of one op share its waveform's parameters.
@@ -1041,7 +1095,7 @@ def _walk(
                 if tree is not None:
                     _clocks._scale(tree, factor, scaled)
         if _computes_at_run_time(lowered):
-            from . import _clocks
+            _clocks = _CLOCKS or _load_clocks()
 
             for event in events:
                 if event["kind"] in _clocks._GRIDDED:
@@ -3570,7 +3624,7 @@ def _checked(lowered: ScheduledKernel, machine: Any, limits: Controller | None) 
         over = _over_concurrency(lowered)[0]
     if limits is None:
         return over
-    found = _compile_check(lowered, limits)[0]
+    found = _counted_check(lowered, limits)[0]
     if any(len(line) > 2 for line in limits._all_lines):
         from ._shared_lines import against
 
@@ -3593,12 +3647,260 @@ def _checked(lowered: ScheduledKernel, machine: Any, limits: Controller | None) 
     return [*found, *over] if over else found
 
 
+def _counted_check(
+    lowered: ScheduledKernel, limits: Controller | None, system: ControlSystem | None = None
+) -> tuple[Sequence[str], bool]:
+    """``_compile_check``, with the instructions each controller holds
+    (``max_instructions``) counted after its other limits are checked."""
+    found, exact = _compile_check(lowered, limits, system)
+    return _with_instructions(lowered, limits, system, found), exact
+
+
+def _with_instructions(
+    lowered: ScheduledKernel,
+    limits: Controller | None,
+    system: ControlSystem | None,
+    found: Sequence[str],
+) -> Sequence[str]:
+    """*found*, the other violations, and after them those of
+    ``max_instructions`` (``_instruction_violations``)."""
+    counted = _instruction_violations(lowered, limits, system)
+    if not counted:
+        return found
+    if type(found) is list:
+        return [*found, *counted]
+    from ._loops import joined
+
+    return joined(found, counted)
+
+
+def _instruction_violations(
+    lowered: ScheduledKernel, limits: Controller | None, system: ControlSystem | None
+) -> list[str]:
+    """The violations of ``max_instructions``: a controller holds the events
+    its export lists (each drive, readout, wait, sync, submission and answer
+    it takes part in, and the changes of a tone the export lists apart from
+    the drives, as ``ControlSystem._parts`` gives them), every execution of
+    each, or a rolled loop's body once on a controller that runs loops, as
+    ``max_pulses`` counts drives and readouts. Of *system*'s controllers when
+    it has several, else of *limits*. They are counted from the walk that
+    keeps loops rolled, a loop's body times its rounds (``_rolled_walk``)."""
+    several = system is not None and not system._one_box and len(system.controllers) > 1
+    if several:
+        assert system is not None
+        counted = [
+            (index, controller)
+            for index, controller in enumerate(system.controllers)
+            if controller.max_instructions is not None
+        ]
+        if not counted:
+            return []
+        return _instructions_of_each(lowered, system, counted)
+    if limits is None and system is not None and len(system.controllers) == 1:
+        limits = system.controllers[0]
+    if limits is None or limits.max_instructions is None:
+        return []
+    items = _rolled_walk(lowered)[1]
+    total, held = _rolled_counts(items, True)
+    text = _instructions_text(limits, total, held, lambda: _rolled_loop_rounds(items))
+    return [] if text is None else [text]
+
+
+def _rolled_counts(items: Sequence[Mapping[str, Any]], first: bool) -> tuple[int, int]:
+    """The events of the walk *items* that keeps loops rolled: every
+    execution of each, and those of the first round of every loop around
+    them (*first*: of the rounds around *items*), as format /1 lists them
+    with an iteration of zeros."""
+    total = held = 0
+    for item in items:
+        if item["kind"] == "loop":
+            body = _rolled_counts(
+                item["body"],
+                first and not item.get("first_iteration", 0) and not any(item.get("iteration", ())),
+            )
+            total += item["trips"] * body[0]
+            held += body[1]
+        else:
+            total += 1
+            held += first and not any(item.get("iteration", ()))
+    return total, held
+
+
+def _rolled_loop_rounds(items: Sequence[Mapping[str, Any]]) -> list[tuple[int, int, int]]:
+    """Each outermost loop of the walk *items* that keeps loops rolled: its
+    rounds, its first start cycle and the events past its first round, as
+    ``_rolled_loops`` gives them from format /1."""
+    found = []
+    for item in items:
+        if item["kind"] == "loop" and item["trips"] > 1:
+            body = _rolled_counts(item["body"], False)[0]
+            starts = [e["start_cycles"] for e in item["body"] if e.get("start_cycles") is not None]
+            found.append((item["trips"], min(starts, default=0), (item["trips"] - 1) * body))
+    return found
+
+
+def _instructions_text(
+    controller: Controller,
+    total: int,
+    held: int,
+    loops: Callable[[], list[tuple[int, int, int]]],
+) -> str | None:
+    """The violation of *controller*'s ``max_instructions`` by a program of
+    *total* events, *held* of them in the first rounds of its loops; on a
+    controller that does not run loops, the rolled loops it unrolls, from
+    *loops*, as ``max_pulses`` names them."""
+    most = controller.max_instructions
+    assert most is not None
+    if controller._runs_loops:
+        if held <= most:
+            return None
+        return (
+            f"{held} instructions, a rolled loop's body counted once; the controller "
+            f"holds at most {most}"
+        )
+    if total <= most:
+        return None
+    text = f"{total} instructions; the controller holds at most {most}"
+    grown = loops()
+    if grown:
+        each = "; ".join(
+            f"the loop of {trips} iterations from cycle {start} holds {extra} more"
+            for trips, start, extra in grown
+        )
+        text += f". It does not support 'loop', so rolled loops are unrolled for it: {each}"
+    return text
+
+
+def _instructions_of_each(
+    lowered: ScheduledKernel, system: ControlSystem, counted: list[tuple[int, Controller]]
+) -> list[str]:
+    """``_instruction_violations`` of several controllers, *counted*: from
+    the walk that keeps loops rolled, each event in format /1's terms (its
+    kind, and its index in pre-order, loops included, which the references
+    give), so that ``ControlSystem._parts`` says which controllers take part
+    in it, counted once for each execution it stands for, or once where it
+    is in the first round of every loop around it (``_rolled_walk``)."""
+    from ._system import _label
+
+    flat: list[dict[str, Any]] = []
+    weights: list[tuple[int, bool, int]] = []
+    lines, items, coupling = _rolled_walk(lowered)
+    _flattened(items, 1, True, -1, flat, weights)
+    if coupling:
+        # A pulse or wait on a coupling line, as the view's walks label it.
+        for event in flat:
+            if event["line"] in coupling and event["kind"] in ("drive", "wait"):
+                event["kind"] = "coupling"
+    parts = system._parts(flat, system._owners(lines)[0])[0]
+    found = []
+    for index, controller in counted:
+        total = held = 0
+        grown: dict[int, list[int]] = {}
+        for event, part, (times, first, outer) in zip(flat, parts, weights, strict=True):
+            if index not in part or event["kind"] == "loop":
+                continue
+            total += times
+            held += first
+            if outer >= 0:
+                loop = flat[outer]
+                row = grown.setdefault(outer, [loop["trips"], event["start_cycles"], 0])
+                row[2] += times - times // loop["trips"]
+        rows = [(row[0], row[1], row[2]) for row in grown.values() if row[2]]
+        text = _instructions_text(controller, total, held, rows.copy)
+        if text is not None:
+            found.append(f"{_label(index, controller)}: {text}")
+    return found
+
+
+def _rolled_walk(
+    lowered: ScheduledKernel,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[int]]:
+    """The lines (as format /1 has them) and the events of the walk of
+    *lowered* that keeps loops rolled, as a check reads them, and its
+    coupling lines. A program that holds a coupling line, whose check's view
+    (``_coupling_limits._PlainView``) refuses that walk, is walked by its
+    module's own walk that knows coupling lines, which lists the same
+    events, the changes of a tone apart from the pulses included; each
+    coupling line names its controller, as the view's walks give it."""
+    module = lowered._concrete()
+    segments = lowered.classical != ()
+    owners: Mapping[int, int | None] = {}
+    try:
+        with lowered._lock:
+            found, items, _ = module.controller_program(
+                _PARAMETERS, _AMPLITUDES, segments, True, None, exportable=False
+            )
+    except UnsupportedError:
+        from ._coupling_limits import _PlainView
+
+        if type(module) is not _PlainView:
+            raise
+        owners = module._owners
+        with lowered._lock:
+            found, items, _ = module._module.coupled_controller_program(
+                _PARAMETERS, _AMPLITUDES, None, segments, True
+            )
+    lines = []
+    coupling = set()
+    for index, (role, qudit) in enumerate(found):
+        line = {"line": index, "role": role, "qudit": qudit}
+        if role == "coupling":
+            line["controller"] = owners.get(index)
+            coupling.add(index)
+        lines.append(line)
+    return lines, items, coupling
+
+
+def _flattened(
+    items: Sequence[Mapping[str, Any]],
+    times: int,
+    first: bool,
+    outer: int,
+    flat: list[dict[str, Any]],
+    weights: list[tuple[int, bool, int]],
+) -> None:
+    """The events of the walk *items* that keeps loops rolled, in pre-order,
+    loops included, as format /1 has them for ``ControlSystem._parts``, onto
+    *flat*; and onto *weights*, for each, the executions it stands for,
+    whether it is in the first round of every loop around it, and the
+    index in *flat* of the outermost loop around it (-1: none)."""
+    for item in items:
+        kind = item["kind"]
+        at = len(flat)
+        flat.append(
+            {
+                **item,
+                "index": at,
+                "kind": _FLAT_KINDS.get(kind, kind),
+                "line": item.get("line"),
+                "conditions": [
+                    condition if "answers" in condition else {**condition, "answers": []}
+                    for condition in item.get("conditions", ())
+                ],
+            }
+        )
+        if kind == "loop":
+            weights.append((0, False, outer))
+            _flattened(
+                item["body"],
+                times * item["trips"],
+                first and not item.get("first_iteration", 0) and not any(item.get("iteration", ())),
+                at if outer < 0 else outer,
+                flat,
+                weights,
+            )
+        else:
+            weights.append((times, first and not any(item.get("iteration", ())), outer))
+
+
 def _compile_check(
     lowered: ScheduledKernel, limits: Controller | None, system: ControlSystem | None = None
 ) -> tuple[Sequence[str], bool]:
     """The limits *lowered* exceeds whatever its float values, and whether
     that is exact: ``False`` when some values may exceed others. With
-    *system*, of its controllers (*limits* is then its only one, or ``None``)."""
+    *system*, of its controllers (*limits* is then its only one, or ``None``).
+    The instructions a controller holds (``max_instructions``) are counted
+    apart (``_with_instructions``)."""
     if system is not None and system._one_box:
         found, exact = _compile_check(lowered, limits)
         if not system._placement:
@@ -3705,12 +4007,44 @@ def _compile_check(
     return found, not unresolved
 
 
+# The _clocks module, imported once _walk first needs it.
+_CLOCKS: Any = None
+
+
+def _load_clocks() -> Any:
+    global _CLOCKS
+    from . import _clocks
+
+    _CLOCKS = _clocks
+    return _clocks
+
+
+# compiler._over_concurrency, imported once it is first needed.
+_OVER_CONCURRENCY: Any = None
+
+
+def _load_over_concurrency() -> Any:
+    global _OVER_CONCURRENCY
+    from .compiler import _over_concurrency as over
+
+    _OVER_CONCURRENCY = over
+    return over
+
+
 def _call_violations(lowered: ScheduledKernel) -> Sequence[str]:
     """The limits one call's values exceed, as its export checks them."""
-    from .compiler import _over_concurrency
-
+    over_concurrency = _OVER_CONCURRENCY or _load_over_concurrency()
     found = _system_call_violations(lowered)
-    over = _over_concurrency(lowered)[0]
+    machine = lowered.options.machine
+    counted = _instruction_violations(lowered, machine.controller, machine._system)
+    if counted:
+        if type(found) is list:
+            found = [*found, *counted]
+        else:
+            from ._loops import joined
+
+            found = joined(found, counted)
+    over = over_concurrency(lowered)[0]
     if over and type(over) is not list:
         from ._loops import joined
 

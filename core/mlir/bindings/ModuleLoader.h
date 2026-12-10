@@ -26,30 +26,44 @@
 
 namespace cudaq_pulse::loader {
 
-// Each function takes the module as a Python bytes object (assembly or
-// bytecode) with the GIL held, and releases the GIL while it reads the
-// module. One that returns a PyObject gives a new reference, or null with a
-// Python exception set when Python fails. What the module does not allow
-// (or an argument of another kind than said here) is thrown as
+// load() reads the module once (read) and takes what it needs from the
+// module read. Each function is called with the GIL held; one that takes the
+// module as a Python bytes object (assembly or bytecode) releases the GIL
+// while it reads it. One that returns a PyObject gives a new reference, or
+// null with a Python exception set when Python fails. What the module does
+// not allow (or an argument of another kind than said here) is thrown as
 // std::invalid_argument, and a module that does not parse or
 // verify as std::runtime_error, with the reasons.
 
-/// A list with one tuple per classical function the module declares, in its
+/// The module, parsed in `ctx` and verified unless `verify` is false (a
+/// module whose calls of definitions are resolved first, which verifies it:
+/// CalibrationDefinitions.h), with what any module load() reads is held to:
+/// no region nested deeper than load() reads, no symbol table below the
+/// module.
+mlir::OwningOpRef<mlir::ModuleOp> read(mlir::MLIRContext *ctx, PyObject *module,
+                                       bool verify);
+
+/// Verifies `module`, which read() gave unverified: throws
+/// std::runtime_error with the verifier's reasons.
+void verify(mlir::ModuleOp module);
+
+/// A list with one tuple per classical function `module` declares, in its
 /// order: name, dispatch key, link, argument and result descriptors (lists
 /// of str), (min, nominal, max) latency in ns, mode, submit policy, timeout,
 /// deadline and reaction deadline (each a float or None).
-PyObject *callables(mlir::MLIRContext *ctx, PyObject *module);
+PyObject *callables(mlir::ModuleOp module);
 
-/// A dict from link id to the name the module gives that link.
-PyObject *linkNames(mlir::MLIRContext *ctx, PyObject *module);
+/// A dict from link id to the name `module` gives that link.
+PyObject *linkNames(mlir::ModuleOp module);
 
 /// A list with one tuple per submission of the module: the function it
 /// calls, the cycles its schedule gives it, and the cycles its link takes
 /// as the classical check wrote them on it (-1 when it wrote none).
 PyObject *submissions(mlir::MLIRContext *ctx, PyObject *module);
 
-/// The scheduled function `entry` (a str) of the module, as a module of its
-/// own whose `main` takes the function's qudits as slots, in argument order.
+/// The scheduled function `entry` (a str) of `module`, which read() gave
+/// and this takes, as a module of its own (in the same context) whose `main`
+/// takes the function's qudits as slots, in argument order.
 /// `latencies`, `keys` and `devices` are dicts that replace what the module
 /// states for its classical functions: (min, nominal, max) latency in ns
 /// and dispatch key by function name, and link id by the module's link id.
@@ -61,18 +75,10 @@ PyObject *submissions(mlir::MLIRContext *ctx, PyObject *module);
 /// policy or "", values), values a dict of an int or a float by name: those
 /// that set a length are put in as constants, and the others stay f64
 /// arguments of `main`, which its module names in pulse.param_names.
-/// With `source`, a copy of a module parsed() gave, which this takes and
-/// changes, that module is read in place of `module`: it is loaded as
-/// `module` would be, without parsing it again.
 mlir::OwningOpRef<mlir::ModuleOp>
-function(mlir::MLIRContext *ctx, PyObject *module, PyObject *entry,
+function(mlir::OwningOpRef<mlir::ModuleOp> module, PyObject *entry,
          double clockGHz, int64_t qudits, PyObject *latencies, PyObject *keys,
-         PyObject *devices, mlir::OwningOpRef<mlir::ModuleOp> source = {});
-
-/// The module parsed and held to the bounds function() holds it to, for
-/// function() to load again with other values without parsing it again.
-mlir::OwningOpRef<mlir::ModuleOp> parsed(mlir::MLIRContext *ctx,
-                                         PyObject *module);
+         PyObject *devices);
 
 /// For a `module` whose main function() gave to be scheduled with the
 /// functions its calls run beside it, once it is scheduled: writes every

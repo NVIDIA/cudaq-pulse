@@ -53,11 +53,19 @@ def release_notes(version: str, changelog: str) -> str:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    if any(arg in ("-h", "--help") for arg in args):
+        print(__doc__)
+        return 0
+    for arg in args:
+        if arg.startswith("-"):
+            print(f"error: unrecognized option {arg!r}", file=sys.stderr)
+            return 2
+    if len(args) != 1:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        notes = release_notes(sys.argv[1], _CHANGELOG.read_text())
+        notes = release_notes(args[0], _CHANGELOG.read_text())
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

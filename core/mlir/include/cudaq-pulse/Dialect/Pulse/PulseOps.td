@@ -1107,7 +1107,12 @@ def CallOp : PulseOp<"call", [
     the call.
 
     The callee records its length in `pulse.length_cycles`. A placed call
-    lasts `duration_cycles`, at least that length. When it lasts longer,
+    lasts `duration_cycles`, at least that length; one that states its start
+    alone lasts the callee's length (`pulse.load` gives it that length, after
+    timing the callee for the numbers the call passes). The verifier holds a
+    call that passes no number to that length; one that passes numbers may
+    time its callee otherwise, and `pulse.load` holds it to the length it
+    runs. When it lasts longer,
     every line the callee plays on is held until the call's end, so nothing
     else plays on it before then.
 
@@ -1117,10 +1122,11 @@ def CallOp : PulseOp<"call", [
     cycle 40 is free for the caller until 40 cycles after the call's start,
     so two calls may overlap in time where their lines do not. The call
     stays a call and lasts the callee's length. The passes place a call of a
-    callee that takes lines, tones, `f64` and `i64`, returns the lines and
-    tones it takes and the measurements its readouts make, and holds drives,
-    readouts, waits of a fixed length, syncs and changes of a tone's phase
-    or frequency; they refuse any other, and every call in a program with a
+    callee that takes lines (coupling lines among them), tones, `f64` and
+    `i64`, returns the lines and tones it takes and the measurements its
+    readouts make, and holds drives, readouts, pulses on coupling lines
+    (`pulse.drive_baseband`), waits of a fixed length, syncs and changes of a
+    tone's phase or frequency; they refuse any other, and every call in a program with a
     longest duration. A function that some call of the
     module runs keeps the schedule it has: the passes do not touch it, and
     refuse a call of one that has none. A measurement the call returns is

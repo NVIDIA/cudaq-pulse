@@ -116,6 +116,12 @@ run (sizes still do). Its measurements, taken as the baseline, drop the
 field; the field next to any count is an error, so the gate cannot stay in
 bootstrap mode once it has counts.
 
+A case that the baseline does not have yet (a case added since it was
+taken) is ``new``: its program sizes and counts are measured and reported,
+and it passes, so that a pull request that adds a case need not take a
+baseline; the first baseline taken from main's CI after it merges
+includes the case, which is gated from then on.
+
 In every mode, the gate fails if the counts cannot be right: a case without
 one, a count of zero or one too small for its case, or a heavier case not
 measuring well above a lighter one (``implausible``). Such counts are never
@@ -781,8 +787,8 @@ def work_changes(expected: dict[str, float], measured: dict[str, float]) -> list
 
 
 # Instructions per repetition below which a count is wrong, not fast (a
-# compile is well above a million), and pairs of cases whose first does
-# several times the work of the second.
+# compile or a load is well above a million), and pairs of cases whose first
+# does several times the work of the second.
 MINIMUM = 200
 MINIMUM_COMPILE = 100_000
 HEAVIER = (
@@ -798,7 +804,8 @@ def implausible(measured: dict[str, Measured], cases: set[str]) -> list[str]:
     case measuring less than twice a lighter one. Empty if plausible."""
     problems = [f"{name}: no instruction count measured" for name in sorted(cases - set(measured))]
     for name, m in sorted(measured.items()):
-        least = MINIMUM_COMPILE if name.startswith(("compile_", "first_compile")) else MINIMUM
+        heavy = name.startswith(("compile_", "first_compile", "load_"))
+        least = MINIMUM_COMPILE if heavy else MINIMUM
         if not m.instructions or not all(x >= least for x in m.instructions):
             problems.append(
                 f"{name}: {', '.join(_num(x) for x in m.instructions) or 'no'} instructions "
@@ -882,10 +889,11 @@ def compare(
     base_name: str = "",
 ) -> list[Row]:
     """One row per case of the baseline or of this run, with its verdict:
-    ``ok``, ``faster`` (within ``IMPROVEMENT``) or a failure: ``slower``,
-    ``improved`` (update the baseline), ``sizes``, ``new``, ``removed``,
-    ``no baseline``. In bootstrap mode a case without an instruction count
-    is ``bootstrap``, which passes. Where this run and the baseline both
+    ``ok``, ``faster`` (within ``IMPROVEMENT``), ``new`` (a case the
+    baseline does not have yet, with its sizes and counts, which passes) or
+    a failure: ``slower``, ``improved`` (update the baseline), ``sizes``,
+    ``removed``, ``no baseline``. In bootstrap mode a case without an
+    instruction count is ``bootstrap``, which passes. Where this run and the baseline both
     have the case's Python work, the row has its changes. Against a base
     (*base*, the base's Python sources measured on this build, with its
     calls *base_calls*, one dict per run; or *native*, a base built in this
@@ -903,19 +911,25 @@ def compare(
         if name not in sizes:
             rows.append(Row(name, None, None, None, None, "", "removed"))
             continue
+        new = expected is None
         if expected is None:
-            rows.append(Row(name, None, None, None, None, "", "new"))
-            continue
-        changed = [
-            f"{key} {expected.get(key)} -> {value}"
-            for key, value in sorted(sizes[name].items())
-            if expected.get(key) != value
-        ]
-        changed += [
-            f"{key} {expected[key]} -> none"
-            for key in sorted(expected)
-            if key not in NOT_SIZES and key not in sizes[name]
-        ]
+            # Not in the baseline yet: its sizes and counts are measured and
+            # reported, not gated, until a baseline taken from main's CI
+            # includes it.
+            expected = {}
+            sized = ", ".join(f"{key} {value}" for key, value in sorted(sizes[name].items()))
+        else:
+            changed = [
+                f"{key} {expected.get(key)} -> {value}"
+                for key, value in sorted(sizes[name].items())
+                if expected.get(key) != value
+            ]
+            changed += [
+                f"{key} {expected[key]} -> none"
+                for key in sorted(expected)
+                if key not in NOT_SIZES and key not in sizes[name]
+            ]
+            sized = "; ".join(changed) or "same"
         tolerance = float(expected.get("tolerance", REGRESSION))
         row = Row(
             name,
@@ -923,8 +937,8 @@ def compare(
             None,
             None,
             None,
-            "; ".join(changed) or "same",
-            "sizes" if changed else "ok",
+            sized,
+            "new" if new else "sizes" if sized != "same" else "ok",
             tolerance,
         )
         if instructions is not None:
@@ -997,7 +1011,10 @@ def compare(
     return rows
 
 
-FAILING = {"slower", "improved", "sizes", "new", "removed", "no baseline"}
+# A case not in the baseline yet ("new") is reported and passes: a baseline
+# comes only from a CI run (--help, taking a baseline), and the first one
+# taken from main's CI after the case is added gates it.
+FAILING = {"slower", "improved", "sizes", "removed", "no baseline"}
 
 
 def failure_kind(r: Row) -> str | None:
@@ -1069,7 +1086,6 @@ def failure_reason(r: Row) -> str:
         "slower": f"{_pct(r.delta)} instructions (limit +{100 * r.tolerance:g}%)",
         "improved": f"{_pct(r.delta)} instructions (limit -{100 * IMPROVEMENT:g}%)",
         "sizes": f"program sizes changed: {r.sizes}",
-        "new": "not in the baseline",
         "removed": "in the baseline but no longer a case",
         "no baseline": "no instruction count in the baseline",
     }[r.verdict]
@@ -2088,12 +2104,15 @@ def render(rows: list[Row], markdown: bool) -> str:
 
 def tolerance_error(baseline: dict[str, Any], tolerances: dict[str, float]) -> str | None:
     """Why the baseline's tolerances are not the ones the cases declare, or
-    None."""
-    recorded = {n: c["tolerance"] for n, c in baseline.get("cases", {}).items() if "tolerance" in c}
-    if recorded == tolerances:
+    None. A case the baseline does not have yet is not compared: its
+    tolerance comes with its first baseline."""
+    cases = baseline.get("cases", {})
+    recorded = {n: c["tolerance"] for n, c in cases.items() if "tolerance" in c}
+    declared = {n: t for n, t in tolerances.items() if n in cases}
+    if recorded == declared:
         return None
     return (
-        f"its tolerances {recorded} are not those {CASES.name} declares {tolerances}: "
+        f"its tolerances {recorded} are not those {CASES.name} declares {declared}: "
         "update the baseline (without Valgrind, --update keeps its counts)"
     )
 
@@ -2177,10 +2196,16 @@ def as_baseline(
     """This run in the baseline's format, with the tolerances the cases
     declare, the run it was measured in and the cases' Python work.
     Without instruction counts the previous baseline's are kept, with their
-    Python work, environment and run."""
+    Python work, environment and run, and a case the previous baseline does
+    not have is left out: it stays ``new`` until a run with counts takes
+    it, where its sizes alone would make it ``no baseline``, which fails.
+    A previous baseline with no cases (a bootstrap taking its first sizes)
+    takes every case."""
     old = previous.get("cases", {})
     cases = {}
     for name in sorted(sizes):
+        if instructions is None and old and name not in old:
+            continue
         entry: dict[str, Any] = dict(sorted(sizes[name].items()))
         if instructions is not None and name in instructions:
             m = instructions[name]
@@ -2698,6 +2723,33 @@ def main() -> int:
                 "until this run's perf-gate-baseline artifact is committed"
             )
 
+    # Cases the baseline does not have yet: reported, not gated.
+    added = [r.name for r in rows if r.verdict == "new"]
+    new_note = (
+        f"{len(added)} case(s) not in the baseline yet ({', '.join(added)}): measured and "
+        "reported, not gated, until a baseline taken from main's CI includes them"
+        if added
+        else ""
+    )
+    if new_note:
+        print(f"\n{new_note[0].upper()}{new_note[1:]}.")
+        if os.environ.get("GITHUB_ACTIONS"):
+            # On main each is a warning with its count, on the run's page,
+            # until the baseline taken from this run's artifact is committed.
+            on_main = os.environ.get("GITHUB_REF") == "refs/heads/main"
+            for r in rows:
+                if r.verdict == "new":
+                    counted = (
+                        f"{_num(r.measured)} instructions per repetition"
+                        if r.measured
+                        else "no instruction count"
+                    )
+                    line = (
+                        f"{r.name} is not in the baseline: {counted}, not gated; take the "
+                        f"baseline from this run's perf-gate-baseline artifact: {_update_command()}"
+                    )
+                    print(f"::{'warning' if on_main else 'notice'} title=Perf gate::{line}")
+
     failures = [r for r in rows if r.verdict in FAILING]
     if args.update:
         if problems:
@@ -2818,6 +2870,8 @@ def main() -> int:
             )
             if note:
                 f.write(f"{note}\n\n")
+            if new_note:
+                f.write(f"{new_note[0].upper()}{new_note[1:]}.\n\n")
             if work_note:
                 f.write(f"{work_note[0].upper()}{work_note[1:]}.\n\n")
             if dump_note:

@@ -713,7 +713,13 @@ def test_a_value_sets_a_length_in_a_called_function(system, placed):
     # The marks the loader puts on the values while it folds them are gone.
     assert "pulse.value_of" not in program.generic.mlir()
     if placed:
-        with pytest.raises(pulse.InvalidValueError, match="'gap' sets a length"):
+        # Loaded again as written: the call states it lasts 40 cycles, and
+        # echo lasts 56 with the new gap.
+        with pytest.raises(
+            pulse.CompilationError,
+            match="shot calls echo, which lasts 56 cycles with the numbers the call passes, "
+            "and the call states duration_cycles = 40",
+        ):
             program.rebind({"gap": 24.0})
     else:
         # The function is timed again for the new length (tests/test_rebind_lengths.py).
@@ -791,3 +797,27 @@ module attributes {{pulse.param_names = ["gap", "amp"]}} {{
             schedule="asap",
             values={"gap": 8.0, "amp": 0.1},
         )
+
+
+def test_a_load_copies_its_program_without_catching_an_error(system):
+    """``load`` copies the slots of the loaded program it gives the values
+    to; those a program keeps for itself between calls (often unset) are not
+    copied, so no AttributeError is raised and caught for them."""
+    import sys
+
+    caught: list[str] = []
+
+    def local(frame, event, arg):
+        if event == "exception":
+            caught.append(arg[0].__name__)
+        return local
+
+    def tracer(frame, event, arg):
+        return local if frame.f_code.co_name == "loaded" else None
+
+    sys.settrace(tracer)
+    try:
+        load(system, shot(), values=FIRST)
+    finally:
+        sys.settrace(None)
+    assert caught == []

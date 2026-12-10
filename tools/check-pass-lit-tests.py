@@ -66,9 +66,19 @@ def main() -> int:
     parser.add_argument("opt", type=Path, help="the built cudaq-pulse-opt")
     parser.add_argument("--tests", type=Path, default=Path(__file__).resolve().parents[1] / "test")
     args = parser.parse_args()
-    help_text = subprocess.run(
-        [str(args.opt), "--help"], capture_output=True, text=True, check=True
-    ).stdout
+    if not args.opt.is_file():
+        print(
+            f"error: {args.opt} does not exist; build cudaq-pulse-opt first, or pass its path",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        help_text = subprocess.run(
+            [str(args.opt), "--help"], capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"error: {args.opt} --help did not run: {error}", file=sys.stderr)
+        return 2
     passes = project_passes(help_text)
     if not passes:
         print(f"error: {args.opt} --help lists no {', '.join(PREFIXES)} passes", file=sys.stderr)

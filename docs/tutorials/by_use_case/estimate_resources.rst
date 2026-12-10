@@ -21,7 +21,7 @@ first: :doc:`../schedule_resources`.
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Checking a Program Against Controller Limits
       :link: ../../targets/transmons/tutorials/controller_headroom
@@ -65,7 +65,7 @@ first: :doc:`../schedule_resources`.
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Performance and Cost
       :link: ../../performance

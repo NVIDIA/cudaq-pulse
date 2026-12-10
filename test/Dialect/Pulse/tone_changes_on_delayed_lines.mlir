@@ -14,12 +14,13 @@
 !t = !pulse.tone
 !w = !pulse.waveform
 
-// Qudit 1's line plays 7 cycles late. Qudit 0's tone is driven on it until
-// 67, then changed and driven on qudit 0's line at 60: the change is made
-// at 60, not when the tone is free on qudit 1's line.
+// Qudit 1's line plays 7 cycles late. Qudit 0's tone is driven on qudit 0's
+// line until 20, then on qudit 1's line from 20, where its pulse before
+// ends, until 60, then changed and driven on qudit 0's line at 60: no two
+// pulses of the tone overlap as played.
 // CHECK-LABEL: func.func @played_on_a_later_line(
 // CHECK: pulse.drive {{.*}}start_cycles = 0 : i64
-// CHECK: pulse.drive {{.*}}start_cycles = 27 : i64
+// CHECK: pulse.drive {{.*}}start_cycles = 20 : i64
 // CHECK: pulse.shift_phase {{.*}}start_cycles = 60 : i64
 // CHECK: pulse.drive {{.*}}start_cycles = 60 : i64
 module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [0]>, #pulse.line<drive, qudits = [1], delay_cycles = 7>]>} {

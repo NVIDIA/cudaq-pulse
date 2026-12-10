@@ -1,0 +1,390 @@
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+-->
+<svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="248.40pt" height="128.00pt" viewBox="0 0 248.40 128.00" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <title id="title">A register of atoms at their sites</title>
+ <desc id="desc">The atoms A1, A2, A3 at their sites, 20 µm apart in a row, each drawn with its blockade radius at the 2 MHz Rabi rate, 8.7 µm: no atom is inside another's radius.</desc>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 128.00
+L 248.40 128.00
+L 248.40 0
+L 0 0
+L 0 128.00
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 6.90 97.12
+L 245.06 97.12
+L 245.06 2.88
+L 6.90 2.88
+L 6.90 97.12
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <defs>
+       <path id="mfe68c2d5a2" d="M 0 0
+L 0 3
+" style="stroke: #5a6066; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="11.84" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="11.84" y="110.08" transform="rotate(-0 11.84 110.08)">−10</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="49.89" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="49.89" y="110.08" transform="rotate(-0 49.89 110.08)">0</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="87.93" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="87.93" y="110.08" transform="rotate(-0 87.93 110.08)">10</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="125.98" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="125.98" y="110.08" transform="rotate(-0 125.98 110.08)">20</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="164.02" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="164.02" y="110.08" transform="rotate(-0 164.02 110.08)">30</text>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="202.07" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="202.07" y="110.08" transform="rotate(-0 202.07 110.08)">40</text>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_7">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="240.11" y="97.12" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="240.11" y="110.08" transform="rotate(-0 240.11 110.08)">50</text>
+     </g>
+    </g>
+    <g id="text_8">
+     <text style="font-size: 9px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="125.98" y="122.96" transform="rotate(-0 125.98 122.96)">position (µm)</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2"/>
+   <g id="line2d_8">
+    <path d="M 82.96 44.21
+L 82.81 41.08
+L 82.37 37.98
+L 81.63 34.94
+L 80.61 31.98
+L 79.32 29.13
+L 77.76 26.41
+L 75.95 23.86
+L 73.91 21.48
+L 71.65 19.31
+L 69.20 17.37
+L 66.57 15.66
+L 63.80 14.21
+L 60.90 13.03
+L 57.90 12.13
+L 54.83 11.51
+L 51.72 11.19
+L 48.58 11.17
+L 45.46 11.44
+L 42.38 12.01
+L 39.37 12.86
+L 36.45 13.99
+L 33.66 15.40
+L 31.00 17.06
+L 28.52 18.97
+L 26.23 21.11
+L 24.15 23.45
+L 22.30 25.98
+L 20.70 28.67
+L 19.36 31.50
+L 18.30 34.44
+L 17.51 37.47
+L 17.02 40.56
+L 16.82 43.69
+L 16.92 46.82
+L 17.32 49.93
+L 18.00 52.98
+L 18.98 55.96
+L 20.22 58.83
+L 21.74 61.57
+L 23.51 64.15
+L 25.51 66.56
+L 27.74 68.76
+L 30.16 70.75
+L 32.75 72.50
+L 35.51 73.99
+L 38.39 75.22
+L 41.37 76.17
+L 44.43 76.83
+L 47.54 77.20
+L 50.67 77.27
+L 53.80 77.05
+L 56.88 76.53
+L 59.91 75.73
+L 62.84 74.64
+L 65.66 73.28
+L 68.34 71.65
+L 70.86 69.79
+L 73.18 67.69
+L 75.30 65.38
+L 77.18 62.88
+L 78.83 60.22
+L 80.21 57.41
+L 81.32 54.48
+L 82.15 51.46
+L 82.69 48.38
+L 82.94 45.26
+L 82.96 44.21
+L 82.96 44.21
+" clip-path="url(#pab86ba1287)" style="fill: none; stroke-dasharray: 2.7,1.8; stroke-dashoffset: 0; stroke: #8fb8e8; stroke-width: 0.9"/>
+   </g>
+   <g id="line2d_9">
+    <defs>
+     <path id="m34c6aadc02" d="M 0 3.5
+C 0.92 3.5 1.81 3.13 2.47 2.47
+C 3.13 1.81 3.5 0.92 3.5 0
+C 3.5 -0.92 3.13 -1.81 2.47 -2.47
+C 1.81 -3.13 0.92 -3.5 0 -3.5
+C -0.92 -3.5 -1.81 -3.13 -2.47 -2.47
+C -3.13 -1.81 -3.5 -0.92 -3.5 0
+C -3.5 0.92 -3.13 1.81 -2.47 2.47
+C -1.81 3.13 -0.92 3.5 0 3.5
+z
+" style="stroke: #eeeeee"/>
+    </defs>
+    <g clip-path="url(#pab86ba1287)">
+     <use xlink:href="#m34c6aadc02" x="49.89" y="44.21" style="fill: #eeeeee; stroke: #eeeeee"/>
+    </g>
+   </g>
+   <g id="line2d_10">
+    <path d="M 159.05 44.21
+L 158.90 41.08
+L 158.46 37.98
+L 157.72 34.94
+L 156.70 31.98
+L 155.41 29.13
+L 153.85 26.41
+L 152.04 23.86
+L 150.00 21.48
+L 147.74 19.31
+L 145.29 17.37
+L 142.66 15.66
+L 139.89 14.21
+L 136.99 13.03
+L 133.99 12.13
+L 130.92 11.51
+L 127.80 11.19
+L 124.67 11.17
+L 121.55 11.44
+L 118.47 12.01
+L 115.46 12.86
+L 112.54 13.99
+L 109.75 15.40
+L 107.09 17.06
+L 104.61 18.97
+L 102.32 21.11
+L 100.24 23.45
+L 98.39 25.98
+L 96.79 28.67
+L 95.45 31.50
+L 94.38 34.44
+L 93.60 37.47
+L 93.11 40.56
+L 92.91 43.69
+L 93.01 46.82
+L 93.41 49.93
+L 94.09 52.98
+L 95.06 55.96
+L 96.31 58.83
+L 97.83 61.57
+L 99.60 64.15
+L 101.60 66.56
+L 103.82 68.76
+L 106.25 70.75
+L 108.84 72.50
+L 111.60 73.99
+L 114.48 75.22
+L 117.46 76.17
+L 120.52 76.83
+L 123.63 77.20
+L 126.76 77.27
+L 129.88 77.05
+L 132.97 76.53
+L 136.00 75.73
+L 138.93 74.64
+L 141.75 73.28
+L 144.43 71.65
+L 146.94 69.79
+L 149.27 67.69
+L 151.38 65.38
+L 153.27 62.88
+L 154.92 60.22
+L 156.30 57.41
+L 157.41 54.48
+L 158.24 51.46
+L 158.78 48.38
+L 159.03 45.26
+L 159.05 44.21
+L 159.05 44.21
+" clip-path="url(#pab86ba1287)" style="fill: none; stroke-dasharray: 2.7,1.8; stroke-dashoffset: 0; stroke: #8fb8e8; stroke-width: 0.9"/>
+   </g>
+   <g id="line2d_11">
+    <g clip-path="url(#pab86ba1287)">
+     <use xlink:href="#m34c6aadc02" x="125.98" y="44.21" style="fill: #eeeeee; stroke: #eeeeee"/>
+    </g>
+   </g>
+   <g id="line2d_12">
+    <path d="M 235.14 44.21
+L 234.99 41.08
+L 234.54 37.98
+L 233.81 34.94
+L 232.79 31.98
+L 231.50 29.13
+L 229.94 26.41
+L 228.13 23.86
+L 226.09 21.48
+L 223.83 19.31
+L 221.38 17.37
+L 218.75 15.66
+L 215.98 14.21
+L 213.08 13.03
+L 210.08 12.13
+L 207.01 11.51
+L 203.89 11.19
+L 200.76 11.17
+L 197.64 11.44
+L 194.56 12.01
+L 191.55 12.86
+L 188.63 13.99
+L 185.83 15.40
+L 183.18 17.06
+L 180.70 18.97
+L 178.41 21.11
+L 176.33 23.45
+L 174.48 25.98
+L 172.88 28.67
+L 171.54 31.50
+L 170.47 34.44
+L 169.69 37.47
+L 169.20 40.56
+L 169.00 43.69
+L 169.10 46.82
+L 169.49 49.93
+L 170.18 52.98
+L 171.15 55.96
+L 172.40 58.83
+L 173.92 61.57
+L 175.69 64.15
+L 177.69 66.56
+L 179.91 68.76
+L 182.33 70.75
+L 184.93 72.50
+L 187.68 73.99
+L 190.57 75.22
+L 193.55 76.17
+L 196.61 76.83
+L 199.72 77.20
+L 202.85 77.27
+L 205.97 77.05
+L 209.06 76.53
+L 212.09 75.73
+L 215.02 74.64
+L 217.84 73.28
+L 220.52 71.65
+L 223.03 69.79
+L 225.36 67.69
+L 227.47 65.38
+L 229.36 62.88
+L 231.00 60.22
+L 232.39 57.41
+L 233.50 54.48
+L 234.33 51.46
+L 234.87 48.38
+L 235.12 45.26
+L 235.14 44.21
+L 235.14 44.21
+" clip-path="url(#pab86ba1287)" style="fill: none; stroke-dasharray: 2.7,1.8; stroke-dashoffset: 0; stroke: #8fb8e8; stroke-width: 0.9"/>
+   </g>
+   <g id="line2d_13">
+    <g clip-path="url(#pab86ba1287)">
+     <use xlink:href="#m34c6aadc02" x="202.07" y="44.21" style="fill: #eeeeee; stroke: #eeeeee"/>
+    </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 6.90 97.12
+L 245.06 97.12
+" style="fill: none; stroke: #5a6066; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="text_9">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #eeeeee" x="49.89" y="35.21" transform="rotate(-0 49.89 35.21)">A1</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #eeeeee" x="125.98" y="35.21" transform="rotate(-0 125.98 35.21)">A2</text>
+   </g>
+   <g id="text_11">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #eeeeee" x="202.07" y="35.21" transform="rotate(-0 202.07 35.21)">A3</text>
+   </g>
+   <g id="patch_4">
+    <path d="M 51.89 44.21
+Q 66.42 44.21 79.95 44.21
+" style="fill: none; stroke: #8fb8e8; stroke-width: 0.9; stroke-linecap: round"/>
+    <path d="M 76.35 42.41
+L 79.95 44.21
+L 76.35 46.01
+z
+" style="fill: #8fb8e8; stroke: #8fb8e8; stroke-width: 0.9; stroke-linecap: round"/>
+   </g>
+   <g id="text_12">
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #8fb8e8" x="49.89" y="87.28" transform="rotate(-0 49.89 87.28)">blockade radius 8.7 µm</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pab86ba1287">
+   <rect x="6.90" y="2.88" width="238.15" height="94.24"/>
+  </clipPath>
+ </defs>
+</svg>

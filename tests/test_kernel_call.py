@@ -828,8 +828,10 @@ def test_a_device_from_a_system_file(tmp_path: Path):
         pulse.QuantumSystemDefinitionError, match="lattice: is not a key of a system"
     ):
         pulse.QuantumSystem.from_dict({"name": "transmon_surface17", "lattice": []})
-    with pytest.raises(pulse.QuantumSystemDefinitionError, match="zones: is reserved"):
-        pulse.QuantumSystem.from_dict({"name": "transmon_surface17", "zones": []})
+    with pytest.raises(pulse.QuantumSystemDefinitionError, match="moves: is reserved"):
+        pulse.QuantumSystem.from_dict({"name": "transmon_surface17", "moves": []})
+    with pytest.raises(pulse.QuantumSystemDefinitionError, match="zones: builds a quantum system"):
+        pulse.QuantumSystem.from_dict({"name": "transmon_surface17", "zones": {}})
 
 
 def test_a_waveform_as_a_frequency_is_reserved():

@@ -39,6 +39,18 @@ choice, then shows that QPU's code.
       All the code of this tab is also one Python script,
       :download:`measure_and_react-cat-qubits.py <scripts/measure_and_react-cat-qubits.py>`.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      An atom is measured by fluorescence imaging and reset with the laser.
+      The code runs on an atom built in Python with ``NeutralAtomModel``. The
+      model's imaging leaves the atom in its level; an atom lost while it is
+      imaged is not modelled yet. The target is in development:
+      :doc:`../targets/neutral_atoms/target` says what of it runs today.
+
+      All the code of this tab is also one Python script,
+      :download:`measure_and_react-neutral-atoms.py <scripts/measure_and_react-neutral-atoms.py>`.
+
 What you'll learn:
 
 - how to take shots and read their outcomes;
@@ -159,6 +171,59 @@ First, prepare a state whose readout is a coin toss, and read it out.
              sync(ancilla_drive, ancilla_readout)
              return readout(ancilla_readout, measurement)
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      Put an atom halfway between its ground and Rydberg levels. Build one
+      atom at a site, driven at a Rabi rate of 2 MHz at amplitude 1, so a
+      125 ns pulse is a π/2 pulse. The kernel drives it, then images the atom:
+
+      .. code-block:: python
+
+         import math
+
+         import numpy as np
+
+         import cudaq_pulse as pulse
+         from cudaq_pulse.quantum_systems import Drive, PhysicalQudit
+         from cudaq_pulse.quantum_systems.neutral_atom import (
+             FluorescenceReadout,
+             NeutralAtomModel,
+         )
+
+         system = pulse.quantum_system(
+             name="one-atom",
+             qudits={
+                 0: PhysicalQudit(
+                     0,
+                     None,
+                     t1_us=150.0,
+                     t2_star_us=4.0,
+                     drive=Drive(
+                         amplitude_scale_rad_per_ns=2 * math.pi * 2e6 * 1e-9
+                     ),
+                     readout=FluorescenceReadout(
+                         error_1to0=0.02, error_0to1=0.01
+                     ),
+                     site=0,
+                 )
+             },
+             sites=[(0.0, 0.0)],
+             model=NeutralAtomModel(c6_hz_um6=862.69e9),
+             clock_ghz=1.0,
+         )
+         qubit = system.qudits[0]
+
+
+         @pulse.kernel
+         def measure_superposition(qudit):
+             drive_line = get_drive_line(qudit)
+             readout_line = get_readout_line(qudit)
+
+             drive(drive_line, square(125 * pulse.ns, 1.0))
+             sync(drive_line, readout_line)
+             return readout(readout_line, square(10 * pulse.us, 0.1))
+
 Take 1000 shots. The ``seed`` makes them repeatable:
 
 .. tab-set::
@@ -249,6 +314,39 @@ Take 1000 shots. The ``seed`` makes them repeatable:
       in :doc:`../targets/cat_qubits/tutorials/storage_mode`, the ancilla
       reads 1 on the even cat with probability 0.998 and on the odd cat
       with probability 0.002.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         result = pulse.simulate(
+             measure_superposition,
+             qubit,
+             shots_count=1000,
+             seed=7,
+         )
+         records = np.asarray(result.records)
+
+         print("first five shots:", records[:5, 0].tolist())
+         print("fraction that read 1:", records.mean())
+
+      .. code-block:: text
+         :class: output
+
+         first five shots: [1, 1, 0, 1, 1]
+         fraction that read 1: 0.463
+
+      .. themed-figure:: figures/atom_superposition_shots.svg
+         :alt: The 1000 shots of measure_superposition on the atom, one square per shot in the order they were taken, 100 to a row. 463 read 1, the Rydberg level, and 537 read 0, with no pattern in which do.
+         :width: 100%
+
+         The same 1000 shots, one square each. The squares that stand out read 1, the Rydberg level.
+
+      What to notice: a little under half of the shots find the atom in its
+      Rydberg level: the π/2 pulse makes it half and half, and the Rydberg
+      level decays a little during the 10 µs image. Each shot is a coin
+      toss.
 
 Branch on the outcome
 ---------------------
@@ -407,6 +505,68 @@ the controller takes while the shot runs.
 
          The shots that read 1, before and after the reset.
 
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      This kernel resets the atom to its ground level whatever it was found
+      in, then images it again to check:
+
+      .. code-block:: python
+
+         @pulse.kernel
+         def active_reset(qudit):
+             drive_line = get_drive_line(qudit)
+             readout_line = get_readout_line(qudit)
+             image = square(10 * pulse.us, 0.1)
+
+             drive(drive_line, square(125 * pulse.ns, 1.0))
+             sync(drive_line, readout_line)
+             outcome = readout(readout_line, image)
+
+             sync(drive_line, readout_line)
+             if outcome:
+                 drive(drive_line, square(250 * pulse.ns, 1.0))
+
+             sync(drive_line, readout_line)
+             return readout(readout_line, image)
+
+      What to notice: the π pulse inside the ``if`` is driven only on the
+      shots whose first image found the atom in its Rydberg level.
+
+      Run it and average each image over the shots:
+
+      .. code-block:: python
+
+         result = pulse.simulate(
+             active_reset,
+             qubit,
+             shots_count=1000,
+             seed=7,
+         )
+         records = np.asarray(result.records)
+         first, second = records.mean(axis=0)
+
+         print(f"first image read 1:  {first:.3f}")
+         print(f"second image read 1: {second:.3f}")
+         print(f"ground level at the end: {result.level_population(0):.3f}")
+
+      .. code-block:: text
+         :class: output
+
+         first image read 1:  0.463
+         second image read 1: 0.005
+         ground level at the end: 0.993
+
+      .. themed-figure:: figures/atom_reset_outcomes.svg
+         :alt: The share of the atom's active reset's 1000 shots that read 1: 0.463 at the first image, after the pi/2 pulse, and 0.005 at the second, after the conditional pi pulse.
+         :width: 100%
+
+         The shots that read 1, before and after the reset.
+
+      What to notice: the second image reads 1 in about one shot in 200, so
+      the reset works whichever outcome came first, and 99.3% of the
+      population ends in the ground level.
+
 How the simulator follows both outcomes
 ---------------------------------------
 
@@ -486,6 +646,31 @@ Print the likely branches:
       that decayed during the wait. Because every branch is followed, the
       final state is the exact average over shots, not an estimate from a
       sample.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         for branch in result.branches:
+             if branch.probability < 0.01:
+                 continue
+             probability = round(branch.probability, 3)
+             print(f"images {branch.levels}: {probability}")
+
+      .. code-block:: text
+         :class: output
+
+         images (0, 0): 0.537
+         images (1, 0): 0.456
+
+      .. themed-figure:: figures/atom_reset_branches.svg
+         :alt: The branches of the atom's active reset, by the outcome of each image: first read 0 with probability 0.537; first read 1 with probability 0.463. Then: 0 then 0: 0.537, 1 then 0: 0.456, 1 then 1: 0.007.
+         :width: 100%
+
+         Every branch of the atom's active reset. Line widths follow the probabilities.
+
+      Each branch's ``levels`` are what its images found.
 
 See the branch in the schedule
 ------------------------------
@@ -571,6 +756,37 @@ clock:
 
          The schedule of the parity measurement and reset, in nanoseconds.
          The dashed π pulse is driven only when the parity readout reads 1.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      .. code-block:: python
+
+         scheduled = active_reset.lower(qubit)
+
+         print(f"{'kind':8} {'start':>6} {'length':>6}")
+         for event in scheduled.schedule:
+             start = event.start_cycles
+             length = event.duration_cycles
+             print(f"{event.kind:8} {start:>6} {length:>6}")
+
+      .. code-block:: text
+         :class: output
+
+         kind      start length
+         drive         0    125
+         readout     125  10000
+         drive     10125    250
+         readout   10375  10000
+
+      .. themed-figure:: figures/atom_reset_timeline.svg
+         :alt: Timeline of the atom's active reset on its laser and readout lines. A pi/2 pulse, a 10 microsecond image, then a pi pulse from 10125 to 10375 ns that is driven only if the image read 1, and a second image from 10375 ns that starts at the same time either way. The laser pulses are short beside the images.
+         :width: 100%
+
+         The schedule of the atom's active reset, in nanoseconds, the images cut short. The dashed π pulse is driven only when the first image reads 1.
+
+      What to notice: the second image starts at the same cycle on every shot,
+      so the program's timing doesn't depend on the outcome.
 
 With a controller's feedback latency
 ------------------------------------
@@ -703,6 +919,48 @@ and compile the same kernel again:
       What to notice: the latency costs 200 ns and about 0.5% of the
       reset, with no change to the kernel. On a cat qubit the storage mode waits
       too, and each photon it loses in that time flips its parity.
+
+   .. tab-item:: Neutral Atoms
+      :sync: neutral-atoms
+
+      200 ns is 200 cycles of this quantum system's 1 GHz clock:
+
+      .. code-block:: python
+
+         controller = pulse.Controller(feedback_latency_cycles=200)
+         control_system = pulse.ControlSystem(controllers=[controller])
+         controlled = system.replace(control_system=control_system)
+
+         compiled = pulse.compile(active_reset, quantum_system=controlled)
+         delayed = compiled.lower(controlled.qudits[0])
+
+         print(f"{'kind':8} {'start':>6} {'length':>6}")
+         for event in delayed.schedule:
+             start = event.start_cycles
+             length = event.duration_cycles
+             print(f"{event.kind:8} {start:>6} {length:>6}")
+
+         for name, program in (
+             ("no control system", scheduled),
+             ("200 ns feedback", delayed),
+         ):
+             ground = pulse.simulate(program).level_population(0)
+             print(f"{name:18} ground level at the end: {ground:.4f}")
+
+      .. code-block:: text
+         :class: output
+
+         kind      start length
+         drive         0    125
+         readout     125  10000
+         drive     10325    250
+         readout   10575  10000
+         no control system  ground level at the end: 0.9932
+         200 ns feedback    ground level at the end: 0.9926
+
+      What to notice: the conditional drive waits 200 cycles more for the
+      decision, and an atom in its Rydberg level dephases and decays a little
+      while it waits.
 
 Where to go next
 ----------------

@@ -20,7 +20,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Simulating on a GPU
       :link: ../../targets/transmons/tutorials/gpu_simulation
@@ -53,7 +53,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons · Cat Qubits
+         Transmons · Cat Qubits · Neutral Atoms
 
 A card whose last line names one target leads to a tutorial of that
 target. A

@@ -170,3 +170,43 @@ Warnings
 .. autoexception:: cudaq_pulse.UnitWarning
 
 See :ref:`unit warnings <unit-warnings>` for what ``unit_warnings=True`` checks.
+
+Three more warnings come from compiling and simulating. Each is a
+``PulseWarning`` and a ``RuntimeWarning``, of a class that is not part of the
+public API, so filter them by ``PulseWarning`` and the start of their message:
+
+A kernel compiled again for each value of a ``float`` argument
+   ``pulse kernel k(): float argument 'width' is used in ... so the kernel is
+   compiled again for every new value of 'width'.`` A ``float`` argument sets
+   something the kernel needs while it is traced, such as a duration or a loop
+   bound, so each new value compiles a new specialization. See
+   :ref:`calling-and-compiling-kernels` for which parameters are specialized
+   on.
+
+A simulation step too coarse for the program
+   ``simulate(dt_ns=...): ... so a step of ... ns takes ... steps per period of
+   it.`` The ``dt_ns`` passed to ``simulate`` resolves the fastest frequency of
+   the program with too few steps, so the result may be wrong; the message
+   suggests a smaller step.
+
+Some qudits of a coupled system simulated without their dressed frequencies
+   ``simulate: qudit ... is so near resonance that, simulated without qudit
+   ..., no frequencies give it the dressed frequency it has on the whole
+   quantum system ...`` A simulation of some of the qudits cannot reproduce
+   what their neighbours do to them; the message names the qudits to simulate
+   too.
+
+For example, to stop the first of these from being shown while keeping the
+others::
+
+   import warnings
+
+   import cudaq_pulse as pulse
+
+   warnings.filterwarnings(
+       "ignore",
+       message=r"pulse kernel .* is compiled again",
+       category=pulse.PulseWarning,
+   )
+
+Use ``"error"`` instead of ``"ignore"`` to turn it into an exception.

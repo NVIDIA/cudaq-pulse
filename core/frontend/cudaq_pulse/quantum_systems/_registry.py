@@ -68,12 +68,34 @@ def _lattice(name: str, factory: Callable[..., Any]) -> QuantumSystemFactory:
     return make
 
 
+def _atom_array(arg: str | None) -> Any:
+    """``"atom_array:N"`` or ``"atom_array:N:grid"``: the neutral-atom
+    module is loaded only when the name is looked up."""
+    count, colon, topology = (arg or "").partition(":")
+    # A count in ASCII digits, with no leading zero, of 1 or more, so the
+    # name a system is given is the one it is built under.
+    if not (count.isascii() and count.isdigit() and count == str(int(count)) and int(count) >= 1):
+        raise InvalidValueError(
+            "quantum system 'atom_array' needs an atom count of 1 or more, "
+            "e.g. atom_array:16 or atom_array:16:grid" + ("" if arg is None else f"; got {arg!r}")
+        )
+    if colon and topology != "grid":
+        raise InvalidValueError(
+            f"quantum system 'atom_array' is a row or a grid ('atom_array:{count}' or "
+            f"'atom_array:{count}:grid'); got {topology!r}"
+        )
+    from .neutral_atom import _described_atom_array
+
+    return _described_atom_array(int(count), topology=topology or "linear")
+
+
 def _builtin_factories() -> dict[str, QuantumSystemFactory]:
     from .transmon import _described_lattice, _described_surface17
 
     return {
         "transmon_surface17": _no_argument("transmon_surface17", _described_surface17),
         "transmon_lattice": _lattice("transmon_lattice", _described_lattice),
+        "atom_array": _atom_array,
     }
 
 
@@ -122,12 +144,13 @@ def available_quantum_systems() -> list[str]:
     ``register_quantum_system``. Some names take an argument after a colon:
     ``"transmon_lattice"`` on its own is an error — a lattice needs a qudit
     count, so pass ``"transmon_lattice:4"`` (or ``"transmon_lattice:4:ring"``
-    for a ring topology).
+    for a ring topology), and ``"atom_array:16"`` (or ``"atom_array:16:grid"``)
+    an array of atoms.
 
     Example::
 
         available_quantum_systems()
-        ['transmon_lattice', 'transmon_surface17']
+        ['atom_array', 'transmon_lattice', 'transmon_surface17']
     """
     registry = _registry()
     with _lock:

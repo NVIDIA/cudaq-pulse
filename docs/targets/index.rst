@@ -52,7 +52,7 @@ systems, exports, simulation options) is written once, in
       :link-type: doc
       :link-alt: Neutral Atoms
 
-      Atoms held one by one in laser beams, a qubit in two ground levels and a Rydberg level through which two atoms interact. An atom's carriers, its decay, the blockade and the drive lines' limits run today; the rest is coming next.
+      Atoms held one by one in laser beams, a qubit in two ground levels and a Rydberg level through which two atoms interact. An atom's carriers, its decay, the blockade, the drive lines' limits and the shipped system atom_array run today; the rest is coming next.
 
 .. toctree::
    :hidden:

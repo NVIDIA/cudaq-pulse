@@ -51,7 +51,7 @@ _DOCS = _ROOT / "docs"
 _TARGETS = _DOCS / "targets"
 _FOLDERS = sorted(p.parent for p in _TARGETS.glob("*/index.rst"))
 # Targets in development with no tab on a use-case tutorial yet.
-_NO_TUTORIAL_YET = {"neutral_atoms"}
+_NO_TUTORIAL_YET: set[str] = set()
 _NO_SYSTEM = "It has no shipped system yet."
 
 pytestmark = pytest.mark.skipif(not _TARGETS.is_dir(), reason="needs the source tree's docs/")

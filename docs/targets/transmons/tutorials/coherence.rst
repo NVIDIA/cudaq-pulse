@@ -220,7 +220,7 @@ wait shows up as fringes. ``shift_frequency`` detunes the drive's tone by
        sync(drive_line, readout_line)
        return readout(readout_line, measurement)
 
-The detuning is a frame change on the drive's tone, so it costs no pulse.
+The detuning is a tone change on the drive's tone, so it costs no pulse.
 
 .. themed-figure:: ../../../tutorials/figures/ramsey_sequence.svg
    :alt: Timeline of the ramsey kernel on D1's drive and readout lines: a +1 MHz shift of the drive's tone, which takes no time, a pi/2 pulse, a 1 microsecond wait, a second pi/2 pulse and the readout.

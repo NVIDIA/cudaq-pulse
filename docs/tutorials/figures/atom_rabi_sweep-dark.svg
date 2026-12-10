@@ -1,0 +1,313 @@
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+-->
+<svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="447.00pt" height="183.44pt" viewBox="0 0 447.00 183.44" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <title id="title">Rabi oscillation of one atom</title>
+ <desc id="desc">Simulated Rydberg population of the atom after the 250 ns laser pulse, for amplitudes from 0 to 2, with a cosine fit. The population rises from 0.00 to 0.92; the fit puts the pi pulse at amplitude 1.005, and the population falls back to 0.01 at 2, a full turn.</desc>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 183.44
+L 447.00 183.44
+L 447.00 0
+L 0 0
+L 0 183.44
+z
+" style="fill: none"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 32.89 152.56
+L 434.65 152.56
+L 434.65 2.88
+L 32.89 2.88
+L 32.89 152.56
+z
+" style="fill: none"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <defs>
+       <path id="mfe68c2d5a2" d="M 0 0
+L 0 3
+" style="stroke: #5a6066; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="32.89" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="32.89" y="165.52" transform="rotate(-0 32.89 165.52)">0.00</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_2">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="83.11" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="83.11" y="165.52" transform="rotate(-0 83.11 165.52)">0.25</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_3">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="133.33" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="133.33" y="165.52" transform="rotate(-0 133.33 165.52)">0.50</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="183.55" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="183.55" y="165.52" transform="rotate(-0 183.55 165.52)">0.75</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_5">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="233.77" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="233.77" y="165.52" transform="rotate(-0 233.77 165.52)">1.00</text>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="283.99" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="283.99" y="165.52" transform="rotate(-0 283.99 165.52)">1.25</text>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_7">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="334.21" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="334.21" y="165.52" transform="rotate(-0 334.21 165.52)">1.50</text>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="384.43" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="384.43" y="165.52" transform="rotate(-0 384.43 165.52)">1.75</text>
+     </g>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_9">
+      <g>
+       <use xlink:href="#mfe68c2d5a2" x="434.65" y="152.56" style="fill: #5a6066; stroke: #5a6066; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="434.65" y="165.52" transform="rotate(-0 434.65 165.52)">2.00</text>
+     </g>
+    </g>
+    <g id="text_10">
+     <text style="font-size: 9px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="233.77" y="178.40" transform="rotate(-0 233.77 178.40)">laser amplitude</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_10">
+      <path d="M 32.89 152.56
+L 434.65 152.56
+" clip-path="url(#p5d664714b2)" style="fill: none; stroke: #2c2f33; stroke-width: 0.8; stroke-linecap: round"/>
+     </g>
+     <g id="line2d_11"/>
+     <g id="text_11">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="29.39" y="155.79" transform="rotate(-0 29.39 155.79)">0.0</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_12">
+      <path d="M 32.89 80.60
+L 434.65 80.60
+" clip-path="url(#p5d664714b2)" style="fill: none; stroke: #2c2f33; stroke-width: 0.8; stroke-linecap: round"/>
+     </g>
+     <g id="line2d_13"/>
+     <g id="text_12">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="29.39" y="83.83" transform="rotate(-0 29.39 83.83)">0.5</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_14">
+      <path d="M 32.89 8.63
+L 434.65 8.63
+" clip-path="url(#p5d664714b2)" style="fill: none; stroke: #2c2f33; stroke-width: 0.8; stroke-linecap: round"/>
+     </g>
+     <g id="line2d_15"/>
+     <g id="text_13">
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #b4bac1" x="29.39" y="11.86" transform="rotate(-0 29.39 11.86)">1.0</text>
+     </g>
+    </g>
+    <g id="text_14">
+     <text style="font-size: 9px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #b4bac1" x="9.71" y="77.72" transform="rotate(-90 9.71 77.72)">Rydberg population</text>
+    </g>
+   </g>
+   <g id="line2d_16">
+    <path d="M 234.74 152.56
+L 234.74 2.88
+" clip-path="url(#p5d664714b2)" style="fill: none; stroke-dasharray: 0.9,1.8; stroke-dashoffset: 0; stroke: #5a6066; stroke-width: 0.9"/>
+   </g>
+   <g id="line2d_17">
+    <path d="M 32.89 151.85
+L 36.92 151.72
+L 40.95 151.33
+L 44.98 150.69
+L 49.00 149.79
+L 53.03 148.64
+L 57.06 147.25
+L 61.09 145.61
+L 65.11 143.74
+L 69.14 141.65
+L 73.17 139.33
+L 78.20 136.14
+L 83.24 132.65
+L 88.27 128.87
+L 93.31 124.83
+L 99.35 119.66
+L 105.39 114.20
+L 112.44 107.52
+L 120.50 99.57
+L 132.58 87.28
+L 148.69 70.91
+L 156.74 63.02
+L 163.79 56.40
+L 169.83 51.01
+L 175.88 45.93
+L 180.91 41.97
+L 185.94 38.27
+L 190.98 34.87
+L 196.01 31.78
+L 200.04 29.55
+L 204.07 27.54
+L 208.10 25.76
+L 212.12 24.22
+L 216.15 22.92
+L 220.18 21.87
+L 224.21 21.07
+L 228.24 20.52
+L 232.26 20.23
+L 236.29 20.20
+L 240.32 20.43
+L 244.35 20.92
+L 248.37 21.66
+L 252.40 22.66
+L 256.43 23.90
+L 260.46 25.39
+L 264.48 27.12
+L 268.51 29.07
+L 272.54 31.25
+L 276.57 33.65
+L 281.60 36.93
+L 286.64 40.52
+L 291.67 44.38
+L 296.71 48.50
+L 302.75 53.75
+L 308.79 59.28
+L 315.84 66.03
+L 324.90 75.04
+L 341.01 91.49
+L 352.09 102.67
+L 360.14 110.50
+L 367.19 117.04
+L 373.23 122.36
+L 379.27 127.35
+L 384.31 131.23
+L 389.34 134.84
+L 394.38 138.15
+L 398.40 140.56
+L 402.43 142.77
+L 406.46 144.75
+L 410.49 146.49
+L 414.52 148.00
+L 418.54 149.27
+L 422.57 150.29
+L 426.60 151.06
+L 430.63 151.57
+L 434.65 151.82
+L 434.65 151.82
+" clip-path="url(#p5d664714b2)" style="fill: none; stroke: #b4bac1; stroke-linecap: round"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 32.89 152.56
+L 434.65 152.56
+" style="fill: none; stroke: #5a6066; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_18">
+    <defs>
+     <path id="m41128e7345" d="M 0 1.8
+C 0.47 1.8 0.93 1.61 1.27 1.27
+C 1.61 0.93 1.8 0.47 1.8 0
+C 1.8 -0.47 1.61 -0.93 1.27 -1.27
+C 0.93 -1.61 0.47 -1.8 0 -1.8
+C -0.47 -1.8 -0.93 -1.61 -1.27 -1.27
+C -1.61 -0.93 -1.8 -0.47 -1.8 0
+C -1.8 0.47 -1.61 0.93 -1.27 1.27
+C -0.93 1.61 -0.47 1.8 0 1.8
+z
+" style="stroke: #000000; stroke-opacity: 0"/>
+    </defs>
+    <g clip-path="url(#p5d664714b2)">
+     <use xlink:href="#m41128e7345" x="32.89" y="152.56" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="52.98" y="149.34" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="73.07" y="139.97" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="93.16" y="125.39" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="113.25" y="107.00" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="133.33" y="86.59" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="153.42" y="66.16" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="173.51" y="47.70" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="193.60" y="32.99" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="213.69" y="23.47" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="233.77" y="20.04" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="253.86" y="23.04" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="273.95" y="32.16" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="294.04" y="46.50" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="314.13" y="64.63" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="334.21" y="84.79" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="354.30" y="104.98" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="374.39" y="123.24" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="394.48" y="137.76" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="414.57" y="147.14" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+     <use xlink:href="#m41128e7345" x="434.65" y="150.44" style="fill: #76b900; stroke: #000000; stroke-opacity: 0"/>
+    </g>
+   </g>
+   <g id="text_15">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="239.74" y="12.21" transform="rotate(-0 239.74 12.21)">π pulse at 1.005</text>
+   </g>
+   <g id="text_16">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #76b900" x="430.65" y="144.65" transform="rotate(-0 430.65 144.65)">simulated</text>
+   </g>
+   <g id="text_17">
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #b4bac1" x="342.97" y="87.52" transform="rotate(-0 342.97 87.52)">cosine fit</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p5d664714b2">
+   <rect x="32.89" y="2.88" width="401.76" height="149.68"/>
+  </clipPath>
+ </defs>
+</svg>

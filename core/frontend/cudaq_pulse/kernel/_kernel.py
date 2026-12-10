@@ -608,7 +608,8 @@ def _no_device(name: str) -> NoQuantumSystemError:
 
 
 class Kernel[**P]:
-    """A pulse kernel. ``k(*args)`` compiles on first use and runs it.
+    """A pulse kernel. ``k(*args)`` compiles it for the arguments on first use,
+    simulates one shot on the CPU and returns what the kernel returns.
 
     ``k.lower(*args)`` returns the compiled module without running it.
     ``cudaq_pulse.compile(k)`` compiles ahead of the call. ``P`` is the
@@ -722,14 +723,23 @@ class Kernel[**P]:
         """Parameters the kernel is specialized on.
 
         Includes float parameters whose value the program needs while it
-        compiles: one that sets a waveform duration, goes through ``int()``
-        or decides Python control flow. A wait length is not one of them.
+        compiles: one that goes through ``int()``, decides Python control
+        flow or sets the length of a ``custom`` waveform. The length of a
+        wait or of another waveform is not one of them.
         In the order of the signature.
         """
         static = {self._names[i] for i in self._split[0]}
         return tuple(n for n in self.__signature__.parameters if n in static)
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> Any:
+        """Compile for these arguments, or reuse their specialization, simulate
+        the program once on the CPU, and return what the kernel returns.
+
+        A measured bit comes back as ``0`` or ``1``, or ``-1`` when the shot's
+        record holds no outcome for that readout. A kernel that returns nothing
+        returns ``None``. One call is one shot: for many, pass
+        ``k.lower(*args)`` to ``cudaq_pulse.simulate`` with ``shots_count``.
+        """
         return self._dispatch.call(args, kwargs)
 
     def lower(self, *args: P.args, **kwargs: P.kwargs) -> ScheduledKernel:
@@ -1015,6 +1025,14 @@ class CompiledKernel[**P]:
                     raise
 
     def __call__(self, *args: P.args, **kwargs: P.kwargs) -> Any:
+        """Compile for these arguments, or reuse their specialization, simulate
+        the program once on the CPU, and return what the kernel returns.
+
+        A measured bit comes back as ``0`` or ``1``, or ``-1`` when the shot's
+        record holds no outcome for that readout. A kernel that returns nothing
+        returns ``None``. One call is one shot: for many, pass what
+        ``.lower(*args)`` returns to ``cudaq_pulse.simulate`` with ``shots_count``.
+        """
         return self._dispatch.call(args, kwargs)
 
     def lower(self, *args: P.args, **kwargs: P.kwargs) -> ScheduledKernel:

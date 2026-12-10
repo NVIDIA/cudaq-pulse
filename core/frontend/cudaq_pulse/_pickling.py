@@ -323,7 +323,7 @@ def rebuilt_compiled(kernel: Any, options: Any, quantum_system: Any, general: An
 # kernel for other line delays reads: an unpickled program is compiled anew.
 _NATIVE = frozenset({"_module", "_text", "_lock", "_concrete_module", "_unspaced"})
 # What a program keeps between its exports, which it builds again.
-_KEPT = frozenset({"_export_parts"})
+_KEPT = frozenset({"_export_parts", "_kept_last"})
 _slots: dict[type, tuple[str, ...]] = {}
 
 
@@ -358,7 +358,13 @@ def program_reduce(lowered: Any) -> tuple[Any, ...]:
     proxies = tuple(name for name, value in fields.items() if type(value) is MappingProxyType)
     for name in proxies:
         fields[name] = dict(fields[name])
-    module = None if lowered._generic is not None else lowered._module.serialize()
+    generic = lowered._generic
+    if generic is not None and generic._takes_kept and lowered._module is not generic._module:
+        # A call that took the module kept for its lengths: loaded, it takes
+        # the module kept for them again (rebuilt_program).
+        fields["scheduled"] = generic.scheduled
+        fields["waits"] = generic.waits
+    module = None if generic is not None else lowered._module.serialize()
     return (rebuilt_program, (build_stamp(), type(lowered), module, fields, proxies))
 
 
@@ -387,9 +393,17 @@ def rebuilt_program(
     if module is None:
         lowered._module = generic._module
         lowered._lock = generic._lock
+        if generic._takes_kept and lowered.waits is not None:
+            from ._kept_lengths import retaken
+
+            retaken(generic, lowered)
     else:
         lowered._module = native.PulseModuleBuilder().load(*module)
         lowered._lock = threading.Lock()
+        if cls._takes_kept:
+            from ._kept_lengths import keep_module
+
+            keep_module(lowered)
     lowered._text = None
     lowered._concrete_module = None
     return lowered

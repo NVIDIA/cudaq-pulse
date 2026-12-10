@@ -281,6 +281,16 @@ def test_the_report_names_what_ran_and_what_was_left():
     assert tool.report(_select("pyproject.toml"), {}, {}, 0)[1:] == ["  none"]
 
 
+def test_a_missing_changes_file_is_one_line_and_a_usage_error(tmp_path, capsys):
+    missing = tmp_path / "missing-changes.txt"
+
+    assert _tool().main([str(missing)]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"error: {missing} does not exist\n"
+
+
 # The option in a small project of its own, as tests/test_levels.py has one.
 
 _CONFTEST = """
