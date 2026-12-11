@@ -836,3 +836,30 @@ def test_a_numpy_t_end_or_dt_ns_simulates_as_a_python_float_without_warning(nump
         warnings.simplefilter("error")
         result = pulse.simulate(_x90_beside_readout, d5, z2, **numpy_floats)
     assert np.array_equal(result.density_matrix, expected.density_matrix)
+
+
+@pytest.mark.level1
+def test_branch_calls_are_call_records():
+    from cudaq_pulse import classical
+    from cudaq_pulse.runtime.simulate import CallRecord
+
+    coin = classical.random_index(2)
+
+    @pulse.kernel
+    def flip(q):
+        if coin.submit().result() == 1:  # noqa: F821
+            drive(get_drive_line(q), square(20 * pulse.ns, 0.1))  # noqa: F821
+
+    qs = pulse.quantum_system("transmon_surface17")
+    result = pulse.simulate(flip, qs.qudits[0])
+    assert len(result.branches) == 2
+    for expected_answer, branch in enumerate(result.branches):
+        assert len(branch.calls) == 1
+        call = branch.calls[0]
+        assert isinstance(call, CallRecord)
+        assert call.function == "random_index"
+        assert call.compiled_name == "random_index"
+        assert call.start_ns == 0.0
+        assert call.inputs == ()
+        assert call.answer == expected_answer
+        assert call.in_time is True

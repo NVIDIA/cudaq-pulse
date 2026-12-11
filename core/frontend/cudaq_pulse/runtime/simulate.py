@@ -50,6 +50,7 @@ from ._attributes import (
     _f64,
     _level_attributes,
 )
+from ._calls import CallRecord
 
 try:
     # hashlib's own blake2b, without hashlib's import of OpenSSL (a millisecond).
@@ -66,9 +67,8 @@ if TYPE_CHECKING:
     from ..compiler import ScheduledKernel
     from ..kernel._kernel import CompiledKernel, Kernel
     from ..quantum_systems.models import SimulationModel
-    from ._calls import CallRecord
 
-__all__ = ["Branch", "BranchCoverage", "Measurement", "SimulationResult", "simulate"]
+__all__ = ["Branch", "BranchCoverage", "CallRecord", "Measurement", "SimulationResult", "simulate"]
 
 # Branches whose weight falls below this fraction of the initial state's are
 # not followed.
