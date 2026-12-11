@@ -2780,6 +2780,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **Initial density matrices are physical states.** `simulate` and
+  `KernelMap` reject density matrices that are not Hermitian or positive
+  semidefinite, and maps now apply the same shape, finiteness, trace and
+  state-vector norm checks as simulation.
 - **A number a measured `if` chooses gets the answer of the classical call
   it is sent to.** The call ran in each arm of an `if` on the measurement,
   but its answer was taken after the `if`, where nothing that reads a call

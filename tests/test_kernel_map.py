@@ -20,6 +20,31 @@ PI_AMP = math.pi / 20
 I2 = np.eye(2)
 
 
+def test_a_map_validates_its_input_state():
+    identity = pulse.KernelMap(np.eye(4), (0,), (2,))
+    for state, error, message in [
+        ([2, 0], InvalidValueError, "norm"),
+        ([[0.5, 0.2], [0.0, 0.5]], InvalidValueError, "Hermitian"),
+        ([[1.1, 0.0], [0.0, -0.1]], InvalidValueError, "positive semidefinite"),
+        ([["bad", 0], [0, 1]], InvalidTypeError, "convertible"),
+    ]:
+        with pytest.raises(error, match=message):
+            identity(state)
+
+    mixed = np.diag([0.25, 0.75])
+    np.testing.assert_allclose(identity(mixed), mixed)
+    np.testing.assert_allclose(identity([1, 0]), np.diag([1, 0]))
+
+
+def test_a_map_counts_qudits_in_ideal_gate_errors():
+    one = pulse.KernelMap(np.eye(4), (0,), (2,))
+    two = pulse.KernelMap(np.eye(16), (0, 1), (2, 2))
+    with pytest.raises(InvalidValueError, match="map is on 1 qudit:"):
+        one.error(np.eye(4))
+    with pytest.raises(InvalidValueError, match="map is on 2 qudits:"):
+        two.error(np.eye(8))
+
+
 def _target(t1_us=0.0, qudit_count=1, offset_hz=0.0):
     qudits = {
         i: PhysicalQudit(
