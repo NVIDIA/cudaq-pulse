@@ -39,11 +39,18 @@ class CallRecord:
     ``"flip__3"``, for a function whose list lengths come from its calls.
     """
 
+    #: The name the classical function was declared with.
     function: str
+    #: The name it is compiled and served under, such as ``"flip__3"`` for a
+    #: version whose list lengths come from its calls.
     compiled_name: str
+    #: When the call was made, in ns from the start of the program.
     start_ns: float
+    #: The argument values passed to the call.
     inputs: tuple[Any, ...]
+    #: The answer returned by the call, or ``None`` when the answer came too late.
     answer: Any
+    #: Whether the answer came within its timeout.
     in_time: bool
 
 

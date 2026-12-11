@@ -35,6 +35,10 @@ Simulation API
    :members:
    :undoc-members:
 
+.. autoclass:: cudaq_pulse.runtime.simulate.CallRecord
+   :members:
+   :undoc-members:
+
 GPU runtime
 -----------
 
