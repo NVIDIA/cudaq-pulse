@@ -132,6 +132,53 @@ def test_the_first_of_two_rejected_values_is_the_one_named(body, message):
         kernel.lower(Q[0])
 
 
+TIME_SHAPE_ERRORS = [
+    (
+        "drive(d, gaussian_square(20 * pulse.ns, 0.1, 5 * pulse.ns, 30 * pulse.ns))",
+        "invalid_waveform",
+        "gaussian_square(): width 30 ns is 60 cycles and duration 20 ns is 40 cycles; "
+        "the flat top must be shorter than the duration",
+    ),
+    (
+        "drive(d, gaussian_square(20 * pulse.ns, 0.1, 5 * pulse.ns, 9.5 * pulse.ns))",
+        "invalid_waveform",
+        "gaussian_square(): duration 20 ns is 40 cycles less width 9.5 ns is 19 cycles "
+        "leaves 21 cycles, which do not split into two equal edges; make duration - width even",
+    ),
+    (
+        "drive(d, gaussian(20 * pulse.ns, 0.1, -3 * pulse.ns))",
+        "wrong_argument",
+        "gaussian(): sigma -3 ns is -6 cycles; sigma must be positive",
+    ),
+    (
+        "drive(d, drag(20 * pulse.ns, 0.1, -3 * pulse.ns, 0.5))",
+        "wrong_argument",
+        "drag(): sigma -3 ns is -6 cycles; sigma must be positive",
+    ),
+    (
+        "drive(d, tanh_ramp(20 * pulse.ns, 0.1, -3 * pulse.ns))",
+        "wrong_argument",
+        "tanh_ramp(): sigma -3 ns is -6 cycles; sigma must be positive",
+    ),
+]
+
+
+@pytest.mark.level1
+@pytest.mark.parametrize(
+    ("body", "code", "message"),
+    TIME_SHAPE_ERRORS,
+    ids=["flat_too_long", "odd_edges", "gaussian_sigma", "drag_sigma", "tanh_ramp_sigma"],
+)
+def test_time_shape_errors_name_the_written_units_and_cycles(body, code, message):
+    qs = pulse.quantum_system("transmon_surface17")
+    kernel = _kernel(body)
+    kernel.__wrapped__.__globals__["pulse"] = pulse
+    with pytest.raises(CompilationError) as info:
+        kernel.lower(qs.qudits[0])
+    assert info.value.code.value == code
+    assert str(info.value).splitlines()[0] == message
+
+
 @pytest.mark.parametrize("passes", [None, ()])
 def test_the_line_is_named_with_or_without_passes(passes):
     kernel = _kernel("drive(d, gaussian(40, 0.1, 0.0))")

@@ -13,6 +13,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **Unit-aware `gaussian_square` width and `Time` `sigma` error messages.**
+  When `gaussian_square` width/duration or `gaussian`, `drag`, `tanh_ramp`,
+  or `gaussian_square` `sigma` is given as a `Time`, compilation errors now
+  name the value as written alongside its cycle count.
 - **Kernel ops for the derivative, complex factors and acquisitions, and
   operators on waveforms.** `derivative(w)`, `probe(readout_line, w)` and
   `acquire(probe, offset, weights, levels)` trace to `pulse.derivative`,
