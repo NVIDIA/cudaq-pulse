@@ -12,7 +12,7 @@ the size of the module.
 
 from __future__ import annotations
 
-from .._errors import InvalidValueError
+from .._errors import InvalidTypeError, InvalidValueError
 
 DEFAULT_UNROLL_THRESHOLD = 8
 
@@ -28,10 +28,11 @@ def resolve_unroll_threshold(value: int | None = None) -> int:
     ``DEFAULT_UNROLL_THRESHOLD``. 0 never unrolls."""
     if value is None:
         return DEFAULT_UNROLL_THRESHOLD
-    if type(value) is not int or value < 0:
-        raise InvalidValueError(
-            f"unroll_threshold must be a non-negative int (0 means never unroll), got {value!r}"
-        )
+    message = f"unroll_threshold must be a non-negative int (0 means never unroll), got {value!r}"
+    if type(value) is not int:
+        raise InvalidTypeError(message)
+    if value < 0:
+        raise InvalidValueError(message)
     return value
 
 
@@ -40,6 +41,9 @@ def resolve_max_traced_operations(value: int | None = None) -> int:
     ``MAX_TRACED_OPERATIONS``."""
     if value is None:
         return MAX_TRACED_OPERATIONS
-    if type(value) is not int or value < 1:
-        raise InvalidValueError(f"max_traced_operations must be a positive int, got {value!r}")
+    message = f"max_traced_operations must be a positive int, got {value!r}"
+    if type(value) is not int:
+        raise InvalidTypeError(message)
+    if value < 1:
+        raise InvalidValueError(message)
     return value

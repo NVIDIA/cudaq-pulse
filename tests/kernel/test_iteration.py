@@ -712,9 +712,18 @@ def test_the_trace_limit_is_100_million_and_a_rolled_loop_traces_its_body_once()
     assert lowered.metrics.op_count < 8
 
 
-@pytest.mark.parametrize("wrong", [0, -1, True, 1.5, "8"])
-def test_the_trace_limit_is_a_positive_int(wrong):
-    with pytest.raises(pulse.InvalidValueError, match="max_traced_operations must be a positive"):
+@pytest.mark.parametrize(
+    ("wrong", "error"),
+    [
+        (0, pulse.InvalidValueError),
+        (-1, pulse.InvalidValueError),
+        (True, pulse.InvalidTypeError),
+        (1.5, pulse.InvalidTypeError),
+        ("8", pulse.InvalidTypeError),
+    ],
+)
+def test_the_trace_limit_is_a_positive_int(wrong, error):
+    with pytest.raises(error, match="max_traced_operations must be a positive"):
         pulse.compile(_waits_kernel(), max_traced_operations=wrong)
 
 

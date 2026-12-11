@@ -39,7 +39,7 @@ import dataclasses
 import sys
 from typing import Any
 
-from .._errors import InvalidValueError
+from .._errors import InvalidTypeError, InvalidValueError
 from ..compiler import _PASS_MAP, CompileOptions
 from ._bytecode_normalize import (
     FOR_ITER,
@@ -337,10 +337,11 @@ def _given(options: CompileOptions) -> str | None:
 
 
 def _checked(loop_exit: Any, unroll_threshold: Any) -> None:
+    message = f"loop_exit must be one of {', '.join(map(repr, LOOP_EXITS))}, got {loop_exit!r}"
+    if not isinstance(loop_exit, str):
+        raise InvalidTypeError(message)
     if loop_exit not in LOOP_EXITS:
-        raise InvalidValueError(
-            f"loop_exit must be one of {', '.join(map(repr, LOOP_EXITS))}, got {loop_exit!r}"
-        )
+        raise InvalidValueError(message)
     if unroll_threshold is not None and unroll_threshold != 0:
         raise InvalidValueError(
             "loop_exit= keeps every loop of the compilation one loop, which is "

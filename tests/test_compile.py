@@ -855,3 +855,69 @@ def test_compile_schedule_that_is_not_a_str_is_a_type_error(schedule):
         pulse.InvalidTypeError, match=r"compile\(schedule=\) takes a policy name as a str"
     ):
         pulse.compile(_bell, schedule=schedule).lower(Q[0], Q[1])
+
+
+@pytest.mark.parametrize(
+    ("options", "error", "message"),
+    [
+        ({"passes": [1]}, pulse.InvalidTypeError, "takes pass names as str or Pass, got int 1"),
+        ({"passes": ["nope"]}, pulse.InvalidValueError, "Unknown pass 'nope'"),
+        (
+            {"unroll_threshold": "4"},
+            pulse.InvalidTypeError,
+            "unroll_threshold must be a non-negative int",
+        ),
+        (
+            {"unroll_threshold": True},
+            pulse.InvalidTypeError,
+            "unroll_threshold must be a non-negative int",
+        ),
+        (
+            {"unroll_threshold": -1},
+            pulse.InvalidValueError,
+            "unroll_threshold must be a non-negative int",
+        ),
+        (
+            {"max_traced_operations": 1.5},
+            pulse.InvalidTypeError,
+            "max_traced_operations must be a positive int",
+        ),
+        (
+            {"max_traced_operations": 0},
+            pulse.InvalidValueError,
+            "max_traced_operations must be a positive int",
+        ),
+        ({"loop_exit": 3}, pulse.InvalidTypeError, "loop_exit must be one of 'run_out', 'host'"),
+        (
+            {"loop_exit": "wait"},
+            pulse.InvalidValueError,
+            "loop_exit must be one of 'run_out', 'host'",
+        ),
+        (
+            {"flatten_schedules": "no"},
+            pulse.InvalidTypeError,
+            r"compile\(flatten_schedules=\) takes a bool, got str 'no'",
+        ),
+        (
+            {"unit_warnings": "no"},
+            pulse.InvalidTypeError,
+            r"compile\(unit_warnings=\) takes a bool, got str 'no'",
+        ),
+    ],
+)
+def test_an_option_of_the_wrong_type_is_a_type_error(options, error, message):
+    @pulse.kernel
+    def k(qudit):
+        wait(get_drive_line(qudit), 4)
+
+    with pytest.raises(error, match=message):
+        pulse.compile(k, **options)
+
+
+@pytest.mark.parametrize("options", [{"unroll_threshold": "4"}, {"loop_exit": 3}])
+def test_the_kernel_decorator_checks_the_same_options(options):
+    def k(qudit):
+        wait(get_drive_line(qudit), 4)
+
+    with pytest.raises(pulse.InvalidTypeError):
+        pulse.kernel(k, **options)

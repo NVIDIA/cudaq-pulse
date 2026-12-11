@@ -757,3 +757,10 @@ def test_the_in_memory_program_keeps_the_op_and_says_it_runs_out():
     _trace_kernel_with_builder(left_without_a_choice.__wrapped__, builder, (Q0, 16))
     (leave,) = [op for op in builder.ops if op.kind == "pulse.leave_if"]
     assert leave.attrs == {"negated": True, "run_out": True}
+
+
+def test_a_loop_exit_that_is_not_a_str_is_a_type_error():
+    with pytest.raises(pulse.InvalidTypeError, match="loop_exit must be one of 'run_out', 'host'"):
+        pulse.kernel(left_without_a_choice.__wrapped__, loop_exit=3)
+    with pytest.raises(pulse.InvalidTypeError, match="loop_exit must be one of 'run_out', 'host'"):
+        pulse.compile(left_without_a_choice, loop_exit=3)
