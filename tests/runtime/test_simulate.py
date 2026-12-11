@@ -484,11 +484,9 @@ def test_level_populations_take_numpy_integers_for_the_qudit_and_the_level():
 @pytest.mark.parametrize(
     ("call", "message"),
     [
-        (lambda r: r.level_populations(True), r"^qudit True is not in the result; it models "),
-        (lambda r: r.level_population(1.0, qudit=1), r"; got level 1\.0$"),
         (lambda r: r.level_population(np.int64(3), qudit=1), r"; got level np\.int64\(3\)$"),
     ],
-    ids=["bool-qudit", "float-level", "numpy-level-out-of-range"],
+    ids=["numpy-level-out-of-range"],
 )
 def test_bools_floats_and_out_of_range_numpy_levels_are_still_refused(call, message):
     result = _run(conditional_flip, 2, levels={0: 2, 1: 3})
@@ -504,14 +502,76 @@ def test_bools_floats_and_out_of_range_numpy_levels_are_still_refused(call, mess
         (lambda r: r.level_population(1, qudit=5), r"qudit 5 is not in the result; it models "),
         (lambda r: r.level_population(2, qudit=0), r"qudit 0 has levels 0 to 1 .*got level 2"),
         (lambda r: r.level_population(-1, qudit=1), r"qudit 1 has levels 0 to 2 .*got level -1"),
-        (lambda r: r.level_population(True, qudit=1), r"got level True"),
-        (lambda r: r.level_populations(qudit="q1"), r"qudit 'q1' is not in the result"),
     ],
 )
 def test_level_population_names_the_qudits_and_levels_it_has(call, message):
     result = _run(conditional_flip, 2, levels={0: 2, 1: 3})
     with pytest.raises(pulse.InvalidValueError, match=message):
         call(result)
+
+
+_NOT_A_QUDIT = r"^a qudit is a quantum system index or a qudit handle, got "
+_NOT_A_LEVEL = r"^a level is an integer, got "
+
+
+@pytest.mark.parametrize(
+    ("call", "error", "message"),
+    [
+        # A value of the wrong type names no qudit or level: a type error that
+        # still names what the result has.
+        (
+            lambda r: r.level_populations(True),
+            pulse.InvalidTypeError,
+            _NOT_A_QUDIT + r"bool True; ",
+        ),
+        (
+            lambda r: r.level_populations(qudit="q1"),
+            pulse.InvalidTypeError,
+            _NOT_A_QUDIT + "str 'q1'; ",
+        ),
+        (
+            lambda r: r.level_population(1.0, qudit=1),
+            pulse.InvalidTypeError,
+            _NOT_A_LEVEL + "float 1.0; ",
+        ),
+        (
+            lambda r: r.level_population(True, qudit=1),
+            pulse.InvalidTypeError,
+            _NOT_A_LEVEL + "bool True; ",
+        ),
+    ],
+    ids=["bool-qudit", "str-qudit", "float-level", "bool-level"],
+)
+def test_a_qudit_or_level_of_the_wrong_type_is_a_type_error(call, error, message):
+    result = _run(conditional_flip, 2, levels={0: 2, 1: 3})
+    with pytest.raises(error, match=message) as caught:
+        call(result)
+    assert "the result models qudits [0, 1]" in str(caught.value) or "qudit 1 has levels" in str(
+        caught.value
+    )
+
+
+@pytest.mark.parametrize(
+    ("call", "error"),
+    [
+        (lambda r: r.level_populations("D1"), pulse.InvalidTypeError),
+        (lambda r: r.level_populations(1.5), pulse.InvalidTypeError),
+        (lambda r: r.level_populations(Q[1]), pulse.InvalidValueError),
+        (lambda r: r.level_population("1"), pulse.InvalidTypeError),
+        (lambda r: r.level_population(1.0), pulse.InvalidTypeError),
+        (lambda r: r.level_population(5), pulse.InvalidValueError),
+    ],
+    ids=["str-qudit", "float-qudit", "handle-not-modelled", "str-level", "float-level", "level-5"],
+)
+def test_the_accessors_tell_a_wrong_type_from_a_wrong_value(call, error):
+    # The six calls of #886, on a result of one qudit: a value of the wrong
+    # type is a type error, a qudit or level of the right type that the
+    # result does not have is a value error, and each names what it has.
+    result = _run(_rabi(_HALF_PI), levels=3)
+    with pytest.raises(error) as caught:
+        call(result)
+    assert type(caught.value) is error
+    assert "qudits [0]" in str(caught.value) or "qudit 0 has levels 0 to 2" in str(caught.value)
 
 
 @pulse.kernel

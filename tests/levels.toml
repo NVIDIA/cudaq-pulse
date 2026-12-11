@@ -158,6 +158,8 @@
 "tests/runtime/test_simulate.py::test_level_population_names_the_qudits_and_levels_it_has" = "what an error names"
 "tests/runtime/test_simulate.py::test_level_populations_take_numpy_integers_for_the_qudit_and_the_level" = "which integers an argument takes"
 "tests/runtime/test_simulate.py::test_bools_floats_and_out_of_range_numpy_levels_are_still_refused" = "what an error names"
+"tests/runtime/test_simulate.py::test_a_qudit_or_level_of_the_wrong_type_is_a_type_error" = "what an error names"
+"tests/runtime/test_simulate.py::test_the_accessors_tell_a_wrong_type_from_a_wrong_value" = "what an error names"
 "tests/physics/test_oscillator.py::test_photon_number_parity_read_through_an_ancilla" = "the parity read with short pulses: a slow simulation at a small step"
 "tests/physics/test_oscillator.py::test_photon_number_parity_with_pulses_the_shift_acts_during" = "the parity read with pulses of finite length, against its two-level evolutions"
 "tests/test_transmon_model.py::test_flux_for_f01_refuses_non_positive_or_non_finite_tol" = "an error of one option"

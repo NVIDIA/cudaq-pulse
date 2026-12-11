@@ -313,8 +313,13 @@ class SimulationResult:
         if level.__class__ is not int or not 0 <= level < len(populations):
             # Off the path of an int in range: a NumPy integer is a level too.
             index = _as_index(level)
-            if index is None or not 0 <= index < len(populations):
-                which = f"qudit {self.qudits[self._mode(qudit)]}"
+            which = f"qudit {self.qudits[self._mode(qudit)]}"
+            if index is None:
+                raise InvalidTypeError(
+                    f"a level is an integer, got {type(level).__name__} {level!r}; {which} "
+                    f"has levels 0 to {len(populations) - 1} in this result"
+                )
+            if not 0 <= index < len(populations):
                 raise InvalidValueError(
                     f"{which} has levels 0 to {len(populations) - 1} in this result "
                     f"({len(populations)} levels); got level {level!r}"
@@ -334,9 +339,16 @@ class SimulationResult:
         index = qudit if isinstance(qudit, int) else getattr(qudit, "index", None)
         if index.__class__ is not int or index not in qudits:
             # Off the path of an int or a handle in the result: a NumPy integer
-            # names a qudit too.
-            index = _as_index(qudit)
-            if index is None or index not in qudits:
+            # names a qudit too, and a value of any other type names none.
+            from .._device import Qudit
+
+            index = qudit.index if isinstance(qudit, Qudit) else _as_index(qudit)
+            if index is None:
+                raise InvalidTypeError(
+                    f"a qudit is a quantum system index or a qudit handle, got "
+                    f"{type(qudit).__name__} {qudit!r}; the result models qudits {list(qudits)}"
+                )
+            if index not in qudits:
                 raise InvalidValueError(
                     f"qudit {qudit!r} is not in the result; it models qudits {list(qudits)}"
                 )
