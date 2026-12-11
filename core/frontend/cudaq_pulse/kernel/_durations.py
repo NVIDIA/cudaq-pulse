@@ -136,10 +136,27 @@ class Cycles(float):
 Cycles.__name__ = Cycles.__qualname__ = "float"
 
 
+def check_sigma_time(fname: str, value: Any, n: Any) -> None:
+    """Reject a non-positive finite *Time* sigma in the units the kernel wrote."""
+    if value.__class__ is Time and isinstance(n, (int, float)) and math.isfinite(n) and n <= 0:
+        raise CompilationError(
+            f"{fname}(): sigma {value} is {n:g} cycles; sigma must be positive",
+            code="wrong_argument",
+        )
+
+
+def _time_or_cycles(name: str, given: Any, in_cycles: int) -> str:
+    if given.__class__ is Time:
+        return f"{name} {given} is {in_cycles} cycles"
+    return f"{name} {in_cycles} cycles"
+
+
 def in_program_cycles(fname: str, attrs: dict[str, Any], clock_ghz: float) -> None:
     """Replace the times in *attrs*, the attributes of a *fname* call, by
     cycles of the *clock_ghz* program clock; reject plain floats in its
     durations."""
+    dur_given = attrs.get("duration") if fname == "gaussian_square" else None
+    width_given = attrs.get("width") if fname == "gaussian_square" else None
     for name, whole, call in TIMES[fname]:
         value = attrs.get(name)
         if value is None:
@@ -154,6 +171,8 @@ def in_program_cycles(fname: str, attrs: dict[str, Any], clock_ghz: float) -> No
         if n.__class__ is not int:
             n = attrs[name] = cycles(fname, name, value, whole, call, clock_ghz)
             if not whole:
+                if name == "sigma":
+                    check_sigma_time(fname, value, n)
                 continue
             if n.__class__ is Cycles:
                 # A float argument the kernel is compiled for, as a duration.
@@ -166,6 +185,33 @@ def in_program_cycles(fname: str, attrs: dict[str, Any], clock_ghz: float) -> No
             n = attrs[name] = operator.index(n)
         if whole and not LEAST[fname, name] <= n <= MAX_CYCLES:
             raise _out_of_range(fname, name, value, n)
+    if fname == "gaussian_square" and (
+        dur_given.__class__ is Time or width_given.__class__ is Time
+    ):
+        dur_c = attrs.get("duration")
+        width_c = attrs.get("width")
+        if dur_c.__class__ is int and width_c.__class__ is int:
+            if width_c < 0 or width_c >= dur_c:
+                w_desc = _time_or_cycles("width", width_given, width_c)
+                d_desc = _time_or_cycles("duration", dur_given, dur_c)
+                rule = (
+                    "the flat top cannot be negative"
+                    if width_c < 0
+                    else "the flat top must be shorter than the duration"
+                )
+                raise CompilationError(
+                    f"gaussian_square(): {w_desc} and {d_desc}; {rule}",
+                    code="invalid_waveform",
+                )
+            if (dur_c - width_c) % 2:
+                d_desc = _time_or_cycles("duration", dur_given, dur_c)
+                w_desc = _time_or_cycles("width", width_given, width_c)
+                raise CompilationError(
+                    f"gaussian_square(): {d_desc} less {w_desc} leaves "
+                    f"{dur_c - width_c} cycles, which do not split into two "
+                    "equal edges; make duration - width even",
+                    code="invalid_waveform",
+                )
 
 
 def _out_of_range(fname: str, what: str, value: Any, n: float) -> CompilationError:
