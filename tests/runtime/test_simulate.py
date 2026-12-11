@@ -836,3 +836,45 @@ def test_a_numpy_t_end_or_dt_ns_simulates_as_a_python_float_without_warning(nump
         warnings.simplefilter("error")
         result = pulse.simulate(_x90_beside_readout, d5, z2, **numpy_floats)
     assert np.array_equal(result.density_matrix, expected.density_matrix)
+
+
+@pytest.mark.level1
+def test_simulation_result_and_branch_answers_docstring_examples():
+    from cudaq_pulse import classical
+
+    qs = pulse.quantum_system("transmon_surface17")
+
+    @pulse.kernel
+    def half_pi(q):
+        d = get_drive_line(q)  # noqa: F821
+        drive(d, d.get_calibration(pulse.gates.X90))  # noqa: F821
+        r = get_readout_line(q)  # noqa: F821
+        readout(r, r.get_calibration(pulse.gates.READOUT))  # noqa: F821
+
+    @pulse.kernel
+    def two_qudit(q0, q1):
+        d0 = get_drive_line(q0)  # noqa: F821
+        drive(d0, d0.get_calibration(pulse.gates.X90))  # noqa: F821
+        r1 = get_readout_line(q1)  # noqa: F821
+        readout(r1, r1.get_calibration(pulse.gates.READOUT))  # noqa: F821
+
+    one = pulse.simulate(half_pi, qs.qudits[0])
+    assert [round(p, 3) for p in one.level_populations()] == [0.5, 0.499, 0.0]
+    assert round(one.level_population(1), 3) == 0.499
+
+    two = pulse.simulate(two_qudit, qs.qudits[0], qs.qudits[1])
+    assert [round(p, 3) for p in two.level_populations(qudit=0)] == [0.5, 0.499, 0.0]
+
+    kept = one.postselect(lambda b: b.levels[0] == 0)
+    assert round(kept.acceptance, 3) == 0.5
+    assert [round(p, 3) for p in kept.level_populations()] == [1.0, 0.0, 0.0]
+
+    coin = classical.random_index(2)
+
+    @pulse.kernel
+    def flip(q):
+        if coin.submit().result() == 1:  # noqa: F821
+            drive(get_drive_line(q), square(20 * pulse.ns, 0.1))  # noqa: F821
+
+    result = pulse.simulate(flip, qs.qudits[0])
+    assert result.branches[1].answers("random_index") == [1]

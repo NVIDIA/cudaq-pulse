@@ -134,7 +134,20 @@ class Branch:
     def answers(self, function: str) -> list[Any]:
         """The answers of this branch's calls to *function* (its name), in
         call order. A function it did not call is a ``KeyError`` listing
-        those it called."""
+        those it called.
+
+        Example::
+
+            coin = cudaq_pulse.classical.random_index(2)
+
+            @cudaq_pulse.kernel
+            def flip(q):
+                if coin.submit().result() == 1:
+                    drive(get_drive_line(q), square(20 * cudaq_pulse.ns, 0.1))
+
+            qs = cudaq_pulse.quantum_system("transmon_surface17")
+            result = cudaq_pulse.simulate(flip, qs.qudits[0])
+            print(result.branches[1].answers("random_index"))  # [1]"""
         found = [call.answer for call in self.calls if call.function == function]
         if not found:
             called = list(dict.fromkeys(call.function for call in self.calls))
@@ -218,7 +231,22 @@ class SimulationResult:
 
         A test that keeps no branch raises ``InvalidValueError``. A result
         merged from the shot chunks of a quantum system with parameter drift
-        holds no state per branch, and raises ``UnsupportedError``."""
+        holds no state per branch, and raises ``UnsupportedError``.
+
+        Example::
+
+            @cudaq_pulse.kernel
+            def half_pi(q):
+                d = get_drive_line(q)
+                drive(d, d.get_calibration(cudaq_pulse.gates.X90))
+                r = get_readout_line(q)
+                readout(r, r.get_calibration(cudaq_pulse.gates.READOUT))
+
+            qs = cudaq_pulse.quantum_system("transmon_surface17")
+            result = cudaq_pulse.simulate(half_pi, qs.qudits[0])
+            kept = result.postselect(lambda b: b.levels[0] == 0)
+            print(round(kept.acceptance, 3))                        # 0.5
+            print([round(p, 3) for p in kept.level_populations()])  # [1.0, 0.0, 0.0]"""
         if not callable(keep):
             raise InvalidTypeError(
                 "postselect() takes a function of a branch that returns True to keep it, "
@@ -298,7 +326,29 @@ class SimulationResult:
         diagonal of its reduced density matrix, summing to 1.
 
         *qudit* is a quantum system qudit index or a qudit handle, one of
-        ``qudits``; it may be left out when the result models one qudit."""
+        ``qudits``; it may be left out when the result models one qudit.
+
+        Example::
+
+            @cudaq_pulse.kernel
+            def half_pi(q):
+                d = get_drive_line(q)
+                drive(d, d.get_calibration(cudaq_pulse.gates.X90))
+                r = get_readout_line(q)
+                readout(r, r.get_calibration(cudaq_pulse.gates.READOUT))
+
+            @cudaq_pulse.kernel
+            def two_qudit(q0, q1):
+                d0 = get_drive_line(q0)
+                drive(d0, d0.get_calibration(cudaq_pulse.gates.X90))
+                r1 = get_readout_line(q1)
+                readout(r1, r1.get_calibration(cudaq_pulse.gates.READOUT))
+
+            qs = cudaq_pulse.quantum_system("transmon_surface17")
+            one = cudaq_pulse.simulate(half_pi, qs.qudits[0])
+            print([round(p, 3) for p in one.level_populations()])           # [0.5, 0.499, 0.0]
+            two = cudaq_pulse.simulate(two_qudit, qs.qudits[0], qs.qudits[1])
+            print([round(p, 3) for p in two.level_populations(qudit=0)])    # [0.5, 0.499, 0.0]"""
         mode = self._mode(qudit)
         dims = self.dims
         diagonal = np.real(np.diagonal(self.density_matrix)).reshape(dims[::-1])
@@ -308,7 +358,20 @@ class SimulationResult:
 
     def level_population(self, level: int, qudit: int | Qudit | None = None) -> float:
         """The probability that *qudit* is in *level*, as in
-        ``level_populations(qudit)[level]``."""
+        ``level_populations(qudit)[level]``.
+
+        Example::
+
+            @cudaq_pulse.kernel
+            def half_pi(q):
+                d = get_drive_line(q)
+                drive(d, d.get_calibration(cudaq_pulse.gates.X90))
+                r = get_readout_line(q)
+                readout(r, r.get_calibration(cudaq_pulse.gates.READOUT))
+
+            qs = cudaq_pulse.quantum_system("transmon_surface17")
+            result = cudaq_pulse.simulate(half_pi, qs.qudits[0])
+            print(round(result.level_population(1), 3))  # 0.499"""
         populations = self.level_populations(qudit)
         if level.__class__ is not int or not 0 <= level < len(populations):
             # Off the path of an int in range: a NumPy integer is a level too.
