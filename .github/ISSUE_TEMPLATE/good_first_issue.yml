@@ -3,7 +3,7 @@
 
 name: Good first issue
 description: A small, self-contained task for a first contribution (for maintainers to file).
-labels: ["good first issue", "help wanted"]
+labels: ["good first issue"]
 body:
   - type: markdown
     attributes:

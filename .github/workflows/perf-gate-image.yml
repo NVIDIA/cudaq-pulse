@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: perf-gate-image
+
+# Builds the perf gate's image from .github/perf-gate (its Dockerfile and
+# packages.lock) and pushes it to ghcr.io/nvidia/cudaq-pulse/perf-gate,
+# tagged with the commit. The run's summary gives the digest, which the
+# perf-gate job in ci.yml pins; pinning a new one changes the counts, so the
+# same pull request takes a new baseline (CONTRIBUTING.md, The perf gate).
+# A push to a branch of this repository that changes the recipe runs it, so
+# a pull request's branch has its image before ci.yml pins it; a manual run
+# rebuilds it from any branch. The packages come from the cache of an
+# earlier run when there is one, else from the Ubuntu archive, and must
+# match packages.lock's hashes either way.
+
+on:
+  push:
+    paths:
+      - .github/perf-gate/**
+      - .github/workflows/perf-gate-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: perf gate image (linux-x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/nvidia/cudaq-pulse/perf-gate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The packages of an earlier run: all of them under the lock's key,
+      # or the part a failed run got under a key of its own.
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .github/perf-gate/debs
+          key: perf-gate-debs-${{ hashFiles('.github/perf-gate/packages.lock') }}
+          restore-keys: perf-gate-debs-${{ hashFiles('.github/perf-gate/packages.lock') }}-
+
+      # A slow or failing snapshot server only has to succeed once: what
+      # arrived is cached below, also when the step fails, and a later run
+      # fetches only the rest. Every file is checked against the lock.
+      - id: fetch
+        name: Fetch the packages
+        timeout-minutes: 120
+        run: python3 .github/perf-gate/fetch-debs.py .github/perf-gate/debs
+
+      - if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .github/perf-gate/debs
+          key: perf-gate-debs-${{ hashFiles('.github/perf-gate/packages.lock') }}${{ steps.fetch.outcome != 'success' && format('-partial-{0}', github.run_id) || '' }}
+
+      - name: Build and push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$IMAGE:sha-$GITHUB_SHA"
+          docker build --pull=false -t "$tag" .github/perf-gate
+          docker run --rm "$tag" bash -c 'c++ --version | head -1; valgrind --version'
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$tag"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$tag")"
+          echo "$digest"
+          {
+            echo "Perf gate image: \`$digest\`"
+            echo
+            echo "Pin it in ci.yml's perf-gate job (container image), then take a new baseline."
+          } >> "$GITHUB_STEP_SUMMARY"

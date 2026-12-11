@@ -5,6 +5,33 @@ Everyone taking part in the project follows the
 ask questions and report bugs; report security vulnerabilities as described
 in [SECURITY.md](SECURITY.md), not in an issue.
 
+## Taking an issue
+
+Issues ready for outside contributors come in three tiers:
+
+| Label | For | You may hold at a time |
+|---|---|---|
+| `good first issue` | Your first few contributions: up to 2 merged pull requests here | 2 |
+| `help wanted` | Everyone, and the next step once you have outgrown good first issues | 3 |
+| `advanced` | Larger tasks for experienced contributors | 3 (counted with `help wanted`) |
+
+Good first issues are small on purpose, so that someone new can learn the
+project in one sitting. Once you have a few pull requests merged, you have
+outgrown them: please leave them for the next newcomer and take a
+`help wanted` or `advanced` issue. Those are just as well scoped, a little
+bigger, and there is no limit on how many you finish over time.
+
+To take an issue, comment `/take` on it. A bot assigns it to you if the tier
+allows it and you hold fewer than the limit above, and otherwise says why.
+Comment `/release` if you stop working on it. An issue you hold counts until
+it is closed, and an open pull request that closes an issue (`Fixes #123` in
+its description) holds that issue too.
+
+Please open a pull request, a draft is fine, within 7 days of taking an
+issue. An issue held for 7 days without one is released so someone else can
+pick it up; you can `/take` it again if you are still on it. Maintainers are
+not limited.
+
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (it provides Python, CMake, Ninja, and
@@ -517,8 +544,8 @@ a strict run fails unless it measured instruction counts, with address
 randomization off, against a measured baseline (one with a count for every
 case, its environment and the CI run it came from, and no `bootstrap`
 field), so the job can't pass having gated nothing. The instruction counts depend
-on the toolchain, so they are taken in CI's environment, where the image,
-its packages, uv and Python are pinned. Once a change that moves them on
+on the toolchain, so they are taken in CI's environment, where the image
+with its packages (**The image**, below), uv and Python are pinned. Once a change that moves them on
 purpose is on its pull request's branch in this repository, a manual run of
 CI on that branch with `perf_baseline` runs only the perf gate, and its
 `perf-gate-baseline` artifact is the new baseline:
@@ -578,10 +605,40 @@ case whose own numbers move more than the default allows declares its own
 `tolerance` (a fraction, below 0.5%) in `benchmarks/perf_gate/cases.py`;
 the baseline records it, and fails if it doesn't match. The baseline also
 records the environment its counts were measured in and the run they came
-from. Changing a pin in the job (image digest, `UBUNTU_SNAPSHOT`, uv or
-Python version, MLIR toolchain) changes the counts, and counts from another
-environment fail the gate, so take a new baseline as above on the change's
-pull request branch.
+from. Changing a pin in the job (image digest, uv or Python version, MLIR
+toolchain) changes the counts, and counts from another environment fail the
+gate, so take a new baseline as above on the change's pull request branch.
+
+**The image.** The job runs in `ghcr.io/nvidia/cudaq-pulse/perf-gate`,
+pinned by digest in `ci.yml`, which holds the compiler, Valgrind and the
+tools the job needs, so no package server is reached when the gate runs.
+`.github/perf-gate/Dockerfile` builds it from the Ubuntu 24.04 base image
+(pinned by digest) and the packages of `.github/perf-gate/packages.lock`:
+each one's version, pool path, size and SHA-256 as an Ubuntu archive
+snapshot's signed index gives them (the snapshot's GCC 13.3.0 and Valgrind
+3.22.0, with what they need). `fetch-debs.py` beside it downloads them into
+`debs/` from the snapshot, or from Launchpad or the archive when the
+snapshot is slow or down, and keeps only files with the lock's hash; files
+already there with that hash are kept, so a run that stopped half way
+fetches only the rest. The build reads `debs/` and fetches nothing:
+
+```bash
+python3 .github/perf-gate/fetch-debs.py .github/perf-gate/debs
+docker build -t perf-gate .github/perf-gate
+docker run --rm --security-opt seccomp=unconfined --cpuset-cpus=0-3 \
+  -v "$PWD:/src" -w /src perf-gate bash    # the job's environment at a desk
+```
+
+The `perf-gate-image` workflow does the same, keeps `debs/` in its cache
+(so a slow mirror has to succeed once), and pushes the image tagged
+`sha-<commit>`; its summary gives the digest. It runs on every push to a
+branch of this repository that changes `.github/perf-gate/` or the
+workflow, and by hand (`gh workflow run perf-gate-image.yml --ref
+<branch>`). To change the toolchain, regenerate `packages.lock` (in the
+base image, `apt-get install --print-uris` of the packages its header names
+against the new snapshot, with each file's SHA-256 from the snapshot's
+`Packages` index), push the branch, pin the printed digest in `ci.yml`'s
+`perf-gate` job, and take a new baseline on that branch as above.
 
 **Regressions, gains and layout only.** The job also counts each case's
 Python-level work per repetition (bytecodes executed, Python calls and C

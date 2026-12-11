@@ -162,8 +162,13 @@ takes one size is declared with it, as ``table`` is. Calling an external
 function in Python is an error that says to give it a handler.
 
 The latency has a minimum, a nominal value and a maximum. The scheduler
-budgets the maximum. Simulation and emulation use a triangular distribution
-over ``[min, max]`` with its mode at the nominal value. ``latency_mode``
+budgets the maximum.
+In simulation, the answer of a call taken with a timeout is in time
+with the probability that a triangular distribution over ``[min, max]``,
+with its mode at the nominal value, gives the timeout;
+without shots and without ``latency_branching=True``, it is in time when the nominal value is.
+Emulation does not read these values:
+an answer's latency there is the transport's and the service's, as below. ``latency_mode``
 chooses what happens when an answer could be late: ``"bounded"`` (the
 default) trusts the maximum, ``"timeout"`` gives up after ``timeout_ns``, and
 ``"blocking"`` stops the lines that wait for the answer until it arrives
@@ -247,8 +252,8 @@ In a kernel, ``fn.submit(...)`` sends the request and returns a future, and
 
 With ``timeout`` the result starts with a flag that is true when the
 answer came in time; the other values are zero when it did not, and the
-program takes its fallback. ``timeout`` is a duration like any other: an
-``int`` number of program cycles, or a time such as ``4 * pulse.us``,
+program takes its fallback. ``timeout`` is a time such as ``4 * pulse.us``,
+or a number of nanoseconds, of whole program cycles,
 which converts once when the kernel compiles. A future is taken in the loop iteration that
 submitted it. It may be passed to a kernel the program calls, or returned
 from one, and taken there; an answer taken inside a kernel called with its

@@ -67,7 +67,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
       - run: uv sync --locked --only-group lint
@@ -123,7 +123,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
@@ -248,11 +248,12 @@ jobs:
   # benchmarks/baselines/perf_gate.json (tools/perf-gate.py). Both repeat
   # exactly between runs, so this job blocks a merge; wall-clock times stay
   # informational (the test job's perf guard). The counts also depend on the
-  # toolchain, so everything is pinned: the image by digest, its packages by
-  # an Ubuntu archive snapshot, uv and Python by version. Changing a pin
-  # changes the counts, and the gate fails on counts from another
-  # environment than the baseline's until a new baseline is taken on the
-  # change's branch. A baseline that says "bootstrap": true and has no counts
+  # toolchain, so everything is pinned: the image by digest, with the
+  # compiler and Valgrind of an Ubuntu archive snapshot baked in
+  # (.github/perf-gate, built by perf-gate-image.yml), uv and Python by
+  # version. Changing a pin changes the counts, and the gate fails on
+  # counts from another environment than the baseline's until a new
+  # baseline is taken on the change's branch. A baseline that says "bootstrap": true and has no counts
   # fails every run but the manual one with perf_baseline, which runs this
   # job alone, to take a baseline, and fails that one too on main
   # (CONTRIBUTING.md, The perf gate).
@@ -265,51 +266,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
-      image: ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
+      # .github/perf-gate's image (perf-gate-image.yml prints the digest): the
+      # Ubuntu 24.04 base with packages.lock's compiler, Valgrind, git, gh and
+      # python3 installed, so no package server is reached when the gate runs.
+      image: ghcr.io/nvidia/cudaq-pulse/perf-gate@sha256:ced99b381105a44c1f08fc82f8e7cba598e9e484c2f2f65668328443dcd81dfa
       # Valgrind lays out the program's stack from where its own was put,
       # so the gate runs it under `setarch -R` (no address randomization),
       # which Docker's default seccomp profile refuses.
       options: --security-opt seccomp=unconfined
     env:
-      UBUNTU_SNAPSHOT: 20261020T000000Z
       UV_COMPILE_BYTECODE: "1"
     steps:
-      # The snapshot service needs HTTPS, so the certificates come first,
-      # from the current archive; nothing measured uses them.
-      #
-      # The package servers can be out of a runner's reach for minutes. With
-      # the apt.conf.d line, every apt-get retries a failed download up to 5
-      # times (3 by default).
-      #
-      # The counts need the snapshot's toolchain, so another archive cannot
-      # stand in for it. When the snapshot service itself is down, a run that
-      # does not take a baseline says so in a warning and the summary,
-      # measures nothing and passes; the next run once the service is back
-      # measures as usual. A run that takes a baseline still fails, since it
-      # must record real counts.
-      - name: Install the snapshot's compiler and Valgrind
-        id: toolchain
-        env:
-          PERF_BASELINE: ${{ inputs.perf_baseline }}
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates
-          if apt-get update --snapshot "$UBUNTU_SNAPSHOT" -o APT::Update::Error-Mode=any \
-            && apt-get install -y --no-install-recommends --snapshot "$UBUNTU_SNAPSHOT" \
-              build-essential gh git python3 valgrind; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          elif [ "$PERF_BASELINE" = true ]; then
-            exit 1
-          else
-            message="The Ubuntu snapshot $UBUNTU_SNAPSHOT could not be installed; the perf gate measured nothing in this run."
-            echo "::warning title=perf gate not run::$message"
-            echo "**Perf gate not run.** $message" >> "$GITHUB_STEP_SUMMARY"
-            echo "available=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.toolchain.outputs.available == 'true'
         with:
           # The build reads its version from the git tags.
           fetch-depth: 0
@@ -318,21 +286,16 @@ jobs:
       # refuses unless it is marked safe (the checkout step marks it only for
       # itself); the gate compares the change with its base through git.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-        if: steps.toolchain.outputs.available == 'true'
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: steps.toolchain.outputs.available == 'true'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.23"
           python-version: "3.12.15"
       - run: uv sync --locked --no-default-groups --group build
-        if: steps.toolchain.outputs.available == 'true'
       - uses: ./.github/actions/mlir-toolchain
-        if: steps.toolchain.outputs.available == 'true'
 
       # The gate builds a base it compares by calls the same way (GATE_CMAKE_ARGS),
       # with the extension's symbols kept so that its functions have names.
       - name: Build
-        if: steps.toolchain.outputs.available == 'true'
         run: uv run --no-sync python tools/perf-gate.py --build build/dev
 
       # Callgrind runs side by side, each from a starting state of its own
@@ -356,7 +319,6 @@ jobs:
       # with a baseline in bootstrap mode, the gate would pass having gated
       # nothing (perf-gate.py --help).
       - name: Perf gate
-        if: steps.toolchain.outputs.available == 'true'
         env:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
           BEFORE: ${{ github.event.before }}
@@ -377,7 +339,7 @@ jobs:
       # This run's measurements in the baseline's format; the summary of a
       # failed run gives the command that makes them the baseline.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && steps.toolchain.outputs.available == 'true' }}
+        if: ${{ !cancelled() }}
         with:
           name: perf-gate-baseline
           path: perf-gate/perf_gate.json
@@ -386,7 +348,7 @@ jobs:
       # Callgrind's raw dumps and Valgrind's log for each run, to inspect
       # the counts (callgrind_annotate reads them).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && steps.toolchain.outputs.available == 'true' }}
+        if: ${{ !cancelled() }}
         with:
           name: perf-gate-callgrind-dumps
           path: perf-gate/callgrind
@@ -412,7 +374,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14t"
       # The lint and docs tools are checked on the GIL build.
@@ -475,7 +437,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
       - run: uv sync --locked --no-default-groups --group build --group test
@@ -512,7 +474,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
       - run: uv sync --locked

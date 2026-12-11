@@ -705,6 +705,47 @@ def test_tool_pins_agree():
     assert set(re.findall(r"pyright==(\S+)", ci)) == {_locked("pyright")}
 
 
+_PERF_GATE = _TOOLS.parent / ".github" / "perf-gate"
+
+
+def _perf_gate_fetch():
+    path = _PERF_GATE / "fetch-debs.py"
+    spec = importlib.util.spec_from_file_location("perf_gate_fetch_debs", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_perf_gate_image_recipe_is_pinned():
+    """The perf gate image's base is pinned by digest and its packages by
+    version and hash, with the toolchain the counts depend on."""
+    dockerfile = (_PERF_GATE / "Dockerfile").read_text()
+    assert re.search(r"^FROM ubuntu:24\.04@sha256:[0-9a-f]{64}$", dockerfile, re.M)
+    snapshot, packages = _perf_gate_fetch().read_lock()
+    assert re.fullmatch(r"\d{8}T\d{6}Z", snapshot)
+    names = [p["name"] for p in packages]
+    assert len(names) == len(set(names))
+    assert {"gcc-13", "g++-13", "valgrind", "git", "gh", "python3", "ca-certificates"} <= set(names)
+
+
+def test_perf_gate_job_runs_in_the_image():
+    """The perf gate runs in the image built from .github/perf-gate, pinned
+    by digest, and installs no package."""
+    ci = (_TOOLS.parent / ".github" / "workflows" / "ci.yml").read_text()
+    job = ci.split("\n  perf-gate:\n", 1)[1].split("\n  test-free-threaded:", 1)[0]
+    assert re.search(
+        r"^      image: ghcr\.io/nvidia/cudaq-pulse/perf-gate@sha256:[0-9a-f]{64}$", job, re.M
+    )
+    assert "apt-get" not in job
+
+
+def test_perf_gate_lock_rejects_a_malformed_line(tmp_path):
+    lock = tmp_path / "packages.lock"
+    lock.write_text("# snapshot: 20261020T000000Z\nvalgrind 1:3.22.0 amd64 pool/v.deb 10\n")
+    with pytest.raises(SystemExit, match="expected 'name version arch"):
+        _perf_gate_fetch().read_lock(lock)
+
+
 @pytest.fixture
 def fetch_mlir():
     return _load("fetch-mlir-toolchain")

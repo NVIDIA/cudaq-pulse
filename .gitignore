@@ -10,6 +10,8 @@ _skbuild/
 
 # Fetched MLIR toolchains and other local caches
 .cache/
+# The perf gate image's packages (.github/perf-gate/fetch-debs.py)
+.github/perf-gate/debs/
 
 # Local CMake presets and clangd
 CMakeUserPresets.json

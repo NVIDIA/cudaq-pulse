@@ -1,0 +1,210 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Keeps good first issues for newcomers and limits how many issues one person
+# holds at a time (CONTRIBUTING.md, "Taking an issue").
+#
+# - A comment "/take" on an issue assigns it to the commenter when the issue's
+#   tier allows them and they hold fewer than its limit; "/release" gives it
+#   back. Either way the bot answers in one comment.
+# - Every hour, open pull requests that close a tiered issue are checked the
+#   same way, and an issue held for CLAIM_DAYS without a pull request from its
+#   holder is released.
+#
+# Maintainers (members and collaborators) are never limited. No code from a
+# pull request is checked out or run: the job only reads and writes issues
+# and comments through the API.
+
+name: Issue claims
+
+on:
+  # Safe here: the job checks out nothing, runs no code from the repository
+  # or a pull request, and reads the comment only inside the script, never
+  # through a ${{ }} expression in a shell.
+  issue_comment: # zizmor: ignore[dangerous-triggers]
+    types: [created]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-claims
+  cancel-in-progress: false
+
+env:
+  # A newcomer has at most this many merged pull requests in this repository.
+  FIRST_ISSUE_MAX_MERGED: "2"
+  # How many open good first issues one newcomer holds at a time.
+  FIRST_ISSUE_MAX_HELD: "2"
+  # How many open help-wanted or advanced issues one person holds at a time.
+  HELP_WANTED_MAX_HELD: "3"
+  # Days an assigned issue may go without an open pull request from its holder.
+  CLAIM_DAYS: "7"
+
+jobs:
+  claims:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request == null &&
+       (startsWith(github.event.comment.body, '/take') ||
+        startsWith(github.event.comment.body, '/release')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const env = process.env;
+            const FIRST = 'good first issue';
+            const HELP = ['help wanted', 'advanced'];
+            const maxMerged = Number(env.FIRST_ISSUE_MAX_MERGED);
+            const maxFirst = Number(env.FIRST_ISSUE_MAX_HELD);
+            const maxHelp = Number(env.HELP_WANTED_MAX_HELD);
+            const days = Number(env.CLAIM_DAYS);
+            const { owner, repo } = context.repo;
+            const guide = `https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md#taking-an-issue`;
+            const helpList = `https://github.com/${owner}/${repo}/issues?q=is%3Aopen+label%3A%22help+wanted%22+-label%3A%22good+first+issue%22+no%3Aassignee`;
+
+            const names = (issue) => issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
+            const tier = (issue) => {
+              const n = names(issue);
+              if (n.includes(FIRST)) return 'first';
+              if (n.some((x) => HELP.includes(x))) return 'help';
+              return null;
+            };
+
+            async function isMaintainer(login) {
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: login });
+                return ['admin', 'maintain', 'write'].includes(data.permission);
+              } catch {
+                return false;
+              }
+            }
+
+            async function merged(login) {
+              const { data } = await github.rest.search.issuesAndPullRequests({
+                q: `repo:${owner}/${repo} is:pr is:merged author:${login}`, per_page: 1,
+              });
+              return data.total_count;
+            }
+
+            // Issues a person holds: open tiered issues assigned to them, and
+            // open tiered issues their open pull requests close.
+            async function held(login) {
+              const out = { first: new Set(), help: new Set() };
+              const assigned = await github.paginate(github.rest.issues.listForRepo, {
+                owner, repo, state: 'open', assignee: login, per_page: 100,
+              });
+              for (const i of assigned) {
+                const t = tier(i);
+                if (t && !i.pull_request) out[t].add(i.number);
+              }
+              const q = `repo:${owner}/${repo} is:pr is:open author:${login}`;
+              const { search } = await github.graphql(
+                `query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
+                   closingIssuesReferences(first: 10) { nodes { number state labels(first: 20) { nodes { name } } } } } } } }`,
+                { q });
+              for (const pr of search.nodes) {
+                for (const i of pr.closingIssuesReferences?.nodes ?? []) {
+                  if (i.state !== 'OPEN') continue;
+                  const t = tier({ labels: i.labels.nodes });
+                  if (t) out[t].add(i.number);
+                }
+              }
+              return out;
+            }
+
+            // Why `login` may not take an issue of tier `t` (null when they may).
+            async function refusal(login, t, number) {
+              if (await isMaintainer(login)) return null;
+              const h = await held(login);
+              const others = (s) => [...s].filter((n) => n !== number);
+              if (t === 'first') {
+                const m = await merged(login);
+                if (m > maxMerged) {
+                  return `Good first issues are kept for people making their first few contributions, and you already have ${m} merged pull requests here, thank you! Please take a [help-wanted issue](${helpList}) instead; they are just as well scoped and a little bigger.`;
+                }
+                if (others(h.first).length >= maxFirst) {
+                  return `You already hold ${others(h.first).length} good first issues (${others(h.first).map((n) => '#' + n).join(', ')}). Please finish or release one first, so others can start too.`;
+                }
+              } else if (others(h.help).length >= maxHelp) {
+                return `You already hold ${others(h.help).length} help-wanted issues (${others(h.help).map((n) => '#' + n).join(', ')}). Please finish or release one before taking another.`;
+              }
+              return null;
+            }
+
+            const marker = (key) => `<!-- issue-claims:${key} -->`;
+            async function sayOnce(number, key, body) {
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+              if (comments.some((c) => c.body && c.body.includes(marker(key)))) return;
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body: `${marker(key)}\n${body}\n\nSee [Taking an issue](${guide}).` });
+            }
+
+            if (context.eventName === 'issue_comment') {
+              const issue = context.payload.issue;
+              const login = context.payload.comment.user.login;
+              const cmd = context.payload.comment.body.trim().split(/\s+/)[0];
+              const t = tier(issue);
+              const say = (body) => github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `@${login} ${body}` });
+              if (cmd === '/release') {
+                if (issue.assignees.some((a) => a.login === login)) {
+                  await github.rest.issues.removeAssignees({ owner, repo, issue_number: issue.number, assignees: [login] });
+                  await say('released; thanks for letting others know.');
+                }
+                return;
+              }
+              if (cmd !== '/take') return;
+              if (!t) { await say(`this issue is not open for taking; issues labelled \`${FIRST}\`, \`help wanted\` or \`advanced\` are.`); return; }
+              if (issue.state !== 'open') { await say('this issue is closed.'); return; }
+              const holders = issue.assignees.map((a) => a.login).filter((a) => a !== login);
+              if (holders.length) { await say(`this issue is taken by @${holders.join(', @')}. If it goes ${days} days without a pull request, it is released.`); return; }
+              const why = await refusal(login, t, issue.number);
+              if (why) { await say(why + `\n\nSee [Taking an issue](${guide}).`); return; }
+              await github.rest.issues.addAssignees({ owner, repo, issue_number: issue.number, assignees: [login] });
+              await say(`it's yours. Please open a pull request within ${days} days (a draft is fine); otherwise the issue is released for someone else.`);
+              return;
+            }
+
+            // Scheduled: check open pull requests that close tiered issues.
+            const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+            for (const pr of prs) {
+              const { repository } = await github.graphql(
+                `query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $n) {
+                   closingIssuesReferences(first: 10) { nodes { number state labels(first: 20) { nodes { name } } } } } } }`,
+                { o: owner, r: repo, n: pr.number });
+              for (const i of repository.pullRequest.closingIssuesReferences.nodes) {
+                const t = tier({ labels: i.labels.nodes });
+                if (!t || i.state !== 'OPEN') continue;
+                const why = await refusal(pr.user.login, t, i.number);
+                if (why) await sayOnce(pr.number, `limit-${i.number}`, `@${pr.user.login} ${why} This pull request stays open; a maintainer will decide whether to take it.`);
+              }
+            }
+
+            // Scheduled: release issues held too long without a pull request.
+            const cutoff = Date.now() - days * 24 * 3600 * 1000;
+            const open = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', assignee: '*', per_page: 100 });
+            for (const issue of open) {
+              if (issue.pull_request || !tier(issue)) continue;
+              const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: issue.number, per_page: 100 });
+              for (const a of issue.assignees) {
+                if (await isMaintainer(a.login)) continue;
+                const last = events.filter((e) => e.event === 'assigned' && e.assignee?.login === a.login).pop();
+                if (!last || Date.parse(last.created_at) > cutoff) continue;
+                const viaPr = await github.graphql(
+                  `query($q: String!) { search(query: $q, type: ISSUE, first: 50) { nodes { ... on PullRequest {
+                     closingIssuesReferences(first: 10) { nodes { number } } } } } }`,
+                  { q: `repo:${owner}/${repo} is:pr is:open author:${a.login}` });
+                const hasPr = viaPr.search.nodes.some((p) => (p.closingIssuesReferences?.nodes ?? []).some((n) => n.number === issue.number));
+                if (hasPr) continue;
+                await github.rest.issues.removeAssignees({ owner, repo, issue_number: issue.number, assignees: [a.login] });
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number,
+                  body: `@${a.login} this issue was assigned to you ${days}+ days ago without a pull request, so it is released for someone else. Comment \`/take\` again if you are still on it.` });
+              }
+            }

@@ -489,6 +489,13 @@ def gaussian(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform:
     *duration*, with no offset subtracted: with ``duration = 4 * sigma`` it
     starts and ends at about 14% of *amplitude*.
 
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, gaussian(40 * pulse.ns, 0.3, 10 * pulse.ns))
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
@@ -504,6 +511,13 @@ def gaussian(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform:
 
 def square(duration: Numeric, amplitude: Numeric | complex | Sequence[float]) -> Waveform:
     """Create a flat-top (square) envelope waveform.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, square(40 * pulse.ns, 0.3))
 
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
@@ -526,6 +540,13 @@ def drag(duration: Numeric, amplitude: Numeric, sigma: Numeric, beta: Numeric) -
     a transmon with anharmonicity ``alpha`` is smallest near
     ``beta = -1 / alpha``, with ``alpha`` in radians per clock cycle.
 
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, drag(40 * pulse.ns, 0.3, 10 * pulse.ns, 0.1 * pulse.ns))
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
@@ -546,6 +567,13 @@ def cosine(duration: Numeric, amplitude: Numeric) -> Waveform:
     The envelope is ``amplitude * (1 - cos(2 * pi * t / duration)) / 2``
     at time ``t`` from the start of the pulse. It starts at 0, peaks at
     *amplitude* in the middle, and returns to 0 at the end.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, cosine(40 * pulse.ns, 0.3))
 
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
@@ -568,6 +596,13 @@ def tanh_ramp(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform
     ``amplitude * (1 - tanh(duration / (2 * sigma))) / 2`` at the start to
     ``amplitude * (1 + tanh(duration / (2 * sigma))) / 2`` at the end: with
     ``duration = 4 * sigma``, about 2% and 98% of *amplitude*.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, tanh_ramp(40 * pulse.ns, 0.3, 10 * pulse.ns))
 
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
@@ -599,6 +634,13 @@ def gaussian_square(
     ``amplitude * exp(-(t - (duration - edge))**2 / (2 * sigma**2))``
     after that. It starts and ends at
     ``amplitude * exp(-edge**2 / (2 * sigma**2))``.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            drive_line = get_drive_line(qudit)
+            drive(drive_line, gaussian_square(40 * pulse.ns, 0.3, 5 * pulse.ns, 20 * pulse.ns))
 
     Args:
         duration: Total pulse duration: an int number of clock cycles, or

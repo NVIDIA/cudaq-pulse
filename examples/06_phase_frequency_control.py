@@ -14,7 +14,7 @@ import cudaq_pulse as pulse
 
 @pulse.kernel
 def phase_rotation_demo(qudit, x_duration, x_sigma):
-    """Drive X, then shift tone by pi/2 to drive Y, then by pi to drive -X.
+    """Drive X, then shift tone by pi/2 to drive -Y, then by pi to drive -X.
 
     Illustrates how phase shifts rotate the drive axis on the Bloch sphere.
     """
