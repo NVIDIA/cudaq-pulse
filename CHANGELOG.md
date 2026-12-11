@@ -2025,6 +2025,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **`compile()` and `@pulse.kernel` raise `InvalidTypeError` for an option of
+  the wrong type.** A `passes` entry that is not a `str`, a non-`int` or
+  `bool` `unroll_threshold` or `max_traced_operations`, a `loop_exit` that is
+  not a `str`, and a `flatten_schedules` or `unit_warnings` that is not a
+  `bool` were an `InvalidValueError` or, for the last two, accepted (`"no"`
+  counted as `True`). A value of the right type out of range is still an
+  `InvalidValueError`, and the messages are unchanged.
 - **`qs.qudits` prints a readable repr.** It reads `<17 qudits of
   transmon_surface17>` (`<0 qudits>` for a system with none), one line for any
   number of qudits, in place of Python's default `object at` text.

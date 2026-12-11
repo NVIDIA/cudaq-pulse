@@ -214,6 +214,11 @@ def _passes(passes: Sequence[str]) -> tuple[Pass, ...]:
         )
     members = []
     for name in passes:
+        if not isinstance(name, str):
+            raise InvalidTypeError(
+                f"compile(passes=) takes pass names as str or Pass, got {type(name).__name__} "
+                f"{name!r}"
+            )
         try:
             members.append(Pass(name))
         except ValueError:
@@ -715,6 +720,14 @@ class CompileOptions:
                 f"Unknown schedule policy {schedule!r}.{hint} "
                 f"Choose from: {', '.join(sorted(_VALID_SCHEDULES))}"
             )
+        for option, flag in (
+            ("flatten_schedules", flatten_schedules),
+            ("unit_warnings", unit_warnings),
+        ):
+            if not isinstance(flag, bool):
+                raise InvalidTypeError(
+                    f"compile({option}=) takes a bool, got {type(flag).__name__} {flag!r}"
+                )
         passes = DEFAULT_PASSES if passes is None else _passes(passes)
         if control_system is None:
             machine = _DEFAULT_MACHINE
@@ -749,7 +762,7 @@ class CompileOptions:
             schedule,
             passes,
             machine,
-            bool(flatten_schedules),
+            flatten_schedules,
             resolve_unroll_threshold(unroll_threshold),
         )
         if unit_warnings:
