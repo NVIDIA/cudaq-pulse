@@ -923,7 +923,8 @@ class ScheduledKernel:
         "__weakref__",
         # A program split into the programs its controller runs one after
         # another (``programs``): them, and the cycle each starts at in this
-        # one; unset for a program that is not split.
+        # one; None for a program that is not split (unset on a call's view,
+        # which is made without __init__).
         "_programs",
         # What a loaded module was loaded from (``load``'s arguments, or
         # their ``_load._Read`` with the state its rebinds share); unset for
@@ -949,7 +950,7 @@ class ScheduledKernel:
     # How many values bind takes: set by a generic module's first bind.
     _arity: int
     _export_parts: _Parts
-    _programs: tuple[tuple[ScheduledKernel, ...], tuple[int, ...]]
+    _programs: tuple[tuple[ScheduledKernel, ...], tuple[int, ...]] | None
     _loaded_from: Any
     # Whether its calls take the module kept for their lengths
     # (``_kept_lengths``).
@@ -989,6 +990,9 @@ class ScheduledKernel:
         self.classical: tuple[Any, ...] = ()
         # Whether ops read values measurements select while the program runs.
         self.runtime_selects = False
+        # Set, so that a copy of the program (load's, a kept one) takes it
+        # without an AttributeError raised and caught.
+        self._programs = None
 
     def bind(self, values: Sequence[float]) -> ScheduledKernel:
         """This module with values for its float parameters, sharing it.
@@ -1245,20 +1249,14 @@ class ScheduledKernel:
         simulated and printed as any) that starts at cycle 0. Program k
         plays what this one plays from its cycle ``program_starts[k]``;
         the controller waits ``Shot.program_gap`` between them."""
-        try:
-            pieces: tuple[ScheduledKernel, ...] = self._programs[0]
-        except AttributeError:
-            return (self,)
-        return pieces
+        split = getattr(self, "_programs", None)
+        return (self,) if split is None else split[0]
 
     @property
     def program_starts(self) -> tuple[int, ...]:
         """The cycle of this program each of ``programs`` starts at."""
-        try:
-            starts: tuple[int, ...] = self._programs[1]
-        except AttributeError:
-            return (0,)
-        return starts
+        split = getattr(self, "_programs", None)
+        return (0,) if split is None else split[1]
 
     @property
     def duration(self) -> Time:
