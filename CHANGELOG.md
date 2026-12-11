@@ -13,6 +13,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **A simulation scaling benchmark, `benchmarks/simulation/simulate_scaling.py`.**
+  It times `pulse.simulate` on the CPU backend against the number of qudits,
+  the levels per qudit, the program's rounds and the shots, at one pinned
+  integration step, and prints a table per sweep or one JSON object with
+  `--json`. A change that makes a simulation slower is now measurable;
+  nothing is gated (#870).
 - **A concise `repr` for `EmulationResult`.** It reports shots, calls, late
   answers and wall time without expanding per-shot traces (#785).
 - **Staggered idle replacement: `pulse.IdleReplacement(fill, stagger=True)`.**
