@@ -1079,6 +1079,77 @@ def test_a_limit_a_coupling_line_states_is_checked_at_every_call(policy, kernel,
     assert refused == 4
 
 
+class _AmplitudeCounted:
+    """A backend that counts a line's instructions as its events, and ten
+    more for a drive past amplitude 0.5: the count reads the values."""
+
+    name = "amplitude_counted"
+    formats = ("cudaq-pulse.controller/1",)
+
+    def control_system(self):
+        return None
+
+    def emit(self, program):
+        return program
+
+    def run(self, artifact, *, shots_count=1):
+        return None
+
+    def count_instructions(self, program):
+        counts = dict.fromkeys((line["line"] for line in program["lines"]), 0)
+        for event in program["events"]:
+            if event.get("line") in counts and event["kind"] != "sync":
+                strong = event["kind"] == "drive" and event["amplitude"]["re"] > 0.5
+                counts[event["line"]] += 11 if strong else 1
+        return counts
+
+
+@pulse.kernel
+def _drive_length(a, length: float, amplitude: float):
+    d = get_drive_line(a)
+    drive(d, square(length * pulse.ns, amplitude))
+    drive(d, square(40, 0.1))
+
+
+# Calls within a drive line's max_instructions of 9 as the backend counts
+# them (2 instructions), then with the same lengths past it (12).
+_COUNTED_CALLS = [(30.0, 0.3)] * 5 + [(30.0, 0.6), (30.0, 0.3), (40.0, 0.6), (40.0, 0.3)]
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_line_limit_a_backend_counts_is_checked_at_every_call(policy):
+    """A drive line's own max_instructions on a controller whose backend
+    counts the instructions reads the values: after calls within it with
+    some lengths, a call with those lengths past it is refused by lower,
+    generic.bind and rebind, as a fresh compile refuses it, and one within
+    it is accepted."""
+    from cudaq_pulse import _kept_lengths, backends
+
+    box = pulse.Controller(
+        drive_lines=[DriveLine(0, max_instructions=9), *range(1, 4)],
+        readout_lines=list(range(4)),
+        backend="amplitude_counted",
+    )
+    assert _kept_lengths._limits_read_values(box)
+    machine = pulse.ControlSystem(controllers=[box])
+    backends.register("amplitude_counted", _AmplitudeCounted)
+    try:
+        shared = pulse.compile(_drive_length, schedule=policy, control_system=machine)
+        first = shared.lower(Q[0], *_COUNTED_CALLS[0])
+        refused = 0
+        for values in _COUNTED_CALLS:
+            fresh = pulse.compile(_drive_length, schedule=policy, control_system=machine)
+            want = _outcome_of(partial(fresh.lower, Q[0], *values))
+            refused += isinstance(want, tuple)
+            assert _outcome_of(partial(shared.lower, Q[0], *values)) == want
+            assert _outcome_of(partial(first.generic.bind, list(values))) == want
+            rebound = dict(zip(("length", "amplitude"), values, strict=True))
+            assert _outcome_of(partial(first.rebind, rebound)) == want
+    finally:
+        backends.unregister("amplitude_counted")
+    assert refused == 2
+
+
 # The fields of a controller that read a program's values (any not in
 # _kept_lengths._VALUE_FREE is taken to), and coupling_lines, which is not a
 # field; and the fields of a control system, none of which reads them.
@@ -1089,6 +1160,7 @@ _CONTROLLER_VALUE_READ = {
     "max_amplitude",
     "max_pulses",
     "max_instructions",
+    "max_line_instructions",
     "persistent_frames",
     "update_buses",
     "space_updates",

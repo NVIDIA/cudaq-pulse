@@ -234,6 +234,10 @@ The examples of ``examples/transmon/``, each run on ``transmon_surface17``:
   the lowering, Pulse, QOp and LLVM IR.
 - :example:`transmon/transmon_surface17_evolve_gpu.py`: the same
   simulation on a GPU.
+- :example:`transmon/transmon_surface17_memory_gadgets.py`: a distance-3
+  surface-code memory experiment as three pulse gadgets, each gate
+  described once and given its pulses by a calibration passed as a kernel
+  argument.
 
 The numbered examples of :doc:`../../examples` use ``transmon_surface17``
 too, where they need a device.
