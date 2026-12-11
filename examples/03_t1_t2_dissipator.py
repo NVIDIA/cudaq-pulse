@@ -103,6 +103,10 @@ if __name__ == "__main__":
             f"  wait={wait_time / pulse.ns * qs.clock_ghz:6.0f} clock cycles: P(1) = {p1:.3f}"
             f"  (T1 decay predicts {expected:.3f})"
         )
+        assert abs(p1 - expected) < 0.01, (
+            f"T1: P(1) = {p1:.3f} after {readout_ns:.0f} ns should follow the decay "
+            f"towards the thermal population at T1 = {spec.t1_us:.1f} us, {expected:.3f}"
+        )
 
     taus = [0 * pulse.ns, 250 * pulse.ns, 1 * pulse.us, 4 * pulse.us, 10 * pulse.us]
 
@@ -110,20 +114,33 @@ if __name__ == "__main__":
     # |1>; dephasing during tau draws it towards 0.5.
     print(f"\n=== T2* Ramsey on {spec.label} (T2* = {spec.t2_star_us:.1f} us), CPU simulation ===")
     ramsey = pulse.compile(t2_ramsey, quantum_system=qs)
+    previous = 1.0
     for tau in taus:
         scheduled = ramsey.lower(
             qudit, tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_duration
         )
         p1 = pulse.simulate(scheduled, dt_ns=0.25).level_population(1)
         print(f"  tau={tau / pulse.ns:6.0f} ns: P(1) = {p1:.3f}")
+        assert 0.5 < p1 <= previous, (
+            f"Ramsey: dephasing should draw P(1) from near 1 down towards 0.5 as tau grows, "
+            f"got {p1:.3f} at tau = {tau / pulse.ns:.0f} ns after {previous:.3f}"
+        )
+        previous = p1
 
     # Half-pi, pi and half-pi add up to a full turn, so the qubit ends near
     # |0>; what dephasing the echo does not undo draws it towards 0.5.
     print(f"\n=== T2 echo on {spec.label} (T2 echo = {spec.t2_echo_us:.1f} us), CPU simulation ===")
     echo = pulse.compile(t2_echo, quantum_system=qs)
+    previous = 0.0
     for tau in taus:
         scheduled = echo.lower(
             qudit, tau, x_duration, x_sigma, drag_beta, pi_amp, half_pi_amp, readout_duration
         )
         p1 = pulse.simulate(scheduled, dt_ns=0.25).level_population(1)
         print(f"  tau={tau / pulse.ns:6.0f} ns: P(1) = {p1:.3f}")
+        assert previous <= p1 < 0.5, (
+            f"echo: what dephasing the echo does not undo should draw P(1) from near 0 up "
+            f"towards 0.5 as tau grows, got {p1:.3f} at tau = {tau / pulse.ns:.0f} ns "
+            f"after {previous:.3f}"
+        )
+        previous = p1
