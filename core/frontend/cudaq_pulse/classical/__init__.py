@@ -1497,6 +1497,29 @@ def random_index(
     value, each with probability 1/n; with shots each shot draws one.
     Emulation draws from its own seeded generator. Use it to pick a
     randomized-benchmarking gate per shot, branching on the index.
+
+    Example::
+
+        import math
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import classical
+
+        coin = classical.random_index(2)
+
+        @pulse.kernel
+        def maybe_flip(q):
+            if coin.submit().result() == 1:
+                drive(get_drive_line(q), square(20 * pulse.ns, math.pi / 20))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        result = pulse.simulate(maybe_flip, qs.qudits[0])
+        print(len(result.branches), [round(b.probability, 3) for b in result.branches])
+        print([b.answers("random_index") for b in result.branches])
+
+    prints ``2 [0.5, 0.5]`` and ``[[0], [1]]``: one branch for each value,
+    each with probability 1/2. With ``shots_count=``, each shot draws one
+    value instead.
     """
     if isinstance(n, bool) or not isinstance(n, numbers.Integral):
         raise InvalidTypeError(f"random_index takes an int number of values, got {n!r}")

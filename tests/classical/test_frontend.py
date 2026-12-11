@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import re
+import textwrap
 import typing
 from collections.abc import Sequence
 
@@ -102,6 +104,13 @@ def test_random_index_validates_n(value, error, message):
 def test_random_index_accepts_numpy_int():
     fn = classical.random_index(np.int64(4))
     assert isinstance(fn, classical.ClassicalFunction)
+
+
+def test_random_index_example_runs_as_written(capsys):
+    doc = inspect.getdoc(classical.random_index)
+    example = doc.split("Example::", 1)[1].split("\nprints ", 1)[0]
+    exec(compile(textwrap.dedent(example), "random_index Example", "exec"), {})
+    assert capsys.readouterr().out == "2 [0.5, 0.5]\n[[0], [1]]\n"
 
 
 def test_declaration_keeps_the_schema_and_timing():
