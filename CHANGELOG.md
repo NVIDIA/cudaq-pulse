@@ -13,6 +13,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **Examples in the `SimulationResult` and `Branch.answers` docstrings.**
+  `SimulationResult.level_populations`, `SimulationResult.level_population`,
+  `SimulationResult.postselect`, and `Branch.answers` now include runnable
+  `Example::` blocks on the Simulation API page.
 - **Kernel ops for the derivative, complex factors and acquisitions, and
   operators on waveforms.** `derivative(w)`, `probe(readout_line, w)` and
   `acquire(probe, offset, weights, levels)` trace to `pulse.derivative`,
