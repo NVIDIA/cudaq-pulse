@@ -161,13 +161,22 @@ RELATED: dict[str, Entry] = {
     },
     "architecture/index": {"start": None, "see": []},
     "architecture/simulation_dialects": {"start": None, "see": ["user_guide/gpu_execution"]},
-    # The index lists its pages, and these four name their guide pages in
-    # their own text.
+    # The index lists its pages, and the errors page names its guide pages in
+    # its own text.
     "api/index": {"start": None, "see": []},
-    "api/simulation": {"start": None, "see": []},
-    "api/classical": {"start": None, "see": []},
-    "api/controller": {"start": None, "see": []},
     "api/errors": {"start": None, "see": []},
+    "api/simulation": {
+        "start": "targets/transmons/tutorials/coherence",
+        "see": ["simulation/index", "user_guide/gpu_execution"],
+    },
+    "api/classical": {
+        "start": "targets/transmons/tutorials/classical_calls",
+        "see": ["user_guide/classical_calls"],
+    },
+    "api/controller": {
+        "start": "targets/transmons/tutorials/kernel_to_controller",
+        "see": ["user_guide/controller_backends", "user_guide/backend_program"],
+    },
     "api/compile": {
         "start": None,
         "see": ["user_guide/compilation", "user_guide/custom_passes", "architecture/mlir_passes"],
@@ -179,8 +188,11 @@ RELATED: dict[str, Entry] = {
         "start": "tutorials/calibration_database",
         "see": ["user_guide/compilation"],
     },
-    "api/kernel": {"start": None, "see": ["user_guide/kernels", "user_guide/compilation"]},
-    "api/ops": {"start": None, "see": ["user_guide/operations"]},
+    "api/kernel": {
+        "start": "tutorials/first_pulse_program",
+        "see": ["user_guide/kernels", "user_guide/compilation"],
+    },
+    "api/ops": {"start": "tutorials/first_pulse_program", "see": ["user_guide/operations"]},
     "api/viz": {"start": None, "see": ["user_guide/compilation"]},
     "architecture/pipeline": {
         "start": None,
