@@ -2623,6 +2623,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A branch on a bit a loop carries waits for the readout it was read
+  from.** A value computed from a measurement and carried to the next
+  round of an `scf.for` (a bit read with `pulse.is_set`, say), or out of
+  the loop, had no time of its own, so a drive conditioned on it was placed
+  as if the bit were known at once: under asap, the drive of round k of a
+  loop that reads out for 64 cycles started at 40 * k, before the readout
+  of the round before ended at 64 * k. It now waits for that readout's end
+  and the feedback latency under every policy, as it does when the
+  measurement itself is carried.
 - **`OscillatorModel` and `TransmonModel` document their own energies.**
   Their `energies_hz` showed `SimulationModel`'s docstring, which says the
   levels are evenly spaced. Each now states its ladder,

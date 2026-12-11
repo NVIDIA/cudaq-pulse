@@ -587,6 +587,108 @@ static mlir::Value toneResult(mlir::Operation *op) {
   return {};
 }
 
+/// Whether the value `loop` carries at `index`, of a type with no time of
+/// its own, is computed from a measurement (a bit read with pulse.is_set,
+/// say), through what it starts from or what an iteration yields. It is
+/// then carried as a measurement is: ready once that measurement is. Not
+/// through a link or an answer.
+static bool carriesOutcome(mlir::scf::ForOp loop, unsigned index) {
+  if (isTimedType(loop.getResult(index).getType()))
+    return false;
+  llvm::SmallVector<mlir::Value, 8> todo{
+      loop.getInitArgs()[index],
+      loop.getBody()->getTerminator()->getOperand(index)};
+  llvm::DenseSet<mlir::Value> seen;
+  while (!todo.empty()) {
+    mlir::Value next = todo.pop_back_val();
+    if (mlir::isa<classical::LinkType>(next.getType()) ||
+        !seen.insert(next).second)
+      continue;
+    if (mlir::isa<pulse::MeasurementType>(next.getType()))
+      return true;
+    // A value another loop carries is what it starts from and what each
+    // iteration yields.
+    mlir::scf::ForOp inner;
+    unsigned at = 0;
+    if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(next)) {
+      inner =
+          mlir::dyn_cast<mlir::scf::ForOp>(argument.getOwner()->getParentOp());
+      if (!inner || argument.getArgNumber() == 0)
+        continue;
+      at = argument.getArgNumber() - 1;
+    } else {
+      mlir::Operation *def = next.getDefiningOp();
+      if (mlir::isa<classical::WaitOp>(def))
+        continue;
+      inner = mlir::dyn_cast<mlir::scf::ForOp>(def);
+      if (!inner) {
+        for (mlir::Value operand : def->getOperands())
+          todo.push_back(operand);
+        continue;
+      }
+      at = mlir::cast<mlir::OpResult>(next).getResultNumber();
+    }
+    todo.push_back(inner.getInitArgs()[at]);
+    todo.push_back(inner.getBody()->getTerminator()->getOperand(at));
+  }
+  return false;
+}
+
+/// Whether something other than arithmetic reads `start`, a value of no
+/// time of its own: a branch on it (an scf.if or an arith.select on it), or
+/// any other op. What reads it is followed through arithmetic, through what
+/// a loop or an if yields, and from one round of a loop to the next. A
+/// count of measured bits that only adds up to itself and leaves the loop
+/// unread is read by nothing: no op waits for it.
+static bool readByMore(mlir::Value start) {
+  llvm::SmallVector<mlir::Value, 8> todo{start};
+  llvm::DenseSet<mlir::Value> seen;
+  while (!todo.empty()) {
+    mlir::Value next = todo.pop_back_val();
+    if (!seen.insert(next).second)
+      continue;
+    for (mlir::OpOperand &use : next.getUses()) {
+      mlir::Operation *user = use.getOwner();
+      if (auto yield = mlir::dyn_cast<mlir::scf::YieldOp>(user)) {
+        unsigned at = use.getOperandNumber();
+        mlir::Operation *parent = yield->getParentOp();
+        if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(parent)) {
+          todo.push_back(loop.getRegionIterArgs()[at]);
+          todo.push_back(loop.getResult(at));
+        } else if (mlir::isa<mlir::scf::IfOp>(parent)) {
+          todo.push_back(parent->getResult(at));
+        } else {
+          return true;
+        }
+        continue;
+      }
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(user)) {
+        unsigned first = loop.getNumControlOperands();
+        if (use.getOperandNumber() < first)
+          return true;
+        unsigned at = use.getOperandNumber() - first;
+        todo.push_back(loop.getRegionIterArgs()[at]);
+        todo.push_back(loop.getResult(at));
+        continue;
+      }
+      if (mlir::isa<mlir::arith::SelectOp>(user) &&
+          use.getOperandNumber() != 0) {
+        todo.push_back(user->getResult(0));
+        continue;
+      }
+      if (mlir::isa_and_nonnull<mlir::arith::ArithDialect>(
+              user->getDialect()) &&
+          !mlir::isa<mlir::arith::SelectOp>(user)) {
+        for (mlir::Value result : user->getResults())
+          todo.push_back(result);
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /// How much later than scheduled the drive or readout `op` plays, by the
 /// delay `resources` gives its line: a tone is ready for its next pulse
 /// once its last one ends as played, so a tone played on lines of other
@@ -614,7 +716,9 @@ static int64_t lineDelayOf(mlir::Operation *op, const Resources &resources,
 /// its own. Without `throughAnswers`, neither is an answer: a call starts
 /// after what it sends (S10) and its answer is due later still, before any
 /// op of a branch on it starts (S12), so a branch on an answer is bounded
-/// by the answer alone.
+/// by the answer alone. A value a loop carries from a measurement
+/// (carriesOutcome), its argument or its result, is found as a carried
+/// measurement is.
 static void conditionMeasurements(mlir::Value value,
                                   llvm::SmallVectorImpl<mlir::Value> &found,
                                   llvm::DenseSet<mlir::Value> &seen,
@@ -632,8 +736,23 @@ static void conditionMeasurements(mlir::Value value,
       continue;
     }
     mlir::Operation *def = next.getDefiningOp();
-    if (!def || (!throughAnswers && mlir::isa<classical::WaitOp>(def)))
+    if (!def) {
+      auto argument = mlir::cast<mlir::BlockArgument>(next);
+      auto loop =
+          mlir::dyn_cast<mlir::scf::ForOp>(argument.getOwner()->getParentOp());
+      if (loop && argument.getArgNumber() > 0 &&
+          carriesOutcome(loop, argument.getArgNumber() - 1))
+        found.push_back(next);
       continue;
+    }
+    if (!throughAnswers && mlir::isa<classical::WaitOp>(def))
+      continue;
+    if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def))
+      if (carriesOutcome(loop,
+                         mlir::cast<mlir::OpResult>(next).getResultNumber())) {
+        found.push_back(next);
+        continue;
+      }
     for (mlir::Value operand : llvm::reverse(def->getOperands()))
       todo.push_back(operand);
   }
@@ -901,7 +1020,8 @@ static bool readsAnswerFromBefore(mlir::scf::ForOp loop) {
 
 /// The groups of `loop`'s carried values, or none when their independence
 /// cannot be shown: a carried call value other than a link, or a carried
-/// measurement the body reads; a call op that keeps state the values it
+/// measurement, or value computed from one, the body reads;
+/// a call op that keeps state the values it
 /// reads do not carry; a timed value other than a measurement from outside
 /// the loop read in it (other than through what it carries); a schedule
 /// block or another region op; a timed op that reads no carried value; or a
@@ -910,12 +1030,20 @@ static bool readsAnswerFromBefore(mlir::scf::ForOp loop) {
 /// relates.
 static std::shared_ptr<const LoopGroups> loopGroups(mlir::scf::ForOp loop) {
   unsigned n = loop.getNumRegionIterArgs();
-  for (mlir::Value arg : loop.getRegionIterArgs()) {
+  for (auto [index, arg] : llvm::enumerate(loop.getRegionIterArgs())) {
     mlir::Type type = arg.getType();
     if (mlir::isa<pulse::MeasurementType>(type)
             ? !arg.use_empty()
             : isTimedType(type) && !isLineType(type) &&
                   !mlir::isa<pulse::ToneType, classical::LinkType>(type))
+      return nullptr;
+    // A value computed from a measurement that a branch or another op
+    // reads; one only arithmetic reads (a count no op waits for) keeps the
+    // loop's groups.
+    if (!isTimedType(type) && !arg.use_empty() &&
+        carriesOutcome(loop, static_cast<unsigned>(index)) &&
+        (readByMore(arg) ||
+         readByMore(loop.getResult(static_cast<unsigned>(index)))))
       return nullptr;
   }
   // A call's state off its values: a barrier, a wait of a run-time length,
@@ -5249,6 +5377,15 @@ private:
     return readyAt.lookup(value);
   }
 
+  /// When a value a loop carries from a measurement (carriesOutcome) is
+  /// ready: once the measurements it is computed from are.
+  int64_t outcomeReady(mlir::Value value) const {
+    int64_t time = ready(value);
+    for (mlir::Value measurement : conditionMeasurements(value, false))
+      time = std::max(time, ready(measurement));
+    return time;
+  }
+
   /// On several controllers, the measurements a branch condition comes
   /// from, through answers, each with the controller that reads it out; and
   /// per such controller, the latest its outcomes may be ready by the
@@ -6322,8 +6459,18 @@ private:
         mlir::cast<mlir::scf::YieldOp>(loop.getBody()->getTerminator());
     llvm::SmallVector<Carried> kinds;
     llvm::SmallVector<int64_t> carried;
-    for (mlir::Value init : loop.getInitArgs()) {
-      kinds.push_back(carriedKind(init.getType(), isTimedType(init.getType())));
+    // The values carried from a measurement: ready once it is, and like a
+    // tone they keep their time through an iteration that sets none.
+    llvm::SmallVector<unsigned> outcomes;
+    for (auto [index, init] : llvm::enumerate(loop.getInitArgs())) {
+      bool timed = isTimedType(init.getType());
+      if (!timed && carriesOutcome(loop, static_cast<unsigned>(index))) {
+        outcomes.push_back(static_cast<unsigned>(index));
+        kinds.push_back(Carried::Tone);
+        carried.push_back(outcomeReady(init));
+        continue;
+      }
+      kinds.push_back(carriedKind(init.getType(), timed));
       carried.push_back(ready(init));
     }
     // Times the body reads from outside the loop; like the enclosing floor,
@@ -6415,6 +6562,8 @@ private:
       llvm::SmallVector<int64_t> next;
       for (mlir::Value value : yield.getOperands())
         next.push_back(ready(value));
+      for (unsigned index : outcomes)
+        next[index] = outcomeReady(yield.getOperand(index));
       int64_t thisEnd = iterationEnd;
       iterationEnd = std::max(savedEnd, iterationEnd);
       auto theseEnds = iterationEnds;
@@ -7671,11 +7820,21 @@ private:
     });
     llvm::SmallVector<Carried> kinds;
     llvm::SmallVector<int64_t> carried;
-    for (auto [arg, result] : llvm::zip(args, loop.getResults())) {
+    // The values carried from a measurement: each bounds the measurements
+    // it is computed from, as a carried measurement bounds itself.
+    llvm::SmallVector<unsigned> outcomes;
+    for (auto [index, arg, result] : llvm::enumerate(args, loop.getResults())) {
       mlir::Type type = result.getType();
       // A measurement the body reads is due by the next iteration's use of
       // it, so it moves with the loop, as a tone does, when that use moves.
       bool due = mlir::isa<pulse::MeasurementType>(type) && !arg.use_empty();
+      if (!isTimedType(type) &&
+          carriesOutcome(loop, static_cast<unsigned>(index))) {
+        outcomes.push_back(static_cast<unsigned>(index));
+        kinds.push_back(arg.use_empty() ? Carried::Untimed : Carried::Tone);
+        carried.push_back(lateOutcome(result));
+        continue;
+      }
       kinds.push_back(due ? Carried::Tone
                           : carriedKind(type, isLineType(type)));
       carried.push_back(late(result));
@@ -7722,6 +7881,8 @@ private:
         lateAt.erase(arg);
       for (auto [value, time] : llvm::zip(yield.getOperands(), carried))
         bound(value, time);
+      for (unsigned index : outcomes)
+        boundOutcome(yield.getOperand(index), carried[index]);
       auto ceilingsBefore = ceilings;
       auto heldCeilingsBefore = heldCeilings;
       auto linksBefore = linkLate;
@@ -7777,6 +7938,8 @@ private:
       llvm::SmallVector<int64_t> next;
       for (mlir::Value arg : args)
         next.push_back(late(arg));
+      for (unsigned index : outcomes)
+        next[index] = lateOutcome(args[index]);
 
       int64_t shift;
       bool shifted = uniformShift(carried, next, kinds, shift);
@@ -8056,6 +8219,8 @@ private:
     iteration.pop_back();
     for (auto [init, time] : llvm::zip(loop.getInitArgs(), carried))
       bound(init, time);
+    for (unsigned index : outcomes)
+      boundOutcome(loop.getInitArgs()[index], carried[index]);
     // Rounds an op of which came out more than a period apart are pinned
     // and the region scheduled again; where that cannot help, the forward
     // schedule, which keeps them so, stands.
@@ -8063,6 +8228,22 @@ private:
       if (!pinRounds(*stated, count, /*backward=*/true))
         roundsApart = true;
     return mlir::success();
+  }
+
+  /// The latest a value carried from a measurement (carriesOutcome) may be
+  /// ready: as for a measurement, nothing waits for one no branch reads.
+  int64_t lateOutcome(mlir::Value value) const {
+    auto it = lateAt.find(value);
+    return withGroups(value, it == lateAt.end() ? kNever : it->second);
+  }
+
+  /// Bound the measurements a value carried from them is computed from by
+  /// when it is needed.
+  void boundOutcome(mlir::Value value, int64_t time) {
+    if (time == kNever)
+      return;
+    for (mlir::Value measurement : conditionMeasurements(value, false))
+      bound(measurement, time);
   }
 
   mlir::LogicalResult backwardIf(mlir::scf::IfOp branch) {
