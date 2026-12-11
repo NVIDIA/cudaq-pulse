@@ -140,3 +140,57 @@ def test_threads_that_upgrade_one_guard_at_once_all_hold():
         thread.join()
     assert len(results) == 8 * (_guard.UPGRADE_AFTER + 2) and all(results)
     assert _is_generated(guard.check)
+
+
+_ZERO_LIST = [0.0, 1.0]
+_ZERO_DICT = {"amp": 0.0}
+
+
+def _reads_containers():
+    return _ZERO_LIST, _ZERO_DICT
+
+
+def test_negative_zero_in_containers_invalidates_all_guard_forms(monkeypatch):
+    for upgraded in (False, True):
+        guard = _guard.build_guard(_reads_containers)
+        if upgraded:
+            for _ in range(_guard.UPGRADE_AFTER):
+                guard.check()
+            assert _is_generated(guard.check)
+        assert _forms(guard) == (True, True, True)
+        try:
+            _ZERO_LIST[0] = -0.0
+            assert _forms(guard) == (False, False, False)
+        finally:
+            _ZERO_LIST[0] = 0.0
+        assert _forms(guard) == (True, True, True)
+
+
+def test_negative_zero_in_numpy_array_invalidates_all_guard_forms(monkeypatch):
+    try:
+        numpy = importlib.import_module("numpy")
+    except ModuleNotFoundError:
+        return
+    module = sys.modules[__name__]
+    arr = numpy.array([0.0, 1.0])
+    carr = numpy.array([complex(0.0, 0.0)])
+
+    def _reads_arrays():
+        return _ZERO_ARR, _ZERO_CARR  # noqa: F821
+
+    with monkeypatch.context() as m:
+        m.setattr(module, "_ZERO_ARR", arr, raising=False)
+        m.setattr(module, "_ZERO_CARR", carr, raising=False)
+        guard = _guard.build_guard(_reads_arrays)
+        for _ in range(_guard.UPGRADE_AFTER):
+            assert guard.check()
+        assert _is_generated(guard.check)
+        assert _forms(guard) == (True, True, True)
+
+        arr[0] = -0.0
+        assert _forms(guard) == (False, False, False)
+        arr[0] = 0.0
+        assert _forms(guard) == (True, True, True)
+
+        carr[0] = complex(-0.0, 0.0)
+        assert _forms(guard) == (False, False, False)

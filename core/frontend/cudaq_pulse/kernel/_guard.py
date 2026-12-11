@@ -22,6 +22,7 @@ from __future__ import annotations
 import builtins
 import copy
 import keyword
+import math
 import types
 import weakref
 from itertools import compress
@@ -115,20 +116,41 @@ def _item_snapshot(value: Any) -> Any | None:
     return snap if _same_contents(value, snap) else None
 
 
+# mark
 def _same_contents(value: Any, snapshot: Any) -> bool:
     if type(value) is not type(snapshot):
         return False
     if type(value).__name__ == "ndarray":
         if value.shape != snapshot.shape or value.dtype != snapshot.dtype:
             return False
-        if (value == snapshot).all():
-            return True
-        # NaN is not equal to itself: NaN in the same places is the same.
         if value.dtype.kind not in "fc":
-            return False
+            return bool((value == snapshot).all())
+        # NaN is not equal to itself: NaN in the same places is the same.
+
         import numpy
 
-        return bool(numpy.array_equal(value, snapshot, equal_nan=True))
+        if not numpy.array_equal(value, snapshot, equal_nan=True):
+            return False
+        if value.dtype.kind == "f":
+            return bool(numpy.array_equal(numpy.signbit(value), numpy.signbit(snapshot)))
+
+        # complex array dtype.kind =="c": signbit(doesn't accept complex directly)
+        return bool(
+            numpy.array_equal(numpy.signbit(value.real), numpy.signbit(snapshot.real))
+            and numpy.array_equal(numpy.signbit(value.imag), numpy.signbit(snapshot.imag))
+        )
+
+    if isinstance(value, float):
+        return (value == snapshot or (math.isnan(value) and math.isnan(snapshot))) and (
+            math.copysign(1.0, value) == math.copysign(1.0, snapshot)
+        )
+    if isinstance(value, complex):
+        return _same_contents(value.real, snapshot.real) and _same_contents(
+            value.imag, snapshot.imag
+        )
+
+    if isinstance(value, (list, tuple, dict)):
+        return _same_items(value, snapshot)
     try:
         return bool(value == snapshot)
     except Exception:
