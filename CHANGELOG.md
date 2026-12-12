@@ -2025,6 +2025,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **`Controller`, `ControlSystem`, and `CompileMetrics` print concise reprs.**
+  `Controller` and `ControlSystem` list only fields whose values differ from
+  their defaults (in field order, with `MappingProxyType` shown as `dict` so
+  plain instances round-trip through `eval`), and `CompileMetrics` prints a
+  single-line summary with two-decimal timings.
 - **`qs.qudits` prints a readable repr.** It reads `<17 qudits of
   transmon_surface17>` (`<0 qudits>` for a system with none), one line for any
   number of qudits, in place of Python's default `object at` text.

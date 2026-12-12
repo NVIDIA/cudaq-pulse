@@ -30,7 +30,7 @@ import os
 import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from functools import partial
 from itertools import repeat
 from operator import attrgetter, itemgetter, methodcaller
@@ -1072,6 +1072,32 @@ class Processor:
         return data
 
 
+def _non_default_repr(obj: Any) -> str:
+    """Repr naming only fields whose values differ from their defaults, in field order."""
+    parts: list[str] = []
+    for f in fields(obj):
+        if not f.repr:
+            continue
+        value = getattr(obj, f.name)
+        if f.default is not MISSING:
+            default = f.default
+            has_default = True
+        elif f.default_factory is not MISSING:
+            default = f.default_factory()
+            has_default = True
+        else:
+            has_default = False
+        if (
+            has_default
+            and isinstance(value, bool) == isinstance(default, bool)
+            and value == default
+        ):
+            continue
+        shown = dict(value) if isinstance(value, MappingProxyType) else value
+        parts.append(f"{f.name}={shown!r}")
+    return f"{type(obj).__name__}({', '.join(parts)})"
+
+
 @_dataclass_when_used(frozen=True)
 class Controller:
     """One controller: what it can play, its wiring and its processors;
@@ -1764,6 +1790,9 @@ class Controller:
         """Whether a rolled loop's body counts once against ``max_pulses``."""
         return self.supports is None or "loop" in self.supports
 
+    def __repr__(self) -> str:
+        return _non_default_repr(self)
+
 
 if not TYPE_CHECKING:
     # Controller(..., coupling_lines=...) (see Controller.coupling_lines):
@@ -2044,6 +2073,9 @@ class ControlSystem:
         # programs' exports: the _shared_lines module, or with a broadcast
         # line _broadcast_lines; set only then. Not a field.
         _shares = False
+
+    def __repr__(self) -> str:
+        return _non_default_repr(self)
 
     def __post_init__(self) -> None:
         from .compiler import _NO_DELAYS, _MachineModel
