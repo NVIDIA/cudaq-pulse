@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -1115,7 +1115,12 @@ def _target(spec: Any, problems: list[Problem], key: str = "name") -> _Descripti
 
 # *layout* as carrier indices, checked against *target* when it is known.
 def _layout(
-    layout: Any, target: _Description | None, name: str, problems: list[Problem]
+    layout: Any,
+    target: _Description | None,
+    name: str,
+    problems: list[Problem],
+    *,
+    rejected_qudit_indices: Set[int] = frozenset(),
 ) -> tuple[int, ...] | None:
     if isinstance(layout, (str, bytes)) or not isinstance(layout, Sequence):
         problems.append(
@@ -1141,7 +1146,7 @@ def _layout(
             )
             continue
         carrier: int = index(entry)
-        if known is not None and carrier not in known:
+        if known is not None and carrier not in known and carrier not in rejected_qudit_indices:
             problems.append(
                 Problem(
                     f"carrier {carrier} is not in quantum system {name!r} (it has "
@@ -1304,6 +1309,7 @@ def _checked(config: Mapping[str, Any], source: str, problems: list[Problem]) ->
     if built:
         spec = None
     control = config.get("control_system")
+    rejected_qudit_indices: Set[int] = frozenset()
     # A quantum system by name or built from keywords, without a format or a
     # control system, needs none of the system file machinery.
     if described is not None and control is None:
@@ -1311,13 +1317,17 @@ def _checked(config: Mapping[str, Any], source: str, problems: list[Problem]) ->
     elif "format" in config or built or control is not None:
         from ._system import _config_systems
 
-        target, control = _config_systems(config, source, problems, described)
+        target, control, rejected_qudit_indices = _config_systems(
+            config, source, problems, described
+        )
     else:
         target = _target(spec, problems)
     name = spec if isinstance(spec, str) else getattr(target, "name", "")
     layout = config.get("layout")
     if layout is not None:
-        layout = _layout(layout, target, name, problems)
+        layout = _layout(
+            layout, target, name, problems, rejected_qudit_indices=rejected_qudit_indices
+        )
     calibration = _calibration(config, problems)
     clock_ghz = config.get("clock_ghz")
     if clock_ghz is not None or (control is not None and control._needs_clock):

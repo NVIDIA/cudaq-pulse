@@ -2659,6 +2659,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **Qudit key errors in system files are reported once.** Misspelled keys
+  suggest the correct spelling, and missing required keys say what value
+  to give. A layout reference to a qudit rejected for a key error no
+  longer adds a second error for that qudit.
 - **`get_calibration` derives an unpublished amplitude at the Rabi rate the
   simulator drives with.** It left out the transition's matrix element, so
   a 1-2 `X` published without an amplitude on a transmon turned by sqrt(2)
