@@ -83,7 +83,22 @@ class KernelMap:
     ``error(ideal)``, ``leakage()`` and ``pauli_error(ideal)`` read the
     computational subspace, levels 0 and 1 of each qudit; *ideal* is a
     unitary on it or a gate of ``pulse.gates`` (``X``, ``X90``, ``Y``,
-    ``Y90``, ``Z``, ``S``, ``T`` on one qudit, ``CZ`` on two)."""
+    ``Y90``, ``Z``, ``S``, ``T`` on one qudit, ``CZ`` on two).
+
+    Example::
+
+        @pulse.kernel
+        def x_gate(qubit):
+            drive_line = get_drive_line(qubit)
+            drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+        system = pulse.quantum_system("transmon_surface17")
+        x_map = pulse.simulate_map(x_gate, system.qudits[0])
+        x_map.qudits, x_map.levels  # ((0,), (3,))
+        x_map([1, 0, 0])  # the 3 x 3 density matrix after one X from level 0
+        twice = x_map @ x_map  # the map of two X gates in a row
+        twice.error(np.eye(2))  # its error against the identity
+    """
 
     __slots__ = ("_superoperator", "levels", "qudits")
 
@@ -457,6 +472,19 @@ def simulate_map(
     different paths of outcomes, or sets it from a value known only at run
     time, is refused with ``UnsupportedError``, as is one that changes it on
     a branch when its measurements have more than 1024 paths of outcomes.
+
+    Example::
+
+        @pulse.kernel
+        def x_gate(qubit):
+            drive_line = get_drive_line(qubit)
+            drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+        system = pulse.quantum_system("transmon_surface17")
+        x_map = pulse.simulate_map(x_gate, system.qudits[0])  # 9 simulations
+        x_map.error(pulse.gates.X)  # 1 - the average gate fidelity, leakage counted
+        x_map.leakage()  # the population that leaves levels 0 and 1
+        x_map.pauli_error(pulse.gates.X)  # {"X": ..., "Y": ..., "Z": ...}
     """
     from ..compiler import ScheduledKernel
     from .simulate import simulate

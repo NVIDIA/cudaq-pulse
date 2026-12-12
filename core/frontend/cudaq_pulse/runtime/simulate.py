@@ -446,6 +446,17 @@ def simulate(
     ``simulate(program, *values)`` binds the values of its run-time float
     parameters as ``program.bind(values)`` does.
 
+    Example::
+
+        @pulse.kernel
+        def x_gate(qubit):
+            drive_line = get_drive_line(qubit)
+            drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+        system = pulse.quantum_system("transmon_surface17")
+        result = pulse.simulate(x_gate, system.qudits[0], initial_state=[1, 0, 0])
+        result.level_populations()  # levels 0, 1 and 2: nearly all in level 1
+
     Parameters
     ----------
     program:

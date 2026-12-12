@@ -34,6 +34,134 @@ services (``classical.emulation.emulate``). Both take the program that a
 controller backend takes; see :doc:`../tutorials/control_electronics` for
 that path.
 
+Maps of a program
+-----------------
+
+``pulse.simulate`` follows a program from one initial state.
+``pulse.simulate_map`` gives what one run of the program does to any state
+of its qudits: a ``KernelMap``. Reach for a map when the question is about
+the operation rather than one state: a gate's error against its ideal from
+one call, the population it leaks, the Pauli errors that follow it, two
+programs run one after the other, or the state after a run from any input.
+The kernel here is the calibrated X of ``transmon_surface17``:
+
+.. code-block:: python
+
+   import numpy as np
+
+   import cudaq_pulse as pulse
+
+
+   @pulse.kernel
+   def x_gate(qubit):
+       drive_line = get_drive_line(qubit)
+       drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+
+   system = pulse.quantum_system("transmon_surface17")
+   qubit = system.qudits[0]
+   x_map = pulse.simulate_map(x_gate, qubit)
+   print(x_map)
+   print(f"error {x_map.error(pulse.gates.X):.2e}, leakage {x_map.leakage():.2e}")
+   pauli = x_map.pauli_error(pulse.gates.X)
+   for label, p in pauli.items():
+       print(f"{label}: {p:.2e}")
+
+.. code-block:: text
+   :class: output
+
+   <KernelMap of qudits (0,) at levels (3,)>
+   error 7.57e-04, leakage 1.45e-04
+   X: 3.45e-04
+   Y: 3.05e-04
+   Z: 2.68e-04
+
+The map's figures read the computational subspace, levels 0 and 1 of each
+qudit; ``error`` and ``pauli_error`` take the ideal, a gate of
+``pulse.gates`` or a unitary on that subspace. ``leakage()`` is the mean
+population that leaves the subspace in one run, from its maximally mixed
+state. ``pauli_error(ideal)`` gives the probabilities of the Pauli errors
+that follow the ideal gate; with the identity's share, which is the process
+fidelity F_pro, they sum to 1 - L, L the leakage. ``error(ideal)`` is one
+minus the average gate fidelity F, with the leakage counted:
+``F = (d F_pro + 1 - L) / (d + 1)``, d = 2 for one qudit and 4 for two:
+
+.. code-block:: python
+
+   d = 2
+   leakage = x_map.leakage()
+   process = 1 - leakage - sum(pauli.values())
+   print(f"F_pro {process:.6f}, 1 - F {1 - (d * process + 1 - leakage) / (d + 1):.2e}")
+
+.. code-block:: text
+   :class: output
+
+   F_pro 0.998937, 1 - F 7.57e-04
+
+``second @ first`` is the map of *first* then *second*, on the same qudits
+at the same levels. A map is seen from the program's tones, so the maps of
+kernels run one after the other compose to the map of the whole program:
+two X gates composed are the map of a kernel that plays both pulses, close
+to the identity.
+
+.. code-block:: python
+
+   @pulse.kernel
+   def two_x(qubit):
+       drive_line = get_drive_line(qubit)
+       drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+       drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+
+   composed = x_map @ x_map
+   whole = pulse.simulate_map(two_x, qubit)
+   print(f"composed {composed.error(np.eye(2)):.2e}, whole {whole.error(np.eye(2)):.2e}")
+
+.. code-block:: text
+   :class: output
+
+   composed 1.41e-03, whole 1.41e-03
+
+A map called on a state, a vector or a density matrix over every simulated
+level, gives the density matrix after the run. Its populations are those
+``simulate`` gives from the same state; its phases are seen from the tones,
+where ``simulate`` reports each qudit in its own reference:
+
+.. code-block:: python
+
+   ground = [1, 0, 0]
+   by_map = np.diag(x_map(ground)).real
+   by_simulate = pulse.simulate(x_gate, qubit, initial_state=ground).level_populations()
+   for name, populations in (("map", by_map), ("simulate", by_simulate)):
+       print(f"{name}: " + ", ".join(f"{p:.4f}" for p in populations))
+
+.. code-block:: text
+   :class: output
+
+   map: 0.0007, 0.9992, 0.0001
+   simulate: 0.0007, 0.9992, 0.0001
+
+What a map costs, and what it refuses:
+
+- ``simulate_map`` builds the map from ``simulate`` of the program from
+  L**2 states, L the levels of its qudits multiplied together: 9
+  simulations for one transmon at three levels, 81 for two. ``levels``,
+  ``quantum_system``, ``backend``, ``dt_ns``, ``integrator`` and
+  ``dephasing`` mean what they mean for ``simulate``.
+- A measurement inside the program is kept unread: the map is that of the
+  run averaged over its outcomes. Each of the simulations follows every
+  path of outcomes, so the cost doubles with each measured round of a loop.
+- Each qudit's output is seen from the tone of the drive line that reaches
+  it, as that tone is at the end of the program. A program that changes the
+  tone on a branch of a measurement so that it ends differently on
+  different paths of outcomes, or sets it from a value known only at run
+  time, is refused with ``UnsupportedError`` before any simulation.
+
+:doc:`../targets/transmons/tutorials/coherence` reads the error of a gate
+from its map and shows a map's phases beside those ``simulate`` reports;
+:doc:`../api/simulation` is the reference of ``simulate_map`` and
+``KernelMap``.
+
 What is modeled
 ---------------
 
