@@ -126,53 +126,29 @@ A round to size
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      A storage mode of 20 levels and a two-level ancilla, coupled by a
-      residual ZZ of 1 MHz. The round displaces the storage while the
+      The shipped two-cat system ``cat_chain:2``: the storage ``C0`` and
+      the ancilla ``A01`` between the two cats, which each storage shifts
+      by 1 MHz per photon. The round displaces the storage while the
       ancilla takes its first quarter turn, waits for the storage's
       photon-number parity to turn the ancilla, turns it again and reads
-      the ancilla out, then flips the ancilla back if it read 1. The
-      numbers are illustrative, not those of a device:
+      the ancilla out, then flips the ancilla back if it read 1:
 
       .. code-block:: python
 
          import math
 
          import cudaq_pulse as pulse
-         from cudaq_pulse.quantum_systems import (
-             MicrowaveDrive,
-             OscillatorModel,
-             PhysicalQudit,
-             ResidualZZ,
-         )
          from cudaq_pulse.summary import summary
 
-         system = pulse.quantum_system(
-             name="mode-and-ancilla",
-             qudits={
-                 0: PhysicalQudit(
-                     0,
-                     4.0e9,
-                     1000.0,
-                     2000.0,
-                     label="storage",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 ),
-                 1: PhysicalQudit(
-                     1,
-                     5.0e9,
-                     50.0,
-                     30.0,
-                     anharmonicity_hz=-200.0e6,
-                     label="ancilla",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 ),
-             },
-             residual_zz=[ResidualZZ((0, 1), 1.0e6)],
-             model=OscillatorModel(levels={0: 20, 1: 2}),
-         )
+         system = pulse.quantum_system("cat_chain:2")
          names = {q.index: q.label for q in system.physical_qudits.values()}
-         storage, ancilla = system.qudit("storage"), system.qudit("ancilla")
+         storage, ancilla = system.qudit("C0"), system.qudit("A01")
          quarter_ns, wait_ns = 20.0, 480.0
+         # A quarter turn of the ancilla: amplitude times scale times time.
+         ancilla_drive = system.physical_qudits[ancilla.index].drive
+         assert ancilla_drive is not None
+         assert ancilla_drive.amplitude_scale_rad_per_ns is not None
+         scale: float = ancilla_drive.amplitude_scale_rad_per_ns
 
 
          @pulse.kernel
@@ -180,7 +156,7 @@ A round to size
              s = get_drive_line(mode)
              d = get_drive_line(aux)
              r = get_readout_line(aux)
-             rate = (math.pi / 2) / quarter_ns
+             rate = (math.pi / 2) / quarter_ns / scale
              quarter = square(quarter_ns * pulse.ns, rate)
 
              drive(s, square(40 * pulse.ns, 0.05))
@@ -304,7 +280,7 @@ and, per resource, a tuple of small dicts.
          :class: output
 
          780 ns, 6 operations
-         1560 cycles at 2.0 GHz
+         780 cycles at 1.0 GHz
          5 pulses on 3 lines
 
    .. tab-item:: Neutral Atoms
@@ -400,12 +376,12 @@ would hold.
       .. code-block:: text
          :class: output
 
-         storage drive   1 pulses, busy  80, idle 1480, 1 tone, 80 samples
-         ancilla drive   3 pulses, busy 160, idle 1400, 1 tone, 120 samples
-         ancilla readout 1 pulses, busy 400, idle 1160, 1 tone, 400 samples
+         C0 drive        1 pulses, busy  40, idle  740, 1 tone, 40 samples
+         A01 drive       3 pulses, busy  80, idle  700, 1 tone, 60 samples
+         A01 readout     1 pulses, busy 200, idle  580, 1 tone, 200 samples
 
       .. themed-figure:: figures/resources_parity.svg
-         :alt: Bars for each line of the cat-qubit parity round, the length of the round, 780 ns: the busy part solid, the idle part hatched. storage drive busy 40 ns in 1 pulse; ancilla drive busy 80 ns in 3 pulses; ancilla readout busy 200 ns in 1 pulse. Every line is idle for most of the round.
+         :alt: Bars for each line of the cat-qubit parity round, the length of the round, 780 ns: the busy part solid, the idle part hatched. C0 drive busy 40 ns in 1 pulse; A01 drive busy 80 ns in 3 pulses; A01 readout busy 200 ns in 1 pulse. Every line is idle for most of the round.
          :width: 100%
 
          Each line's busy and idle time in one parity round, from ``row["lines"]``.
@@ -416,8 +392,8 @@ would hold.
         pulses on a line; the wait in which the storage's parity turns the
         ancilla is idle time.
       - Waveform samples count each distinct shape once, at any amplitude:
-        the ancilla's two quarter turns share a 40-sample shape, and its
-        flip is another of 80.
+        the ancilla's two quarter turns share a 20-sample shape, and its
+        flip is another of 40.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -511,7 +487,7 @@ say what the limit costs:
          lanes = pulse.ControlSystem(max_concurrent_drives=1)
          one_lane = system.replace(control_system=lanes)
          limited = pulse.compile(check, quantum_system=one_lane, schedule="rcp")
-         handles = one_lane.qudit("storage"), one_lane.qudit("ancilla")
+         handles = one_lane.qudit("C0"), one_lane.qudit("A01")
          row_two = summary(limited.lower(*handles))
 
          print(row["lanes"]["drive"], row["duration_cycles"])
@@ -529,16 +505,16 @@ say what the limit costs:
       .. code-block:: text
          :class: output
 
-         {'peak': 2, 'most': None} 1560
-         {'peak': 1, 'most': 1} 1600
+         {'peak': 2, 'most': None} 780
+         {'peak': 1, 'most': 1} 800
          ['duration_cycles', 'lanes', 'lines']
-         storage drive {'idle_cycles': (1480, 1520)}
-         ancilla drive {'idle_cycles': (1400, 1440)}
-         ancilla readout {'idle_cycles': (1160, 1200)}
+         C0 drive {'idle_cycles': (740, 760)}
+         A01 drive {'idle_cycles': (700, 720)}
+         A01 readout {'idle_cycles': (580, 600)}
 
       What to notice: with one lane, the ancilla's quarter turn waits for
-      the storage's displacement, and the round is 40 cycles (20 ns)
-      longer. No line gets a pulse more; every line idles 40 cycles more.
+      the storage's displacement, and the round is 20 cycles (20 ns)
+      longer. No line gets a pulse more; every line idles 20 cycles more.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -632,10 +608,10 @@ compile's ``metrics.op_count`` counts the operations the program holds:
          :class: output
 
              1 rounds: 0.78 us, 5 pulses, 19 operations held, loop periods []
-            10 rounds: 7.62 us, 50 pulses, 21 operations held, loop periods [1520]
-         10000 rounds: 7600.02 us, 50000 pulses, 21 operations held, loop periods [1520]
+            10 rounds: 7.62 us, 50 pulses, 21 operations held, loop periods [760]
+         10000 rounds: 7600.02 us, 50000 pulses, 21 operations held, loop periods [760]
 
-      A round in the loop is 1520 cycles, 40 fewer than one round alone:
+      A round in the loop is 760 cycles, 20 fewer than one round alone:
       the next round's displacement starts during this round's last flip.
 
    .. tab-item:: Neutral Atoms

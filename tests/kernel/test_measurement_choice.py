@@ -874,6 +874,92 @@ def test_a_chosen_reset_simulates_like_the_op_in_the_arms():
     np.testing.assert_allclose(rho, [[1, 0], [0, 0]], atol=1e-6)
 
 
+@pulse.classical(max_latency_ns=200)
+def _doubled(x: float) -> float:
+    return 2.0 * x
+
+
+@pulse.classical(max_latency_ns=2000)
+def _slow_doubled(x: float) -> float:
+    return 2.0 * x
+
+
+@pulse.kernel
+def sent_to_a_call(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    drive(d, square(40, _PI))
+    sync(d, r)
+    m = readout(r, square(100, 0.05))
+    x = _HALF_PI if m else 0.5 * _HALF_PI
+    sync(d, r)
+    a = _doubled.submit(x).result()
+    drive(d, square(40, a))
+
+
+@pulse.kernel
+def call_in_arms(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    drive(d, square(40, _PI))
+    sync(d, r)
+    m = readout(r, square(100, 0.05))
+    sync(d, r)
+    if m:
+        drive(d, square(40, _doubled.submit(_HALF_PI).result()))
+    else:
+        drive(d, square(40, _doubled.submit(0.5 * _HALF_PI).result()))
+
+
+@pulse.kernel
+def sent_with_a_timeout(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    x = 0.04 if m else 0.02
+    sync(d, r)
+    a = _slow_doubled.submit(x).result(timeout=100 * pulse.ns)[1]
+    drive(d, square(40, a))
+
+
+@pulse.kernel
+def timeout_in_arms(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    sync(d, r)
+    if m:
+        drive(d, square(40, _slow_doubled.submit(0.04).result(timeout=100 * pulse.ns)[1]))
+    else:
+        drive(d, square(40, _slow_doubled.submit(0.02).result(timeout=100 * pulse.ns)[1]))
+
+
+@pytest.mark.parametrize(
+    ("kernel", "reference"),
+    [(sent_to_a_call, call_in_arms), (sent_with_a_timeout, timeout_in_arms)],
+)
+def test_a_number_chosen_for_a_call_runs_like_the_call_in_the_arms(kernel, reference):
+    def report(k):
+        return [
+            (c.submit_cycles, c.due_cycles, c.taken_cycles) for c in _lower(k).classical_report()
+        ]
+
+    assert report(kernel) == report(reference)
+    assert None not in [taken for _, _, taken in report(kernel)]
+    assert _events(kernel) == _events(reference)
+    rho = _run(kernel, shots_count=200, seed=1).density_matrix
+    np.testing.assert_allclose(
+        rho, _run(reference, shots_count=200, seed=1).density_matrix, atol=1e-12
+    )
+
+
+def test_the_answer_to_a_chosen_number_drives():
+    # The pi pulse's readout chose the amplitude the call doubles into a
+    # second pi pulse, back to |0>.
+    rho = _run(sent_to_a_call, shots_count=200, seed=1).density_matrix
+    np.testing.assert_allclose(rho, [[1, 0], [0, 0]], atol=1e-6)
+
+
 # ── Rejected ─────────────────────────────────────────────────────────
 
 

@@ -105,11 +105,9 @@ def resources_parity(page) -> None:
     row, names = page["row"], page["names"]
     assert all(line["busy_cycles"] < row["duration_cycles"] / 2 for line in row["lines"])
     drive = next(
-        line
-        for line in row["lines"]
-        if line["role"] == "drive" and names[line["qudit"]] == "ancilla"
+        line for line in row["lines"] if line["role"] == "drive" and names[line["qudit"]] == "A01"
     )
-    assert (drive["pulses"], drive["waveform_samples"]) == (3, 40 + 80)
+    assert (drive["pulses"], drive["waveform_samples"]) == (3, 20 + 40)
     desc = _bars_desc("the cat-qubit parity round", row, names)
     save_themed(
         lambda p: _lines_figure(row, names, p, height_in=1.55),
@@ -204,7 +202,7 @@ def cat_claims(page) -> None:
     """The cat tab's notes: with one lane the quarter turn waits for the
     displacement; in a loop, a round's displacement starts during the last flip."""
     one_lane, limited = page["one_lane"], page["limited"]
-    program = limited.lower(one_lane.qudit("storage"), one_lane.qudit("ancilla"))
+    program = limited.lower(one_lane.qudit("C0"), one_lane.qudit("A01"))
     events = list(program.schedule)
     storage_line = next(e.line for e in events if e.kind == "drive" and e.qudit == 0)
     displacement = next(e for e in events if e.kind == "drive" and e.line == storage_line)
@@ -213,7 +211,11 @@ def cat_claims(page) -> None:
     many = page["rounds_of"].lower(10, page["storage"], page["ancilla"])
     loop = list(many.schedule)
     flips = [
-        e for e in loop if e.kind == "drive" and e.line != storage_line and e.duration_cycles == 80
+        e
+        for e in loop
+        if e.kind == "drive"
+        and e.line != storage_line
+        and e.duration_cycles == round(2 * page["quarter_ns"] * one_lane.clock_ghz)
     ]
     displacements = [e for e in loop if e.kind == "drive" and e.line == storage_line]
     assert flips[0].start < displacements[1].start < flips[0].end

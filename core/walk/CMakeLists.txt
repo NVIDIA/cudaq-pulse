@@ -44,6 +44,7 @@ target_link_libraries(_walk_native PRIVATE
   MLIRPass
   MLIRSCFDialect
   MLIRUBDialect
+  MLIRComplexDialect
 )
 
 set(_walk_dir "${CMAKE_BINARY_DIR}/python/cudaq_pulse/backends")

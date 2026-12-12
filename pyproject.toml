@@ -237,6 +237,7 @@ test-sources = [
     "benchmarks/perf_gate/cases.py",
     "benchmarks/classical/classical_calls.py",
     "examples/transmon/transmon_surface17_surface_code_cycle.py",
+    "examples/transmon/transmon_surface17_memory_gadgets.py",
 ]
 test-command = [
     # In a second, before the long run: the copy holds every file listed.
@@ -284,9 +285,10 @@ extend-exclude = ["build", ".cache", "docs/tutorials/scripts"]
 # Kernel DSL intrinsics: resolved while @pulse.kernel traces the body, never
 # bound at module scope.
 builtins = [
-  "cosine", "custom", "custom_samples", "drag", "drive", "gaussian",
-  "gaussian_square", "get_coupling_line", "get_drive_line", "get_move_line",
-  "get_readout_line", "move", "readout", "set_frequency", "set_phase",
+  "acquire", "cosine", "custom", "custom_samples", "derivative", "drag", "drive",
+  "gaussian", "gaussian_square", "get_coupling_line", "get_drive_line",
+  "get_move_line", "get_readout_line", "move", "probe", "readout", "set_frequency",
+  "set_phase",
   "shift_frequency", "shift_phase", "square", "sync", "tanh_ramp", "wait",
   "wf_add", "wf_mul", "wf_neg", "wf_scale", "wf_sub",
 ]

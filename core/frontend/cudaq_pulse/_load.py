@@ -109,7 +109,12 @@ def load(
     ``program.generic.parameters`` names them, ``program.arguments`` holds
     their numbers, and
     ``program.rebind({"amplitude": 0.3})`` gives the program with another
-    number, its schedule as it is. With *schedule*, ``rebind`` takes a new
+    number, its schedule as it is. A value argument may also be a
+    ``!pulse.waveform``: a waveform value, given as a list of floats, one
+    sample per cycle (an acquisition's weights, or samples of a shape). It
+    stays a parameter, its samples put in as ``pulse.custom_samples``, and
+    ``rebind`` takes a new list of the same length as it takes a number; a
+    list of another length sets a length. With *schedule*, ``rebind`` takes a new
     number for a value that sets a length too: the first such rebind reads
     the module as ``load`` does and keeps one parse of it (that value an
     argument of the function), and every later one, of the program or of a

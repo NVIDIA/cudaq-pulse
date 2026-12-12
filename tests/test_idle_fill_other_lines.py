@@ -368,7 +368,13 @@ def too_long_for_a_neighbour(q, window):
 @pytest.mark.parametrize(
     ("fill", "error", "message"),
     [
-        (reads_a_neighbour, pulse.CompilationError, r"fill reads_a_neighbour\(\) uses get_readout"),
+        (
+            # The kernel holds no readout line of the neighbour: an anchored
+            # fill plays only on lines the kernel holds.
+            reads_a_neighbour,
+            pulse.CompilationError,
+            r"fill reads_a_neighbour\(\) fetches a readout line the kernel does not hold",
+        ),
         (
             plays_its_tone_on_a_neighbour,
             pulse.CompilationError,

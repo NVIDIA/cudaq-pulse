@@ -27,6 +27,15 @@ add_dependencies(CudaqPulseDefinitions CudaqPulsePulseIncGen CudaqPulseClassical
 set_target_properties(CudaqPulseDefinitions PROPERTIES POSITION_INDEPENDENT_CODE ON)
 llvm_update_compile_flags(CudaqPulseDefinitions)
 
+# ProgramWindow.cpp, the same way: programWindow (ProgramWindow.h), which
+# cuts a program into the programs a controller runs back to back, and
+# pulse-program-window.
+set(LLVM_OPTIONAL_SOURCES BroadcastLines.cpp RunOutLoops.cpp Definitions.cpp ProgramWindow.cpp)
+add_library(CudaqPulseProgramWindow OBJECT ProgramWindow.cpp)
+add_dependencies(CudaqPulseProgramWindow CudaqPulsePulseIncGen CudaqPulseClassicalIncGen)
+set_target_properties(CudaqPulseProgramWindow PROPERTIES POSITION_INDEPENDENT_CODE ON)
+llvm_update_compile_flags(CudaqPulseProgramWindow)
+
 add_mlir_dialect_library(CudaqPulsePulseTransforms
   PulseVerify.cpp
   StatedPeriods.cpp

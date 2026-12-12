@@ -299,10 +299,16 @@ class _SymbolicNumber(_UndecidableComparisons):
 
     __slots__ = ()
 
+    # A pulse value is no number: Python then asks it, and the tracer reads
+    # an operator on a waveform as its waveform function.
     def _binary(self, op: str, other: Any) -> ParameterExpression:
+        if other.__class__ is IRValue:
+            return NotImplemented  # type: ignore[no-any-return]
         return ParameterExpression(op, self, other)
 
     def _rbinary(self, op: str, other: Any) -> ParameterExpression:
+        if other.__class__ is IRValue:
+            return NotImplemented  # type: ignore[no-any-return]
         return ParameterExpression(op, other, self)
 
     def __add__(self, other: Any) -> ParameterExpression:
@@ -687,8 +693,34 @@ def _operand_text(value: Any, text: str, level: int, plain: Callable[[Any], bool
     return text
 
 
+# The operator *symbol* of the pulse value *value* and *other*: on a
+# waveform, its waveform function (kernel/_acquire.py); on any other value,
+# none.
+def _operator(symbol: str, value: IRValue, other: Any) -> Any:
+    from ._acquire import traced_operator
+
+    return traced_operator(symbol, value, other)
+
+
 class IRValue(_UndecidableComparisons):
     __slots__ = ("vid", "vtype", "name", "chan")
+
+    def __add__(self, other: Any) -> Any:
+        return _operator("+", self, other)
+
+    def __sub__(self, other: Any) -> Any:
+        return _operator("-", self, other)
+
+    def __mul__(self, other: Any) -> Any:
+        return _operator("*", self, other)
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other: Any) -> Any:
+        return _operator("/", self, other)
+
+    def __neg__(self) -> Any:
+        return _operator("unary -", self, None)
 
     def __init__(self, vid: int, vtype: str, name: str = ""):
         self.vid = vid
@@ -748,6 +780,7 @@ OP_TABLE: dict[str, tuple[int, tuple[str, ...], tuple[str, ...] | None]] = {
     "custom_samples": (0, ("samples",), ("waveform",)),
     "drive": (3, (), ("drive_line", "tone")),
     "readout": (3, (), ("readout_line", "tone", "measurement")),
+    "probe": (3, (), ("readout_line", "tone", "probe")),
     "wait": (1, ("duration",), None),
     "sync": (-1, (), None),
     "shift_phase": (1, ("phase_rad",), ("tone",)),
@@ -759,14 +792,17 @@ OP_TABLE: dict[str, tuple[int, tuple[str, ...], tuple[str, ...] | None]] = {
     "wf_mul": (2, (), ("waveform",)),
     "wf_scale": (1, ("scale",), ("waveform",)),
     "wf_neg": (1, (), ("waveform",)),
+    "derivative": (1, (), ("waveform",)),
 }
 
 # Every op a kernel calls by name: those the tracer emits from their row
-# above, and get_coupling_line (one or more qudits), which
-# kernel/_coupling.py traces: the tracer builds nothing for it.
+# above, get_coupling_line (one or more qudits), which kernel/_coupling.py
+# traces, and acquire (a probe, an offset, weights and levels), which
+# kernel/_acquire.py traces: the tracer builds nothing for them.
 KERNEL_OPS: dict[str, tuple[int, tuple[str, ...], tuple[str, ...] | None]] = {
     **OP_TABLE,
     "get_coupling_line": (-1, (), ("coupling_line",)),
+    "acquire": (-1, (), ("measurement",)),
 }
 
 

@@ -774,6 +774,65 @@ def test_a_long_loop_of_calls_simulates_as_when_the_whole_program_is_bound_each_
         assert windows.times_ns == whole.times_ns
 
 
+class _Concrete:
+    """A scheduled kernel's module whose simulation module is a `_Bound`."""
+
+    def __init__(self, module: Any, sizes: list[int], whole: bool) -> None:
+        self._module, self._sizes, self._whole = module, sizes, whole
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._module, name)
+
+    def simulation_module(self, *args: Any) -> Any:
+        return _Bound(self._module.simulation_module(*args), self._sizes, self._whole)
+
+
+def _emulate_bound(monkeypatch, lowered, whole=False, **options):
+    from cudaq_pulse.classical import emulation
+
+    sizes: list[int] = []
+    concrete = type(lowered)._concrete
+    monkeypatch.setattr(
+        type(lowered), "_concrete", lambda self: _Concrete(concrete(self), sizes, whole)
+    )
+    try:
+        return emulation.emulate(lowered, **options), sizes
+    finally:
+        monkeypatch.undo()
+
+
+@pytest.mark.parametrize("schedule", ("asap", "alap"))
+def test_emulating_a_long_loop_of_calls_binds_each_answer_in_a_window(schedule, monkeypatch):
+    # As in simulation: the same few events at any number of rounds.
+    qs = _relaxing()
+    largest = {}
+    for rounds in (8, 64):
+        lowered = pulse.compile(_tracking(rounds), quantum_system=qs, schedule=schedule).lower(
+            qs.qudits[0]
+        )
+        _, sizes = _emulate_bound(monkeypatch, lowered, shots_count=2, seed=3, service_time="none")
+        assert len(sizes) >= rounds
+        largest[rounds] = max(sizes)
+    assert largest[64] == largest[8] < 16, largest
+
+
+@pytest.mark.parametrize("variant", ("variable", "blocking", "detuned"))
+@pytest.mark.parametrize("schedule", POLICIES)
+def test_a_long_loop_of_calls_emulates_as_when_the_whole_program_is_bound_each_time(
+    variant, schedule, monkeypatch
+):
+    qs = _relaxing()
+    lowered = pulse.compile(_tracking(12, variant), quantum_system=qs, schedule=schedule).lower(
+        qs.qudits[0]
+    )
+    options = {"shots_count": 4, "seed": 5, "service_time": "none"}
+    windows, _ = _emulate_bound(monkeypatch, lowered, **options)
+    whole, _ = _emulate_bound(monkeypatch, lowered, whole=True, **options)
+    assert windows.calls == whole.calls
+    assert windows.outcomes == whole.outcomes
+    assert windows.ends_ns == whole.ends_ns
+
+
 @pytest.mark.slow
 def test_simulating_a_long_loop_of_calls_does_the_same_work_per_round(monkeypatch):
     # Eight times the rounds, about eight times the work: the Python lines

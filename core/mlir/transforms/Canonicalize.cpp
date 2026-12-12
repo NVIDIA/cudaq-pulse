@@ -109,6 +109,19 @@ struct MergeAdjacentWaits : public mlir::OpRewritePattern<pulse::WaitOp> {
     std::optional<int64_t> b = plainWaitCycles(second);
     if (!a || !b)
       return mlir::failure();
+    // A tone change between them is made where the program reaches it on
+    // its tone's line, after the first wait: one wait of both lengths would
+    // move it before them.
+    for (mlir::Operation *op = first->getNextNode(); op != second;
+         op = op->getNextNode())
+      if (op->walk([](mlir::Operation *inner) {
+              return mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
+                               pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(
+                         inner)
+                         ? mlir::WalkResult::interrupt()
+                         : mlir::WalkResult::advance();
+            }).wasInterrupted())
+        return mlir::failure();
     rewriter.setInsertionPoint(second);
     // The first wait's location: the merged wait starts where it did.
     mlir::Location loc = first.getLoc();
@@ -137,8 +150,9 @@ struct InlineUntimedScheduleBlock
                   mlir::PatternRewriter &rewriter) const override {
     bool timed = block.getBody()
                      .walk([](mlir::Operation *op) {
-                       return mlir::isa<pulse::DriveOp, pulse::ReadoutOp,
-                                        pulse::WaitOp, pulse::MoveOp>(op)
+                       return pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
+                                             pulse::ProbeOp, pulse::WaitOp,
+                                             pulse::MoveOp>(op)
                                   ? mlir::WalkResult::interrupt()
                                   : mlir::WalkResult::advance();
                      })

@@ -61,6 +61,7 @@ import numpy as np
 from .._device import QuantumSystem, Qudit, _Handles
 from .._errors import InvalidTypeError, InvalidValueError, UnsupportedError, _count
 from .._units import Time
+from ..compiler import _COPIED_SLOTS, _copied_slots
 from .base import (
     Coupling,
     MicrowaveDrive,
@@ -951,13 +952,15 @@ def _rebuilt(
 def _rebound(lowered: ScheduledKernel, system: QuantumSystem) -> ScheduledKernel:
     """*lowered*, a view of the same module, for *system*."""
     view = lowered.__class__.__new__(lowered.__class__)
-    for cls in lowered.__class__.__mro__:
-        for name in cls.__dict__.get("__slots__", ()):
-            try:
-                value = getattr(lowered, name)
-            except AttributeError:
-                continue
-            object.__setattr__(view, name, value)
+    names = _COPIED_SLOTS.get(lowered.__class__)
+    if names is None:
+        names = _copied_slots(lowered.__class__)
+    for name in names:
+        try:
+            value = getattr(lowered, name)
+        except AttributeError:
+            continue
+        object.__setattr__(view, name, value)
     if hasattr(lowered, "__dict__"):
         vars(view).update(vars(lowered))
     view.quantum_system = system

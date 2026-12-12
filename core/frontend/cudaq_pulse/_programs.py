@@ -512,8 +512,6 @@ def _placed(view: ScheduledKernel) -> ScheduledKernel:
     from ._named_values import _copied
 
     for name in _copied(type(view)):
-        if name in ("__weakref__", "__dict__"):
-            continue
         try:
             setattr(made, name, getattr(view, name))
         except AttributeError:

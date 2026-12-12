@@ -8,6 +8,7 @@
 // `scf.for` body runs once per iteration.
 
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/Support/CheckedArithmetic.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -72,12 +73,12 @@ namespace {
 
 static bool isTimedOp(mlir::Operation *op) {
 #if PULSE_COUPLED
-  return mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                   pulse::MoveOp>(op) ||
+  return pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                        pulse::WaitOp, pulse::MoveOp>(op) ||
          (pulse::kCoupled && mlir::isa<pulse::DriveBasebandOp>(op));
 #else
-  return mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                   pulse::MoveOp>(op);
+  return pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                        pulse::WaitOp, pulse::MoveOp>(op);
 #endif
 }
 
@@ -521,14 +522,22 @@ private:
     llvm::DenseSet<mlir::Value> seen;
     conditionMeasurements(branch.getCondition(), measurements, seen);
     for (mlir::Value measurement : measurements)
-      if (auto readout = measurement.getDefiningOp<pulse::ReadoutOp>()) {
-        auto start = pulse::startCycles(readout);
-        auto duration = pulse::scheduledDuration(readout);
-        if (!start || !duration)
+      if (auto made =
+              pulse::makesMeasurement(measurement.getDefiningOp())
+                  ? measurement.getDefiningOp<pulse::MeasurementProducer>()
+                  : pulse::MeasurementProducer()) {
+        // Complete at its window's end: a readout's end, or an
+        // acquisition's offset and weights past its probe's start.
+        mlir::Operation *anchor = made.getAnchor();
+        auto start = anchor ? pulse::startCycles(anchor) : std::nullopt;
+        auto window = made.getWindowEndCycles();
+        if (mlir::isa<pulse::ReadoutOp>(made))
+          window = pulse::scheduledDuration(anchor);
+        if (!start || !window)
           continue;
         if (around.empty())
-          measured = std::max(measured, *start + *duration);
-        waitFor(readout, *start + *duration, savedReadouts);
+          measured = std::max(measured, *start + *window);
+        waitFor(anchor, *start + *window, savedReadouts);
       }
 
     auto before = lastEnd;
@@ -577,8 +586,8 @@ private:
   static std::optional<int64_t> cyclesOf(mlir::Operation *op) {
     if (auto drive = mlir::dyn_cast<pulse::DriveOp>(op))
       return pulse::waveformCycles(drive.getPulse());
-    if (auto readout = mlir::dyn_cast<pulse::ReadoutOp>(op))
-      return pulse::waveformCycles(readout.getPulse());
+    if (pulse::isOneOf<pulse::ReadoutOp, pulse::ProbeOp>(op))
+      return pulse::waveformCycles(op->getOperand(1));
 #if PULSE_COUPLED
     if (pulse::kCoupled)
       if (auto drive = mlir::dyn_cast<pulse::DriveBasebandOp>(op))
@@ -648,6 +657,8 @@ public:
       return checkMeasurement(op, isSet.getMeasurement());
     if (auto wait = mlir::dyn_cast<pulse::WaitOp>(op))
       return checkBounds(wait);
+    if (auto acquire = mlir::dyn_cast<pulse::AcquireOp>(op))
+      return checkWindow(acquire);
 #if PULSE_COUPLED
     if (auto drive = mlir::dyn_cast<pulse::DriveBasebandOp>(op))
       return checkReal(drive);
@@ -766,6 +777,8 @@ private:
                   : def;
     else if (auto negated = mlir::dyn_cast<pulse::PulseNegOp>(def))
       found = notKnownReal(negated.getPulse());
+    else if (auto taken = mlir::dyn_cast<pulse::PulseDerivativeOp>(def))
+      found = notKnownReal(taken.getPulse());
     // The map may have grown: look the op up again.
     complexOf[def] = found;
     return found;
@@ -858,8 +871,8 @@ private:
       length = lengthOf(def->getOperand(0));
       if (!length)
         length = lengthOf(def->getOperand(1));
-    } else if (mlir::isa_and_nonnull<pulse::PulseScaleOp, pulse::PulseNegOp>(
-                   def)) {
+    } else if (mlir::isa_and_nonnull<pulse::PulseScaleOp, pulse::PulseNegOp,
+                                     pulse::PulseDerivativeOp>(def)) {
       length = lengthOf(def->getOperand(0));
     } else {
       length = pulse::waveformCycles(waveform);
@@ -873,10 +886,11 @@ private:
   /// for the result of a loop that runs), a schedule block's operand and
   /// yielded value. A function argument is the caller's.
   void checkMeasurement(mlir::Operation *op, mlir::Value measurement) {
-    if (measurement.getDefiningOp<pulse::ReadoutOp>())
+    if (pulse::makesMeasurement(measurement.getDefiningOp()))
       return;
     if (mlir::Operation *wrong = sourceOtherThanReadout(measurement)) {
-      op->emitOpError("measurement must be produced by pulse.readout, got ")
+      op->emitOpError("measurement must be produced by pulse.readout or "
+                      "pulse.acquire, got ")
           << wrong->getName();
       hadError = true;
     }
@@ -925,11 +939,43 @@ private:
       } else if (auto block = mlir::dyn_cast<pulse::ScheduleBlockOp>(def))
         wrong =
             follow(block.getBody().front().getTerminator()->getOperand(index));
-      else if (!mlir::isa<pulse::ReadoutOp>(def))
+      else if (!pulse::makesMeasurement(def))
         wrong = def;
     }
     sources[measurement] = wrong;
     return wrong;
+  }
+
+  /// An acquisition's window starts at or after the program's first cycle
+  /// (once its probe is placed and its offset known), and lasts at least a
+  /// cycle.
+  void checkWindow(pulse::AcquireOp acquire) {
+    std::optional<int64_t> start = acquire.getWindowStartCycles();
+    std::optional<int64_t> end = acquire.getWindowEndCycles();
+    if (start && end && *end <= *start) {
+      acquire.emitOpError("weights must last at least one cycle");
+      hadError = true;
+      return;
+    }
+    mlir::Operation *probe = acquire.getAnchor();
+    std::optional<int64_t> probeStart =
+        probe ? pulse::startCycles(probe) : std::nullopt;
+    if (!start || !probeStart)
+      return;
+    std::optional<int64_t> from = llvm::checkedAdd(*probeStart, *start);
+    std::optional<int64_t> to =
+        end ? llvm::checkedAdd(*probeStart, *end) : from;
+    if (!from || !to) {
+      acquire.emitOpError("offset ")
+          << *start << " cycles puts the window outside the cycles an i64 "
+          << "counts: its probe starts at cycle " << *probeStart;
+      hadError = true;
+    } else if (*from < 0) {
+      acquire.emitOpError("window starts at cycle ")
+          << *from << ", before the program's first: its probe starts at cycle "
+          << *probeStart << " and the offset is " << *start;
+      hadError = true;
+    }
   }
 
   /// A variable wait whose length is a constant must be within its bounds.

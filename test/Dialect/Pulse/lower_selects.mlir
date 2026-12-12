@@ -197,3 +197,108 @@ func.func @selected_tone_frequency() {
   %d1, %t1 = pulse.drive %d, %wf, %tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
   return
 }
+
+// A number sent to a classical function: the call runs in each arm with
+// the ops up to the drive that drives its answer, so the future and the
+// answer stay in the arm that makes the call. The other line's waveform
+// and its drive read nothing of the call, and stay before the if.
+// CHECK-LABEL: func.func @sent_to_a_call
+// CHECK: = pulse.readout %
+// CHECK: = pulse.square %c40
+// CHECK-NEXT: pulse.drive
+// CHECK-NEXT: scf.if %{{.*}} -> (!classical.link, !pulse.drive_line, !pulse.tone)
+// CHECK-NEXT: classical.submit
+// CHECK-NEXT: classical.wait
+// CHECK-NEXT: pulse.square
+// CHECK-NEXT: pulse.drive
+// CHECK-NEXT: scf.yield
+// CHECK-NEXT: } else {
+// CHECK-NEXT: classical.submit
+// CHECK-NEXT: classical.wait
+// CHECK-NEXT: pulse.square
+// CHECK-NEXT: pulse.drive
+// CHECK-NEXT: scf.yield
+// CHECK-NEXT: }
+// CHECK-NEXT: pulse.drive
+// CHECK-NEXT: return
+classical.callable @doubled {dispatch_key = 2 : i64, device = 0 : i64,
+    args = ["f64"], results = ["f64"], latency_min_ns = 0.0,
+    latency_nominal_ns = 100.0, latency_max_ns = 100.0, mode = "bounded",
+    submit = "eager", dispatch_key_override}
+
+func.func @sent_to_a_call() {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %p = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %e, %u = pulse.get_drive_line %p : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+  %c40 = arith.constant 40 : i64
+  %c100 = arith.constant 100 : i64
+  %zero = arith.constant 0.0 : f64
+  %low = arith.constant 0.1 : f64
+  %high = arith.constant 0.2 : f64
+  %probe = pulse.square %c100, %low, %zero : i64, f64, f64 -> !pulse.waveform
+  %r1, %rt1, %m = pulse.readout %r, %probe, %rt, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+  %bit = pulse.is_set %m : !pulse.measurement -> i1
+  %x = arith.select %bit, %high, %low : f64
+  %l = classical.get_link {device = 0 : i64} : !classical.link
+  %l1, %h = classical.submit %l, @doubled(%x) : (f64) -> (!classical.link, !classical.future)
+  %other = pulse.square %c40, %low, %zero : i64, f64, f64 -> !pulse.waveform
+  %e1, %u1 = pulse.drive %e, %other, %u : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  %a = classical.wait %h, @doubled : f64
+  %wf = pulse.square %c40, %a, %zero : i64, f64, f64 -> !pulse.waveform
+  %d1, %t1 = pulse.drive %d, %wf, %t : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  %d2, %t2 = pulse.drive %d1, %other, %t1 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  return
+}
+
+// A drive and a readout on other qudits, written between the call and its
+// answer, read nothing of the call: each runs once, unconditionally, before
+// the if, as when written before the call. Only the call and the ops that
+// use its answer go into the arms.
+// CHECK-LABEL: func.func @unrelated_between_submit_and_wait
+// CHECK: = pulse.readout
+// CHECK-NOT: scf.if
+// CHECK: = pulse.drive
+// CHECK-NOT: scf.if
+// CHECK: = pulse.readout
+// CHECK-NEXT: scf.if %{{.*}} -> (!classical.link, !pulse.drive_line, !pulse.tone)
+// CHECK-NEXT: classical.submit
+// CHECK-NEXT: classical.wait
+// CHECK-NEXT: pulse.square
+// CHECK-NEXT: pulse.drive
+// CHECK-NEXT: scf.yield
+// CHECK-NEXT: } else {
+// CHECK-NEXT: classical.submit
+// CHECK-NEXT: classical.wait
+// CHECK-NEXT: pulse.square
+// CHECK-NEXT: pulse.drive
+// CHECK-NEXT: scf.yield
+// CHECK-NEXT: }
+// CHECK-NEXT: return
+func.func @unrelated_between_submit_and_wait() {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %p = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit
+  %o = pulse.qudit_alloc {qudit = 2 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %e, %u = pulse.get_drive_line %p : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+  %s, %st = pulse.get_readout_line %o : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+  %c40 = arith.constant 40 : i64
+  %c100 = arith.constant 100 : i64
+  %zero = arith.constant 0.0 : f64
+  %low = arith.constant 0.1 : f64
+  %high = arith.constant 0.2 : f64
+  %probe = pulse.square %c100, %low, %zero : i64, f64, f64 -> !pulse.waveform
+  %r1, %rt1, %m = pulse.readout %r, %probe, %rt, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+  %bit = pulse.is_set %m : !pulse.measurement -> i1
+  %x = arith.select %bit, %high, %low : f64
+  %l = classical.get_link {device = 0 : i64} : !classical.link
+  %l1, %h = classical.submit %l, @doubled(%x) : (f64) -> (!classical.link, !classical.future)
+  %e1, %u1 = pulse.drive %e, %probe, %u : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  %s1, %st1, %n = pulse.readout %s, %probe, %st, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+  %a = classical.wait %h, @doubled : f64
+  %wf = pulse.square %c40, %a, %zero : i64, f64, f64 -> !pulse.waveform
+  %d1, %t1 = pulse.drive %d, %wf, %t : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  return
+}

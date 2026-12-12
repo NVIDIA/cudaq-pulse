@@ -43,6 +43,9 @@ env:
   HELP_WANTED_MAX_HELD: "3"
   # Days an assigned issue may go without an open pull request from its holder.
   CLAIM_DAYS: "7"
+  # Pull requests opened before the limits started are grandfathered: the
+  # hourly check never comments on them.
+  LIMITS_SINCE: "2026-12-10T19:52:04Z"
 
 jobs:
   claims:
@@ -174,7 +177,9 @@ jobs:
 
             // Scheduled: check open pull requests that close tiered issues.
             const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', per_page: 100 });
+            const since = Date.parse(env.LIMITS_SINCE);
             for (const pr of prs) {
+              if (Date.parse(pr.created_at) < since) continue;
               const { repository } = await github.graphql(
                 `query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { pullRequest(number: $n) {
                    closingIssuesReferences(first: 10) { nodes { number state labels(first: 20) { nodes { name } } } } } } }`,

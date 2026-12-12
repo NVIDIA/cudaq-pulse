@@ -46,7 +46,7 @@ class MixedRates(PulseIREmitter):
         self._made = None
 
     def _emit_pulse_call(self, fname: str, call_args: list[Any]) -> tuple[Any, ...]:
-        if fname in ("drive", "readout") and len(call_args) > 1:
+        if fname in ("drive", "readout", "probe") and len(call_args) > 1:
             line, wave = call_args[0], call_args[1]
             if line.__class__ is IRValue and line.vtype in _LINES and wave.__class__ is IRValue:
                 again = for_line(self, fname, (_current(line), wave))[1]

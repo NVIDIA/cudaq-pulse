@@ -141,49 +141,40 @@ numbers of 16 bytes.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
+      The shipped two-cat system: the storage ``C0`` and the ancilla
+      ``A01`` that reads its parity. The round displaces the storage and
+      reads its parity through the ancilla:
+
       .. code-block:: python
 
          import math
 
          import cudaq_pulse as pulse
-         from cudaq_pulse.quantum_systems import (
-             MicrowaveDrive,
-             OscillatorModel,
-             PhysicalQudit,
-             ResidualZZ,
-             SimulationModel,
-         )
+         from cudaq_pulse.quantum_systems.cat import CatModel
 
-
-         def mode_and_ancilla(levels):
-             """A storage mode cut off at *levels* and a two-level ancilla."""
-             return pulse.quantum_system(
-                 name="mode-and-ancilla",
-                 qudits={
-                     0: PhysicalQudit(
-                         0,
-                         4.0e9,
-                         1000.0,
-                         2000.0,
-                         label="storage",
-                         drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                     ),
-                     1: PhysicalQudit(
-                         1,
-                         5.0e9,
-                         50.0,
-                         30.0,
-                         anharmonicity_hz=-200.0e6,
-                         label="ancilla",
-                         drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                     ),
-                 },
-                 residual_zz=[ResidualZZ((0, 1), 1.0e6)],
-                 model=OscillatorModel(levels={0: levels, 1: 2}),
-             )
-
-
+         system = pulse.quantum_system("cat_chain:2")
+         model = system.model
+         assert isinstance(model, CatModel)
+         names = {q.index: q.label for q in system.physical_qudits.values()}
          quarter_ns, wait_ns = 20.0, 480.0
+         # A quarter turn of the ancilla: amplitude times scale times time.
+         scale = system.drive_amplitude_scale(system.qudit("A01").index)
+         quarter_rate = (math.pi / 2) / quarter_ns / scale
+
+
+         def with_storage_levels(levels, buffer="modeled"):
+             """cat_chain:2 with the storage C0 cut off at *levels*."""
+             model = system.model
+             assert isinstance(model, CatModel)
+             kept = {q: model.levels_of(q) for q in system.physical_qudits}
+             return system.replace(
+                 model=CatModel(
+                     cats=model.cats,
+                     photons=model.photons,
+                     levels={**kept, 0: levels},
+                     buffer=buffer,
+                 )
+             )
 
 
          @pulse.kernel
@@ -191,7 +182,7 @@ numbers of 16 bytes.
              s = get_drive_line(mode)
              d = get_drive_line(aux)
              r = get_readout_line(aux)
-             quarter = square(quarter_ns * pulse.ns, (math.pi / 2) / quarter_ns)
+             quarter = square(quarter_ns * pulse.ns, quarter_rate)
 
              drive(s, square(40 * pulse.ns, 0.05))
              drive(d, quarter)
@@ -202,11 +193,7 @@ numbers of 16 bytes.
              readout(r, square(200 * pulse.ns, 0.05))
 
 
-         system = mode_and_ancilla(20)
-         names = {q.index: q.label for q in system.physical_qudits.values()}
-         program = check.lower(system.qudit("storage"), system.qudit("ancilla"))
-         model = system.model
-         assert isinstance(model, SimulationModel)
+         program = check.lower(system.qudit("C0"), system.qudit("A01"))
          dims = [model.levels_of(q) for q in program.qudits]
          dimension = math.prod(dims)
 
@@ -216,12 +203,61 @@ numbers of 16 bytes.
       .. code-block:: text
          :class: output
 
-         ['storage', 'ancilla'] [20, 2]
+         ['C0', 'A01'] [20, 2]
          40 dimensions, 0.0256 MB
 
       The storage's levels are a cut-off you choose. Its photon number
       must stay well below it: a coherent state of mean photon number 9
       already needs about 20 levels.
+
+      The round leaves the buffer ``B0`` alone, so it is not simulated. A
+      cat held by the pump drives the buffer and its coupling line too, and
+      the buffer joins the register, unless the model leaves it out
+      (``CatModel(..., buffer="eliminated")``, valid while the buffer loses
+      its photons much faster than the pump moves them):
+
+      .. code-block:: python
+
+         control, photons = system.couplings[0].control, model.photons
+         assert control is not None and isinstance(photons, float)  # one cat, one size
+         g2_hz = control(1.0)  # the pump at amplitude 1
+         # eps / 2 pi at amplitude 1
+         drive_hz = system.drive_amplitude_scale(system.qudit("B0").index) / 2 / (2 * math.pi) * 1e9
+         buffer_amplitude = -photons * g2_hz / drive_hz
+
+
+         @pulse.kernel
+         def hold(mode, buffer, pump: float, buffer_drive: float, duration):
+             mode_line, buffer_line = get_drive_line(mode), get_drive_line(buffer)
+             pump_line = get_coupling_line(mode, buffer)
+             sync(mode_line, buffer_line, pump_line)
+             drive(pump_line, square(duration, pump), tone=pump_line.tone)
+             drive(buffer_line, square(duration, buffer_drive))
+
+
+         c0, b0 = system.qudit("C0"), system.qudit("B0")
+         held = hold.lower(c0, b0, 1.0, buffer_amplitude, 200 * pulse.ns)
+         held_dims = [model.levels_of(q) for q in held.qudits]
+         print("buffer modeled:", [names[q] for q in held.qudits], held_dims)
+
+         reduced = with_storage_levels(20, buffer="eliminated")
+         r0, r1 = reduced.qudit("C0"), reduced.qudit("B0")
+         eliminated = pulse.simulate(
+             hold, r0, r1, 1.0, buffer_amplitude, 200 * pulse.ns
+         )
+         print("buffer eliminated:", list(eliminated.dims))
+
+      .. code-block:: text
+         :class: output
+
+         buffer modeled: ['C0', 'B0'] [20, 4]
+         buffer eliminated: [20]
+
+      What to notice: with the buffer modeled, the hold's register is the
+      storage and its buffer; left out, it is the storage alone, with the
+      buffer's effect on it as a loss of photon pairs. The other cat
+      programs of this page leave the buffer alone, so it is in none of
+      their registers.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -420,16 +456,14 @@ them on readouts alone, at 2 levels:
              r = get_readout_line(aux)
              d = get_drive_line(aux)
              for _ in range(n):
-                 drive(
-                     d, square(quarter_ns * pulse.ns, (math.pi / 2) / quarter_ns)
-                 )
+                 drive(d, square(quarter_ns * pulse.ns, quarter_rate))
                  sync(d, r)
                  readout(r, square(200 * pulse.ns, 0.05))
                  sync(d, r)
 
 
          for n in (1, 2, 3):
-             every = pulse.simulate(reads, system.qudit("ancilla"), n)
+             every = pulse.simulate(reads, system.qudit("A01"), n)
              print(n, "readouts:", len(every.branches), "branches")
 
       .. code-block:: text
@@ -567,19 +601,19 @@ faster than ``D * D``, as each step multiplies matrices of that size:
          @pulse.kernel
          def displace(mode):
              line = get_drive_line(mode)
-             drive(line, square(40 * pulse.ns, 0.05))
+             drive(line, square(40 * pulse.ns, 0.4))
              wait(line, 250 * pulse.ns)
 
 
          for levels in (10, 20, 40, 80):
-             mode = mode_and_ancilla(levels).qudit("storage")
+             mode = with_storage_levels(levels).qudit("C0")
              started = time.perf_counter()
              pulse.simulate(displace, mode)
              seconds = time.perf_counter() - started
              print(f"{levels} levels: {seconds:.3f} s")
 
       On a 128-core x86-64 Linux host with ``OMP_NUM_THREADS=2``, Python
-      3.12 and this page's build, on 2026-12-05, it printed (a 290 ns
+      3.12 and this page's build, on 2026-12-10, it printed (a 290 ns
       program, 5,800 steps):
 
       .. list-table::
@@ -591,16 +625,16 @@ faster than ``D * D``, as each step multiplies matrices of that size:
            - Seconds
          * - 10
            - 10
-           - 0.006
+           - 0.005
          * - 20
            - 20
-           - 0.120
+           - 0.129
          * - 40
            - 40
-           - 1.720
+           - 2.215
          * - 80
            - 80
-           - 8.677
+           - 12.968
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -662,7 +696,7 @@ faster than ``D * D``, as each step multiplies matrices of that size:
 These are one machine's times, not a promise: they move with the machine,
 its load and the number of threads NumPy uses. At the largest sizes in
 each table the time grows faster than ``D * D``: fifteenfold from 27 to 81
-dimensions, where ``D * D`` grows ninefold, and fivefold from 40 to 80,
+dimensions, where ``D * D`` grows ninefold, and sixfold from 40 to 80,
 where it grows fourfold.
 
 On a GPU
@@ -754,9 +788,9 @@ A state vector instead
 A pure state, a vector of ``D`` amplitudes, takes ``16 * D`` bytes, not
 ``16 * D * D``. Quantum trajectories evolve such vectors, one per shot,
 with jumps for decay, and average them. The library simulates density
-matrices today; trajectories are planned for the cat-qubit target (its
-status table, on :doc:`../targets/cat_qubits/target`). What a vector would
-take:
+matrices, and trajectories for a cat-qubit register above its model's
+``dense_up_to`` levels with the buffers modeled (the status table, on
+:doc:`../targets/cat_qubits/target`). What a vector would take:
 
 .. tab-set::
    :sync-group: target

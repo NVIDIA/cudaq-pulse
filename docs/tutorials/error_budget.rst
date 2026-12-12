@@ -143,49 +143,27 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      The storage mode loses one photon at a time at its ``t1_us`` of
-      1 ms; the ancilla has a T1 of 50 µs. The numbers are illustrative,
-      not those of a device:
+      Take the storage ``C0`` of the shipped two-cat system and the
+      ancilla ``A01`` that reads its parity. The storage loses one photon
+      at a time at its ``t1_us``, and the ancilla relaxes at its own. The
+      system's values are illustrative, of the order the public literature
+      reports, not those of a device:
 
       .. code-block:: python
 
          import math
 
          import cudaq_pulse as pulse
-         from cudaq_pulse.quantum_systems import (
-             MicrowaveDrive,
-             OscillatorModel,
-             PhysicalQudit,
-             ResidualZZ,
-         )
 
-         system = pulse.quantum_system(
-             name="mode-and-ancilla",
-             qudits={
-                 0: PhysicalQudit(
-                     0,
-                     4.0e9,
-                     1000.0,
-                     2000.0,
-                     label="storage",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 ),
-                 1: PhysicalQudit(
-                     1,
-                     5.0e9,
-                     50.0,
-                     30.0,
-                     anharmonicity_hz=-200.0e6,
-                     label="ancilla",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 ),
-             },
-             residual_zz=[ResidualZZ((0, 1), 1.0e6)],
-             model=OscillatorModel(levels={0: 20, 1: 2}),
-         )
+         system = pulse.quantum_system("cat_chain:2")
          names = {q.index: q.label for q in system.physical_qudits.values()}
-         storage, ancilla = system.qudit("storage"), system.qudit("ancilla")
+         storage, ancilla = system.qudit("C0"), system.qudit("A01")
+         for qudit in (storage, ancilla):
+             q = system.physical_qudits[qudit.index]
+             print(f"{q.label}: T1 {q.t1_us:g} us, T2* {q.t2_star_us:g} us")
          quarter_ns, wait_ns = 20.0, 480.0
+         # A quarter turn of the ancilla: amplitude times scale times time.
+         scale = system.drive_amplitude_scale(ancilla.index)
 
 
          @pulse.kernel
@@ -193,7 +171,7 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
              s = get_drive_line(mode)
              d = get_drive_line(aux)
              r = get_readout_line(aux)
-             rate = (math.pi / 2) / quarter_ns
+             rate = (math.pi / 2) / quarter_ns / scale
              quarter = square(quarter_ns * pulse.ns, rate)
 
              drive(s, square(40 * pulse.ns, 0.05))
@@ -215,9 +193,11 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
       .. code-block:: text
          :class: output
 
+         C0: T1 100 us, T2* 150 us
+         A01: T1 50 us, T2* 30 us
          qudit  loop  rounds  cycles  drive  readout  idle  idle %  exact     decay  dephasing
-             0     -       1    1560     80        0  1480    94.9    yes  7.40e-04   0.00e+00
-             1     -       1    1560     80      400  1080    69.2     no  1.07e-02   6.26e-03
+             0     -       1     780     40        0   740    94.9    yes  7.37e-03   6.16e-04
+             4     -       1     780     40      200   540    69.2     no  1.07e-02   6.26e-03
 
 What to notice: the rows say ``exact: no`` where a branch keeps the qudit
 busy for different lengths; ``exposure`` then counts the less busy arm, so
@@ -335,13 +315,15 @@ system's description:
                  + "".join(f" {part:9.2e}" for part in parts)
                  + f" {sum(parts):9.2e}"
              )
+         print(f"A01 / C0: {sum(rows['A01']) / sum(rows['C0']):.1f}")
 
       .. code-block:: text
          :class: output
 
          qudit       decay   dephase    pulses   readout       sum
-         storage  7.40e-04  0.00e+00  4.00e-05  0.00e+00  7.80e-04
-         ancilla  1.07e-02  6.26e-03  4.79e-03  0.00e+00  2.18e-02
+         C0       7.37e-03  6.16e-04  4.00e-04  0.00e+00  8.39e-03
+         A01      1.07e-02  6.26e-03  4.79e-03  2.00e-02  4.18e-02
+         A01 / C0: 5.0
 
       For the storage, ``decay`` is the probability that one photon is
       lost. A state of mean photon number ``n`` loses one about ``n`` times
@@ -349,14 +331,15 @@ system's description:
       budget grows with the cat's size.
 
       .. themed-figure:: figures/error_budget_parity.svg
-         :alt: One bar per qudit of the cat-qubit parity round, its error a round split into its parts: storage: idle decay 0.07%, idle dephasing 0.00%, pulse time, a bound 0.00%, readout 0.00%, 0.08% in all; ancilla: idle decay 1.07%, idle dephasing 0.63%, pulse time, a bound 0.48%, readout 0.00%, 2.18% in all.
+         :alt: One bar per qudit of the cat-qubit parity round, its error a round split into its parts: C0: idle decay 0.74%, idle dephasing 0.06%, pulse time, a bound 0.04%, readout 0.00%, 0.84% in all; A01: idle decay 1.07%, idle dephasing 0.63%, pulse time, a bound 0.48%, readout 2.00%, 4.18% in all.
          :width: 100%
 
          The storage's and the ancilla's error a round, from ``budget``.
 
-      What to notice: the ancilla's budget is almost thirty times the
-      storage's. This system states no readout errors, so its readout
-      column is 0.
+      What to notice: the ancilla's budget is about five times the
+      storage's, and its largest part is the readout: the larger of the
+      two readout errors the system states for the ancilla. The storage is
+      not read out, so its readout column is 0.
 
 A slower control system
 -----------------------
@@ -397,17 +380,13 @@ every qudit waits longer in it:
 
          for feedback_ns in (100, 400):
              controller = pulse.Controller(
-                 feedback_latency_cycles=round(2 * feedback_ns)
+                 feedback_latency_cycles=round(feedback_ns * system.clock_ghz)
              )
              slower = system.replace(
                  control_system=pulse.ControlSystem(controllers=[controller])
              )
-             longer = check.lower(
-                 slower.qudit("storage"), slower.qudit("ancilla")
-             )
-             mode = next(
-                 r for r in longer.exposure if names[r.qudit] == "storage"
-             )
+             longer = check.lower(slower.qudit("C0"), slower.qudit("A01"))
+             mode = next(r for r in longer.exposure if names[r.qudit] == "C0")
              print(
                  f"{feedback_ns} ns of feedback: {float(longer.duration):g} ns, "
                  f"storage decay {mode.decay:.2e}"
@@ -416,8 +395,8 @@ every qudit waits longer in it:
       .. code-block:: text
          :class: output
 
-         100 ns of feedback: 880 ns, storage decay 8.40e-04
-         400 ns of feedback: 1180 ns, storage decay 1.14e-03
+         100 ns of feedback: 880 ns, storage decay 8.36e-03
+         400 ns of feedback: 1180 ns, storage decay 1.13e-02
 
 Many rounds
 -----------
@@ -480,10 +459,11 @@ over ``N`` rounds, the chance that a qudit decays at least once is
 
          many = rounds_of.lower(100, storage, ancilla)
          for row in many.exposure:
-             if names[row.qudit] == "storage":
+             if names[row.qudit] == "C0":
                  at_least_once = 1 - (1 - row.decay) ** row.rounds
                  print(
-                     f"storage, loop {row.loop}: {row.rounds} rounds, "
+                     f"C0, loop {row.loop}: {row.rounds} rounds of "
+                     f"{row.cycles / system.clock_ghz:g} ns, "
                      f"{row.decay:.2e} a round, "
                      f"{at_least_once:.2f} at least once"
                  )
@@ -491,8 +471,8 @@ over ``N`` rounds, the chance that a qudit decays at least once is
       .. code-block:: text
          :class: output
 
-         storage, loop None: 1 rounds, 2.00e-05 a round, 0.00 at least once
-         storage, loop 0: 100 rounds, 7.20e-04 a round, 0.07 at least once
+         C0, loop None: 1 rounds of 20 ns, 2.00e-04 a round, 0.00 at least once
+         C0, loop 0: 100 rounds of 760 ns, 7.17e-03 a round, 0.51 at least once
 
       All 100 rounds are in the loop. The row outside it is the 20 ns the
       last round runs on past the loop's period.
@@ -564,7 +544,7 @@ wait a float sets, and compare:
          idle_cycles = next(
              r.idle_cycles
              for r in program.exposure
-             if names[r.qudit] == "storage"
+             if names[r.qudit] == "C0"
          )
          idle_ns = idle_cycles / system.clock_ghz
 
@@ -593,7 +573,7 @@ wait a float sets, and compare:
       .. code-block:: text
          :class: output
 
-         idle 740 ns: n x exposure 2.9589e-03, simulated 2.9591e-03
+         idle 740 ns: n x exposure 2.9491e-02, simulated 2.9491e-02
 
 What to notice: the idle error ``exposure`` computes is what the model
 evolves. ``exposure`` reads a wait a float sets at the call's own length,

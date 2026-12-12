@@ -123,6 +123,31 @@ def test_a_device_with_a_control_system_loads_no_heavy_module(tmp_path):
     assert _loaded(code, tmp_path) == []
 
 
+def test_an_idle_replacement_with_no_control_system_loads_no_control_systems(tmp_path):
+    # Only a control system makes a line with a name, which idle replacement
+    # looks for; with none, the control systems' module is not imported.
+    code = (
+        "import sys\nimport cudaq_pulse as p\n"
+        "@p.kernel\n"
+        "def held(a, b, cycles: int):\n"
+        "    da = get_drive_line(a)\n"
+        "    db = get_drive_line(b)\n"
+        "    sync(da, db)\n"
+        "    wait(da, cycles)\n"
+        "    sync(da, db)\n"
+        "@p.kernel\n"
+        "def fill(q, window: int):\n"
+        "    d = get_drive_line(q)\n"
+        "    drive(d, square(16, 0.1))\n"
+        "    wait(d, window - 16)\n"
+        "dev = p.quantum_system('transmon_surface17')\n"
+        "rule = p.IdleReplacement(fill, threshold=64)\n"
+        "low = p.compile(held).replace_idle(rule).lower(dev.qudits[0], dev.qudits[1], 400)\n"
+        "low.export_to_controller()\n"
+    )
+    assert _loaded(code, tmp_path, ("cudaq_pulse._system", "cudaq_pulse.classical._link")) == []
+
+
 def test_the_classical_call_helpers_load_neither_numpy_nor_ctypes(tmp_path):
     code = "import sys\nimport cudaq_pulse.runtime._calls\nimport cudaq_pulse.classical.wire\n"
     assert _loaded(code, tmp_path, ("numpy", "ctypes")) == []

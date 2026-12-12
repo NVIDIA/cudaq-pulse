@@ -20,11 +20,33 @@ import sys
 from . import __version__
 from .quantum_systems._registry import ENV_VAR, available_quantum_systems, make_quantum_system
 
+# One example of each built-in name that takes an argument after a colon.
+_ARGUMENT_EXAMPLES = {"transmon_lattice": "transmon_lattice:4", "atom_array": "atom_array:16"}
+
+
+def _quantum_system_epilog() -> str:
+    """The names ``--quantum-system`` takes, and one example per argument form.
+
+    The names are read when the parser is built, so a quantum system a plugin
+    registers is in the help too. An example is shown only for a name that is
+    registered, so the help never names one that is not.
+    """
+    names = available_quantum_systems()
+    examples = [example for name, example in _ARGUMENT_EXAMPLES.items() if name in names]
+    epilog = "quantum systems:\n  " + "\n  ".join(names)
+    if examples:
+        epilog += "\n\na name that takes an argument takes it after a colon:\n" + "\n".join(
+            f"  --quantum-system {example}" for example in examples
+        )
+    return epilog
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m cudaq_pulse",
         description="Run a Python script with a cudaq-pulse process quantum system.",
+        epilog=_quantum_system_epilog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--version",

@@ -913,13 +913,16 @@ class PhysicalQudit(_QuditFields):
     (``TransmonModel``).
     ``t1_us`` and ``t2_star_us`` are its T1 and Ramsey T2* in microseconds
     (0 is no decay), which the simulator applies by the law of a ladder
-    (level n decays to n - 1 at n / T1). A qudit may instead state them per
-    transition, both as mappings: ``t1_us={(1, 0): 50.0, (2, 1): 100.0}``
+    (level n decays to n - 1 at n / T1). A T2* (or ``t2_echo_us``) given as
+    a number and longer than 2 T1 is accepted, as a measured value may be
+    within its error, and simulated as 2 T1: no pure dephasing. A qudit may
+    instead state them per transition, both as mappings: ``t1_us={(1, 0): 50.0, (2, 1): 100.0}``
     gives each transition ``(from, to)`` its time (population moves from
     ``from`` to ``to`` at 1 / T; an upward rate is an entry like any other),
     and ``t2_star_us={(0, 1): 30.0, (1, 2): 20.0}`` gives each level pair
-    ``(lower, upper)`` the T2* of its coherence; ``t2_echo_us`` may be such
-    a mapping too. The simulator then applies exactly what is stated, a
+    ``(lower, upper)`` the T2* of its coherence, where a T2* longer than the
+    decays out of its two levels allow is an error; ``t2_echo_us`` may be
+    such a mapping too. The simulator then applies exactly what is stated, a
     group of levels that states every pair among them shares its noise, and
     a pair not stated dephases through the stated pairs that join its
     levels (the quantum systems guide, "Stating decay per transition").
@@ -2173,7 +2176,7 @@ class _Description:
 
     # _sited: the positions of a description's sites and its zones, set only
     # on one of a class made in quantum_systems/_sited.py.
-    __slots__ = (*_DESCRIPTION_FIELDS, "_sited", "__weakref__")
+    __slots__ = (*_DESCRIPTION_FIELDS, "_sited", "_made_by_model", "__weakref__")
 
     # Where its qudits can be (index -> position in um) and its named sets of
     # those places: none here; a description with sites is of a subclass made
@@ -2219,14 +2222,30 @@ class _Description:
     ) -> None:
         if not clock_ghz > 0:
             raise InvalidValueError(f"clock_ghz must be positive, got {clock_ghz}")
-        if isinstance(model, type) and issubclass(model, SimulationModel):
-            model = model()
-        elif model is not None and not isinstance(model, SimulationModel):
+        set_ = object.__setattr__
+        if isinstance(model, SimulationModel):
+            couples = model._couples
+        elif isinstance(model, type) and issubclass(model, SimulationModel):
+            made = model
+            try:
+                model = made()
+            except TypeError as error:
+                raise InvalidTypeError(
+                    f"model={made.__name__} is a class that needs arguments ({error}); "
+                    f"give an instance, as model={made.__name__}(...)"
+                ) from None
+            couples = model._couples
+        elif model is not None:
             raise InvalidTypeError(
                 "model must be a SimulationModel class or instance, such as TransmonModel, "
                 f"or None; got {model!r}"
             )
-        set_ = object.__setattr__
+        else:
+            couples = None
+        if couples is not None:
+            # The couplings whose operator the model decided, by index.
+            couplings, made_by_model = couples(couplings, qudits)
+            set_(self, "_made_by_model", made_by_model)
         set_(self, "name", name)
         set_(self, "qudits", MappingProxyType(dict(qudits)))
         set_(self, "couplings", tuple(couplings))
@@ -2275,6 +2294,20 @@ class _Description:
                 'qudit of a system with couplings at its dressed frequency, "bare" at its '
                 "frequency_hz"
             )
+        made_by_model = None
+        if self.model is not None and self.model._uncouples is not None:
+            # The couplings the model made, by identity: a new model starts
+            # from them as given; otherwise they stay the model's, wherever
+            # they are in the couplings given.
+            made_by_model = {id(self.couplings[i]) for i in getattr(self, "_made_by_model", ())}
+            couplings = changes.get("couplings", self.couplings)
+            if "model" in changes:
+                values["couplings"] = self.model._uncouples(
+                    couplings,
+                    [i for i, c in enumerate(couplings) if id(c) in made_by_model],
+                )
+                changes = {k: v for k, v in changes.items() if k != "couplings"}
+                made_by_model = None
         if "readout_crosstalk" in changes:
             made = _crossed(values, changes, frames)
         else:
@@ -2284,6 +2317,11 @@ class _Description:
             # default description.
             if frames == "bare" and _exchange_pairs(made):
                 made = _BareDescription(**values)
+        if made_by_model:
+            carried = {i for i, c in enumerate(made.couplings) if id(c) in made_by_model} | set(
+                getattr(made, "_made_by_model", ())
+            )
+            object.__setattr__(made, "_made_by_model", tuple(sorted(carried)))
         if not self.sites and any(q.site is not None for q in made.qudits.values()):
             # A qudit with a site on a system without sites: refused as
             # pulse.quantum_system(...) refuses it. A description with sites

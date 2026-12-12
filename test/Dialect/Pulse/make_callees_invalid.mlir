@@ -13,7 +13,7 @@ func.func private @unscheduled(%q: !pulse.qudit) {
 
 // -----
 
-// expected-error @+1 {{the definition flag takes a 'i1'; a definition takes qudits, f64 and i64}}
+// expected-error @+1 {{the definition flag takes a 'i1'; a definition takes qudits, f64, i64 and waveforms}}
 func.func private @flag(%b: i1, %q: !pulse.qudit) attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
   %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
   return

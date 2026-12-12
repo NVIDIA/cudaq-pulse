@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Complex/IR/Complex.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -149,6 +150,7 @@ int main(int argc, char **argv) {
   registry.insert<simulation::SimulationDialect>();
   registry.insert<mlir::func::FuncDialect>();
   registry.insert<mlir::arith::ArithDialect>();
+  registry.insert<mlir::complex::ComplexDialect>();
   registry.insert<mlir::scf::SCFDialect>();
   registry.insert<mlir::ub::UBDialect>();
   registry.insert<mlir::LLVM::LLVMDialect>();

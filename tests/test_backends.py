@@ -394,3 +394,35 @@ def test_an_empty_formats_still_reads_no_format():
             backends.get("text")
     finally:
         backends.unregister("text")
+
+
+def test_unknown_backend_suggests_close_name_and_register():
+    class TextBackend:
+        name = "text"
+
+    backends.register("text", TextBackend)
+    try:
+        with pytest.raises(backends.BackendNotFoundError) as caught:
+            backends.get("txt")
+    finally:
+        backends.unregister("text")
+
+    message = str(caught.value)
+    assert "did you mean 'text'?" in message
+    assert (
+        "install a backend that registers an entry point in the 'cudaq_pulse.backends' group, "
+        "or call backends.register(name, factory) in this process" in message
+    )
+
+
+def test_register_instance_hint_says_to_pass_a_class_or_factory():
+    class TextBackend:
+        name = "text"
+
+    with pytest.raises(pulse.InvalidTypeError) as caught:
+        backends.register("text2", TextBackend())  # type: ignore[arg-type]
+
+    assert (
+        "pass the backend's class, or a function that returns it, such as lambda: backend"
+        in str(caught.value)
+    )

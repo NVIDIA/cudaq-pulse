@@ -18,6 +18,7 @@ from ._emitter import (
     _TONE,
     _TYPE_WORDS,
     _WAVEFORM,
+    _WAVEFORMS,
     _describe,
     _find_choice,
     _Loop,
@@ -25,7 +26,7 @@ from ._emitter import (
     _unrolled_loops,
     _widest,
 )
-from .ir_builder import KERNEL_OPS, CompilationError, IRValue, SymbolicValueError
+from .ir_builder import KERNEL_OPS, OP_TABLE, CompilationError, IRValue, SymbolicValueError
 
 
 def unknown(
@@ -130,16 +131,18 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
     wanted = " or ".join(_TYPE_WORDS[t] for t in want)
     message = f"{fname}(): argument {index + 1} must be a {wanted}, got {_describe(value)}"
     vtype = value.vtype if value.__class__ is IRValue else None
-    play = fname in ("drive", "readout")
+    line_op = fname in ("drive", "readout", "probe")
     fix = ""
-    if play and index == 0 and vtype == "tone":
+    if line_op and index == 0 and vtype == "tone":
         fix = (
             f"the line comes first and the tone by keyword: {fname}(line, waveform) "
             f"or {fname}(line, waveform, tone=tone)"
         )
-    elif play and index == 2 and vtype in _LINE_TYPES:
+    elif line_op and index == 0 and vtype == "waveform":
+        fix = f"the line comes first: {fname}(line, waveform)"
+    elif line_op and index == 2 and vtype in _LINE_TYPES:
         fix = f"pass a tone, such as line.tone, not a line: {fname}(line, waveform, tone=tone)"
-    elif play and vtype in _LINE_TYPES:
+    elif line_op and vtype in _LINE_TYPES:
         fix = "drive() takes a drive line and readout() a readout line"
     elif vtype == "qref" and want in (
         ("drive_line",),
@@ -171,12 +174,77 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
     return CompilationError(message, code="wrong_argument", fix=fix)
 
 
-def play_arity_error(fname: str, count: int) -> CompilationError:
+# The waveform constructors whose wrong arguments name their parameters.
+_WAVEFORM_CONSTRUCTORS = _WAVEFORMS - {"custom"}
+
+
+def arity_error(
+    fname: str, value_count: int, params: tuple[str, ...], count: int
+) -> CompilationError:
+    """The error for op *fname*, which takes *value_count* values and the
+    attributes *params*, given *count* positional arguments."""
+    if fname in _WAVEFORM_CONSTRUCTORS:
+        return waveform_arity_error(fname, params, count)
+    return CompilationError(
+        f"{fname}: expected {value_count + len(params)} args, got {count}",
+        code="wrong_argument",
+    )
+
+
+def bind_error(fn: Any, kwargs: dict[str, Any], error: TypeError) -> CompilationError:
+    """The error for a call of *fn* whose arguments Python does not bind
+    (*error*): for a waveform constructor, its first unknown keyword, with
+    the closest of its parameters."""
+    name = getattr(fn, "__name__", fn)
+    if name in _WAVEFORM_CONSTRUCTORS:
+        from .. import ops
+
+        if getattr(ops, name) is fn:
+            unknown = unexpected_keyword(name, OP_TABLE[name][1], kwargs)
+            if unknown is not None:
+                return unknown
+    return CompilationError(f"{name}: {error}", code="wrong_argument")
+
+
+def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> CompilationError:
+    """The error for waveform *fname* given *count* positional arguments: its
+    call form, and the parameters missing or how many are extra."""
+    message = f"{fname}({', '.join(params)}) takes {len(params)} arguments, got {count}"
+    missing = params[count:]
+    if missing:
+        names = " and ".join((", ".join(missing[:-1]), missing[-1])) if missing[1:] else missing[0]
+        message += f": {names} {'are' if missing[1:] else 'is'} missing"
+    return CompilationError(message, code="wrong_argument")
+
+
+def unexpected_keyword(
+    fname: str, params: tuple[str, ...], kwargs: dict[str, Any]
+) -> CompilationError | None:
+    """The error for the first keyword of *kwargs* that waveform *fname* does
+    not take, with the closest of its *params*; None when it takes them all."""
+    for key in kwargs:
+        if key not in params:
+            message = f"{fname}() got an unexpected keyword argument {key!r}"
+            close = _closest(key, list(params))
+            if close is None:
+                return CompilationError(message, code="wrong_argument")
+            return CompilationError(
+                message,
+                code="wrong_argument",
+                fix=f"did you mean {close!r}?",
+                did_you_mean=close,
+                misspelled=key,
+            )
+    return None
+
+
+def line_op_arity_error(fname: str, count: int) -> CompilationError:
     """The error for *fname* (drive or readout) given *count* positional arguments."""
     message = (
         f"{fname}() takes a line and a waveform, and a tone only by keyword: "
-        f"{fname}(line, waveform) plays on the line's own tone, line.tone, and "
-        f"{fname}(line, waveform, tone=tone) on another; got {count} positional arguments"
+        f"{fname}(line, waveform) runs on the line's own tone, line.tone, and "
+        f"{fname}(line, waveform, tone=tone) on another; got {count} positional "
+        f"argument{'' if count == 1 else 's'}"
     )
     return CompilationError(message, code="wrong_argument")
 
@@ -360,14 +428,19 @@ def call_error(
 
 def unknown_op(emitter: Any, fname: str, call_args: list[Any]) -> tuple[Any, ...]:
     """What ``_emit_pulse_call`` does for a name the op table has not:
-    ``"subscript"`` is the read the tracer's loop hands over when Python
-    refused it (a dict keyed by qudit handles read with one of the kernel's
-    qudits gives the handle and its entry, ``_qudit_handles``); any other
-    name is an error."""
+    ``"acquire"`` is traced by kernel/_acquire.py; ``"subscript"`` is the
+    read the tracer's loop hands over when Python refused it (a dict keyed
+    by qudit handles read with one of the kernel's qudits gives the handle
+    and its entry, ``_qudit_handles``); any other name is an error."""
     if fname == "subscript":
         from ._qudit_handles import subscripted
 
         return subscripted(emitter, *call_args)
+    if fname == "acquire":
+        # Its arguments are not those of an op table row (kernel/_acquire.py).
+        from ._acquire import traced_acquire
+
+        return traced_acquire(emitter, call_args)
     raise CompilationError(f"unknown pulse op: {fname}", code="unknown_name")
 
 

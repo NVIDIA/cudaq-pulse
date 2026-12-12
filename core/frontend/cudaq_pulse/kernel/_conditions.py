@@ -648,22 +648,13 @@ _SYMBOLS = {
     "ixor": "^=",
 }
 
-_WAVEFORM_FUNCTIONS = {"+": "wf_add", "-": "wf_sub", "*": "wf_mul"}
 
-
-# What to call in place of the operator *symbol* given a waveform.
+# Why the operator *symbol* does not take a waveform (*lhs* or *rhs*).
 def _waveform_operator(symbol: str, lhs: Any, rhs: Any) -> str:
-    both = all(v.__class__ is IRValue and v.vtype == "waveform" for v in (lhs, rhs))
-    if both and symbol in _WAVEFORM_FUNCTIONS:
-        return (
-            "operators do not take waveforms; call "
-            f"{_WAVEFORM_FUNCTIONS[symbol]}(waveform, waveform)"
-        )
-    if not both and symbol == "*":
-        return "operators do not take waveforms; call wf_scale(waveform, number)"
+    del lhs, rhs
     return (
-        "operators do not take waveforms; the waveform functions are wf_scale, wf_add, "
-        "wf_sub, wf_mul and wf_neg"
+        f"a waveform takes no `{symbol}` with that operand; a waveform takes + and - with a "
+        "waveform, * with a waveform or a number, / by a number, and unary -"
     )
 
 

@@ -82,9 +82,16 @@ def report(trajectories: int, seed: int) -> dict:
     }
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--trajectories", type=int, default=400)
+    parser.add_argument("--trajectories", type=_positive_int, default=400)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--output", type=Path, help="write the JSON here (default: stdout)")
     parser.add_argument("--check", type=Path, help="compare with this JSON file instead")

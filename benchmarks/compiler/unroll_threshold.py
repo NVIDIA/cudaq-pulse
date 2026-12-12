@@ -15,6 +15,7 @@ where the ratio crosses 1.
 
 from __future__ import annotations
 
+import argparse
 import gc
 import statistics
 import sys
@@ -88,7 +89,12 @@ def measure(kernel, threshold, reps, simulate):
 
 
 def main() -> int:
-    simulate = "--no-sim" not in sys.argv
+    parser = argparse.ArgumentParser(
+        description="Rolled against unrolled loops: the measurement behind the unroll threshold.",
+    )
+    parser.add_argument("--no-sim", action="store_true", help="skip the simulation step")
+    args = parser.parse_args()
+    simulate = not args.no_sim
     print(
         f"{'calls':>5} {'trips':>5} {'size':>5} {'compile r/u ms':>16} {'simulate r/u ms':>18} {'u/r':>6}"
     )

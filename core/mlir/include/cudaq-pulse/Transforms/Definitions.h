@@ -4,7 +4,7 @@
 // The step from a calibration definition to the function a pulse.call runs.
 //
 // A calibration database holds each gate once, as a definition: a function
-// of the qudits it plays on (and of the f64 and i64 values it reads),
+// of the qudits it plays on (and of the f64, i64 and waveform values it reads),
 // scheduled on its own, that gets its lines from its qudits.
 //
 // clang-format off
@@ -63,8 +63,8 @@ struct QuditLines {
 /// `<name>.<digest>`. `lines` gives, for each qudit argument of the
 /// definition in order, the lines its controller has; empty, each has both.
 ///
-/// The callee takes the definition's f64 and i64 arguments in their order,
-/// then, for each qudit in order, its drive line and tone and then its
+/// The callee takes the definition's f64, i64 and waveform arguments in their
+/// order, then, for each qudit in order, its drive line and tone and then its
 /// readout line and tone, each where the definition gets that line, and
 /// last each coupling line the definition gets, in the order it gets them
 /// (pulse.get_coupling_line of its qudits; kCouplingQuditsAttr says which
@@ -96,9 +96,9 @@ struct QuditLines {
 /// module, and is left as it is. A definition is refused, with an error at
 /// it, unless it has one block, is scheduled (pulse.schedule_state =
 /// #pulse.schedule_state<timed>, each drive, readout, wait and change of a
-/// tone's phase or frequency placed), takes qudits, f64 and i64, returns
-/// nothing but measurements, gets one drive line and one readout line at
-/// most of each qudit it takes and at least one, uses a qudit for nothing
+/// tone's phase or frequency placed), takes qudits, f64, i64 and waveforms,
+/// returns nothing but measurements, gets one drive line and one readout line
+/// at most of each qudit it takes and at least one, uses a qudit for nothing
 /// else, gets no line its qudit's controller lacks, and holds drives,
 /// readouts, waits, syncs, changes of a tone's phase or frequency and the
 /// values they read, pulses on coupling lines (pulse.drive_baseband) among

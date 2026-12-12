@@ -350,17 +350,33 @@ Operations
   ``pulse.set_phase``, ``pulse.shift_frequency``, ``pulse.set_frequency``.
 - Waveforms: ``pulse.square``, ``pulse.gaussian``, ``pulse.gaussian_square``,
   ``pulse.drag``, ``pulse.cosine``, ``pulse.tanh_ramp``, ``pulse.custom``,
-  ``pulse.custom_samples``, and the element-wise ``pulse.add``,
-  ``pulse.sub``, ``pulse.mul``, ``pulse.scale`` and ``pulse.neg``.
+  ``pulse.custom_samples``, the element-wise ``pulse.add``,
+  ``pulse.sub``, ``pulse.mul``, ``pulse.scale`` (by a real factor, or a
+  complex one made with MLIR's ``complex.create`` or ``complex.constant``)
+  and ``pulse.neg``, and ``pulse.derivative``, the exact time derivative
+  of an analytic waveform: with a complex scale, the DRAG pulse
+  ``w + i beta dw/dt`` of any shape.
 - Playing: ``pulse.drive`` (on a drive line, or on a coupling line at its
   own tone, a ``pulse.tone`` marked ``pulse.coupling_tone``),
   ``pulse.drive_baseband`` (a waveform on a coupling line, with no tone),
-  ``pulse.readout``, ``pulse.move``.
+  ``pulse.readout``, ``pulse.probe`` (a probe pulse on a readout line that
+  acquisition windows anchor to), ``pulse.move``.
 - Timing: ``pulse.wait``, ``pulse.sync``, ``pulse.get_current_time``,
   ``pulse.timepoint_to_int``, ``pulse.timepoint_subtract``,
   ``pulse.duration_from_int``, ``pulse.duration_to_int``.
-- Measurements: ``pulse.is_set`` and ``pulse.outcome``, which feedback
-  branches on with ``scf.if``; ``pulse.leave_if``, which leaves a loop.
+- Measurements: ``pulse.readout`` makes one over its own pulse;
+  ``pulse.acquire`` makes one over a window of a ``pulse.probe``'s signal,
+  ``offset`` cycles from the probe's start (negative: before it) and as long
+  as its weights, discriminated by one row ``(a, b, c)`` per level. A
+  window sits on no line: windows may overlap one another, the probe, and
+  what the line plays next. Either measurement completes at its window's
+  end, and an op conditioned on it starts after that and the controller's
+  feedback latency; a shot lasts past the last window by the controller's
+  ``acquisition_stop_dead_cycles``. ``pulse.is_set`` and ``pulse.outcome``
+  read a measurement, and feedback branches on them with ``scf.if``;
+  ``pulse.leave_if`` leaves a loop. The controller export does not carry a
+  program that acquires: a backend reads it with
+  ``ScheduledKernel.detail()``.
 - Structure: ``pulse.schedule_block`` and its ``pulse.yield``, and
   ``pulse.call``.
 - IQ points: ``pulse.iq_acquire``, ``pulse.extract_iq``, ``pulse.create_iq``,

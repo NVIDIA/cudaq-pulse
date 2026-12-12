@@ -73,6 +73,25 @@ def test_the_close_name_suggested_is_the_one_difflib_picks():
         assert _closest(name, iter(candidates)) == (close[0] if close else None), (name, candidates)
 
 
+def test_the_repr_of_a_systems_qudits_names_the_system_and_the_count():
+    big = pulse.quantum_system("transmon_lattice:1000").qudits
+    assert "object at" not in repr(big)
+    assert len(repr(big)) < 60
+    assert repr(big[0:3]) == "Register([0, 1, 2])"
+
+
+@pytest.mark.level3
+def test_the_exact_repr_of_a_systems_qudits():
+    from cudaq_pulse._device import _Handles
+
+    assert (
+        repr(pulse.quantum_system(TRANSMON_SURFACE17).qudits) == "<17 qudits of transmon_surface17>"
+    )
+    one = pulse.quantum_system(name="one", qudits={0: PhysicalQudit(0, 5.0e9, 50.0, 30.0)})
+    assert repr(one.qudits) == "<1 qudit of one>"
+    assert repr(_Handles(())) == "<0 qudits>"
+
+
 def test_a_coupling_by_its_qudits():
     target = pulse.quantum_system(TRANSMON_SURFACE17)._description
     first = target.couplings[0]

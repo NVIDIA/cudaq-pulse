@@ -248,6 +248,11 @@ def takes_a_float(q, a: float):
     drive(d, square(8, a))
 
 
+@pulse.kernel
+def on_a_qudit(qudit):
+    drive(get_drive_line(qudit), square(20 * pulse.ns, 0.1))
+
+
 def _lower_with_a_str():
     takes_a_float.lower(pulse.quantum_system("transmon_lattice:1").qudits[0], "x")
 
@@ -285,8 +290,21 @@ def _lower_with_a_str():
             pulse.InvalidTypeError,
             "takes_a_float(): argument 'a' must be a real number, not str",
         ),
+        (
+            lambda: pulse.compile(on_a_qudit).mlir(),
+            None,
+            pulse.InvalidTypeError,
+            "on_a_qudit() is specialized on qudit; inspect one specialization with .lower(...)",
+        ),
     ],
-    ids=["compile-not-a-kernel", "kernel-not-a-function", "cache-size", "cache-size-env", "float"],
+    ids=[
+        "compile-not-a-kernel",
+        "kernel-not-a-function",
+        "cache-size",
+        "cache-size-env",
+        "float",
+        "compiled-view-specialized",
+    ],
 )
 def test_the_kernel_api_raises_pulse_errors_of_the_built_in_class(
     call, cache_size_env, error, message, monkeypatch
@@ -302,8 +320,7 @@ def test_the_kernel_api_raises_pulse_errors_of_the_built_in_class(
 BUILTIN_RAISES = {
     "_loops.py": 1,
     "compiler.py": 12,
-    "controller.py": 3,
-    "kernel/_kernel.py": 1,
+    "controller.py": 1,
 }
 
 

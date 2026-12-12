@@ -12,41 +12,17 @@ the page, not this file.
 import math
 
 import cudaq_pulse as pulse
-from cudaq_pulse.quantum_systems import (
-    MicrowaveDrive,
-    OscillatorModel,
-    PhysicalQudit,
-    ResidualZZ,
-)
 from cudaq_pulse.summary import summary
 
-system = pulse.quantum_system(
-    name="mode-and-ancilla",
-    qudits={
-        0: PhysicalQudit(
-            0,
-            4.0e9,
-            1000.0,
-            2000.0,
-            label="storage",
-            drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-        ),
-        1: PhysicalQudit(
-            1,
-            5.0e9,
-            50.0,
-            30.0,
-            anharmonicity_hz=-200.0e6,
-            label="ancilla",
-            drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-        ),
-    },
-    residual_zz=[ResidualZZ((0, 1), 1.0e6)],
-    model=OscillatorModel(levels={0: 20, 1: 2}),
-)
+system = pulse.quantum_system("cat_chain:2")
 names = {q.index: q.label for q in system.physical_qudits.values()}
-storage, ancilla = system.qudit("storage"), system.qudit("ancilla")
+storage, ancilla = system.qudit("C0"), system.qudit("A01")
 quarter_ns, wait_ns = 20.0, 480.0
+# A quarter turn of the ancilla: amplitude times scale times time.
+ancilla_drive = system.physical_qudits[ancilla.index].drive
+assert ancilla_drive is not None
+assert ancilla_drive.amplitude_scale_rad_per_ns is not None
+scale: float = ancilla_drive.amplitude_scale_rad_per_ns
 
 
 @pulse.kernel
@@ -54,7 +30,7 @@ def check(mode, aux):
     s = get_drive_line(mode)
     d = get_drive_line(aux)
     r = get_readout_line(aux)
-    rate = (math.pi / 2) / quarter_ns
+    rate = (math.pi / 2) / quarter_ns / scale
     quarter = square(quarter_ns * pulse.ns, rate)
 
     drive(s, square(40 * pulse.ns, 0.05))
@@ -83,7 +59,7 @@ print(row["pulses"], "pulses on", len(row["lines"]), "lines")
 
 # Prints:
 #   780 ns, 6 operations
-#   1560 cycles at 2.0 GHz
+#   780 cycles at 1.0 GHz
 #   5 pulses on 3 lines
 
 
@@ -98,16 +74,16 @@ for line in row["lines"]:
     )
 
 # Prints:
-#   storage drive   1 pulses, busy  80, idle 1480, 1 tone, 80 samples
-#   ancilla drive   3 pulses, busy 160, idle 1400, 1 tone, 120 samples
-#   ancilla readout 1 pulses, busy 400, idle 1160, 1 tone, 400 samples
+#   C0 drive        1 pulses, busy  40, idle  740, 1 tone, 40 samples
+#   A01 drive       3 pulses, busy  80, idle  700, 1 tone, 60 samples
+#   A01 readout     1 pulses, busy 200, idle  580, 1 tone, 200 samples
 
 
 # %% How many at once
 lanes = pulse.ControlSystem(max_concurrent_drives=1)
 one_lane = system.replace(control_system=lanes)
 limited = pulse.compile(check, quantum_system=one_lane, schedule="rcp")
-handles = one_lane.qudit("storage"), one_lane.qudit("ancilla")
+handles = one_lane.qudit("C0"), one_lane.qudit("A01")
 row_two = summary(limited.lower(*handles))
 
 print(row["lanes"]["drive"], row["duration_cycles"])
@@ -123,12 +99,12 @@ for before, after in zip(row["lines"], row_two["lines"]):
     print(names[before["qudit"]], before["role"], changed)
 
 # Prints:
-#   {'peak': 2, 'most': None} 1560
-#   {'peak': 1, 'most': 1} 1600
+#   {'peak': 2, 'most': None} 780
+#   {'peak': 1, 'most': 1} 800
 #   ['duration_cycles', 'lanes', 'lines']
-#   storage drive {'idle_cycles': (1480, 1520)}
-#   ancilla drive {'idle_cycles': (1400, 1440)}
-#   ancilla readout {'idle_cycles': (1160, 1200)}
+#   C0 drive {'idle_cycles': (740, 760)}
+#   A01 drive {'idle_cycles': (700, 720)}
+#   A01 readout {'idle_cycles': (580, 600)}
 
 
 # %% Many rounds
@@ -151,5 +127,5 @@ for rounds in (1, 10, 10_000):
 
 # Prints:
 #       1 rounds: 0.78 us, 5 pulses, 19 operations held, loop periods []
-#      10 rounds: 7.62 us, 50 pulses, 21 operations held, loop periods [1520]
-#   10000 rounds: 7600.02 us, 50000 pulses, 21 operations held, loop periods [1520]
+#      10 rounds: 7.62 us, 50 pulses, 21 operations held, loop periods [760]
+#   10000 rounds: 7600.02 us, 50000 pulses, 21 operations held, loop periods [760]

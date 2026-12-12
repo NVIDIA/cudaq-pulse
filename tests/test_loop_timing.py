@@ -143,3 +143,87 @@ def test_a_loop_of_no_rounds_holds_no_line(system):
     # of it is in the program, so no loop holds the line.
     assert not program.timing.loops
     assert "scf.for" not in program.mlir()
+
+
+_HELD_SYSTEM = (
+    "#pulse.control_system<clock_period_fs = 1000000, lines = ["
+    "#pulse.line<drive, qudits = [0], controller = 0{delay}>, "
+    "#pulse.line<readout, qudits = [0], controller = 0>], controllers = [#pulse.controller<>]>"
+)
+
+# A drive of 40 cycles from cycle 40 of a function 80 long: idle for its first 40.
+_IDLE_HEAD = """
+  func.func private @g(%l: !d, %t: !t) -> (!d, !t) attributes {pulse.length_cycles = 80 : i64,
+      pulse.schedule_state = #pulse.schedule_state<timed>} {
+    %n = arith.constant 40 : i64
+    %amp = arith.constant 0.2 : f64
+    %zero = arith.constant 0.0 : f64
+    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !w
+    %l1, %t1 = pulse.drive %l, %w, %t <{duration_cycles = 40 : i64, start_cycles = 40 : i64}>
+        : !d, !w, !t -> !d, !t
+    return %l1, %t1 : !d, !t
+  }"""
+
+_CALL_ROUND = """
+      %r:2 = pulse.call @g(%a0, %at0) : (!d, !t) -> (!d, !t)
+      scf.yield %r#0, %r#1 : !d, !t"""
+
+# A drive, then a phase change of its tone.
+_DRIVE_ROUND = """
+      %a1, %at1 = pulse.drive %a0, %w, %at0 : !d, !w, !t -> !d, !t
+      %c = arith.constant 0.5 : f64
+      %at2 = pulse.shift_phase %at1, %c : !t, f64 -> !t
+      scf.yield %a1, %at2 : !d, !t"""
+
+
+def _held_program(definitions: str, round_body: str, delay: int, period: int) -> str:
+    system = _HELD_SYSTEM.format(delay=f", delay_cycles = {delay}" if delay else "")
+    return f"""!d = !pulse.drive_line
+!t = !pulse.tone
+!w = !pulse.waveform
+module attributes {{pulse.control_system = {system}}} {{{definitions}
+  func.func @kernel() {{
+    %q = pulse.qudit_alloc {{qudit = 0 : i64}} : !pulse.qudit
+    %a, %at = pulse.get_drive_line %q : (!pulse.qudit) -> (!d, !t)
+    %n = arith.constant 40 : i64
+    %amp = arith.constant 0.2 : f64
+    %zero = arith.constant 0.0 : f64
+    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !w
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c3 = arith.constant 3 : index
+    %o:2 = scf.for %i = %c0 to %c3 step %c1
+        iter_args(%a0 = %a, %at0 = %at) -> (!d, !t) {{{round_body}
+    }} {{pulse.period_cycles = {period} : i64}}
+    return
+  }}
+}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("definitions", "round_body", "delay", "period", "held"),
+    [
+        pytest.param("", _DRIVE_ROUND, 0, 200, 40, id="drive-and-change"),
+        pytest.param("", _DRIVE_ROUND, 3, 200, 40, id="drive-and-change-delayed-line"),
+        pytest.param(_IDLE_HEAD, _CALL_ROUND, 0, 200, 40, id="call-idle-head"),
+        pytest.param(_IDLE_HEAD, _CALL_ROUND, 3, 200, 40, id="call-idle-head-delayed-line"),
+        pytest.param(_IDLE_HEAD, _CALL_ROUND, 0, 40, 40, id="call-idle-head-period-of-its-drive"),
+    ],
+)
+def test_held_cycles_count_only_the_cycles_a_round_holds_its_line(
+    definitions, round_body, delay, period, held
+):
+    """A round holds its line from its first op on the line to its last:
+    a line's delay moves both alike, and a call holds the line only where
+    the function it runs drives on it, not over the idle cycles before.
+    So a period of that many cycles is accepted, and pulse-verify keeps
+    the schedule."""
+    from cudaq_pulse._native import _cudaq_pulse_native as native
+
+    module = native.MLIRPipeline().parse_to_module(
+        _held_program(definitions, round_body, delay, period)
+    )
+    module.schedule("asap")
+    module.run_passes(["pulse-verify"])
+    assert [row[4] for row in module.loop_timings()] == [held]

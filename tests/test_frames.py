@@ -810,3 +810,21 @@ def test_a_tone_changed_before_the_loop_that_first_plays_it_has_the_written_out_
     assert [start for start, _ in kept] == [start for start, _ in written]
     assert [phase for _, phase in kept] == pytest.approx([phase for _, phase in written], abs=1e-9)
     assert kept[0] == (1001, 0.0)
+
+
+def test_merging_waits_leaves_a_tone_change_between_them_after_the_first():
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        drive(d, square(4, 0.1))
+        wait(d, 400)
+        shift_frequency(d.tone, 1e6)
+        wait(d, 500)
+        shift_frequency(d.tone, -1e6)
+        drive(d, square(4, 0.1))
+
+    passes = (*DEFAULT_PASSES, Pass.MERGE_WAITS)
+    program = pulse.compile(k, quantum_system=_DEV, passes=passes).lower(Q[0])
+    last = [e for e in program.export_to_controller()["events"] if e["kind"] == "drive"][-1]
+    # 1 MHz over the second wait only: 500 cycles of the 2 GHz clock, 250 ns.
+    assert last["phase_rad"] == pytest.approx(2 * math.pi * 1e6 * 250e-9)

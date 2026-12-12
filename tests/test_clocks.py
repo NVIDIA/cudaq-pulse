@@ -711,7 +711,7 @@ def test_a_reference_clock_divides_every_controller_clock_and_is_exported():
         pulse.compile(mixed, control_system=_machine(0.5, reference_clock_ghz=0.3)).lower(
             Q[0], Q[1]
         )
-    with pytest.raises(ValueError, match="must be positive"):
+    with pytest.raises(ValueError, match="must be a positive number"):
         ControlSystem(reference_clock_ghz=0.0)
     assert ControlSystem(reference_clock_ghz=0.5) != ControlSystem()
 

@@ -63,6 +63,21 @@ struct NeedsSimulationDialect : std::runtime_error {
 /// `context`, names the simulation dialect and `context` has not loaded it.
 void requireSimulationDialect(llvm::StringRef text, mlir::MLIRContext *context);
 
+/// Thrown where parsing text that names what a context registers only for a
+/// program that holds it (a probe, an acquisition, a derivative, a complex
+/// number, a coupling line or a move line; pulse::namesRegisteredApart)
+/// fails in a context that does not register it: the caller parses it again
+/// in one that does. A text is searched for those names only once it has
+/// failed to parse, so a program that names none is read as before they
+/// existed.
+struct NeedsRegisteredApart : std::runtime_error {
+  NeedsRegisteredApart();
+};
+
+/// Throws NeedsRegisteredApart if `text`, which did not parse in `context`,
+/// names what `context` does not register.
+void requireRegisteredApart(llvm::StringRef text, mlir::MLIRContext *context);
+
 /// The producer string of the bytecode this extension writes, a pickled
 /// module's and a copy's: it states the source of the Pulse, Classical and
 /// Simulation dialects the bytecode is written with

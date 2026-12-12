@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="255.03pt" height="138.81pt" viewBox="0 0 255.03 138.81" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">The levels of a storage mode</title>
- <desc id="desc">The 5 lowest of the 30 levels the simulator keeps for the storage mode, evenly spaced: every step is 4.000 GHz, the frequency the drive is tuned to, so a drive moves population up and down the whole ladder.</desc>
+ <desc id="desc">The 5 lowest of the 20 levels the simulator keeps for the storage mode, nearly evenly spaced: every step is 4.000 GHz, the frequency the drive is tuned to, less 10 kHz for each photon already there, so a drive moves population up and down the whole ladder.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -120,10 +120,10 @@ z
 " style="fill: #5b8c00; stroke: #5b8c00; stroke-width: 1.1; stroke-linecap: round"/>
    </g>
    <g id="text_6">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #5b8c00" x="165.91" y="115.42" transform="rotate(-0 165.91 115.42)">each step: 4.000 GHz</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #5b8c00" x="165.91" y="115.41" transform="rotate(-0 165.91 115.41)">each step: 4.000 GHz</text>
    </g>
    <g id="text_7">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="109.87" y="14.17" transform="rotate(-0 109.87 14.17)">... up to level 29</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #5c636a" x="109.87" y="14.17" transform="rotate(-0 109.87 14.17)">... up to level 19</text>
    </g>
   </g>
  </g>

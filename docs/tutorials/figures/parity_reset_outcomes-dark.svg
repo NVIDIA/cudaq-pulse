@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="489.24pt" height="105.83pt" viewBox="0 0 489.24 105.83" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">Before and after the ancilla's reset</title>
- <desc id="desc">The share of the parity measurement and reset's 1000 shots that read 1: 0.500 at the first readout, which reads the storage mode's parity, and 0.004 at the second, after the conditional pi pulse.</desc>
+ <desc id="desc">The share of the parity measurement and reset's 1000 shots that read 1: 0.503 at the first readout, which reads the storage mode's parity, and 0.019 at the second, after the conditional pi pulse.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -144,16 +144,16 @@ L 474.21 2.88
    </g>
    <g id="patch_3">
     <path d="M 72.45 26.48
-L 273.33 26.48
-L 273.33 6.15
+L 274.54 26.48
+L 274.54 6.15
 L 72.45 6.15
 z
 " clip-path="url(#p6566f88f30)" style="fill: #f06292; opacity: 0.85"/>
    </g>
    <g id="patch_4">
     <path d="M 72.45 71.67
-L 74.06 71.67
-L 74.06 51.34
+L 80.09 71.67
+L 80.09 51.34
 L 72.45 51.34
 z
 " clip-path="url(#p6566f88f30)" style="fill: #f06292; opacity: 0.85"/>
@@ -164,10 +164,10 @@ L 474.21 74.95
 " style="fill: none; stroke: #5a6066; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="text_10">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="278.33" y="18.40" transform="rotate(-0 278.33 18.40)">0.500</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="279.54" y="18.40" transform="rotate(-0 279.54 18.40)">0.503</text>
    </g>
    <g id="text_11">
-    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="79.06" y="63.58" transform="rotate(-0 79.06 63.58)">0.004</text>
+    <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="85.09" y="63.58" transform="rotate(-0 85.09 63.58)">0.019</text>
    </g>
   </g>
  </g>

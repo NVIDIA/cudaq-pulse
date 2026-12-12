@@ -21,6 +21,47 @@ is a phase or frequency change of a tone: ``shift_phase``, ``set_phase``,
    :local:
    :depth: 1
 
+.. _backend-program-detail:
+
+A program that acquires: ``detail()``
+-------------------------------------
+
+A program that measures with ``pulse.probe`` and ``pulse.acquire`` (a probe
+pulse, and acquisition windows anchored to it, each with its weights and
+discriminator) is not carried by the export: ``export_to_controller()``
+raises ``UnsupportedError``. A backend reads it, and may read any program,
+with ``ScheduledKernel.detail()``, which returns typed records from the walk
+the export runs: ``events``, each drive, readout and probe as a ``Pulse``
+(its line, qudit, start and length in cycles, waveform tree, and its tone's
+``frequency_hz`` and ``phase_rad`` as it starts), each wait as a ``Wait`` and
+each tone change no pulse takes as a ``ToneChange``; and ``acquisitions``, an
+``Acquisition`` per window: its ``probe``, ``offset_cycles``,
+``window_start_cycles`` and ``window_cycles``, ``weights`` (a waveform tree,
+as ``sample_waveform`` takes) and ``levels``, one row ``(a, b, c)`` per
+level, the level being the row with the largest ``a I + b Q + c`` for the
+integral ``I + i Q`` of the signal against the weights' conjugate,
+demodulated at the probe's tone. A threshold ``t`` on ``I`` is the rows
+``(0, 0, t)`` and ``(1, 0, 0)``. Each record's ``index`` is its event's place
+in the walk, which a condition's ``readouts`` name; an acquisition's
+``index`` is the kernel's number of its measurement, as
+``SimulationResult.measurements`` names it (its ``readout``), and with its
+probe's ``iteration`` it names one outcome. A probe's acquisitions are listed
+by ``index``. A branch on a window names its probe's event in its
+condition's ``readouts``, and the window in ``measurements``: in a program
+that holds a probe, each condition lists the kernel's numbers of the
+measurements it reads, which are the ``index`` of each window. Records are per occurrence, as format ``/1`` lists events.
+
+.. code-block:: python
+
+   from cudaq_pulse.controller import sample_waveform
+
+
+   def windows(program):
+       """Each window's start and its weights, sampled at sample midpoints."""
+       for window in program.detail().acquisitions:
+           weights = sample_waveform(window.weights, window.window_cycles, at=0.5)
+           yield window.window_start_cycles, weights  # the probe's start plus the offset
+
 .. _backend-program-exporting:
 
 Exporting a program
@@ -145,7 +186,9 @@ Drives and readouts also have:
 ``waveform``, ``amplitude``
     The waveform's expression, ``{"shape": "gaussian", "params":
     {"duration": ..., "amplitude": ..., "sigma": ...}}``, with ``scale``,
-    ``neg``, ``add``, ``sub`` and ``mul`` nodes over ``of``, and
+    ``neg``, ``add``, ``sub``, ``mul`` and ``derivative`` nodes over
+    ``of`` (a scale by a complex factor is written as the ``mul`` of the
+    waveform and a ``square`` of that factor), and
     ``samples`` for ``custom_samples`` (which ``custom()`` envelopes become
     when the kernel is traced), at the line's own rate (its controller's
     ``sample_rate_ghz``); and its overall complex amplitude,
@@ -158,9 +201,11 @@ Drives and readouts also have:
     ``drag``, ...) is its envelope at the start of that sample, ``k``
     samples from the pulse's start, as the simulator plays it; a
     ``custom()`` envelope was sampled at the middle of each sample when the
-    kernel was traced, and ``custom_samples`` are played as given. An
-    instrument that evaluates a shape at the middle of each sample plays
-    these samples with the shape delayed by half a sample.
+    kernel was traced, and ``custom_samples`` are played as given. A
+    backend whose instrument takes each sample at the middle of its period
+    samples a waveform there with ``sample_waveform(node, n, at=0.5)``:
+    held for its period, a sample taken at the middle matches the envelope
+    best, and the shape is not delayed by half a sample.
 ``frequency_hz``, ``phase_rad``
     The tone's frequency and its phase as the event starts, with every
     tone change and virtual Z before it applied and the phase a detuned

@@ -21,6 +21,13 @@
 // leaves a region copies the op that holds the region. Selects that are
 // left without uses are erased.
 //
+// An op that sends a request to a classical function is copied with the ops
+// after it, up to the last that takes the answer or computes from it: a
+// call's future and answers stay in the arm that makes the call, as in a
+// program that writes the call in both arms. Ops among them that read
+// nothing the copies make, such as a drive or readout on another line, move
+// before the if instead and run once, unconditionally.
+//
 // A function with a select carries `pulse.selected_values`: scheduling then
 // starts every op once all its operands are available, so an op that reads a
 // selected value, kept or copied into the arms, waits for the condition's
@@ -57,6 +64,12 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseTypes.h.inc"
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
+
+#include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalTypes.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
 #include <string>
 #include <vector>
@@ -281,6 +294,63 @@ private:
     return {};
   }
 
+  /// The ops that go into the arms with `anchor`, in their order, and the
+  /// values they make that stay there.
+  struct Copied {
+    llvm::SmallVector<mlir::Operation *, 1> ops;
+    llvm::DenseSet<mlir::Value> kept;
+  };
+
+  /// `anchor`, and when it makes a call's future, the ops after it in its
+  /// block up to the last that reads the future, an answer taken from it,
+  /// or what pure ops compute from those. Ops in that run that read
+  /// nothing the copied ops make, pure or not, are moved before `anchor`:
+  /// they do not depend on the call, so they stay one unconditional op.
+  Copied copiedWith(mlir::Operation *anchor) {
+    Copied copied;
+    copied.ops.push_back(anchor);
+    mlir::Block *block = anchor->getBlock();
+    mlir::Operation *last = anchor;
+    llvm::DenseSet<mlir::Value> made;
+    auto note = [&](mlir::Operation *op) {
+      bool computes = computesOnly(op) || mlir::isa<classical::WaitOp>(op);
+      for (mlir::Value result : op->getResults()) {
+        made.insert(result);
+        if (!computes && !mlir::isa<classical::FutureType>(result.getType()))
+          continue;
+        copied.kept.insert(result);
+        for (mlir::Operation *user : result.getUsers())
+          if (mlir::Operation *at = block->findAncestorOpInBlock(*user);
+              at && !at->hasTrait<mlir::OpTrait::IsTerminator>() &&
+              last->isBeforeInBlock(at))
+            last = at;
+      }
+    };
+    note(anchor);
+    llvm::SmallVector<mlir::Operation *> moved;
+    for (mlir::Operation *op = anchor->getNextNode();
+         op && last != anchor && !last->isBeforeInBlock(op);
+         op = op->getNextNode()) {
+      bool reads = false;
+      op->walk([&](mlir::Operation *inner) {
+        reads = llvm::any_of(inner->getOperands(), [&](mlir::Value operand) {
+          return made.contains(operand);
+        });
+        return reads ? mlir::WalkResult::interrupt()
+                     : mlir::WalkResult::advance();
+      });
+      if (!reads) {
+        moved.push_back(op);
+        continue;
+      }
+      copied.ops.push_back(op);
+      note(op);
+    }
+    for (mlir::Operation *op : moved)
+      op->moveBefore(anchor);
+    return copied;
+  }
+
   /// Copy `anchor` into both arms of an if on `select`'s condition, with
   /// the pure ops between them; each arm reads that arm's value instead.
   mlir::LogicalResult duplicate(mlir::Operation *anchor,
@@ -289,9 +359,25 @@ private:
     if (!condition)
       return mlir::failure();
     bool inside = anchor->isAncestor(select);
+    Copied copies = copiedWith(anchor);
     llvm::SetVector<mlir::Operation *> between;
     if (!inside)
-      collectBetween(anchor, select, between);
+      collectBetween(copies.ops, select, between);
+
+    // What the arms yield: the results an op after the copies reads, and
+    // those nothing reads but values that stay in the arms.
+    mlir::Block *block = anchor->getBlock();
+    llvm::SmallPtrSet<mlir::Operation *, 4> isCopy(copies.ops.begin(),
+                                                   copies.ops.end());
+    auto outside = [&](mlir::OpOperand &use) {
+      return !isCopy.contains(block->findAncestorOpInBlock(*use.getOwner()));
+    };
+    llvm::SmallVector<mlir::Value> leaving;
+    for (mlir::Operation *op : copies.ops)
+      for (mlir::Value result : op->getResults())
+        if (result.use_empty() ? !copies.kept.contains(result)
+                               : llvm::any_of(result.getUses(), outside))
+          leaving.push_back(result);
 
     mlir::OpBuilder builder(anchor);
     // A condition's measurement is tested where its if is, as an if on it
@@ -301,8 +387,8 @@ private:
       condition = pulse::IsSetOp::create(
           builder, isSet.getLoc(), builder.getI1Type(), isSet.getMeasurement());
     auto branch = mlir::scf::IfOp::create(builder, anchor->getLoc(),
-                                          anchor->getResultTypes(), condition,
-                                          /*withElseRegion=*/true);
+                                          mlir::ValueRange(leaving).getTypes(),
+                                          condition, /*withElseRegion=*/true);
     for (bool taken : {true, false}) {
       mlir::Block *arm = taken ? branch.thenBlock() : branch.elseBlock();
       if (!arm->empty())
@@ -315,25 +401,35 @@ private:
         mapping.map(select.getResult(), chosen);
       for (mlir::Operation *op : between)
         inArm.clone(*op, mapping);
-      mlir::Operation *copy = inArm.clone(*anchor, mapping);
+      for (mlir::Operation *op : copies.ops)
+        inArm.clone(*op, mapping);
       if (inside) {
         mlir::Value copied = mapping.lookup(select.getResult());
         copied.replaceAllUsesWith(mapping.lookupOrDefault(chosen));
         copied.getDefiningOp()->erase();
       }
-      mlir::scf::YieldOp::create(inArm, anchor->getLoc(), copy->getResults());
+      llvm::SmallVector<mlir::Value> yielded;
+      for (mlir::Value value : leaving)
+        yielded.push_back(mapping.lookup(value));
+      mlir::scf::YieldOp::create(inArm, anchor->getLoc(), yielded);
       if (select.getType().isInteger(1))
         decide(arm);
     }
-    anchor->replaceAllUsesWith(branch.getResults());
+    for (auto [value, result] : llvm::zip_equal(leaving, branch.getResults()))
+      value.replaceUsesWithIf(result, outside);
     for (mlir::Operation *op : between)
       dead.insert(op);
     dead.insert(select);
     if (mlir::Operation *def = select.getCondition().getDefiningOp())
       if (!anchor->isAncestor(def))
         dead.insert(def);
-    dead.remove_if([&](mlir::Operation *op) { return anchor->isAncestor(op); });
-    anchor->erase();
+    dead.remove_if([&](mlir::Operation *op) {
+      return llvm::any_of(copies.ops, [&](mlir::Operation *copy) {
+        return copy->isAncestor(op);
+      });
+    });
+    for (mlir::Operation *op : llvm::reverse(copies.ops))
+      op->erase();
     return mlir::success();
   }
 
@@ -365,10 +461,15 @@ private:
     }
   }
 
-  /// The pure ops outside `anchor` that compute what it reads from
+  /// The pure ops outside `copies` that compute what they read from
   /// `select`, in an order that defines each before its uses.
-  void collectBetween(mlir::Operation *anchor, mlir::arith::SelectOp select,
+  void collectBetween(llvm::ArrayRef<mlir::Operation *> copies,
+                      mlir::arith::SelectOp select,
                       llvm::SetVector<mlir::Operation *> &between) {
+    auto inCopies = [&](mlir::Operation *op) {
+      return llvm::any_of(
+          copies, [&](mlir::Operation *copy) { return copy->isAncestor(op); });
+    };
     // What the select's value reaches through pure ops.
     llvm::DenseSet<mlir::Operation *> reached;
     llvm::SmallVector<mlir::Operation *> work;
@@ -376,14 +477,13 @@ private:
       work.push_back(user);
     while (!work.empty()) {
       mlir::Operation *op = work.pop_back_val();
-      if (!computesOnly(op) || anchor->isAncestor(op) ||
-          !reached.insert(op).second)
+      if (!computesOnly(op) || inCopies(op) || !reached.insert(op).second)
         continue;
       for (mlir::Value result : op->getResults())
         for (mlir::Operation *user : result.getUsers())
           work.push_back(user);
     }
-    // Of those, the ones the anchor reads, operands first.
+    // Of those, the ones the copies read, operands first.
     // The ops being placed, the innermost last, each with the operand it
     // is at: an op goes in once those its operands need are in.
     llvm::SmallVector<std::pair<mlir::Operation *, unsigned>, 16> placing;
@@ -406,10 +506,11 @@ private:
         }
       }
     };
-    anchor->walk([&](mlir::Operation *op) {
-      for (mlir::Value operand : op->getOperands())
-        visit(operand);
-    });
+    for (mlir::Operation *copy : copies)
+      copy->walk([&](mlir::Operation *op) {
+        for (mlir::Value operand : op->getOperands())
+          visit(operand);
+      });
   }
 
   /// Erase the ops copied into arms, the selects they read and their

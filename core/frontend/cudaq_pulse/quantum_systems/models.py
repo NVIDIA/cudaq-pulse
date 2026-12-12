@@ -62,6 +62,14 @@ class SimulationModel:
     # it chooses a path, so a program that takes an expectation or holds a
     # coupling line is simulated with the terms too.
     _with_terms: ClassVar[Callable[..., tuple[Any, float]] | None] = None
+    # A model that decides the operator of some couplings itself (the
+    # two-photon exchange of CatModel's storage-buffer pairs) sets this to a
+    # method that gives the system's couplings with those made: a system's
+    # description calls it when it is built, so a system file and a system
+    # built in Python hold the same couplings.
+    _couples: ClassVar[Callable[..., tuple[Any, ...]] | None] = None
+    # Its inverse: the couplings as given, before ``_couples`` made them.
+    _uncouples: ClassVar[Callable[..., tuple[Any, ...]] | None] = None
 
     def __init__(self, levels: dict[int, int] | None = None) -> None:
         own: dict[int, int] = {}

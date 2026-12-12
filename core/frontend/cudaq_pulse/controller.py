@@ -393,9 +393,10 @@ def shape_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
 
     A node that is not a mapping with a ``"shape"``, or whose ``"of"``,
     ``"params"``, ``"samples"`` or ``"values"`` the key cannot read (a
-    ``"scale"`` or ``"neg"`` without an operand, parameters that are not a
-    mapping), raises ``InvalidValueError`` for a missing field and
-    ``InvalidTypeError`` for one of the wrong type, naming the node.
+    ``"scale"`` or ``"neg"`` without an operand, a ``"derivative"`` without
+    exactly one, parameters that are not a mapping), raises
+    ``InvalidValueError`` for a missing field and ``InvalidTypeError`` for
+    one of the wrong type, naming the node.
     """
     if node is None:
         return None
@@ -403,6 +404,8 @@ def shape_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
         shape = node["shape"]
         if shape in ("scale", "neg"):
             return shape_key(node["of"][0])
+        if shape == "derivative" and len(node["of"]) != 1:
+            raise IndexError(shape)  # _malformed_fields says why
         if shape == "custom_samples":
             samples = node.get("samples", [])
             peak = max((abs(v) for v in samples), default=0.0) or 1.0
@@ -435,7 +438,7 @@ def _exact_key(node: Mapping[str, Any] | None) -> tuple[Any, ...] | None:
         return None
     try:
         shape = node["shape"]
-    except (TypeError, LookupError):
+    except (TypeError, LookupError, AttributeError):
         raise _not_a_node(node) from None
     params = node.get("params", {})
     numbers = (*params.values(), *node.get("values", ()), *node.get("samples", ()))
@@ -467,6 +470,8 @@ def shape_known(node: Mapping[str, Any] | None) -> bool:
         shape = node["shape"]
         if shape in ("scale", "neg"):
             return shape_known(node["of"][0])
+        if shape == "derivative" and len(node["of"]) != 1:
+            raise IndexError(shape)  # _malformed_fields says why
         if shape == "custom_samples":
             samples = node.get("samples", [])
             peak = max(map(abs, samples), default=0.0) or 1.0
@@ -742,17 +747,40 @@ _RATE_FRACTIONS: dict[float, Any] = {}
 
 
 def sample_waveform(
-    node: Mapping[str, Any], duration_cycles: int, samples_per_cycle: float = 1
+    node: Mapping[str, Any],
+    duration_cycles: int,
+    samples_per_cycle: float = 1,
+    *,
+    at: float = 0.0,
 ) -> npt.NDArray[np.complex128]:
     """The complex envelope of a waveform, ``samples_per_cycle`` per cycle.
 
-    Sample ``k`` is the envelope at ``k / samples_per_cycle`` cycles from the
-    start, with the definitions of the waveform ops (times in cycles), the
-    same the simulator plays. ``samples_per_cycle`` may be fractional, but
+    Sample ``k`` is the envelope at ``(k + at) / samples_per_cycle`` cycles
+    from the start, with the definitions of the waveform ops (times in
+    cycles), the same the simulator plays. ``at`` is where in its period a
+    controller takes each sample, as a fraction of the period, from 0
+    (inclusive) to 1: 0, the default, takes it at the period's start; 0.5
+    at its middle, where the held sample best matches the envelope. A
+    backend passes what its hardware does. ``samples_per_cycle`` may be fractional, but
     the waveform must then last a whole number of samples. Raises
-    ``ValueError`` when it does not, or for a waveform the export cannot
-    evaluate: a ``pulse.custom`` op of hand-written IR, whose samples the
-    runtime computes, or one whose parameters are not numbers.
+    ``InvalidValueError`` when it does not, or for a waveform the export
+    cannot evaluate: a ``pulse.custom`` op of hand-written IR, whose samples
+    the runtime computes, or one whose parameters are not numbers.
+
+    Example::
+
+        from cudaq_pulse.controller import sample_waveform
+
+        @pulse.kernel
+        def one_drive(qudit):
+            drive(get_drive_line(qudit), gaussian(40, 0.2, 10))
+
+        system = pulse.quantum_system("transmon_surface17")
+        lowered = pulse.compile(one_drive, quantum_system=system).lower(system.qudits[0])
+        events = lowered.export_to_controller()["events"]
+        event = next(event for event in events if event["kind"] == "drive")
+        samples = sample_waveform(event["waveform"], event["duration_cycles"])
+        len(samples)                # 40, one per cycle
     """
     from fractions import Fraction
     from numbers import Real
@@ -782,6 +810,11 @@ def sample_waveform(
         raise InvalidValueError(
             f"samples_per_cycle must be a positive finite number, got {samples_per_cycle!r}"
         )
+    if isinstance(at, bool) or not isinstance(at, Real):
+        raise InvalidTypeError(f"at must be a real number, got {type(at).__name__} {at!r}")
+    offset = float(at)
+    if not 0.0 <= offset < 1.0:
+        raise InvalidValueError(f"at must be at least 0 and less than 1, got {at!r}")
     # The rate as the decimal it is written as, so that rates such as 2.4
     # samples per cycle divide exactly; made once for each rate.
     fraction = _RATE_FRACTIONS.get(rate)
@@ -790,7 +823,7 @@ def sample_waveform(
             _RATE_FRACTIONS.clear()
         fraction = _RATE_FRACTIONS[rate] = Fraction(repr(rate))
     try:
-        return _sample(node, cycles, fraction, np.empty)
+        return _sample(node, cycles, fraction, np.empty, offset)
     except (TypeError, LookupError, AttributeError):
         error = _first_not_a_node(node)
         if error is None:
@@ -817,8 +850,9 @@ def _first_not_a_node(node: Any) -> InvalidTypeError | InvalidValueError | None:
 def _malformed_fields(node: Mapping[str, Any]) -> InvalidTypeError | InvalidValueError | None:
     """The error for a waveform node whose ``"of"``, ``"params"``,
     ``"samples"`` or ``"values"`` cannot be read, if one cannot: a missing
-    or empty operand of ``"scale"`` and ``"neg"`` is ``InvalidValueError``, a
-    field of the wrong type ``InvalidTypeError``."""
+    or empty operand of ``"scale"``, ``"neg"`` and ``"derivative"``, or more
+    than one of ``"derivative"``, is ``InvalidValueError``, a field of the
+    wrong type ``InvalidTypeError``."""
     shape = node["shape"]
     where = f'a waveform node of shape "{shape}"'
     for field, what in (("of", "operands"), ("samples", "samples"), ("values", "values")):
@@ -828,7 +862,9 @@ def _malformed_fields(node: Mapping[str, Any]) -> InvalidTypeError | InvalidValu
                 f'{where} has its {what} as a list under "{field}", '
                 f"got {type(value).__name__} {value!r}"
             )
-    if shape in ("scale", "neg") and not node.get("of"):
+    if shape in ("scale", "neg", "derivative") and not node.get("of"):
+        return InvalidValueError(f'{where} has one operand under "of", got {dict(node)!r}')
+    if shape == "derivative" and len(list(node["of"])) != 1:
         return InvalidValueError(f'{where} has one operand under "of", got {dict(node)!r}')
     params = node.get("params")
     if params is not None and not isinstance(params, Mapping):
@@ -842,14 +878,71 @@ def _malformed_fields(node: Mapping[str, Any]) -> InvalidTypeError | InvalidValu
 # The kinds of the simulator's waveform callbacks (WaveformCallback.h) that
 # take an envelope's parameters; custom samples are kind 7.
 _ENVELOPE_KINDS = {"gaussian": 2, "drag": 3, "cosine": 4, "tanh_ramp": 5, "gaussian_square": 6}
+# The flag of a callback kind that makes it the envelope's time derivative
+# (kDerivativeFlag), and the shapes that have one (pulse.derivative).
+_DERIVATIVE_FLAG = 0x400
+_DIFFERENTIABLE = frozenset({"gaussian", "cosine", "tanh_ramp", "gaussian_square"})
 
 
-def _sample(node: Mapping[str, Any], duration_cycles: int, ratio: Any, new: Any = None) -> Any:
+def _derivative(
+    node: Mapping[str, Any], evaluate: Any, count: int, rate: Any, at: float
+) -> tuple[list[float], list[float]]:
+    """The samples of *node*'s time derivative, per cycle (``_sample``'s
+    *count* at *rate*, each *at* into its period): exact for the shapes
+    pulse.derivative takes. *evaluate* samples a node itself."""
+    from cudaq_pulse._native._cudaq_pulse_native import sample_envelope
+
+    shape = node["shape"]
+    of = node.get("of", ())
+    params = node.get("params", {})
+    if shape in ("add", "sub"):
+        (are, aim), (bre, bim) = (
+            _derivative(of[0], evaluate, count, rate, at),
+            _derivative(of[1], evaluate, count, rate, at),
+        )
+        sign = 1.0 if shape == "add" else -1.0
+        return [x + sign * y for x, y in zip(are, bre, strict=True)], [
+            x + sign * y for x, y in zip(aim, bim, strict=True)
+        ]
+    if shape == "neg":
+        re, im = _derivative(of[0], evaluate, count, rate, at)
+        return [-x for x in re], [-y for y in im]
+    if shape == "scale" and isinstance(params["factor"], (int, float)):
+        (re, im), factor = _derivative(of[0], evaluate, count, rate, at), params["factor"]
+        return [x * factor for x in re], [y * factor for y in im]
+    if shape == "mul" and any(child["shape"] == "square" for child in of):
+        # A complex factor, exported as the product with a square.
+        constant = 0 if of[0]["shape"] == "square" else 1
+        (are, aim), (bre, bim) = (
+            evaluate(of[constant]),
+            _derivative(of[1 - constant], evaluate, count, rate, at),
+        )
+        return (
+            [ar * br - ai * bi for ar, ai, br, bi in zip(are, aim, bre, bim, strict=True)],
+            [ar * bi + ai * br for ar, ai, br, bi in zip(are, aim, bre, bim, strict=True)],
+        )
+    if shape == "square":
+        return [0.0] * count, [0.0] * count
+    if shape not in _DIFFERENTIABLE or any(
+        not isinstance(v, (int, float)) for v in params.values()
+    ):
+        raise InvalidValueError(f"cannot sample the derivative of a {shape!r} waveform")
+    get = params.get
+    shaped = (get("sigma", 0.0), get("beta", 0.0), get("risefall", 0.0))
+    envelope = (0.0, get("duration"), get("amplitude"), 0.0, *shaped, 0.0, 0.0, 0.0)
+    kind = _ENVELOPE_KINDS[shape] | _DERIVATIVE_FLAG
+    real, imag = sample_envelope(kind, envelope, count, rate, at)
+    return real, imag
+
+
+def _sample(
+    node: Mapping[str, Any], duration_cycles: int, ratio: Any, new: Any = None, at: float = 0.0
+) -> Any:
     """``sample_waveform``'s samples at *ratio* samples per cycle (a whole
-    number or a ``Fraction``), as the lists of floats the export writes: the
-    simulator's own envelopes, sampled natively, without NumPy. With *new*,
-    ``numpy.empty``, they are the complex array ``sample_waveform`` returns
-    instead."""
+    number or a ``Fraction``), each *at* that fraction of its period, as the
+    lists of floats the export writes: the simulator's own envelopes,
+    sampled natively, without NumPy. With *new*, ``numpy.empty``, they are
+    the complex array ``sample_waveform`` returns instead."""
     # Absolute, so that the import costs no relative name's resolution.
     from cudaq_pulse._native._cudaq_pulse_native import sample_envelope
 
@@ -862,6 +955,14 @@ def _sample(node: Mapping[str, Any], duration_cycles: int, ratio: Any, new: Any 
         )
     count = total // over
     rate = per if over == 1 else per / over
+
+    # Each sample *at* that fraction of its period: bound once, so that a
+    # call samples as it did before there was a choice.
+    sample = (
+        sample_envelope
+        if not at
+        else lambda kind, params, n, r: sample_envelope(kind, params, n, r, at)
+    )
 
     def evaluate(node: Mapping[str, Any]) -> _Samples:
         shape = node["shape"]
@@ -890,17 +991,24 @@ def _sample(node: Mapping[str, Any], duration_cycles: int, ratio: Any, new: Any 
         # rotation an envelope leaves at 0, then any samples.
         if shape == "custom_samples":
             held = (0.0, max(duration_cycles, 1), *[0.0] * 8, *node["samples"])
-            return sample_envelope(7, held, count, rate)
+            return sample(7, held, count, rate)
         if shape not in _AMPLITUDES or any(
             not isinstance(v, (int, float)) for v in params.values()
         ):
-            raise ValueError(f"cannot sample a {shape!r} waveform without numeric parameters")
+            if shape == "derivative":
+                of = node["of"]
+                if len(of) != 1:
+                    raise IndexError(shape)  # _malformed_fields says why
+                return _derivative(of[0], evaluate, count, rate, at)
+            raise InvalidValueError(
+                f"cannot sample a {shape!r} waveform without numeric parameters"
+            )
         if shape == "square":
             return [float(params["amplitude"])] * count, [float(params["amplitude_imag"])] * count
         get = params.get
         shaped = (get("sigma", 0.0), get("beta", 0.0), get("risefall", 0.0))
         envelope = (0.0, get("duration"), get("amplitude"), 0.0, *shaped, 0.0, 0.0, 0.0)
-        return sample_envelope(_ENVELOPE_KINDS[shape], envelope, count, rate)
+        return sample(_ENVELOPE_KINDS[shape], envelope, count, rate)
 
     if new is None:
         return evaluate(node)
@@ -920,7 +1028,7 @@ def _sample(node: Mapping[str, Any], duration_cycles: int, ratio: Any, new: Any 
             evaluate(child)
         params = node.get("params", {})
         if any(not isinstance(v, (int, float)) for v in params.values()):
-            raise ValueError("cannot sample a 'square' waveform without numeric parameters")
+            raise InvalidValueError("cannot sample a 'square' waveform without numeric parameters")
         real, imag = float(params["amplitude"]), float(params["amplitude_imag"])
         samples = new(count, complex)
     else:
@@ -989,6 +1097,14 @@ def _digest(text: str) -> str:
     return _blake2b(text.encode(), digest_size=8).hexdigest()
 
 
+def _infinite_waveform(refused: ValueError) -> None:
+    """Raise *refused*, the native walk's refusal of a waveform whose number
+    a value makes infinite (``w / x`` with *x* bound to 0), as the
+    ``InvalidValueError`` it is; return for any other."""
+    if str(refused).startswith("a waveform's "):
+        raise InvalidValueError(str(refused)) from None
+
+
 def _walk(
     lowered: ScheduledKernel,
     values: bool = True,
@@ -1040,49 +1156,53 @@ def _walk(
     module = lowered._concrete()
     off_grid: Sequence[tuple[int, int, int]] = ()
     problems: list[str] = []
-    if summary is not None:
-        repeats, periods = summary
-        with lowered._lock:
-            if own is None:
-                lines, events = module.controller_events(
-                    _PARAMETERS, _AMPLITUDES, slots, repeats, periods, segments, phases
-                )
-            else:
-                ratio = own.ratio
-                lines, events, off_grid, ends = module.controller_events_on(
-                    _PARAMETERS,
-                    _AMPLITUDES,
-                    ratio.numerator,
-                    ratio.denominator,
-                    own.grid,
-                    slots,
-                    repeats,
-                    periods,
-                )
-                for index, end in ends:
-                    events[index]["end_cycles"] = end
-        frames: dict[str, Any] = {}
-    else:
-        # A check (without *values*) needs no value the export cannot name.
-        with lowered._lock:
-            if own is None:
-                lines, events, frames = module.controller_program(
-                    _PARAMETERS,
-                    _AMPLITUDES,
-                    lowered.classical != (),
-                    slots=slots,
-                    exportable=values,
-                )
-            else:
-                ratio = own.ratio
-                lines, events, frames, off_grid = module.controller_program(
-                    _PARAMETERS,
-                    _AMPLITUDES,
-                    lowered.classical != (),
-                    own=(ratio.numerator, ratio.denominator, own.grid),
-                    slots=slots,
-                    exportable=values,
-                )
+    try:
+        if summary is not None:
+            repeats, periods = summary
+            with lowered._lock:
+                if own is None:
+                    lines, events = module.controller_events(
+                        _PARAMETERS, _AMPLITUDES, slots, repeats, periods, segments, phases
+                    )
+                else:
+                    ratio = own.ratio
+                    lines, events, off_grid, ends = module.controller_events_on(
+                        _PARAMETERS,
+                        _AMPLITUDES,
+                        ratio.numerator,
+                        ratio.denominator,
+                        own.grid,
+                        slots,
+                        repeats,
+                        periods,
+                    )
+                    for index, end in ends:
+                        events[index]["end_cycles"] = end
+            frames: dict[str, Any] = {}
+        else:
+            # A check (without *values*) needs no value the export cannot name.
+            with lowered._lock:
+                if own is None:
+                    lines, events, frames = module.controller_program(
+                        _PARAMETERS,
+                        _AMPLITUDES,
+                        lowered.classical != (),
+                        slots=slots,
+                        exportable=values,
+                    )
+                else:
+                    ratio = own.ratio
+                    lines, events, frames, off_grid = module.controller_program(
+                        _PARAMETERS,
+                        _AMPLITUDES,
+                        lowered.classical != (),
+                        own=(ratio.numerator, ratio.denominator, own.grid),
+                        slots=slots,
+                        exportable=values,
+                    )
+    except ValueError as refused:
+        _infinite_waveform(refused)
+        raise
     if own is not None:
         _clocks = _CLOCKS or _load_clocks()
 
@@ -1214,10 +1334,19 @@ def export(
     controllers, the program of the one *controller* indexes (see
     ``_export_part``); without it, a program on more than one is a
     ``ValueError``. Without runtime qudits, each line has the frequency of
-    its own tone (``_native_frequencies``).
+    its own tone (``_native_frequencies``). A program that measures with
+    ``pulse.probe`` and ``pulse.acquire`` is an ``UnsupportedError``: a
+    backend reads it through the walk.
     """
     if sample_rate_ghz is not None:
         _check_sample_rate(sample_rate_ghz)
+    if lowered._module.holds_probes():
+        raise UnsupportedError(
+            "this program measures with pulse.probe and pulse.acquire, whose "
+            "acquisition windows the controller export does not carry; a "
+            "backend reads such a program through the walk (the program tree "
+            "and Program.detail)"
+        )
     program = _export(lowered, sample_rate_ghz, controller, version)
     if lowered._role is None or lowered._role.slots == 0:
         _native_frequencies(program, lowered.quantum_system)
@@ -3041,13 +3170,26 @@ def _violations(
             for condition in event["conditions"]:
                 for ref in condition["readouts"]:
                     readout = events[ref]
-                    if readout["end_cycles"] is None:
+                    end = readout["end_cycles"]
+                    if end is None:
                         continue
-                    ready = readout["end_cycles"] + limits.feedback_latency_cycles
+                    what = "readout"
+                    if readout["kind"] == "probe":
+                        # A branch on a window: ready when the windows of the
+                        # probe it reads end, before or after the probe's end.
+                        what = "window"
+                        read = condition.get("measurements", ())
+                        ends = [
+                            readout["start_cycles"] + a["offset_cycles"] + a["window_cycles"]
+                            for a in readout.get("acquisitions", ())
+                            if a["index"] in read and a["offset_cycles"] is not None
+                        ]
+                        end = max(ends, default=end)
+                    ready = end + limits.feedback_latency_cycles
                     if event["start_cycles"] < ready:
                         found.append(
                             f"line {event['line']}: the {event['kind']} at {event['start_cycles']} "
-                            f"depends on the readout ending at {readout['end_cycles']}; the "
+                            f"depends on the {what} ending at {end}; the "
                             f"controller needs {limits.feedback_latency_cycles} cycles of feedback "
                             f"latency (start at {ready} or later; schedule with rcp and "
                             "readout_latency_cycles >= feedback_latency_cycles)"
@@ -3584,6 +3726,9 @@ def check(lowered: ScheduledKernel, limits: Controller | None = None) -> Sequenc
     exceeds whatever their values; a call's values are checked when it is
     made, so a limit never fails first at export. A shared line of *limits*
     is checked as compiling for it checks it (the tones it plays at once).
+    A program split into programs its controller runs one after another
+    (``ScheduledKernel.programs``) is each of them checked, each violation
+    naming its program.
     """
     try:
         machine = lowered.options.machine
@@ -3599,6 +3744,15 @@ def check(lowered: ScheduledKernel, limits: Controller | None = None) -> Sequenc
             raise InvalidTypeError(
                 f"check()'s limits are a pulse.Controller or None, got {type(limits).__name__}"
             )
+    pieces = lowered.programs
+    if len(pieces) > 1:
+        # Split into programs the controller runs one after another: each
+        # is checked, as compiling checked it.
+        return [
+            f"program {k}: {violation}"
+            for k, piece in enumerate(pieces)
+            for violation in check(piece, limits)
+        ]
     try:
         return _checked(lowered, machine, limits)
     except NotImplementedError as refused:
@@ -3675,6 +3829,26 @@ def _with_instructions(
 
 
 def _instruction_violations(
+    lowered: ScheduledKernel, limits: Controller | None, system: ControlSystem | None
+) -> list[str]:
+    """The violations of ``max_instructions`` (``_total_violations``) and,
+    of a controller that states them (``Controller._programs``), of the
+    instructions each line holds and the readouts its branches read
+    (``_line_programs``)."""
+    found = _total_violations(lowered, limits, system)
+    if not (limits is not None and limits._programs) and not (
+        system is not None and any(c._programs for c in system.controllers)
+    ):
+        return found
+    from ._line_programs import stating, violations
+
+    controllers = stating(limits, system)
+    if not controllers:
+        return found
+    return [*found, *violations(lowered, controllers, system)]
+
+
+def _total_violations(
     lowered: ScheduledKernel, limits: Controller | None, system: ControlSystem | None
 ) -> list[str]:
     """The violations of ``max_instructions``: a controller holds the events
@@ -3810,6 +3984,42 @@ def _instructions_of_each(
         if text is not None:
             found.append(f"{_label(index, controller)}: {text}")
     return found
+
+
+def _line_counts(
+    lowered: ScheduledKernel,
+) -> tuple[list[dict[str, Any]], dict[int, list[Any]], list[dict[str, Any]]]:
+    """The events each line of *lowered* takes part in, from the walk that
+    keeps loops rolled: the lines (as ``_rolled_walk`` gives them); by
+    line, ``[total, held, rounds]``: every execution, those in the first
+    round of every loop around them, and by outermost loop (its index in
+    the flattened walk) ``[trips, per_round, first_start]``; and the
+    flattened walk (``_flattened``). An event counts on its line; a sync
+    once on each line it names; a call or an answer on none (its line is a
+    link)."""
+    flat: list[dict[str, Any]] = []
+    weights: list[tuple[int, bool, int]] = []
+    lines, items, _ = _rolled_walk(lowered)
+    _flattened(items, 1, True, -1, flat, weights)
+    counts: dict[int, list[Any]] = {}
+    for event, (times, first, outer) in zip(flat, weights, strict=True):
+        kind = event["kind"]
+        if kind == "sync":
+            on = event.get("lines") or ()
+        elif kind in ("loop", "submit", "answer") or event["line"] is None:
+            continue
+        else:
+            on = (event["line"],)
+        for line in on:
+            row = counts.setdefault(line, [0, 0, {}])
+            row[0] += times
+            row[1] += first
+            if outer >= 0:
+                loop = flat[outer]
+                trips = loop["trips"]
+                rounds = row[2].setdefault(outer, [trips, 0, event.get("start_cycles") or 0])
+                rounds[1] += times // trips
+    return lines, counts, flat
 
 
 def _rolled_walk(
@@ -4205,7 +4415,12 @@ class ControllerNames(Protocol):
         version: int = 1,
     ) -> dict[str, Any]: ...
     def sample_waveform(
-        self, node: Mapping[str, Any], duration_cycles: int, samples_per_cycle: float = 1
+        self,
+        node: Mapping[str, Any],
+        duration_cycles: int,
+        samples_per_cycle: float = 1,
+        *,
+        at: float = 0.0,
     ) -> npt.NDArray[np.complex128]: ...
     def shape_key(self, node: Mapping[str, Any] | None) -> tuple[Any, ...] | None: ...
     def shape_known(self, node: Mapping[str, Any] | None) -> bool: ...

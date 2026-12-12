@@ -59,28 +59,40 @@
        limits, and ``pulse.simulate`` takes it in the rotating-wave form.
    * - A density matrix where it fits, trajectories beyond, each result with
        its statistical error
-     - Built, chosen by no public model yet
-     - A second stepper: state vectors with quantum jumps, one per shot,
-       for a register larger than the model's limit, and the density
-       matrix below it. Every mean states its error, a bound that holds
-       for any distribution of the trajectories' values (see the
-       simulation page), programs with a coupling line included
-       (``tests/runtime/test_pumped_operator_couplings.py``). ``CatModel``
-       will choose it.
+     - Built
+     - ``CatModel(..., dense_up_to=512)``: a register of at most that many
+       levels in all is a density matrix. With the buffer modeled, a larger
+       one is simulated by trajectories, state vectors with quantum jumps,
+       one per shot; every mean states its error, a bound that holds for
+       any distribution of the trajectories' values (see the simulation
+       page), programs with a coupling line included
+       (``tests/runtime/test_pumped_operator_couplings.py``). With
+       ``buffer="eliminated"`` a larger register is refused.
    * - ``expectation(q, operator)`` in a kernel, and
        ``result.code_state(qudit)``
      - Built, outside loops and ifs
      - A kernel statement read only by simulation, with the density matrix
        or trajectories, each mean with its error (see the simulation
        page); in a loop or an arm of an ``if`` it is refused by name, and
-       a cat's code states come with ``CatModel``.
+       ``result.code_state(storage)`` gives a cat in its code states
+       ``|+alpha>`` and ``|-alpha>`` under ``CatModel``.
    * - Idle stretches filled with a hold of each cat
        (``compiled.replace_idle``)
-     - Planned
-     - A fill that drives the buffer's and the pump's lines.
-   * - ``CatModel``, the shipped system ``cat_chain:N`` and its gate kernels
-     - Planned
-     - All the rows above.
+     - Built
+     - ``quantum_systems.cat.pump_fill(system)``: a fill that drives the
+       pump and the buffer's line in each idle window of a storage whose
+       buffer and coupling line idle over it
+       (:doc:`/targets/cat_qubits/cat_chain`).
+   * - ``CatModel`` and the shipped system ``cat_chain:N``
+     - Built
+     - ``CatModel(cats={storage: buffer}, photons=...)`` makes each
+       storage-buffer coupling the two-photon exchange and builds the code
+       states; ``buffer="eliminated"`` simulates the storages alone, with
+       the two-photon loss the buffer makes, as a density matrix of at most
+       ``dense_up_to`` levels on the CPU, without measurements. A system file holds it (``"kind": "cat"``).
+       ``cat_chain:N`` is N cats and N - 1 parity ancillas
+       (:doc:`/targets/cat_qubits/cat_chain`); its hold is a kernel with its values passed
+       in (:example:`cat/stabilized_cat.py`).
    * - The bias-preserving CNOT
      - Planned
      - Two operator couplings and a phase ramp on the pump's tone.

@@ -97,8 +97,9 @@ not in this repository.
      - \-
    * - Simulation of cat qubits
      - In development
-     - The storage mode and its ancilla run today with ``OscillatorModel``;
-       the stabilization, the gates and a shipped system are planned. The
+     - ``CatModel`` and the shipped system ``cat_chain:N`` run today: the
+       pump and the buffer drive hold a cat; the gates beyond the hold are
+       planned. The
        table under "What is modeled in simulation" says which part is
        which.
      - The transmon target, or the parts of the cat-qubit target that are

@@ -21,7 +21,7 @@ import pytest
 from cudaq_pulse.kernel import _guard
 from cudaq_pulse.kernel.ir_builder import CompilationError
 from cudaq_pulse.quantum_systems import MicrowaveDrive, PhysicalQudit, TransmonModel
-from cudaq_pulse.quantum_systems._registry import ENV_VAR
+from cudaq_pulse.quantum_systems._registry import ENV_VAR, _builtin_factories
 
 from tests._handles import Q, rebuilt
 
@@ -1071,6 +1071,17 @@ def test_the_launcher_prints_its_version(tmp_path: Path):
     )
     assert passthrough.returncode == 0, passthrough.stderr
     assert passthrough.stdout.strip() == "transmon_lattice:3 ['--version']"
+
+
+def test_the_launcher_help_lists_the_registered_quantum_systems(tmp_path: Path):
+    run = _launch_module(tmp_path, "--help")
+    assert run.returncode == 0, run.stderr
+    assert "quantum systems:" in run.stdout
+    # The launcher's process has the shipped names; this one may have more,
+    # registered by other tests.
+    for name in _builtin_factories():
+        assert name in run.stdout
+    assert "--quantum-system transmon_lattice:4" in run.stdout
 
 
 def test_the_launcher_reports_a_missing_script_or_module_without_a_traceback(tmp_path: Path):

@@ -48,7 +48,7 @@ inline std::optional<int64_t> waveformCyclesWith(mlir::Value waveform) {
   else if (auto op = mlir::dyn_cast<CustomSamplesOp>(definition))
     return op.getDurationCycles();
   else if (mlir::isa<PulseAddOp, PulseSubOp, PulseMulOp, PulseScaleOp,
-                     PulseNegOp>(definition))
+                     PulseNegOp, PulseDerivativeOp>(definition))
     return Arithmetic::of(definition);
   else
     return std::nullopt;

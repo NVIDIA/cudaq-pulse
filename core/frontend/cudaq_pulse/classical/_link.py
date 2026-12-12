@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -71,14 +72,21 @@ class Link:
             object.__setattr__(self, "controllers", reached)
         for name in ("fixed_ns", "bytes_per_ns", "feedback_ns"):
             value = getattr(self, name)
+            message = f"Link.{name} must be a finite number >= 0, got {value!r}"
+            if isinstance(value, bool) or not isinstance(value, numbers.Real):
+                raise InvalidTypeError(message)
             if not (isinstance(value, (int, float)) and math.isfinite(value) and value >= 0):
-                raise InvalidValueError(f"Link.{name} must be a finite number >= 0, got {value!r}")
+                raise InvalidValueError(message)
+        message = f"Link.slots must be at least 1, got {self.slots!r}"
+        if isinstance(self.slots, bool) or not isinstance(self.slots, numbers.Real):
+            raise InvalidTypeError(message)
         if not isinstance(self.slots, int) or self.slots < 1:
-            raise InvalidValueError(f"Link.slots must be at least 1, got {self.slots!r}")
+            raise InvalidValueError(message)
+        message = f"Link.slot_bytes must exceed the 24-byte header, got {self.slot_bytes!r}"
+        if isinstance(self.slot_bytes, bool) or not isinstance(self.slot_bytes, numbers.Real):
+            raise InvalidTypeError(message)
         if not isinstance(self.slot_bytes, int) or self.slot_bytes <= 24:
-            raise InvalidValueError(
-                f"Link.slot_bytes must exceed the 24-byte header, got {self.slot_bytes!r}"
-            )
+            raise InvalidValueError(message)
         if not isinstance(self.per_controller, bool):
             raise InvalidTypeError(
                 f"Link.per_controller is True or False, got {self.per_controller!r}"

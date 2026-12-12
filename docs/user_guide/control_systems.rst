@@ -108,7 +108,20 @@ limit is in its own clock cycles.
    * - ``max_program_duration``
      - ``None``
      - The longest program the controller runs, a time or a number of ns;
-       ``None`` is no limit.
+       ``None`` is no limit. It counts the program to its last operation on
+       a line: an acquisition window (``pulse.acquire``), which sits on no
+       line, and the stop dead time after it are not counted
+       (``shot_duration`` counts them).
+   * - ``max_line_instructions``
+     - ``{}``
+     - The instructions one line holds of a program, by its role
+       (``"drive"``, ``"readout"``, ``"coupling"``); a line's own
+       ``max_instructions`` wins. See
+       :ref:`control-systems-line-instructions`.
+   * - ``max_condition_readouts``
+     - ``None``
+     - The readouts one operation's playing may depend on, through nested
+       measured ``if`` statements; ``None`` is no limit.
    * - ``waveform_memory``
      - ``"per_line"``
      - ``"per_line"`` (each line has a memory of
@@ -1148,7 +1161,9 @@ values. ``lowered.lines`` shows a coupling line's ``controller``,
 Such a program is not exported: ``export_to_controller`` (formats 1 and
 2) and ``export_to_emulator`` raise ``UnsupportedError``, as their formats
 do not change; a backend is to read it through the typed walk of the
-scheduled program. Not yet: a qudit that a call binds (a parameter
+scheduled program. Meanwhile a backend that plays coupling lines reads
+their pulses and the export of the rest of the program
+(:ref:`writing-backends-coupling-lines`). Not yet: a qudit that a call binds (a parameter
 annotated ``Qudit``) beside a coupling line, a controller with
 ``update_buses`` that plays the program, any controller of the system with
 ``space_updates=True`` (spacing the updates walks the whole program before
@@ -1369,6 +1384,114 @@ per-controller link runs it, else those that send its measurements, else,
 over a shared link, every controller that plays), reads a measurement the
 call sends or plays a pulse that uses its answer (branches on it, or
 computes with it); the lines of the others play on while it is out.
+
+.. _control-systems-line-instructions:
+
+Instructions per line, feedback routes, and programs that run back to back
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Many instruments keep a program's instructions per output, so each line
+holds at most so many of one program. A controller states it by line role,
+and a line may state its own in place of its role's::
+
+    pulse.Controller(
+        drive_lines=[DriveLine(9, max_instructions=16380), 8, 13],
+        readout_lines=[ReadoutLine([8, 13, 14], max_concurrent_tones=3, name="PL-3")],
+        max_line_instructions={"drive": 32760, "readout": 8184, "coupling": 32760},
+    )
+
+A line's instructions are counted by the controller's backend where it
+names one (``backend=``) that is installed and counts them
+(``count_instructions``, see :doc:`writing_backends`): only the code that
+writes a controller's instructions knows how many it writes. Else they are
+counted as ``max_instructions`` counts a whole program's, line by line: each
+drive, readout, wait and tone change listed apart from a drive on the line,
+and each sync once on every line it names, every execution, or a rolled
+loop's body once on a controller that runs loops; a shared line's tones
+count together. A line past its limit is a ``ControllerLimitError`` naming
+it. On a controller that does not run loops it also says what one round of
+the loop adds and how many rounds fit::
+
+    drive line of qudit 1: 30000 instructions; the line holds at most 9000. It does not
+    support 'loop', so the loop of 3000 rounds is unrolled for it: 10 per round on this
+    line; at most 900 rounds fit
+
+Some controllers route each readout's outcome only to some drive lines.
+``DriveLine(8, feedback_from=["PL-3"])`` lets the measured branches of
+qudit 8's drive line read only readouts made on the readout line named
+``"PL-3"`` (a name, or a qudit that line reads out); a drive in a branch on
+any other readout is a ``ControllerLimitError`` naming the drive, the
+readout and its line. A controller that decides on one outcome bit states
+``max_condition_readouts=1``, and a drive inside two nested measured
+``if`` statements is refused, naming both readouts.
+
+A controller that runs a shot as several programs, one after another,
+states how on its ``Shot`` (:ref:`timing-one-shot`): the most
+programs a shot runs, the time between them, and whether a line's
+oscillator runs on through that time::
+
+    shot=Shot(programs_per_shot=8, program_gap=2 * pulse.us, tones_across_programs="continue")
+
+A controller whose line oscillators restart at phase 0 where each program
+starts says so instead; an instrument that runs its playlist's segments
+one after another in a shot, with a 2 us delay after each, and restarts
+its carriers with each segment::
+
+    shot=Shot(programs_per_shot=8, program_gap=2000.0, tones_across_programs="restart")
+
+A program then too long for a line is split, as it compiles, into programs
+that each fit, and ``ScheduledKernel.programs`` gives them in order
+(``program_starts`` where each starts in the whole schedule; ``summary``
+lists them as ``programs``). Each is a program of its own, exported,
+printed, simulated and loaded as any, that starts at cycle 0. Simulated
+alone, a program runs its tones from its own cycle 0: it reaches the whole
+program's state for tones at their qudit's frequency, while a tone at
+another frequency (another transition's, ``line.tones[(1, 2)]``) gains a
+phase against its qudit that the whole program's timing sets, so simulate
+the whole program to follow one. Program k plays the readouts of the whole
+program that start from ``program_starts[k]`` to the next program's start,
+in the same order, so results put together program by program, each in
+its readouts' order, are the whole program's. A program is
+cut at the latest cycle at which every line is idle, no readout lies before
+the cut with a branch on it after it, and the program from the cut before
+still fits, so it splits into few programs (the fewest wherever a later
+cut never makes a program hold more); a loop the cut falls in
+is split by its rounds. Inside a loop a program is cut only where a round
+starts, so every value the loop carries from round to round is complete
+through the gap (``Shot(cut_at="round")``, the default);
+``Shot(cut_at="idle")`` cuts at the latest cycle where every line is idle,
+inside a round too. Where not even one round fits a line, the program is
+refused. Where the program from a cut fits up to no later place, the cuts
+before it move to earlier places, for at most 64 more windows of search.
+A loop whose lines repeat at different periods (a drive every 20 cycles on
+one line, every 60 on another) is cut by writing out the rounds that lie
+across the cut, at most 256 of them; such rounds drift further apart the
+later the cut, so a long loop of that kind may have no place to cut it
+far enough in, and is then refused. A schedule may start an operation on
+a tone before one that comes before it in the program (a ``set_phase``
+before the ``shift_phase`` it follows, a drive before the changes of its
+tone in a loop's later rounds); no cut lies between two such operations.
+A pulse in a measured ``if`` moves its tone's time when the branch runs:
+where a later change of that tone's frequency, or a ``set_phase`` of a tone
+that may be detuned, starts before such a pulse ends, the tone's phase
+depends on the outcomes, and no cut lies after both. A conditional reset
+on the qubit's own tone keeps every cut.
+Each tone played on both sides of a cut starts the
+next program in the state the whole program leaves it in, by a
+``set_frequency`` and a ``set_phase`` at its start (counted as instructions
+of its line), and a tone detuned from its line's frequency gains the phase
+of each gap since its last ``set_phase``, at its detuning in that gap.
+With ``"restart"``, every drive a program plays is :math:`2\pi f H_k`
+further on, :math:`f` the frequency of the line whose tone it plays and
+:math:`H_k` the time from the start of the shot to the start of program k
+(its start in the whole program plus the gaps before it); that needs the
+quantum system's absolute frequencies. A readout is not moved, also one
+played at a drive line's tone: its probe and the acquisition that
+integrates it restart together, so each readout measures as in the whole
+program. Without
+a fact a split needs, or with ``tones_across_programs`` not stated where a
+tone plays on both sides of every cut, the program is refused, the refusal
+naming the fact.
 
 .. _control-systems-update-buses:
 

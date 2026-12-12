@@ -90,3 +90,24 @@ def test_t2_of_a_qutrit_02():
         entry["expected"]["n_dephasing_abs_rho02"], rel=entry["tolerance"]["rel"]
     )
     assert np.trace(rho).real == pytest.approx(1.0, abs=1e-9)
+
+
+def test_a_t2_star_given_as_a_number_above_2_t1_is_simulated_as_2_t1():
+    """The quantum systems guide: a number T2* longer than 2 T1 is accepted
+    and simulated as 2 T1, with no pure dephasing."""
+    from cudaq_pulse.quantum_systems import PhysicalQudit
+
+    plus = np.array([1, 1, 0]) / math.sqrt(2.0)
+
+    def coherence(t2_us):
+        qs = pulse.quantum_system(
+            name="t2-above-2-t1",
+            qudits={0: PhysicalQudit(0, 5e9, 30.0, t2_us, anharmonicity_hz=-3e8)},
+        )
+        result = pulse.simulate(_idle(20 * pulse.us), qs.qudits[0], initial_state=plus, dt_ns=0.125)
+        return abs(result.density_matrix[0, 1])
+
+    at_2_t1 = coherence(60.0)
+    assert coherence(100.0) == pytest.approx(at_2_t1, rel=1e-9)
+    assert coherence(1000.0) == pytest.approx(at_2_t1, rel=1e-9)
+    assert coherence(40.0) < at_2_t1 * 0.9

@@ -9,6 +9,7 @@ include "cudaq-pulse/Dialect/Pulse/PulseDialect.td"
 include "cudaq-pulse/Dialect/Pulse/PulseAttrs.td"
 include "cudaq-pulse/Dialect/Pulse/PulseTypes.td"
 include "cudaq-pulse/Dialect/Pulse/PulseTiming.td"
+include "cudaq-pulse/Dialect/Pulse/PulseInterfaces.td"
 include "mlir/Interfaces/SideEffectInterfaces.td"
 include "mlir/Interfaces/ControlFlowInterfaces.td"
 include "mlir/IR/SymbolInterfaces.td"
@@ -494,6 +495,10 @@ def DriveBasebandOp : PulseOp<"drive_baseband", []> {
   let hasVerifier = 1;
 }
 
+// pulse.readout makes a measurement (MeasurementProducer) through a model
+// the dialect attaches as it registers the op (attachReadoutMeasurement in
+// PulseOps.cpp), not through its trait list: every query of its traits stays
+// as short as it was before the interface existed.
 def ReadoutOp : PulseOp<"readout", []> {
   let summary = "Apply a readout pulse and produce a measurement result";
   let description = [{
@@ -550,6 +555,104 @@ def ReadoutOp : PulseOp<"readout", []> {
     `->` qualified(type($updated_line)) `,` qualified(type($updated_tone))
     `,` qualified(type($result))
   }];
+}
+
+def ProbeOp : PulseOp<"probe", []> {
+  let summary = "Play a probe pulse on a readout line, for acquisitions";
+  let description = [{
+    Plays `pulse` on a readout line at `tone`, as `pulse.readout` plays its
+    pulse, and measures nothing itself: it returns the updated line and
+    tone and a `!pulse.probe`, to which `pulse.acquire` anchors its
+    acquisition windows. It is a timed op of the readout line; the windows
+    are not, so they may overlap one another, the probe, and what the line
+    plays next. The acquisitions demodulate at the probe's tone.
+
+    ```mlir
+    %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+    %r0, %u0 = pulse.get_readout_line %q0
+        : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+    %n = arith.constant 400 : i64
+    %a = arith.constant 0.1 : f64
+    %z = arith.constant 0.0 : f64
+    %w = pulse.square %n, %a, %z : i64, f64, f64 -> !pulse.waveform
+    %r1, %u1, %p = pulse.probe %r0, %w, %u0
+        : !pulse.readout_line, !pulse.waveform, !pulse.tone
+        -> !pulse.readout_line, !pulse.tone, !pulse.probe
+    ```
+  }];
+  let arguments = !con((ins
+    ReadoutLineType:$line,
+    WaveformType:$pulse,
+    ToneType:$tone
+  ),
+                       PulseTimingArgs);
+  let results = (outs
+    ReadoutLineType:$updated_line,
+    ToneType:$updated_tone,
+    ProbeType:$probe
+  );
+  let assemblyFormat = [{
+    $line `,` $pulse `,` $tone `` custom<Timing>("getOperationName()", $start_cycles, $duration_cycles, $period_cycles) attr-dict `:` qualified(type($line))
+    `,` qualified(type($pulse)) `,` qualified(type($tone))
+    `->` qualified(type($updated_line)) `,` qualified(type($updated_tone))
+    `,` qualified(type($probe))
+  }];
+}
+
+def AcquireOp : PulseOp<"acquire", [
+    DeclareOpInterfaceMethods<MeasurementProducer>]> {
+  let summary = "Acquire a window of a probe's signal and discriminate it";
+  let description = [{
+    Integrates the signal the readout line of `probe` receives over a
+    window that starts `offset` cycles after the probe starts (negative:
+    before it) and lasts as long as `weights`, weighted by the complex
+    conjugate of `weights` and demodulated at the probe's tone, and gives
+    the level a linear discriminator assigns to the integral `I + i Q`:
+    `levels` holds three numbers `(a_j, b_j, c_j)` per level `j`, and the
+    level is the `j` with the largest `a_j I + b_j Q + c_j` (the first, of
+    equals). A threshold `t` on `I` is the two levels `(0, 0, t)` and
+    `(1, 0, 0)`.
+
+    The window belongs to no line: it may overlap other windows of the
+    probe, the probe, and what the readout line plays next. The
+    measurement completes at the window's end, and on a controller with a
+    feedback latency that many cycles later; a shot ends after its last
+    window, and the controller's stop dead time after it. The window must
+    start at or after the program's first cycle. A probe and the
+    acquisitions anchored to it are in one function.
+
+    ```mlir
+    %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+    %r0, %u0 = pulse.get_readout_line %q0
+        : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+    %n = arith.constant 400 : i64
+    %a = arith.constant 0.1 : f64
+    %zero = arith.constant 0.0 : f64
+    %one = arith.constant 1.0 : f64
+    %w = pulse.square %n, %a, %zero : i64, f64, f64 -> !pulse.waveform
+    %r1, %u1, %p = pulse.probe %r0, %w, %u0
+        : !pulse.readout_line, !pulse.waveform, !pulse.tone
+        -> !pulse.readout_line, !pulse.tone, !pulse.probe
+    %off = arith.constant 64 : i64
+    %k = arith.constant 320 : i64
+    %weights = pulse.square %k, %one, %zero : i64, f64, f64 -> !pulse.waveform
+    %t = arith.constant 0.002 : f64
+    %m = pulse.acquire %p, %off, %weights,
+        levels(%zero, %zero, %t, %one, %zero, %zero) : i64 -> !pulse.measurement
+    ```
+  }];
+  let arguments = (ins
+    ProbeType:$probe,
+    I64:$offset,
+    WaveformType:$weights,
+    Variadic<F64>:$levels
+  );
+  let results = (outs MeasurementType:$result);
+  let assemblyFormat = [{
+    $probe `,` $offset `,` $weights `,` `levels` `(` $levels `)` attr-dict `:`
+    type($offset) `->` qualified(type($result))
+  }];
+  let hasVerifier = 1;
 }
 
 //===----------------------------------------------------------------------===//
@@ -1016,6 +1119,38 @@ def PulseNegOp : PulseOp<"neg", [Pure]> {
   let assemblyFormat = "$pulse attr-dict `:` qualified(type($result))";
   let hasFolder = 1;
   let hasCanonicalizer = 1;
+}
+
+def PulseDerivativeOp : PulseOp<"derivative", [Pure]> {
+  let summary = "The time derivative of a waveform";
+  let description = [{
+    The exact time derivative of `pulse`, per clock cycle: d/dt of the
+    envelope with t in cycles. `pulse` is an analytic waveform, a
+    `pulse.square` (whose derivative is 0), `pulse.gaussian`,
+    `pulse.gaussian_square`, `pulse.cosine` or `pulse.tanh_ramp`, or sums,
+    differences, real or complex multiples and negations of those; the
+    verifier refuses any other (samples, products, `pulse.drag`, a
+    derivative).
+
+    With a complex scale it makes the DRAG pulse of any of those shapes,
+    `w + i beta dw/dt`:
+
+    ```mlir
+    %n = arith.constant 32 : i64
+    %a = arith.constant 0.2 : f64
+    %zero = arith.constant 0.0 : f64
+    %beta = arith.constant 0.5 : f64
+    %w = pulse.cosine %n, %a : i64, f64 -> !pulse.waveform
+    %dw = pulse.derivative %w : !pulse.waveform
+    %ib = complex.create %zero, %beta : complex<f64>
+    %q = pulse.scale %dw, %ib : !pulse.waveform, complex<f64> -> !pulse.waveform
+    %drag = pulse.add %w, %q : !pulse.waveform
+    ```
+  }];
+  let arguments = (ins WaveformType:$pulse);
+  let results = (outs WaveformType:$result);
+  let assemblyFormat = "$pulse attr-dict `:` qualified(type($result))";
+  let hasVerifier = 1;
 }
 
 //===----------------------------------------------------------------------===//

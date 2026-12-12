@@ -154,6 +154,12 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`29_waveform_envelopes.py <29_waveform_envelopes.py>`
 
+   .. grid-item-card:: ``33_drag_and_custom_readout.py``
+
+      A DRAG x90 built from ``derivative()`` with the operators on waveforms, simulated with three levels: a pi/2 turn that leaves less in level 2 than without DRAG; and a readout built from ``probe()`` and an ``acquire()`` window with I and Q weights and a threshold, as a backend reads them from ``ScheduledKernel.detail()``
+
+      Source: :example:`33_drag_and_custom_readout.py <33_drag_and_custom_readout.py>`
+
    .. grid-item-card:: ``transmon/transmon_surface17_multiplexed_readout.py``
 
       One readout feedline shared by the four X-check ancillas: the tones it plays at once, and each readout's tone slot in the controller export
@@ -277,6 +283,12 @@ decoders and estimators. Run first: ``08_readout_and_branching.py``.
 
       Source: :example:`transmon/transmon_surface17_surface_code_cycle.py <transmon/transmon_surface17_surface_code_cycle.py>`
 
+   .. grid-item-card:: ``transmon/transmon_surface17_memory_gadgets.py``
+
+      A distance-3 surface-code memory experiment as three pulse gadgets; the number of rounds is a parameter
+
+      Source: :example:`transmon/transmon_surface17_memory_gadgets.py <transmon/transmon_surface17_memory_gadgets.py>`
+
    .. grid-item-card:: ``27_realtime_decoding.py``
 
       Real-time QEC decoding with a deadline and a fallback table: the syndrome extracted with cross-resonance pulses on a five-transmon chain, and a decoder configured in CUDA-Q QEC, called with CUDA-Q QEC's own functions
@@ -377,6 +389,12 @@ For people who run programs without control electronics. Run first:
       The photon-number parity of even and odd cats read through an ancilla, and ``X`` as a phase change of the storage tone
 
       Source: :example:`cat/photon_number_parity.py <cat/photon_number_parity.py>`
+
+   .. grid-item-card:: ``cat/stabilized_cat.py``
+
+      A cat held by the pump and the buffer drive on the shipped ``cat_chain:1``, its code states, the same hold with the buffer left out, and ``pump_fill`` holding a waiting cat of ``cat_chain:2``
+
+      Source: :example:`cat/stabilized_cat.py <cat/stabilized_cat.py>`
 
    .. grid-item-card:: ``neutral_atom/transition_carriers.py``
 

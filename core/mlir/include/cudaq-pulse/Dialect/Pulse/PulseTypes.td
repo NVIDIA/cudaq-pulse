@@ -44,6 +44,19 @@ def MeasurementType : PulseType<"Measurement", "measurement"> {
   }];
 }
 
+// `!pulse.probe`: what a `pulse.probe` gives beside its line and tone, the
+// probe pulse itself, to which each `pulse.acquire` anchors its window by an
+// offset in cycles. Any number of acquisitions may take one probe. Written
+// by hand (CouplingLineType.h), as the type of a coupling line is: a context
+// registers it, with pulse.probe, pulse.acquire and pulse.derivative, beside
+// the ops of coupling lines (CouplingLines.h), only for a program that holds
+// one, so a context for programs without one registers what it did before
+// they existed.
+def ProbeType : Type<CPred<"::llvm::isa<::pulse::ProbeType>($_self)">,
+                     "A probe pulse that acquisition windows are anchored to",
+                     "::pulse::ProbeType">,
+                BuildableType<"::pulse::ProbeType::get($_builder.getContext())">;
+
 //===----------------------------------------------------------------------===//
 // Drive and readout lines (linear resources)
 //===----------------------------------------------------------------------===//
@@ -197,9 +210,9 @@ def AnyLineType : Type<
 def AnyTimedType : Type<
   Or<[DriveLineType.predicate, ReadoutLineType.predicate,
       MoveLineType.predicate, CouplingLineType.predicate, ToneType.predicate,
-      MeasurementType.predicate,
+      MeasurementType.predicate, ProbeType.predicate,
       CPred<"$_self.getDialect().getNamespace() == \"classical\"">]>,
-  "a pulse line, tone, measurement, link or call handle"
+  "a pulse line, tone, measurement, probe, link or call handle"
 >;
 
 #endif // CUDAQ_PULSE_DIALECT_PULSE_TYPES

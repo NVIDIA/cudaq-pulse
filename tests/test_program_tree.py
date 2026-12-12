@@ -56,13 +56,14 @@ ns = pulse.ns
 
 
 def as_sites(nodes: list[Any]) -> list[Any]:
-    """*nodes* as ``site_tree()`` lists them: without the submissions, and
-    with an answer only where its mode is ``"blocking"``, as
+    """*nodes* as ``site_tree()`` lists them: without the submissions and
+    the acquisition windows, and with an answer only where its mode is ``"blocking"``, as
     ``("answer",)``. Read from the tree alone."""
     out: list[Any] = []
     for node in nodes:
         kind = node[0]
-        if kind == "submit":
+        # An acquisition window sits on no line: the tree alone lists it.
+        if kind == "submit" or kind == "acquire":
             continue
         if kind == "answer":
             if node[5] != "blocking":
@@ -72,6 +73,9 @@ def as_sites(nodes: list[Any]) -> list[Any]:
             node = ("for", node[1], as_sites(node[2]))
         elif kind == "if":
             node = ("if", as_sites(node[1]), as_sites(node[2]))
+        elif kind in _CHANGES:
+            # site_tree() has no amount.
+            node = node[:8]
         elif kind == "move":
             # site_tree() lists a move's qudits and sites as lists.
             node = (*node[:8], *map(list, node[8:]))
@@ -86,7 +90,7 @@ def read_flat(nodes: list[Any], lines: list[Any], definition: bool = False) -> l
     out: list[Any] = []
     for node in nodes:
         kind = node[0]
-        if kind in ("drive", "readout", "wait"):
+        if kind in ("drive", "readout", "probe", "wait"):
             _, _, line, _, start, duration, shifts, _ = node
             qudit = None if definition else lines[line][1] if line >= 0 else -1
             if line >= 0:
@@ -115,6 +119,7 @@ def read_flat(nodes: list[Any], lines: list[Any], definition: bool = False) -> l
                 "shift_frequency",
                 "set_frequency",
                 "move",
+                "acquire",
             )
     return out
 
@@ -376,7 +381,9 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
                 3,
                 [
                     ("drive", None, 0, 0, 0, 40, [240], False),
-                    ("shift_phase", None, -1, 0, 40, 0, [240], False),
+                    # The step is the call's value, which a read without the
+                    # call's values does not know.
+                    ("shift_phase", None, -1, 0, 40, 0, [240], False, None),
                     ("sync", None, [0, 1]),
                     ("readout", None, 1, 1, 40, 200, [240], False),
                     ("sync", None, [0, 1]),
@@ -449,9 +456,9 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
             "late": [
                 ("drive", None, 1, 1, 0, 40, [], False),
                 ("sync", None, [0, 1]),
-                ("shift_phase", None, -1, 0, 40, 0, [], False),
+                ("shift_phase", None, -1, 0, 40, 0, [], False, 0.5),
                 ("drive", None, 0, 0, 40, 24, [], False),
-                ("shift_phase", None, -1, 0, 64, 0, [], False),
+                ("shift_phase", None, -1, 0, 64, 0, [], False, 0.25),
             ],
         },
     ),
@@ -880,6 +887,7 @@ class Recorder:
 
         self.out = out
         self.modules = 0
+        self.coupled = 0
         self.trees: set[str] = set()
         self.kinds: dict[str, int] = {}
         self.differ: list[str] = []
@@ -887,6 +895,12 @@ class Recorder:
 
         def recording(kernel, *args, **kwargs):
             made(kernel, *args, **kwargs)
+            # A program that holds a coupling line is read by the coupled
+            # walk, which names such a line by the lowest of its qudits;
+            # agree() compares the trees of programs without one.
+            if any(line.role == "coupling" for line in kernel.lines):
+                self.coupled += 1
+                return
             self.check(kernel._module)
 
         compiler.ScheduledKernel.__init__ = recording
@@ -1004,10 +1018,10 @@ def _written_out(tree: tuple[Any, ...]) -> list[Any]:
             if node[0] == "sync":
                 out.append(("sync", node[1], [lines[k] for k in node[2]]))
                 continue
-            kind, op, line, tone, at, duration, _, variable = node
+            kind, op, line, tone, at, duration, _, variable, *amount = node
             line = lines[line] if line >= 0 else -1
             tone = lines[tone] if tone >= 0 else -1
-            out.append((kind, op, line, tone, start + at, duration, shifts, variable))
+            out.append((kind, op, line, tone, start + at, duration, shifts, variable, *amount))
         return out
 
     def walk(body: list[Any]) -> list[Any]:
@@ -1038,7 +1052,7 @@ def test_the_tree_with_its_calls_written_out_is_the_tree_of_sites_of_the_written
         module.run_passes(["pulse-expand-calls"])
         lines, sites = module.site_tree()
         assert tree[0] == lines
-        assert _written_out(tree) == sites
+        assert as_sites(_written_out(tree)) == sites
         compared += count(sites)
     assert compared > 1000
 
@@ -1073,7 +1087,7 @@ def test_a_definition_names_lines_and_tones_by_their_place_among_its_arguments()
     assert lines == [("drive", -1), ("drive", -1)]
     assert definitions == {
         "x": [("drive", None, 0, 0, 0, 40, [], False)],
-        "rz": [("shift_phase", None, -1, 0, 0, 0, [], False)],
+        "rz": [("shift_phase", None, -1, 0, 0, 0, [], False, 0.5)],
     }
     assert [node[0] for node in nodes] == ["for"]
     assert [(node[1], node[4]) for node in nodes[0][2]] == [("x", (0,)), ("rz", (0,)), ("rz", (1,))]
@@ -1099,7 +1113,7 @@ def test_a_definition_names_lines_and_tones_by_their_place_among_its_arguments()
     _, nodes, definitions = read(kept(own)).tree()
     assert nodes == [("call", "both", 0, [], (0, 1))]
     assert definitions == {
-        "both": [("shift_phase", None, -1, 0, 0, 0, [], False), ("sync", None, [1, 0])]
+        "both": [("shift_phase", None, -1, 0, 0, 0, [], False, 0.5), ("sync", None, [1, 0])]
     }
 
 

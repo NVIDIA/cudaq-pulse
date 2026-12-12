@@ -44,11 +44,44 @@ class Shot:
     start on, so a shot lasts a whole number of periods (``None``: a shot
     starts when the last one is done). ``ScheduledKernel.shot_duration``
     adds them up. ``as_dict()`` and a system file hold the times stated; no
-    export lists them."""
+    export lists them.
+
+    How the controller runs a shot as several programs, one after another,
+    which compiling uses to split a program too long for a line's
+    instructions (``Controller.max_line_instructions``) into programs that
+    each fit; each fact left ``None`` is not known, and a split that needs
+    it is refused, naming it. ``programs_per_shot``: the most programs one
+    shot runs (at least 2 for a split). ``program_gap``: the time from the
+    end of one program to the start of the next, a time or a number of ns.
+    ``tones_across_programs``: ``"continue"`` where each line's oscillator
+    runs on through the gap, so a tone played before and after a cut keeps
+    its frequency and its phase (the next program starts each such tone in
+    the state the whole program leaves it in, its phase moved on by the
+    gaps it ran on through since the tone's last ``set_phase``);
+    ``"restart"`` where each line's oscillator restarts at phase 0 where
+    each program starts, so the split moves every drive a program plays on
+    by the turns the frequency of the line whose tone it plays makes from
+    the start of the shot to the start of that program (a split needs the
+    quantum system's absolute frequencies for that); a readout is not
+    moved, as its acquisition restarts with it. ``None``: not
+    known, so no cut may have a tone played on both sides.
+    ``outcomes_across_programs``:
+    whether an outcome measured in one program can be read in the next; a
+    cut never separates a readout from a branch on it in this version
+    either way. ``cut_at``: where a program may be cut, ``"round"`` (the
+    default: inside a loop only where a round starts, so every value the
+    loop carries from round to round is complete through the gap; elsewhere
+    wherever every line is idle) or ``"idle"`` (wherever every line is idle,
+    inside a round too)."""
 
     overhead: float | Time = 0.0
     result_transfer: float | Time = 0.0
     period: float | Time | None = None
+    programs_per_shot: int | None = None
+    program_gap: float | Time | None = None
+    tones_across_programs: str | None = None
+    outcomes_across_programs: bool = False
+    cut_at: str = "round"
 
     def __post_init__(self) -> None:
         for name in ("overhead", "result_transfer", "period"):
@@ -69,20 +102,61 @@ class Shot:
                     + f"; got {given!r}"
                 )
             object.__setattr__(self, name, value)
+        count = self.programs_per_shot
+        if count is not None and (
+            isinstance(count, bool) or not isinstance(count, int) or count < 1
+        ):
+            raise InvalidValueError(
+                f"Shot.programs_per_shot must be an int of at least 1, or None; got {count!r}"
+            )
+        gap = self.program_gap
+        if gap is not None:
+            value = as_nanoseconds(gap)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise InvalidTypeError(
+                    f"Shot.program_gap must be a time or a number of ns, or None; got {gap!r}"
+                )
+            if not math.isfinite(value) or value < 0:
+                raise InvalidValueError(
+                    f"Shot.program_gap must be a finite time, 0 or more, or None; got {gap!r}"
+                )
+            object.__setattr__(self, "program_gap", float(value))
+        if self.tones_across_programs not in (None, "continue", "restart"):
+            raise InvalidValueError(
+                "Shot.tones_across_programs is 'continue', 'restart' or None (not known); got "
+                f"{self.tones_across_programs!r}"
+            )
+        if self.cut_at not in ("round", "idle"):
+            raise InvalidValueError(f"Shot.cut_at is 'round' or 'idle'; got {self.cut_at!r}")
+        if not isinstance(self.outcomes_across_programs, bool):
+            raise InvalidTypeError(
+                "Shot.outcomes_across_programs is True or False; got "
+                f"{self.outcomes_across_programs!r}"
+            )
         from . import _timing
 
         _timing._SHOTS_STATED = True
 
-    def as_dict(self) -> dict[str, float]:
-        """The times stated, in ns: an overhead or transfer of 0 and a period
-        of ``None`` are left out."""
-        data: dict[str, float] = {}
+    def as_dict(self) -> dict[str, Any]:
+        """What it states: times in ns, an overhead or transfer of 0, a
+        period of ``None`` and facts not known left out."""
+        data: dict[str, Any] = {}
         if self.overhead:
             data["overhead"] = float(self.overhead)
         if self.result_transfer:
             data["result_transfer"] = float(self.result_transfer)
         if self.period is not None:
             data["period"] = float(self.period)
+        if self.programs_per_shot is not None:
+            data["programs_per_shot"] = self.programs_per_shot
+        if self.program_gap is not None:
+            data["program_gap"] = float(self.program_gap)
+        if self.tones_across_programs is not None:
+            data["tones_across_programs"] = self.tones_across_programs
+        if self.outcomes_across_programs:
+            data["outcomes_across_programs"] = True
+        if self.cut_at != "round":
+            data["cut_at"] = self.cut_at
         return data
 
 
@@ -159,8 +233,11 @@ def _readouts(
         for kind, line, qudit, start, length in events:
             if start is None or length is None:
                 continue
-            if kind == "readout":
-                counts[qudit] = counts.get(qudit, 0) + 1
+            if kind == "readout" or kind == "probe":
+                # A probe fills the resonator as a readout does; its
+                # acquisitions are counted apart (_windows).
+                if kind == "readout":
+                    counts[qudit] = counts.get(qudit, 0) + 1
                 ops.append((qudit, line, start, start + length))
             elif kind == "wait":
                 waits.append((line, start, length, (), ()))
@@ -179,14 +256,41 @@ def _readouts(
             if kind == "wait":
                 waits.append((line, start, length, trips, tuple(shifts)))
                 continue
-            if kind != "readout":
+            if kind != "readout" and kind != "probe":
                 continue
-            counts[qudit] = counts.get(qudit, 0) + math.prod(trips)
+            if kind == "readout":
+                counts[qudit] = counts.get(qudit, 0) + math.prod(trips)
             late = sum(
                 (t - 1) * s for t, s in zip(trips, shifts, strict=True) if s is not None and s > 0
             )
             ops.append((qudit, line, start + late, start + late + length))
     return counts, ops, waits
+
+
+def _windows(program: ScheduledKernel) -> tuple[int, dict[int, int]]:
+    """Where the acquisitions (``pulse.acquire``) of *program* are done, and
+    how many each qudit makes in a shot: the latest window's end, then the
+    stop dead time of the controllers that take them
+    (``Controller.acquisition_stop_dead_cycles``, the longest of them); and
+    per qudit a loop's rounds each counted, both arms of a measured ``if``
+    counted. Each window is read once, however many rounds its loops run;
+    0 and none for a program that acquires nothing."""
+    if not program._module.holds_probes():
+        return 0, {}
+    # With its values put in: a window's offset and weights may be values.
+    module = program._concrete()
+    with program._lock:
+        windows = module.acquisition_windows()
+    dead = max((c.acquisition_stop_dead_cycles for c in _controllers(program)), default=0)
+    latest = 0
+    counts: dict[int, int] = {}
+    for qudit, end, trips, shifts in windows:
+        late = sum(
+            (t - 1) * s for t, s in zip(trips, shifts, strict=True) if s is not None and s > 0
+        )
+        latest = max(latest, end + late + dead)
+        counts[qudit] = counts.get(qudit, 0) + math.prod(trips)
+    return latest, counts
 
 
 # Loops of more rounds than this, around a loop, are not walked round by
@@ -334,10 +438,15 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
             f"{'an answer of ' + point.function if point.function else 'an answer'} with no "
             "highest length; give the wait bounds=(lowest, highest)"
         )
+    windows_end, windows = _windows(program)
+    latest = max(latest, windows_end)
     numerator, denominator = program.quantum_system.clock_ghz.as_integer_ratio()
     per_cycle = Fraction(denominator, numerator)
     length = latest * per_cycle
     counts, ops, waits = _readouts(program)
+    # Each acquisition window gives a result, as a readout does.
+    for qudit, made in windows.items():
+        counts[qudit] = counts.get(qudit, 0) + made
     system = program.quantum_system
     # A resonator empties after its readout's latest end: the end of its last
     # round as scheduled, later by the most each round of a point that holds
@@ -377,6 +486,15 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
     ]
     clock = program.quantum_system.clock_ghz
     period = _common_period(periods, clock, per_cycle) if periods else None
+    # A program split into several runs them one after another, the
+    # controller's gap between each and the next (ScheduledKernel.programs).
+    pieces = len(program.programs)
+    if pieces > 1:
+        gaps = max(
+            (Fraction(c.shot.program_gap) for c in controllers if c.shot and c.shot.program_gap),
+            default=Fraction(0),
+        )
+        length += (pieces - 1) * gaps
     total = length + max(wait, depletion) + overhead + transfer
     if period is not None:
         total = math.ceil(total / period) * period

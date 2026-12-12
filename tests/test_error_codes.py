@@ -191,6 +191,20 @@ def test_a_misspelled_line_method_names_the_method_it_means():
             "write drive(...) or cudaq_pulse.ops.drive(...)",
         ),
         ("wait(get_drive_line(q), 2.5)", ErrorCode.INVALID_DURATION, ""),
+        (
+            "if False:\n        x = 1\n    wait(get_drive_line(q), x)",
+            ErrorCode.UNASSIGNED_NAME,
+            "assign it on every path that reaches this line "
+            "(an if on a value known while tracing takes only one arm)",
+        ),
+        (
+            "drive(get_drive_line(q), "
+            "gaussian_square(20 * pulse.ns, 0.1, 5 * pulse.ns, 30 * pulse.ns))",
+            ErrorCode.INVALID_WAVEFORM,
+            "",
+        ),
+        ('assert False, "never"', ErrorCode.KERNEL_RAISED, ""),
+        ('raise ValueError("stop")', ErrorCode.KERNEL_RAISED, ""),
     ],
 )
 def test_each_error_has_its_code_and_its_fix_apart_from_the_message(tmp_path, body, code, fix):

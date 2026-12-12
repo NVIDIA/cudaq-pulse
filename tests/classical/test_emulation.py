@@ -272,6 +272,37 @@ def test_udp_channel_repr_includes_its_configuration_after_close(options, expect
     assert repr(channel) == expected
 
 
+def test_emulation_result_repr_when_empty():
+    assert repr(emulation.EmulationResult()) == (
+        "<EmulationResult 0 shots, 0 calls, 0 late, 0 s wall>"
+    )
+
+
+def test_emulation_result_repr_uses_singular_counts():
+    trace = emulation.CallTrace("decode", 100.0, 300.0, 500.0, False, (3,), 2)
+    result = emulation.EmulationResult(calls=[[trace]], wall_s=0.25)
+    assert repr(result) == "<EmulationResult 1 shot, 1 call, 1 late, 0.25 s wall>"
+    result._sent.append((0, 0))
+    assert repr(result) == "<EmulationResult 1 shot, 1 call, 0 late, 0.25 s wall>"
+
+
+def test_emulation_result_repr_is_one_line_and_constant_size():
+    trace = emulation.CallTrace("decode", 100.0, 300.0, 500.0, True, (3,), 2)
+    result = emulation.EmulationResult(calls=[[trace] for _ in range(1000)], wall_s=0.25)
+    actual = repr(result)
+    assert actual == "<EmulationResult 1000 shots, 1000 calls, 0 late, 0.25 s wall>"
+    assert "\n" not in actual
+
+    larger = emulation.EmulationResult(calls=[[trace] for _ in range(9999)], wall_s=0.25)
+    assert len(actual) == len(repr(larger))
+
+
+def test_empty_emulation_result_metrics():
+    result = emulation.EmulationResult()
+    assert result.late_fraction == 0.0
+    assert result.calls_per_second == math.inf
+
+
 def test_udp_gives_the_same_answers_as_in_process():
     low = pulse.compile(adaptive).lower(Q[0])
     functions = low.classical
@@ -287,6 +318,48 @@ def test_udp_gives_the_same_answers_as_in_process():
         [c.answer for c in s] for s in local.calls
     ]
     assert udp.ends_ns == local.ends_ns
+
+
+def test_serve_udp_answers_with_the_bodies_when_given_no_handlers():
+    low = pulse.compile(adaptive).lower(Q[0])
+    _, address, stop = emulation.serve_udp(low.classical, {})
+    try:
+        udp = emulation.emulate(low, shots_count=4, seed=3, channel=emulation.UdpChannel(address))
+    finally:
+        stop()
+    local = emulation.emulate(low, shots_count=4, seed=3)
+    assert [[c.answer for c in s] for s in udp.calls] == [
+        [c.answer for c in s] for s in local.calls
+    ]
+
+
+def test_serve_udp_answers_a_request_it_cannot_serve_and_keeps_serving(capsys):
+    low = pulse.compile(adaptive).lower(Q[0])
+    (fn,) = low.classical
+    calls = []
+
+    def fails_once(bits):
+        calls.append(bits)
+        if len(calls) == 1:
+            raise RuntimeError("one bad request")
+        return 400.0 * bits[0]
+
+    thread, address, stop = emulation.serve_udp(low.classical, {fn.name: fails_once})
+    channel = emulation.UdpChannel(address)
+    requests = [
+        wire.encode_request(fn, [[1]], 0),
+        wire.encode_request(fn, [[1]], 1, dispatch_key=0x7B),
+        wire.encode_request(fn, [[1]], 2),
+    ]
+    try:
+        answers = [wire.decode_answer(fn, channel.call(fn, r)[0]) for r in requests]
+        assert thread.is_alive()
+    finally:
+        channel.close()
+        stop()
+    # The handler's failure, then a request at no served key, then an answer.
+    assert answers == [(3, 0, None), (2, 1, None), (0, 2, 400.0)]
+    assert "one bad request" in capsys.readouterr().err
 
 
 def _slot_server(function, handler, slot_bytes=256, service_ns=None):

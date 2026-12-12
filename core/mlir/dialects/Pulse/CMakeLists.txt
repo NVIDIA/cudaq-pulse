@@ -16,6 +16,7 @@ add_mlir_dialect_library(CudaqPulsePulse
 
   LINK_LIBS PUBLIC
   MLIRArithDialect
+  MLIRComplexDialect
   MLIRIR
   MLIRSupport
   MLIRBytecodeOpInterface

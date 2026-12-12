@@ -24,7 +24,8 @@ says what is planned.
        round of a repetition code, how it is simulated, and how it maps onto
        the library, with the table of what runs today.
    * - :doc:`cat_chain`
-     - The shipped system, when there is one (planned).
+     - The shipped system ``cat_chain:N``: its qudits, the exchange and the
+       pump, a held cat, the buffer left out and a control system.
    * - Tutorials, below
      - The tutorials that run on this target, under their use cases.
    * - Examples, below

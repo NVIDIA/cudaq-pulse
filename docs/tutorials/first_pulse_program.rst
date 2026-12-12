@@ -35,10 +35,11 @@ choice, then shows that QPU's code.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      A cat qubit lives in a storage mode, a resonator of many evenly
-      spaced levels. The code drives a storage mode into a coherent state
-      and counts its photons. It runs on a storage mode built in Python
-      with ``OscillatorModel``. The target is in development:
+      A cat qubit lives in a storage mode, a resonator of many nearly
+      evenly spaced levels. The code drives a storage mode into a coherent
+      state and counts its photons. It runs on the shipped quantum system
+      ``cat_chain:1``, one cat: its storage mode and the buffer that
+      stabilizes it. The target is in development:
       :doc:`../targets/cat_qubits/target` says what of it runs today.
 
       All the code of this tab is also one Python script,
@@ -142,32 +143,46 @@ machine. It holds:
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      No cat-qubit system ships yet, so build one in Python: a storage
-      mode is a qudit that gives no ``anharmonicity_hz``, and
-      ``OscillatorModel`` simulates it with as many levels as it is
-      given, here 30. The numbers are illustrative, not those of a
+      ``cat_chain:1`` is one cat: the storage mode ``C0`` that holds it and
+      its buffer ``B0``. Its model, ``CatModel``, simulates the storage
+      with 20 levels. A storage mode is a qudit
+      whose levels are spaced by its frequency, less a small self-Kerr
+      per photon. The system's values are illustrative, not those of a
       device:
 
-      .. literalinclude:: ../../examples/cat/storage_mode_displacement.py
-         :language: python
-         :start-after: # [start storage mode]
-         :end-before: # [end storage mode]
+      .. code-block:: python
+
+         import math
+
+         import numpy as np
+
+         import cudaq_pulse as pulse
+         from cudaq_pulse.quantum_systems.cat import CatModel
+
+         system = pulse.quantum_system("cat_chain:1")
+         storage = system.qudit("C0")
+         model = system.model
+         assert isinstance(model, CatModel)
+         LEVELS = model.levels_of(storage.index)
+         print(model)
+         print(model.energies_hz(system.physical_qudits[0], 4))
 
       .. code-block:: text
          :class: output
 
-         OscillatorModel(levels={0: 30})
-         [0.0, 4000000000.0, 8000000000.0, 12000000000.0]
+         CatModel(cats={0: 1}, photons=4.0, levels={0: 20, 1: 4}, dense_up_to=512)
+         [0.0, 4000000000.0, 7999990000.0, 11999970000.0]
 
       .. themed-figure:: figures/storage_levels.svg
-         :alt: The 5 lowest of the 30 levels the simulator keeps for the storage mode, evenly spaced: every step is 4.000 GHz, the frequency the drive is tuned to, so a drive moves population up and down the whole ladder.
+         :alt: The 5 lowest of the 20 levels the simulator keeps for the storage mode, nearly evenly spaced: every step is 4.000 GHz, the frequency the drive is tuned to, less 10 kHz for each photon already there, so a drive moves population up and down the whole ladder.
          :width: 60%
 
          The lowest levels the simulator keeps for this storage mode.
 
-      What to notice: the levels are evenly spaced, 4 GHz apart. A drive
-      tuned to the mode moves population up and down the whole ladder,
-      not between two levels.
+      What to notice: the levels are 4 GHz apart, less 10 kHz for each
+      photon already there, the storage's self-Kerr: so close to evenly
+      spaced that a drive tuned to the mode moves population up and down
+      the whole ladder, not between two levels.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -311,19 +326,32 @@ Each qudit has two lines:
 
       - the drive is a square pulse, 40 ns long, at an amplitude you
         choose for each call. On resonance it displaces the empty mode
-        into a coherent state of amplitude ``beta = -i A T / 2``: at
-        amplitude 0.1, ``beta = -2i``, four photons on average;
+        into a coherent state of amplitude ``beta = -i A s T / 2``, ``s``
+        the drive line's scale in rad/ns at amplitude 1;
       - ``sync`` lines the two lines up, so the 200 ns readout starts when
         the drive pulse ends;
       - the kernel returns the readout's outcome: a readout of the mode
         itself counts its photons, every photon number an outcome of its
         own.
 
+      The amplitude that makes ``|beta| = 2``, four photons on average:
+
+      .. code-block:: python
+
+         scale = system.drive_amplitude_scale(storage.index)
+         amplitude = 2 * 2.0 / (scale * 40)
+         print(f"scale {scale:.4f} rad/ns, amplitude {amplitude:.4f}")
+
+      .. code-block:: text
+         :class: output
+
+         scale 0.1257 rad/ns, amplitude 0.7958
+
       .. themed-figure:: figures/displace_pulse.svg
-         :alt: The drive pulse of the displace kernel at amplitude 0.1: a square pulse 40 ns long, at one height from its start to its end.
+         :alt: The drive pulse of the displace kernel at amplitude 0.796: a square pulse 40 ns long, at one height from its start to its end.
          :width: 100%
 
-         The drive pulse at amplitude 0.1, as the drive line plays it.
+         The drive pulse at that amplitude, as the drive line drives it.
 
       What to notice: the pulse is flat, and its area sets how far it
       displaces the state.
@@ -429,14 +457,15 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      This storage mode is given no loss, so the readout leaves the
-      photon numbers as the pulse made them:
+      The storage loses photons slowly, at its T1 of 100 µs, so the
+      readout leaves the photon numbers nearly as the pulse made them:
 
       .. code-block:: python
 
-         result = pulse.simulate(displace, storage, 0.1)
+         result = pulse.simulate(displace, storage, amplitude)
          levels = result.level_populations(storage)
 
+         print("levels simulated:", result.dims)
          for photons, population in enumerate(levels[:8]):
              print(f"{photons} photons: {population:.3f}")
          mean = sum(n * population for n, population in enumerate(levels))
@@ -445,27 +474,30 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
       .. code-block:: text
          :class: output
 
+         levels simulated: (20,)
          0 photons: 0.018
-         1 photons: 0.073
+         1 photons: 0.074
          2 photons: 0.147
-         3 photons: 0.195
+         3 photons: 0.196
          4 photons: 0.195
          5 photons: 0.156
          6 photons: 0.104
-         7 photons: 0.060
-         mean photon number: 4.000
+         7 photons: 0.059
+         mean photon number: 3.991
 
       .. themed-figure:: figures/displace_photons.svg
-         :alt: The population of each photon number of the storage mode after the 0.1 pulse, from 0 to 14 photons, beside a Poisson distribution of the same mean, 4.000 photons. Both peak at 3 and 4 photons, at 0.195, and the two differ by less than 1e-10.
+         :alt: The population of each photon number of the storage mode after the pulse, from 0 to 14 photons, beside a Poisson distribution of the same mean, 3.991 photons. Both peak at 3 and 4 photons, at 0.196, and the two differ by less than 1e-6.
          :width: 100%
 
          The population of each photon number after the pulse, with a
          Poisson distribution of the same mean.
 
-      What to notice: the photon numbers follow a Poisson distribution of
-      mean ``|beta|^2 = 4``, the mark of a coherent state, and the levels
-      above 7 hold the rest. A cat qubit's two states are two such
-      coherent states, of amplitudes ``beta`` and ``-beta``.
+      What to notice: the simulation holds the storage's 20 levels alone.
+      The buffer is not in the register: the program leaves it alone, and
+      with the pump off it holds no photons. The photon numbers follow a Poisson distribution of mean ``|beta|^2``, near 4,
+      the mark of a coherent state, and the levels above 7 hold the rest.
+      A cat qubit's two states are two such coherent states, of
+      amplitudes ``beta`` and ``-beta``.
 
       The readout counts the photons, and a photon number has no phase,
       so the state left after it has lost the coherent state's phase. To
@@ -479,7 +511,7 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
              drive(get_drive_line(mode), square(40 * pulse.ns, amplitude))
 
 
-         state = pulse.simulate(displace_only, storage, 0.1).density_matrix
+         state = pulse.simulate(displace_only, storage, amplitude).density_matrix
          lowering = np.diag(np.sqrt(np.arange(1, len(state))), 1)
          beta = np.trace(state @ lowering)
          purity = np.real(np.trace(state @ state))
@@ -489,20 +521,20 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
       .. code-block:: text
          :class: output
 
-         <a> = 0.000 -2.000i
-         purity: 1.000000
+         <a> = 0.005 -2.000i
+         purity: 0.999645
 
       Its Wigner function, a picture of the state in the plane of the
       complex amplitude, follows from the density matrix:
 
       .. themed-figure:: figures/displace_wigner.svg
-         :alt: The Wigner function of the storage mode after the 0.1 pulse with no readout, over the plane of the complex amplitude alpha: one round peak, the shape of the vacuum's, moved from the origin to the state's mean amplitude, beta = 0.00-2.00i, and nowhere negative. Its highest point is at 0.00-2.00i.
+         :alt: The Wigner function of the storage mode after the pulse with no readout, over the plane of the complex amplitude alpha: one round peak, the shape of the vacuum's, moved from the origin to the state's mean amplitude, beta = 0.01-2.00i, and nowhere negative but for a dip of 7e-05 of its peak. Its highest point is at 0.00-2.00i.
          :width: 60%
 
          The Wigner function of the mode after the pulse, with no readout.
 
       What to notice: the state is the vacuum's round peak moved to
-      ``beta = -2i``, and it stays pure: a coherent state.
+      ``beta = -2i``, and it stays nearly pure: a coherent state.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -576,43 +608,44 @@ An experiment repeats the program over a range of amplitudes:
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      Read the mean photon number after each pulse:
+      Read the mean photon number after each pulse, at amplitudes up to
+      one and a half times the one above:
 
       .. code-block:: python
 
-         import numpy as np
-
-         amplitudes = np.linspace(0, 0.15, 16)
+         amplitudes = np.linspace(0, 1.5, 16) * amplitude
          photons = []
-         for amplitude in amplitudes:
-             levels = pulse.simulate(
-                 displace, storage, amplitude
-             ).level_populations(storage)
+         for each in amplitudes:
+             levels = pulse.simulate(displace, storage, each).level_populations(
+                 storage
+             )
              photons.append(np.dot(np.arange(len(levels)), levels))
 
          print("compilations:", displace.cache_info().compiled)
-         for amplitude, mean in zip(amplitudes[::5], photons[::5]):
-             print(f"amplitude {amplitude:.2f}: mean photon number {mean:.3f}")
+         for each, mean in zip(amplitudes[::5], photons[::5]):
+             print(f"amplitude {each:.3f}: mean photon number {mean:.3f}")
 
       .. code-block:: text
          :class: output
 
          compilations: 1
-         amplitude 0.00: mean photon number 0.000
-         amplitude 0.05: mean photon number 1.000
-         amplitude 0.10: mean photon number 4.000
-         amplitude 0.15: mean photon number 9.000
+         amplitude 0.000: mean photon number 0.000
+         amplitude 0.398: mean photon number 0.998
+         amplitude 0.796: mean photon number 3.991
+         amplitude 1.194: mean photon number 8.978
 
       .. themed-figure:: figures/displace_sweep.svg
-         :alt: The simulated mean photon number after the 40 ns square pulse, for drive amplitudes from 0 to 0.15, with the closed form (A T / 2) squared. It grows from 0.00 to 9.00 as the square of the amplitude, every simulated point on the curve, and has no maximum: a linear mode has no pi pulse.
+         :alt: The simulated mean photon number after the 40 ns square pulse, for drive amplitudes from 0 to 1.194, with the closed form (A s T / 2) squared. It grows from 0.00 to 8.98 as the square of the amplitude, every simulated point on the curve, and has no maximum: a linear mode has no pi pulse.
          :width: 100%
 
          The mean photon number after the pulse, for each amplitude, with
          the closed form.
 
       What to notice: the photon number grows as the square of the
-      amplitude, ``|beta|^2 = (A T / 2)^2``. A linear mode has no π pulse:
-      a stronger pulse only pushes the state further from the vacuum.
+      amplitude, ``|beta|^2 = (A s T / 2)^2``, the simulated means a little
+      below it as the storage loses photons at its T1 during the pulse and
+      the readout. A linear mode has no π pulse: a stronger pulse only
+      pushes the state further from the vacuum.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -714,7 +747,7 @@ evolution.
          result = pulse.simulate(
              displace,
              storage,
-             0.1,
+             amplitude,
              shots_count=1000,
              seed=7,
          )
@@ -729,21 +762,21 @@ evolution.
 
          shape: (1000, 1)
          first ten shots: [4, 5, 2, 3, 3, 2, 3, 8, 8, 5]
-         mean photon number of the shots: 3.95
+         mean photon number of the shots: 3.944
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single readout. Each outcome is the number of photons
       that shot found.
 
       .. themed-figure:: figures/displace_shots.svg
-         :alt: The photon numbers that 1000 sampled shots found, as the fraction of the shots at each number from 0 to 11, beside the simulated population of each. The shots scatter around the populations; their mean, 3.95 photons, is near the simulated mean of 4.000.
+         :alt: The photon numbers that 1000 sampled shots found, as the fraction of the shots at each number from 0 to 11, beside the simulated population of each. The shots scatter around the populations; their mean, 3.94 photons, is near the simulated mean of 3.991.
          :width: 100%
 
          The photon numbers the 1000 shots found, with the population of
          each.
 
       What to notice: the shots scatter over the photon numbers, and their
-      mean comes close to the mean photon number of 4 that the simulation
+      mean comes close to the mean photon number that the simulation
       gives exactly.
 
    .. tab-item:: Neutral Atoms
@@ -825,7 +858,7 @@ when each pulse is driven:
 
       .. code-block:: python
 
-         scheduled = displace.lower(storage, 0.1)
+         scheduled = displace.lower(storage, amplitude)
 
          print(f"clock: {system.clock_ghz} GHz")
          print(f"{'kind':8} {'start':>6} {'length':>6}")
@@ -837,15 +870,14 @@ when each pulse is driven:
       .. code-block:: text
          :class: output
 
-         clock: 2.0 GHz
+         clock: 1.0 GHz
          kind      start length
-         drive         0     80
-         readout      80    400
+         drive         0     40
+         readout      40    200
 
-      Times count cycles of the 2 GHz clock, which a quantum system built
-      in Python has unless it is given another. The 40 ns drive pulse is
-      80 cycles, and the readout starts at cycle 80, where ``sync`` put
-      it.
+      Times count cycles of the system's 1 GHz clock. The 40 ns drive
+      pulse is 40 cycles, and the readout starts at cycle 40, where
+      ``sync`` put it.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -917,7 +949,7 @@ Then draw and save the schedule:
          :width: 100%
 
          The schedule of one call, in nanoseconds: each pulse is its
-         envelope as the controller plays it. ``timeline()`` draws the
+         envelope as the controller drives it. ``timeline()`` draws the
          same schedule as bars, in clock cycles.
 
    .. tab-item:: Neutral Atoms
@@ -1017,11 +1049,11 @@ among them:
          module @displace attributes {...} {
            func.func @main()
                attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
-             %cst = arith.constant 1.000000e-01 : f64
+             %cst = arith.constant 0.79577471545947675 : f64
              %cst_0 = arith.constant 5.000000e-02 : f64
-             %c400_i64 = arith.constant 400 : i64
+             %c200_i64 = arith.constant 200 : i64
              %cst_1 = arith.constant 0.000000e+00 : f64
-             %c80_i64 = arith.constant 80 : i64
+             %c40_i64 = arith.constant 40 : i64
              %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
              %line, %tone = pulse.get_drive_line %0
                  {frequency_hz = 4.000000e+09 : f64}
@@ -1029,20 +1061,20 @@ among them:
              %line_2, %tone_3 = pulse.get_readout_line %0
                  {frequency_hz = 4.000000e+09 : f64}
                  : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
-             %1 = pulse.square %c80_i64, %cst, %cst_1
+             %1 = pulse.square %c40_i64, %cst, %cst_1
                  : i64, f64, f64 -> !pulse.waveform
              %updated_line, %updated_tone = pulse.drive %line, %1, %tone
-                 <{duration_cycles = 80 : i64, start_cycles = 0 : i64}>
+                 <{duration_cycles = 40 : i64, start_cycles = 0 : i64}>
                  : !pulse.drive_line, !pulse.waveform, !pulse.tone
                  -> !pulse.drive_line, !pulse.tone
              %2:2 = pulse.sync %updated_line, %line_2
                  : !pulse.drive_line, !pulse.readout_line
                  -> !pulse.drive_line, !pulse.readout_line
-             %3 = pulse.square %c400_i64, %cst_0, %cst_1
+             %3 = pulse.square %c200_i64, %cst_0, %cst_1
                  : i64, f64, f64 -> !pulse.waveform
              %updated_line_4, %updated_tone_5, %result =
                  pulse.readout %2#1, %3, %tone_3, iq
-                 <{duration_cycles = 400 : i64, start_cycles = 80 : i64}>
+                 <{duration_cycles = 200 : i64, start_cycles = 40 : i64}>
                  : !pulse.readout_line, !pulse.waveform, !pulse.tone
                  -> !pulse.readout_line, !pulse.tone, !pulse.measurement
              return
@@ -1054,9 +1086,9 @@ among them:
       order, as on any target. The drive and the readout carry the start
       and duration in cycles listed above, between ``<{`` and ``}>``. The
       constants at the top are the program's numbers, such as the pulse
-      lengths of 80 and 400 cycles and this call's amplitude, 0.1, which
+      lengths of 40 and 200 cycles and this call's amplitude, which
       ``lower`` fills in. The drive line's frequency is the storage mode's
-      4 GHz: no coupling moves it here.
+      4 GHz.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms

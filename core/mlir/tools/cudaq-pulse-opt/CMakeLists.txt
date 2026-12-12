@@ -13,6 +13,8 @@ add_llvm_executable(cudaq-pulse-opt
   $<TARGET_OBJECTS:CudaqPulseRunOutLoops>
   # makeCallee and pulse-make-callees, which registers itself.
   $<TARGET_OBJECTS:CudaqPulseDefinitions>
+  # pulse-program-window, which registers itself.
+  $<TARGET_OBJECTS:CudaqPulseProgramWindow>
 )
 
 # --version prints the package's version (cmake/CudaqPulseVersion.cmake) and
@@ -40,6 +42,7 @@ target_link_libraries(cudaq-pulse-opt PRIVATE
   MLIRArithDialect
   MLIRSCFDialect
   MLIRUBDialect
+  MLIRComplexDialect
   MLIRArithToLLVM
   MLIRFuncToLLVM
   MLIRLLVMDialect

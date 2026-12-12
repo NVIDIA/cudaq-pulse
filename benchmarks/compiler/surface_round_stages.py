@@ -21,6 +21,7 @@ both, whatever the lists hold.
 
 from __future__ import annotations
 
+import argparse
 import json
 import platform
 import resource
@@ -188,29 +189,54 @@ def round_(qudits):
 def main() -> None:
     argv = sys.argv[1:]
     if argv and argv[0] == "--child":
+        child_argv = argv[1:]
         print(
             "RESULT "
             + json.dumps(
-                child(int(argv[1]), int(argv[2]), argv[3], argv[4] == "1", argv[5] == "1")
+                child(
+                    int(child_argv[0]),
+                    int(child_argv[1]),
+                    child_argv[2],
+                    child_argv[3] == "1",
+                    child_argv[4] == "1",
+                )
             ),
             flush=True,
         )
         return
-    repeat_to, policy, distances, control, inloop = 41, "rcp", [], True, False
-    while argv:
-        a = argv.pop(0)
-        if a == "--repeat-to":
-            repeat_to = int(argv.pop(0))
-        elif a == "--policy":
-            policy = argv.pop(0)
-        elif a == "--no-control":
-            control = False
-        elif a == "--inloop":
-            inloop = True
-        else:
-            distances.append(int(a))
-    for d in distances:
-        repeats = 3 if d <= repeat_to else 1
+    parser = argparse.ArgumentParser(
+        description="The stage split of compiling a surface-code round at each distance.",
+    )
+    parser.add_argument(
+        "--repeat-to",
+        type=int,
+        default=41,
+        help="distances up to this value get three timed runs; above, one (default: 41)",
+    )
+    parser.add_argument(
+        "--policy",
+        default="rcp",
+        help="the schedule policy to pass to pulse.compile (default: rcp)",
+    )
+    parser.add_argument(
+        "--no-control",
+        action="store_true",
+        help="omit the ControlSystem from the quantum system",
+    )
+    parser.add_argument(
+        "--inloop",
+        action="store_true",
+        help="fetch each drive line where it is used instead of holding them in a list",
+    )
+    parser.add_argument(
+        "distances",
+        nargs="*",
+        type=int,
+        help="surface-code distances to benchmark",
+    )
+    args = parser.parse_args(argv)
+    for d in args.distances:
+        repeats = 3 if d <= args.repeat_to else 1
         t = time.perf_counter()
         out = subprocess.run(
             [
@@ -219,9 +245,9 @@ def main() -> None:
                 "--child",
                 str(d),
                 str(repeats),
-                policy,
-                str(int(control)),
-                str(int(inloop)),
+                args.policy,
+                str(int(not args.no_control)),
+                str(int(args.inloop)),
             ],
             capture_output=True,
             text=True,
@@ -234,11 +260,12 @@ def main() -> None:
             continue
         row = json.loads(line[7:])
         row["machine"] = platform.machine()
-        row["policy"] = policy
-        row["control"] = control
-        row["inloop"] = inloop
+        row["policy"] = args.policy
+        row["control"] = not args.no_control
+        row["inloop"] = args.inloop
         row["child_wall"] = round(time.perf_counter() - t, 1)
         print(json.dumps(row), flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -115,37 +115,36 @@ enclosingLoops(mlir::Operation *op, mlir::Operation *root = nullptr) {
 }
 
 /// `fn` applied to `op` as the op class that holds timing properties, or
-/// `otherwise` when `op` holds none. The classes are tried in the order they
-/// are most common in.
+/// `otherwise` when `op` holds none. The op's class is read once and the
+/// classes are compared in the order they are most common in: an op that
+/// holds no timing (most of a program's ops) costs one comparison each,
+/// not a cast each.
 template <typename R, typename Fn>
 inline R withTiming(mlir::Operation *op, R otherwise, Fn &&fn) {
-  if (auto timed = mlir::dyn_cast<DriveOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<WaitOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<ReadoutOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<classical::SubmitOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<classical::WaitOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<ShiftPhaseOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<SetPhaseOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<ShiftFrequencyOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<SetFrequencyOp>(op))
-    return fn(timed);
-  if (auto timed = mlir::dyn_cast<ScheduleBlockOp>(op))
-    return fn(timed);
+  mlir::TypeID id = op->getName().getTypeID();
+#define PULSE_TIMED_AS(Op)                                                     \
+  if (id == mlir::TypeID::get<Op>())                                           \
+    return fn(Op(op));
+  PULSE_TIMED_AS(DriveOp)
+  PULSE_TIMED_AS(WaitOp)
+  PULSE_TIMED_AS(ReadoutOp)
+  PULSE_TIMED_AS(classical::SubmitOp)
+  PULSE_TIMED_AS(classical::WaitOp)
+  PULSE_TIMED_AS(ShiftPhaseOp)
+  PULSE_TIMED_AS(SetPhaseOp)
+  PULSE_TIMED_AS(ShiftFrequencyOp)
+  PULSE_TIMED_AS(SetFrequencyOp)
+  PULSE_TIMED_AS(ScheduleBlockOp)
 #if PULSE_COUPLED
   if (kCoupled)
-    if (auto timed = mlir::dyn_cast<DriveBasebandOp>(op))
-      return fn(timed);
+    if (id == mlir::TypeID::get<DriveBasebandOp>())
+      return fn(DriveBasebandOp(op));
 #endif
-  if (auto timed = mlir::dyn_cast<MoveOp>(op)) [[unlikely]]
-    return fn(timed);
+  if (id == mlir::TypeID::get<MoveOp>()) [[unlikely]]
+    return fn(MoveOp(op));
+  if (id == mlir::TypeID::get<ProbeOp>()) [[unlikely]]
+    return fn(ProbeOp(op));
+#undef PULSE_TIMED_AS
   return otherwise;
 }
 
@@ -241,7 +240,7 @@ inline constexpr llvm::StringLiteral kReadoutIterationAttr =
 /// the kernel's number.
 inline void numberReadouts(mlir::Operation *scope, int64_t first = 0) {
   auto isReadout = [](mlir::Operation *op) {
-    return op->getName().getStringRef() == "pulse.readout" ||
+    return isOneOf<ReadoutOp, AcquireOp>(op) ||
            op->getName().getStringRef() == "pulse.iq_acquire";
   };
   llvm::SmallVector<mlir::Operation *> readouts;
@@ -281,6 +280,25 @@ kernelReadoutKey(mlir::Operation *op, llvm::ArrayRef<int64_t> iteration,
     key.second.push_back(map[i + 1] * k + map[i + 2]);
   }
   return key;
+}
+
+/// The kernel's number of each readout and acquisition in `scope`, as
+/// kernelReadoutKey gives it: its pulse.readout_number, or else its place
+/// among them in walk order. What SimulationResult.measurements and
+/// ScheduledKernel.detail() name a measurement by.
+inline llvm::DenseMap<mlir::Operation *, int64_t>
+measurementNumbers(mlir::Operation *scope) {
+  llvm::DenseMap<mlir::Operation *, int64_t> numbers;
+  int64_t position = 0;
+  scope->walk([&](mlir::Operation *op) {
+    if (!isOneOf<ReadoutOp, AcquireOp>(op) &&
+        op->getName().getStringRef() != "pulse.iq_acquire")
+      return;
+    auto number = op->getAttrOfType<mlir::IntegerAttr>(kReadoutNumberAttr);
+    numbers[op] = number ? number.getInt() : position;
+    ++position;
+  });
+  return numbers;
 }
 
 PULSE_VARIANT_CLOSE

@@ -33,6 +33,7 @@
 #include "mlir/Parser/Parser.h"
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/vector.h>
 
 #include <cstddef>
 #include <memory>
@@ -157,10 +158,11 @@ public:
     context->unfreed.push_back(std::move(module));
   }
 
-  /// The program as one tree: cudaq_pulse::programTree().
-  nb::object tree() {
+  /// The program as one tree: cudaq_pulse::programTree(), with `values`
+  /// bound to the main function's arguments.
+  nb::object tree(const std::vector<double> &values) {
     Held held(*context, /*python=*/true);
-    PyObject *tree = cudaq_pulse::programTree(*module, /*calls=*/true);
+    PyObject *tree = cudaq_pulse::programTree(*module, /*calls=*/true, values);
     if (!tree)
       throw nb::python_error();
     return nb::steal(tree);
@@ -221,10 +223,11 @@ NB_MODULE(_walk_native, m) {
                       "A scheduled program, read once from a PulseModule: a "
                       "copy, which a later change to the PulseModule does "
                       "not change")
-      .def("tree", &Program::tree,
+      .def("tree", &Program::tree, nb::arg("values") = std::vector<double>(),
            "The program as one tree, (lines, nodes, definitions): "
            "site_tree() with every submission, answer and call, and each "
-           "called function's nodes once");
+           "called function's nodes once; each tone change with its amount, "
+           "the main function's float arguments taken as *values*");
   m.def("read", &readProgram, nb::arg("module"),
         "The scheduled program of a PulseModule, read once for every "
         "reading of it");

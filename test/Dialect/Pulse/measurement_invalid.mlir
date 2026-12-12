@@ -10,7 +10,7 @@
 
 func.func @not_from_readout(%b: i1) -> i1 {
   %m = builtin.unrealized_conversion_cast %b : i1 to !pulse.measurement
-  // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout, got builtin.unrealized_conversion_cast}}
+  // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout or pulse.acquire, got builtin.unrealized_conversion_cast}}
   %c = pulse.is_set %m : !pulse.measurement -> i1
   return %c : i1
 }
@@ -19,7 +19,7 @@ func.func @not_from_readout(%b: i1) -> i1 {
 
 func.func @outcome_not_from_a_readout(%b: i1) -> i64 {
   %m = builtin.unrealized_conversion_cast %b : i1 to !pulse.measurement
-  // expected-error @+1 {{'pulse.outcome' op measurement must be produced by pulse.readout, got builtin.unrealized_conversion_cast}}
+  // expected-error @+1 {{'pulse.outcome' op measurement must be produced by pulse.readout or pulse.acquire, got builtin.unrealized_conversion_cast}}
   %k = pulse.outcome %m : !pulse.measurement -> i64
   return %k : i64
 }
@@ -61,7 +61,7 @@ func.func @from_a_cast_in_one_arm(%b: i1) -> i1 {
     %m2 = builtin.unrealized_conversion_cast %b : i1 to !pulse.measurement
     scf.yield %m2 : !pulse.measurement
   }
-  // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout, got builtin.unrealized_conversion_cast}}
+  // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout or pulse.acquire, got builtin.unrealized_conversion_cast}}
   %res = pulse.is_set %m : !pulse.measurement -> i1
   return %res : i1
 }
@@ -122,7 +122,7 @@ func.func @placeholder_read_in_the_first_iteration(%r0: !pulse.readout_line, %t0
   %ub = arith.constant 4 : index
   %step = arith.constant 1 : index
   %rn, %tn, %mn = scf.for %i = %lb to %ub step %step iter_args(%r = %r0, %t = %t0, %m = %none) -> (!pulse.readout_line, !pulse.tone, !pulse.measurement) {
-    // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout, got ub.poison}}
+    // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout or pulse.acquire, got ub.poison}}
     %bit = pulse.is_set %m : !pulse.measurement -> i1
     %r2, %t2, %m2 = pulse.readout %r, %wf, %t, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
     scf.yield %r2, %t2, %m2 : !pulse.readout_line, !pulse.tone, !pulse.measurement
@@ -141,7 +141,7 @@ func.func @after_a_loop_of_argument_trips(%n: index, %r0: !pulse.readout_line, %
     %r2, %t2, %m2 = pulse.readout %r, %wf, %t, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
     scf.yield %r2, %t2, %m2 : !pulse.readout_line, !pulse.tone, !pulse.measurement
   }
-  // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout, got ub.poison}}
+  // expected-error @+1 {{'pulse.is_set' op measurement must be produced by pulse.readout or pulse.acquire, got ub.poison}}
   %res = pulse.is_set %mn : !pulse.measurement -> i1
   return %res : i1
 }

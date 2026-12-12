@@ -41,6 +41,16 @@ def test_swapped_line_and_tone_from_the_friction_log():
         ("drive(r, square(8, 0.1))", r"argument 1 must be a drive line, got a readout line"),
         ("readout(d, square(8, 0.1))", r"argument 1 must be a readout line, got a drive line"),
         (
+            "drive(square(8, 0.1), d)",
+            r"drive\(\): argument 1 must be a drive line, got a waveform; "
+            r"the line comes first: drive\(line, waveform\)(\n|$)",
+        ),
+        (
+            "readout(square(8, 0.1), r)",
+            r"readout\(\): argument 1 must be a readout line, got a waveform; "
+            r"the line comes first: readout\(line, waveform\)(\n|$)",
+        ),
+        (
             "wait(d.tone, 8)",
             r"wait\(\): argument 1 must be a drive line or readout line, got a tone",
         ),
@@ -58,6 +68,75 @@ def test_wrong_operands_name_the_argument(body, message):
     kernel = pulse.kernel(namespace["k"])
     with pytest.raises(CompilationError, match=message):
         pulse.compile(kernel).lower(Q[0])
+
+
+@pytest.mark.parametrize("fname", ["drive", "readout"])
+def test_one_positional_argument_is_counted_in_the_singular(fname):
+    getter = "get_drive_line" if fname == "drive" else "get_readout_line"
+    namespace: dict = {}
+    exec(f"def k(q):\n    {fname}({getter}(q))\n", namespace)
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+    message = str(caught.value)
+    assert message.startswith(f"{fname}() takes a line and a waveform, and a tone only by keyword")
+    assert f"{fname}(line, waveform) runs on the line's own tone" in message
+    assert message.endswith("; got 1 positional argument")
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "gaussian(20 * pulse.ns, 0.1)",
+            "gaussian(duration, amplitude, sigma) takes 3 arguments, got 2: sigma is missing",
+        ),
+        (
+            "drag(20 * pulse.ns, 0.1, 5 * pulse.ns)",
+            "drag(duration, amplitude, sigma, beta) takes 4 arguments, got 3: beta is missing",
+        ),
+        (
+            "square(20 * pulse.ns)",
+            "square(duration, amplitude) takes 2 arguments, got 1: amplitude is missing",
+        ),
+        ("square(20 * pulse.ns, 0.1, 0.2)", "square(duration, amplitude) takes 2 arguments, got 3"),
+        (
+            "gaussian(20 * pulse.ns, 0.1, sgima=5 * pulse.ns)",
+            "gaussian() got an unexpected keyword argument 'sgima'; did you mean 'sigma'?",
+        ),
+    ],
+    ids=["gaussian-2", "drag-3", "square-1", "square-3", "misspelled-keyword"],
+)
+def test_wrong_waveform_arguments_name_the_parameters(body, message):
+    namespace: dict = {"pulse": pulse}
+    exec(f"def k(q):\n    drive(get_drive_line(q), {body})\n", namespace)
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+    assert str(caught.value) == message
+    assert caught.value.code == "wrong_argument"
+
+
+@pytest.mark.parametrize(
+    ("name", "form", "missing"),
+    [
+        ("gaussian", "gaussian(duration, amplitude, sigma)", "amplitude and sigma are"),
+        ("square", "square(duration, amplitude)", "amplitude is"),
+        ("drag", "drag(duration, amplitude, sigma, beta)", "amplitude, sigma and beta are"),
+        ("cosine", "cosine(duration, amplitude)", "amplitude is"),
+        ("tanh_ramp", "tanh_ramp(duration, amplitude, sigma)", "amplitude and sigma are"),
+        (
+            "gaussian_square",
+            "gaussian_square(duration, amplitude, sigma, width)",
+            "amplitude, sigma and width are",
+        ),
+    ],
+)
+def test_each_waveform_constructor_names_its_missing_parameters(name, form, missing):
+    namespace: dict = {"pulse": pulse}
+    exec(f"def k(q):\n    drive(get_drive_line(q), {name}(20 * pulse.ns))\n", namespace)
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+    count = form.count(",") + 1
+    assert str(caught.value) == f"{form} takes {count} arguments, got 1: {missing} missing"
 
 
 def test_correct_operands_still_compile():
@@ -618,45 +697,22 @@ def test_a_pulse_value_in_a_message_is_named_by_what_it_is(body, message, code):
 
 
 @pytest.mark.parametrize(
-    ("body", "call"),
+    ("body", "expression"),
     [
-        (
-            "x = 0.5 * square(8, 0.1)",
-            "(0.5 * waveform): operators do not take waveforms; call wf_scale(",
-        ),
-        (
-            "x = square(8, 0.1) * 0.5",
-            "(waveform * 0.5): operators do not take waveforms; call wf_scale(",
-        ),
-        (
-            "x = square(8, 0.1) + square(8, 0.1)",
-            "(waveform + waveform): operators do not take waveforms; call wf_add(",
-        ),
-        (
-            "x = square(8, 0.1) - square(8, 0.2)",
-            "(waveform - waveform): operators do not take waveforms; call wf_sub(",
-        ),
-        (
-            "x = square(8, 0.1) * square(8, 0.1)",
-            "(waveform * waveform): operators do not take waveforms; call wf_mul(",
-        ),
-        (
-            "x = square(8, 0.1) / 2",
-            "(waveform / 2): operators do not take waveforms; the waveform functions are wf_scale",
-        ),
-        (
-            "x = square(8, 0.1) * d",
-            "(waveform * drive line): operators do not take waveforms; call wf_scale(",
-        ),
+        ("x = square(8, 0.1) + 0.5", "(waveform + 0.5)"),
+        ("x = 0.5 - square(8, 0.1)", "(0.5 - waveform)"),
+        ("x = 2 / square(8, 0.1)", "(2 / waveform)"),
+        ("x = square(8, 0.1) / square(8, 0.1)", "(waveform / waveform)"),
+        ("x = square(8, 0.1) ** 2", "(waveform ** 2)"),
+        ("x = square(8, 0.1) * d", "(waveform * drive line)"),
     ],
 )
-def test_an_operator_on_a_waveform_names_the_function_to_call(body, call):
+def test_an_operator_a_waveform_has_no_function_for_is_refused(body, expression):
     with pytest.raises(CompilationError) as e:
         _named(body).lower(Q[0])
-    assert str(e.value).startswith("cannot trace " + call)
-    # The functions it names exist.
-    for name in re.findall(r"wf_\w+", str(e.value)):
-        assert callable(getattr(pulse.ops, name))
+    assert str(e.value).startswith(f"cannot trace {expression}: a waveform takes no `")
+    takes = "a waveform takes + and - with a waveform, * with a waveform or a number"
+    assert takes in str(e.value)
 
 
 class _Fails:

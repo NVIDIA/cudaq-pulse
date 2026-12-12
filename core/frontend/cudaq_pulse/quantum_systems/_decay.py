@@ -129,7 +129,11 @@ def _pure_rates(
     pairs: Mapping[tuple[int, int], float], decay: Mapping[tuple[int, int], float]
 ) -> dict[tuple[int, int], float]:
     """The pure dephasing rate of each stated pair, in 1/us: 1 / T2* less
-    half the decay rates out of its two levels, 0 at least."""
+    half the decay rates out of its two levels, 0 at least. A stated T2*
+    longer than its decays allow is refused (``_pair_problems``), so the
+    floor here only takes rounding. A T2* given as a number does not come
+    here: the lowering floors its rate at 0 the same way (PulseToQOp), but
+    accepts it, so one longer than 2 T1 is simulated as 2 T1."""
     out = _out_rates(decay)
     return {
         (lower, upper): max(0.0, 1.0 / time - (out.get(lower, 0.0) + out.get(upper, 0.0)) / 2.0)

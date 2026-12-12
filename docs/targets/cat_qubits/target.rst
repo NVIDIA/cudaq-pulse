@@ -20,9 +20,10 @@ else runs today, and every section says which of its parts are planned.
 .. include:: status.inc
 
 The physics on this page is the standard model of a dissipatively
-stabilized cat qubit, written in the library's terms. Where a parameter
-value would be needed, the page gives none: the values of a device are to
-be taken from its publication when a shipped system is added.
+stabilized cat qubit, written in the library's terms. Its examples use
+illustrative values; :doc:`cat_chain` ships a system of values of the
+order the public literature reports, and a device's values are to be taken
+from its publication.
 
 What it is
 ----------
@@ -182,23 +183,27 @@ The gates, and how each is driven
      - The pump and the buffer's drive on: the stabilization. Each gate
        holds the cat for its own length; idle replacement
        (``compiled.replace_idle``) fills the stretches between gates.
-     - The pump's line is built and simulated; the fill is planned.
+     - Built: the hold of :doc:`cat_chain` takes the storage to
+       ``|alpha|^2 = eps_d / g2`` (:example:`cat/stabilized_cat.py`); the
+       fill is planned.
    * - ``Z(theta)``
      - A resonant drive on the stabilized storage for a time ``T``: in the
        code space it is a rotation by ``theta = 4 eps alpha T`` for a drive
        of strength ``eps``. Its error falls as ``1 / T`` against the
        stabilization, and single-photon loss adds a phase flip with
        probability ``kappa_1 alpha^2 T``.
-     - The drive is built; the stabilization it needs is planned.
+     - The drive and the stabilization are built; the gate's own tests
+       are planned.
    * - ``X``
      - A phase change of the storage tone by pi: every later pulse sees
        ``|alpha>`` as ``|-alpha>``. The stabilization, at twice the
        frequency, turns by 2 pi and is unchanged. It takes no time.
-     - The phase change is built (below); on a stabilized cat, planned.
+     - The phase change is built (below). The pump's tone follows it, so a
+       held cat stays held.
    * - Prepare ``|+>``
      - Switch the stabilization on with the storage empty: the two-photon
        process keeps the parity and makes the even cat.
-     - Planned.
+     - Built (:doc:`cat_chain`, "Hold a cat").
    * - Prepare ``|0>``
      - Displace the empty storage by ``alpha`` faster than the
        stabilization acts.
@@ -671,19 +676,22 @@ How it is simulated
    :alt: A flow from left to right, then down. A program on the cat-qubit target has a register whose size d is the product of the levels of its qudits. If d is at most the model's dense_up_to, the program is simulated as a density matrix, exactly, with every error 0, the stepper transmons use. Otherwise it is simulated by trajectories: a shot is one state vector, and a value is a mean with its statistical error. Everything after the program is dashed, planned. A transmon program is always simulated with the density matrix.
    :width: 100%
 
-   How a program on the cat target is simulated (planned).
+   How a program on the cat target is simulated.
 
 A cat qubit with its buffer and ancilla is a large register: a storage of
 |c-storage-levels| levels, a buffer of |c-buffer-levels| and an ancilla of
 |c-ancilla-levels| is a space of |c-states| states, and a density matrix of
 it has |c-entries| entries. A line of three cats with two
-ancillas is out of reach for a density matrix. So the target's model will
-choose, per register, between the dense density matrix that the transmon
-target uses, where it fits, and *trajectories* beyond: each shot is one
-stochastic state vector, and every value a simulation returns is a mean
-over shots with its statistical error. The trajectory stepper is built,
-with every mean's error; what is planned is the public model that chooses
-it, ``CatModel``. A transmon program keeps the density matrix.
+ancillas is out of reach for a density matrix. So ``CatModel`` chooses,
+per register, between the dense density matrix that the transmon target
+uses, where it fits (``dense_up_to``), and *trajectories* beyond: each shot
+is one stochastic state vector, and every value a simulation returns is a
+mean over shots with its statistical error. A transmon program keeps the
+density matrix. ``CatModel(..., buffer="eliminated")`` leaves each buffer
+out and gives its storage the two-photon loss the buffer makes, which
+takes the buffer's factor of |c-buffer-levels| out of every register; it
+simulates the rest as a density matrix only, up to ``dense_up_to``
+levels, and refuses larger registers.
 
 How it maps onto the library
 ----------------------------
@@ -697,8 +705,8 @@ How it maps onto the library
      - Today
    * - The storage, the buffer
      - A ``PhysicalQudit`` each, with no ``anharmonicity_hz``, under
-       ``OscillatorModel`` (``CatModel`` when it is added)
-     - Built (``OscillatorModel``)
+       ``CatModel``, which names each storage's buffer
+     - Built
    * - Their photon lifetimes, dephasing
      - ``t1_us``, ``t2_star_us``: single-photon loss and dephasing of a
        mode
@@ -724,5 +732,5 @@ How it maps onto the library
      - Built, outside loops and ifs
    * - The shipped system
      - ``pulse.quantum_system("cat_chain:3")``, made by a function when its
-       name is looked up; :doc:`cat_chain` will show its numbers
-     - Planned
+       name is looked up; :doc:`cat_chain` shows its numbers
+     - Built

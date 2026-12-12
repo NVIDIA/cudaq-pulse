@@ -45,6 +45,45 @@ with its ``kind`` (``cudaq_pulse.Event``, or the ``/1`` name), ``line``
 ``emulate(artifact, shots_count=...)`` runs it on the backend's emulator and
 gives each shot's measurement outcomes, in the order the measurements end.
 
+One more is optional, and compiling uses it. ``count_instructions(program)``
+takes what ``emit`` takes (``export_to_controller()``, of one controller's
+part on a control system of several) and returns the instructions each
+line holds, by the line's index in ``program["lines"]``; the entries of a
+shared line add up, so a backend gives its count under one of them. When a
+controller states how many instructions a line holds
+(``Controller.max_line_instructions``, a line's ``max_instructions``) and
+names the backend (``backend=``), compiling, loading and ``check()`` count
+with it, as only the code that writes the instructions knows how many it
+writes (a backend may merge readouts that start together into one trigger,
+write a wait into each gap, add a few of its own); a line past its limit is
+a ``ControllerLimitError`` that says the backend counted it. A station that
+counts a drive channel as its own instructions plus 7, and a readout
+channel as a trigger and its acquisition per readout and per gap plus 4::
+
+    def count_instructions(self, program):
+        counts = {}
+        for line in program["lines"]:
+            spans = sorted(
+                (e["start_cycles"], e["end_cycles"])
+                for e in program["events"]
+                if e.get("line") == line["line"] and e["kind"] != "sync"
+            )
+            if line["role"] == "readout":
+                gaps = sum(1 for (_, end), (start, _) in zip(spans, spans[1:]) if start > end)
+                counts[line["line"]] = 2 * (len(spans) + gaps) + 4
+            else:
+                counts[line["line"]] = len(spans) + 7
+        return counts
+
+A program its controller runs as several (``ScheduledKernel.programs``,
+see :ref:`control-systems-line-instructions`) is several programs to
+emit: each one's ``export_to_controller()``, run one after another in one
+shot, ``Shot.program_gap`` apart. Program k plays the readouts of the whole
+program that start from ``program_starts[k]`` to the next program's start,
+in the same order; its export numbers them as its own (its ``iteration``
+counts the rounds it holds), so a backend puts results together program by
+program, each in its readouts' order.
+
 This one emits one line of text per drive and readout:
 
 .. code-block:: python
@@ -226,6 +265,87 @@ each shot's measurement outcomes in the order they end, the fraction of 1s
 of each must match ``cudaq_pulse.simulate`` within ``tolerance`` (0.05 by
 default) plus three standard errors of the ``shots_count``. Validating imports
 nothing until it is called.
+
+.. _writing-backends-coupling-lines:
+
+Coupling lines
+--------------
+
+A program that holds a coupling line (a flux or coupler line, see
+:ref:`coupling-lines`) is not exported: ``export_to_controller`` refuses
+it, as its formats have no event for a pulse on one. A backend that plays
+coupling lines on outputs of their own says so with ``coupling_lines =
+True``, and reads such a program in two parts, through two private
+functions of ``cudaq_pulse.backends`` that it may rely on:
+
+- ``backends._coupling_pulses(backend, program)`` gives ``(lines,
+  pulses)``: ``lines`` is ``program.lines``, and ``pulses`` lists each pulse
+  on a coupling line in program order, sampled, as ``(line, start, samples,
+  trips, arms, call)``, its loops kept rolled (``trips``, their rounds) and
+  the arms of the measured ``if`` statements around it (``arms``);
+- ``backends._without_coupling_lines(program)`` gives the same scheduled
+  program with every operation on a coupling line erased, which
+  ``export_to_controller()`` exports in either format as a program without
+  coupling lines.
+
+For a flux CZ that drives the coupler of qudits 0 and 1 and qudit 0's own
+tuning line, after a pulse on qudit 0 and before one on qudit 1, on a
+flux-tunable pair ``qs`` whose control system has the coupling lines it
+drives, the coupler's delayed 1.5 ns (3 cycles):
+
+.. code-block:: python
+
+   @pulse.kernel
+   def flux_cz(a, b):
+       da, db = get_drive_line(a), get_drive_line(b)
+       cab, ca = get_coupling_line(a, b), get_coupling_line(a)
+       drive(da, square(16, 0.1))
+       sync(da, db, cab, ca)
+       drive(cab, square(24, 0.3))
+       drive(ca, square(24, -0.2))
+       shift_phase(da.tone, -0.1)
+       shift_phase(db.tone, -0.2)
+       wait(da, 24)
+       wait(db, 24)
+       drive(db, square(16, 0.1))
+
+
+   program = pulse.compile(flux_cz, quantum_system=qs, schedule="asap").lower(*qs.qudits)
+   lines, pulses = backends._coupling_pulses(backend, program)
+   print([(line, start, len(samples), float(samples[0])) for line, start, samples, *_ in pulses])
+   # [(2, 19, 24, 0.3), (3, 16, 24, -0.2)]
+   rest = backends._without_coupling_lines(program).export_to_controller(version=2)
+   print([(e["kind"], e.get("line", e.get("lines")), e["start_cycles"]) for e in rest["events"]])
+   # [('play', 0, 0), ('sync', [0, 1], 16), ('frame_update', 0, 16), ('wait', 0, 16),
+   #  ('wait', 1, 16), ('play', 1, 40)]
+
+The program without its coupling lines is a copy of the program's module
+with its values in; nothing in it is scheduled again. Every other
+operation keeps its start, phase, frequency and amplitude: the CZ's phase
+corrections are there, and a coupling line's delay moves only its own
+pulses. Its lines are the program's other lines, in the same order,
+numbered from 0: line ``k`` of the export is the ``k``-th line of
+``program.lines`` that is not a coupling line (here lines 0 and 1 of both),
+and its ``qudits`` are those they reach; its export numbers its tones and
+their updates (``tone``, ``frame_updates[].id``) among its own too. It is a
+program of its own: a pickle gives it back as it is, its ``generic`` is
+itself, and it has no float values to ``rebind`` (take it again from the
+rebound program). Its loops stay rolled, with the
+trip counts and round periods of the program's, so that the export's
+loops are the loops ``_coupling_pulses`` gives each pulse's ``trips``
+from; a measured ``if`` keeps both arms; a kept call loses the coupling
+lines it takes and gives back. A sync keeps its other lines and is listed
+where they meet (here at 16, as in the program); a sync left with one line
+or none is erased.
+
+The controller's limits, the coupling lines' own included, are checked on
+the program where it compiles or its values are bound; the export checks
+the other lines again, which keep to them there. The program without its
+coupling lines is a view to export: checking or simulating it alone leaves
+the coupling lines out. A program that holds no coupling line is returned
+as it is, at no cost. Where a coupling line or its tone reaches an
+operation that is not cut, ``_without_coupling_lines`` raises
+``UnsupportedError`` naming the operation.
 
 .. _writing-backends-errors:
 

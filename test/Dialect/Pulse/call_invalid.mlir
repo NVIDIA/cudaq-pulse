@@ -109,7 +109,7 @@ func.func private @on_qudit(%q: !pulse.qudit) attributes {pulse.length_cycles = 
 }
 
 func.func @qudit_argument(%q: !pulse.qudit) {
-  // expected-error @+1 {{argument 0 is a '!pulse.qudit'; a call takes lines, tones, measurements, links, f64 and i64}}
+  // expected-error @+1 {{argument 0 is a '!pulse.qudit'; a call takes lines, tones, measurements, links, f64, i64 and waveforms}}
   pulse.call @on_qudit(%q) : (!pulse.qudit) -> ()
   return
 }

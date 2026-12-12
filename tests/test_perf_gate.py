@@ -1139,6 +1139,21 @@ def test_the_load_and_rebind_cases_measure_the_programs_they_say():
     assert first.export_to_controller() != second.export_to_controller()
 
 
+def test_the_walk_tree_case_reads_every_tone_changes_amount():
+    """The walk's tree case: 64 qudits of 40 rounds written out, each with
+    a frequency shift computed from the bound detuning and a phase shift by
+    the bound phase, every amount known."""
+    cases = _cases()
+    by_name = {case.name: case for case in cases.CASES}
+    tree = by_name["walk_tree_tone_changes"].setup()(0)
+    changes = [node for node in tree[1] if node[0] in ("shift_frequency", "shift_phase")]
+    assert len(changes) == 2 * 64 * 40
+    shifts = sorted({node[8] for node in changes if node[0] == "shift_frequency"})
+    assert shifts == [0.5e6 + k for k in range(40)]
+    assert {node[8] for node in changes if node[0] == "shift_phase"} == {0.1}
+    assert cases._tree_nodes(tree) == {"tree_nodes": len(tree[1])}
+
+
 def test_the_workload_op_counts_agree_with_compile_time_json():
     workloads = json.loads((_ROOT / "benchmarks" / "baselines" / "compile_time.json").read_text())
     for name, entry in workloads.items():

@@ -86,7 +86,8 @@ def simulate_coupled(
     from ._trajectories import _TrajectoryOscillatorModel, simulate_trajectories
 
     simulates = getattr(type(target.model), "_simulate", None)
-    traced = simulates is _TrajectoryOscillatorModel._simulate
+    # The trajectory model, and its subclasses (CatModel), choose their stepper.
+    traced = isinstance(target.model, _TrajectoryOscillatorModel)
     if simulates is not TransmonModel._simulate and not traced:
         raise refused
     if options["backend"] != "cpu":
@@ -99,12 +100,26 @@ def simulate_coupled(
             "a program with a coupling line and a qudit that a call binds (a parameter "
             "annotated Qudit) is not simulated yet; pass the qudit as a static argument"
         ) from None
+    if getattr(target.model, "_buffer", None) == "eliminated":
+        from ..quantum_systems._cat_eliminated import simulate_eliminated
+
+        return simulate_eliminated(lowered, target, mapping=system, **options)
     if traced:
         dims, _ = _level_attributes(target, lowered.qudits, options["levels"])
         if math.prod(dims) > target.model._dense_up_to:
-            return simulate_trajectories(
+            found = simulate_trajectories(
                 lowered, target, mapping=functools.partial(_Mapping, target=system), **options
             )
+        else:
+            try:
+                found = _compiled(system, lowered)(lowered, target, **options)
+            except _simulate._DivergedError as error:
+                raise diverged(error) from None
+        if getattr(target.model, "code_states", None) is not None:
+            # A model whose qudits encode their qubit in states of its own
+            # (CatModel) keeps itself on its results, for code_state.
+            vars(found)["_model"] = target.model
+        return found
     try:
         return _compiled(system, lowered)(lowered, target, **options)
     except _simulate._DivergedError as error:

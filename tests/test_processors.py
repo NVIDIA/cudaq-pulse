@@ -6,6 +6,7 @@ uses of it (``ScheduledKernel.controller_usage``)."""
 from __future__ import annotations
 
 import json
+import math
 import pickle
 
 import cudaq_pulse as pulse
@@ -98,6 +99,8 @@ def _fails(kernel, *processors):
         ({"links": [-1]}, pulse.InvalidTypeError, "ids >= 0"),
         ({"links": ["a", "a"]}, pulse.InvalidValueError, "twice"),
         ({"clock_ghz": 0}, pulse.InvalidValueError, "clock_ghz must be a positive number"),
+        ({"clock_ghz": "1"}, pulse.InvalidTypeError, "clock_ghz must be a positive number"),
+        ({"clock_ghz": math.nan}, pulse.InvalidValueError, "clock_ghz must be a positive number"),
         ({"cycles_per_op": {"div": 2}}, pulse.InvalidTypeError, "is an OpCycles"),
         ({"unsupported": "div"}, pulse.InvalidTypeError, "list of operations"),
         ({"unsupported": ["lop"]}, pulse.InvalidValueError, "did you mean 'loop'"),
@@ -107,7 +110,10 @@ def _fails(kernel, *processors):
             "supported or not",
         ),
         ({"max_concurrent_calls": 0}, pulse.InvalidValueError, "max_concurrent_calls"),
+        ({"max_concurrent_calls": 2.0}, pulse.InvalidValueError, "max_concurrent_calls"),
+        ({"max_concurrent_calls": "2"}, pulse.InvalidTypeError, "max_concurrent_calls"),
         ({"max_ops_total": 0}, pulse.InvalidValueError, "max_ops_total"),
+        ({"max_ops_total": "8"}, pulse.InvalidTypeError, "max_ops_total"),
         ({"max_state_bytes_per_function": 1.5}, pulse.InvalidValueError, "whole number"),
         ({"fixed_cost_only": 1}, pulse.InvalidTypeError, "True or False"),
         ({"dispatch_keys": {"f": -1}}, pulse.InvalidValueError, "0 to 0xFFFFFFFF"),

@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <limits>
+
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/Support/CheckedArithmetic.h"
 #include "mlir/Bytecode/BytecodeOpInterface.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/IR/Builders.h"
@@ -37,6 +40,140 @@ namespace pulse {
 // causality): folding may turn such a value into a constant, and must not
 // turn an op that verified into one that does not.
 // ===----------------------------------------------------------------------===//
+
+/// The op in `waveform`'s making that pulse.derivative cannot take, or null
+/// when its derivative is exact: analytic shapes and their sums,
+/// differences, multiples and negations. A waveform no op makes (an
+/// argument) is reported as its block's parent.
+static Operation *notDifferentiable(Value waveform) {
+  SmallVector<Value, 8> todo{waveform};
+  while (!todo.empty()) {
+    Value value = todo.pop_back_val();
+    Operation *def = value.getDefiningOp();
+    if (!def)
+      return value.getParentBlock()->getParentOp();
+    if (isa<SquarePulseOp, GaussianPulseOp, GaussianSquarePulseOp,
+            CosinePulseOp, TanhRampOp>(def))
+      continue;
+    if (isa<PulseAddOp, PulseSubOp>(def)) {
+      todo.push_back(def->getOperand(0));
+      todo.push_back(def->getOperand(1));
+      continue;
+    }
+    if (isa<PulseScaleOp, PulseNegOp>(def)) {
+      todo.push_back(def->getOperand(0));
+      continue;
+    }
+    return def;
+  }
+  return nullptr;
+}
+
+LogicalResult PulseDerivativeOp::verify() {
+  if (Operation *found = notDifferentiable(getPulse()))
+    return emitOpError("takes an analytic waveform (square, gaussian, "
+                       "gaussian_square, cosine, tanh_ramp, and their sums, "
+                       "differences, multiples and negations); its waveform "
+                       "is made with '")
+           << found->getName() << "'";
+  return success();
+}
+
+// ===----------------------------------------------------------------------===//
+// MeasurementProducer
+// ===----------------------------------------------------------------------===//
+
+/// The length of `waveform` in cycles when its ops say: a shape's constant
+/// duration, or samples' own, through the waveform algebra.
+static std::optional<int64_t> cyclesOf(Value waveform) {
+  for (Operation *op = waveform.getDefiningOp(); op;
+       op = op->getOperand(0).getDefiningOp()) {
+    if (auto samples = dyn_cast<CustomSamplesOp>(op))
+      return samples.getDurationCycles();
+    if (!isa<WaveformType>(op->getOperand(0).getType())) {
+      APInt cycles;
+      if (matchPattern(op->getOperand(0), m_ConstantInt(&cycles)))
+        return cycles.getSExtValue();
+      return std::nullopt;
+    }
+  }
+  return std::nullopt;
+}
+
+namespace {
+/// pulse.readout as a MeasurementProducer: its own anchor, its window its
+/// pulse. Attached to the op as the dialect registers it rather than listed
+/// among its traits (PulseOps.td).
+struct ReadoutMeasurement
+    : MeasurementProducer::ExternalModel<ReadoutMeasurement, ReadoutOp> {
+  Operation *getAnchor(Operation *op) const { return op; }
+  Value getReadoutLine(Operation *op) const {
+    return cast<ReadoutOp>(op).getLine();
+  }
+  Value getMeasurement(Operation *op) const {
+    return cast<ReadoutOp>(op).getResult();
+  }
+  std::optional<int64_t> getWindowStartCycles(Operation *) const { return 0; }
+  std::optional<int64_t> getWindowEndCycles(Operation *op) const {
+    auto readout = cast<ReadoutOp>(op);
+    if (std::optional<int64_t> cycles = readout.getDurationCycles())
+      return cycles;
+    return cyclesOf(readout.getPulse());
+  }
+};
+} // namespace
+
+void attachReadoutMeasurement(MLIRContext &context) {
+  ReadoutOp::attachInterface<ReadoutMeasurement>(context);
+}
+
+Operation *AcquireOp::getAnchor() { return getProbe().getDefiningOp(); }
+Value AcquireOp::getReadoutLine() {
+  auto probe = getProbe().getDefiningOp<ProbeOp>();
+  return probe ? probe.getLine() : Value();
+}
+Value AcquireOp::getMeasurement() { return getResult(); }
+std::optional<int64_t> AcquireOp::getWindowStartCycles() {
+  APInt offset;
+  if (!matchPattern(getOffset(), m_ConstantInt(&offset)))
+    return std::nullopt;
+  return offset.getSExtValue();
+}
+std::optional<int64_t> AcquireOp::getWindowEndCycles() {
+  std::optional<int64_t> start = getWindowStartCycles();
+  std::optional<int64_t> length = cyclesOf(getWeights());
+  if (!start || !length)
+    return std::nullopt;
+  return llvm::checkedAdd(*start, *length);
+}
+
+LogicalResult AcquireOp::verify() {
+  if (!getProbe().getDefiningOp<ProbeOp>())
+    return emitOpError("takes the !pulse.probe of a pulse.probe in its own "
+                       "function: a window is anchored to a probe there");
+  size_t numbers = getLevels().size();
+  if (numbers < 6 || numbers % 3 != 0)
+    return emitOpError("takes three numbers (a, b, c) per level and at least "
+                       "two levels, got ")
+           << numbers << " numbers";
+  // The window's start and end are counted in i64 cycles from the probe's,
+  // and a schedule counts them exactly: an offset of more than 2**53 cycles
+  // either way, as a duration of more, or one whose window ends past what
+  // an i64 holds, is refused here, before a schedule counts with it.
+  constexpr int64_t kExact = int64_t(1) << 53;
+  std::optional<int64_t> offset = getWindowStartCycles();
+  std::optional<int64_t> length = cyclesOf(getWeights());
+  if (offset && (*offset < -kExact || *offset > kExact))
+    return emitOpError("offset ")
+           << *offset
+           << " cycles is more than 2**53 cycles from its probe; an offset, "
+              "as a duration, is at most 2**53 cycles";
+  if (offset && length && !llvm::checkedAdd(*offset, *length))
+    return emitOpError("offset ")
+           << *offset
+           << " cycles puts the window outside the cycles an i64 counts";
+  return success();
+}
 
 LogicalResult CustomSamplesOp::verify() {
   if (getSamples().empty())

@@ -279,6 +279,7 @@ _VALUE_FREE = frozenset(
         "detectors",
         "detector_recovery_cycles",
         "feedback_latency_cycles",
+        "acquisition_stop_dead_cycles",
         "max_fine_delay_ns",
         "alignment_tolerance_cycles",
         "supports_timeouts",

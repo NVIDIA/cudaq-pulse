@@ -134,8 +134,10 @@ struct ControllerRecord {
       return *start + *duration;
     return std::nullopt;
   }
+  /// A drive, readout or probe: a pulse with a waveform and a tone.
   bool played() const {
-    return kind[0] == 'd' || (kind[0] == 'r' && kind[2] == 'a');
+    return kind[0] == 'd' || (kind[0] == 'r' && kind[2] == 'a') ||
+           (kind[0] == 'p' && kind[1] == 'r');
   }
   bool frameUpdate() const { return !update.empty(); }
 };
@@ -474,6 +476,23 @@ struct ControllerWalk : ControllerExpressions {
   llvm::SmallVector<int64_t, 2> iteration;
   std::vector<Condition> branches;
   int64_t nextBranch = 0;
+  /// Whether the program holds a pulse.probe (PulseModule::holds_probes,
+  /// which the caller sets): only then are the measurements each branch
+  /// reads noted (measurementsOfBranch), every branch's, wherever it is.
+  bool holdsProbe = false;
+  /// The kernel's numbers of the measurements (readouts and acquisitions)
+  /// each branch's condition reads, by branch, for a program that holds a
+  /// probe: what ScheduledKernel.detail() names a window a branch tests by,
+  /// where the condition's readouts name only its probe. Empty otherwise.
+  llvm::DenseMap<int64_t, std::vector<int64_t>> measurementsOfBranch;
+  /// The acquisitions each branch's condition reads, by branch, in a program
+  /// that holds a probe: the limit check counts the feedback latency from
+  /// the end of the window a branch reads, not from its probe's end.
+  llvm::DenseMap<int64_t, llvm::SmallVector<mlir::Operation *, 2>>
+      acquisitionsOfBranch;
+  /// pulse::measurementNumbers of the module, made at the first branch that
+  /// needs it.
+  std::optional<llvm::DenseMap<mlir::Operation *, int64_t>> kernelNumbers;
   llvm::DenseMap<mlir::Operation *, Frame> frames;
   // The time each line has reached (the end of its latest event), or none
   // when an event on it is not scheduled.
@@ -731,7 +750,8 @@ struct ControllerWalk : ControllerExpressions {
       mlir::Operation *def = v.getDefiningOp();
       if (!def)
         continue;
-      if (mlir::isa<pulse::ReadoutOp, classical::WaitOp, mlir::scf::IfOp>(def))
+      if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp, classical::WaitOp,
+                    mlir::scf::IfOp>(def))
         return true;
       work.append(def->getOperands().begin(), def->getOperands().end());
     }
@@ -779,6 +799,9 @@ struct ControllerWalk : ControllerExpressions {
       detail = true;
     } else if (mlir::isa<pulse::ReadoutOp>(op) && !detail) {
       detail = measurementIsUsed(op->getResult(2));
+    } else if (auto acquire = mlir::dyn_cast<pulse::AcquireOp>(op);
+               acquire && !detail) {
+      detail = measurementIsUsed(acquire.getResult());
     }
   }
 
@@ -1090,6 +1113,22 @@ struct ControllerWalk : ControllerExpressions {
       ++next;
       return;
     }
+    if (auto scale = mlir::dyn_cast<pulse::PulseScaleOp>(def);
+        scale && mlir::isa<mlir::ComplexType>(scale.getScale().getType())) {
+      // As waveform() exports it: the waveform, a square, their product.
+      runTimeOperands(scale.getPulse(), nodes, next, out);
+      int64_t square = next++;
+      ++next;
+      const std::vector<double> &known = std::get<1>(nodes[square]);
+      if (auto parts = pulse::complexParts(scale.getScale());
+          parts && parts->real)
+        for (auto [index, operand] :
+             {std::pair<int64_t, mlir::Value>(1, parts->real),
+              std::pair<int64_t, mlir::Value>(2, parts->imag)})
+          if (std::isnan(known[index]) && fromRunTime(operand))
+            out.emplace_back(square, index, operand);
+      return;
+    }
     llvm::SmallVector<std::pair<int64_t, mlir::Value>, 4> numbers;
     for (mlir::Value operand : def->getOperands()) {
       if (mlir::isa<pulse::WaveformType>(operand.getType()))
@@ -1194,13 +1233,51 @@ struct ControllerWalk : ControllerExpressions {
                          std::vector<int64_t>{});
       return static_cast<int64_t>(nodes.size()) - 1;
     }
+    if (auto scale = mlir::dyn_cast<pulse::PulseScaleOp>(def);
+        scale && mlir::isa<mlir::ComplexType>(scale.getScale().getType())) {
+      // A complex factor re + i im is exported as the product with a
+      // square of re + i im, shapes the export has: the same samples.
+      int64_t child = waveform(scale.getPulse(), nodes, number);
+      auto parts = pulse::complexParts(scale.getScale());
+      double real = kUnknown, imag = kUnknown;
+      if (parts) {
+        real = parts->real ? number(parts->real) : parts->constantReal;
+        imag = parts->imag ? number(parts->imag) : parts->constantImag;
+        if (std::isinf(real) || std::isinf(imag)) [[unlikely]]
+          refuseInfiniteWaveform(def, std::isinf(real) ? real : imag);
+      }
+      double cycles = kUnknown;
+      for (mlir::Value w = scale.getPulse();
+           mlir::Operation *op = w.getDefiningOp(); w = op->getOperand(0)) {
+        // The length of the scaled waveform: its first operand's, down to
+        // a shape (its duration operand) or samples.
+        if (auto samples = mlir::dyn_cast<pulse::CustomSamplesOp>(op)) {
+          cycles = static_cast<double>(samples.getDurationCycles());
+          break;
+        }
+        if (!mlir::isa<pulse::WaveformType>(op->getOperand(0).getType())) {
+          cycles = numberOf(op->getOperand(0));
+          break;
+        }
+      }
+      nodes.emplace_back("square", std::vector<double>{cycles, real, imag},
+                         std::vector<int64_t>{});
+      int64_t square = static_cast<int64_t>(nodes.size()) - 1;
+      nodes.emplace_back("mul", std::vector<double>{},
+                         std::vector<int64_t>{child, square});
+      return static_cast<int64_t>(nodes.size()) - 1;
+    }
     std::vector<double> numbers;
     std::vector<int64_t> children;
     for (mlir::Value operand : def->getOperands()) {
-      if (mlir::isa<pulse::WaveformType>(operand.getType()))
+      if (mlir::isa<pulse::WaveformType>(operand.getType())) {
         children.push_back(waveform(operand, nodes, number));
-      else
-        numbers.push_back(number(operand));
+      } else {
+        double value = number(operand);
+        if (std::isinf(value)) [[unlikely]]
+          refuseInfiniteWaveform(def, value);
+        numbers.push_back(value);
+      }
     }
     if (auto samples = def->getAttrOfType<mlir::ArrayAttr>("samples"))
       for (mlir::Attribute sample : samples)
@@ -1225,10 +1302,15 @@ struct ControllerWalk : ControllerExpressions {
       mlir::Operation *def = v.getDefiningOp();
       if (!def || mlir::isa<classical::SubmitOp>(def))
         continue;
-      if (mlir::isa<pulse::ReadoutOp, classical::WaitOp>(def)) {
-        auto found = latest.find(def);
+      if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp, classical::WaitOp>(
+              def)) {
+        // An acquisition's measurement is read with its probe's record.
+        auto acquire = mlir::dyn_cast<pulse::AcquireOp>(def);
+        auto found = latest.find(acquire ? acquire.getAnchor() : def);
         if (found != latest.end()) {
-          auto &list = mlir::isa<pulse::ReadoutOp>(def) ? readouts : answers;
+          auto &list = mlir::isa<pulse::ReadoutOp, pulse::AcquireOp>(def)
+                           ? readouts
+                           : answers;
           if (llvm::find(list, found->second) == list.end())
             list.push_back(found->second);
         }
@@ -1237,6 +1319,18 @@ struct ControllerWalk : ControllerExpressions {
       if (def->getNumRegions() == 0)
         work.append(def->getOperands().begin(), def->getOperands().end());
     }
+  }
+
+  /// Note the kernel's numbers of the readouts and acquisitions `value`
+  /// is computed from as those branch `id` reads (measurementsOfBranch), and
+  /// the acquisitions among them (acquisitionsOfBranch).
+  [[gnu::cold, gnu::noinline]] void noteMeasurements(int64_t id,
+                                                     mlir::Value value) {
+    llvm::SmallVector<mlir::Operation *, 2> &acquisitions =
+        acquisitionsOfBranch[id];
+    acquisitions.clear();
+    measurementsOfBranch[id] =
+        measurementsRead(value, numbersOf(kernelNumbers, value), &acquisitions);
   }
 
   int64_t lineOf(mlir::Operation *allocation) const {
@@ -1342,7 +1436,7 @@ struct ControllerWalk : ControllerExpressions {
           frame = {kUnknown, kUnknown, frame.reach, kUnknownHeld};
       }
     }
-    if (mlir::isa<pulse::ReadoutOp>(op))
+    if (pulse::isOneOf<pulse::ReadoutOp, pulse::ProbeOp>(op))
       latest[op] = static_cast<int64_t>(result.size());
     if (persistent && !mlir::isa<pulse::WaitOp>(op))
       playedOn[toneRoots(op->getOperand(2))] = lineOf(allocation);
@@ -1353,9 +1447,12 @@ struct ControllerWalk : ControllerExpressions {
                         std::max(*line->second, *start + *duration))
                   : std::nullopt);
     int32_t knownIndex = runTime && detail ? runTimeOf(op) : -1;
-    const char *kind = mlir::isa<pulse::DriveOp>(op)     ? "drive"
-                       : mlir::isa<pulse::ReadoutOp>(op) ? "readout"
-                                                         : "wait";
+    // A probe is a pulse of its own kind: the exports do not carry it (a
+    // program that holds one is read through the walk).
+    const char *kind = mlir::isa<pulse::DriveOp>(op)        ? "drive"
+                       : mlir::isa<pulse::ReadoutOp>(op)    ? "readout"
+                       : pulse::isOneOf<pulse::ProbeOp>(op) ? "probe"
+                                                            : "wait";
     ControllerRecord &r = record(kind, op);
     r.line = lineOf(allocation);
     r.qudit = qubit;
@@ -1710,7 +1807,8 @@ struct ControllerWalk : ControllerExpressions {
 
   void step(mlir::Operation *op) {
     llvm::StringRef name = op->getName().getStringRef();
-    if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(op)) {
+    if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                       pulse::WaitOp>(op)) {
       timed(op);
       return;
     }
@@ -1805,6 +1903,8 @@ struct ControllerWalk : ControllerExpressions {
         }
       }
       int64_t id = nextBranch++;
+      if (holdsProbe) [[unlikely]]
+        noteMeasurements(id, condition);
       size_t frameMark = frameUndo.size(), reachedMark = reachedUndo.size();
       ++ifDepth;
       bool tracking = runTime && !tracked.empty();
@@ -2500,7 +2600,7 @@ ownCycles(std::vector<ControllerRecord> &records, int64_t num, int64_t den,
     ControllerRecord &r = records[index];
     if (grid > 1 && r.start && r.duration &&
         (isKind(r.kind, "drive") || isKind(r.kind, "readout") ||
-         isKind(r.kind, "wait")) &&
+         isKind(r.kind, "probe") || isKind(r.kind, "wait")) &&
         (*r.start % grid || *r.duration % grid))
       offGrid.emplace_back(static_cast<int64_t>(index), *r.start, *r.duration);
     if (num == den)
@@ -2707,10 +2807,11 @@ heldDetectors(const std::vector<ControllerRecord> &records,
 /// The limits `records` exceed. With `unresolved`, a tone or waveform whose
 /// value is not known counts only where the limit is exceeded whatever its
 /// value; `*unresolved` is set when only some values would exceed one.
-inline std::vector<std::string>
-checkControllerLimits(const std::vector<ControllerRecord> &records,
-                      const ControllerLimitSpec &limits,
-                      bool *unresolved = nullptr) {
+inline std::vector<std::string> checkControllerLimits(
+    const std::vector<ControllerRecord> &records,
+    const ControllerLimitSpec &limits, bool *unresolved = nullptr,
+    const llvm::DenseMap<int64_t, llvm::SmallVector<mlir::Operation *, 2>>
+        *acquisitionsOfBranch = nullptr) {
   std::vector<std::string> found;
   std::vector<size_t> timed;
   int64_t played = 0;
@@ -2879,12 +2980,32 @@ checkControllerLimits(const std::vector<ControllerRecord> &records,
           auto end = records[ref].stop();
           if (!end || records[ref].end)
             continue;
+          // A branch on a window: ready at the latest end of the windows of
+          // this probe it reads, which may come before the probe's end or
+          // after it.
+          if (acquisitionsOfBranch && isKind(records[ref].kind, "probe"))
+              [[unlikely]] {
+            auto read = acquisitionsOfBranch->find(std::get<0>(condition));
+            std::optional<int64_t> windowEnd;
+            if (read != acquisitionsOfBranch->end())
+              for (mlir::Operation *op : read->second) {
+                auto acquire = mlir::cast<pulse::AcquireOp>(op);
+                std::optional<int64_t> to = acquire.getWindowEndCycles();
+                if (acquire.getAnchor() == records[ref].op && to &&
+                    records[ref].start)
+                  windowEnd = std::max(windowEnd.value_or(INT64_MIN),
+                                       *records[ref].start + *to);
+              }
+            if (windowEnd)
+              end = windowEnd;
+          }
           int64_t ready = *end + limits.feedbackLatency;
           if (*event.start < ready)
             found.push_back(
                 "line " + std::to_string(event.line) + ": the " + event.kind +
-                " at " + std::to_string(*event.start) +
-                " depends on the readout ending at " + std::to_string(*end) +
+                " at " + std::to_string(*event.start) + " depends on the " +
+                (isKind(records[ref].kind, "probe") ? "window" : "readout") +
+                " ending at " + std::to_string(*end) +
                 "; the controller needs " +
                 std::to_string(limits.feedbackLatency) +
                 " cycles of feedback latency (start at " +
@@ -3105,6 +3226,9 @@ private:
   const Keys &key;
   std::shared_ptr<const Shapes> shapes;
   std::vector<std::optional<std::pair<nb::object, nb::object>>> made;
+  /// The kernel's number of each readout and acquisition of the program
+  /// (pulse::measurementNumbers), made at the first probe.
+  std::optional<llvm::DenseMap<mlir::Operation *, int64_t>> measured;
   // One object per string and per float: an export repeats few of them
   // many times.
   llvm::StringMap<nb::object> strings;
@@ -3366,6 +3490,8 @@ private:
         if (computed >= 0)
           put(condition, key.expression,
               expression(computed, readouts, answers));
+        if (!walk.measurementsOfBranch.empty()) [[unlikely]]
+          measurements(branch, condition);
         set(conditions, i, std::move(condition));
       }
       put(event, key.conditions, conditions);
@@ -3396,6 +3522,62 @@ private:
     put(event, key.tones, tones);
   }
 
+  /// The acquisitions anchored to `probe`, in the order of the kernel's
+  /// numbers of them: each that number (`index`, as
+  /// SimulationResult.measurements names it), its offset and window length
+  /// in cycles, its weights as a waveform tree, and its discriminator's rows
+  /// (a, b, c) per level. Only ScheduledKernel.detail() reads them: the
+  /// exports refuse a probe.
+  nb::list acquisitions(mlir::Operation *probe) {
+    nb::list out;
+    if (!measured) {
+      mlir::Operation *scope = probe;
+      while (scope->getParentOp())
+        scope = scope->getParentOp();
+      measured = pulse::measurementNumbers(scope);
+    }
+    llvm::SmallVector<std::pair<int64_t, pulse::AcquireOp>, 2> anchored;
+    for (mlir::Operation *user :
+         mlir::cast<pulse::ProbeOp>(probe).getProbe().getUsers())
+      if (auto acquire = mlir::dyn_cast<pulse::AcquireOp>(user))
+        anchored.push_back({measured->lookup(acquire), acquire});
+    llvm::sort(anchored,
+               [](const auto &a, const auto &b) { return a.first < b.first; });
+    for (auto [measurement, acquire] : anchored) {
+      nb::dict entry;
+      put(entry, nb::str("index").ptr(), integer(measurement));
+      std::optional<int64_t> from = acquire.getWindowStartCycles();
+      std::optional<int64_t> to = acquire.getWindowEndCycles();
+      put(entry, nb::str("offset_cycles").ptr(), optional(from));
+      put(entry, nb::str("window_cycles").ptr(),
+          from && to ? integer(*to - *from) : none());
+      Nodes nodes;
+      ControllerWalk::waveform(acquire.getWeights(), nodes);
+      put(entry, nb::str("weights").ptr(), built(nodes).first);
+      mlir::OperandRange levels = acquire.getLevels();
+      nb::list rows;
+      for (size_t row = 0; row + 2 < levels.size(); row += 3)
+        rows.append(
+            nb::make_tuple(number(ControllerWalk::numberOf(levels[row])),
+                           number(ControllerWalk::numberOf(levels[row + 1])),
+                           number(ControllerWalk::numberOf(levels[row + 2]))));
+      put(entry, nb::str("levels").ptr(), rows);
+      out.append(std::move(entry));
+    }
+    return out;
+  }
+
+  /// The kernel's numbers of the measurements branch `branch` reads, as
+  /// the condition's `measurements`: in a program that holds a probe, where
+  /// a condition's `readouts` name only the probe of the window it tests.
+  /// Only ScheduledKernel.detail() reads them: the exports refuse a probe.
+  [[gnu::cold, gnu::noinline]] void measurements(int64_t branch,
+                                                 nb::dict &condition) {
+    auto found = walk.measurementsOfBranch.find(branch);
+    if (found != walk.measurementsOfBranch.end())
+      put(condition, nb::str("measurements").ptr(), ints(found->second));
+  }
+
   void details(const ControllerRecord &r, nb::handle event) {
     if (r.played()) {
       auto at = static_cast<size_t>(waveforms.of.lookup(r.op));
@@ -3413,6 +3595,8 @@ private:
       if (!compact)
         put(event, key.amplitude, shape->second);
       frame(r, event);
+      if (r.kind[0] == 'p') [[unlikely]]
+        put(event, nb::str("acquisitions").ptr(), acquisitions(r.op));
     } else if (r.kind[0] == 'f') {
       put(event, key.op, text(r.update));
       put(event, key.value, expression(r.value));
@@ -3625,6 +3809,8 @@ private:
         if (answer >= 0)
           put(condition, key.result, integer(answer));
         put(condition, key.test, text(test));
+        if (!walk.measurementsOfBranch.empty()) [[unlikely]]
+          measurements(branch, condition);
         set(conditions, j, std::move(condition));
       }
       nb::dict item;

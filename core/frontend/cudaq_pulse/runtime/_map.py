@@ -485,8 +485,11 @@ def simulate_map(
         return simulate(lowered, initial_state=state, **options)
 
     simulated = _simulated_system(lowered, quantum_system)
-    from ._attributes import _level_attributes
+    from ._attributes import _check_levels, _level_attributes
 
+    if levels is not None and levels.__class__ is not int:
+        levels = _check_levels(levels, simulated._description, (lowered.quantum_system, simulated))
+        options["levels"] = levels
     dims, _ = _level_attributes(simulated._description, tuple(lowered.qudits), levels)
     # The tones first: a program whose tones do not end one way is refused
     # before any simulation.

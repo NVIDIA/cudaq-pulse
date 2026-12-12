@@ -54,8 +54,9 @@ namespace {
 
 /// The ops a schedule times, as the passes have them.
 static bool isTimedOp(mlir::Operation *op) {
-  return mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                   classical::SubmitOp, classical::WaitOp, pulse::MoveOp>(op);
+  return pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                        pulse::WaitOp, classical::SubmitOp, classical::WaitOp,
+                        pulse::MoveOp>(op);
 }
 
 /// How many cycles longer than scheduled one execution of a wait of
@@ -86,8 +87,8 @@ static int64_t stretchOf(mlir::Operation *op, bool blocking) {
 static bool playsElsewhere(mlir::Operation *op,
                            const pulse::ClockAttributes &clocks,
                            int64_t controller, pulse::AllocationTracer &trace) {
-  if (controller < 0 ||
-      !mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(op))
+  if (controller < 0 || !pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
+                                        pulse::ProbeOp, pulse::WaitOp>(op))
     return false;
   mlir::Operation *allocation = trace(op->getOperand(0));
   if (!allocation)

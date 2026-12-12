@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
     from matplotlib.figure import Figure
 
-    from . import _clocks
+    from . import _clocks, _detail
     from ._classical_report import ClassicalCall as ClassicalCall
     from ._device import QuantumSystem
     from ._exposure import Exposure as Exposure
@@ -401,7 +401,7 @@ class _MachineModel:
         for controller in held:
             if controller.max_program_duration is not None:
                 object.__setattr__(self, "_longest", True)
-            if controller.max_instructions is not None:
+            if controller.max_instructions is not None or controller._programs:
                 object.__setattr__(self, "_counts_instructions", True)
         if isinstance(self.links, _Links):
             # Another model's links, as dataclasses.replace passes them: by
@@ -826,15 +826,24 @@ _REAL_TYPES: set[type] = {float, int}
 
 # *values* as floats, one per parameter, or the error for their count or
 # naming the first parameter whose value is not a real number, or is NaN.
-def _bind_checked(parameters: tuple[str, ...], values: Any) -> list[float]:
+def _bind_checked(parameters: tuple[str, ...], values: Any) -> list[Any]:
     try:
         fits = len(values) == len(parameters)
     except TypeError:
         fits = False
     if not fits:
         raise _bind_count_error(parameters, values)
-    out = []
+    out: list[Any] = []
     for name, v in zip(parameters, values, strict=False):
+        if v.__class__ is float and v == v:
+            out.append(v)
+            continue
+        if v.__class__ is tuple or v.__class__ is list:
+            # A waveform value's samples (load(values=) checked them).
+            from ._named_values import samples_of
+
+            out.append(samples_of("bind()", name, v))
+            continue
         if (
             isinstance(v, (bool, str, bytes))
             or not hasattr(v, "__float__")
@@ -909,6 +918,13 @@ class ScheduledKernel:
         # What exporting each controller's part shares, until every part is
         # exported (``controller._Parts``); unset until the first export.
         "_export_parts",
+        # A program can be weakly referenced: a backend's cache of what it
+        # made from one goes when the program goes.
+        "__weakref__",
+        # A program split into the programs its controller runs one after
+        # another (``programs``): them, and the cycle each starts at in this
+        # one; unset for a program that is not split.
+        "_programs",
         # What a loaded module was loaded from (``load``'s arguments, or
         # their ``_load._Read`` with the state its rebinds share); unset for
         # a compiled one.
@@ -933,6 +949,7 @@ class ScheduledKernel:
     # How many values bind takes: set by a generic module's first bind.
     _arity: int
     _export_parts: _Parts
+    _programs: tuple[tuple[ScheduledKernel, ...], tuple[int, ...]]
     _loaded_from: Any
     # Whether its calls take the module kept for their lengths
     # (``_kept_lengths``).
@@ -1178,7 +1195,7 @@ class ScheduledKernel:
         names = generic.parameters if generic is not None else ()
         values = _bind_checked(names, self.arguments)
         for name, v in zip(names, values, strict=False):
-            if v - v != 0.0:
+            if v.__class__ is not tuple and v - v != 0.0:
                 raise InvalidValueError(
                     f"argument {name!r} is {v!r}; a float argument must be a finite number"
                 )
@@ -1217,6 +1234,31 @@ class ScheduledKernel:
         pipeline = MLIRPipeline()
         text = pipeline.run_pulse_to_qop(self.mlir())
         return text if level == "qop" else pipeline.run_qop_to_cudm(text)
+
+    @property
+    def programs(self) -> tuple[ScheduledKernel, ...]:
+        """The programs the controller runs, one after another in one shot:
+        this program alone, or, where it holds more instructions than a
+        line of its controller does (``Controller.max_line_instructions``)
+        and the controller runs a shot as several programs (``Shot``), the
+        programs it was split into, each a program of its own (exported,
+        simulated and printed as any) that starts at cycle 0. Program k
+        plays what this one plays from its cycle ``program_starts[k]``;
+        the controller waits ``Shot.program_gap`` between them."""
+        try:
+            pieces: tuple[ScheduledKernel, ...] = self._programs[0]
+        except AttributeError:
+            return (self,)
+        return pieces
+
+    @property
+    def program_starts(self) -> tuple[int, ...]:
+        """The cycle of this program each of ``programs`` starts at."""
+        try:
+            starts: tuple[int, ...] = self._programs[1]
+        except AttributeError:
+            return (0,)
+        return starts
 
     @property
     def duration(self) -> Time:
@@ -1514,6 +1556,18 @@ class ScheduledKernel:
 
         return export(self, sample_rate_ghz, controller, version)
 
+    def detail(self, *, controller: int | None = None) -> _detail.Detail:
+        """The program as typed records, for a controller backend: every
+        drive, readout, probe and wait as it plays, with its waveform and its
+        tone's frequency and phase (from the walk the export runs), and every
+        acquisition a ``pulse.probe`` anchors (``pulse.acquire``), with its
+        window, weights and discriminator. A program that measures with
+        acquisitions is read this way: ``export_to_controller`` does not
+        carry them. *controller* is as ``export_to_controller``'s."""
+        from ._detail import detail
+
+        return detail(self, controller)
+
     def timeline(
         self, *, figsize: tuple[float, float] = (14, 4), title: str | None = None
     ) -> Figure:
@@ -1633,6 +1687,23 @@ class _View(ScheduledKernel):
 
     else:
         __init__ = object.__init__
+
+
+# The slots a copy of a program takes over, per class, made once: all but
+# the copy's own weak references (and instance dictionary).
+_COPIED_SLOTS: dict[type, tuple[str, ...]] = {}
+
+
+def _copied_slots(cls: type) -> tuple[str, ...]:
+    """The slots a copy of a *cls* program takes over (``_COPIED_SLOTS``)."""
+    found: list[str] = []
+    for klass in cls.__mro__:
+        slots = klass.__dict__.get("__slots__", ())
+        found.extend((slots,) if isinstance(slots, str) else slots)
+    names = _COPIED_SLOTS[cls] = tuple(
+        dict.fromkeys(name for name in found if name not in ("__weakref__", "__dict__"))
+    )
+    return names
 
 
 def _lowered(
@@ -2041,6 +2112,10 @@ def _build(
     # length, and again with each call's values; a module with a waveform
     # whose length one sets is scheduled only with each call's values.
     t0 = time.perf_counter()
+    if machine._line_delays and role is None:
+        # A compile for other line delays schedules this trace again
+        # (with_line_delays): from the module before scheduling.
+        module.keep_unscheduled()
     try:
         module.schedule(*schedule_args)
     except Exception as e:
@@ -2706,6 +2781,15 @@ def _check_controller(lowered: ScheduledKernel) -> ScheduledKernel:
         return _check_lanes(lowered) if machine._lanes else lowered
     from .controller import _compile_check, _limit_error
 
+    controllers = (limits,) if limits is not None else tuple(system.controllers)  # type: ignore[union-attr]
+    if any(c.detectors for c in controllers) and lowered._module.holds_probes():
+        from ._errors import UnsupportedError
+
+        raise UnsupportedError(
+            "this program acquires with pulse.probe and pulse.acquire on a controller that "
+            "states detectors, whose leases the checks do not count for acquisition "
+            "windows yet; give the controller no detectors, or read out with pulse.readout"
+        )
     exact = False
     # A float wait length places the ops after it per call: the schedule
     # without values is not one any call plays.
@@ -2724,6 +2808,18 @@ def _check_controller(lowered: ScheduledKernel) -> ScheduledKernel:
 
                 violations = joined(violations, over)
         exact = exact and known
+        if violations and machine._counts_instructions:
+            # Too long for its lines: as programs that each fit, where the
+            # controller runs several in one shot (_program_pieces).
+            from ._program_pieces import split
+
+            pieces, given = split(lowered, limits, system, violations)
+            if pieces is None:
+                violations = given
+            else:
+                # given: the cycle each starts at.
+                lowered._programs = (pieces, tuple(given))
+                violations = []
         if violations:
             raise _limit_error(lowered, violations)
     if exact:

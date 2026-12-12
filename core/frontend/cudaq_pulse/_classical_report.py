@@ -106,7 +106,7 @@ class _Exposure:
         readouts: list[tuple[int, int]] = []
         holds: dict[int, int] = {}
         for kind, line, qudit, start, duration in events:
-            if kind != "drive" and kind != "readout":
+            if kind != "drive" and kind != "readout" and kind != "probe":
                 # A wait holds its line as a pulse does, unless it is placed
                 # at its lowest length, 0: then it holds nothing.
                 if kind != "wait" or not duration:
@@ -116,7 +116,7 @@ class _Exposure:
             end = start + duration
             ends.setdefault(line, []).append(end)
             starting.setdefault(start, []).append(line)
-            if kind == "readout":
+            if kind == "readout" or kind == "probe":
                 hold = holds.get(qudit)
                 if hold is None:
                     q = qudits.get(qudit)
@@ -195,13 +195,14 @@ class _LoopExposure:
                 for level in range(len(trips)):
                     deeper = moves[level + 1 :]
                     extents.append((sum(lo for lo, _ in deeper), sum(hi for _, hi in deeper)))
+                read = kind == "readout" or kind == "probe"
                 op = (
-                    kind == "readout",
+                    read,
                     line,
                     start,
                     duration,
                     tuple(shifts),
-                    hold(qudit) if kind == "readout" else 0,
+                    hold(qudit) if read else 0,
                     extents,
                 )
                 block.append(op)

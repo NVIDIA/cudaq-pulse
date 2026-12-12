@@ -201,7 +201,7 @@ func.func @custom_of_zero_duration() {
 
 func.func @outcome_not_from_a_readout(%b: i1) -> i64 {
   %m = builtin.unrealized_conversion_cast %b : i1 to !pulse.measurement
-  // expected-error @+1 {{'pulse.outcome' op measurement must be produced by pulse.readout, got builtin.unrealized_conversion_cast}}
+  // expected-error @+1 {{'pulse.outcome' op measurement must be produced by pulse.readout or pulse.acquire, got builtin.unrealized_conversion_cast}}
   %k = pulse.outcome %m : !pulse.measurement -> i64
   return %k : i64
 }

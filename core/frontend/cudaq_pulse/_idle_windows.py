@@ -13,6 +13,12 @@ idles through, and ``report`` lists the windows.
 
 from __future__ import annotations
 
+import builtins
+import dis
+import enum
+import numbers
+import sys
+import types
 from copy import copy as _copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -45,26 +51,42 @@ _LETTERS = {
 _SITE_CALLS = frozenset(kind.removeprefix("pulse.") for kind in _LETTERS)
 
 
-class Site:
-    """One numbered op of a trace: its kind (the op's name), where its
-    record starts in the packed buffer, the regions open when it was
-    emitted, the kernel instructions being traced then (innermost first),
-    its length in cycles when the trace knows it, and the regions in which
-    the tracer was between two kernel statements right before it
-    (``enter``) and right after it (``leave``): the points where something
-    can be written next to it, in its own region and, for the first or
-    last op of a called kernel, in the caller's. ``number`` is its place
-    among the kernel's own ops, or, for an op written into an idle window,
-    a negative number."""
+def _pumped(lines: list[tuple[str, int]], event: Any) -> tuple[int, ...]:
+    """The qudits a pulse at a coupling line's tone is time on: the module
+    lists it once, as a drive on the first of the line's entries (one per
+    qudit, in order), and a line with a tone reaches two qudits. ``()`` for
+    any other event. (A pulse at baseband is listed as a readout of each.)"""
+    if event.kind != "drive" or not 0 <= event.line < len(lines):
+        return ()
+    role, first = lines[event.line]
+    if role != "coupling":
+        return ()
+    after = event.line + 1
+    if after < len(lines) and lines[after][0] == "coupling":
+        return (first, lines[after][1])
+    return (first,)
 
-    __slots__ = ("kind", "mark", "scope", "frames", "cycles", "enter", "leave", "number")
+
+class Site:
+    """One numbered op of a trace: its kind (the op's name), where its record
+    starts in the packed buffer, the regions open when it was emitted, the
+    kernel instruction being traced then (the innermost kernel's, as
+    ``(code, index)``; None outside a kernel), its length in cycles when the
+    trace knows it, and the regions in which the tracer was between two
+    kernel statements right before it (``enter``) and right after it
+    (``leave``): the points where something can be written next to it, in
+    its own region and, for the first or last op of a called kernel, in the
+    caller's. ``number`` is its place among the kernel's own ops, or, for an
+    op written into an idle window, a negative number."""
+
+    __slots__ = ("kind", "mark", "scope", "at", "cycles", "enter", "leave", "number")
 
     def __init__(
         self,
         kind: str,
         mark: int,
         scope: tuple[int, ...],
-        frames: Any,
+        at: tuple[Any, int] | None,
         cycles: int | None,
         enter: set[tuple[int, ...]],
         number: int,
@@ -72,7 +94,7 @@ class Site:
         self.kind = kind
         self.mark = mark
         self.scope = scope
-        self.frames = frames
+        self.at = at
         self.cycles = cycles
         self.enter = enter
         self.leave: set[tuple[int, ...]] = set()
@@ -81,9 +103,9 @@ class Site:
     def describe(self) -> str:
         """``drive() at line 12 of cycle()``."""
         name = f"{self.kind.removeprefix('pulse.')}()"
-        if not self.frames:
+        if self.at is None:
             return name
-        prog, index = self.frames[0]
+        prog, index = self.at
         line = prog.location(index)[1]
         where = f"{prog.code.co_name}()"
         return f"{name} at line {line} of {where}" if line else f"{name} in {where}"
@@ -121,18 +143,41 @@ class Sites:
         # The (qudit, window) a fill traced into writes nothing for.
         self.nothing: set[tuple[int, int]] = set()
         # By (qudit, window) once the fill has been traced: the other
-        # qudits whose drive lines it drives, each with its length there.
-        self.reached: dict[tuple[int, int], dict[int, int]] = {}
+        # qudits whose drive lines it drives (an int) and the coupling
+        # lines of its qudit it drives (the tuple of the qudits they
+        # reach), each with its length there.
+        self.reached: dict[tuple[int, int], dict[Any, int]] = {}
         # A staggered rule's colour of each qudit and the number of
         # colours: its fill is traced as fill(qudit, window, colour).
         self.colours: tuple[dict[int, int], int] | None = None
+        # By (qudit, window, colour): what tracing the fill there gave the
+        # builder (_FillRecord), written again for each later window of the
+        # qudit of that length (and colour) in this trace in place of
+        # tracing the fill again.
+        self.records: dict[tuple[int, int, int | None], _FillRecord] = {}
+        # While a fill is traced to be recorded, the calls the builder is
+        # given, each as (kind, operands, result types, attrs, results, its
+        # first and next cursor, where it was traced).
+        self.recording: list[tuple[Any, ...]] | None = None
+        # The record those calls go to.
+        self.open_record: _FillRecord | None = None
+        # While a record is written again: where its call was traced.
+        self.replaying = False
+        self.replay_at: tuple[Any, int] | None = None
 
     def attach(self, builder: Any, tracer: type[PulseIREmitter] | None) -> type[PulseIREmitter]:
         """Record what *builder* is given from here on; returns the tracer
         to trace with, which is *tracer* (or the one *builder*'s sample
         rates take) and notes the points between statements."""
-        from .kernel._emitter import tracing_frames
+        from .kernel._emitter import PulseIREmitter
         from .kernel.packed_ir_builder import _SITE
+
+        # The tracer's main function: its innermost frame is tracing the
+        # instruction an op is written for. Only that one is read, as
+        # tracing_frames()[0] would name it: reading a frame's locals copies
+        # them all, and the outer frames' are never used.
+        loop = PulseIREmitter._loop.__code__
+        getframe = sys._getframe
 
         # A kernel is traced again when a float parameter turns out to set
         # a length: the record starts over with each trace.
@@ -144,6 +189,10 @@ class Sites:
         self.lengths.clear()
         self.nothing.clear()
         self.reached.clear()
+        self.records.clear()
+        self.recording = None
+        self.open_record = None
+        self.replaying = False
         self.busy = False
         self.inserting = self.filling = None
         emit = builder.emit
@@ -153,7 +202,7 @@ class Sites:
 
         def submitted(*args: Any, **kwargs: Any) -> Any:
             if self.filling is not None:
-                raise self.filling.refuse("calls a classical function")
+                raise _does_more()  # it sends a request
             return submit(*args, **kwargs)
 
         def waited(*args: Any, **kwargs: Any) -> Any:
@@ -167,12 +216,18 @@ class Sites:
             result_types: tuple[str, ...] = (),
             attrs: dict[str, Any] | None = None,
         ) -> tuple[Any, ...]:
+            recording = self.recording
+            mark = builder._cur
             filling = self.filling
             if filling is not None:
-                filling.take(kind, operands, attrs or {}, builder._cur, self.durations)
+                filling.take(kind, operands, attrs or {}, mark, self.durations)
             if kind not in _LETTERS:
-                return emit(kind, operands, result_types, attrs)  # type: ignore[no-any-return]
-            mark = builder._cur
+                results = emit(kind, operands, result_types, attrs)
+                if recording is not None:
+                    recording.append(
+                        (kind, operands, result_types, attrs, results, mark, builder._cur, None)
+                    )
+                return results  # type: ignore[no-any-return]
             scope = tuple(builder._scope)
             results = emit(kind, operands, result_types, attrs)
             cycles = None
@@ -189,16 +244,33 @@ class Sites:
             else:
                 number = -1 - self.inserting
                 enter = set()
-            log.append(Site(kind, mark, scope, tracing_frames(), cycles, enter, number))
+            if self.replaying:
+                at = self.replay_at
+            else:
+                frame: types.FrameType | None = getframe(1)
+                while frame is not None and frame.f_code is not loop:
+                    frame = frame.f_back
+                at = None
+                if frame is not None:
+                    local = frame.f_locals
+                    at = (local["prog"], local["pc"] - 1)
+            log.append(Site(kind, mark, scope, at, cycles, enter, number))
             # The op's number travels with it in the packed buffer, so the
             # module is built with it, before any pass runs.
             builder._record(_SITE, [number, _SITE_KINDS[_LETTERS[kind]]])
+            if recording is not None:
+                recording.append(
+                    (kind, operands, result_types, attrs, results, mark, builder._cur, at)
+                )
             return results  # type: ignore[no-any-return]
 
         def rolled_back(checkpoint: tuple[Any, ...]) -> None:
             # A loop body traced again: what it emitted is gone.
             rollback(checkpoint)
             cursor = checkpoint[0]
+            recording = self.recording
+            while recording and recording[-1][5] >= cursor:
+                recording.pop()
             while log and log[-1].mark >= cursor:
                 if log.pop().number >= 0:
                     self.hosts -= 1
@@ -232,6 +304,37 @@ class Sites:
             )
         return sited
 
+    def written_coupling(
+        self, builder: Any, mark: int, line: Any, waveform: Any, packed: bool
+    ) -> None:
+        """A drive at its tone on a coupling line, which the fill being
+        traced wrote at *mark*: the packed builder writes it past ``emit``,
+        so it is noted and numbered here as ``emit`` numbers the others
+        (an op written into a window: a negative number)."""
+        filling = self.filling
+        if filling is None or not packed:
+            return
+        from .kernel._emitter import tracing_frames
+        from .kernel.packed_ir_builder import _SITE
+
+        filling.take("pulse.drive", (line, waveform), {}, mark, self.durations)
+        number = -1 - (self.inserting if self.inserting is not None else 0)
+        cycles = self.durations.get(waveform.vid)
+        # The innermost kernel instruction being traced, as ``emit`` notes it.
+        frames = tracing_frames()
+        self.log.append(
+            Site(
+                "pulse.drive",
+                mark,
+                tuple(builder._scope),
+                frames[0] if frames else None,
+                cycles if cycles.__class__ is int else None,
+                set(),
+                number,
+            )
+        )
+        builder._record(_SITE, [number, _SITE_KINDS["d"]])
+
     def finish(self) -> None:
         """After the filled program's trace: each tile planned was written.
         (The module was built with each op's number from the packed
@@ -247,13 +350,18 @@ class Sites:
 class _Filling:
     """The fill being traced into a window: what it may do (drive and wait
     on its own qudit's drive line and on other qudits' drive lines, each at
-    its line's tone, and shift those tones' phases by constants that add up
-    to zero on each) and how long it is on each line."""
+    its line's tone, shift those tones' phases by constants that add up to
+    zero on each, and drive and wait on the coupling lines that reach its
+    own qudit, at their tones) and how long it is on each line."""
 
-    __slots__ = ("name", "line", "tone", "qudits", "ops", "drives")
+    __slots__ = ("name", "line", "tone", "qudits", "ops", "drives", "qudit")
 
-    def __init__(self, name: str, line: Any, tone: Any, qudits: dict[int, int]) -> None:
+    def __init__(
+        self, name: str, line: Any, tone: Any, qudits: dict[int, int], qudit: int | None = None
+    ) -> None:
         self.name = name
+        # The qudit whose window it fills.
+        self.qudit = qudit
         self.line = line
         self.tone = tone
         # The trace's qudit of each qudit value, by its id.
@@ -267,16 +375,23 @@ class _Filling:
 
     def refuse(self, what: str) -> CompilationError:
         return CompilationError(
-            f"idle replacement: fill {self.name}() {what}; in this version a fill drives and "
-            "waits on drive lines, each at that line's tone, and nothing else",
+            f"idle replacement: fill {self.name}() {what}; in this version a fill plays on "
+            "drive lines and its own qudit's readout line, and drives and waits on the "
+            "coupling lines of its qudit at their tones, and nothing else",
             code="unsupported_construct",
         )
 
-    def _other(self, chan: Any, what: str) -> int:
-        """The qudit of *chan*, the drive line of another qudit; else the
-        refusal of *what*."""
+    def _other(self, chan: Any, what: str) -> Any:
+        """The qudit of *chan*, the drive line of another qudit, or the
+        qudits of a coupling line that reaches the fill's own qudit, in
+        order; else the refusal of *what*."""
         held = None if chan is None else chan.held
         if held is None or len(held.key) != 2 or held.key[1] != "get_drive_line":
+            if held is not None and len(held.key) == 2 and held.key[1] == "get_coupling_line":
+                reached = tuple(sorted(self.qudits.get(int(v), -1) for v in held.key[0].split("_")))
+                if self.qudit not in reached or min(reached) < 0:
+                    raise self.refuse(what)
+                return reached
             raise self.refuse(what)
         qudit = self.qudits.get(held.key[0])
         if qudit is None or qudit < 0:
@@ -297,7 +412,10 @@ class _Filling:
             other = None
             if chan is not self.line:
                 other = self._other(chan, "drives a line that is not a drive line")
-            if operands[2].chan is not (self.tone if other is None else chan.held.cells[1]):
+            if other.__class__ is tuple:
+                # drive() on a coupling line takes only the line's own tone.
+                pass
+            elif operands[2].chan is not (self.tone if other is None else chan.held.cells[1]):
                 raise self.refuse("plays a tone that is not its drive line's own")
             cycles = durations.get(operands[1].vid)
             if cycles.__class__ is not int:
@@ -308,10 +426,13 @@ class _Filling:
             chan = operands[0].chan
             other = None
             if chan is not self.line:
+                held = None if chan is None else chan.held
+                if held is None or len(held.key) != 2 or held.key[1] != "get_drive_line":
+                    raise _does_more()  # on its readout line, or it is refused there
                 other = self._other(chan, "waits on a line that is not a drive line")
             cycles = attrs.get("duration", 0)
             if cycles.__class__ is not int or attrs.get("bounds") is not None:
-                raise self.refuse("waits a length that is not a whole number of cycles")
+                raise _does_more()  # a wait given as a time, or it is refused there
             self.ops.append((mark, "length", cycles, other))
         elif kind == "pulse.shift_phase":
             phase = attrs.get("phase_rad", 0.0)
@@ -332,10 +453,11 @@ class _Filling:
         elif kind == "scf.yield":
             pass
         elif kind in _LETTERS or kind.startswith("scf.") or kind in _ACQUIRING:
-            raise self.refuse(f"uses {kind.removeprefix('pulse.').removeprefix('scf.')}")
+            raise _does_more()  # a readout, a sync, a branch, or it is refused there
 
-    def reached(self) -> set[int]:
-        """The other qudits on whose drive lines it plays or waits."""
+    def reached(self) -> set[Any]:
+        """The other qudits on whose drive lines it drives or waits, and
+        the coupling lines (their qudits) it drives or waits on."""
         return {who for _, what, _, who in self.ops if who is not None and what == "length"}
 
     def undo(self, cursor: int) -> None:
@@ -361,7 +483,7 @@ class _Filling:
                 count += stack[-1]
         return count
 
-    def totals(self, qudit: int | None = None) -> tuple[int, float]:
+    def totals(self, qudit: Any = None) -> tuple[int, float]:
         """Its length in cycles and the phase it leaves the tone shifted
         by, on its own drive line or on *qudit*'s, a loop's body counted
         once per iteration."""
@@ -418,6 +540,26 @@ class _SiteTracer:
         # in the caller's region (the kernel may be scheduled on its own).
         builder: Any = self.b  # type: ignore[attr-defined]
         sites: Sites = builder._sites
+        record = sites.open_record
+        if (
+            record is None
+            and sites.records
+            and getattr(callable_val, "__pulse_kernel_fn__", None) is None
+            and not _same_each_time(callable_val)
+        ):
+            # The program calls what may rebind what a fill reads (a global,
+            # an attribute, a cell): fills are traced again from here.
+            sites.records.clear()
+        if record is not None:
+            kernel = getattr(callable_val, "__pulse_kernel_fn__", None)
+            if kernel is not None:
+                # Its code is read when the record is kept (_fixed_code).
+                record.functions.append(kernel)
+            elif not _same_each_time(callable_val):
+                # A fill that calls what may give another result each time (a
+                # function of its own, next(), a method of a list) is traced
+                # each time.
+                record.varies = True
         if sites.busy or getattr(callable_val, "__pulse_kernel_fn__", None) is None:
             super()._dispatch_call(callable_val, call_args, kwargs)  # type: ignore[misc]
             return
@@ -512,6 +654,9 @@ class _SiteTracer:
             self._emit_pulse_call("wait", [line.value, window])
             return
         qudit = builder._qref_to_qudit.get(held.key[0])
+        per = getattr(rule, "per", None)
+        if per is not None:
+            rule = per[qudit][0]
         key = (qudit, window)
         length = None
         if rule.align != "start":
@@ -585,12 +730,27 @@ class _SiteTracer:
         if others:
             self._emit_pulse_call("sync", [line.value, *(cell.value for cell, _ in others)])
 
-    def _other_line(self, qudit: int) -> Any:
+    def _other_line(self, qudit: Any) -> Any:
         """The line of *qudit*'s drive channel, made here as the kernel makes
-        it when the trace holds none yet."""
+        it when the trace holds none yet; for a tuple of qudits, their
+        coupling line."""
         from .kernel.ir_builder import IRValue
 
         qudits = self.b._qref_to_qudit  # type: ignore[attr-defined]
+        if qudit.__class__ is tuple:
+            for key, held in self._lines.held.items():  # type: ignore[attr-defined]
+                if (
+                    len(key) == 2
+                    and key[1] == "get_coupling_line"
+                    and tuple(sorted(qudits.get(int(v), -1) for v in key[0].split("_"))) == qudit
+                ):
+                    return held.cells[0]
+            refs = [
+                IRValue(next(vid for vid, index in qudits.items() if index == q), "qref")
+                for q in qudit
+            ]
+            (line,) = self._emit_pulse_call("get_coupling_line", refs)
+            return line.chan
         for key, held in self._lines.held.items():  # type: ignore[attr-defined]
             if len(key) == 2 and key[1] == "get_drive_line" and qudits.get(key[0]) == qudit:
                 return held.cells[0]
@@ -598,47 +758,95 @@ class _SiteTracer:
         line, _ = self._emit_pulse_call("get_drive_line", [IRValue(vid, "qref")])
         return line.chan
 
-    def _traced_fill(self, held: Any, window: int, qudit: int) -> int:
-        """Trace the fill here; its length in cycles on its own line. The
-        other qudits whose lines it drives are noted in ``Sites.reached``."""
+    def _written(self, record: _FillRecord, builder: Any) -> _FillRecord | None:
+        """Write *record* here; None, with nothing written, if the builder
+        refuses one of its calls (the fill is then traced, so that the
+        error names the fill's own line)."""
+        from .kernel._emitter import _channel_values, _restore_channels
+
+        channels = self._lines.held  # type: ignore[attr-defined]
+        count, values = len(channels), _channel_values(channels)
+        checkpoint = builder.checkpoint()
+        try:
+            record.write(self, builder)
+        except Exception:
+            builder.rollback(checkpoint)
+            _restore_channels(channels, count, values)
+            self._refresh_lines()  # type: ignore[attr-defined]
+            return None
+        return record
+
+    def _traced_call(self, fill: Any, held: Any, window: int, qudit: int) -> None:
+        """Trace ``fill(qudit, window)`` here, or ``fill(qudit, window,
+        colour)`` for a staggered rule, whose errors name the colour."""
         from .kernel.ir_builder import IRValue
 
         builder: Any = self.b  # type: ignore[attr-defined]
         sites: Sites = builder._sites
-        fill = sites.rule.fill
+        arguments: list[Any] = [IRValue(held.key[0], "qref"), window]
+        if sites.colours is None:
+            self._dispatch_call(fill, arguments, None)
+        else:
+            colour, count = sites.colours[0][qudit], sites.colours[1]
+            arguments.append(colour)
+            try:
+                self._dispatch_call(fill, arguments, None)
+            except CompilationError as error:
+                # A fill with fewer patterns than there are colours,
+                # say: the error names the colour it was given.
+                text, *rest = error.args
+                error.args = (
+                    f"{text} (while tracing {fill.__name__}(qudit {qudit}, window {window}, "
+                    f"colour {colour}); the qudits of this program take {count} colours, 0 to "
+                    f"{count - 1})",
+                    *rest,
+                )
+                raise
+        self.stack.pop()  # type: ignore[attr-defined]
+
+    def _traced_fill(self, held: Any, window: int, qudit: int) -> int:
+        """Trace the fill here; its length in cycles on its own line. The
+        other qudits whose lines it drives are noted in ``Sites.reached``."""
+        builder: Any = self.b  # type: ignore[attr-defined]
+        sites: Sites = builder._sites
+        rule = sites.rule
+        per = getattr(rule, "per", None)
+        fill = rule.fill if per is None else per[qudit][0].fill
         name = fill.__name__
         line, tone = held.cells
         calls, readouts = len(builder.classical), builder._n_readouts
-        filling = sites.filling = _Filling(name, line, tone, builder._qref_to_qudit)
+        filling = sites.filling = _Filling(name, line, tone, builder._qref_to_qudit, qudit)
+        colour = None if sites.colours is None else sites.colours[0][qudit]
+        key = (qudit, window, colour)
+        record = sites.records.get(key)
         try:
             if getattr(fill, "schedule", None) is not None:
                 raise filling.refuse("has a schedule= of its own")
-            arguments: list[Any] = [IRValue(held.key[0], "qref"), window]
-            if sites.colours is None:
-                self._dispatch_call(fill, arguments, None)
+            if record is not None and record.writes(self, held):
+                record = self._written(record, builder)
             else:
-                colour, count = sites.colours[0][qudit], sites.colours[1]
-                arguments.append(colour)
+                record = None
+            if record is None:
+                record = _FillRecord(self, builder, held)
+                sites.recording, sites.open_record = record.calls, record
                 try:
-                    self._dispatch_call(fill, arguments, None)
-                except CompilationError as error:
-                    # A fill with fewer patterns than there are colours,
-                    # say: the error names the colour it was given.
-                    text, *rest = error.args
-                    error.args = (
-                        f"{text} (while tracing {name}(qudit {qudit}, window {window}, colour "
-                        f"{colour}); the qudits of this program take {count} colours, 0 to "
-                        f"{count - 1})",
-                        *rest,
-                    )
-                    raise
-            self.stack.pop()  # type: ignore[attr-defined]
+                    self._traced_call(fill, held, window, qudit)
+                finally:
+                    sites.recording = sites.open_record = None
+                if record.finish(self, builder):
+                    sites.records[key] = record
         finally:
             sites.filling = None
         if len(builder.classical) != calls or builder._n_readouts != readouts:
-            raise filling.refuse("calls a classical function or reads out")
-        reached: dict[int, int] = {}
-        for other in sorted(filling.reached() - {qudit}):
+            raise _does_more()
+        reached: dict[Any, int] = {}
+        others = filling.reached() - {qudit}
+        try:
+            ordered = sorted(others)
+        except TypeError:
+            # Drive lines (qudits) and coupling lines (tuples) together.
+            ordered = sorted(others, key=_line_order)
+        for other in ordered:
             cycles, shifted = filling.totals(other)
             if abs(shifted) > 1e-9:
                 raise filling.refuse(
@@ -647,9 +855,9 @@ class _SiteTracer:
                 )
             if cycles > window:
                 raise CompilationError(
-                    f"idle replacement: fill {name}() takes {cycles} cycles on qudit {other}'s "
-                    f"drive line, {cycles - window} more than its window of {window} cycles on "
-                    f"qudit {qudit}",
+                    f"idle replacement: fill {name}() takes {cycles} cycles on "
+                    f"{_line_name(other)}, {cycles - window} more than its window of {window} "
+                    f"cycles on qudit {qudit}",
                     fix="shorten the fill, or raise threshold= so that this window is left alone",
                     code="invalid_duration",
                 )
@@ -675,6 +883,345 @@ class _SiteTracer:
 
 
 _SITED: dict[type[Any], type[Any]] = {}
+
+
+# ``_idle_reads.NotPlainError``: the fill does more than drive and wait, and
+# is compiled the other way. That module is loaded only when it is raised.
+def _does_more() -> CompilationError:
+    from ._idle_reads import NotPlainError
+
+    return NotPlainError()
+
+
+# Whether the fills proved may write syncs (``_back_to_back``): those of
+# ``_idle_fills`` may, which proves with its own copy, where it is True.
+_FILLS_SYNC = False
+
+
+class _FillRecord:
+    """What tracing a fill into a window gave the builder: its calls, in
+    order, and what they leave the trace's channels holding; written again
+    (``write``) for a later window of the same qudit and length in the same
+    trace, it gives the builder the same calls, each operand the one that
+    stands where the recorded one stood, so the program is the one tracing
+    the fill again gives. A fill whose trace did anything else (made a
+    line, took a value from outside but its qudit and the channels' values,
+    evaluated a host call that may change, wrote the buffer or took a value
+    id other than by these calls) is not recorded, and is traced each
+    time."""
+
+    __slots__ = (
+        "calls",
+        "held",
+        "keys",
+        "scope",
+        "cells",
+        "values",
+        "shared",
+        "starts",
+        "first_cursor",
+        "first_vid",
+        "plan",
+        "ends",
+        "durations",
+        "depth",
+        "varies",
+        "functions",
+    )
+
+    def __init__(self, tracer: Any, builder: Any, held: Any) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+        self.held = held
+        channels = tracer._lines.held
+        self.keys = tuple(channels)
+        # The regions open, and the number the next one takes: the fill's
+        # own loops are numbered from it.
+        self.scope = (tuple(builder._scope), builder._next_scope)
+        self.cells = [cell for h in channels.values() for cell in h.cells]
+        # The values the channels hold as the fill starts (kept, so that
+        # their identities stay theirs), and their places by identity.
+        self.values = [cell.value for cell in self.cells]
+        self.shared = [cell.shared for cell in self.cells]
+        # Only the fill's own line and tone are taken as their channels'
+        # values: another qudit's line may reach the fill as a value its
+        # channel no longer holds.
+        own = (held.cells[0], held.cells[1])
+        self.starts = {
+            id(cell.value): index for index, cell in enumerate(self.cells) if cell in own
+        }
+        self.first_cursor = builder._cur
+        self.first_vid = builder._next_id
+        self.plan: list[tuple[Any, ...]] = []
+        self.ends: list[tuple[Any, bool | None]] = []
+        self.durations: dict[int, Any] = {}
+        # How deep in called kernels the window is written.
+        self.depth = tracer._depth
+        # Whether the fill's trace may differ another time: set when it
+        # calls something that may give another result (_SiteTracer). A
+        # trace that checks units, whose warnings a write would not give,
+        # or one that looks for a record the extension refused (by the
+        # instructions being traced), is not recorded either.
+        from .kernel.packed_ir_builder import _RecordFinder
+
+        self.varies = hasattr(tracer, "_warn_time") or isinstance(builder, _RecordFinder)
+        # The kernels the trace ran (the fill and those it called).
+        self.functions: list[types.FunctionType] = []
+
+    def finish(self, tracer: Any, builder: Any) -> bool:
+        """Whether the trace just recorded can be written again; if so, keep
+        what writing it needs."""
+        if self.varies or builder.impure or tuple(tracer._lines.held) != self.keys:
+            return False
+        if not all(map(_fixed_code, self.functions)):
+            return False
+        cursor, vid = self.first_cursor, self.first_vid
+        qudits = builder._qref_to_qudit
+        made: dict[int, tuple[int, int]] = {}
+        plan = []
+        for number, (kind, operands, types_, attrs, results, mark, end, at) in enumerate(
+            self.calls
+        ):
+            if mark != cursor:
+                return False
+            operand_places: list[tuple[int, Any]] = []
+            for value in operands:
+                place = made.get(value.vid)
+                if place is not None:
+                    operand_places.append((0, place))
+                elif id(value) in self.starts and value.vid < self.first_vid:
+                    operand_places.append((1, self.starts[id(value)]))
+                elif value.vid in qudits and value.vid < self.first_vid:
+                    operand_places.append((2, value))
+                else:
+                    return False
+            for index, result in enumerate(results):
+                if result.vid != vid:
+                    return False
+                made[vid] = (number, index)
+                vid += 1
+            plan.append((kind, operand_places, types_, attrs, results, at))
+            cursor = end
+        if cursor != builder._cur or vid != builder._next_id:
+            return False
+        ends: list[tuple[Any, bool | None]] = []
+        own = set(self.starts.values())
+        for index, (cell, value, shared) in enumerate(
+            zip(self.cells, self.values, self.shared, strict=True)
+        ):
+            if cell.value is value:
+                # Left as it was: another qudit's channel must be left whole.
+                if index not in own:
+                    if cell.shared != shared:
+                        return False
+                    # Another qudit's channel: left as a later write finds it.
+                    ends.append(((1, index), None))
+                else:
+                    ends.append(((1, index), cell.shared))
+            else:
+                # Only its own line and tone take values the fill made.
+                place = made.get(cell.value.vid)
+                if place is None or index not in own:
+                    return False
+                ends.append(((0, place), cell.shared))
+        durations = tracer._durations
+        self.durations = {v: durations[v] for v in range(self.first_vid, vid) if v in durations}
+        self.plan, self.ends = plan, ends
+        self.calls = []
+        return True
+
+    def writes(self, tracer: Any, held: Any) -> bool:
+        """Whether this record writes the fill for *held*'s window now: the
+        trace holds the same channels as when it was recorded."""
+        builder = tracer.b
+        return (
+            held is self.held
+            and tracer._depth == self.depth
+            and tuple(tracer._lines.held) == self.keys
+            and (tuple(builder._scope), builder._next_scope) == self.scope
+        )
+
+    def write(self, tracer: Any, builder: Any) -> None:
+        """Give the builder the recorded calls again."""
+        sites: Sites = builder._sites
+        cells = self.cells
+        durations = tracer._durations
+        # The values the fill's line and tone hold now, as the kernel's
+        # lists may hold them: a trace moves such a list slot along.
+        slots = tracer._slots
+        before = [
+            (cell, cell.value, slots.get(id(cell.value)))
+            for cell, ((k, _), shared) in zip(cells, self.ends, strict=True)
+            if k == 0
+        ]
+        recorded = self.durations
+        made: list[tuple[Any, ...]] = []
+        sites.replaying = True
+        try:
+            for kind, places, types_, attrs, results, at in self.plan:
+                operands = tuple(
+                    made[p[0]][p[1]] if k == 0 else cells[p].value if k == 1 else p
+                    for k, p in places
+                )
+                sites.replay_at = at
+                new = builder.emit(kind, operands, types_, None if attrs is None else dict(attrs))
+                for old, value in zip(results, new, strict=True):
+                    value.chan = old.chan
+                    value.name = old.name
+                    length = recorded.get(old.vid, _NO_LENGTH)
+                    if length is not _NO_LENGTH:
+                        durations[value.vid] = length
+                    else:
+                        durations.pop(value.vid, None)
+                made.append(new)
+        finally:
+            sites.replaying = False
+            sites.replay_at = None
+        ends = [
+            (made[p[0]][p[1]] if k == 0 else cells[p].value, shared) for (k, p), shared in self.ends
+        ]
+        for cell, (value, shared) in zip(cells, ends, strict=True):
+            if shared is None:
+                continue
+            cell.value = value
+            value.chan = cell
+            cell.shared = shared
+        for cell, value, slot in before:
+            if slot is not None and slot[2] is value and _held_at(slot):
+                slot[0][slot[1]] = cell.value
+                slots.pop(id(value), None)
+                slots[id(cell.value)] = (slot[0], slot[1], cell.value)
+
+
+_NO_LENGTH = object()
+
+# What a fill may call and still trace the same way each time: kernels, the
+# package's own functions and methods, and these.
+_SAME_EACH_TIME = frozenset(
+    (int, float, complex, bool, abs, round, min, max, len, divmod, pow, range, sum)
+    + (enumerate, zip, reversed, tuple, isinstance)
+)
+
+
+def _held_at(slot: tuple[list[Any], int, Any]) -> bool:
+    try:
+        return slot[0][slot[1]] is slot[2]
+    except IndexError:
+        return False
+
+
+# What a fill's kernel may read from its globals and closure and still trace
+# the same way each time: numbers, strings and other values that cannot
+# change, modules, functions, classes and enum members (pulse.gates.X).
+_FIXED: tuple[type, ...] = (
+    types.ModuleType,
+    types.FunctionType,
+    types.BuiltinFunctionType,
+    type,
+    enum.Enum,
+)
+# The instructions by which a function changes what outlives its call.
+_STORES = frozenset(
+    dis.opmap[name]
+    for name in (
+        "STORE_SUBSCR",
+        "DELETE_SUBSCR",
+        "STORE_ATTR",
+        "DELETE_ATTR",
+        "STORE_GLOBAL",
+        "DELETE_GLOBAL",
+        "STORE_SLICE",
+    )
+    if name in dis.opmap
+)
+_DEREF_STORE = frozenset((dis.opmap["STORE_DEREF"],))
+
+
+def _fixed_value(value: Any) -> bool:
+    """Whether *value* is one that cannot change (see ``_FIXED``)."""
+    from .kernel._guard import _immutable
+
+    return (
+        _immutable(value)
+        or isinstance(value, _FIXED)
+        or (isinstance(value, numbers.Number) and not hasattr(value, "__dict__"))
+        or getattr(value, "__pulse_kernel_fn__", None) is not None
+    )
+
+
+def _fixed_code(fn: types.FunctionType) -> bool:
+    """Whether the kernel *fn* traces the same way whenever its arguments
+    are the same: it changes nothing outside its call (no item, attribute,
+    global or enclosing name is set), its defaults cannot change, and every
+    global or closure value it reads, in its own code or code nested in it
+    (a generator expression), and every attribute of one it reads, is one
+    that cannot change."""
+    from .kernel._guard import _reads
+
+    defaults = (*(fn.__defaults__ or ()), *(fn.__kwdefaults__ or {}).values())
+    if not all(map(_fixed_value, defaults)):
+        return False
+    code = fn.__code__
+    codes = [code]
+    for nested in codes:
+        # Opcodes are the even bytes of the code (an EXTENDED_ARG prefix is
+        # an opcode of its own). Any write to an enclosing cell counts, of
+        # a function that has one.
+        stores = _STORES | _DEREF_STORE if nested.co_freevars else _STORES
+        if not stores.isdisjoint(nested.co_code[::2]):
+            return False
+        codes.extend(c for c in nested.co_consts if isinstance(c, types.CodeType))
+    cells = dict(zip(code.co_freevars, fn.__closure__ or (), strict=True))
+    for nested in codes:
+        for kind, name, chain, _ in _reads(nested):
+            if kind == "g":
+                if name in fn.__globals__:
+                    value = fn.__globals__[name]
+                elif name in vars(builtins):
+                    value = vars(builtins)[name]
+                else:
+                    continue  # a name of the kernel language
+            else:
+                cell = cells.get(name)
+                if cell is None:
+                    continue  # a name of the kernel's own, in nested code
+                try:
+                    value = cell.cell_contents
+                except ValueError:
+                    return False
+            for attribute in (None, *chain):
+                if attribute is not None:
+                    try:
+                        value = getattr(value, attribute)
+                    except Exception:
+                        return False
+                if not _fixed_value(value):
+                    return False
+    return True
+
+
+def _same_each_time(fn: Any) -> bool:
+    if getattr(fn, "__pulse_kernel_fn__", None) is not None:
+        return True
+    try:
+        if fn in _SAME_EACH_TIME:
+            return True
+    except TypeError:
+        return False
+    module = getattr(fn, "__module__", None) or ""
+    return module in ("math", "cmath", "cudaq_pulse") or module.startswith("cudaq_pulse.")
+
+
+def _line_order(other: Any) -> tuple[int, tuple[int, ...]]:
+    """The order of a fill's other lines: drive lines by qudit, then
+    coupling lines by their qudits."""
+    return (1, other) if other.__class__ is tuple else (0, (other,))
+
+
+def _line_name(other: Any) -> str:
+    """``qudit 3's drive line``, or ``the coupling line of qudits 0 and 1``."""
+    if other.__class__ is tuple:
+        return f"the coupling line of qudits {' and '.join(map(str, other))}"
+    return f"qudit {other}'s drive line"
 
 
 # ---------------------------------------------------------------- reading the schedule
@@ -853,7 +1400,7 @@ def numbered(items: list[Any]) -> list[Any]:
 
 # ---------------------------------------------------------------- gaps and their idle parts
 
-_PLAYS = ("drive", "readout")
+_PLAYS = ("drive", "readout", "probe")
 # What the program orders with whatever is written on the qudit's line in
 # a gap: what uses the qudit's tone, and a sync of its line.
 _CHAINED = ("tone", "frame", "frequency", "sync")
@@ -894,6 +1441,8 @@ class Gap:
     tone's frequency before it. ``rounds`` counts the executions the gap
     stands for."""
 
+    contested: bool
+
     __slots__ = (
         "qudit",
         "lo",
@@ -915,6 +1464,7 @@ class Gap:
         "read_before",
         "read_after",
         "repeats_op",
+        "contested",
     )
 
     def __init__(
@@ -964,6 +1514,9 @@ class Gap:
         # its own: that op is before it and after it in other rounds, so it
         # is neither leading nor trailing.
         self.repeats_op = False
+        # ``contested``, whether it ends at an op in an arm of a branch
+        # whose other arm is on the line too, is set by ``mark_contested``,
+        # which the other way runs (``_idle_fills``); ``kept`` asks for it.
 
     def key(self) -> tuple[Any, ...]:
         """What the executions of one gap of the kernel share."""
@@ -1235,6 +1788,12 @@ def gaps(
             elif role in ("readout", "coupling") and event.kind == "readout" and qudit in state:
                 if not any(copy for _, copy, _ in event.path):
                     readouts[qudit].append(event)
+            elif role == "coupling" and event.kind == "drive":
+                # A pulse at the line's tone: time on each qudit it reaches.
+                if not any(copy for _, copy, _ in event.path):
+                    for each in _pumped(lines, event):
+                        if each in state:
+                            readouts[each].append(event)
         if event.tone < 0 or event.tone == event.line:
             continue
         tone_role, owner = lines[event.tone]
@@ -1336,6 +1895,9 @@ def _sync_shifts(
         if event.kind == "readout" and 0 <= event.line < len(lines):
             role, qudit = lines[event.line]
             if role in ("readout", "coupling"):
+                on_qudit.append((qudit, _outer(event), event.start, event.end))
+        elif event.tone < 0 and event.kind == "drive" and lines[event.line][0] == "coupling":
+            for qudit in _pumped(lines, event):
                 on_qudit.append((qudit, _outer(event), event.start, event.end))
         # A pulse at its tone from another line, and a change of the
         # tone's frame or frequency there.
@@ -1740,7 +2302,18 @@ def kept(gap: Gap, part: tuple[int, int], rule: Any, log: list[Site], forward: b
         ):
             return "left alone: after the qudit's last operation (trailing=True fills it)"
     if gap.branched():
-        return "left alone: in or next to an arm of a branch"
+        # Only the other way of compiling, for fills that read out, sync
+        # or branch (``_idle_fills``), marks a gap ``contested``: there a
+        # gap that ends where a branch on the qudit itself begins (only the
+        # op it ends at lies in an arm), and whose other arm is not on the
+        # line, is a window. A fill that turns out to read out nothing is
+        # left alone there too (``_idle_fills._plain_at_branches``).
+        if not hasattr(gap, "contested"):
+            return "left alone: in or next to an arm of a branch"
+        from ._idle_fills import _at_its_branch
+
+        if not _at_its_branch(gap):
+            return "left alone: in or next to an arm of a branch"
     if gap.barrier:
         return "left alone: after a wait whose length is known only when the program runs"
     if gap.detuned:
@@ -1789,7 +2362,16 @@ class Tile:
     line: waits and fills back to back, as ``("wait", cycles)`` and
     ``("fill", cycles)``, in the region *scope*."""
 
-    __slots__ = ("qudit", "items", "scope", "number")
+    # Set only for fills that read out (``Plan.keeps_parts``, given by
+    # ``_idle_fills``): ``parts``, the windows its fills fill, (start, end)
+    # as the report gives them, in the order of its "fill" items;
+    # ``first``, each one's bounds in its first execution, which is longer
+    # than the reported one where a loop's first round idles more; ``gap``,
+    # the gap it is a piece of (its identity).
+    __slots__ = ("qudit", "items", "scope", "number", "parts", "first", "gap")
+    parts: list[tuple[int, int]]
+    first: list[tuple[int, int]]
+    gap: int | None
 
     def __init__(
         self, qudit: int, items: list[tuple[str, int]], scope: tuple[int, ...], number: int
@@ -1821,7 +2403,7 @@ class Plan:
     # And what it raises for a program that is not the kernel's, filled.
     fault = InternalError
     # The gaps after a loop's unwritten last round, for ``listed``; set
-    # only by a plan that has one (``_after_unwritten``).
+    # only by a plan that has one (``_idle_loops._after_unwritten``).
     unwritten: list[tuple[Any, ...]] | None = None
     # Whether ``hold`` may have waits to write, whether they are written,
     # and whether the program is the one compiled without them.
@@ -1829,13 +2411,18 @@ class Plan:
     held = False
     slid = False
     # The gaps after the last rounds of inner loops that the plan writes
-    # as rounds of a window (``_in_outer_loops``): the gaps of a line,
+    # as rounds of a window (``_idle_loops._in_outer_loops``): the gaps of a line,
     # their places among them, the window's gap, and the same of the
     # windows before, or None. For ``stretches``.
     passed: tuple[Any, ...] | None = None
     # A staggered rule's colour of each qudit, which its fills are given,
     # and the number of colours.
     colours: tuple[dict[int, int], int] | None = None
+    # What gives each tile ``parts``, ``first`` and ``gap`` (``Tile``), as
+    # (tile, gap, parts, whether the gap's first execution bounds them):
+    # what the plan of fills that read out needs (``_idle_fills``), and no
+    # other plan.
+    keeps_parts: Any = None
 
     def __init__(self, pads: bool = False) -> None:
         self.before: dict[int, list[Tile]] = {}
@@ -1851,7 +2438,7 @@ class Plan:
     def hold(self) -> bool:
         """Write, into the plan, the waits that hold what is filled after
         a loop's unwritten last round where it is planned
-        (``_after_unwritten``): each from where the line is free, at the
+        (``_idle_loops._after_unwritten``): each from where the line is free, at the
         start of the tile written there. The plan is first compiled
         without them, as it is made: what it fills then plays earlier,
         and a program that fails then is no costlier for them. Returns
@@ -1884,7 +2471,7 @@ class Plan:
         items: list[tuple[str, int]],
         scope: Any,
         runs: int = 0,
-    ) -> None:
+    ) -> Tile:
         tile = Tile(qudit, items, scope, self.tiles)
         if runs and any(kind == "fill" for kind, _ in items):
             self.runs[self.tiles] = runs
@@ -1894,6 +2481,7 @@ class Plan:
             points = self.before if where == "before" else self.after
             points.setdefault(site, []).append(tile)
         self.tiles += 1
+        return tile
 
 
 def _site(event: _Event | None, log: list[Site]) -> Site | None:
@@ -1940,8 +2528,9 @@ def _point(
 
 def _tiles(
     gap: Gap, fills: set[tuple[int, int]], log: list[Site]
-) -> list[tuple[str, int, list[tuple[str, int]], tuple[int, ...]]] | None:
-    """The whole of *gap* as waits and fills (its idle parts in *fills*),
+) -> list[tuple[str, int, list[tuple[str, int]], tuple[int, ...], list[tuple[int, int]]]] | None:
+    """The whole of *gap* as waits and fills (its idle parts in *fills*,
+    last in each piece the parts its fills fill),
     cut where the kernel plays or changes the qudit's tone: each piece with
     the point it is written at, or None if one has none. The whole gap is
     written so that its line has no slack left: every piece then stays
@@ -1969,6 +2558,7 @@ def _tiles(
         if b <= a:
             continue
         items: list[tuple[str, int]] = []
+        filled: list[tuple[int, int]] = []
 
         def wait(cycles: int, items: list[tuple[str, int]] = items) -> None:
             if items and items[-1][0] == "wait":
@@ -1984,6 +2574,7 @@ def _tiles(
                 wait(u - at)
             if (u, v) in fills:
                 items.append(("fill", v - u))
+                filled.append((u, v))
             else:
                 wait(v - u)
             at = v
@@ -1992,7 +2583,7 @@ def _tiles(
         where = _point(points[k], points[k + 1], region, log, gap.hi is None)
         if where is None:
             return None
-        out.append((*where, items, region))
+        out.append((*where, items, region, filled))
     return out
 
 
@@ -2011,258 +2602,6 @@ def _shortened(gap: Gap, cycles: int) -> Gap:
         if b > rest.start
     ]
     return rest
-
-
-def _last_round(
-    listed: list[Gap],
-    index: int,
-    log: list[Site],
-    taken: dict[int, Any],
-    planned: Plan | None,
-    gap: Gap,
-    fills: set[tuple[int, int]],
-    reasons: dict[tuple[int, int], str | None],
-    forward: bool,
-    passed: bool = False,
-) -> int | str:
-    """Write *gap* with its *fills*, which is what is left to write of
-    *listed[index]*, a gap that runs across the end of a loop iteration:
-    at the end of the loop's body, so what is written runs once more in
-    the gap after the loop's last iteration. Returns how many times the
-    window runs, or why the gap cannot be written.
-
-    The gap after the last iteration is given in *taken*, by its place in
-    *listed*, the cycles it loses, or what is left of it without them.
-    When the gap has no point to be written at, nothing is written after
-    the last iteration either. A gap there that is as long as the window
-    is one more round of it, left alone: its fills get that reason in
-    *reasons*. Of a longer one the first cycles, the iteration's, are
-    listed on their own, and *taken* holds what is left of the gap
-    with where the line is free before it and where its next sync meets
-    (``_after_unwritten``; under a schedule that places as soon as
-    possible, *forward*, what is written into the rest up to that sync
-    starts where the line is free unless a wait holds it).
-
-    In a loop inside a loop, the gap after the inner loop's last iteration
-    runs across the end of an outer iteration itself, to an op the outer
-    body writes before the inner loop: it is passed over, for the gap
-    after the last iteration of every loop, and what is written is planned
-    by ``_in_outer_loops``. Without *planned*, nothing is written and the
-    first gap after the last iteration is the one checked, passed over or
-    not; its place is returned."""
-    whole = listed[index]
-    site = whole.lo.site  # type: ignore[union-attr]
-    # Only a line's first gap starts after no op, and these come later.
-    for after in listed[index + 1 :]:
-        if after.lo.site == site:  # type: ignore[union-attr]
-            if not after.wraps() or planned is None:
-                break
-            passed = True
-    else:
-        return _NO_POINT
-    length = whole.end - whole.start
-    if after.varies or after.branched() or (room := after.end - after.start) < length:
-        return "left alone: there is less room for it after the loop's last round"
-    # What plays on the qudit there must be what plays in every round.
-    rounds = {(event.site, a - whole.start, b - whole.start) for event, a, b, _ in whole.inner}
-    for event, a, b, _ in after.inner:
-        if a < after.start + length:
-            if (event.site, a - after.start, b - after.start) not in rounds:
-                return "left alone: the qudit is not idle as long after the loop's last round"
-    # The rest of that gap is written too, so that the last round's part
-    # has no slack: it must have a place.
-    rest: Any = length
-    if room > length:
-        rest = _shortened(after, length)
-        if _tiles(rest, set(), log) is None:
-            return _NO_POINT
-    place = listed.index(after, index + 1)
-    if passed:
-        if planned is None:
-            taken[place] = length
-            return place
-        tiles = _tiles(gap, fills, log)
-        if tiles is not None:
-            return _in_outer_loops(listed, index, log, taken, planned, gap, tiles)
-    else:
-        tiles = _tiles(gap, fills, log)
-    if tiles is None:
-        if room == length:
-            # Nothing is written after the last round either, and that
-            # gap is as long as the window: one more round of it, left
-            # alone like the others.
-            reasons.update(dict.fromkeys(fills, _NO_POINT))
-            taken[place] = length
-            return gap.rounds + after.rounds
-        # The gap is longer: its first cycles, the round's, are listed on
-        # their own, and what is left of it after them is planned as it
-        # would be after a written round.
-        free = at = rest.start
-        edge = after.end
-        if forward:
-            # Where the line is free before the rest: the gap's start, or
-            # its last sync up to there; and its next sync, which holds
-            # what is written after it.
-            free = after.start
-            for _, a, _, what in after.inner:
-                if what == "sync":
-                    if free < a <= at:
-                        free = a
-                    elif at < a < edge:
-                        edge = a
-        taken[place] = (rest, free, edge)
-        return _NO_POINT
-    runs = gap.rounds + after.rounds
-    qudit = gap.qudit
-    for where, at, items, region in tiles:
-        planned.add(where, at, qudit, items, region, runs)  # type: ignore[union-attr]
-    taken[place] = rest
-    return runs
-
-
-def _after_unwritten(
-    planned: Plan,
-    rows: list[IdleWindow],
-    whole: Gap,
-    rest: Gap,
-    free: int,
-    sync: int,
-    rule: Any,
-    log: list[Site],
-    threshold: int,
-    forward: bool,
-    name: str,
-    nothing: frozenset[tuple[int, int]],
-) -> None:
-    """Plan *whole*, the gap after the last round of a loop whose window
-    between the rounds has no statement to be written at, so that nothing
-    is written in that round's cycles after the loop either
-    (``_last_round``). *rest* is what is left of the gap after them: it is
-    planned as ``plan`` plans a gap that lost cycles, its tiles go to
-    *planned* and its windows to *rows*. The other arguments are
-    ``plan``'s, and *name* its name for the fill.
-
-    Under a schedule that places as soon as possible the line is free
-    from *free* on, before *rest*, so what is written into *rest* up to
-    the line's next sync (*sync*) plays that much earlier than planned,
-    unless a wait from there holds it. The plan is made without the wait,
-    and notes it with the windows filled there (``Plan.hold``).
-
-    The unwritten cycles are windows of their own, left alone, which the
-    plan notes (``Plan.unwritten``) for ``listed`` to add when its
-    windows become a program's: a plan that is only tried pays nothing
-    for them.
-
-    Such a gap does not run across the end of a loop iteration and its
-    executions do not differ (``_last_round`` took it)."""
-    qudit = whole.qudit
-    parts = [part for part in rest.idle() if part[1] - part[0] >= threshold]
-    reasons = {part: kept(rest, part, rule, log, forward) for part in parts}
-    empty: set[tuple[int, int]] = set()
-    if nothing:
-        for part in parts:
-            if reasons[part] is None and (qudit, part[1] - part[0]) in nothing:
-                reasons[part] = (
-                    f"left alone: {rule.fill.__name__}() plays no pulse in a window "
-                    f"of {part[1] - part[0]} cycles"
-                )
-                empty.add(part)
-    # No window is held back here for a plan of chosen windows: such a plan
-    # fills between a loop's rounds only what the plan of every window
-    # filled, which had a point, so _last_round() hands it no such gap.
-    # (But for a stretch planned as a window of its own, whose plan is
-    # then not the one compiled: see specialize().)
-    fills = {part for part in parts if reasons[part] is None}
-    # Written with or without a fill: _last_round() found its place.
-    tiles = _tiles(rest, fills, log)
-    if tiles is None:
-        reasons.update(dict.fromkeys(fills, _NO_POINT))
-    else:
-        for where, site, items, region in tiles:
-            planned.add(where, site, qudit, items, region, rest.rounds)
-    # The unwritten cycles are listed when the plan's windows are the
-    # program's (``listed``): before the windows of the rest, the first
-    # of which they run on into unless it is filled or the fill was
-    # tried in it.
-    first = parts[0] if parts and parts[0][0] == rest.start else None
-    joins = first is not None and reasons[first] is not None and first not in empty
-    # The windows filled before the line's next sync, by their place
-    # among the rest's; the wait that holds them starts the first tile.
-    early = rest.start - free
-    moved: list[int]
-    if early and fills:
-        # (None when the rest has no place to be written at: no part
-        # of it is filled then.)
-        moved = [
-            place for place, part in enumerate(parts) if part[0] < sync and reasons[part] is None
-        ]
-        planned.waits = True
-    else:
-        moved = []
-    noted = (
-        len(rows),
-        whole,
-        rest.start,
-        first is not None,
-        joins,
-        threshold,
-        log,
-        early,
-        moved,
-        tiles,
-    )
-    if planned.unwritten is None:
-        planned.unwritten = []
-    planned.unwritten.append(noted)
-    for part in parts:
-        cause = reasons[part]
-        rows.append(
-            IdleWindow(
-                qudit,
-                part[0],
-                part[1],
-                rest.rounds,
-                _before(rest, part, log),
-                cause is None,
-                cause or f"filled by {name}",
-            )
-        )
-
-
-def _in_outer_loops(
-    listed: list[Gap],
-    index: int,
-    log: list[Site],
-    taken: dict[int, Any],
-    planned: Plan,
-    gap: Gap,
-    tiles: list[tuple[str, int, list[tuple[str, int]], tuple[int, ...]]],
-) -> int | str:
-    """Write *tiles*, those of *gap* (``_last_round``), at the end of the
-    body of a loop inside other loops. What is written runs after the
-    inner loop's last iteration in every iteration of the loop around it,
-    in a gap that runs across the end of an outer iteration; what is left
-    of that gap is written at the end of the outer body in its turn, so
-    all of it runs after the outer loop's last iteration, and so on
-    outwards. Each of those gaps is checked as ``_last_round`` checks one
-    and given in *taken* the cycles it loses. Returns how many times the
-    window runs, or why the gap cannot be written."""
-    places: dict[int, int] = {}
-    more = 0
-    while True:
-        place = _last_round(listed, index, log, places, None, gap, set(), {}, False, True)
-        if isinstance(place, str):
-            return place
-        more += listed[place].rounds
-        if not listed[place].wraps():
-            break
-        index = place
-    taken.update(places)
-    planned.passed = (listed, places, gap, planned.passed)
-    runs = gap.rounds + more
-    for where, at, items, region in tiles:
-        planned.add(where, at, gap.qudit, items, region, runs)
-    return runs
 
 
 def stretches(
@@ -2317,6 +2656,8 @@ def plan(
     nothing: frozenset[tuple[int, int]] = frozenset(),
     busy: dict[tuple[int, int], str] | None = None,
     colours: tuple[dict[int, int], int] | None = None,
+    unfit: dict[tuple[int, int, int], str] | None = None,
+    keeps_parts: Any = None,
 ) -> tuple[Plan, IdleWindows]:
     """What to write for *rule* into the gaps *found*, and the windows with
     what is done in each (with *colours*, a staggered rule's colouring,
@@ -2328,14 +2669,27 @@ def plan(
     not fill) for that reason, any other as not tried (``UNTRIED``). A window whose length the fill
     writes nothing for on its qudit (*nothing*, as (qudit, cycles)) is left
     alone and says so, and so is one in *busy* (by (qudit, end), with the
-    reason: what ``reaching`` found of the other qudits its fill drives)."""
+    reason: what ``reaching`` found of the other qudits its fill drives), and
+    so is one in *unfit* (by (qudit, start, end), with the reason: found by
+    compiling with the fills of fills that read out, ``_idle_fills``). With
+    *keeps_parts* (``Plan.keeps_parts``), each tile is given what that
+    compilation reads of it (``Tile``)."""
     planned = Plan(pads)
+    if keeps_parts is not None:
+        planned.keeps_parts = keeps_parts
     if colours is not None:
         planned.colours = colours
+    # Several rules (``_idle_rules._RulesAt``): each qudit's own rule and threshold.
+    per = getattr(rule, "per", None)
     plain = "a wait" if pads else f"{rule.fill.__name__}()"
     rows: list[IdleWindow] = []
     for qudit in sorted(found):
-        if chosen is not None and qudit not in chosen:
+        if per is not None:
+            if qudit not in per:
+                continue
+            rule, threshold = per[qudit]
+            plain = "a wait" if pads else f"{rule.fill.__name__}()"
+        elif chosen is not None and qudit not in chosen:
             continue
         name = plain
         if colours is not None and qudit in colours[0]:
@@ -2356,6 +2710,8 @@ def plan(
                 else:
                     # After a loop's unwritten last round: those cycles
                     # are listed on their own.
+                    from ._idle_loops import _after_unwritten
+
                     _after_unwritten(
                         planned,
                         rows,
@@ -2369,6 +2725,7 @@ def plan(
                         forward,
                         name,
                         nothing,
+                        unfit,
                     )
                     continue
             parts = [part for part in gap.idle() if part[1] - part[0] >= threshold]
@@ -2384,6 +2741,10 @@ def plan(
                 for part in parts:
                     if reasons[part] is None and (qudit, part[1]) in busy:
                         reasons[part] = busy[qudit, part[1]]
+            if unfit:
+                for part in parts:
+                    if reasons[part] is None and (qudit, *part) in unfit:
+                        reasons[part] = unfit[qudit, part[0], part[1]]
             fills = {part for part in parts if reasons[part] is None}
             held = False
             if allowed is not None:
@@ -2397,6 +2758,8 @@ def plan(
                 fills = set()
             rounds = gap.rounds
             if fills and gap.wraps():
+                from ._idle_loops import _last_round
+
                 last = _last_round(listed, index, log, taken, planned, gap, fills, reasons, forward)
                 if last.__class__ is str:
                     reasons.update(dict.fromkeys(fills, last))
@@ -2427,8 +2790,10 @@ def plan(
                     # Not after a loop's gap: _last_round() found its place.
                     reasons.update(dict.fromkeys(fills, _NO_POINT))
                 else:
-                    for where, site, items, region in tiles:
-                        planned.add(where, site, qudit, items, region, rounds)
+                    for where, site, items, region, filled in tiles:
+                        tile = planned.add(where, site, qudit, items, region, rounds)
+                        if planned.keeps_parts:
+                            planned.keeps_parts(tile, gap, filled, True)
             for part in parts:
                 reason = reasons[part]
                 rows.append(
@@ -2469,7 +2834,7 @@ def reaching(
     lines: list[tuple[str, int]],
     items: list[Any],
     windows: Iterable[IdleWindow],
-    reached: dict[tuple[int, int], dict[int, int]],
+    reached: dict[tuple[int, int], dict[Any, int]],
     name: str,
 ) -> dict[tuple[int, int], str]:
     """The windows to leave alone, by (qudit, end), with the reason, among
@@ -2485,46 +2850,62 @@ def reaching(
     found = gaps(lines, items)
     readouts = {qudit for role, qudit in lines if role in ("readout", "coupling")}
     reasons: dict[tuple[int, int], str] = {}
-    # By other qudit: the windows whose fills drive its line, and the idle
-    # stretch of it each lies in.
-    driven: dict[int, list[tuple[IdleWindow, Gap | None]]] = {}
+    # By other line (a qudit's drive line, or a coupling line by its
+    # qudits): the windows whose fills drive it, and the idle stretch of
+    # it each lies in.
+    driven: dict[Any, list[tuple[IdleWindow, Gap | None]]] = {}
     for w in filled:
-        for other in reached[w.qudit, w.cycles]:
+        for target in reached[w.qudit, w.cycles]:
+            # A coupling line is idle where each qudit it reaches is, but
+            # the window's own: the window is that qudit's idle time.
+            others = (
+                tuple(q for q in target if q != w.qudit) if target.__class__ is tuple else (target,)
+            )
             stretch = None
-            for gap in found.get(other, ()):
-                for start, end in gap.idle():
-                    if start <= w.start and w.end <= end:
-                        stretch = gap
-            if other in found and stretch is None:
-                busy = _busy(found[other], w.start, w.end)
-                held = (
-                    f"qudit {other} is busy from {busy[0]} to {busy[1]}"
-                    if busy[0] < busy[1]
-                    else _cut(found[other], w.start, w.end, other)
-                )
-                reasons[w.qudit, w.end] = (
-                    f"left alone: {name} drives qudit {other}'s drive line, and {held}"
-                )
-                continue
-            why = None if stretch is None else _not_plain(stretch)
-            if why is not None:
-                reasons[w.qudit, w.end] = (
-                    f"left alone: {name} drives qudit {other}'s drive line, and {why}"
-                )
-                continue
-            # Every round of the window, which the stretch was found for the
-            # first of.
-            if other in found or other in readouts:
-                read = _read_during(lines, items, other, _window_event(found, w))
-                if read is not None:
-                    reasons[w.qudit, w.end] = (
-                        f"left alone: {name} drives qudit {other}'s drive line, and qudit "
-                        f"{other} is busy from {read[0]} to {read[1]}"
+            left = False
+            for other in others:
+                stretch = None
+                for gap in found.get(other, ()):
+                    for start, end in gap.idle():
+                        if start <= w.start and w.end <= end:
+                            stretch = gap
+                if other in found and stretch is None:
+                    busy = _busy(found[other], w.start, w.end)
+                    held = (
+                        f"qudit {other} is busy from {busy[0]} to {busy[1]}"
+                        if busy[0] < busy[1]
+                        else _cut(found[other], w.start, w.end, other)
                     )
-                    continue
-            driven.setdefault(other, []).append((w, stretch))
+                    reasons[w.qudit, w.end] = (
+                        f"left alone: {name} drives {_line_name(target)}, and {held}"
+                    )
+                    left = True
+                    break
+                why = None if stretch is None else _not_plain(stretch)
+                if why is not None:
+                    reasons[w.qudit, w.end] = (
+                        f"left alone: {name} drives {_line_name(target)}, and {why}"
+                    )
+                    left = True
+                    break
+                # Every round of the window, which the stretch was found for
+                # the first of.
+                if other in found or other in readouts:
+                    read = _read_during(lines, items, other, _window_event(found, w))
+                    if read is not None:
+                        reasons[w.qudit, w.end] = (
+                            f"left alone: {name} drives {_line_name(target)}, and qudit {other} "
+                            f"is busy "
+                            f"from {read[0]} to {read[1]}"
+                        )
+                        left = True
+                        break
+            if left:
+                continue
+            driven.setdefault(target, []).append((w, stretch))
     rows = {(w.qudit, w.end): w for w in windows}
-    for other, by in driven.items():
+    for target, by in driven.items():
+        owners = set(target) if target.__class__ is tuple else {target}
         for w, stretch in by:
             for v, again in by:
                 if v is w:
@@ -2533,13 +2914,13 @@ def reaching(
                     v.start < w.end and w.start < v.end
                 ):
                     reasons[w.qudit, w.end] = (
-                        f"left alone: {name} drives qudit {other}'s drive line, which the fill of "
+                        f"left alone: {name} drives {_line_name(target)}, which the fill of "
                         f"qudit {v.qudit}'s window from {v.start} to {v.end} drives too"
                     )
-            # The other qudit's own windows in that stretch: its line is not
-            # idle there any more.
+            # The other qudits' own windows in that stretch: their lines are
+            # not idle there any more.
             for own in rows.values():
-                if own.qudit != other or not own.filled:
+                if own.qudit not in owners or own.qudit == w.qudit or not own.filled:
                     continue
                 inside = (
                     stretch is not None and stretch.start <= own.start and own.end <= stretch.end
@@ -2548,7 +2929,12 @@ def reaching(
                     reasons.setdefault(
                         (own.qudit, own.end),
                         f"left alone: the fill of qudit {w.qudit}'s window from {w.start} to "
-                        f"{w.end} drives this qudit's drive line",
+                        f"{w.end} drives "
+                        + (
+                            _line_name(target)
+                            if target.__class__ is tuple
+                            else "this qudit's drive line"
+                        ),
                     )
     return reasons
 
@@ -2636,8 +3022,11 @@ def _read_during(
         mine = owner == qudit and (
             role == "drive" or (role in ("readout", "coupling") and item.kind == "readout")
         )
-        if not mine and item.kind != "wait" and 0 <= item.tone < len(lines):
-            mine = item.tone != item.line and lines[item.tone] == ("drive", qudit)
+        if not mine and item.kind != "wait":
+            if 0 <= item.tone < len(lines):
+                mine = item.tone != item.line and lines[item.tone] == ("drive", qudit)
+            elif role == "coupling":
+                mine = qudit in _pumped(lines, item)
         if mine and _overlap(window, item):
             low = _first(item)
             high = low + item.end - item.start
@@ -2774,7 +3163,7 @@ def _same_lines(
     if (
         len(kept) != len(filled)
         or any(line not in kept for line in lines)
-        or any(role != "drive" for role, _ in made)
+        or any(role not in ("drive", "coupling") for role, _ in made)
     ):
         raise InternalError("idle replacement: the filled program has other lines")
     order = [*lines, *made]
@@ -2909,7 +3298,7 @@ def _runs_as_reported(final: list[Any], runs: dict[int, int], loops: set[int], n
             after = place
             continue
         tile = -1 - item.site
-        if item.kind == "drive":
+        if item.kind in _PLAYS:
             played.add(tile)
         where = (after, *(entry for entry in item.path if entry[0] in loops))
         if tile not in runs or where in seen.setdefault(tile, set()):
@@ -2947,6 +3336,13 @@ def _meets(offset: int, terms: list[tuple[int, int, int]], low: int, high: int) 
         # Loops whose periods do not nest: more cases than are worth trying.
         return True
     return any(_meets(offset + m * step, rest, low, high) for m in range(first, last + 1))
+
+
+# The number of pairs (gaps and readouts of a qudit, written pulses and
+# busy ops of a qudit) above which the pairs to look at are found from an
+# index of intervals instead of being all looked at. Below it the index
+# costs more than it saves.
+_INDEX_FROM = 64
 
 
 def _overlap(a: _Event, b: _Event) -> bool:
@@ -3002,33 +3398,52 @@ def _clear_of_the_qudit(
             continue
         role, qudit = lines[item.line] if item.line >= 0 else ("", -1)
         if item.site is not None and item.site < 0:
-            if role == "drive":
+            # A fill's pulses, and its readouts of its own qudit.
+            if role in ("drive", "readout"):
                 written.setdefault(qudit, []).append(item)
         elif item.kind == "readout" and role in ("readout", "coupling"):
             busy.setdefault(qudit, []).append(item)
+        elif item.tone < 0 and role == "coupling":
+            for each in _pumped(lines, item):
+                busy.setdefault(each, []).append(item)
         if item.tone >= 0 and item.tone != item.line and (item.site is None or item.site >= 0):
             tone_role, owner = lines[item.tone]
             if tone_role == "drive":
                 busy.setdefault(owner, []).append(item)
     for qudit, pulses in written.items():
-        for other in busy.get(qudit, ()):
-            for pulse in pulses:
-                if _overlap(pulse, other):
-                    what = (
-                        "a move carries it"
-                        if other.kind == "move"
-                        else "its own readout runs"
-                        if other.line == readout_of.get(qudit)
-                        else "a coupling line that reaches it plays"
-                        if lines[other.line][0] == "coupling"
-                        else "its tone plays from another line"
-                    )
-                    raise InternalError(
-                        f"idle replacement: a pulse written into an idle window of {name}() "
-                        f"on qudit {qudit} (first at cycle {pulse.start}) plays while {what} "
-                        f"(first at cycle {other.start}); until this is fixed, qudits= can "
-                        "leave the qudit out"
-                    )
+        others = busy.get(qudit, ())
+        clash: tuple[_Event, _Event] | None = None
+        if len(pulses) * len(others) > _INDEX_FROM:
+            # Only the pairs that can meet are asked about: the same first
+            # clash as asking every pair.
+            from ._idle_index import _first_clash
+
+            clash = _first_clash(pulses, others)
+        else:
+            for other in others:
+                for pulse in pulses:
+                    if _overlap(pulse, other):
+                        clash = pulse, other
+                        break
+                if clash is not None:
+                    break
+        if clash is not None:
+            pulse, other = clash
+            what = (
+                "a move carries it"
+                if other.kind == "move"
+                else "its own readout runs"
+                if other.line == readout_of.get(qudit)
+                else "a coupling line that reaches it plays"
+                if lines[other.line][0] == "coupling"
+                else "its tone plays from another line"
+            )
+            raise InternalError(
+                f"idle replacement: a pulse written into an idle window of {name}() "
+                f"on qudit {qudit} (first at cycle {pulse.start}) plays while {what} "
+                f"(first at cycle {other.start}); until this is fixed, qudits= can "
+                "leave the qudit out"
+            )
 
 
 def _back_to_back(final: list[Any], name: str, forward: bool) -> None:
@@ -3042,6 +3457,10 @@ def _back_to_back(final: list[Any], name: str, forward: bool) -> None:
     ends: dict[int, int] = {}
     latest: dict[int, _Event] = {}
     tiled: set[int] = set()
+    # The lines whose last op is a sync that was written: only fills that
+    # sync write one (``_idle_fills`` proves with ``_FILLS_SYNC``).
+    met: set[int] = set()
+    synced = _FILLS_SYNC
 
     def moved(what: str) -> CompilationError:
         return CompilationError(
@@ -3067,6 +3486,11 @@ def _back_to_back(final: list[Any], name: str, forward: bool) -> None:
                 key=lambda event: event.end,
                 default=None,
             )
+            if synced:
+                if item.site is not None and item.site < 0:
+                    met.update(item.lines)
+                elif met:
+                    met.difference_update(item.lines)
             for line in item.lines:
                 if not forward and line in tiled and ends[line] != meet:
                     raise moved(
@@ -3089,7 +3513,17 @@ def _back_to_back(final: list[Any], name: str, forward: bool) -> None:
         line = item.line
         written = item.site is not None and item.site < 0
         expected = ends.get(line, 0)
-        if (written if forward else line in tiled) and item.start != expected:
+        # An op in an arm of a fill's own branch starts where the branch's
+        # condition is known, and one after a fill's sync where the sync
+        # meets: a controller's feedback time puts both after the readout
+        # before them. Their place is the schedule's, inside the fill,
+        # whose length was read with it; within_windows() holds them to
+        # the window.
+        if (
+            (written if forward else line in tiled)
+            and item.start != expected
+            and not (written and item.start > expected and (item.arms or line in met))
+        ):
             raise moved(
                 f"a {item.kind} on line {line} starts at cycle {item.start}, not at "
                 f"{expected} where the operation before it ends"
@@ -3098,6 +3532,8 @@ def _back_to_back(final: list[Any], name: str, forward: bool) -> None:
             tiled.add(line)
         else:
             tiled.discard(line)
+        if synced and met:
+            met.discard(line)
         ends[line] = item.end
         latest[line] = item
 

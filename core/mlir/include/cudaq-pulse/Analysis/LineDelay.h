@@ -34,11 +34,12 @@ public:
   /// moves.
   int64_t of(mlir::Operation *op) {
 #if PULSE_COUPLED
-    if (!mlir::isa<DriveOp, ReadoutOp, WaitOp, DriveBasebandOp>(op) ||
+    if (!pulse::isOneOf<DriveOp, ReadoutOp, ProbeOp, WaitOp, DriveBasebandOp>(
+            op) ||
         op->hasAttr("classical.variable"))
       return 0;
 #else
-    if (!mlir::isa<DriveOp, ReadoutOp, WaitOp>(op) ||
+    if (!pulse::isOneOf<DriveOp, ReadoutOp, ProbeOp, WaitOp>(op) ||
         op->hasAttr("classical.variable"))
       return 0;
 #endif

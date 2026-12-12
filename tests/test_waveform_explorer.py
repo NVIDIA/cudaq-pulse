@@ -327,15 +327,20 @@ def test_every_code_line_compiles_and_plays_the_samples_drawn(explorer):
 
 def _parametric_constructors() -> dict[str, list[str]]:
     """The waveform constructors of numeric arguments, with their arguments:
-    all but ``custom``'s function, ``custom_samples``' data and ``wf_*``."""
+    all but ``custom``'s function, ``custom_samples``' data, ``wf_*`` and
+    the ops that take a waveform (``derivative``)."""
+    waveform = ("Waveform", ops.Waveform)
     found = {}
     for name, fn in vars(ops).items():
         if not inspect.isfunction(fn) or name.startswith("wf_"):
             continue
-        if inspect.signature(fn).return_annotation not in ("Waveform", ops.Waveform):
+        signature = inspect.signature(fn)
+        if signature.return_annotation not in waveform:
+            continue
+        if any(p.annotation in waveform for p in signature.parameters.values()):
             continue
         if name not in ("custom", "custom_samples"):
-            found[name] = list(inspect.signature(fn).parameters)
+            found[name] = list(signature.parameters)
     return found
 
 

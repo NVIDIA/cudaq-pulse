@@ -184,13 +184,24 @@ def sweep(lines: int, rounds: list[int], repeats: int) -> None:
             )
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--small", action="store_true", help="small sizes, for CI")
     parser.add_argument("--programs", default="unrolled,rolled,nest")
-    parser.add_argument("--rounds", type=int, nargs="+", help="sweep these numbers of rounds")
-    parser.add_argument("--lines", type=int, default=32, help="lines of the sweep's round")
-    parser.add_argument("--repeats", type=int, default=5, help="fresh processes per row")
+    parser.add_argument(
+        "--rounds", type=_positive_int, nargs="+", help="sweep these numbers of rounds"
+    )
+    parser.add_argument(
+        "--lines", type=_positive_int, default=32, help="lines of the sweep's round"
+    )
+    parser.add_argument("--repeats", type=_positive_int, default=5, help="fresh processes per row")
     args = parser.parse_args()
     if args.rounds:
         sweep(args.lines, args.rounds, args.repeats)

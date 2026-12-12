@@ -1007,7 +1007,7 @@ def _violations_of(
         mine_counted = [
             (e, times)
             for e, times in source.counted
-            if e["kind"] in ("drive", "readout")
+            if e["kind"] in ("drive", "readout", "probe")
             and e.get("end_cycles") is not None
             and owner_of(e["line"]) == owner
         ]

@@ -16,6 +16,7 @@
 
 #include <Python.h>
 
+#include "llvm/ADT/ArrayRef.h"
 #include "mlir/IR/BuiltinOps.h"
 
 namespace cudaq_pulse {
@@ -23,21 +24,40 @@ namespace cudaq_pulse {
 /// `module`, a scheduled program, as one tree, linear in its ops: a new
 /// tuple (lines, nodes, definitions), or null with a Python exception set
 /// when Python fails. The GIL is held. `calls` says whether the module
-/// holds pulse.call ops.
+/// holds pulse.call ops. `values` are the values a call binds to the main
+/// function's arguments, as ScheduledKernel._concrete() gives them to
+/// PulseModule.specialize(): one for each argument that is neither a qudit
+/// nor an integer, in order (none for a module they are bound in). Values
+/// of another count, or values for a module with no main function, raise
+/// ValueError.
 ///
 /// `lines` and `nodes` are PulseModule::site_tree()'s, read from the
 /// functions no call runs:
 /// - `lines`: (role, qudit) of each line, in allocation order;
 /// - (kind, op, line, tone, start_cycles, duration_cycles, shifts,
-///   variable) for a drive, a readout, a wait or a change of a tone's phase
-///   or frequency ("drive", "readout", "wait", "shift_phase", "set_phase",
-///   "shift_frequency", "set_frequency"): `op`, the operation's number
+///   variable) for a drive, a readout, a probe, a wait or a change of a
+///   tone's phase or frequency ("drive", "readout", "probe", "wait",
+///   "shift_phase", "set_phase", "shift_frequency", "set_frequency"), and
+///   for an acquisition window ("acquire": its probe's line and tone, the
+///   window's start, its probe's start plus its offset, and its length; it
+///   is on no line's timeline): `op`, the operation's number
 ///   (None without one),
 ///   its line (-1 for a tone change), the line whose tone it drives or
 ///   changes (-1 for a wait and for a tone that is no line's own), its
 ///   start at the first iteration of the loops around it and that start's
 ///   shift per iteration of each, outermost first, and whether its length
 ///   is known only when the program runs;
+/// - a change of a tone's phase or frequency has a 9th element, `amount`:
+///   what it shifts the tone by or sets it to, in rad for a phase and in Hz
+///   for a frequency. It is the number where the program is specialised: a
+///   constant, a value the call binds (`values`) or a number computed from
+///   them; None where it is known only when the program runs (computed from
+///   a readout or an answer, carried from one round of a loop to the next,
+///   or changing with a loop's round) and, in a function a call runs, where
+///   it is an argument of the function. So a backend follows the frequency
+///   and phase changes of a tone from the nodes alone. A phase change the
+///   compiler folds into the next drive's phase offset, and a change by 0,
+///   have no node;
 /// - ("sync", op, lines);
 /// - ("for", trips, nodes) for a loop, `trips` being its number of rounds,
 ///   or None where that number is known only when the program runs (where
@@ -87,11 +107,13 @@ namespace cudaq_pulse {
 ///   fields of any timed op, then the tuples of the qudits it carries (-1
 ///   for one a call binds), of the sites they leave (-1 where that depends
 ///   on the path the program took) and of the sites they reach.
-PyObject *programTree(mlir::ModuleOp module, bool calls);
+PyObject *programTree(mlir::ModuleOp module, bool calls,
+                      llvm::ArrayRef<double> values = {});
 
 /// programTree() of a module that holds a coupling line or takes a move
 /// line (ProgramTreeCoupled.cpp).
-PyObject *coupledProgramTree(mlir::ModuleOp module, bool calls);
+PyObject *coupledProgramTree(mlir::ModuleOp module, bool calls,
+                             llvm::ArrayRef<double> values = {});
 
 } // namespace cudaq_pulse
 

@@ -18,6 +18,7 @@ _SLOW = {
     "24_pipelined_calibration.py",
     "25_precompiled_branches.py",
     "26_drift_following.py",
+    "stabilized_cat.py",
 }
 # Examples that call CUDA-Q QEC, which installs on Linux only.
 _CUDAQ_QEC = {"27_realtime_decoding.py"}

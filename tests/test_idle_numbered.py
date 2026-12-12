@@ -8,6 +8,7 @@ Numbered by ``numbered()``, its gaps are the ones its traced program has."""
 from __future__ import annotations
 
 import cudaq_pulse as pulse
+import cudaq_pulse._idle_fills as _idle_fills
 import cudaq_pulse._idle_windows as iw
 import pytest
 
@@ -118,8 +119,12 @@ def _traced(kernel, monkeypatch):
         return found
 
     monkeypatch.setattr(iw, "gaps", spy)
+    # A kernel with a window next to a branch is compiled by _idle_fills.
+    near = _idle_fills._gaps_near
+    monkeypatch.setattr(_idle_fills, "_gaps_near", lambda lines, items: spy(lines, items, near))
     pulse.compile(kernel).replace_idle(pulse.IdleReplacement(None, threshold=0)).lower(Q[0], Q[1])
     monkeypatch.setattr(iw, "gaps", real)
+    monkeypatch.setattr(_idle_fills, "_gaps_near", near)
     return seen[0]
 
 

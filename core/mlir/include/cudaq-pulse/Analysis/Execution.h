@@ -239,6 +239,8 @@ public:
   std::function<void(const Occurrence &)> onDrive;
   /// Called for every readout occurrence; returning true ends the walk.
   std::function<bool(const Occurrence &, const MeasurementKey &)> onReadout;
+  /// Each probe as it was last played, for the acquisitions anchored to it.
+  llvm::DenseMap<mlir::Operation *, Occurrence> probes;
   /// Give readout occurrences their tone's frame (drives always have it).
   bool readoutTones = false;
   /// Called for every `classical.submit` occurrence; returning true ends
@@ -462,6 +464,42 @@ private:
       return forLoop(loop);
     if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(op))
       return ifOp(branch);
+    // Probes and acquisitions, which programs hold rarely: asked of the
+    // op's class last, once every common op has been.
+    if (isOneOf<ProbeOp>(op)) [[unlikely]] {
+      auto probe = mlir::cast<ProbeOp>(op);
+      // A probe plays on its readout line and measures nothing: what its
+      // acquisitions measure is placed against it.
+      Occurrence occurrence;
+      if (!timed(op, occurrence))
+        return false;
+      if (readoutTones)
+        occurrence.tone = toneOf(probe.getTone());
+      probes[op] = occurrence;
+      return true;
+    }
+    if (isOneOf<AcquireOp>(op)) [[unlikely]] {
+      auto acquire = mlir::cast<AcquireOp>(op);
+      // At its window: the probe's start (this iteration's) plus the
+      // offset, for as long as its weights; at the probe's tone.
+      auto found = probes.find(acquire.getAnchor());
+      std::optional<int64_t> from = acquire.getWindowStartCycles();
+      std::optional<int64_t> to = acquire.getWindowEndCycles();
+      if (found == probes.end() || !from || !to)
+        return fail(op, "acquisition window is not known; place its probe "
+                        "and bind its offset and weights first");
+      Occurrence occurrence = found->second;
+      occurrence.op = op;
+      occurrence.startCycles += *from;
+      occurrence.durationCycles = *to - *from;
+      if (onTimed)
+        onTimed(occurrence);
+      MeasurementKey key{op, iteration};
+      measurementOf[acquire.getResult()] = key;
+      if (onReadout && onReadout(occurrence, key))
+        stopped = true;
+      return true;
+    }
     // A call plays its callee's pulses, which are walked once it is written
     // out (pulse-expand-calls).
     if (name == "pulse.call")
