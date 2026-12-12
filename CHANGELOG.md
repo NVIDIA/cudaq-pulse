@@ -2952,6 +2952,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **Qudit key errors in system files are reported once.** Misspelled keys
+  suggest the correct spelling, and missing required keys say what value
+  to give. A layout reference to a qudit rejected for a key error no
+  longer adds a second error for that qudit.
 - **The docstrings of `drive`, `readout`, `shift_phase` and `set_phase`, and
   the error for a `drive` or `readout` with the wrong number of positional
   arguments, use the API's words.** They said "play" for the drive and

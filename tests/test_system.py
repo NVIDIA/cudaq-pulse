@@ -1220,6 +1220,43 @@ def test_a_system_file_refuses_an_unknown_component_kind_or_field():
     assert "did you mean 'amplitude_scale_rad_per_ns'" in message
 
 
+def _qudit_key_example():
+    system = pulse.quantum_system(
+        name="x",
+        qudits={
+            i: PhysicalQudit(i, (5.0 + i / 10) * 1e9, 30.0, 20.0, anharmonicity_hz=-3e8)
+            for i in (0, 1)
+        },
+    )
+    return json.loads(json.dumps(system.as_dict()))
+
+
+@pytest.mark.level1
+def test_a_system_file_reports_a_misspelled_qudit_key_once():
+    data = _qudit_key_example()
+    qudit = data["qudits"][0]
+    qudit["t1_uss"] = qudit.pop("t1_us")
+
+    with pytest.raises(QuantumSystemDefinitionError) as found:
+        pulse.QuantumSystem.from_dict(data)
+
+    assert [p.path for p in found.value.problems] == ["qudits[0].t1_uss"]
+    assert "did you mean 't1_us'" in found.value.problems[0].fix
+
+
+@pytest.mark.level1
+def test_a_system_file_reports_a_missing_qudit_key_once():
+    data = _qudit_key_example()
+    del data["qudits"][0]["t1_us"]
+
+    with pytest.raises(QuantumSystemDefinitionError) as found:
+        pulse.QuantumSystem.from_dict(data)
+
+    assert [p.path for p in found.value.problems] == ["qudits[0].t1_us"]
+    assert "is missing" in found.value.problems[0].message
+    assert "microseconds" in found.value.problems[0].fix
+
+
 def test_line_delays_and_a_reference_clock_round_trip_through_the_system_file():
     a, b = _two_boxes()
     a = dataclasses.replace(a, drive_lines=[DriveLine(0, delay_ns=1.5), *a.drive_lines[1:]])

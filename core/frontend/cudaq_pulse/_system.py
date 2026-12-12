@@ -3711,10 +3711,19 @@ _QUDIT_FIELDS = (
 )
 # Written only when a qudit gives them.
 _QUDIT_EXTRAS = ("calibrations", "metadata", "site")
+_QUDIT_KEYS = (*_QUDIT_FIELDS, *_QUDIT_EXTRAS)
 _COUPLING_FIELDS = ("qudits", "strength_hz", "calibrations")
 _RESIDUAL_ZZ_FIELDS = ("qudits", "rate_hz")
 # The keys an entry must give, with the fix for each.
 _QUDITS_FIX = "give the indices of the two qudits, as [0, 1]"
+_QUDIT_REQUIRED = MappingProxyType(
+    {
+        "index": "give the qudit's index as an int, 0 or more",
+        "frequency_hz": "give the 0-1 frequency in Hz, or null for the qudit's own carrier",
+        "t1_us": "give T1 in microseconds, 0 or more (0 is no decay)",
+        "t2_star_us": "give T2* in microseconds, 0 or more (0 is no decay)",
+    }
+)
 _COUPLING_REQUIRED = MappingProxyType(
     {
         "qudits": _QUDITS_FIX,
@@ -4005,10 +4014,11 @@ def _config_systems(
     source: str,
     problems: list[Problem],
     described: _Description | None = None,
-) -> tuple[_Description | None, ControlSystem | None]:
+) -> tuple[_Description | None, ControlSystem | None, set[int]]:
     """The quantum and control systems of a quantum system config that is a system
     file, builds its quantum system or gives a control system, each ``None``
-    with *problems* noted; *described* is one ``pulse.quantum_system`` built."""
+    with *problems* noted; *described* is one ``pulse.quantum_system`` built.
+    Also returns the indices of qudits rejected for invalid keys."""
     from ._device import _target
 
     problems.extend(_check_format(config))
@@ -4037,7 +4047,7 @@ def _config_systems(
     problems.extend(reader.problems)
     if control is not None and target is not None:
         problems.extend(_wiring_problems(control, target))
-    return target, control
+    return target, control, reader.rejected_qudit_indices
 
 
 def _two_level_confusion(
@@ -4077,6 +4087,7 @@ class _Reader:
 
     def __init__(self, file: str | None = None, every_peer_latency: bool = False) -> None:
         self.problems: list[Problem] = []
+        self.rejected_qudit_indices: set[int] = set()
         self.file = file
         # Whether the file's writer wrote a peer latency of 0 for a
         # controller that stated none (_wrote_every_peer_latency).
@@ -4085,14 +4096,16 @@ class _Reader:
     def problem(self, path: str, message: str, value: Any = Problem.UNSET, fix: str = "") -> None:
         self.problems.append(Problem(message, path=path, value=value, fix=fix))
 
-    def mapping(self, data: Any, path: str, known: Iterable[str]) -> Mapping[str, Any] | None:
+    def mapping(
+        self, data: Any, path: str, known: Iterable[str], *, coupling_lines: bool = True
+    ) -> Mapping[str, Any] | None:
         if not isinstance(data, Mapping):
             self.problem(path, f"must be a mapping, got {type(data).__name__}", data)
             return None
         known = tuple(known)
         for key in data:
             if key not in known:
-                if key == "coupling_lines":
+                if coupling_lines and key == "coupling_lines":
                     # A controller's coupling lines, read after the rest
                     # (_coupling_lines.declares): noted, not a problem.
                     from ._coupling_lines import declares
@@ -4154,20 +4167,33 @@ class _Reader:
             given = ()
         for i, item in enumerate(given):
             where = f"qudits[{i}]"
-            entry = self.mapping(item, where, (*_QUDIT_FIELDS, *_QUDIT_EXTRAS))
-            if entry is not None:
-                entry = {
-                    key: self.component(value, f"{where}.{key}", key)
-                    if key in ("drive", "readout") and value is not None
-                    else self.calibrations(value, f"{where}.{key}", "qudit")
-                    if key == "calibrations"
-                    else value
-                    for key, value in entry.items()
-                }
-                qudit = self.build(where, PhysicalQudit, **entry)
-                if qudit is not None:
-                    qudits[qudit.index] = qudit
-                    positions[qudit.index] = i
+            entry = self.mapping(item, where, _QUDIT_KEYS, coupling_lines=False)
+            if entry is None:
+                continue
+            unknown = entry.keys() - _QUDIT_KEYS
+            required: Mapping[str, str] = _QUDIT_REQUIRED
+            if unknown:
+                # A spelling suggestion already names the missing field it points to.
+                suggested = {_closest(str(key), _QUDIT_KEYS) for key in unknown}
+                required = {key: fix for key, fix in required.items() if key not in suggested}
+            missing = self.missing(entry, where, required)
+            fields = {
+                key: self.component(value, f"{where}.{key}", key)
+                if key in ("drive", "readout") and value is not None
+                else self.calibrations(value, f"{where}.{key}", "qudit")
+                if key == "calibrations"
+                else value
+                for key, value in entry.items()
+            }
+            if unknown or missing:
+                index = entry.get("index")
+                if isinstance(index, int) and not isinstance(index, bool) and index >= 0:
+                    self.rejected_qudit_indices.add(index)
+                continue
+            qudit = self.build(where, PhysicalQudit, **fields)
+            if qudit is not None:
+                qudits[qudit.index] = qudit
+                positions[qudit.index] = i
         # The entries read, each with its index in the file.
         entries: dict[str, list[tuple[int, Any]]] = {"couplings": [], "residual_zz": []}
         for i, item in enumerate(system.get("couplings", ())):

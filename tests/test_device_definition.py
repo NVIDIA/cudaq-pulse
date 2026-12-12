@@ -153,6 +153,23 @@ def test_a_built_quantum_system_is_checked_like_a_registered_one():
     assert [p.path for p in info.value.problems] == ["layout[0]"]
 
 
+@pytest.mark.level1
+def test_a_rejected_qudit_does_not_hide_an_unknown_layout_carrier():
+    data = _pair().as_dict()
+    qudit = data["qudits"][0]
+    qudit["index"] = 7
+    del qudit["t1_us"]
+    data["layout"] = [7, 99, 1, 7]
+
+    problems = _problems(data).problems
+
+    assert [(p.path, p.value) for p in problems if p.path.startswith("layout")] == [
+        ("layout[1]", 99),
+        ("layout[3]", 7),
+    ]
+    assert "already named by layout[0]" in problems[-1].message
+
+
 def test_a_quantum_system_is_built_from_its_keywords_and_reads_back_from_its_data():
     pair = _pair(couplings=[Coupling((0, 1), 5e6)], attribution="lab")
     assert (
