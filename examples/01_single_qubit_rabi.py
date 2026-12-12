@@ -46,18 +46,42 @@ if __name__ == "__main__":
     print("\n=== Amplitude sweep (Rabi oscillation, CPU simulation) ===")
     # Pinning the quantum system compiles for it ahead of the call.
     sweep = pulse.compile(rabi, quantum_system=qs)
+    populations = {}
     for amplitude in [0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12]:
         scheduled = sweep.lower(qudit, duration, amplitude)
         p1 = pulse.simulate(scheduled).level_population(1)
+        populations[amplitude] = p1
         print(f"  amplitude={amplitude:.2f}: P(1) = {p1:.3f}")
     print(f"  compiled {sweep.cache_info().compiled} time(s) for the whole sweep")
 
+    # Check the claims printed above, so a regression fails the example
+    # instead of printing a wrong curve.
+    peak = max(populations, key=lambda a: populations[a])
+    lowest = min(populations, key=lambda a: populations[a])
+    assert peak == 0.06, f"Rabi peak expected at amplitude 0.06, found {peak:.2f}"
+    assert populations[peak] > 0.95, (
+        f"Rabi peak P(1) expected above 0.95, found {populations[peak]:.3f}"
+    )
+    assert lowest in (0.0, 0.12), (
+        f"Rabi minimum expected at amplitude 0.0 or 0.12, found {lowest:.2f}"
+    )
+    assert sweep.cache_info().compiled == 1, (
+        f"the sweep should compile once, compiled {sweep.cache_info().compiled} times"
+    )
+
     print("\n=== The same kernel on a quantum system with a 1 GHz clock ===")
     slow = pulse.quantum_system("transmon_surface17", clock_ghz=1.0)
+    cycles_by_ghz = {}
     for quantum_system in (qs, slow):
         scheduled = rabi.lower(quantum_system.qudits[0], duration, 0.5)
         cycles = scheduled.schedule[0].duration_cycles
+        cycles_by_ghz[quantum_system.clock_ghz] = cycles
         print(f"  {quantum_system.clock_ghz:g} GHz: {duration} is {cycles} cycles")
+
+    # The same duration takes twice the cycles on a clock twice as fast.
+    assert cycles_by_ghz == {2.0: 100, 1.0: 50}, (
+        f"50 ns should be 100 cycles at 2 GHz and 50 at 1 GHz, got {cycles_by_ghz}"
+    )
 
     print("\n=== With readout ===")
     scheduled = rabi_with_readout.lower(qudit, duration, 0.5, readout_duration)
