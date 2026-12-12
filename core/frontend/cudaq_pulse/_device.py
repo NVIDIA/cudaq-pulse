@@ -712,6 +712,17 @@ class QuantumSystem:
     def qudit(self, label: str) -> Qudit:
         """The handle of the qudit labelled *label* (``PhysicalQudit.label``), as in
         ``qs.qudit("D1")``; a ``NotFoundError`` names the labels there are."""
+        if isinstance(label, int) and not isinstance(label, bool):
+            raise InvalidTypeError(
+                f"qs.qudit() takes a label such as 'D1'; for the qudit at index {label} "
+                f"write qs.qudits[{label}]"
+            )
+        if isinstance(label, Qudit):
+            raise InvalidTypeError(
+                f"qs.qudit() takes a label such as 'D1'; {label!r} is already a qudit handle"
+            )
+        if not isinstance(label, str):
+            raise InvalidTypeError(f"qs.qudit() takes a label (str), got {type(label).__name__}")
         qudits = self._description.qudits
         # The empty label is that of a qudit made without one: it names none.
         if label:

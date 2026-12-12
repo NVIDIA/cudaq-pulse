@@ -2025,6 +2025,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **`qs.qudit()` rejects non-string arguments with `InvalidTypeError`.** Passing
+  an integer index points to `qs.qudits[i]`, passing a `Qudit` handle notes that
+  it is already a handle, and any other non-`str` value names its type instead of
+  searching for it as a label.
 - **`qs.qudits` prints a readable repr.** It reads `<17 qudits of
   transmon_surface17>` (`<0 qudits>` for a system with none), one line for any
   number of qudits, in place of Python's default `object at` text.
