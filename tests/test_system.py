@@ -1520,3 +1520,38 @@ def test_a_system_file_names_a_model_it_cannot_hold():
     )
     with pytest.raises(InvalidValueError, match="Custom is none of them"):
         target.as_dict()
+
+
+def test_controller_and_control_system_repr_omit_defaults_and_keep_equality_and_pickling():
+    c = Controller(drive_lines=[DriveLine(0)], readout_lines=[ReadoutLine(0)])
+    cs = ControlSystem(controllers=[c])
+    assert len(repr(c)) < 200
+    assert len(repr(cs)) < 200
+    scope = {
+        "Controller": Controller,
+        "ControlSystem": ControlSystem,
+        "DriveLine": DriveLine,
+        "ReadoutLine": ReadoutLine,
+    }
+    assert eval(repr(c), scope) == c  # noqa: S307
+    assert eval(repr(cs), scope) == cs  # noqa: S307
+    assert hash(eval(repr(c), scope)) == hash(c)  # noqa: S307
+    assert pickle.loads(pickle.dumps(c)) == c
+    assert pickle.loads(pickle.dumps(cs)) == cs
+
+    c_det = Controller(detectors={0: 1}, clock_ghz=2.0)
+    assert eval(repr(c_det), scope) == c_det  # noqa: S307
+    assert pickle.loads(pickle.dumps(c_det)) == c_det
+
+
+@pytest.mark.level3
+def test_controller_and_control_system_repr_exact_text():
+    assert repr(Controller()) == "Controller()"
+    assert repr(ControlSystem()) == "ControlSystem()"
+    c = Controller(drive_lines=[DriveLine(0)], readout_lines=[ReadoutLine(0)])
+    assert repr(c) == "Controller(drive_lines=(DriveLine(0),), readout_lines=(ReadoutLine(0),))"
+    cs = ControlSystem(controllers=[c], max_concurrent_drives=2)
+    assert (
+        repr(cs) == "ControlSystem(controllers=(Controller(drive_lines=(DriveLine(0),), "
+        "readout_lines=(ReadoutLine(0),)),), max_concurrent_drives=2)"
+    )

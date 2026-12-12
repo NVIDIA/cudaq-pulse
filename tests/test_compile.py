@@ -855,3 +855,33 @@ def test_compile_schedule_that_is_not_a_str_is_a_type_error(schedule):
         pulse.InvalidTypeError, match=r"compile\(schedule=\) takes a policy name as a str"
     ):
         pulse.compile(_bell, schedule=schedule).lower(Q[0], Q[1])
+
+
+def test_compile_metrics_repr_is_short_and_preserves_equality_and_pickling():
+    m = pulse.compile(_bell).lower(Q[0], Q[1]).metrics
+    assert len(repr(m)) < 200
+    assert pickle.loads(pickle.dumps(m)) == m
+
+
+@pytest.mark.level3
+def test_compile_metrics_repr_exact_text():
+    from cudaq_pulse.compiler import CompileMetrics
+
+    m = CompileMetrics(
+        trace_ms=6.24154,
+        ffi_ms=0.512,
+        passes_ms=0.143,
+        schedule_ms=0.084,
+        total_ms=6.98054,
+        op_count=7,
+        quantum_system="transmon_surface17",
+    )
+    assert (
+        repr(m) == "<CompileMetrics 7 ops on transmon_surface17, 6.98 ms: "
+        "trace 6.24, ffi 0.51, passes 0.14, schedule 0.08>"
+    )
+    one = CompileMetrics(op_count=1)
+    assert (
+        repr(one)
+        == "<CompileMetrics 1 op, 0.00 ms: trace 0.00, ffi 0.00, passes 0.00, schedule 0.00>"
+    )

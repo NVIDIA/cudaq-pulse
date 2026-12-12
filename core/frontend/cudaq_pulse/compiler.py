@@ -662,6 +662,15 @@ class CompileMetrics:
     #: The name of the quantum system the kernel was compiled for.
     quantum_system: str = ""
 
+    def __repr__(self) -> str:
+        ops = "1 op" if self.op_count == 1 else f"{self.op_count} ops"
+        target = f" on {self.quantum_system}" if self.quantum_system else ""
+        return (
+            f"<CompileMetrics {ops}{target}, {self.total_ms:.2f} ms: "
+            f"trace {self.trace_ms:.2f}, ffi {self.ffi_ms:.2f}, "
+            f"passes {self.passes_ms:.2f}, schedule {self.schedule_ms:.2f}>"
+        )
+
 
 @dataclass(frozen=True)
 class CompileOptions:
