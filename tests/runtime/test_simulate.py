@@ -153,23 +153,21 @@ def test_simulate_preserves_a_normalized_initial_state(initial_state):
 
 
 @pytest.mark.parametrize(
-    "seed",
+    ("seed", "error"),
     [
-        -1,
-        np.int64(-1),
-        1.5,
-        np.float32(1.5),
-        True,
-        np.bool_(True),
-        "4",
-        np.str_("4"),
-        [4, 5],
+        (-1, pulse.InvalidValueError),
+        (np.int64(-1), pulse.InvalidValueError),
+        (1.5, pulse.InvalidTypeError),
+        (np.float32(1.5), pulse.InvalidTypeError),
+        (True, pulse.InvalidTypeError),
+        (np.bool_(True), pulse.InvalidTypeError),
+        ("4", pulse.InvalidTypeError),
+        (np.str_("4"), pulse.InvalidTypeError),
+        ([4, 5], pulse.InvalidTypeError),
     ],
 )
-def test_simulate_rejects_invalid_seeds(seed):
-    with pytest.raises(
-        pulse.InvalidTypeError, match=re.escape(f"seed must be a non-negative int, got {seed!r}")
-    ):
+def test_simulate_rejects_invalid_seeds(seed, error):
+    with pytest.raises(error, match=re.escape(f"seed must be a non-negative int, got {seed!r}")):
         _run(measure, shots_count=2, seed=seed)
 
 
@@ -178,8 +176,81 @@ def test_simulate_rejects_an_invalid_seed_before_lowering(monkeypatch):
         pytest.fail("simulate lowered the kernel before checking the seed")
 
     monkeypatch.setattr(type(measure), "lower", unexpected_lower)
-    with pytest.raises(pulse.InvalidTypeError, match="seed must be a non-negative int, got -1"):
+    with pytest.raises(pulse.InvalidValueError, match="seed must be a non-negative int, got -1"):
         pulse.simulate(measure, Q[0], seed=-1)
+
+
+# An option of the wrong type or value, refused before the kernel is
+# lowered: the class and a fragment of the message.
+_WRONG_OPTIONS = {
+    "integrator-on-cpu": (
+        {"integrator": "magnus"},
+        pulse.InvalidValueError,
+        "integrator='magnus' is for backend='gpu': the CPU backend integrates with RK4",
+    ),
+    "integrator-not-a-string": (
+        {"integrator": 4},
+        pulse.InvalidTypeError,
+        "integrator must be 'crank_nicolson', 'magnus', 'rk1', 'rk2' or 'rk4', got 4",
+    ),
+    "backend-not-a-string": (
+        {"backend": 3},
+        pulse.InvalidTypeError,
+        "backend must be 'cpu' or 'gpu', got 3",
+    ),
+    "dephasing-not-a-string": (
+        {"dephasing": 1},
+        pulse.InvalidTypeError,
+        "dephasing must be 't2_star' or 't2_echo', got 1",
+    ),
+    "branches-not-a-string": (
+        {"branches": 2},
+        pulse.InvalidTypeError,
+        "branches must be 'all' or 'sampled', got 2",
+    ),
+    "handlers-not-a-mapping": (
+        {"handlers": [1]},
+        pulse.InvalidTypeError,
+        "handlers must be a mapping from classical function names to callables, got [1]",
+    ),
+    "latency_branching-not-a-bool": (
+        {"latency_branching": "no"},
+        pulse.InvalidTypeError,
+        "latency_branching must be a bool, got 'no'",
+    ),
+    "seed-negative": (
+        {"shots_count": 3, "seed": -1},
+        pulse.InvalidValueError,
+        "seed must be a non-negative int, got -1",
+    ),
+}
+
+
+@pytest.mark.parametrize("option", list(_WRONG_OPTIONS))
+def test_simulate_checks_each_option_before_lowering(option, monkeypatch):
+    options, error, message = _WRONG_OPTIONS[option]
+
+    def unexpected_lower(*args, **kwargs):
+        pytest.fail(f"simulate lowered the kernel before checking {option}")
+
+    monkeypatch.setattr(type(measure), "lower", unexpected_lower)
+    with pytest.raises(error, match=re.escape(message)):
+        pulse.simulate(measure, Q[0], **options)
+
+
+def test_simulate_takes_the_default_and_numpy_forms_of_its_options():
+    lowered = on(_target(), measure, Q[0])
+    pulse.simulate(lowered, levels=2, integrator="rk4", handlers={}, latency_branching=False)
+    pulse.simulate(
+        lowered,
+        levels=2,
+        backend=np.str_("cpu"),
+        dephasing=np.str_("t2_star"),
+        latency_branching=np.bool_(True),
+        shots_count=2,
+        seed=np.int64(3),
+        branches=pulse.BranchCoverage.SAMPLED,
+    )
 
 
 def test_a_plain_seed_adds_no_call_and_a_compiled_program_names_no_kernel_class(monkeypatch):

@@ -453,7 +453,8 @@ def test_a_far_term_is_not_a_pump_and_the_limit_itself_is_allowed():
 def test_the_buffer_left_out_refuses_another_integrator_and_honours_a_step():
     qs = _cat(buffer="eliminated", levels=(8, 3))
     c0, b0 = qs.qudit("C0"), qs.qudit("B0")
-    with pytest.raises(pulse.UnsupportedError, match="integrator='magnus'"):
+    # The CPU backend, the only one this model runs on, takes no other.
+    with pytest.raises(pulse.InvalidValueError, match="integrator='magnus' is for backend='gpu'"):
         pulse.simulate(_hold, c0, b0, 1.0, -0.2, 50 * pulse.ns, integrator="magnus")
     coarse = pulse.simulate(_gaussian_hold, c0, b0, 50 * pulse.ns)
     fine = pulse.simulate(_gaussian_hold, c0, b0, 50 * pulse.ns, dt_ns=0.01)

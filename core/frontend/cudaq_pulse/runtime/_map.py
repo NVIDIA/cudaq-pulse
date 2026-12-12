@@ -459,8 +459,10 @@ def simulate_map(
     a branch when its measurements have more than 1024 paths of outcomes.
     """
     from ..compiler import ScheduledKernel
-    from .simulate import simulate
+    from .simulate import _check_backend_options, simulate
 
+    # Before the program is lowered and simulated L**2 times.
+    _check_backend_options(backend, integrator, dephasing)
     if isinstance(program, ScheduledKernel):
         lowered = program.bind(args) if args else program
     else:
