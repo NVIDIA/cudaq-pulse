@@ -52,6 +52,23 @@ def test_an_empty_label_matches_no_qudit():
         plain.qudit("")
 
 
+@pytest.mark.parametrize(
+    ("bad_arg", "expected"),
+    [
+        (0, r"qs\.qudits\[0\]"),
+        ("handle", r"already a qudit handle"),
+        (1.5, r"float"),
+        (True, r"bool"),
+    ],
+)
+def test_qudit_rejects_non_string_labels(bad_arg, expected):
+    dev = pulse.quantum_system(TRANSMON_SURFACE17)
+    arg = dev.qudits[0] if bad_arg == "handle" else bad_arg
+    with pytest.raises(pulse.InvalidTypeError, match=expected):
+        dev.qudit(arg)
+    assert dev.qudit("D1") is dev.qudits[0]
+
+
 def test_the_close_name_suggested_is_the_one_difflib_picks():
     import difflib
     import random
