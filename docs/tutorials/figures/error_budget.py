@@ -90,13 +90,14 @@ def error_budget_round(page) -> None:
 def error_budget_parity(page) -> None:
     rows = page["rows"]
     sums = {label: sum(parts) for label, parts in rows.items()}
-    assert 25 < sums["ancilla"] / sums["storage"] < 30
-    assert all(parts[3] == 0 for parts in rows.values())
+    # The page's notes.
+    assert 4.5 < sums["A01"] / sums["C0"] < 5.5
+    assert rows["C0"][3] == 0 and max(rows["A01"]) == rows["A01"][3]
     names = page["names"]
-    storage_rows = [row for row in page["many"].exposure if names[row.qudit] == "storage"]
+    storage_rows = [row for row in page["many"].exposure if names[row.qudit] == "C0"]
     outside = next(row for row in storage_rows if row.loop is None)
     inside = next(row for row in storage_rows if row.loop is not None)
-    assert inside.rounds == 100 and outside.cycles == 40 and outside.cycles / 2.0 == 20.0
+    assert inside.rounds == 100 and outside.cycles / page["system"].clock_ghz == 20.0
     assert abs(page["lost"] / (page["beta"] ** 2 * page["held"].exposure[0].decay) - 1) < 1e-3
     save_themed(
         lambda p: _figure(rows, p, 1.4),

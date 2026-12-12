@@ -69,6 +69,37 @@ Scheduling Operations
    Acquire a measurement through a readout line, at its own tone unless
    ``tone=`` gives another.
 
+.. function:: probe(line, waveform, *, tone=None)
+
+   Play a probe pulse on a readout line, as ``readout`` plays its pulse,
+   without measuring: it returns the probe that ``acquire`` places its
+   windows against.
+
+.. function:: acquire(probe, offset, weights, levels=((0, 0, 0), (1, 0, 0)))
+
+   Measure a window of the signal the probe's line receives: from *offset*
+   cycles after the probe starts (negative starts it before), as long as
+   *weights*. The signal, demodulated at the probe's tone, is integrated
+   against the weights' complex conjugate into ``I + i Q``; the outcome is
+   the level ``j`` whose row ``(a_j, b_j, c_j)`` of *levels* gives the
+   largest ``a_j I + b_j Q + c_j``. *weights* is one complex waveform or a
+   pair ``(weights_i, weights_q)``. Windows sit on no line: a probe may have
+   several, and they may overlap the probe and what follows it.
+
+   .. code-block:: python
+
+      import cudaq_pulse as pulse
+
+      @pulse.kernel
+      def measure(qudit, threshold: float):
+          readout_line = get_readout_line(qudit)
+          p = probe(readout_line, square(400, 0.05))
+          weights = (square(320, 1.0), square(320, 0.0))
+          return acquire(p, 64, weights, ((0.0, 0.0, threshold), (1.0, 0.0, 0.0)))
+
+   A backend reads the probe and its windows from
+   ``ScheduledKernel.detail()`` (:doc:`backend_program`).
+
 .. function:: wait(line, duration, bounds=None)
 
    Insert an idle delay of *duration* on a line: an ``int`` number of clock
@@ -219,7 +250,8 @@ compiled kernel (see "Loading a scheduled function" in the compilation
 guide). Idle replacement (``replace_idle``) counts a
 pulse on a coupling line as each qudit the line reaches being busy, as the
 qudit's own readout is: an idle window ends where the pulse starts, and the
-rest is filled. A fill plays on its qudit's drive line only. Beside none of those, a coupling line that is fetched and never
+rest is filled. A fill drives drive lines, and a coupling line only at
+its tone and only one that reaches the fill's own qudit. Beside none of those, a coupling line that is fetched and never
 used is dropped, as any unused line: the program exports and simulates. The calibrated two-qudit gate of a
 coupling, played as one call, comes with a later release.
 
@@ -454,7 +486,8 @@ or use ``custom``:
 Waveform Arithmetic
 -------------------
 
-Waveforms can be combined algebraically inside kernels:
+Waveforms combine with Python's operators inside kernels, or with the
+functions they stand for:
 
 .. code-block:: python
 
@@ -467,9 +500,23 @@ Waveforms can be combined algebraically inside kernels:
        narrow_sigma = 5 * pulse.ns
        envelope_a = gaussian(duration, 0.5, wide_sigma)
        envelope_b = gaussian(duration, 0.3, narrow_sigma)
-       combined = wf_add(envelope_a, envelope_b)
-       scaled = wf_scale(envelope_a, 0.5)
-       inverted = wf_neg(envelope_a)
+       combined = envelope_a + envelope_b      # wf_add(envelope_a, envelope_b)
+       scaled = 0.5 * envelope_a               # wf_scale(envelope_a, 0.5)
+       inverted = -envelope_a                  # wf_neg(envelope_a)
+
+A factor may be complex, a ``float`` argument of the kernel, or arithmetic
+of both. With ``derivative``, the exact time derivative of an analytic
+waveform per cycle, that makes the DRAG pulse of any shape:
+
+.. code-block:: python
+
+   import cudaq_pulse as pulse
+
+   @pulse.kernel
+   def x90(qudit, amp: float, beta: float):
+       drive_line = get_drive_line(qudit)
+       envelope = cosine(40, 1.0)
+       drive(drive_line, amp * envelope + 1j * beta * derivative(envelope))
 
 .. list-table::
    :header-rows: 1
@@ -487,6 +534,14 @@ Waveforms can be combined algebraically inside kernels:
      - ``scalar * waveform``
    * - ``wf_neg(waveform)``
      - ``-waveform``
+   * - ``derivative(waveform)``
+     - ``d waveform / dt``, per cycle
+
+A waveform also divides by a number, ``waveform / x``, a scale by
+``1 / x``. ``derivative`` takes a square, Gaussian, flat-topped Gaussian,
+raised cosine or tanh ramp, and sums, differences, multiples and
+negations of those; samples, a product of two waveforms or a derivative
+have none, a compile error.
 
 The operands of ``wf_add``, ``wf_sub`` and ``wf_mul`` must have the same
 duration; a mismatch is a compile error. For simulation and execution, a

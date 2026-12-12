@@ -320,6 +320,48 @@ def test_udp_gives_the_same_answers_as_in_process():
     assert udp.ends_ns == local.ends_ns
 
 
+def test_serve_udp_answers_with_the_bodies_when_given_no_handlers():
+    low = pulse.compile(adaptive).lower(Q[0])
+    _, address, stop = emulation.serve_udp(low.classical, {})
+    try:
+        udp = emulation.emulate(low, shots_count=4, seed=3, channel=emulation.UdpChannel(address))
+    finally:
+        stop()
+    local = emulation.emulate(low, shots_count=4, seed=3)
+    assert [[c.answer for c in s] for s in udp.calls] == [
+        [c.answer for c in s] for s in local.calls
+    ]
+
+
+def test_serve_udp_answers_a_request_it_cannot_serve_and_keeps_serving(capsys):
+    low = pulse.compile(adaptive).lower(Q[0])
+    (fn,) = low.classical
+    calls = []
+
+    def fails_once(bits):
+        calls.append(bits)
+        if len(calls) == 1:
+            raise RuntimeError("one bad request")
+        return 400.0 * bits[0]
+
+    thread, address, stop = emulation.serve_udp(low.classical, {fn.name: fails_once})
+    channel = emulation.UdpChannel(address)
+    requests = [
+        wire.encode_request(fn, [[1]], 0),
+        wire.encode_request(fn, [[1]], 1, dispatch_key=0x7B),
+        wire.encode_request(fn, [[1]], 2),
+    ]
+    try:
+        answers = [wire.decode_answer(fn, channel.call(fn, r)[0]) for r in requests]
+        assert thread.is_alive()
+    finally:
+        channel.close()
+        stop()
+    # The handler's failure, then a request at no served key, then an answer.
+    assert answers == [(3, 0, None), (2, 1, None), (0, 2, 400.0)]
+    assert "one bad request" in capsys.readouterr().err
+
+
 def _slot_server(function, handler, slot_bytes=256, service_ns=None):
     """A server that answers *function* as a CUDA-QX decoding server does:
     each answer a whole zero-padded slot. With *service_ns*, the answer is

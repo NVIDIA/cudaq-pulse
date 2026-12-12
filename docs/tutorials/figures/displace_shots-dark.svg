@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="442.94pt" height="170.73pt" viewBox="0 0 442.94 170.73" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">Shots sample the photon numbers</title>
- <desc id="desc">The photon numbers that 1000 sampled shots found, as the fraction of the shots at each number from 0 to 11, beside the simulated population of each. The shots scatter around the populations; their mean, 3.95 photons, is near the simulated mean of 4.000.</desc>
+ <desc id="desc">The photon numbers that 1000 sampled shots found, as the fraction of the shots at each number from 0 to 11, beside the simulated population of each. The shots scatter around the populations; their mean, 3.94 photons, is near the simulated mean of 3.991.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -237,8 +237,8 @@ z
    <g id="patch_5">
     <path d="M 114.04 139.85
 L 133.80 139.85
-L 133.80 51.02
-L 114.04 51.02
+L 133.80 50.43
+L 114.04 50.43
 z
 " clip-path="url(#p3ac9163033)" style="fill: #f06292; opacity: 0.85"/>
    </g>
@@ -253,16 +253,16 @@ z
    <g id="patch_7">
     <path d="M 179.91 139.85
 L 199.66 139.85
-L 199.66 20.23
-L 179.91 20.23
+L 199.66 19.64
+L 179.91 19.64
 z
 " clip-path="url(#p3ac9163033)" style="fill: #f06292; opacity: 0.85"/>
    </g>
    <g id="patch_8">
     <path d="M 212.84 139.85
 L 232.60 139.85
-L 232.60 48.65
-L 212.84 48.65
+L 232.60 49.25
+L 212.84 49.25
 z
 " clip-path="url(#p3ac9163033)" style="fill: #f06292; opacity: 0.85"/>
    </g>
@@ -277,8 +277,8 @@ z
    <g id="patch_10">
     <path d="M 278.70 139.85
 L 298.46 139.85
-L 298.46 106.68
-L 278.70 106.68
+L 298.46 107.28
+L 278.70 107.28
 z
 " clip-path="url(#p3ac9163033)" style="fill: #f06292; opacity: 0.85"/>
    </g>
@@ -326,25 +326,25 @@ L -7 -0
 " style="stroke: #eeeeee; stroke-width: 1.6"/>
     </defs>
     <g clip-path="url(#p3ac9163033)">
-     <use xlink:href="#m64a9c1ceae" x="58.06" y="129.00" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="90.99" y="96.46" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="123.92" y="53.08" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="156.85" y="24.16" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="58.06" y="128.90" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="90.99" y="96.17" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="123.92" y="52.69" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="156.85" y="23.90" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
      <use xlink:href="#m64a9c1ceae" x="189.78" y="24.16" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="222.72" y="47.30" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="255.65" y="78.15" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="288.58" y="104.59" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="321.51" y="122.22" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="354.44" y="132.01" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="387.37" y="136.71" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
-     <use xlink:href="#m64a9c1ceae" x="420.30" y="138.71" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="222.72" y="47.50" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="255.65" y="78.42" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="288.58" y="104.82" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="321.51" y="122.37" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="354.44" y="132.10" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="387.37" y="136.75" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
+     <use xlink:href="#m64a9c1ceae" x="420.30" y="138.72" style="fill: #eeeeee; stroke: #eeeeee; stroke-width: 1.6"/>
     </g>
    </g>
    <g id="text_20">
     <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #f06292" x="148.85" y="9.33" transform="rotate(-0 148.85 9.33)">shots</text>
    </g>
    <g id="text_21">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="232.72" y="49.50" transform="rotate(-0 232.72 49.50)">population</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #eeeeee" x="232.72" y="49.71" transform="rotate(-0 232.72 49.71)">population</text>
    </g>
   </g>
  </g>

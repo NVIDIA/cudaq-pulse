@@ -66,7 +66,6 @@
 "tests/runtime/test_full_pipeline_gpu.py::test_full_pipeline_gpu" = "GPU smoke: a kernel to the GPU's state"
 # Representative rows of the transmon model's golden vectors; the sweep is at level 2.
 "tests/test_transmon_model.py::test_golden[X2@0.5 f01]" = "a qubit frequency at the lower sweet spot"
-"tests/test_transmon_model.py::test_golden[flux_for_f01 X2]" = "the flux that gives a frequency"
 "tests/test_transmon_model.py::test_golden[D4-X2@(0.5000,0.0000) zz]" = "the ZZ of a coupled pair"
 "tests/test_transmon_model.py::test_golden[gate X2_f01_at_half_vs_hellings_hz]" = "the model against a published value of the device"
 # The right export.
@@ -135,11 +134,16 @@
 [level1.tests]
 "tests/runtime/test_simulate.py::test_levels_that_are_not_ints_are_refused" = "the other refused kinds of levels"
 "tests/runtime/test_simulate.py::test_levels_that_are_ints_are_accepted" = "the other accepted kinds of levels"
+"tests/runtime/test_simulate.py::test_a_levels_key_that_names_no_qudit_of_the_system_is_refused" = "which keys of levels are refused"
+"tests/runtime/test_simulate.py::test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored" = "a key of an unused qudit is allowed"
+"tests/runtime/test_simulate.py::test_a_qudit_handle_as_a_levels_key_sets_that_qudit_s_levels" = "a handle as a key of levels"
+"tests/runtime/test_simulate.py::test_simulate_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit" = "simulate_map takes keys of levels as simulate does"
 "tests/test_workloads.py::test_correct_corpus_compiles" = "the rest of the correct corpus"
 "tests/test_workloads.py::test_workload_compiles_and_schedules" = "the other workloads"
 "tests/kernel/test_packed_parity.py::test_compile_builds_the_kernel_ir" = "the rest of the corpus; test_ir_golden traces all of it at level 0"
 "tests/test_transmon_model.py::test_golden[X2@0.0 f01]" = "a qubit frequency at the upper sweet spot"
 "tests/test_transmon_model.py::test_golden[X2@0.0 alpha]" = "an anharmonicity"
+"tests/test_transmon_model.py::test_golden[flux_for_f01 X2]" = "the flux that gives a frequency"
 "tests/test_transmon_model.py::test_golden[D4-X2@(0.5000,0.0000) j_qq]" = "the exchange of a coupled pair"
 "tests/test_transmon_model.py::test_golden[gate *]" = "the model against the other published values of the device"
 "tests/test_workloads.py::test_workload_compiles_on_the_packed_path" = "the packed path of each workload; the corpus's is at level 0 in test_packed_parity"
@@ -284,3 +288,4 @@
 "tests/test_namespace.py::test_the_installed_builtins_stub_reexports_exactly_ops_all" = "the editor stub lists the kernel language"
 "tests/test_namespace.py::test_builtins_stub_reexports_exactly_ops_all" = "the editor stub's generator lists the kernel language"
 "tests/physics/test_dissipation.py::test_t2_of_a_qutrit_02" = "a slow physics check, also marked nightly"
+"tests/physics/test_dissipation.py::test_a_t2_star_given_as_a_number_above_2_t1_is_simulated_as_2_t1" = "docs consistency: a number T2* above 2 T1 simulates as 2 T1"

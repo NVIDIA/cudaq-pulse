@@ -11,6 +11,8 @@ Demonstrates:
     keeping its parity but for single-photon loss
   - ``result.code_state``: the cat in its code states ``|+alpha>``, ``|-alpha>``
   - The same hold with the buffer left out (``buffer="eliminated"``)
+  - ``pump_fill``: two cats of ``cat_chain:2``, one held while the other
+    waits, the waiting one kept held by idle replacement
 
 The system's values are illustrative, of the order the public literature
 reports, not those of a device.
@@ -20,7 +22,7 @@ import math
 
 import cudaq_pulse as pulse
 import numpy as np
-from cudaq_pulse.quantum_systems.cat import CatModel
+from cudaq_pulse.quantum_systems.cat import CatModel, pump_fill
 
 # [start system]
 system = pulse.quantum_system("cat_chain:1")
@@ -95,3 +97,41 @@ print(f"buffer left out: levels {reduced.dims}, {reduced_photons:.3f} photons")
 assert reduced.dims == (16,)
 assert abs(reduced_photons - photons) < 0.1
 assert abs(reduced_parity - parity) < 0.02
+
+# [start fill]
+two = pulse.quantum_system("cat_chain:2")
+two = two.replace(
+    model=CatModel(
+        cats={0: 1, 2: 3},
+        photons=PHOTONS,
+        levels={0: 16, 1: 4, 2: 16, 3: 4, 4: 2},
+        buffer="eliminated",
+    )
+)
+cats = [two.qudit(label) for label in ("C0", "B0", "C1", "B1")]
+
+
+@pulse.kernel
+def in_turn(s0, b0, s1, b1):
+    d0, d1 = get_drive_line(s0), get_drive_line(s1)
+    hold(s0, b0, 1.0, BUFFER_AMPLITUDE, 1 * pulse.us)
+    hold(s1, b1, 1.0, BUFFER_AMPLITUDE, 1 * pulse.us)
+    sync(d0, d1)
+    # Cat 1 is held for 2 us more while cat 0 waits.
+    hold(s1, b1, 1.0, BUFFER_AMPLITUDE, 2 * pulse.us)
+    sync(d0, d1)
+
+
+compiled = pulse.compile(in_turn, schedule="asap")
+rule = pulse.IdleReplacement(
+    pump_fill(two), threshold=100 * pulse.ns, qudits=[cats[0]], leading=True, trailing=True
+)
+left = pulse.simulate(compiled.lower(*cats)).code_state(cats[0])
+kept = pulse.simulate(compiled.replace_idle(rule).lower(*cats)).code_state(cats[0])
+print(f"C0 waiting 2 us: leakage {left.leakage:.4f} left alone, {kept.leakage:.4f} with pump_fill")
+# [end fill]
+
+# Left alone, the storage's Kerr and photon loss take the cat out of its
+# code states; held by the fill, it stays there.
+assert left.leakage > 0.1
+assert kept.leakage < 0.01

@@ -13,7 +13,9 @@
 // level, outermost first, then any samples. A train plays the pulse at
 // start + sum_l k_l * period_l with phase advanced by sum_l k_l * step_l.
 // A sum (kind kSumKind) adds waveforms: the number of them, then for each
-// its kind, its parameter count and its parameters.
+// its kind, its parameter count and its parameters. A kind with
+// kDerivativeFlag is the time derivative of that envelope (pulse.derivative),
+// per unit of the parameters' time.
 
 #pragma once
 
@@ -26,7 +28,48 @@ namespace cudaq_pulse {
 
 constexpr int32_t kTrainFlag = 0x100;
 constexpr int32_t kSumKind = 0x200;
+constexpr int32_t kDerivativeFlag = 0x400;
 constexpr size_t kWaveformHeader = 10;
+
+/// The time derivative of the real envelope of `kind` (a square, Gaussian,
+/// raised cosine, tanh ramp or Gaussian-square) at `localTime`, inside its
+/// duration. Returns nonzero for a kind without one.
+inline int32_t evaluateDerivative(int32_t kind, const double *p,
+                                  double localTime, double &real) {
+  const double duration = p[1];
+  const double centered = localTime - duration / 2.0;
+  switch (kind) {
+  case 1: // square
+    real = 0.0;
+    break;
+  case 2: // Gaussian
+    real = -p[2] * centered / (p[4] * p[4]) *
+           std::exp(-0.5 * centered * centered / (p[4] * p[4]));
+    break;
+  case 4: // raised cosine
+    real =
+        p[2] * (M_PI / duration) * std::sin(2.0 * M_PI * localTime / duration);
+    break;
+  case 5: { // tanh ramp
+    const double slope = std::tanh((localTime - duration / 2.0) / p[4]);
+    real = p[2] * 0.5 * (1.0 - slope * slope) / p[4];
+    break;
+  }
+  case 6: { // Gaussian-square: the edges' Gaussians, 0 on the flat top
+    const double edge = p[6];
+    double x = 0.0;
+    if (localTime < edge)
+      x = localTime - edge;
+    else if (localTime >= duration - edge)
+      x = localTime - (duration - edge);
+    real = -p[2] * x / (p[4] * p[4]) * std::exp(-0.5 * x * x / (p[4] * p[4]));
+    break;
+  }
+  default:
+    return 3;
+  }
+  return 0;
+}
 
 /// The complex envelope at `localTime` from the start of a pulse of `kind`
 /// (without kTrainFlag), whose samples, if any, are p[samples, size); zero
@@ -39,6 +82,8 @@ inline int32_t evaluateEnvelope(int32_t kind, const double *p, size_t samples,
   const double duration = p[1];
   if (!(localTime >= 0.0 && localTime < duration && duration > 0.0))
     return 0;
+  if (kind & kDerivativeFlag)
+    return evaluateDerivative(kind & ~kDerivativeFlag, p, localTime, real);
   const double centered = localTime - duration / 2.0;
   switch (kind) {
   case 1: // square

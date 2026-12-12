@@ -542,7 +542,8 @@ private:
 
   void build(mlir::Block &block, Ref &out) {
     for (mlir::Operation &op : block) {
-      bool pulsed = mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(op);
+      bool pulsed =
+          pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp>(op);
       bool wait = mlir::isa<pulse::WaitOp>(op);
 #if PULSE_COUPLED
       // A pulse on a coupling line with no tone (pulse.drive_baseband): a
@@ -610,6 +611,34 @@ private:
                            std::move(tone), std::move(start),
                            std::move(duration), std::move(shifts),
                            std::move(varying), amountNode(op.getOperand(1))));
+      } else if (auto acquire = mlir::dyn_cast<pulse::AcquireOp>(op)) {
+        // A window, on no line's timeline: its probe's line and tone, its
+        // start (the probe's at the first iteration, plus the offset) and
+        // its length; it moves with the probe.
+        mlir::Operation *probe = acquire.getAnchor();
+        std::optional<int64_t> from = acquire.getWindowStartCycles();
+        std::optional<int64_t> to = acquire.getWindowEndCycles();
+        std::optional<int64_t> start =
+            probe ? pulse::scheduledStart(probe, iteration) : std::nullopt;
+        Ref shifts = list();
+        if (start)
+          for (int64_t &k : iteration) {
+            k = 1;
+            std::optional<int64_t> next =
+                pulse::scheduledStart(probe, iteration);
+            k = 0;
+            append(shifts, next ? number(*next - *start) : none());
+          }
+        append(
+            out,
+            tuple(word("acquire"), opNumberOf(op),
+                  number(probe ? indexOf(probe->getOperand(0)) : -1),
+                  number(probe ? indexOf(probe->getOperand(2)) : -1),
+                  number(start && from ? std::optional<int64_t>(*start + *from)
+                                       : std::nullopt),
+                  number(from && to ? std::optional<int64_t>(*to - *from)
+                                    : std::nullopt),
+                  std::move(shifts), truth(false)));
       } else if (mlir::isa<pulse::SyncOp>(op)) {
         Ref joined = list();
         for (mlir::Value line : op.getOperands())

@@ -184,6 +184,11 @@ def operator_attributes(
         if a not in active and b not in active:
             continue
         if a not in active or b not in active:
+            if c.strength_hz == 0:
+                # Strength 0: off unless a line of the program reaches
+                # both its qudits, which none does here (a cat's exchange
+                # while the program leaves its buffer alone).
+                continue
             left = a if a not in active else b
             raise UnsupportedError(
                 f"couplings[{i}] (qudits {a} and {b}) states its own operator, which is "

@@ -9,6 +9,7 @@
 
 #include "mlir/Bytecode/BytecodeWriter.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Complex/IR/Complex.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/Dialect/UB/IR/UBOps.h"
@@ -38,6 +39,9 @@ mlir::DialectRegistry sharedContextDialects() {
   registry.insert<pulse::PulseDialect>();
   registry.insert<classical::ClassicalDialect>();
   registry.insert<mlir::arith::ArithDialect>();
+  // Left out: the complex dialect (complex.create, a pulse.scale's complex
+  // factor), which a context that registers coupling lines loads
+  // (registerCouplingLines): a module that names it is read into one.
   registry.insert<mlir::func::FuncDialect>();
   registry.insert<mlir::scf::SCFDialect>();
   registry.insert<mlir::ub::UBDialect>();
@@ -67,16 +71,14 @@ void requireSimulationDialect(llvm::StringRef text,
     throw NeedsSimulationDialect();
 }
 
-namespace {
-/// Registers move lines (with coupling lines, CouplingLines.h) in
-/// `context`, a context the calling thread keeps for its lowerings, when
-/// `module` takes one: no other thread reaches that context.
-[[gnu::noinline, gnu::cold]] void
-registerMoveLinesFor(mlir::ModuleOp module, mlir::MLIRContext &context) {
-  if (module->hasAttr("pulse.moves") && !pulse::holdsCouplingLines(context))
-    pulse::registerCouplingLines(context);
+NeedsRegisteredApart::NeedsRegisteredApart()
+    : std::runtime_error("the program names an op that its context does not "
+                         "register; it is read again in one that does") {}
+
+void requireRegisteredApart(llvm::StringRef text, mlir::MLIRContext *context) {
+  if (!pulse::holdsCouplingLines(*context) && pulse::namesRegisteredApart(text))
+    throw NeedsRegisteredApart();
 }
-} // namespace
 
 mlir::OwningOpRef<mlir::ModuleOp>
 copyForLowering(mlir::ModuleOp module,
@@ -108,10 +110,15 @@ copyForLowering(mlir::ModuleOp module,
   }
   kept.words += bytes.size() / 8;
   // Only a context that registers coupling lines holds a module that takes
-  // a move line (pulse::couplingLinesRegistered, Variant.h).
+  // a move line, a probe, an acquisition, a derivative or a complex number
+  // (pulse::couplingLinesRegistered, Variant.h): the copy's context
+  // registers them too.
   if (__atomic_load_n(&pulse::couplingLinesRegistered, __ATOMIC_RELAXED))
-      [[unlikely]]
-    registerMoveLinesFor(module, *kept.context);
+      [[unlikely]] {
+    if (pulse::holdsCouplingLines(*module->getContext()) &&
+        !pulse::holdsCouplingLines(*kept.context))
+      pulse::registerCouplingLines(*kept.context);
+  }
 
   // The module was valid or not where it came from; what runs on the copy
   // verifies it as it would have verified the original.

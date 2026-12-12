@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="437.53pt" height="161.27pt" viewBox="0 0 437.53 161.27" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">The parities the readout tells apart</title>
- <desc id="desc">The population of each photon number of the storage mode in measure_parity, from 0 to 9, even numbers as solid bars and odd numbers hatched. The coherent state of 2.23 photons on average is spread over both parities, 0.506 of it on even numbers, so the parity readout is close to a coin toss.</desc>
+ <desc id="desc">The population of each photon number of the storage mode in measure_parity, from 0 to 9, even numbers as solid bars and odd numbers hatched. The coherent state of 2.26 photons on average is spread over both parities, 0.505 of it on even numbers, so the parity readout is close to a coin toss.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -152,35 +152,35 @@ L 434.65 130.39
     </g>
     <g id="ytick_2">
      <g id="line2d_13">
-      <path d="M 32.89 95.05
-L 434.65 95.05
+      <path d="M 32.89 94.96
+L 434.65 94.96
 " clip-path="url(#paa09912eba)" style="fill: none; stroke: #e8e8e8; stroke-width: 0.8; stroke-linecap: round"/>
      </g>
      <g id="line2d_14"/>
      <g id="text_13">
-      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="29.39" y="98.28" transform="rotate(-0 29.39 98.28)">0.1</text>
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="29.39" y="98.18" transform="rotate(-0 29.39 98.18)">0.1</text>
      </g>
     </g>
     <g id="ytick_3">
      <g id="line2d_15">
-      <path d="M 32.89 59.71
-L 434.65 59.71
+      <path d="M 32.89 59.52
+L 434.65 59.52
 " clip-path="url(#paa09912eba)" style="fill: none; stroke: #e8e8e8; stroke-width: 0.8; stroke-linecap: round"/>
      </g>
      <g id="line2d_16"/>
      <g id="text_14">
-      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="29.39" y="62.93" transform="rotate(-0 29.39 62.93)">0.2</text>
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="29.39" y="62.75" transform="rotate(-0 29.39 62.75)">0.2</text>
      </g>
     </g>
     <g id="ytick_4">
      <g id="line2d_17">
-      <path d="M 32.89 24.36
-L 434.65 24.36
+      <path d="M 32.89 24.09
+L 434.65 24.09
 " clip-path="url(#paa09912eba)" style="fill: none; stroke: #e8e8e8; stroke-width: 0.8; stroke-linecap: round"/>
      </g>
      <g id="line2d_18"/>
      <g id="text_15">
-      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="29.39" y="27.59" transform="rotate(-0 29.39 27.59)">0.3</text>
+      <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="29.39" y="27.32" transform="rotate(-0 29.39 27.32)">0.3</text>
      </g>
     </g>
     <g id="text_16">
@@ -190,8 +190,8 @@ L 434.65 24.36
    <g id="patch_3">
     <path d="M 44.71 130.39
 L 68.34 130.39
-L 68.34 92.52
-L 44.71 92.52
+L 68.34 93.31
+L 44.71 93.31
 z
 " clip-path="url(#paa09912eba)" style="fill: #3d6fa3; stroke: #3d6fa3; stroke-linejoin: miter"/>
    </g>
@@ -206,64 +206,64 @@ z
    <g id="patch_5">
     <path d="M 202.26 130.39
 L 225.90 130.39
-L 225.90 91.12
-L 202.26 91.12
+L 225.90 90.29
+L 202.26 90.29
 z
 " clip-path="url(#paa09912eba)" style="fill: #3d6fa3; stroke: #3d6fa3; stroke-linejoin: miter"/>
    </g>
    <g id="patch_6">
     <path d="M 281.04 130.39
 L 304.67 130.39
-L 304.67 123.86
-L 281.04 123.86
+L 304.67 123.58
+L 281.04 123.58
 z
 " clip-path="url(#paa09912eba)" style="fill: #3d6fa3; stroke: #3d6fa3; stroke-linejoin: miter"/>
    </g>
    <g id="patch_7">
     <path d="M 359.82 130.39
 L 383.45 130.39
-L 383.45 129.81
-L 359.82 129.81
+L 383.45 129.77
+L 359.82 129.77
 z
 " clip-path="url(#paa09912eba)" style="fill: #3d6fa3; stroke: #3d6fa3; stroke-linejoin: miter"/>
    </g>
    <g id="patch_8">
     <path d="M 84.10 130.39
 L 107.73 130.39
-L 107.73 45.81
-L 84.10 45.81
+L 107.73 46.69
+L 84.10 46.69
 z
 " clip-path="url(#paa09912eba)" style="fill: url(#h0eadd37fdd); stroke: #c2185b; stroke-linejoin: miter"/>
    </g>
    <g id="patch_9">
     <path d="M 162.87 130.39
 L 186.51 130.39
-L 186.51 60.06
-L 162.87 60.06
+L 186.51 59.32
+L 162.87 59.32
 z
 " clip-path="url(#paa09912eba)" style="fill: url(#h0eadd37fdd); stroke: #c2185b; stroke-linejoin: miter"/>
    </g>
    <g id="patch_10">
     <path d="M 241.65 130.39
 L 265.28 130.39
-L 265.28 112.84
-L 241.65 112.84
+L 265.28 112.28
+L 241.65 112.28
 z
 " clip-path="url(#paa09912eba)" style="fill: url(#h0eadd37fdd); stroke: #c2185b; stroke-linejoin: miter"/>
    </g>
    <g id="patch_11">
     <path d="M 320.43 130.39
 L 344.06 130.39
-L 344.06 128.30
-L 320.43 128.30
+L 344.06 128.19
+L 320.43 128.19
 z
 " clip-path="url(#paa09912eba)" style="fill: url(#h0eadd37fdd); stroke: #c2185b; stroke-linejoin: miter"/>
    </g>
    <g id="patch_12">
     <path d="M 399.20 130.39
 L 422.84 130.39
-L 422.84 130.24
-L 399.20 130.24
+L 422.84 130.23
+L 399.20 130.23
 z
 " clip-path="url(#paa09912eba)" style="fill: url(#h0eadd37fdd); stroke: #c2185b; stroke-linejoin: miter"/>
    </g>
@@ -276,10 +276,10 @@ L 434.65 130.39
     <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #3d6fa3" x="135.30" y="25.89" transform="rotate(-0 135.30 25.89)">even</text>
    </g>
    <g id="text_18">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #c2185b" x="174.69" y="50.02" transform="rotate(-0 174.69 50.02)">odd</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #c2185b" x="174.69" y="49.28" transform="rotate(-0 174.69 49.28)">odd</text>
    </g>
    <g id="text_19">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #3d6fa3" x="430.71" y="12.32" transform="rotate(-0 430.71 12.32)">even in all: 0.506</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #3d6fa3" x="430.71" y="12.32" transform="rotate(-0 430.71 12.32)">even in all: 0.505</text>
    </g>
   </g>
  </g>

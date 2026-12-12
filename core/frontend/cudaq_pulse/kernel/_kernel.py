@@ -1073,7 +1073,7 @@ class CompiledKernel[**P]:
                     "has no quantum system until it is called; pin one with compile(k, "
                     "quantum_system=qs)"
                 )
-            raise TypeError(
+            raise InvalidTypeError(
                 f"{self.kernel.__name__}() {why}; inspect one specialization with .lower(...)"
             )
         return general
@@ -1111,17 +1111,22 @@ class CompiledKernel[**P]:
         d = self._dispatch
         return CacheInfo(len(d._entries), d.misses, d.evictions, None)
 
-    def replace_idle(self, rule: IdleReplacement) -> CompiledKernel[P]:
+    def replace_idle(self, rule: IdleReplacement, *rules: IdleReplacement) -> CompiledKernel[P]:
         """This kernel, compiled as it is, with each idle window of its
         programs replaced as *rule* (a ``pulse.IdleReplacement``) says: each
         stretch of at least the rule's threshold in which a qudit idles gets
         the rule's fill written in, and every operation of the kernel keeps
         its start, which compiling checks. ``lower(...)`` of the result gives
         programs whose ``idle_windows`` report each window and what was done
-        there; this one is unchanged."""
+        there; this one is unchanged.
+
+        Several rules, ``replace_idle(rule_a, rule_b)``, each name their own
+        qudits (``qudits=[...]``, no qudit in two): the windows are found
+        once, each qudit's are filled as its rule says, and the filled
+        program is checked once."""
         from .._idle import IdledKernel
 
-        return IdledKernel(self, rule)
+        return IdledKernel(self, rule, *rules)
 
     def __reduce__(self) -> tuple[Any, ...]:
         from .._pickling import rebuilt_compiled

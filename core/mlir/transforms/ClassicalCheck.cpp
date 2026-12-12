@@ -126,6 +126,22 @@ struct Level {
 /// timeline's share of that (-1: all of it).
 using LinkKey = std::tuple<int64_t, int64_t, int64_t>;
 
+/// Where an op a measurement or an answer comes from is placed: the op
+/// itself, or an acquisition's probe.
+static mlir::Operation *placedOf(mlir::Operation *op) {
+  if (auto acquire = mlir::dyn_cast<pulse::AcquireOp>(op))
+    return acquire.getAnchor();
+  return op;
+}
+
+/// How many cycles after the op placedOf() gives the measurement or answer
+/// of `op` is complete: its length, or an acquisition's window end.
+static std::optional<int64_t> completeAfter(mlir::Operation *op) {
+  if (auto acquire = mlir::dyn_cast<pulse::AcquireOp>(op))
+    return acquire.getWindowEndCycles();
+  return pulse::scheduledDuration(op);
+}
+
 /// The readouts and answers whose values reach `values` through ops without
 /// regions and the results of branches; not through a loop's values.
 static void sentValues(mlir::ValueRange values,
@@ -134,7 +150,8 @@ static void sentValues(mlir::ValueRange values,
   for (mlir::Value value : values) {
     // Most are a readout's or an answer's own.
     mlir::Operation *def = value.getDefiningOp();
-    if (mlir::isa_and_nonnull<pulse::ReadoutOp, classical::WaitOp>(def))
+    if (mlir::isa_and_nonnull<pulse::ReadoutOp, pulse::AcquireOp,
+                              classical::WaitOp>(def))
       found.push_back(def);
     else
       work.push_back(value);
@@ -150,7 +167,7 @@ static void sentValues(mlir::ValueRange values,
     mlir::Operation *def = value.getDefiningOp();
     if (!def)
       continue;
-    if (mlir::isa<pulse::ReadoutOp, classical::WaitOp>(def)) {
+    if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp, classical::WaitOp>(def)) {
       found.push_back(def);
       continue;
     }
@@ -255,8 +272,9 @@ struct Submissions {
             for (mlir::Block &nested : region)
               collect<Ordering>(nested, iteration, true);
         }
-      } else if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                           classical::WaitOp, pulse::MoveOp>(op)) {
+      } else if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
+                                pulse::ProbeOp, pulse::WaitOp,
+                                classical::WaitOp, pulse::MoveOp>(op)) {
         if (answered != kNone && !skipped)
           if (auto start = startIn(&op, iteration))
             afterAnswer(&op, *start);
@@ -394,10 +412,11 @@ private:
       depth += mlir::isa<mlir::scf::ForOp>(parent);
     if (depth > iteration.size())
       return std::nullopt;
-    std::optional<int64_t> start = startIn(op, iteration.take_front(depth));
+    std::optional<int64_t> start =
+        startIn(placedOf(op), iteration.take_front(depth));
     if (!start)
       return std::nullopt;
-    int64_t duration = pulse::scheduledDuration(op).value_or(0);
+    int64_t duration = completeAfter(op).value_or(0);
     if (!withinCycles(duration)) {
       pastOperation(op);
       return std::nullopt;
@@ -416,7 +435,7 @@ private:
     for (mlir::Operation *from : sent) {
       std::optional<int64_t> end = endOf(from, iteration);
       if (end && start < *end) {
-        bool readout = mlir::isa<pulse::ReadoutOp>(from);
+        bool readout = pulse::makesMeasurement(from);
         error(op, "the call of '" + submit.getCallee() + "' starts at " +
                       llvm::Twine(start) + ", before the " +
                       (readout ? "readout" : "answer") + " it sends ends at " +
@@ -880,7 +899,7 @@ static bool carriedReadouts(mlir::ValueRange values,
     if (!seen.insert(value).second)
       continue;
     mlir::Operation *def = value.getDefiningOp();
-    if (def && mlir::isa<pulse::ReadoutOp>(def)) {
+    if (pulse::makesMeasurement(def)) {
       readouts.insert(def);
       continue;
     }
@@ -1089,12 +1108,13 @@ static bool checkReaction(classical::SubmitOp submit,
   Wide due = wideAdd(Wide(*pulse::startCycles(submit)),
                      wideAdd(Wide(duration), Wide(budget)));
   for (mlir::Operation *reference : references) {
-    size_t own = pulse::enclosingLoops(reference, function).size();
-    if (!pulse::hasStart(reference) || own > depth)
+    mlir::Operation *placed = placedOf(reference);
+    size_t own = pulse::enclosingLoops(placed, function).size();
+    if (!placed || !pulse::hasStart(placed) || own > depth)
       continue;
     int64_t stretch = reference == submit.getOperation()
                           ? 0
-                          : stretches.between(reference, submit);
+                          : stretches.between(placed, submit);
     if (stretch < 0) {
       submit.emitError("'")
           << callable.getSymName()
@@ -1107,11 +1127,10 @@ static bool checkReaction(classical::SubmitOp submit,
       return false;
     }
     llvm::ArrayRef<int64_t> read =
-        depth ? pulse::periodCycles(reference) : llvm::ArrayRef<int64_t>();
-    Wide from = *pulse::startCycles(reference);
+        depth ? pulse::periodCycles(placed) : llvm::ArrayRef<int64_t>();
+    Wide from = *pulse::startCycles(placed);
     if (reference != submit.getOperation())
-      from =
-          wideAdd(from, Wide(pulse::scheduledDuration(reference).value_or(0)));
+      from = wideAdd(from, Wide(completeAfter(reference).value_or(0)));
     std::optional<Wide> worst = wideAdd(wideAdd(due, Wide(stretch)), -from);
     llvm::SmallVector<int64_t, 2> at(depth, 0);
     for (size_t level = 0; level < depth; ++level) {

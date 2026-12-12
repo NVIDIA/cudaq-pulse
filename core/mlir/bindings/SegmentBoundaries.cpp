@@ -58,9 +58,9 @@ struct Walk {
 
   void run(mlir::Block &block) {
     for (mlir::Operation &op : block) {
-      if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                    pulse::SyncOp, classical::SubmitOp, classical::WaitOp>(
-              op)) {
+      if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                         pulse::WaitOp, pulse::SyncOp, classical::SubmitOp,
+                         classical::WaitOp>(op)) {
         visit(&op, iteration);
       } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
         if (!opens(loop))

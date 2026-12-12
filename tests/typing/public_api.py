@@ -44,7 +44,7 @@ from cudaq_pulse.quantum_systems import (
     ResidualZZ,
     VirtualZ,
 )
-from cudaq_pulse.quantum_systems.cat import CatModel, cat_chain
+from cudaq_pulse.quantum_systems.cat import CatModel, cat_chain, pump_fill
 from cudaq_pulse.quantum_systems.neutral_atom import FluorescenceReadout, NeutralAtomModel
 from cudaq_pulse.quantum_systems.transmon import CZ_LAYERS
 from cudaq_pulse.quantum_systems.tuning import CouplingPoint, ExchangeControl, FluxTuning, Table
@@ -368,6 +368,8 @@ assert_type(cats_model.dense_up_to, int)
 assert_type(cats_model.buffer, str)
 assert_type(cats_model.alpha(0), float)
 assert_type(cat_chain(2), pulse.QuantumSystem)
+assert_type(pump_fill(cat_chain(2)), pulse.Kernel[...])
+assert_type(pump_fill(cat_chain(2), pump=0.5), pulse.Kernel[...])
 cats_model.photons = 1.0  # type: ignore[misc]
 MicrowaveDrive(x_amplitude=0.2)  # type: ignore[call-arg]
 assert_type(Drive(amplitude_scale_rad_per_ns=0.2).amplitude_scale_rad_per_ns, float | None)

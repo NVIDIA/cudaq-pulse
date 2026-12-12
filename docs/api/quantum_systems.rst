@@ -120,7 +120,7 @@ Cat qubits
 ----------
 
 .. automodule:: cudaq_pulse.quantum_systems.cat
-   :members: CatModel, cat_chain, two_photon_exchange
+   :members: CatModel, cat_chain, pump_fill, two_photon_exchange
 
 Neutral atoms
 -------------

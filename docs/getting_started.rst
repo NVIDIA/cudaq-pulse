@@ -158,8 +158,8 @@ Doctor Options
 
 The doctor takes at most one of ``--allow-no-gpu``, ``--expect-no-device``,
 ``--setup-editor`` or ``--system``, and none is needed for the check above.
-``--json`` goes with ``--system``; ``--project`` and ``--yes`` go with
-``--setup-editor``.
+``--json`` goes with any of them but ``--setup-editor``; ``--project`` and
+``--yes`` go with ``--setup-editor``.
 
 .. list-table:: Doctor options
    :name: doctor-options-table
@@ -181,8 +181,10 @@ The doctor takes at most one of ``--allow-no-gpu``, ``--expect-no-device``,
        backends are installed.
      - :doc:`user_guide/quantum_systems`
    * - ``--json``
-     - With ``--system``, print the report as JSON.
-     - :doc:`user_guide/quantum_systems`
+     - Print the report as one JSON object and nothing else, with the same
+       exit code: the installation report (keys below), or with
+       ``--system`` the system file's.
+     - :ref:`doctor-json-keys-table`, :doc:`user_guide/quantum_systems`
    * - ``--project PROJECT``
      - Project directory for ``--setup-editor`` (default: the current
        directory).
@@ -190,6 +192,60 @@ The doctor takes at most one of ``--allow-no-gpu``, ``--expect-no-device``,
    * - ``--yes``
      - With ``--setup-editor``, write without asking.
      - :doc:`user_guide/editors`
+
+``doctor --json`` has one key for each line of the text report, made from the
+same values:
+
+.. list-table:: Keys of ``doctor --json``
+   :name: doctor-json-keys-table
+   :header-rows: 1
+
+   * - Key
+     - Value
+   * - ``cudaq_pulse``
+     - The version, as the first line prints it.
+   * - ``python``
+     - The Python version, implementation, system and machine.
+   * - ``wheel_tags``
+     - The wheel's tags, or ``null`` when not installed from a wheel.
+   * - ``compiler``
+     - ``ok`` and ``error`` of the MLIR JIT check.
+   * - ``mlir_context``
+     - ``ok``, ``max_modules``, ``max_words`` and the ``sources`` that set
+       them, or ``error``.
+   * - ``quantum_systems``
+     - The names of the available quantum systems.
+   * - ``controller_backends``
+     - The names of the installed controller backends.
+   * - ``process_quantum_system``
+     - ``ok``, and ``name`` (``null`` when none is set), ``source`` and
+       ``qudits``, or ``error``.
+   * - ``kernel_cache``
+     - ``ok``, ``size`` and ``source``, or ``error``.
+   * - ``mlir_driver``
+     - ``ok``, ``checked`` (``false`` in a source or build tree), ``path``,
+       ``error``, and for an installed driver ``version``, ``llvm``,
+       ``on_path`` and ``notes``.
+   * - ``cpu_simulation``
+     - ``checked``, ``ok`` and ``error``.
+   * - ``gpu_runtime``
+     - ``built_in``, and ``runtimes``: each built CUDA major's ``library``,
+       ``cuda`` and ``cudensitymat`` versions.
+   * - ``cuda_extra``
+     - The installed CUDA extras.
+   * - ``cuda_libraries``
+     - On Linux, with a GPU runtime built in: ``cuda_major``, and for each
+       library its ``path`` and ``error``.
+   * - ``nvidia_driver``
+     - On Linux: ``cuda``, the CUDA version the driver supports, or ``null``.
+   * - ``gpu_simulation``
+     - ``status`` (``ready``, ``unavailable`` or ``not set up``); when ready
+       ``cuda_major``, ``runtime`` and ``devices``, else ``error_class``,
+       ``error`` and ``advice`` (``null`` once GPU simulation is set up).
+   * - ``result``
+     - ``ok`` and ``message``, the text after ``Result:``.
+   * - ``exit_code``
+     - The exit code, the same as the text report's.
 
 Running the Tests
 -----------------

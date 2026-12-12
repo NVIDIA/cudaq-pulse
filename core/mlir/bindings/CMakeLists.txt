@@ -114,6 +114,7 @@ target_link_libraries(_cudaq_pulse_native PRIVATE
   MLIRBytecodeWriter
   MLIRSCFDialect
   MLIRUBDialect
+  MLIRComplexDialect
   MLIRTargetLLVMIRExport
   MLIRBuiltinToLLVMIRTranslation
   MLIRLLVMToLLVMIRTranslation

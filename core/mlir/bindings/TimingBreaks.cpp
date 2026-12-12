@@ -135,8 +135,8 @@ struct Read {
 
   void run(mlir::Block &block, int64_t trips, int64_t outer) {
     for (mlir::Operation &op : block) {
-      bool timed =
-          mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(op);
+      bool timed = pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
+                                  pulse::ProbeOp, pulse::WaitOp>(op);
       if (timed)
         if (int64_t line = lineOf(&op); line >= 0) {
           places[line].push_back(place);

@@ -52,11 +52,13 @@ LogicalResult CallOp::verify() {
   // other values do not cross into a function scheduled on its own.
   for (auto [index, arg] : llvm::enumerate(getArgs())) {
     Type type = arg.getType();
-    if (isTimedValueType(type) || type.isF64() || type.isInteger(64))
+    if (isTimedValueType(type) || type.isF64() || type.isInteger(64) ||
+        isa<WaveformType>(type))
       continue;
     return emitOpError("argument ")
            << index << " is a " << type
-           << "; a call takes lines, tones, measurements, links, f64 and i64";
+           << "; a call takes lines, tones, measurements, links, f64, i64 "
+              "and waveforms";
   }
   if (std::optional<int64_t> duration = getDurationCycles();
       duration && *duration < 0)

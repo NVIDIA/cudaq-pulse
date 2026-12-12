@@ -4,6 +4,7 @@
 
     python -m cudaq_pulse.doctor                     # exit 0 if CPU simulation works and
                                                      # GPU simulation works or is not set up
+    python -m cudaq_pulse.doctor --json              # the same report as one JSON object
     python -m cudaq_pulse.doctor --allow-no-gpu      # also exit 0 if a CUDA extra is
                                                      # installed but no device is usable
     python -m cudaq_pulse.doctor --expect-no-device  # exit 0 if GPU libraries load
@@ -19,7 +20,8 @@ cudaq-pulse-tools distribution, which an installed cudaq-pulse requires at
 its own version, and whose ``--version`` must print it. GPU simulation is set
 up once a CUDA extra is installed or ``CUDAQ_PULSE_CUDA`` or
 ``CUDM_RUNTIME_LIB`` is set; then it must work too, so that a driver too old
-for the extra, or both extras installed, exits non-zero.
+for the extra, or both extras installed, exits non-zero. ``--json`` prints the
+same report as one JSON object, a key for each line, with the same exit code.
 ``--system FILE`` instead loads a system file (``QuantumSystem.as_dict()``) with
 ``pulse.QuantumSystem.load(FILE)``, prints each problem of its definition as
 ``FILE:LINE:COLUMN: error: PATH: MESSAGE``, or with ``--json`` as one JSON
@@ -60,7 +62,23 @@ def _distribution(name: str) -> importlib.metadata.Distribution | None:
         return None
 
 
-def _check_driver(write: Callable[[str], None], version: str | None) -> str | None:
+class _Report:
+    """The installation report. Each field is kept under its key for ``--json``
+    and written as the text lines made from the same value; ``write`` is
+    ``None`` for ``--json``."""
+
+    def __init__(self, write: Callable[[str], None] | None) -> None:
+        self._write = write
+        self.fields: dict[str, Any] = {}
+
+    def add(self, key: str, value: Any, *lines: str) -> None:
+        self.fields[key] = value
+        if self._write is not None:
+            for line in lines:
+                self._write(line)
+
+
+def _check_driver(report: _Report, version: str | None) -> str | None:
     """Locate and run cudaq-pulse-opt; return an error message on failure.
 
     An installed cudaq-pulse needs the cudaq-pulse-tools distribution of its
@@ -73,7 +91,11 @@ def _check_driver(write: Callable[[str], None], version: str | None) -> str | No
     heading = f"MLIR driver ({command})"
     on_path = shutil.which(command)
     if version is None:
-        write(f"{heading}: {on_path or 'not on PATH'} (source or build tree; not checked)")
+        report.add(
+            "mlir_driver",
+            {"ok": True, "checked": False, "path": on_path, "error": None},
+            f"{heading}: {on_path or 'not on PATH'} (source or build tree; not checked)",
+        )
         return None
     install = f"pip install {tools}=={version}"
     driver = _distribution(tools)
@@ -99,8 +121,12 @@ def _check_driver(write: Callable[[str], None], version: str | None) -> str | No
             )
     if error is not None or executable is None:
         error = error or f"{command} has no executable"
-        write(f"{heading}: FAILED")
-        write(f"  {error}")
+        report.add(
+            "mlir_driver",
+            {"ok": False, "checked": True, "path": None, "error": error},
+            f"{heading}: FAILED",
+            f"  {error}",
+        )
         return error
     import re
     import subprocess
@@ -132,14 +158,33 @@ def _check_driver(write: Callable[[str], None], version: str | None) -> str | No
         else:
             llvm = printed.group(2)
     if failure is not None:
-        write(f"{heading}: FAILED")
-        write(f"  {failure}")
+        report.add(
+            "mlir_driver",
+            {"ok": False, "checked": True, "path": str(executable), "error": failure},
+            f"{heading}: FAILED",
+            f"  {failure}",
+        )
         return failure
-    write(f"{heading}: {version} (LLVM {llvm}) at {executable}")
+    notes = []
     if on_path is None:
-        write(f"  not on PATH; add {executable.parent} to PATH to run it by name")
+        notes.append(f"not on PATH; add {executable.parent} to PATH to run it by name")
     elif Path(on_path).resolve() != executable:
-        write(f"  PATH runs another {command} first: {on_path}")
+        notes.append(f"PATH runs another {command} first: {on_path}")
+    report.add(
+        "mlir_driver",
+        {
+            "ok": True,
+            "checked": True,
+            "version": version,
+            "llvm": llvm,
+            "path": str(executable),
+            "on_path": on_path,
+            "notes": notes,
+            "error": None,
+        },
+        f"{heading}: {version} (LLVM {llvm}) at {executable}",
+        *(f"  {note}" for note in notes),
+    )
     return None
 
 
@@ -187,30 +232,37 @@ def _check_cpu_simulation() -> str | None:
     return None
 
 
-def _context_budget(write: Callable[[str], None]) -> bool:
-    """Print the shared MLIR context limits; return False if they are invalid."""
+def _context_budget(report: _Report) -> bool:
+    """Report the shared MLIR context limits; return False if they are invalid."""
     from ._native import _cudaq_pulse_native as native
 
     try:
         modules, words = native.shared_context_budget()
     except ValueError as error:
-        write("MLIR context reuse: INVALID")
-        write(f"  {error}")
+        report.add(
+            "mlir_context",
+            {"ok": False, "error": str(error)},
+            "MLIR context reuse: INVALID",
+            f"  {error}",
+        )
         return False
     sources = [
         f"{name}={os.environ[name]}"
         for name in ("CUDAQ_PULSE_CONTEXT_MAX_MODULES", "CUDAQ_PULSE_CONTEXT_MAX_WORDS")
         if os.environ.get(name)
     ]
-    write(
+    report.add(
+        "mlir_context",
+        {"ok": True, "max_modules": modules, "max_words": words, "sources": sources},
         f"MLIR context reuse: up to {modules} modules or {words} packed words per "
-        f"context ({', '.join(sources) if sources else 'defaults'})"
+        f"context ({', '.join(sources) if sources else 'defaults'})",
     )
     return True
 
 
-def _kernel_settings(write: Callable[[str], None]) -> bool:
-    """Print the process quantum system and cache size; return False if either is invalid."""
+def _kernel_settings(report: _Report) -> bool:
+    """Report the quantum systems, backends, process quantum system and cache size;
+    return False if the process quantum system or the cache size is invalid."""
     from . import backends
     from .kernel._kernel import CACHE_SIZE_ENV, _cache_size
     from .quantum_systems._registry import (
@@ -220,37 +272,65 @@ def _kernel_settings(write: Callable[[str], None]) -> bool:
     )
 
     ok = True
-    write(f"Quantum systems available: {', '.join(available_quantum_systems())}")
-    write(f"Controller backends installed: {', '.join(backends.available()) or 'none'}")
+    systems = list(available_quantum_systems())
+    report.add("quantum_systems", systems, f"Quantum systems available: {', '.join(systems)}")
+    installed = list(backends.available())
+    report.add(
+        "controller_backends",
+        installed,
+        f"Controller backends installed: {', '.join(installed) or 'none'}",
+    )
     if not os.environ.get(ENV_VAR):
-        write(
+        report.add(
+            "process_quantum_system",
+            {"ok": True, "name": None},
             f"Process quantum system: none ({ENV_VAR} is not set; "
-            "kernels run on their qudits' quantum system)"
+            "kernels run on their qudits' quantum system)",
         )
     else:
         try:
             quantum_system = current_quantum_system()
         except Exception as error:
-            write("Process quantum system: INVALID")
-            write(f"  {error}")
+            report.add(
+                "process_quantum_system",
+                {"ok": False, "error": str(error)},
+                "Process quantum system: INVALID",
+                f"  {error}",
+            )
             ok = False
         else:
-            write(
+            qudits = len(quantum_system.layout)
+            report.add(
+                "process_quantum_system",
+                {
+                    "ok": True,
+                    "name": quantum_system.name,
+                    "source": quantum_system.source,
+                    "qudits": qudits,
+                },
                 f"Process quantum system: {quantum_system.name} "
-                f"({quantum_system.source}, {_count(len(quantum_system.layout), 'qudit')})"
+                f"({quantum_system.source}, {_count(qudits, 'qudit')})",
             )
     try:
         size = _cache_size(None)
     except ValueError as error:
-        write("Kernel cache: INVALID")
-        write(f"  {error}")
+        report.add(
+            "kernel_cache",
+            {"ok": False, "error": str(error)},
+            "Kernel cache: INVALID",
+            f"  {error}",
+        )
         return False
     source = (
         f"{CACHE_SIZE_ENV}={os.environ[CACHE_SIZE_ENV]}"
         if os.environ.get(CACHE_SIZE_ENV)
         else "default"
     )
-    write(f"Kernel cache: {size} specializations per kernel ({source})")
+    report.add(
+        "kernel_cache",
+        {"ok": True, "size": size, "source": source},
+        f"Kernel cache: {size} specializations per kernel ({source})",
+    )
     return ok
 
 
@@ -265,23 +345,28 @@ def _installed_extras() -> list[str]:
     return installed
 
 
-def _report_libraries(major: int, write: Callable[[str], None]) -> None:
-    write(f"  CUDA {major} libraries:")
+def _report_libraries(major: int, report: _Report) -> None:
     libraries = gpu._CUDA_WHEEL_LIBRARIES[major]
     found, _ = gpu._locate_cuda_wheel_libraries(libraries, gpu._installed_package_roots)
     by_name = {path.name: path for path in found}
+    values: dict[str, dict[str, str | None]] = {}
+    lines = [f"  CUDA {major} libraries:"]
     for relative in libraries:
         name = relative.rsplit("/", 1)[1]
         path = by_name.get(name)
         if path is None:
-            write(f"    {name:<24} not installed as a Python package")
+            values[name] = {"path": None, "error": None}
+            lines.append(f"    {name:<24} not installed as a Python package")
             continue
         try:
             ctypes.CDLL(str(path), mode=ctypes.RTLD_LOCAL)
         except OSError as error:
-            write(f"    {name:<24} FAILED: {error}")
+            values[name] = {"path": str(path), "error": str(error)}
+            lines.append(f"    {name:<24} FAILED: {error}")
         else:
-            write(f"    {name:<24} {path}")
+            values[name] = {"path": str(path), "error": None}
+            lines.append(f"    {name:<24} {path}")
+    report.add("cuda_libraries", {"cuda_major": major, "libraries": values}, *lines)
 
 
 def _gpu_setup() -> str | None:
@@ -306,18 +391,31 @@ def _gpu_hint() -> str:
     return f"To enable GPU simulation{where}: {extras}."
 
 
-def _diagnose_gpu(write: Callable[[str], None]) -> gpu.GpuRuntimeError | None:
-    """Print the GPU path step by step; return its outcome (``None`` if usable)."""
+def _diagnose_gpu(report: _Report) -> gpu.GpuRuntimeError | None:
+    """Report the GPU path step by step; return its outcome (``None`` if usable)."""
     built = sorted(_build_config.GPU_RUNTIME_LIBRARIES)
-    write(f"GPU runtime built in: {'yes' if _build_config.GPU_RUNTIME_ENABLED else 'no'}")
-    for major in built:
-        write(
-            f"  CUDA {major}: {_build_config.GPU_RUNTIME_LIBRARIES[major]} "
-            f"(CUDA {_build_config.CUDA_VERSIONS.get(major, '?')}, "
-            f"cuDensityMat {_build_config.CUDENSITYMAT_VERSIONS.get(major, '?')})"
-        )
+    runtimes = {
+        str(major): {
+            "library": _build_config.GPU_RUNTIME_LIBRARIES[major],
+            "cuda": _build_config.CUDA_VERSIONS.get(major, "?"),
+            "cudensitymat": _build_config.CUDENSITYMAT_VERSIONS.get(major, "?"),
+        }
+        for major in built
+    }
+    report.add(
+        "gpu_runtime",
+        {"built_in": bool(_build_config.GPU_RUNTIME_ENABLED), "runtimes": runtimes},
+        f"GPU runtime built in: {'yes' if _build_config.GPU_RUNTIME_ENABLED else 'no'}",
+        *(
+            f"  CUDA {major}: {runtime['library']} "
+            f"(CUDA {runtime['cuda']}, cuDensityMat {runtime['cudensitymat']})"
+            for major, runtime in runtimes.items()
+        ),
+    )
     extras = _installed_extras()
-    write(f"CUDA extra installed: {', '.join(extras) if extras else 'none'}")
+    report.add(
+        "cuda_extra", extras, f"CUDA extra installed: {', '.join(extras) if extras else 'none'}"
+    )
 
     if _build_config.GPU_RUNTIME_ENABLED and sys.platform.startswith("linux"):
         try:
@@ -325,32 +423,52 @@ def _diagnose_gpu(write: Callable[[str], None]) -> gpu.GpuRuntimeError | None:
         except gpu.GpuRuntimeError:
             pass
         else:
-            _report_libraries(major, write)
+            _report_libraries(major, report)
 
     if sys.platform.startswith("linux"):
         driver = gpu._driver_version()
-        write(
+        cuda = gpu._format_cuda_version(driver) if driver is not None else None
+        report.add(
+            "nvidia_driver",
+            {"cuda": cuda},
             "NVIDIA driver: "
             + (
-                f"supports CUDA {gpu._format_cuda_version(driver)}"
-                if driver is not None
+                f"supports CUDA {cuda}"
+                if cuda is not None
                 else "not found (libcuda.so.1 is not loadable)"
-            )
+            ),
         )
 
     try:
         runtime = gpu.require_gpu_runtime()
     except gpu.GpuRuntimeError as error:
         set_up = _gpu_setup() is not None
-        write(
-            f"GPU simulation: {'unavailable' if set_up else 'not set up'} ({type(error).__name__})"
+        status = "unavailable" if set_up else "not set up"
+        advice = None if set_up else _gpu_hint()
+        report.add(
+            "gpu_simulation",
+            {
+                "status": status,
+                "error_class": type(error).__name__,
+                "error": str(error),
+                "advice": advice,
+            },
+            f"GPU simulation: {status} ({type(error).__name__})",
+            f"  {error}",
+            *([f"  {advice}"] if advice is not None else []),
         )
-        write(f"  {error}")
-        if not set_up:
-            write(f"  {_gpu_hint()}")
         return error
-    write(f"GPU simulation: ready, CUDA {runtime.cuda_major} runtime {runtime.path}")
-    write(f"  devices: {runtime.device_count}")
+    report.add(
+        "gpu_simulation",
+        {
+            "status": "ready",
+            "cuda_major": runtime.cuda_major,
+            "runtime": str(runtime.path),
+            "devices": runtime.device_count,
+        },
+        f"GPU simulation: ready, CUDA {runtime.cuda_major} runtime {runtime.path}",
+        f"  devices: {runtime.device_count}",
+    )
     return None
 
 
@@ -560,7 +678,10 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         "problem, its controllers and links, and whether their backends are installed",
     )
     parser.add_argument(
-        "--json", action="store_true", help="with --system, print the report as JSON"
+        "--json",
+        action="store_true",
+        help="print the report as one JSON object (the installation report, or with "
+        "--system the system file's)",
     )
     parser.add_argument(
         "--project",
@@ -575,8 +696,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     stream = out if out is not None else sys.stdout
     if (args.yes or args.project is not None) and not args.setup_editor:
         parser.error("--yes and --project apply to --setup-editor")
-    if args.json and args.system is None:
-        parser.error("--json applies to --system")
+    if args.json and args.setup_editor:
+        parser.error("--json does not apply to --setup-editor")
     if args.system is not None:
         return _check_system(args.system, args.json, lambda line: print(line, file=stream))
     if args.setup_editor:
@@ -595,6 +716,27 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     def write(line: str) -> None:
         print(line, file=stream)
 
+    report = _Report(None if args.json else write)
+    code = _installation_report(
+        report, allow_no_gpu=args.allow_no_gpu, expect_no_device=args.expect_no_device
+    )
+    if args.json:
+        import json
+
+        write(json.dumps({**report.fields, "exit_code": code}, indent=2, default=str))
+    return code
+
+
+def _installation_report(report: _Report, *, allow_no_gpu: bool, expect_no_device: bool) -> int:
+    """Fill *report* with the installation report; return the exit code."""
+
+    def result(line: str) -> None:
+        report.add(
+            "result",
+            {"ok": line.startswith("Result: OK"), "message": line.removeprefix("Result: ")},
+            line,
+        )
+
     package = _distribution(_DISTRIBUTION)
     if package is not None:
         version = package.version
@@ -602,54 +744,65 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
         from . import __version__
 
         version = f"{__version__} (not installed as a distribution; source or build tree)"
-    write(f"cudaq-pulse {version}")
-    write(
-        f"Python {platform.python_version()} ({sys.implementation.name}) on "
+    report.add("cudaq_pulse", version, f"cudaq-pulse {version}")
+    python = (
+        f"{platform.python_version()} ({sys.implementation.name}) on "
         f"{platform.system()} {platform.machine()}"
     )
+    report.add("python", python, f"Python {python}")
     wheel = package.read_text("WHEEL") if package is not None else None
     if wheel:
         tags = [
             line.split(":", 1)[1].strip() for line in wheel.splitlines() if line.startswith("Tag:")
         ]
-        write(f"Wheel tags: {', '.join(tags) or 'unknown'}")
+        report.add("wheel_tags", tags, f"Wheel tags: {', '.join(tags) or 'unknown'}")
     else:
-        write("Wheel tags: none (not installed from a wheel)")
+        report.add("wheel_tags", None, "Wheel tags: none (not installed from a wheel)")
 
     compiler_error = _check_compiler()
-    write(f"Compiler (MLIR JIT): {'ok' if compiler_error is None else 'FAILED'}")
-    if compiler_error is not None:
-        write(f"  {compiler_error}")
-    if not _context_budget(write) and compiler_error is None:
+    report.add(
+        "compiler",
+        {"ok": compiler_error is None, "error": compiler_error},
+        f"Compiler (MLIR JIT): {'ok' if compiler_error is None else 'FAILED'}",
+        *([f"  {compiler_error}"] if compiler_error is not None else []),
+    )
+    if not _context_budget(report) and compiler_error is None:
         compiler_error = "invalid MLIR context limits"
-    if not _kernel_settings(write) and compiler_error is None:
+    if not _kernel_settings(report) and compiler_error is None:
         compiler_error = "invalid kernel settings"
-    driver_error = _check_driver(write, None if package is None else package.version)
+    driver_error = _check_driver(report, None if package is None else package.version)
     if compiler_error is None:
         cpu_error = _check_cpu_simulation()
-        write(f"CPU simulation (NumPy reference): {'ok' if cpu_error is None else 'FAILED'}")
-        if cpu_error is not None:
-            write(f"  {cpu_error}")
+        report.add(
+            "cpu_simulation",
+            {"checked": True, "ok": cpu_error is None, "error": cpu_error},
+            f"CPU simulation (NumPy reference): {'ok' if cpu_error is None else 'FAILED'}",
+            *([f"  {cpu_error}"] if cpu_error is not None else []),
+        )
     else:
         cpu_error = None
-        write("CPU simulation (NumPy reference): not checked (the compiler does not work)")
+        report.add(
+            "cpu_simulation",
+            {"checked": False, "ok": None, "error": None},
+            "CPU simulation (NumPy reference): not checked (the compiler does not work)",
+        )
 
-    outcome = _diagnose_gpu(write)
+    outcome = _diagnose_gpu(report)
     if compiler_error is not None:
         settings = compiler_error.startswith("invalid ")
-        write(f"Result: FAILED, {compiler_error if settings else 'the compiler does not work'}.")
+        result(f"Result: FAILED, {compiler_error if settings else 'the compiler does not work'}.")
         return 1
     if driver_error is not None:
-        write("Result: FAILED, cudaq-pulse-opt does not work.")
+        result("Result: FAILED, cudaq-pulse-opt does not work.")
         return 1
     if cpu_error is not None:
-        write("Result: FAILED, CPU simulation does not work.")
+        result("Result: FAILED, CPU simulation does not work.")
         return 1
     return _exit_code(
         outcome,
-        allow_no_gpu=args.allow_no_gpu,
-        expect_no_device=args.expect_no_device,
-        write=write,
+        allow_no_gpu=allow_no_gpu,
+        expect_no_device=expect_no_device,
+        write=result,
     )
 
 

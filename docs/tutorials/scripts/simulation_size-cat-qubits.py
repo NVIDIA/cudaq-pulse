@@ -12,44 +12,31 @@ the page, not this file.
 import math
 
 import cudaq_pulse as pulse
-from cudaq_pulse.quantum_systems import (
-    MicrowaveDrive,
-    OscillatorModel,
-    PhysicalQudit,
-    ResidualZZ,
-    SimulationModel,
-)
+from cudaq_pulse.quantum_systems.cat import CatModel
 
-
-def mode_and_ancilla(levels):
-    """A storage mode cut off at *levels* and a two-level ancilla."""
-    return pulse.quantum_system(
-        name="mode-and-ancilla",
-        qudits={
-            0: PhysicalQudit(
-                0,
-                4.0e9,
-                1000.0,
-                2000.0,
-                label="storage",
-                drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-            ),
-            1: PhysicalQudit(
-                1,
-                5.0e9,
-                50.0,
-                30.0,
-                anharmonicity_hz=-200.0e6,
-                label="ancilla",
-                drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-            ),
-        },
-        residual_zz=[ResidualZZ((0, 1), 1.0e6)],
-        model=OscillatorModel(levels={0: levels, 1: 2}),
-    )
-
-
+system = pulse.quantum_system("cat_chain:2")
+model = system.model
+assert isinstance(model, CatModel)
+names = {q.index: q.label for q in system.physical_qudits.values()}
 quarter_ns, wait_ns = 20.0, 480.0
+# A quarter turn of the ancilla: amplitude times scale times time.
+scale = system.drive_amplitude_scale(system.qudit("A01").index)
+quarter_rate = (math.pi / 2) / quarter_ns / scale
+
+
+def with_storage_levels(levels, buffer="modeled"):
+    """cat_chain:2 with the storage C0 cut off at *levels*."""
+    model = system.model
+    assert isinstance(model, CatModel)
+    kept = {q: model.levels_of(q) for q in system.physical_qudits}
+    return system.replace(
+        model=CatModel(
+            cats=model.cats,
+            photons=model.photons,
+            levels={**kept, 0: levels},
+            buffer=buffer,
+        )
+    )
 
 
 @pulse.kernel
@@ -57,7 +44,7 @@ def check(mode, aux):
     s = get_drive_line(mode)
     d = get_drive_line(aux)
     r = get_readout_line(aux)
-    quarter = square(quarter_ns * pulse.ns, (math.pi / 2) / quarter_ns)
+    quarter = square(quarter_ns * pulse.ns, quarter_rate)
 
     drive(s, square(40 * pulse.ns, 0.05))
     drive(d, quarter)
@@ -68,11 +55,7 @@ def check(mode, aux):
     readout(r, square(200 * pulse.ns, 0.05))
 
 
-system = mode_and_ancilla(20)
-names = {q.index: q.label for q in system.physical_qudits.values()}
-program = check.lower(system.qudit("storage"), system.qudit("ancilla"))
-model = system.model
-assert isinstance(model, SimulationModel)
+program = check.lower(system.qudit("C0"), system.qudit("A01"))
 dims = [model.levels_of(q) for q in program.qudits]
 dimension = math.prod(dims)
 
@@ -80,8 +63,42 @@ print([names[q] for q in program.qudits], dims)
 print(dimension, "dimensions,", 16 * dimension**2 / 1e6, "MB")
 
 # Prints:
-#   ['storage', 'ancilla'] [20, 2]
+#   ['C0', 'A01'] [20, 2]
 #   40 dimensions, 0.0256 MB
+
+
+control, photons = system.couplings[0].control, model.photons
+assert control is not None and isinstance(photons, float)  # one cat, one size
+g2_hz = control(1.0)  # the pump at amplitude 1
+# eps / 2 pi at amplitude 1
+drive_hz = system.drive_amplitude_scale(system.qudit("B0").index) / 2 / (2 * math.pi) * 1e9
+buffer_amplitude = -photons * g2_hz / drive_hz
+
+
+@pulse.kernel
+def hold(mode, buffer, pump: float, buffer_drive: float, duration):
+    mode_line, buffer_line = get_drive_line(mode), get_drive_line(buffer)
+    pump_line = get_coupling_line(mode, buffer)
+    sync(mode_line, buffer_line, pump_line)
+    drive(pump_line, square(duration, pump), tone=pump_line.tone)
+    drive(buffer_line, square(duration, buffer_drive))
+
+
+c0, b0 = system.qudit("C0"), system.qudit("B0")
+held = hold.lower(c0, b0, 1.0, buffer_amplitude, 200 * pulse.ns)
+held_dims = [model.levels_of(q) for q in held.qudits]
+print("buffer modeled:", [names[q] for q in held.qudits], held_dims)
+
+reduced = with_storage_levels(20, buffer="eliminated")
+r0, r1 = reduced.qudit("C0"), reduced.qudit("B0")
+eliminated = pulse.simulate(
+    hold, r0, r1, 1.0, buffer_amplitude, 200 * pulse.ns
+)
+print("buffer eliminated:", list(eliminated.dims))
+
+# Prints:
+#   buffer modeled: ['C0', 'B0'] [20, 4]
+#   buffer eliminated: [20]
 
 
 # %% How many steps
@@ -98,16 +115,14 @@ def reads(aux, n: int):
     r = get_readout_line(aux)
     d = get_drive_line(aux)
     for _ in range(n):
-        drive(
-            d, square(quarter_ns * pulse.ns, (math.pi / 2) / quarter_ns)
-        )
+        drive(d, square(quarter_ns * pulse.ns, quarter_rate))
         sync(d, r)
         readout(r, square(200 * pulse.ns, 0.05))
         sync(d, r)
 
 
 for n in (1, 2, 3):
-    every = pulse.simulate(reads, system.qudit("ancilla"), n)
+    every = pulse.simulate(reads, system.qudit("A01"), n)
     print(n, "readouts:", len(every.branches), "branches")
 
 # Prints:
@@ -123,12 +138,12 @@ import time
 @pulse.kernel
 def displace(mode):
     line = get_drive_line(mode)
-    drive(line, square(40 * pulse.ns, 0.05))
+    drive(line, square(40 * pulse.ns, 0.4))
     wait(line, 250 * pulse.ns)
 
 
 for levels in (10, 20, 40, 80):
-    mode = mode_and_ancilla(levels).qudit("storage")
+    mode = with_storage_levels(levels).qudit("C0")
     started = time.perf_counter()
     pulse.simulate(displace, mode)
     seconds = time.perf_counter() - started

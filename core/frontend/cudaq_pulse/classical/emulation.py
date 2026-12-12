@@ -209,11 +209,42 @@ def serve_udp(
     import socket
 
     by_key = _by_dispatch_key(functions, dispatch_keys or {})
+    # Each function's handler, else its body.
+    served: dict[str, Callable[..., Any]] = {}
+    for fn in functions:
+        handler = handlers.get(fn.name) or handlers.get(fn.base_name) or fn.implementation
+        if handler is None:
+            raise NotFoundError(
+                f"classical function {fn.base_name!r} is external and has no handler; pass "
+                f"serve_udp(..., {{{fn.base_name!r}: handler}})"
+            )
+        served[fn.name] = handler
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind((host, port))
     sock.settimeout(0.05)
     running = threading.Event()
     running.set()
+
+    def answer(data: bytes) -> bytes | None:
+        """The datagram that answers *data*: the answer and the service's
+        time, or a status that says the request was not served. None for a
+        datagram too short to be a request."""
+        if len(data) < wire.HEADER_BYTES:
+            return None
+        _, key, length, request_id, timestamp = wire._REQUEST.unpack_from(data)
+        try:
+            fn = _served(by_key, key, length, data)
+            args = wire.decode_request(fn, data, key)[2]
+        except Exception:
+            return wire._status_answer(request_id, timestamp, _BAD_REQUEST)
+        try:
+            reply, service_ns = _reply(fn, served[fn.name], args, request_id, timestamp)
+        except Exception:
+            import traceback
+
+            traceback.print_exc()
+            return wire._status_answer(request_id, timestamp, _INTERNAL_ERROR)
+        return reply + _TIMING.pack(_TIMING_TAG, service_ns)
 
     def loop() -> None:
         while running.is_set():
@@ -223,12 +254,9 @@ def serve_udp(
                 continue
             except OSError:
                 return
-            key, length = struct.unpack_from("<II", data, 4)
-            fn = _served(by_key, key, length, data)
-            request_id, timestamp, args = wire.decode_request(fn, data, key)
-            handler = handlers.get(fn.name) or handlers[fn.base_name]
-            reply, service_ns = _reply(fn, handler, args, request_id, timestamp)
-            sock.sendto(reply + _TIMING.pack(_TIMING_TAG, service_ns), peer)
+            reply = answer(data)
+            if reply is not None:
+                sock.sendto(reply, peer)
 
     thread = threading.Thread(target=loop, daemon=True)
     thread.start()
@@ -306,6 +334,10 @@ def device_call_text(lowered: Any) -> str:
 # What serve_udp sends after an answer: the tag 'CUQT' and the service's time in ns.
 _TIMING = struct.Struct("<IQ")
 _TIMING_TAG = 0x43555154
+# The statuses of an answer to a request a server cannot serve: one it cannot
+# read, and one whose handler failed (the CUDA-Q realtime wire's).
+_BAD_REQUEST = 2
+_INTERNAL_ERROR = 3
 
 
 class UdpChannel:
@@ -551,8 +583,18 @@ def emulate(
         traces: list[CallTrace] = []
         seen: dict[tuple[int, tuple[int, ...]], tuple[int, float]] = {}
         while True:
-            entries = [[index, *iteration, k] for (index, iteration), k in path]
+            # A window of the program (see bind_call) numbers its readouts and
+            # calls from its bases, and is given only its own measurements.
+            readouts, calls_before = module.window_bases()
+            entries = []
+            for (index, iteration), k in reversed(path):
+                if index < readouts:
+                    break
+                entries.append([index - readouts, *iteration, k])
+            entries.reverse()
             found = module.next_measurement(entries)
+            if found is not None:
+                found = (found[0] + readouts, *found[1:])
             call = module.next_call(entries)
             measure_at = math.inf if found is None else found[4]
             call_at = math.inf if call is None else call[1]
@@ -562,13 +604,18 @@ def emulate(
                 link = machine.link(fn.link)
                 # The answer is in time if it arrives the link's feedback
                 # time before it is due, so the pulses that use it can.
-                budget = due_ns[index] - link.feedback_ns
-                known = {key: k for key, k in path}
+                budget = due_ns[calls_before + index] - link.feedback_ns
+                if readouts:
+                    arguments = [
+                        (kind, r + readouts if kind == 0 else r, it, v)
+                        for kind, r, it, v in arguments
+                    ]
+                known = dict(path[len(path) - len(entries) :])
                 point = None
                 if iq_model is not None and takes_iq(fn):
                     model = iq_model
                     drives = {
-                        (i, tuple(it)): (f, a, s)
+                        (i + readouts, tuple(it)): (f, a, s)
                         for i, it, f, a, s in module.readout_drives(entries)
                     }
 
@@ -589,7 +636,7 @@ def emulate(
                     traces.append(
                         CallTrace(callee, start, fn.nominal_latency_ns, budget, True, (), value)
                     )
-                    module = module.bind_call(index, [float(value)], *schedule_args)
+                    module = module.bind_call(index, [float(value)], *schedule_args, entries)
                     continue
                 request = wire.encode_request(fn, inputs, request_id, dispatch_key=keys[callee])
                 answer_bytes, service_ns = call_service(fn, request)
@@ -618,7 +665,7 @@ def emulate(
                 traces.append(CallTrace(callee, start, latency, budget, in_time, inputs, answer))
                 if not answered:
                     result._sent.append((len(result.calls), len(traces) - 1))
-                    module = module.bind_call(index, [], *schedule_args)
+                    module = module.bind_call(index, [], *schedule_args, entries)
                     continue
                 has_timeout = timeout >= 0 or fn.timeout_ns is not None
                 if not ready:
@@ -629,7 +676,7 @@ def emulate(
                     values = _answer_values(fn, answer)
                     if has_timeout:
                         values = [1.0, *values] if in_time else [0.0] * (1 + len(values))
-                module = module.bind_call(index, values, *schedule_args)
+                module = module.bind_call(index, values, *schedule_args, entries)
                 continue
             if found is None:
                 break

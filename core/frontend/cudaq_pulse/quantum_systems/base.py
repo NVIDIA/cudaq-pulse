@@ -913,13 +913,16 @@ class PhysicalQudit(_QuditFields):
     (``TransmonModel``).
     ``t1_us`` and ``t2_star_us`` are its T1 and Ramsey T2* in microseconds
     (0 is no decay), which the simulator applies by the law of a ladder
-    (level n decays to n - 1 at n / T1). A qudit may instead state them per
-    transition, both as mappings: ``t1_us={(1, 0): 50.0, (2, 1): 100.0}``
+    (level n decays to n - 1 at n / T1). A T2* (or ``t2_echo_us``) given as
+    a number and longer than 2 T1 is accepted, as a measured value may be
+    within its error, and simulated as 2 T1: no pure dephasing. A qudit may
+    instead state them per transition, both as mappings: ``t1_us={(1, 0): 50.0, (2, 1): 100.0}``
     gives each transition ``(from, to)`` its time (population moves from
     ``from`` to ``to`` at 1 / T; an upward rate is an entry like any other),
     and ``t2_star_us={(0, 1): 30.0, (1, 2): 20.0}`` gives each level pair
-    ``(lower, upper)`` the T2* of its coherence; ``t2_echo_us`` may be such
-    a mapping too. The simulator then applies exactly what is stated, a
+    ``(lower, upper)`` the T2* of its coherence, where a T2* longer than the
+    decays out of its two levels allow is an error; ``t2_echo_us`` may be
+    such a mapping too. The simulator then applies exactly what is stated, a
     group of levels that states every pair among them shares its noise, and
     a pair not stated dephases through the stated pairs that join its
     levels (the quantum systems guide, "Stating decay per transition").

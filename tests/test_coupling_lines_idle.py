@@ -13,6 +13,8 @@ from cudaq_pulse.ops import (
     drive,
     get_coupling_line,
     get_drive_line,
+    get_readout_line,
+    readout,
     square,
     sync,
     wait,
@@ -235,7 +237,7 @@ def test_a_coupling_line_with_no_pulse_leaves_the_gaps_as_they_are():
     assert with_line == without and len(with_line[0]) > 1
 
 
-def test_a_fill_does_not_fetch_a_coupling_line():
+def test_a_fill_does_not_drive_a_coupling_line_at_baseband():
     @pulse.kernel
     def tuning_fill(qudit, window):
         drive(get_coupling_line(qudit), square(window, 0.1))
@@ -252,8 +254,8 @@ def test_a_fill_does_not_fetch_a_coupling_line():
     with pytest.raises(pulse.CompilationError) as raised:
         compiled.replace_idle(_rule(tuning_fill)).lower(A, D)
     message = str(raised.value)
-    assert "fill tuning_fill() fetches a coupling line" in message
-    assert "drives and waits on drive lines, each at that line's tone" in message
+    assert "fill tuning_fill() drives a coupling line at baseband" in message
+    assert "a fill plays on drive lines and its own qudit's readout line" in message
 
 
 def test_a_readout_and_a_coupling_pulse_each_end_a_window_of_the_qudit():
@@ -323,3 +325,108 @@ def test_a_coupling_pulse_in_an_arm_of_a_branch_leaves_its_windows_alone():
     reports = _reports(_idled(armed))
     assert [row[:4] for row in reports] == [(0, 40, 300, False), (0, 500, 1100, False)]
     assert {row[5] for row in reports} == {"left alone: in or next to an arm of a branch"}
+
+
+@pulse.kernel
+def coupled_branch(a, d):
+    """a is read out, d's coupling line plays, then a is flipped on the
+    outcome: a's idle ends where that branch begins."""
+    da, dd = get_drive_line(a), get_drive_line(d)
+    ra = get_readout_line(a)
+    cd = get_coupling_line(d)
+    sync(da, ra)
+    m = readout(ra, square(200, 0.05))
+    sync(da, dd, ra, cd)
+    drive(cd, square(1000, 0.1))
+    sync(da, dd, ra, cd)
+    if m:
+        drive(da, square(40, 0.2))
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_a_drive_only_fill_before_a_branch_in_a_program_with_a_coupling_line_compiles(schedule):
+    # As it always did: the window is left alone.
+    compiled = pulse.compile(coupled_branch, quantum_system=QS, schedule=schedule)
+    rule = pulse.IdleReplacement(echo, threshold=100, qudits=[A])
+    program = compiled.replace_idle(rule).lower(A, D)
+    assert [(w.qudit, w.start, w.end, w.result) for w in program.idle_windows] == [
+        (0, 200, 1200, "left alone: in or next to an arm of a branch")
+    ]
+    assert program.mlir() == compiled.lower(A, D).mlir()
+
+
+@pulse.kernel
+def coupled(a, d):
+    da, dd = get_drive_line(a), get_drive_line(d)
+    ra = get_readout_line(a)
+    cd = get_coupling_line(d)
+    drive(da, square(40, 0.1))
+    drive(dd, square(40, 0.1))
+    sync(da, dd, ra, cd)
+    drive(dd, square(1000, 0.1))
+    sync(da, dd, ra, cd)
+    drive(cd, square(400, 0.1))
+    sync(da, dd, ra, cd)
+    drive(da, square(40, 0.1))
+
+
+@pulse.kernel
+def reads_out(qudit, window):
+    line = get_drive_line(qudit)
+    ro = get_readout_line(qudit)
+    sync(line, ro)
+    readout(ro, square(200, 0.05))
+    sync(line, ro)
+
+
+@pulse.kernel
+def waits_on_its_readout_line(qudit, window):
+    line = get_drive_line(qudit)
+    ro = get_readout_line(qudit)
+    sync(line, ro)
+    wait(ro, 20)
+    sync(line, ro)
+    drive(line, square(40, 0.1))
+
+
+def test_a_reading_fill_in_a_program_with_a_coupling_line_leaves_its_window_alone():
+    # Where the kernel acts on its own readouts is read from the
+    # controller's program, which such a program does not have yet; a fill
+    # that only waits on its readout line is written.
+    compiled = pulse.compile(coupled, quantum_system=QS)
+    plain = compiled.lower(A, D)
+    program = compiled.replace_idle(pulse.IdleReplacement(reads_out, threshold=100, qudits=[A]))
+    rows = [w.result for w in program.lower(A, D).idle_windows]
+    assert rows[0] == (
+        "left alone: reads_out() reads out, and the program holds a coupling line: where the "
+        "kernel acts on its own readouts is read from the controller's program, which such a "
+        "program does not have yet"
+    )
+    assert program.lower(A, D).mlir() == plain.mlir()
+    waiting = compiled.replace_idle(
+        pulse.IdleReplacement(waits_on_its_readout_line, threshold=100, qudits=[A])
+    ).lower(A, D)
+    assert not any("coupling line" in w.result for w in waiting.idle_windows)
+
+
+@pulse.classical(max_latency_ns=0, link="host")
+def note(value: int) -> None: ...
+
+
+@pulse.kernel
+def sends(qudit, window):
+    line = get_drive_line(qudit)
+    drive(line, square(40, 0.1))
+    note.submit(2)
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
+def test_a_fill_that_sends_a_request_in_a_program_with_a_coupling_line_is_refused(schedule):
+    # By the compiler, as any classical call beside a coupling line is.
+    from cudaq_pulse.classical import Link
+
+    machine = pulse.ControlSystem(links={"host": Link(fixed_ns=100)})
+    compiled = pulse.compile(coupled, quantum_system=QS, schedule=schedule, control_system=machine)
+    rule = pulse.IdleReplacement(sends, threshold=100, qudits=[A])
+    with pytest.raises(pulse.PulseError, match="cannot hold a classical call"):
+        compiled.replace_idle(rule).lower(A, D)

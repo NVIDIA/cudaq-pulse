@@ -1341,6 +1341,27 @@ class _Options(TypedDict, total=False):
     name: str | None
 
 
+def _check_options(decorator: str, options: Mapping[str, Any]) -> None:
+    """Refuse the options of *decorator* (``@pulse.classical`` or
+    ``@pulse.classical.external``) that ``ClassicalFunction`` would refuse
+    with Python's message about its constructor: an option it does not have,
+    or no ``max_latency_ns``."""
+    known = tuple(_Options.__annotations__)
+    for key in options:
+        if key not in known:
+            close = _closest(key, known)
+            hint = f"; did you mean {close!r}?" if close else "."
+            raise InvalidTypeError(
+                f"{decorator} got an unknown option {key!r}{hint}"
+                f" Its options are {', '.join(known)}"
+            )
+    if "max_latency_ns" not in options:
+        raise InvalidTypeError(
+            f"{decorator} needs max_latency_ns, the latest its answer may arrive:"
+            f" write {decorator}(max_latency_ns=500)"
+        )
+
+
 @overload
 def function[**Q, T](
     implementation: Callable[Q, T], /, **options: Unpack[_Options]
@@ -1414,6 +1435,7 @@ def _declare(fn: Callable[..., Any], options: dict[str, Any]) -> ClassicalFuncti
             f"@pulse.classical takes a function defined with def, whose type hints say what it"
             f" takes and returns; got {fn!r}"
         )
+    _check_options("@pulse.classical", options)
     return ClassicalFunction(fn, **options)
 
 
@@ -1443,6 +1465,8 @@ def external[**Q, T](
     It takes the keyword options of ``pulse.classical``. Simulating a program
     that calls it needs a handler for it.
     """
+
+    _check_options("@pulse.classical.external", options)
 
     def decorate(stub: Callable[Q, T]) -> ClassicalFunction[Q, T]:
         if not isinstance(stub, types.FunctionType):

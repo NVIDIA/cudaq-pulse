@@ -279,6 +279,13 @@ def _check_baseline(
     return failures
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description="Compile-time benchmark")
     parser.add_argument(
@@ -292,7 +299,7 @@ def main():
     parser.add_argument(
         "--write-baseline", type=Path, help="Write the measured results to this JSON file"
     )
-    parser.add_argument("--iterations", type=int, default=50)
+    parser.add_argument("--iterations", type=_positive_int, default=50)
     args = parser.parse_args()
     if args.gate is not None and args.baseline is None:
         parser.error("--gate requires --baseline")

@@ -541,3 +541,27 @@ def test_the_cut_between_one_jump_and_several_is_continuous():
         )
         photons.append(_storage(_held(qs, 2.0, 300))[1])
     assert photons[0] == pytest.approx(photons[1], abs=0.01)
+
+
+@pulse.kernel
+def _displace(storage, amplitude: float):
+    drive(get_drive_line(storage), square(40 * pulse.ns, amplitude))  # noqa: F821
+
+
+@pytest.mark.parametrize("buffer", ["modeled", "eliminated"])
+def test_a_program_that_leaves_the_buffer_alone_simulates_the_storage_alone(buffer):
+    # The exchange is off (strength 0, no pump on its line), so the buffer
+    # the program never reaches is not simulated, with the model's buffer
+    # modeled or left out alike.
+    system = _cat(buffer=buffer)
+    scale = system.physical_qudits[0].drive.amplitude_scale_rad_per_ns
+    result = pulse.simulate(_displace, system.qudit("C0"), 0.5)
+    assert result.dims == (16,)
+    photons = float(np.dot(np.arange(16), result.level_populations(system.qudit("C0"))))
+    assert photons == pytest.approx((0.5 * scale * 40 / 2) ** 2, rel=1e-3)
+
+
+def test_a_coupling_on_all_the_time_needs_both_its_qudits_in_the_program():
+    system = _cat(strength_hz=1.0e5)
+    with pytest.raises(pulse.UnsupportedError, match="give qudit 1 a line in the program"):
+        pulse.simulate(_displace, system.qudit("C0"), 0.5)

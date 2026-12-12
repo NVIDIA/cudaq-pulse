@@ -13,6 +13,7 @@ they run on the quantum system of their qudit handles.
 
 from __future__ import annotations
 
+import inspect
 import os
 import threading
 from collections.abc import Callable
@@ -134,8 +135,29 @@ def register_quantum_system(name: str, factory: QuantumSystemFactory) -> None:
     *factory* receives the text after the colon, or ``None``, and returns a
     ``QuantumSystem`` (or an object with ``to_quantum_system()``), as
     ``pulse.quantum_system(name=..., qudits=...)`` builds one; the name gives
-    its qudits, couplings and model. Registering only adds a name: which
-    quantum system a process uses is still chosen by the environment.
+    its qudits, couplings and model. A factory that cannot be called with that
+    one argument is an ``InvalidTypeError`` here, not when the system is first
+    asked for. Registering a name that is taken, a shipped one included,
+    replaces it for the whole process. Which quantum system a process uses is
+    still chosen by the environment.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.quantum_systems import PhysicalQudit, register_quantum_system
+
+        def pair(arg):
+            return pulse.quantum_system(
+                name="pair",
+                qudits={
+                    0: PhysicalQudit(0, 5.0e9, 30.0, 20.0, anharmonicity_hz=-3e8),
+                    1: PhysicalQudit(1, 5.1e9, 30.0, 20.0, anharmonicity_hz=-3e8),
+                },
+            )
+
+        register_quantum_system("pair", pair)
+        qs = pulse.quantum_system("pair")
+        print(qs.name, len(qs.qudits))  # pair 2
     """
     if not isinstance(name, str):
         raise InvalidTypeError(f"a quantum system name is a str, got {type(name).__name__}")
@@ -145,11 +167,34 @@ def register_quantum_system(name: str, factory: QuantumSystemFactory) -> None:
         raise InvalidTypeError(
             f"the factory of quantum system {name!r} must be callable, got {type(factory).__name__}"
         )
+    _check_takes_one_argument(name, factory)
     registry = _registry()
     with _lock:
         registry[name] = factory
         for spec in [s for s in _resolved if s.partition(":")[0] == name]:
             del _resolved[spec]
+
+
+def _check_takes_one_argument(name: str, factory: Callable[..., Any]) -> None:
+    """Refuse a *factory* that cannot be called with the one positional
+    argument ``make_quantum_system`` passes it. A factory whose signature
+    cannot be read (a builtin) is accepted."""
+    try:
+        signature = inspect.signature(factory)
+    except (TypeError, ValueError):
+        return
+    try:
+        signature.bind(None)
+    except TypeError:
+        got = (
+            "a function of no arguments"
+            if not signature.parameters
+            else f"a function with signature {signature}"
+        )
+        raise InvalidTypeError(
+            f"the factory of quantum system {name!r} takes the text after the colon, "
+            f"or None; got {got}"
+        ) from None
 
 
 def available_quantum_systems() -> list[str]:

@@ -78,8 +78,11 @@
        ``|+alpha>`` and ``|-alpha>`` under ``CatModel``.
    * - Idle stretches filled with a hold of each cat
        (``compiled.replace_idle``)
-     - Planned
-     - A fill that drives the buffer's and the pump's lines.
+     - Built
+     - ``quantum_systems.cat.pump_fill(system)``: a fill that drives the
+       pump and the buffer's line in each idle window of a storage whose
+       buffer and coupling line idle over it
+       (:doc:`/targets/cat_qubits/cat_chain`).
    * - ``CatModel`` and the shipped system ``cat_chain:N``
      - Built
      - ``CatModel(cats={storage: buffer}, photons=...)`` makes each

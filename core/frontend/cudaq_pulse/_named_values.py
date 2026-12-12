@@ -26,12 +26,18 @@ from .compiler import ScheduledKernel, _View
 # The values an i64 argument may take: a signed 64-bit integer.
 _I64 = range(-(2**63), 2**63)
 
+# Whether the process has been given a waveform value (samples_of): until it
+# has, no program's arguments hold samples, and put_in and loaded take the
+# path of numbers alone without looking.
+_SAMPLES_GIVEN = False
 
-def given_values(values: Any, entry: str) -> dict[str, int | float]:
+
+def given_values(values: Any, entry: str) -> dict[str, Any]:
     """``load(values=)`` for the function *entry* as a dict of each name to
-    an ``int`` (given as an integer, for an i64 or an f64) or a finite
-    ``float``, or the error naming the entry and the first that is
-    neither."""
+    an ``int`` (given as an integer, for an i64 or an f64), a finite
+    ``float``, or, for a waveform value, a tuple of finite floats (its
+    samples, one per cycle), or the error naming the entry and the first
+    that is none of them."""
     from ._errors import InvalidTypeError, InvalidValueError
 
     where = f"load(values=) for {entry}"
@@ -40,22 +46,55 @@ def given_values(values: Any, entry: str) -> dict[str, int | float]:
             f"{where} takes a mapping of each value's name to its number, "
             f"got {type(values).__name__}"
         )
-    given: dict[str, int | float] = {}
+    given: dict[str, Any] = {}
     for name, value in values.items():
         if not isinstance(name, str):
             raise InvalidTypeError(
                 f"{where} names each value by a str, got {type(name).__name__} {name!r}"
             )
-        if _integer(value):
+        if value.__class__ is float and math.isfinite(value):
+            given[name] = value
+        elif _integer(value):
             whole = operator.index(value)
             if whole not in _I64:
                 raise InvalidValueError(
                     f"{where}: the value of {name!r} is {whole}, outside the 64-bit integers"
                 )
             given[name] = whole
+        elif (listed := samples_of(where, name, value)) is not None:
+            given[name] = listed
         else:
             given[name] = _real(where, name, value)
     return given
+
+
+def samples_of(where: str, name: str, value: Any) -> tuple[float, ...] | None:
+    """*value* as a waveform value's samples, a tuple of finite floats, when
+    it is a list, a tuple or a one-dimensional array; None for anything else
+    (a number). The error names *name* for a sample that is not a finite
+    real number, and for no samples."""
+    global _SAMPLES_GIVEN
+    from ._errors import InvalidValueError
+
+    if not isinstance(value, (list, tuple)) and not (
+        type(value).__module__ == "numpy" and getattr(value, "ndim", 0) == 1
+    ):
+        return None
+    samples = tuple(_real(where, f"{name}[{k}]", v) for k, v in enumerate(value))
+    if not samples:
+        raise InvalidValueError(f"{where}: the waveform value {name!r} has no samples")
+    _SAMPLES_GIVEN = True
+    return samples
+
+
+def put_in(module: Any, arguments: Any) -> Any:
+    """*module* with *arguments* put in (``with_values``): each a float, or
+    a waveform value's samples (a tuple), which go in as samples."""
+    if not _SAMPLES_GIVEN or tuple not in map(type, arguments):
+        return module.with_values(arguments)
+    floats = [0.0 if v.__class__ is tuple else v for v in arguments]
+    samples = {k: list(v) for k, v in enumerate(arguments) if v.__class__ is tuple}
+    return module.with_values(floats, samples)
 
 
 def _integer(value: Any) -> bool:
@@ -101,7 +140,7 @@ class _WithValues(_View):
         if self._concrete_module is None:
             arguments = self._checked_arguments()
             with self._lock:
-                module = self._module.with_values(arguments)
+                module = put_in(self._module, arguments)
             self._concrete_module = module
         return self._concrete_module
 
@@ -177,7 +216,7 @@ def _copied(cls: type) -> tuple[str, ...]:
 
 def loaded(
     program: ScheduledKernel,
-    given: Mapping[str, int | float],
+    given: Mapping[str, Any],
     kept: tuple[str, ...],
     read: Any = None,
 ) -> ScheduledKernel:
@@ -208,7 +247,11 @@ def loaded(
     generic._reload = read
     if not kept:
         return generic  # type: ignore[no-any-return]
-    return generic.bind([float(given[name]) for name in kept])  # type: ignore[no-any-return]
+    if not _SAMPLES_GIVEN:
+        return generic.bind([float(given[name]) for name in kept])  # type: ignore[no-any-return]
+    return generic.bind(  # type: ignore[no-any-return]
+        [v if (v := given[name]).__class__ is tuple else float(v) for name in kept]
+    )
 
 
 def rebind(program: ScheduledKernel, values: Any) -> ScheduledKernel:
@@ -228,9 +271,11 @@ def rebind(program: ScheduledKernel, values: Any) -> ScheduledKernel:
     generic = program.generic
     names = generic.parameters
     fixed: Mapping[str, int | float] = getattr(generic, "_fixed", {})
-    before = dict(zip(names, program.arguments, strict=True)) if program.arguments else {}
-    after = dict(before)
-    lengths: dict[str, int | float] = {}
+    before: dict[str, Any] = (
+        dict(zip(names, program.arguments, strict=True)) if program.arguments else {}
+    )
+    after: dict[str, Any] = dict(before)
+    lengths: dict[str, Any] = {}
     for name, value in values.items():
         if not isinstance(name, str):
             raise InvalidTypeError(
@@ -250,7 +295,16 @@ def rebind(program: ScheduledKernel, values: Any) -> ScheduledKernel:
                 f"rebind(): the program has no value named {name!r}; "
                 + (f"its values are {known}" if names else "it has no named values")
             )
-        after[name] = _real("rebind()", name, value)
+        if value.__class__ is float and math.isfinite(value):
+            after[name] = value
+            continue
+        listed = samples_of("rebind()", name, value)
+        previous = before.get(name)
+        if listed is not None and previous.__class__ is tuple and len(listed) != len(previous):
+            # A waveform value of another length sets a length.
+            lengths[name] = listed
+            continue
+        after[name] = listed if listed is not None else _real("rebind()", name, value)
     missing = [name for name in names if name not in after]
     if missing:
         raise InvalidTypeError(

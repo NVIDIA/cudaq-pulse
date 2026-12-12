@@ -188,6 +188,30 @@ def test_a_controller_keeps_a_positive_finite_clock(value):
     assert pulse.Controller(clock_ghz=value).clock_ghz == value
 
 
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        ("1", InvalidTypeError),
+        ([1], InvalidTypeError),
+        (True, InvalidTypeError),
+        (math.inf, InvalidValueError),
+        (math.nan, InvalidValueError),
+        (0, InvalidValueError),
+        (-1.0, InvalidValueError),
+    ],
+    ids=["string", "list", "bool", "inf", "nan", "zero", "negative"],
+)
+def test_a_control_systems_reference_clock_error_names_the_value(value, error):
+    message = f"ControlSystem.reference_clock_ghz must be a positive number or None, got {value!r}"
+    with pytest.raises(error, match=f"^{re.escape(message)}$"):
+        pulse.ControlSystem(reference_clock_ghz=value)
+
+
+@pytest.mark.parametrize("value", [None, 1.0], ids=["none", "float"])
+def test_a_control_system_keeps_a_positive_finite_reference_clock(value):
+    assert pulse.ControlSystem(reference_clock_ghz=value).reference_clock_ghz == value
+
+
 _CYCLE_COUNTS = ["instruction_cycles", "min_idle_cycles", "detector_recovery_cycles"]
 
 
@@ -567,7 +591,9 @@ def test_new_line_delays_of_a_control_system_schedule_again_to_the_same_bytes():
 def test_a_control_systems_line_delays_and_reference_clock_are_checked():
     with pytest.raises(ValueError, match=r"DriveLine\(0\).delay_ns is -1.0 ns"):
         pulse.Controller(drive_lines=[DriveLine(0, delay_ns=-1.0)])
-    with pytest.raises(ValueError, match="ControlSystem.reference_clock_ghz must be positive"):
+    with pytest.raises(
+        ValueError, match="ControlSystem.reference_clock_ghz must be a positive number"
+    ):
         pulse.ControlSystem(reference_clock_ghz=0.0)
     with pytest.raises(TypeError, match="line_delays_ns"):
         pulse.ControlSystem(line_delays_ns={("drive", 0): 1.0})  # type: ignore[call-arg]
@@ -1269,6 +1295,34 @@ def test_a_newer_system_file_format_is_refused():
 
 
 # ── Controller descriptions ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("load", "argument", "message"),
+    [
+        (
+            pulse.QuantumSystem.load,
+            3,
+            "QuantumSystem.load takes the path of a system file, got int",
+        ),
+        (
+            pulse.QuantumSystem.load,
+            None,
+            "QuantumSystem.load takes the path of a system file, got NoneType",
+        ),
+        (pulse.QuantumSystem.load, {}, "call QuantumSystem.from_dict"),
+        (
+            pulse.controller,
+            3,
+            "pulse.controller takes the name of an installed description or the path of a "
+            ".toml file, got int",
+        ),
+    ],
+    ids=["load-int", "load-none", "load-dict", "controller-int"],
+)
+def test_a_file_loader_given_no_path_is_an_invalid_type_error(load, argument, message):
+    with pytest.raises(InvalidTypeError, match=re.escape(message)):
+        load(argument)
 
 
 def test_a_description_is_loaded_by_name_with_the_installation_wiring():

@@ -29,6 +29,10 @@ Scheduling
 
 .. autofunction:: cudaq_pulse.ops.readout
 
+.. autofunction:: cudaq_pulse.ops.probe
+
+.. autofunction:: cudaq_pulse.ops.acquire
+
 .. autofunction:: cudaq_pulse.ops.wait
 
 .. autofunction:: cudaq_pulse.ops.sync
@@ -89,3 +93,5 @@ Waveform Arithmetic
 .. autofunction:: cudaq_pulse.ops.wf_scale
 
 .. autofunction:: cudaq_pulse.ops.wf_neg
+
+.. autofunction:: cudaq_pulse.ops.derivative

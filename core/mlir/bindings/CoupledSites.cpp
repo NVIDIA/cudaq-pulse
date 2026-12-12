@@ -125,7 +125,8 @@ struct Walk {
   /// failed.
   bool build(mlir::Block &block, PyObject *out) {
     for (mlir::Operation &op : block) {
-      bool pulsed = mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(op);
+      bool pulsed =
+          pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp>(op);
       bool wait = mlir::isa<pulse::WaitOp>(op);
       bool coupling = mlir::isa<pulse::DriveBasebandOp>(op);
       if (pulsed || wait || coupling ||

@@ -28,6 +28,9 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
+
+#include "cudaq-pulse/Dialect/Pulse/Measurements.h"
+
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseCallOp.h.inc"
 
@@ -79,8 +82,8 @@ static llvm::DenseMap<unsigned, int64_t> lineEnds(mlir::func::FuncOp callee) {
     return found;
   };
   callee.walk([&](mlir::Operation *op) {
-    if (!mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                   pulse::DriveBasebandOp>(op))
+    if (!pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                        pulse::WaitOp, pulse::DriveBasebandOp>(op))
       return;
     llvm::SmallVector<int64_t, 2> last;
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(op, callee)) {
@@ -116,9 +119,10 @@ static mlir::LogicalResult expandCall(pulse::CallOp call,
     return call.emitOpError("is not placed; schedule it before writing it "
                             "out");
   if (callee
-          .walk([](pulse::ReadoutOp readout) {
-            return readout->hasAttr(pulse::kReadoutNumberAttr) ||
-                           readout->hasAttr(pulse::kReadoutIterationAttr)
+          .walk([](mlir::Operation *made) {
+            return pulse::makesMeasurement(made) &&
+                           (made->hasAttr(pulse::kReadoutNumberAttr) ||
+                            made->hasAttr(pulse::kReadoutIterationAttr))
                        ? mlir::WalkResult::interrupt()
                        : mlir::WalkResult::advance();
           })

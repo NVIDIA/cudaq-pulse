@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="407.52pt" height="144.36pt" viewBox="0 0 407.52 144.36" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">Every outcome of the parity measurement and reset</title>
- <desc id="desc">The branches of the parity measurement and reset's simulation, by the outcome of each readout: first read 0 with probability 0.500; first read 1 with probability 0.500. Every likely branch reads 0 the second time, 0 then 0: 0.500, 1 then 0: 0.494; the rest, 1 then 1: 0.006.</desc>
+ <desc id="desc">The branches of the parity measurement and reset's simulation, by the outcome of each readout: first read 0 with probability 0.497; first read 1 with probability 0.503. The likely branches: 0 then 0: 0.497, 1 then 0: 0.480, 1 then 1: 0.023.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -60,7 +60,7 @@ L 167.87 44.55
 L 171.19 44.29
 L 174.51 44.13
 L 177.84 44.08
-" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-width: 4.10"/>
+" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.99; stroke-width: 4.07"/>
    </g>
    <g id="line2d_2">
     <defs>
@@ -121,7 +121,7 @@ L 167.87 99.80
 L 171.19 100.06
 L 174.51 100.22
 L 177.84 100.27
-" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.99; stroke-width: 4.09"/>
+" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-width: 4.12"/>
    </g>
    <g id="line2d_4">
     <g clip-path="url(#p10f802b18b)">
@@ -169,7 +169,7 @@ L 297.47 44.08
 L 300.79 44.08
 L 304.11 44.08
 L 307.44 44.08
-" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-width: 4.10"/>
+" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.99; stroke-width: 4.07"/>
    </g>
    <g id="line2d_6">
     <path d="M 177.84 100.27
@@ -212,7 +212,7 @@ L 297.47 81.86
 L 300.79 81.68
 L 304.11 81.58
 L 307.44 81.54
-" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.99; stroke-width: 4.05"/>
+" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.97; stroke-width: 3.96"/>
    </g>
    <g id="line2d_7">
     <path d="M 177.84 100.27
@@ -255,22 +255,22 @@ L 297.47 118.68
 L 300.79 118.86
 L 304.11 118.96
 L 307.44 119.00
-" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.35; stroke-width: 0.64"/>
+" clip-path="url(#p10f802b18b)" style="fill: none; stroke: #c2185b; stroke-opacity: 0.37; stroke-width: 0.75"/>
    </g>
    <g id="text_1">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="177.84" y="33.80" transform="rotate(-0 177.84 33.80)">read 0: 0.500</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="177.84" y="33.80" transform="rotate(-0 177.84 33.80)">read 0: 0.497</text>
    </g>
    <g id="text_2">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="177.84" y="89.99" transform="rotate(-0 177.84 89.99)">read 1: 0.500</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: middle; fill: #1a1a1a" x="177.84" y="89.99" transform="rotate(-0 177.84 89.99)">read 1: 0.503</text>
    </g>
    <g id="text_3">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #1a1a1a" x="315.21" y="46.29" transform="rotate(-0 315.21 46.29)">then 0: 0.500</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #1a1a1a" x="315.21" y="46.29" transform="rotate(-0 315.21 46.29)">then 0: 0.497</text>
    </g>
    <g id="text_4">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #1a1a1a" x="315.21" y="83.75" transform="rotate(-0 315.21 83.75)">then 0: 0.494</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #1a1a1a" x="315.21" y="83.75" transform="rotate(-0 315.21 83.75)">then 0: 0.480</text>
    </g>
    <g id="text_5">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #5c636a" x="315.21" y="121.21" transform="rotate(-0 315.21 121.21)">then 1: 0.006</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #1a1a1a" x="315.21" y="121.21" transform="rotate(-0 315.21 121.21)">then 1: 0.023</text>
    </g>
    <g id="text_6">
     <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="43.05" y="74.38" transform="rotate(-0 43.05 74.38)">start</text>

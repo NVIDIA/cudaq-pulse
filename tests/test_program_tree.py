@@ -56,13 +56,14 @@ ns = pulse.ns
 
 
 def as_sites(nodes: list[Any]) -> list[Any]:
-    """*nodes* as ``site_tree()`` lists them: without the submissions, and
-    with an answer only where its mode is ``"blocking"``, as
+    """*nodes* as ``site_tree()`` lists them: without the submissions and
+    the acquisition windows, and with an answer only where its mode is ``"blocking"``, as
     ``("answer",)``. Read from the tree alone."""
     out: list[Any] = []
     for node in nodes:
         kind = node[0]
-        if kind == "submit":
+        # An acquisition window sits on no line: the tree alone lists it.
+        if kind == "submit" or kind == "acquire":
             continue
         if kind == "answer":
             if node[5] != "blocking":
@@ -89,7 +90,7 @@ def read_flat(nodes: list[Any], lines: list[Any], definition: bool = False) -> l
     out: list[Any] = []
     for node in nodes:
         kind = node[0]
-        if kind in ("drive", "readout", "wait"):
+        if kind in ("drive", "readout", "probe", "wait"):
             _, _, line, _, start, duration, shifts, _ = node
             qudit = None if definition else lines[line][1] if line >= 0 else -1
             if line >= 0:
@@ -118,6 +119,7 @@ def read_flat(nodes: list[Any], lines: list[Any], definition: bool = False) -> l
                 "shift_frequency",
                 "set_frequency",
                 "move",
+                "acquire",
             )
     return out
 

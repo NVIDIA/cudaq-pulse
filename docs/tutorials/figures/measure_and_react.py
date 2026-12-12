@@ -120,8 +120,7 @@ def reset_branches(
     if rest_apart:
         likely = [leaf for leaf in leaves if both[leaf] > 0.01]
         rest = [leaf for leaf in leaves if both[leaf] <= 0.01]
-        assert all(leaf[1] == 0 for leaf in likely), likely
-        alt += f". Every likely branch reads 0 the second time, {listed(likely)}"
+        alt += f". The likely branches: {listed(likely)}"
         alt += f"; the rest, {listed(rest)}." if rest else "."
     else:
         alt += f". Every likely branch reads 0 the second time; {listed(leaves)}."

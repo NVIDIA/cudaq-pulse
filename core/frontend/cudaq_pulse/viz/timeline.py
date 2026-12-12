@@ -143,7 +143,7 @@ def plot_schedule(
 
     for kind, line, x, w in spans:
         y = line_to_row[line]
-        if kind in ("drive", "readout"):
+        if kind in ("drive", "readout", "probe"):
             color = _DRIVE_COLOR if kind == "drive" else _READOUT_COLOR
             ax.add_patch(
                 mpatches.Rectangle(

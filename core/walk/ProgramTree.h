@@ -35,9 +35,12 @@ namespace cudaq_pulse {
 /// functions no call runs:
 /// - `lines`: (role, qudit) of each line, in allocation order;
 /// - (kind, op, line, tone, start_cycles, duration_cycles, shifts,
-///   variable) for a drive, a readout, a wait or a change of a tone's phase
-///   or frequency ("drive", "readout", "wait", "shift_phase", "set_phase",
-///   "shift_frequency", "set_frequency"): `op`, the operation's number
+///   variable) for a drive, a readout, a probe, a wait or a change of a
+///   tone's phase or frequency ("drive", "readout", "probe", "wait",
+///   "shift_phase", "set_phase", "shift_frequency", "set_frequency"), and
+///   for an acquisition window ("acquire": its probe's line and tone, the
+///   window's start, its probe's start plus its offset, and its length; it
+///   is on no line's timeline): `op`, the operation's number
 ///   (None without one),
 ///   its line (-1 for a tone change), the line whose tone it drives or
 ///   changes (-1 for a wait and for a tone that is no line's own), its

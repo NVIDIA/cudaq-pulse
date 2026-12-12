@@ -53,9 +53,16 @@ def _median_ms(call: Callable[[int], object], iterations: int) -> float:
     return statistics.median(times)
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--iterations", type=int, default=20)
+    parser.add_argument("--iterations", type=_positive_int, default=20)
     parser.add_argument("--min-speedup", type=float, default=10.0)
     options = parser.parse_args()
 

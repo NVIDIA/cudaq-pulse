@@ -257,7 +257,7 @@ def rows(module: Any) -> list[QuditExposure]:
         )
         if outer is not None:
             loops.setdefault(outer, chain[0][2])
-        if event.kind not in ("drive", "readout") or event.line < 0:
+        if event.kind not in ("drive", "readout", "probe") or event.line < 0:
             continue
         role, owner = lines[event.line]
         on: list[tuple[int, bool | None]] = []

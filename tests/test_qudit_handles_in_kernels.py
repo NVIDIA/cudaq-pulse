@@ -299,7 +299,7 @@ def test_a_handle_names_the_qudit_of_an_expectation():
     assert _program(expected_of_both, CS.qudits[0]) == _program(expected_of_both_given, *CS.qudits)
 
 
-def test_a_fill_that_fetches_a_coupling_line_by_a_handle_is_refused():
+def test_a_fill_that_drives_a_coupling_line_by_a_handle_at_baseband_is_refused():
     @pulse.kernel
     def pairs(s, window):
         drive(get_coupling_line(s, PAIR[s]), square(window, 0.1))
@@ -313,5 +313,7 @@ def test_a_fill_that_fetches_a_coupling_line_by_a_handle_is_refused():
         drive(da, square(40, 0.1))
 
     rule = pulse.IdleReplacement(pairs, threshold=100 * pulse.ns, qudits=[CS.qudits[0]])
-    with pytest.raises(pulse.CompilationError, match=r"fill pairs\(\) fetches a coupling line"):
+    with pytest.raises(
+        pulse.CompilationError, match=r"fill pairs\(\) drives a coupling line at baseband"
+    ):
         pulse.compile(plain, schedule="asap").replace_idle(rule).lower(*CS.qudits)

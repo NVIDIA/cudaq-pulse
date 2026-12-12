@@ -44,6 +44,7 @@
 #include "cudaq-pulse/Analysis/Controllers.h"
 #include "cudaq-pulse/Analysis/Timing.h"
 #include "cudaq-pulse/Dialect/Classical/Schema.h"
+#include "cudaq-pulse/Dialect/Pulse/Measurements.h"
 
 #include "llvm/ADT/SmallBitVector.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -184,10 +185,13 @@ inline bool readers(mlir::Value value, const pulse::Controllers &controllers,
     mlir::Value next = todo.pop_back_val();
     if (!seen.insert(next).second)
       continue;
-    if (auto readout = next.getDefiningOp<pulse::ReadoutOp>()) {
-      if (next != readout.getResult())
+    if (mlir::Operation *def = next.getDefiningOp();
+        pulse::makesMeasurement(def)) {
+      if (next != pulse::measurementOf(def))
         continue;
-      int64_t reader = controllers.of(readout->getOperand(0), trace);
+      mlir::Operation *anchor = pulse::measurementAnchor(def);
+      int64_t reader =
+          anchor ? controllers.of(anchor->getOperand(0), trace) : -1;
       if (!llvm::is_contained(found, reader))
         found.push_back(reader);
       if (reader < 0)
@@ -572,10 +576,12 @@ inline bool takersInRound(mlir::Value value,
     };
     auto goesOn = [&](mlir::Value result) { frame.results.push_back(result); };
 #if PULSE_COUPLED
-    if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(user) ||
+    if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                       pulse::WaitOp>(user) ||
         (pulse::kCoupled && mlir::isa<pulse::DriveBasebandOp>(user))) {
 #else
-    if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(user)) {
+    if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                       pulse::WaitOp>(user)) {
 #endif
       if (!pulse(user))
         return unknown();
@@ -588,10 +594,12 @@ inline bool takersInRound(mlir::Value value,
         // branch at the later of its arms' ends, whichever arm is taken
         // (a wait whose end only a run tells cannot be in an arm).
 #if PULSE_COUPLED
-        if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(inner) ||
+        if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                           pulse::WaitOp>(inner) ||
             (pulse::kCoupled && mlir::isa<pulse::DriveBasebandOp>(inner)))
 #else
-        if (mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp>(inner))
+        if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                           pulse::WaitOp>(inner))
 #endif
           known = pulse(inner);
       });

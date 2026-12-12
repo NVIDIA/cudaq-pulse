@@ -31,9 +31,11 @@ choice, then shows that QPU's code.
 
       A cat qubit is measured through its ancilla, a transmon: the ancilla
       reads the storage mode's photon-number parity, and is then reset for
-      the next measurement. The code runs on a storage mode and an ancilla
-      built in Python with ``OscillatorModel``; the cat itself is not held
-      by a stabilization, which is planned. The target is in development:
+      the next measurement. The code runs on the shipped system
+      ``cat_chain:2``, on the storage ``C0`` and the ancilla ``A01``. So
+      that the parity readout is a coin toss, the storage is displaced into
+      a coherent state rather than held as a cat: :doc:`../targets/cat_qubits/cat_chain`
+      holds a cat with the pump. The target is in development:
       :doc:`../targets/cat_qubits/target` says what of it runs today.
 
       All the code of this tab is also one Python script,
@@ -100,9 +102,11 @@ First, prepare a state whose readout is a coin toss, and read it out.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      Build a storage mode of 20 levels and a two-level ancilla whose
-      frequency moves by chi = 1 MHz per photon (a ``residual_zz`` entry).
-      The numbers are illustrative, not those of a device:
+      Take the storage ``C0`` of the shipped two-cat system and the
+      ancilla ``A01`` between the two cats. Each photon in the storage
+      moves the ancilla's frequency by chi (a ``residual_zz`` entry). The
+      system's values are illustrative, of the order the public literature
+      reports, not those of a device:
 
       .. code-block:: python
 
@@ -111,40 +115,32 @@ First, prepare a state whose readout is a coin toss, and read it out.
          import numpy as np
 
          import cudaq_pulse as pulse
-         from cudaq_pulse.quantum_systems import (
-             MicrowaveDrive,
-             OscillatorModel,
-             PhysicalQudit,
-             ResidualZZ,
-         )
 
-         system = pulse.quantum_system(
-             name="mode-and-ancilla",
-             qudits={
-                 0: PhysicalQudit(
-                     0,
-                     4.0e9,
-                     100.0,
-                     200.0,
-                     label="storage",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 ),
-                 1: PhysicalQudit(
-                     1,
-                     5.0e9,
-                     20.0,
-                     20.0,
-                     anharmonicity_hz=-200.0e6,
-                     label="ancilla",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 ),
-             },
-             residual_zz=[ResidualZZ((0, 1), 1.0e6)],
-             model=OscillatorModel(levels={0: 20, 1: 2}),
-         )
-         storage, ancilla = system.qudit("storage"), system.qudit("ancilla")
+         system = pulse.quantum_system("cat_chain:2")
+         storage, ancilla = system.qudit("C0"), system.qudit("A01")
+         chi_hz = system.residual_zz[0].rate_hz
+         # A drive of amplitude A for T ns turns by A * scale * T.
+         storage_scale = system.drive_amplitude_scale(storage.index)
+         ancilla_scale = system.drive_amplitude_scale(ancilla.index)
+         push_ns, push_amplitude = 40.0, 0.6
+         quarter_ns, wait_ns = 20.0, 480.0
+         quarter_rate = (math.pi / 2) / quarter_ns / ancilla_scale
+         beta = push_amplitude * storage_scale * push_ns / 2
+         even = (1 + math.exp(-2 * beta**2)) / 2
+         print(f"chi: {chi_hz / 1e6:g} MHz per photon")
+         print(f"wait to the readout: {1e9 / (2 * chi_hz):g} ns")
+         print(f"quarter turn: amplitude {quarter_rate:.3f}, {quarter_ns:g} ns")
+         print(f"push: {beta**2:.2f} photons, even with probability {even:.3f}")
 
-      The kernel displaces the storage into a coherent state of 2.25
+      .. code-block:: text
+         :class: output
+
+         chi: 1 MHz per photon
+         wait to the readout: 500 ns
+         quarter turn: amplitude 0.625, 20 ns
+         push: 2.27 photons, even with probability 0.505
+
+      The kernel displaces the storage into a coherent state of that many
       photons, which holds even and odd photon numbers in near equal
       parts. It then reads the parity through the ancilla: a quarter turn
       of the ancilla, a wait while each photon turns its phase by chi, a
@@ -159,14 +155,14 @@ First, prepare a state whose readout is a coin toss, and read it out.
              storage_drive = get_drive_line(mode)
              ancilla_drive = get_drive_line(aux)
              ancilla_readout = get_readout_line(aux)
-             push = square(20 * pulse.ns, 0.15)
-             quarter_turn = square(20 * pulse.ns, (math.pi / 2) / 20)
+             push = square(push_ns * pulse.ns, push_amplitude)
+             quarter_turn = square(quarter_ns * pulse.ns, quarter_rate)
              measurement = square(200 * pulse.ns, 0.05)
 
              drive(storage_drive, push)
              sync(storage_drive, ancilla_drive)
              drive(ancilla_drive, quarter_turn)
-             wait(ancilla_drive, 480 * pulse.ns)
+             wait(ancilla_drive, wait_ns * pulse.ns)
              drive(ancilla_drive, quarter_turn)
              sync(ancilla_drive, ancilla_readout)
              return readout(ancilla_readout, measurement)
@@ -286,24 +282,24 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          :class: output
 
          first five shots: [1, 1, 1, 1, 1]
-         fraction that read 1: 0.5
+         fraction that read 1: 0.503
 
       What to notice: ``records`` has one row per shot and one column per
       readout, and half of the shots read 1, an even photon number: a
       coherent state of ``|beta|^2`` photons is even with probability
-      ``(1 + e^(-2 |beta|^2)) / 2``, 0.506 here. Each shot is a coin toss,
+      ``(1 + e^(-2 |beta|^2)) / 2``, 0.505 here. Each shot is a coin toss,
       and a run of five alike is no surprise; only the share that read 1
       is fixed by the state.
 
       .. themed-figure:: figures/parity_shots.svg
-         :alt: The 1000 shots of measure_parity, one square per shot in the order they were taken, 100 to a row. 500 read 1 and 500 read 0, with no pattern in which do.
+         :alt: The 1000 shots of measure_parity, one square per shot in the order they were taken, 100 to a row. 503 read 1 and 497 read 0, with no pattern in which do.
          :width: 100%
 
          The same 1000 shots, one square each. The squares that stand out
          read 1, an even photon number.
 
       .. themed-figure:: figures/parity_photons.svg
-         :alt: The population of each photon number of the storage mode in measure_parity, from 0 to 9, even numbers as solid bars and odd numbers hatched. The coherent state of 2.23 photons on average is spread over both parities, 0.506 of it on even numbers, so the parity readout is close to a coin toss.
+         :alt: The population of each photon number of the storage mode in measure_parity, from 0 to 9, even numbers as solid bars and odd numbers hatched. The coherent state of 2.26 photons on average is spread over both parities, 0.505 of it on even numbers, so the parity readout is close to a coin toss.
          :width: 100%
 
          The photon numbers of the storage mode, even and odd.
@@ -441,15 +437,16 @@ the controller takes while the shot runs.
              storage_drive = get_drive_line(mode)
              ancilla_drive = get_drive_line(aux)
              ancilla_readout = get_readout_line(aux)
-             push = square(20 * pulse.ns, 0.15)
-             quarter_turn = square(20 * pulse.ns, (math.pi / 2) / 20)
-             flip = square(20 * pulse.ns, math.pi / 20)
+             push = square(push_ns * pulse.ns, push_amplitude)
+             quarter_turn = square(quarter_ns * pulse.ns, quarter_rate)
+             # Two quarter turns' worth: a flip at the same amplitude.
+             flip = square(2 * quarter_ns * pulse.ns, quarter_rate)
              measurement = square(200 * pulse.ns, 0.05)
 
              drive(storage_drive, push)
              sync(storage_drive, ancilla_drive)
              drive(ancilla_drive, quarter_turn)
-             wait(ancilla_drive, 480 * pulse.ns)
+             wait(ancilla_drive, wait_ns * pulse.ns)
              drive(ancilla_drive, quarter_turn)
              sync(ancilla_drive, ancilla_readout)
              outcome = readout(ancilla_readout, measurement)
@@ -488,19 +485,22 @@ the controller takes while the shot runs.
       .. code-block:: text
          :class: output
 
-         parity readout read 1:  0.500
-         second readout read 1:  0.004
-         ancilla in |0> at the end: 0.994
+         parity readout read 1:  0.503
+         second readout read 1:  0.019
+         ancilla in |0> at the end: 0.977
 
       What to notice:
 
       - the parity readout reads 1 in about half of the shots;
-      - the second reads 1 in fewer than one shot in 200, so the ancilla is
-        ready for the next parity measurement whichever parity it found;
-      - 99.4% of the ancilla's population ends in ``|0>``.
+      - the second reads 1 in about one shot in fifty, so the ancilla is
+        ready for the next parity measurement whichever parity it found,
+        but for the shots its readout errors misread: the system states
+        them (the ancilla's ``readout.confusion``), and a misread outcome
+        flips the ancilla when it should not, or leaves it in ``|1>``;
+      - 97.7% of the ancilla's population ends in ``|0>``.
 
       .. themed-figure:: figures/parity_reset_outcomes.svg
-         :alt: The share of the parity measurement and reset's 1000 shots that read 1: 0.500 at the first readout, which reads the storage mode's parity, and 0.004 at the second, after the conditional pi pulse.
+         :alt: The share of the parity measurement and reset's 1000 shots that read 1: 0.503 at the first readout, which reads the storage mode's parity, and 0.019 at the second, after the conditional pi pulse.
          :width: 100%
 
          The shots that read 1, before and after the reset.
@@ -628,14 +628,19 @@ Print the likely branches:
       .. code-block:: text
          :class: output
 
-         readouts (0, 0): 0.5
-         readouts (1, 0): 0.494
+         readouts (0, 0): 0.497
+         readouts (1, 0): 0.48
+         readouts (1, 1): 0.023
 
       Each branch's ``levels`` are what its readouts found, here the
-      ancilla's. Both likely branches end with a second readout of 0.
+      ancilla's. The two likeliest branches end with a second readout of
+      0; the third holds the shots that end with the ancilla read in
+      ``|1>``, after a readout error or a decay. These are exact
+      probabilities: the 0.019 of shots whose second readout read 1, above,
+      is the share of 1000 sampled shots, which scatters around them.
 
       .. themed-figure:: figures/parity_reset_branches.svg
-         :alt: The branches of the parity measurement and reset's simulation, by the outcome of each readout: first read 0 with probability 0.500; first read 1 with probability 0.500. Every likely branch reads 0 the second time, 0 then 0: 0.500, 1 then 0: 0.494; the rest, 1 then 1: 0.006.
+         :alt: The branches of the parity measurement and reset's simulation, by the outcome of each readout: first read 0 with probability 0.497; first read 1 with probability 0.503. The likely branches: 0 then 0: 0.497, 1 then 0: 0.480, 1 then 1: 0.023.
          :width: 100%
 
          Every branch of the parity measurement and reset. Line widths
@@ -737,21 +742,21 @@ clock:
 
          kind     qudit  start length
          drive        0      0     40
-         drive        1     40     40
-         wait         1     80    960
-         drive        1   1040     40
-         readout      1   1080    400
-         drive        1   1480     40
-         readout      1   1520    400
+         drive        4     40     20
+         wait         4     60    480
+         drive        4    540     20
+         readout      4    560    200
+         drive        4    760     40
+         readout      4    800    200
 
-      Qudit 0 is the storage mode and qudit 1 the ancilla. The ancilla's
-      drive at cycle 1480 is driven only on the shots whose parity readout
-      read 1. On the other shots, its line idles for the same 40 cycles,
-      and the second readout starts at cycle 1520 on every shot, so the
-      program's timing doesn't depend on the outcome.
+      Qudit 0 is the storage ``C0`` and qudit 4 the ancilla ``A01``. The
+      ancilla's drive at cycle 760 is driven only on the shots whose parity
+      readout read 1. On the other shots, its line idles for the same 40
+      cycles, and the second readout starts at cycle 800 on every shot, so
+      the program's timing doesn't depend on the outcome.
 
       .. themed-figure:: figures/parity_reset_timeline.svg
-         :alt: Timeline of the parity measurement and reset on the storage mode's drive line and the ancilla's drive and readout lines. A push displaces the mode; the ancilla plays a pi/2 pulse, waits 480 ns, plays a second pi/2 pulse and is read out for 200 ns; then a pi pulse from 740 to 760 ns plays only if that readout read 1, and a second readout from 760 ns starts at the same time either way.
+         :alt: Timeline of the parity measurement and reset on the storage mode's drive line and the ancilla's drive and readout lines. A push displaces the mode; the ancilla plays a pi/2 pulse, waits 480 ns, plays a second pi/2 pulse and is read out for 200 ns; then a pi pulse from 760 to 800 ns plays only if that readout read 1, and a second readout from 800 ns starts at the same time either way.
          :width: 100%
 
          The schedule of the parity measurement and reset, in nanoseconds.
@@ -863,18 +868,21 @@ and compile the same kernel again:
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      200 ns is 400 cycles of this quantum system's 2 GHz clock:
+      This quantum system's clock runs at 1 GHz, so 200 ns is 200 cycles:
 
       .. code-block:: python
 
-         controller = pulse.Controller(feedback_latency_cycles=400)
+         latency_cycles = round(200 * system.clock_ghz)
+         controller = pulse.Controller(feedback_latency_cycles=latency_cycles)
          control_system = pulse.ControlSystem(controllers=[controller])
          controlled = system.replace(control_system=control_system)
 
          compiled = pulse.compile(parity_and_reset, quantum_system=controlled)
          delayed = compiled.lower(
-             controlled.qudit("storage"), controlled.qudit("ancilla")
+             controlled.qudit("C0"), controlled.qudit("A01")
          )
+
+         print(f"feedback latency: {latency_cycles} cycles")
 
          print(f"{'kind':8} {'qudit':>5} {'start':>6} {'length':>6}")
          for event in delayed.schedule:
@@ -885,17 +893,18 @@ and compile the same kernel again:
       .. code-block:: text
          :class: output
 
+         feedback latency: 200 cycles
          kind     qudit  start length
          drive        0      0     40
-         drive        1     40     40
-         wait         1     80    960
-         drive        1   1040     40
-         readout      1   1080    400
-         drive        1   1880     40
-         readout      1   1920    400
+         drive        4     40     20
+         wait         4     60    480
+         drive        4    540     20
+         readout      4    560    200
+         drive        4    960     40
+         readout      4   1000    200
 
-      The conditional drive moved from cycle 1480 to cycle 1880, the 400
-      cycles of feedback latency after the parity readout ends at 1480.
+      The conditional drive moved from cycle 760 to cycle 960, the 200
+      cycles of feedback latency after the parity readout ends at 760.
       The second readout moved with it.
 
       The ancilla waits for the decision, and an ancilla that read 1
@@ -907,16 +916,16 @@ and compile the same kernel again:
              ("no control system", scheduled),
              ("200 ns feedback", delayed),
          ):
-             ready = pulse.simulate(program).level_populations(1)[0]
+             ready = pulse.simulate(program).level_populations(ancilla.index)[0]
              print(f"{name:18} ancilla in |0> at the end: {ready:.4f}")
 
       .. code-block:: text
          :class: output
 
-         no control system  ancilla in |0> at the end: 0.9941
-         200 ns feedback    ancilla in |0> at the end: 0.9894
+         no control system  ancilla in |0> at the end: 0.9774
+         200 ns feedback    ancilla in |0> at the end: 0.9756
 
-      What to notice: the latency costs 200 ns and about 0.5% of the
+      What to notice: the latency costs 200 ns and about 0.2% of the
       reset, with no change to the kernel. On a cat qubit the storage mode waits
       too, and each photon it loses in that time flips its parity.
 

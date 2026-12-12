@@ -298,6 +298,55 @@ With the buffers modeled, the same program is a register of each storage
 and its buffer, above ``dense_up_to``, and is simulated by trajectories,
 each mean with its statistical error.
 
+Hold a cat while it waits
+-------------------------
+
+A cat left alone loses its shape: the storage's Kerr spreads it and its
+photons leak away, out of ``|+alpha>`` and ``|-alpha>``. Idle replacement
+keeps it held instead. ``pump_fill(system)`` is the fill that drives, in
+each idle window of a storage, its pump and the buffer drive that holds it
+at the model's ``photons``, both read from the system. Here cat 1 is held
+for 2 us more while cat 0 waits:
+
+.. code-block:: python
+
+   from cudaq_pulse.quantum_systems.cat import pump_fill
+
+
+   @pulse.kernel
+   def in_turn(s0, b0, s1, b1):
+       d0, d1 = get_drive_line(s0), get_drive_line(s1)
+       hold(s0, b0, 1.0, buffer_amplitude, 1 * pulse.us)
+       hold(s1, b1, 1.0, buffer_amplitude, 1 * pulse.us)
+       sync(d0, d1)
+       hold(s1, b1, 1.0, buffer_amplitude, 2 * pulse.us)
+       sync(d0, d1)
+
+
+   compiled = pulse.compile(in_turn, schedule="asap")
+   rule = pulse.IdleReplacement(
+       pump_fill(two), threshold=100 * pulse.ns, qudits=[cats[0]], leading=True, trailing=True
+   )
+   filled = compiled.replace_idle(rule).lower(*cats)
+   for window in filled.idle_windows or ():
+       print(window.start, window.end, window.result)
+   for name, program in (("left alone", compiled.lower(*cats)), ("pump_fill", filled)):
+       state = pulse.simulate(program).code_state(cats[0])
+       coherence = state.density_matrix[0, 1].real
+       print(f"C0 {name}: leakage {state.leakage:.4f}, coherence {coherence:.3f}")
+
+.. code-block:: text
+   :class: output
+
+   1000 3000 filled by pump_on()
+   C0 left alone: leakage 0.5326, coherence 0.410
+   C0 pump_fill: leakage 0.0010, coherence 0.400
+
+Held, the cat stays in its code states. The hold does not stop the
+parity flips of single-photon loss, at ``kappa_1 |alpha|^2``: a cat kept
+at its full size loses a little more coherence to them than one that
+shrinks.
+
 Parity checks
 -------------
 

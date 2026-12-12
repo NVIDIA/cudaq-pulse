@@ -200,10 +200,17 @@ def bench_emulate() -> None:
     )
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--max-calls", type=int, default=10_000)
-    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--max-calls", type=_positive_int, default=10_000)
+    parser.add_argument("--repeats", type=_positive_int, default=5)
     args = parser.parse_args()
     bench_compile(args.max_calls, args.repeats)
     bench_memory()

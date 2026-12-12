@@ -30,9 +30,9 @@ choice, then shows that QPU's code.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      The code runs on quantum systems built in Python with
-      ``OscillatorModel``: three storage modes make the register, and a
-      storage mode and its transmon ancilla are the coupled pair. The
+      The code runs on the shipped quantum system ``cat_chain:3``: the
+      storage modes of its three cats make the register, and a storage
+      mode and the transmon ancilla next to it are the coupled pair. The
       target is in development: :doc:`../targets/cat_qubits/target` says
       what of it runs today.
 
@@ -90,43 +90,50 @@ iterates like a list.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      Build three storage modes, S1, S2 and S3, each with its own
-      frequency and 8 levels, and a kernel that displaces each mode of
-      the register by one photon on average. The numbers are illustrative,
-      not those of a device:
+      ``cat_chain:3`` is three cats, each a storage mode (``C0``, ``C1``,
+      ``C2``) and its buffer (``B0``, ``B1``, ``B2``), with an ancilla
+      between neighbours. A program that leaves the buffers and the pumps
+      alone simulates the storages alone, and three storages of 8 levels
+      each are a register of 512 levels. With the buffers left out of the
+      model (``buffer="eliminated"``), such a register is simulated as one
+      density matrix in well under a second. The storages are every other
+      qudit from 0:
 
       .. code-block:: python
 
-         import cudaq_pulse as pulse
-         from cudaq_pulse.quantum_systems import (
-             MicrowaveDrive,
-             OscillatorModel,
-             PhysicalQudit,
-         )
+         import math
 
-         system = pulse.quantum_system(
-             name="three-storage-modes",
-             qudits={
-                 k: PhysicalQudit(
-                     k,
-                     frequency_hz,
-                     0.0,
-                     0.0,
-                     label=f"S{k + 1}",
-                     drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-                 )
-                 for k, frequency_hz in enumerate((4.0e9, 4.2e9, 4.4e9))
-             },
-             model=OscillatorModel(levels={0: 8, 1: 8, 2: 8}),
-         )
-         data = system.qudits[0:3]
+         import cudaq_pulse as pulse
+         from cudaq_pulse.quantum_systems.cat import CatModel
+
+         chain = pulse.quantum_system("cat_chain:3")
+         model = chain.model
+         assert isinstance(model, CatModel)
+         levels = {q: 8 if q in model.cats else model.levels_of(q) for q in chain.physical_qudits}
+         model = CatModel(cats=model.cats, photons=model.photons, levels=levels, buffer="eliminated")
+         system = chain.replace(model=model)
+         storages = system.qudits[0:6:2]
+         print([system.physical_qudits[q.index].label for q in storages])
+
+      .. code-block:: text
+         :class: output
+
+         ['C0', 'C1', 'C2']
+
+      A kernel that displaces each mode of the register by one photon on
+      average, ``|beta| = A s T / 2 = 1`` at the drive scale ``s``:
+
+      .. code-block:: python
+
+         scale = system.drive_amplitude_scale(storages[0].index)
+         amplitude = 2 * 1.0 / (scale * 20)
 
 
          @pulse.kernel
-         def displace_all(qudits):
-             for qudit in qudits:
+         def displace_all(storages, amplitude: float):
+             for qudit in storages:
                  drive_line = get_drive_line(qudit)
-                 drive(drive_line, square(20 * pulse.ns, 0.1))
+                 drive(drive_line, square(20 * pulse.ns, amplitude))
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -239,7 +246,7 @@ when each pulse is driven:
 
       .. code-block:: python
 
-         scheduled = displace_all.lower(data)
+         scheduled = displace_all.lower(storages, amplitude)
 
          print(f"{'kind':6} {'qudit':>5} {'start':>6}")
          for event in scheduled.schedule:
@@ -251,14 +258,14 @@ when each pulse is driven:
 
          kind   qudit  start
          drive      0      0
-         drive      1      0
          drive      2      0
+         drive      4      0
 
       .. themed-figure:: figures/register_modes.svg
-         :alt: Timeline of displace_all on 3 drive lines, S1 drive, S2 drive, S3 drive. Each plays the same square pulse, all from 0 to 20 ns.
+         :alt: Timeline of displace_all on 3 drive lines, C0 drive, C1 drive, C2 drive. Each plays the same square pulse, all from 0 to 20 ns.
          :width: 100%
 
-         ``displace_all`` on S1, S2 and S3.
+         ``displace_all`` on C0, C1 and C2.
 
       What to notice: each storage mode has its own drive line, so the
       three pulses are driven at the same time.
@@ -267,8 +274,9 @@ when each pulse is driven:
 
       .. code-block:: python
 
-         result = pulse.simulate(displace_all, data)
-         for qudit in data:
+         result = pulse.simulate(displace_all, storages, amplitude)
+         print("levels simulated:", result.dims)
+         for qudit in storages:
              label = system.physical_qudits[qudit.index].label
              levels = result.level_populations(qudit)
              photons = sum(n * population for n, population in enumerate(levels))
@@ -277,12 +285,13 @@ when each pulse is driven:
       .. code-block:: text
          :class: output
 
-         S1 mean photon number: 1.000
-         S2 mean photon number: 1.000
-         S3 mean photon number: 1.000
+         levels simulated: (8, 8, 8)
+         C0 mean photon number: 1.000
+         C1 mean photon number: 1.000
+         C2 mean photon number: 1.000
 
-      The simulation holds the three modes the program uses, 8 levels
-      each: a 512-dimensional space.
+      The simulation holds the three storages the program uses, 8 levels
+      each: a 512-dimensional space. Their buffers are not in it.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -386,12 +395,12 @@ pulses, lines everything up, and reads both qudits:
       .. code-block:: python
 
          @pulse.kernel
-         def uneven(first, second):
+         def uneven(first, second, amplitude: float):
              first_drive = get_drive_line(first)
              second_drive = get_drive_line(second)
              first_readout = get_readout_line(first)
              second_readout = get_readout_line(second)
-             push = square(20 * pulse.ns, 0.1)
+             push = square(20 * pulse.ns, amplitude)
              count = square(200 * pulse.ns, 0.05)
 
              for _ in range(3):
@@ -484,31 +493,31 @@ Compile with each and find the second qudit's pulse:
 
          for policy in ("alap", "asap"):
              compiled = pulse.compile(uneven, schedule=policy)
-             program = compiled.lower(data[0], data[1])
+             program = compiled.lower(storages[0], storages[1], amplitude)
              starts = []
              for event in program.schedule:
-                 if event.qudit == 1 and event.kind == "drive":
+                 if event.qudit == storages[1].index and event.kind == "drive":
                      starts.append(event.start_cycles)
              print(f"{policy}: second mode's pulse at cycle {starts}")
 
       .. code-block:: text
          :class: output
 
-         alap: second mode's pulse at cycle [80]
+         alap: second mode's pulse at cycle [40]
          asap: second mode's pulse at cycle [0]
 
       .. themed-figure:: figures/alap_asap_modes.svg
-         :alt: Two timelines of the uneven kernel on the storage modes S1 and S2. S1 plays three pulses and S2 one, and both readouts start at 60 ns. As late as possible, S2's pulse plays from 40 ns, right before the readouts; as early as possible, from 0 ns, and S2 then idles until it is measured.
+         :alt: Two timelines of the uneven kernel on the storage modes C0 and C1. C0 gets three pulses and C1 one, and both readouts start at 60 ns. As late as possible, C1's pulse starts at 40 ns, right before the readouts; as early as possible, at 0 ns, and C1 then idles until it is measured.
          :width: 100%
 
-         ``uneven`` under both policies, in nanoseconds of the 2 GHz clock.
+         ``uneven`` under both policies, in nanoseconds of the 1 GHz clock.
 
       What to notice:
 
       - only the second mode's pulse moves;
       - as late as possible, it is driven right before the readouts at
-        cycle 120;
-      - as early as possible, the mode then idles for 80 cycles before it
+        cycle 60;
+      - as early as possible, the mode then idles for 40 cycles before it
         is measured; a storage mode with a ``t1_us`` loses photons while
         it waits.
 
@@ -585,40 +594,34 @@ Two coupled qubits
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      A storage mode is coupled to its ancilla, a transmon, through an
-      exchange interaction. Build the pair, a 5-level transmon at 6 GHz
-      and a 12-level mode at 7 GHz, coupled at 80 MHz:
+      A storage mode is coupled to its ancilla, a transmon: the mode's
+      frequency depends on the transmon's level, and moves by chi between
+      the transmon in ``|0>`` and in ``|1>``. In ``cat_chain``, each
+      ancilla sits between two cats, and each of the two storages moves
+      it by chi per photon. The system states chi directly, as a
+      ``residual_zz`` entry: ``chi = E11 - E10 - E01 + E00`` of the pair
+      (part of the literature calls half of it chi):
 
-      .. literalinclude:: ../../examples/cat/dispersive_shift.py
-         :language: python
-         :start-after: # [start system]
-         :end-before: # [end system]
+      .. code-block:: python
 
-      Because of the coupling, the mode's frequency depends on the
-      transmon's level: it moves by chi between the transmon in ``|0>``
-      and in ``|1>``, ``chi = E11 - E10 - E01 + E00``, the residual ZZ of
-      the pair (part of the literature calls half of it chi). Work it out
-      from the exact energies in numpy, and from the perturbative formula:
-
-      .. literalinclude:: ../../examples/cat/dispersive_shift.py
-         :language: python
-         :start-after: # [start exact chi]
-         :end-before: # [end exact chi]
+         ancilla = system.qudit("A01")
+         for entry in system.residual_zz:
+             a, b = (system.physical_qudits[q].label for q in entry.qudits)
+             print(f"{a} shifts {b}: {entry.rate_hz / 1e6:g} MHz per photon")
+         chi = system.residual_zz[0].rate_hz
 
       .. code-block:: text
          :class: output
 
-         chi, exact energies: -2.5074 MHz
-         chi, formula:        -2.5600 MHz
-
-      .. themed-figure:: figures/dispersive_shift.svg
-         :alt: The storage mode's frequency with its transmon ancilla in |0> and in |1>. Through their 80 MHz coupling, the ancilla in |1> moves the mode by chi, -2.5074 MHz from the exact energies; the perturbative formula puts it at -2.5600 MHz.
-         :width: 80%
-
-         The mode's frequency with the transmon in each level.
+         C0 shifts A01: 1 MHz per photon
+         C1 shifts A01: 1 MHz per photon
+         C1 shifts A12: 1 MHz per photon
+         C2 shifts A12: 1 MHz per photon
 
       What to notice: the shift is megahertz, not kilohertz: here it is
       wanted, as the way an ancilla reads a cat's photon-number parity.
+      :example:`cat/dispersive_shift.py` works out where such a chi comes
+      from, the exchange of a mode and a detuned transmon.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -765,38 +768,51 @@ neighbour in its ground state and excited.
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
-      Start the mode in ``(|0> + |1>) / sqrt(2)`` photons and the transmon
-      in ``|0>`` or ``|1>``, given as the initial state, and let the pair
-      idle for 500 ns. The mode's coherence then turns by ``2π χ T`` more
-      with the transmon in ``|1>``, and the difference of the two phases,
-      over ``2π T``, is chi:
+      Start the mode ``C0`` in ``(|0> + |1>) / sqrt(2)`` photons and the
+      ancilla ``A01`` in ``|0>`` or ``|1>``, given as the initial state, and
+      let the pair idle for 200 ns. The mode's coherence then turns by
+      ``2π χ T`` more with the ancilla in ``|1>``, and the difference of
+      the two phases, over ``2π T``, is chi:
 
-      .. literalinclude:: ../../examples/cat/dispersive_shift.py
-         :language: python
-         :start-after: # [start ramsey]
-         :end-before: # [end ramsey]
+      .. code-block:: python
+
+         import cmath
+
+         import numpy as np
+
+
+         @pulse.kernel
+         def idle(mode, aux, wait_ns: float):
+             wait(get_drive_line(mode), wait_ns * pulse.ns)
+             wait(get_drive_line(aux), wait_ns * pulse.ns)
+
+
+         mode, wait_ns = storages[0], 200.0
+         size = model.levels_of(mode.index)
+         phases = []
+         for k in (0, 1):
+             # The register is (C0, A01); the state's index counts C0 fastest.
+             psi = np.zeros(2 * size, dtype=complex)
+             psi[k * size] = psi[k * size + 1] = 1.0 / math.sqrt(2.0)
+             rho = pulse.simulate(
+                 idle, mode, ancilla, wait_ns, initial_state=psi
+             ).density_matrix
+             phases.append(cmath.phase(rho[k * size, k * size + 1]))
+         chi_ramsey = (phases[1] - phases[0]) / (2 * math.pi * wait_ns * 1e-9)
+         print(f"chi, residual_zz:      {chi / 1e6:.4f} MHz")
+         print(f"chi, simulated Ramsey: {chi_ramsey / 1e6:.4f} MHz")
+         assert abs(chi_ramsey / chi - 1) < 1e-3
 
       .. code-block:: text
          :class: output
 
-         chi, simulated Ramsey: -2.5078 MHz
+         chi, residual_zz:      1.0000 MHz
+         chi, simulated Ramsey: 1.0000 MHz
 
-      What to notice: the simulated chi is the exact one to within a
-      thousandth: the simulator evolves the coupled pair as it is, with no
-      dispersive approximation, and the formula is off by 2%.
-
-      The same simulation at other idle times shows the phase growing in
-      step with the time, at the rate chi:
-
-      .. themed-figure:: figures/dispersive_ramsey.svg
-         :alt: The phase the storage mode's coherence gains with its ancilla in |1> rather than |0>, against the idle time from 0 to 1000 ns, simulated, beside the line of slope chi from the exact energies. The points sit on the line, never more than 0.020 radians off; at 1000 ns the phase is -15.73 radians.
-         :width: 100%
-
-         The phase the mode gains with the transmon in ``|1>``, against the
-         idle time.
-
-      What to notice: the points lie on one straight line through zero:
-      the phase grows at one steady rate, chi, from the very start.
+      What to notice: the Ramsey finds the system's chi: the simulator
+      evolves the shift the ``residual_zz`` entry states, with the storage
+      and the ancilla each at its own T1 and T2, which take the coherence's
+      size down and leave its phase alone.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -847,8 +863,8 @@ On transmons:
 
 On cat qubits:
 
-- :example:`cat/dispersive_shift.py` is the coupled pair of this page,
-  checked against the exact energies.
+- :example:`cat/dispersive_shift.py` works out the chi of a storage mode
+  and its ancilla from their exchange, checked against the exact energies.
 - :example:`cat/photon_number_parity.py` reads a cat's photon-number
   parity through an ancilla, as :doc:`measure_and_react` does.
 

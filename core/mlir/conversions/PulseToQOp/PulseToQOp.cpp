@@ -154,7 +154,8 @@ static DriveTiming driveTiming(const pulse::Occurrence &occurrence,
 static std::optional<WaveformCallbackData>
 leafCallback(Operation *waveform, const DriveTiming &timing, double clockGHz,
              double driveScale, int32_t quadrature,
-             std::complex<double> coefficient, const Affine &factor = 1.0) {
+             std::complex<double> coefficient, const Affine &factor = 1.0,
+             bool derivative = false) {
   const double scale = 1.0 / clockGHz;
   const double gain = std::abs(coefficient) * driveScale;
   // Common layout: start, duration, real amplitude, imaginary amplitude,
@@ -235,6 +236,14 @@ leafCallback(Operation *waveform, const DriveTiming &timing, double clockGHz,
   } else {
     return std::nullopt;
   }
+  if (derivative) {
+    // The derivative per cycle: per nanosecond times the cycle's length.
+    if (result.kind == 7)
+      return std::nullopt;
+    result.kind |= cudaq_pulse::kDerivativeFlag;
+    result.parameters[2] = result.parameters[2] * scale;
+    result.parameters[3] = result.parameters[3] * scale;
+  }
   return result;
 }
 
@@ -265,18 +274,37 @@ envelopeAt(Value waveform, double time, double durationNs, double clockGHz) {
     return value ? std::optional(-*value) : std::nullopt;
   }
   if (auto scaled = dyn_cast<pulse::PulseScaleOp>(op)) {
-    auto factor = constantNumber(scaled.getScale());
     auto value = envelopeAt(scaled.getPulse(), time, durationNs, clockGHz);
-    if (!factor || !value)
+    if (!value)
+      return std::nullopt;
+    if (auto parts = pulse::affineComplex(scaled.getScale())) {
+      if (!parts->first.isConstant() || !parts->second.isConstant())
+        return std::nullopt;
+      return std::complex<double>(parts->first.constant,
+                                  parts->second.constant) *
+             *value;
+    }
+    auto factor = constantNumber(scaled.getScale());
+    if (!factor)
       return std::nullopt;
     return *factor * *value;
   }
   // With no carrier, the X and Y callbacks are half the envelope's real and
-  // imaginary parts.
+  // imaginary parts. A derivative is read from its waveform's callback.
+  bool derivative = false;
+  if (auto taken = dyn_cast<pulse::PulseDerivativeOp>(op)) {
+    op = taken.getPulse().getDefiningOp();
+    if (!op || isa<pulse::PulseDerivativeOp>(op))
+      return std::nullopt;
+    if (isa<pulse::SquarePulseOp>(op))
+      return std::complex<double>(0.0, 0.0);
+    derivative = true;
+  }
   const DriveTiming local{0.0, durationNs, 0.0, 0.0};
   double parts[2];
   for (int32_t quadrature : {0, 1}) {
-    auto callback = leafCallback(op, local, clockGHz, 1.0, quadrature, 1.0);
+    auto callback = leafCallback(op, local, clockGHz, 1.0, quadrature, 1.0, 1.0,
+                                 derivative);
     auto parameters = callback ? constantParameters(*callback) : std::nullopt;
     if (!parameters || cudaq_pulse::evaluateWaveform(
                            callback->kind, parameters->data(),
@@ -293,34 +321,74 @@ struct WaveformTerm {
   Operation *waveform;
   std::complex<double> coefficient;
   Affine factor;
+  /// The term is the time derivative of `waveform` (pulse.derivative).
+  bool derivative = false;
 };
 
 static bool collectTerms(Value waveform, std::complex<double> coefficient,
                          const Affine &factor,
-                         SmallVectorImpl<WaveformTerm> &terms) {
+                         SmallVectorImpl<WaveformTerm> &terms,
+                         bool derivative = false) {
   Operation *op = waveform.getDefiningOp();
   if (!op)
     return false;
   if (auto add = dyn_cast<pulse::PulseAddOp>(op))
-    return collectTerms(add.getLhs(), coefficient, factor, terms) &&
-           collectTerms(add.getRhs(), coefficient, factor, terms);
+    return collectTerms(add.getLhs(), coefficient, factor, terms, derivative) &&
+           collectTerms(add.getRhs(), coefficient, factor, terms, derivative);
   if (auto sub = dyn_cast<pulse::PulseSubOp>(op))
-    return collectTerms(sub.getLhs(), coefficient, factor, terms) &&
-           collectTerms(sub.getRhs(), -coefficient, factor, terms);
+    return collectTerms(sub.getLhs(), coefficient, factor, terms, derivative) &&
+           collectTerms(sub.getRhs(), -coefficient, factor, terms, derivative);
+  if (auto taken = dyn_cast<pulse::PulseDerivativeOp>(op)) {
+    if (derivative)
+      return false;
+    return collectTerms(taken.getPulse(), coefficient, factor, terms, true);
+  }
   if (auto neg = dyn_cast<pulse::PulseNegOp>(op))
-    return collectTerms(neg.getPulse(), -coefficient, factor, terms);
+    return collectTerms(neg.getPulse(), -coefficient, factor, terms,
+                        derivative);
   if (auto scaled = dyn_cast<pulse::PulseScaleOp>(op)) {
+    if (isa<ComplexType>(scaled.getScale().getType())) {
+      // A complex factor re + i im: the waveform once times re, once times
+      // i im, each a term like a real factor's.
+      auto parts = pulse::affineComplex(scaled.getScale());
+      if (!parts)
+        return false;
+      const std::pair<std::complex<double>, Affine> split[] = {
+          {1.0, parts->first}, {std::complex<double>(0.0, 1.0), parts->second}};
+      for (const auto &[unit, part] : split) {
+        if (part.isConstant()) {
+          if (part.constant != 0.0 &&
+              !collectTerms(scaled.getPulse(),
+                            coefficient * unit * part.constant, factor, terms,
+                            derivative))
+            return false;
+          continue;
+        }
+        auto product = factor.times(part);
+        if (!product || !collectTerms(scaled.getPulse(), coefficient * unit,
+                                      *product, terms, derivative))
+          return false;
+      }
+      return true;
+    }
     auto scale = affineNumber(scaled.getScale());
     if (!scale)
       return false;
     if (scale->isConstant())
       return collectTerms(scaled.getPulse(), coefficient * scale->constant,
-                          factor, terms);
+                          factor, terms, derivative);
     auto product = factor.times(*scale);
-    return product &&
-           collectTerms(scaled.getPulse(), coefficient, *product, terms);
+    return product && collectTerms(scaled.getPulse(), coefficient, *product,
+                                   terms, derivative);
   }
-  terms.push_back({op, coefficient, factor});
+  if (derivative) {
+    // The derivative of a constant is 0: no term. A product's is not exact.
+    if (isa<pulse::SquarePulseOp>(op))
+      return true;
+    if (isa<pulse::PulseMulOp>(op))
+      return false;
+  }
+  terms.push_back({op, coefficient, factor, derivative});
   return true;
 }
 
@@ -342,8 +410,9 @@ getWaveformCallbacks(const pulse::Occurrence &occurrence, double clockGHz,
   SmallVector<WaveformCallbackData> callbacks;
   for (const WaveformTerm &term : terms) {
     if (!isa<pulse::PulseMulOp>(term.waveform)) {
-      auto callback = leafCallback(term.waveform, timing, clockGHz, driveScale,
-                                   quadrature, term.coefficient, term.factor);
+      auto callback =
+          leafCallback(term.waveform, timing, clockGHz, driveScale, quadrature,
+                       term.coefficient, term.factor, term.derivative);
       if (!callback)
         return std::nullopt;
       callbacks.push_back(std::move(*callback));
@@ -973,15 +1042,23 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
   SmallVector<std::pair<pulse::Occurrence, int64_t>> found;
   pulse::ExecutionWalker walker(clockGHz, path);
   walker.readoutTones = true;
+  // The pulses that drive a resonator: each readout's, and each probe's
+  // (an acquisition only listens).
+  auto played = [&](const pulse::Occurrence &occurrence) {
+    Operation *allocation = trace(occurrence.op->getOperand(0));
+    const int64_t qudit = allocation ? pulse::quditOf(allocation) : -1;
+    if (byQudit.count(qudit))
+      found.push_back({occurrence, qudit});
+  };
   walker.onReadout = [&](const pulse::Occurrence &occurrence,
                          const pulse::MeasurementKey &) {
-    if (auto readout = dyn_cast<pulse::ReadoutOp>(occurrence.op)) {
-      Operation *allocation = trace(readout.getLine());
-      const int64_t qudit = allocation ? pulse::quditOf(allocation) : -1;
-      if (byQudit.count(qudit))
-        found.push_back({occurrence, qudit});
-    }
+    if (isa<pulse::ReadoutOp>(occurrence.op))
+      played(occurrence);
     return false;
+  };
+  walker.onTimed = [&](const pulse::Occurrence &occurrence) {
+    if (pulse::isOneOf<pulse::ProbeOp>(occurrence.op))
+      played(occurrence);
   };
   if (!walker.run(mainFunc)) {
     if (walker.needsValues)
@@ -993,7 +1070,8 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
   const double stepNs = 1.0 / clockGHz;
   int index = 0;
   for (auto &[occurrence, readOut] : found) {
-    auto readout = cast<pulse::ReadoutOp>(occurrence.op);
+    Operation *readout = occurrence.op;
+    const Value pulseOf = readout->getOperand(1);
     // Clang < 16 cannot capture a structured binding by name.
     const int64_t readQudit = readOut;
     if (!ops.simulated(readQudit) ||
@@ -1026,8 +1104,8 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
     std::vector<std::complex<double>> drive;
     double peak = 0.0;
     for (int64_t k = 0; k < occurrence.durationCycles; ++k) {
-      auto value = envelopeAt(readout.getPulse(), (k + 0.5) * stepNs,
-                              durationNs, clockGHz);
+      auto value =
+          envelopeAt(pulseOf, (k + 0.5) * stepNs, durationNs, clockGHz);
       if (!value) {
         pulse::markNeedsValues(readout);
         readout->emitError("readout crosstalk needs this readout's envelope; "
@@ -1345,7 +1423,8 @@ struct PulseToQOpPass
           notIq = op;
         readouts.push_back(op);
       }
-      if (op->getName().getStringRef() == "pulse.iq_acquire")
+      if (isa<pulse::AcquireOp>(op) ||
+          op->getName().getStringRef() == "pulse.iq_acquire")
         readouts.push_back(op);
     });
     if (notIq) {

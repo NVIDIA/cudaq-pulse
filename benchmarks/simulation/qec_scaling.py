@@ -272,11 +272,18 @@ def _print_row(d: int, qudit_count: int, op_count: int, stages: dict[str, float]
     )
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="QEC compile-time scaling benchmark")
     parser.add_argument("--code", choices=("surface", "gross"), default="surface")
     parser.add_argument("--distances", type=int, nargs="+")
-    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--repeats", type=_positive_int, default=3)
     args = parser.parse_args()
 
     if args.code == "gross":

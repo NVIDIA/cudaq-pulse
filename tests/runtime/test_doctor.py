@@ -372,10 +372,96 @@ def test_system_says_one_qudit_in_the_singular(tmp_path):
     )
 
 
-def test_json_needs_system():
+def test_json_does_not_apply_to_setup_editor():
     with pytest.raises(SystemExit) as info:
-        _run("--json")
+        _run("--json", "--setup-editor")
     assert info.value.code == 2
     with pytest.raises(SystemExit) as info:
         _run("--system", "a.json", "--allow-no-gpu")
     assert info.value.code == 2
+
+
+_REPORT_KEYS = [
+    "cudaq_pulse",
+    "python",
+    "wheel_tags",
+    "compiler",
+    "mlir_context",
+    "quantum_systems",
+    "controller_backends",
+    "process_quantum_system",
+    "kernel_cache",
+    "mlir_driver",
+    "cpu_simulation",
+    "gpu_runtime",
+    "cuda_extra",
+    "gpu_simulation",
+    "result",
+    "exit_code",
+]
+
+
+def _json_run(*argv):
+    import json
+
+    code, output = _run("--json", *argv)
+    return code, json.loads(output)
+
+
+def test_json_report_holds_the_text_reports_values(monkeypatch):
+    monkeypatch.setattr(doctor, "_check_cpu_simulation", lambda: "RuntimeError: boom")
+    code, text = _run()
+    json_code, report = _json_run()
+    assert json_code == code == report["exit_code"] == 1
+    lines = text.splitlines()
+    assert lines[0] == f"cudaq-pulse {report['cudaq_pulse']}"
+    assert f"Python {report['python']}" in lines
+    assert f"Quantum systems available: {', '.join(report['quantum_systems'])}" in lines
+    backends_line = ", ".join(report["controller_backends"]) or "none"
+    assert f"Controller backends installed: {backends_line}" in lines
+    assert report["compiler"] == {"ok": True, "error": None}
+    assert report["cpu_simulation"] == {"checked": True, "ok": False, "error": "RuntimeError: boom"}
+    assert report["kernel_cache"]["ok"] is True
+    assert f"Kernel cache: {report['kernel_cache']['size']} specializations" in text
+    assert report["gpu_runtime"]["built_in"] is _build_config.GPU_RUNTIME_ENABLED
+    assert report["gpu_simulation"]["error_class"] in text
+    assert lines[-1] == f"Result: {report['result']['message']}"
+    assert report["result"] == {"ok": False, "message": "FAILED, CPU simulation does not work."}
+
+
+@compiler_only
+def test_json_report_says_why_gpu_simulation_is_not_set_up():
+    _, report = _json_run()
+    gpu_simulation = report["gpu_simulation"]
+    assert gpu_simulation["status"] == "not set up"
+    assert gpu_simulation["error_class"] == "GpuSupportNotBuiltError"
+    assert 'pip install "cudaq-pulse[cu13]"' in gpu_simulation["advice"]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "installed", "flags"),
+    [
+        (None, [12], []),
+        (gpu.GpuSupportNotBuiltError(), [], []),
+        (gpu.GpuDeviceUnavailableError(), [12], []),
+        (gpu.GpuRuntimeLoadError(), [13], ["--allow-no-gpu"]),
+        (gpu.GpuDeviceUnavailableError(), [13], ["--allow-no-gpu"]),
+        (gpu.GpuDeviceUnavailableError(), [12], ["--expect-no-device"]),
+        (gpu.GpuSupportNotBuiltError(), [], ["--expect-no-device"]),
+    ],
+)
+def test_json_report_exits_as_the_text_report(monkeypatch, outcome, installed, flags):
+    monkeypatch.setattr(gpu, "_installed_cuda_majors", lambda: installed)
+    monkeypatch.setattr(doctor, "_diagnose_gpu", lambda report: outcome)
+    code, text = _run(*flags)
+    json_code, report = _json_run(*flags)
+    assert json_code == code == report["exit_code"]
+    assert report["result"]["ok"] is (code == 0)
+    assert text.splitlines()[-1] == f"Result: {report['result']['message']}"
+
+
+@pytest.mark.level3
+def test_json_report_keys():
+    _, report = _json_run()
+    linux_only = {"cuda_libraries", "nvidia_driver"}
+    assert [key for key in report if key not in linux_only] == _REPORT_KEYS

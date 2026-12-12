@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 __all__ = ["summary"]
 
 _PLAYED = ("drive", "readout")
+# What holds a line's tones and waveforms: a probe (pulse.probe) plays on its
+# readout line as a readout does.
+_SHAPED = ("drive", "readout", "probe")
 
 
 @overload
@@ -314,7 +317,7 @@ def _summary(lowered: ScheduledKernel, error: ControllerLimitError | None = None
     shapes: list[dict[Any, int]] = [{} for _ in lines]
     feedback: int | None = None
     for event in events:
-        if event["kind"] not in _PLAYED or event["end_cycles"] is None:
+        if event["kind"] not in _SHAPED or event["end_cycles"] is None:
             continue
         line = event["line"]
         if event.get("frequency_hz") is not None:

@@ -18,12 +18,20 @@ and, from the cat-qubit tab's storage modes:
 
 - ``register_modes.svg``, its ``displace_all`` on three storage modes;
 - ``alap_asap_modes.svg``, its ``uneven`` kernel under both policies;
+
+and, from ``examples/cat/dispersive_shift.py``, for the storage-mode tutorial of
+the cat-qubit target:
+
 - ``dispersive_shift.svg``, the mode's frequency with the ancilla in either level;
 - ``dispersive_ramsey.svg``, the phase the mode's coherence gains from it.
 """
 
 import cmath
+import contextlib
+import importlib.util
+import io
 import math
+from pathlib import Path
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -197,12 +205,13 @@ def register_modes(page) -> None:
 
 
 def alap_asap_modes(page) -> None:
-    a, b = page["data"][0], page["data"][1]
+    a, b = page["storages"][0], page["storages"][1]
+    amplitude = page["amplitude"]
     timelines = [
-        Timeline.of(pulse.compile(page["uneven"], schedule=policy).lower(a, b))
+        Timeline.of(pulse.compile(page["uneven"], schedule=policy).lower(a, b, amplitude))
         for policy in ("alap", "asap")
     ]
-    lanes = [next(ln.key for ln in t.lanes if ln.label == "S2 drive") for t in timelines]
+    lanes = [next(ln.key for ln in t.lanes if ln.label == "C1 drive") for t in timelines]
     moved = [
         next(pl for pl in t.pulses if pl.kind == "drive" and pl.lane == lane)
         for t, lane in zip(timelines, lanes, strict=True)
@@ -213,10 +222,10 @@ def alap_asap_modes(page) -> None:
         'schedule="asap": as early as possible',
     ]
     alt = (
-        "Two timelines of the uneven kernel on the storage modes S1 and S2. S1 plays three "
-        f"pulses and S2 one, and both readouts start at {readout.start_ns:g} ns. As late as "
-        f"possible, S2's pulse plays from {moved[0].start_ns:g} ns, right before the readouts; "
-        f"as early as possible, from {moved[1].start_ns:g} ns, and S2 then idles until it is "
+        "Two timelines of the uneven kernel on the storage modes C0 and C1. C0 gets three "
+        f"pulses and C1 one, and both readouts start at {readout.start_ns:g} ns. As late as "
+        f"possible, C1's pulse starts at {moved[0].start_ns:g} ns, right before the readouts; "
+        f"as early as possible, at {moved[1].start_ns:g} ns, and C1 then idles until it is "
         "measured."
     )
     save_themed(
@@ -312,6 +321,16 @@ def dispersive_ramsey(page) -> None:
     )
 
 
+def dispersive_example() -> dict:
+    """The names of ``examples/cat/dispersive_shift.py``, run as a reader runs it."""
+    path = Path(__file__).resolve().parents[3] / "examples" / "cat" / "dispersive_shift.py"
+    spec = importlib.util.spec_from_file_location("dispersive_shift", path)
+    module = importlib.util.module_from_spec(spec)
+    with contextlib.redirect_stdout(io.StringIO()):
+        spec.loader.exec_module(module)
+    return vars(module)
+
+
 def main() -> None:
     page = page_namespace("several_qubits.rst")
     register_parallel(page)
@@ -325,8 +344,9 @@ def cat_qubits() -> None:
     page = page_namespace("several_qubits.rst", target="cat-qubits")
     register_modes(page)
     alap_asap_modes(page)
-    dispersive_shift(page)
-    dispersive_ramsey(page)
+    example = dispersive_example()
+    dispersive_shift(example)
+    dispersive_ramsey(example)
 
 
 if __name__ == "__main__":

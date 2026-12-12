@@ -178,6 +178,12 @@ perturbative formula:
    chi, exact energies: -2.5074 MHz
    chi, formula:        -2.5600 MHz
 
+.. themed-figure:: ../../../tutorials/figures/dispersive_shift.svg
+   :alt: The storage mode's frequency with its transmon ancilla in |0> and in |1>. Through their 80 MHz coupling, the ancilla in |1> moves the mode by chi, -2.5074 MHz from the exact energies; the perturbative formula puts it at -2.5600 MHz.
+   :width: 80%
+
+   The mode's frequency with the transmon in each level.
+
 and then measures it in simulation, with a Ramsey of the mode for each
 level of the transmon:
 

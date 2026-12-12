@@ -330,6 +330,20 @@ def test_a_waveform_a_python_function_plays_cannot_be_sampled():
         sample_waveform(node, 32)
 
 
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"shape": "square", "params": {"amplitude": "x"}},
+        {"shape": "gaussian", "params": {"duration": 40.0, "amplitude": "x", "sigma": 10.0}},
+        {"shape": "custom", "name": "ramp_envelope", "params": {"duration": 32.0}},
+    ],
+    ids=["square", "gaussian", "custom"],
+)
+def test_a_waveform_that_cannot_be_sampled_is_an_invalid_value_error(node):
+    with pytest.raises(pulse.InvalidValueError, match="^cannot sample a "):
+        sample_waveform(node, 4)
+
+
 def _square(real, imag, duration=40):
     params = {"duration": duration, "amplitude": real, "amplitude_imag": imag}
     return {"shape": "square", "params": params}
@@ -644,6 +658,10 @@ def test_shape_known_does_not_read_float_samples_one_by_one():
 
 _NOT_A_NODE = 'a waveform node of an exported program is a mapping with a "shape", got '
 _SCALE_WITHOUT_OPERAND = 'a waveform node of shape "scale" has one operand under "of", got '
+_DERIVATIVE_WITHOUT_OPERAND = (
+    'a waveform node of shape "derivative" has one operand under "of", got '
+)
+_SQUARE = {"shape": "square", "params": {"duration": 4, "amplitude": 0.5}}
 
 
 @pytest.mark.parametrize(
@@ -666,6 +684,21 @@ _SCALE_WITHOUT_OPERAND = 'a waveform node of shape "scale" has one operand under
             {"shape": "scale", "of": []},
             pulse.InvalidValueError,
             _SCALE_WITHOUT_OPERAND + "{'shape': 'scale', 'of': []}",
+        ),
+        (
+            {"shape": "derivative"},
+            pulse.InvalidValueError,
+            _DERIVATIVE_WITHOUT_OPERAND + "{'shape': 'derivative'}",
+        ),
+        (
+            {"shape": "derivative", "of": []},
+            pulse.InvalidValueError,
+            _DERIVATIVE_WITHOUT_OPERAND + "{'shape': 'derivative', 'of': []}",
+        ),
+        (
+            {"shape": "derivative", "of": [_SQUARE, _SQUARE]},
+            pulse.InvalidValueError,
+            _DERIVATIVE_WITHOUT_OPERAND + repr({"shape": "derivative", "of": [_SQUARE, _SQUARE]}),
         ),
         (
             {"shape": "gaussian", "params": 3},

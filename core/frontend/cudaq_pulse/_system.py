@@ -983,15 +983,12 @@ class Processor:
             raise InvalidValueError(f"Processor.links lists a link twice: {list(links)}")
         object.__setattr__(self, "links", links)
         clock = self.clock_ghz
-        if clock is not None and (
-            isinstance(clock, bool)
-            or not isinstance(clock, (int, float))
-            or not math.isfinite(clock)
-            or not clock > 0
-        ):
-            raise InvalidValueError(
-                f"Processor.clock_ghz must be a positive number or None, got {clock!r}"
-            )
+        if clock is not None:
+            message = f"Processor.clock_ghz must be a positive number or None, got {clock!r}"
+            if isinstance(clock, bool) or not isinstance(clock, numbers.Real):
+                raise InvalidTypeError(message)
+            if not isinstance(clock, (int, float)) or not math.isfinite(clock) or not clock > 0:
+                raise InvalidValueError(message)
         from ._op_tables import OpCycles
 
         costs = self.cycles_per_op
@@ -1013,18 +1010,20 @@ class Processor:
             )
         object.__setattr__(self, "unsupported", unsupported)
         calls = self.max_concurrent_calls
-        if isinstance(calls, bool) or not isinstance(calls, int) or calls < 1:
-            raise InvalidValueError(
-                f"Processor.max_concurrent_calls is a whole number >= 1, got {calls!r}"
-            )
+        message = f"Processor.max_concurrent_calls is a whole number >= 1, got {calls!r}"
+        if isinstance(calls, bool) or not isinstance(calls, numbers.Real):
+            raise InvalidTypeError(message)
+        if not isinstance(calls, int) or calls < 1:
+            raise InvalidValueError(message)
         for name in _PROCESSOR_LIMITS:
             value = getattr(self, name)
-            if value is not None and (
-                isinstance(value, bool) or not isinstance(value, int) or value < 1
-            ):
-                raise InvalidValueError(
-                    f"Processor.{name} is a whole number >= 1 or None, got {value!r}"
-                )
+            if value is None:
+                continue
+            message = f"Processor.{name} is a whole number >= 1 or None, got {value!r}"
+            if isinstance(value, bool) or not isinstance(value, numbers.Real):
+                raise InvalidTypeError(message)
+            if not isinstance(value, int) or value < 1:
+                raise InvalidValueError(message)
         if not isinstance(self.fixed_cost_only, bool):
             raise InvalidTypeError(
                 f"Processor.fixed_cost_only is True or False, got {self.fixed_cost_only!r}"
@@ -1132,6 +1131,10 @@ class Controller:
     the start of any operation that depends on its outcome (in a branch on
     it, on a tone whose frame a branch on it changed, computed from it, or a
     request that sends it); every schedule waits it.
+    ``acquisition_stop_dead_cycles``: how long the controller's acquisition
+    stays busy after each ``pulse.acquire`` window ends; a shot of a program
+    that acquires lasts to its last window's end and then this
+    (``ScheduledKernel.shot_duration``).
     ``supports_timeouts``: whether the controller can stop waiting for an
     answer after a timeout (``result(timeout=...)``, ``latency_mode=
     "timeout"``); without, only waits that block or are budgeted are
@@ -1148,18 +1151,19 @@ class Controller:
     with more is a ``ControllerLimitError``. Exports list it among the
     limits only when it is set.
     ``max_program_duration``: the longest program the controller runs, a
-    time or a number of ns (``None``: no limit). The scheduled program,
-    to the end of its last operation on the controller's lines (line delays
-    and the waits for feedback, lines and links included), is checked
-    against it, on one controller or several, so operations that play
-    together on different lines count once; a longer one is a compile error
-    giving its length (with a wait whose length floats set, an error at the
-    call). A wait whose length is known only when the program runs counts at
-    its highest length for the lines it holds back, and is a compile error
-    where it has no highest, as is a blocking classical call that an
-    operation on those lines follows. A call whose float wait lengths take
-    the program past it is an ``InvalidValueError`` at the call, in the
-    same words.
+    time or a number of ns (``None``: no limit). The scheduled program, to
+    the end of its last operation on the controller's lines (line delays and
+    the waits for feedback, lines and links included; not an acquisition
+    window, which sits on no line, nor the stop dead time after it, which
+    ``shot_duration`` counts), is checked against it, on one controller or
+    several, so operations that play together on different lines count once;
+    a longer one is a compile error giving its length (with a wait whose
+    length floats set, an error at the call). A wait whose length is known
+    only when the program runs counts at its highest length for the lines it
+    holds back, and is a compile error where it has no highest, as is a
+    blocking classical call that an operation on those lines follows. A call
+    whose float wait lengths take the program past it is an
+    ``InvalidValueError`` at the call, in the same words.
     Without the limit, a program may last up to 2**60 cycles.
     Exports list it only when it is set.
     ``max_fine_delay_ns``: the longest delay, below one grid step, each line
@@ -1279,6 +1283,7 @@ class Controller:
     detectors: Mapping[int, int] = field(default_factory=dict)
     detector_recovery_cycles: int = 0
     feedback_latency_cycles: int = 0
+    acquisition_stop_dead_cycles: int = 0
     max_pulses: int | None = None
     max_fine_delay_ns: float | Time = 0.0
     alignment_tolerance_cycles: float = 0
@@ -1468,6 +1473,7 @@ class Controller:
             "min_idle_cycles",
             "detector_recovery_cycles",
             "feedback_latency_cycles",
+            "acquisition_stop_dead_cycles",
         ):
             object.__setattr__(self, name, _cycles(getattr(self, name), name, whole_floats=True))
         if self.instruction_cycles < 1:
@@ -2089,10 +2095,14 @@ class ControlSystem:
                 )
         object.__setattr__(self, "links", MappingProxyType(dict(self.links)))
         ghz = self.reference_clock_ghz
-        if ghz is not None and not ghz > 0:
-            raise InvalidValueError(
-                f"ControlSystem.reference_clock_ghz must be positive, got {ghz}"
+        if ghz is not None:
+            message = (
+                f"ControlSystem.reference_clock_ghz must be a positive number or None, got {ghz!r}"
             )
+            if isinstance(ghz, bool) or not isinstance(ghz, numbers.Real):
+                raise InvalidTypeError(message)
+            if not (math.isfinite(ghz) and ghz > 0):
+                raise InvalidValueError(message)
         owners = {
             (role, carrier): index
             for index, controller in enumerate(controllers)
@@ -3628,6 +3638,11 @@ def load_controller(description: str | os.PathLike[str], /, **wiring: Any) -> Co
     ``Controller``: its lines, detectors and peers, and overrides of the
     description's values.
     """
+    if not isinstance(description, (str, os.PathLike)):
+        raise InvalidTypeError(
+            "pulse.controller takes the name of an installed description or the path of a "
+            f".toml file, got {type(description).__name__}"
+        )
     if isinstance(description, str) and not description.endswith(".toml"):
         installed = _installed()
         path = installed.get(description)

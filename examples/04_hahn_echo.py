@@ -82,6 +82,10 @@ def main():
     total_hahn = 2 * (4 * sigma) + 4 * sigma + 2 * tau
     print(f"  Expected duration: {cycles(total_hahn):.0f} clock cycles")
     print(f"  Scheduled duration: {cycles(scheduled.duration):.0f} clock cycles")
+    assert round(cycles(scheduled.duration)) == round(cycles(total_hahn)), (
+        f"Hahn echo is scheduled for {cycles(scheduled.duration):.0f} cycles, "
+        f"not the {cycles(total_hahn):.0f} its three pulses and two waits take"
+    )
     print(scheduled.mlir())
     m = scheduled.metrics
     print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
@@ -94,6 +98,10 @@ def main():
     total_cpmg = 2 * (4 * sigma) + refocus_count * (4 * sigma + 2 * tau)
     print(f"  Expected duration: {cycles(total_cpmg):.0f} clock cycles")
     print(f"  Scheduled duration: {cycles(scheduled.duration):.0f} clock cycles")
+    assert round(cycles(scheduled.duration)) == round(cycles(total_cpmg)), (
+        f"CPMG-{refocus_count} echo is scheduled for {cycles(scheduled.duration):.0f} cycles, "
+        f"not the {cycles(total_cpmg):.0f} its pulses and waits take"
+    )
     print(scheduled.mlir())
     m = scheduled.metrics
     print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")

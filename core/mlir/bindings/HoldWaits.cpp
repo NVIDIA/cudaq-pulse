@@ -32,7 +32,7 @@ bool cudaq_pulse::waitAfterHeld(mlir::ModuleOp module,
                                 const std::map<int64_t, int64_t> &holds) {
   llvm::SmallVector<std::pair<mlir::Operation *, int64_t>, 4> ahead;
   module->walk([&](mlir::Operation *op) {
-    if (!mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(op))
+    if (!pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp>(op))
       return;
     auto id = op->getAttrOfType<mlir::IntegerAttr>("pulse.op_id");
     if (!id)

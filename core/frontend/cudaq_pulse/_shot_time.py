@@ -233,8 +233,11 @@ def _readouts(
         for kind, line, qudit, start, length in events:
             if start is None or length is None:
                 continue
-            if kind == "readout":
-                counts[qudit] = counts.get(qudit, 0) + 1
+            if kind == "readout" or kind == "probe":
+                # A probe fills the resonator as a readout does; its
+                # acquisitions are counted apart (_windows).
+                if kind == "readout":
+                    counts[qudit] = counts.get(qudit, 0) + 1
                 ops.append((qudit, line, start, start + length))
             elif kind == "wait":
                 waits.append((line, start, length, (), ()))
@@ -253,14 +256,41 @@ def _readouts(
             if kind == "wait":
                 waits.append((line, start, length, trips, tuple(shifts)))
                 continue
-            if kind != "readout":
+            if kind != "readout" and kind != "probe":
                 continue
-            counts[qudit] = counts.get(qudit, 0) + math.prod(trips)
+            if kind == "readout":
+                counts[qudit] = counts.get(qudit, 0) + math.prod(trips)
             late = sum(
                 (t - 1) * s for t, s in zip(trips, shifts, strict=True) if s is not None and s > 0
             )
             ops.append((qudit, line, start + late, start + late + length))
     return counts, ops, waits
+
+
+def _windows(program: ScheduledKernel) -> tuple[int, dict[int, int]]:
+    """Where the acquisitions (``pulse.acquire``) of *program* are done, and
+    how many each qudit makes in a shot: the latest window's end, then the
+    stop dead time of the controllers that take them
+    (``Controller.acquisition_stop_dead_cycles``, the longest of them); and
+    per qudit a loop's rounds each counted, both arms of a measured ``if``
+    counted. Each window is read once, however many rounds its loops run;
+    0 and none for a program that acquires nothing."""
+    if not program._module.holds_probes():
+        return 0, {}
+    # With its values put in: a window's offset and weights may be values.
+    module = program._concrete()
+    with program._lock:
+        windows = module.acquisition_windows()
+    dead = max((c.acquisition_stop_dead_cycles for c in _controllers(program)), default=0)
+    latest = 0
+    counts: dict[int, int] = {}
+    for qudit, end, trips, shifts in windows:
+        late = sum(
+            (t - 1) * s for t, s in zip(trips, shifts, strict=True) if s is not None and s > 0
+        )
+        latest = max(latest, end + late + dead)
+        counts[qudit] = counts.get(qudit, 0) + math.prod(trips)
+    return latest, counts
 
 
 # Loops of more rounds than this, around a loop, are not walked round by
@@ -408,10 +438,15 @@ def shot(program: ScheduledKernel, reset: Any = 0.0, residual: Any = None) -> _S
             f"{'an answer of ' + point.function if point.function else 'an answer'} with no "
             "highest length; give the wait bounds=(lowest, highest)"
         )
+    windows_end, windows = _windows(program)
+    latest = max(latest, windows_end)
     numerator, denominator = program.quantum_system.clock_ghz.as_integer_ratio()
     per_cycle = Fraction(denominator, numerator)
     length = latest * per_cycle
     counts, ops, waits = _readouts(program)
+    # Each acquisition window gives a result, as a readout does.
+    for qudit, made in windows.items():
+        counts[qudit] = counts.get(qudit, 0) + made
     system = program.quantum_system
     # A resonator empties after its readout's latest end: the end of its last
     # round as scheduled, later by the most each round of a point that holds

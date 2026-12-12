@@ -380,6 +380,11 @@ class _Handles:
     def __reduce__(self) -> tuple[Any, ...]:
         return (_Handles, (self._all._qudits,))
 
+    # One line for any size; a system with no qudits has no handle to name it.
+    def __repr__(self) -> str:
+        n = _count(len(self), "qudit")
+        return f"<{n} of {self._all._qudits[0].quantum_system.name}>" if len(self) else f"<{n}>"
+
 
 class _DeviceRegister(Register):
     """All the qudits of a quantum system, which its errors name."""
@@ -788,6 +793,16 @@ class QuantumSystem:
         with problems raises ``QuantumSystemDefinitionError`` listing all of them,
         each with its path in the file, its line and its column; ``python -m
         cudaq_pulse.doctor --system FILE`` runs the same checks."""
+        if not isinstance(path, (str, os.PathLike)):
+            hint = (
+                "; to load its data, call QuantumSystem.from_dict"
+                if isinstance(path, Mapping)
+                else ""
+            )
+            raise InvalidTypeError(
+                f"QuantumSystem.load takes the path of a system file, got {type(path).__name__}"
+                + hint
+            )
         return _from_file(path)
 
     @staticmethod

@@ -45,19 +45,57 @@ _VALID_INTEGRATORS = frozenset(
 )
 
 
-def _check_levels(levels: object) -> None:
+def _check_levels(levels: object, target: Any, systems: tuple[Any, ...]) -> Any:
     """Refuse *levels* that is neither None, an int nor a dict of ints by
-    qudit index: a bool, a float or a string would otherwise go through
-    ``int()``. NumPy integers are ints here. ``simulate`` asks once, before
-    anything reads the levels, and only for a value that is neither None nor
-    a plain int."""
+    qudit index or handle: a bool, a float or a string would otherwise go
+    through ``int()``. NumPy integers are ints here. ``simulate`` asks once,
+    before anything reads the levels, and only for a value that is neither
+    None nor a plain int.
+
+    A dict comes back by quantum system qudit index, as everything after
+    reads it: a handle of one of *systems* (the quantum systems the program
+    was compiled for and is simulated on) is its index. A key that is no
+    qudit of *target*, the description simulated, or a handle of another
+    system is an ``InvalidValueError``, and one that is neither an int nor a
+    handle an ``InvalidTypeError``, naming the key and *target*'s qudits. A
+    qudit the program does not use may be named, and is not simulated."""
     message = "levels must be an int or a dict of ints by qudit index, got"
     if isinstance(levels, dict):
         for q, d in levels.items():
             if d.__class__ is not int and not _is_int(d):
                 raise InvalidTypeError(f"{message} {d!r} for qudit {q}")
-    elif levels is not None and not _is_int(levels):
+        from .._device import Qudit
+        from .._errors import _ranges
+
+        by_index: dict[int, Any] = {}
+        for q, d in levels.items():
+            if isinstance(q, Qudit) and any(q.quantum_system == s for s in systems):
+                index = q.index
+            elif _is_int(q) and int(q) in target.qudits:
+                index = int(q)
+            else:
+                name, has = repr(target.name), _ranges(target.qudits)
+                if isinstance(q, Qudit):
+                    raise InvalidValueError(
+                        f"levels names {q!r}, of another quantum system; "
+                        f"quantum system {name} has qudits {has}"
+                    )
+                if _is_int(q):
+                    raise InvalidValueError(
+                        f"levels names qudit {q!r}, which quantum system {name} does not have; "
+                        f"it has qudits {has}"
+                    )
+                raise InvalidTypeError(
+                    f"levels takes qudit indices or handles as keys, got {q!r}; "
+                    f"quantum system {name} has qudits {has}"
+                )
+            if index in by_index:
+                raise InvalidValueError(f"levels names qudit {index} twice, the second as {q!r}")
+            by_index[index] = d
+        return by_index
+    if levels is not None and not _is_int(levels):
         raise InvalidTypeError(f"{message} {levels!r}")
+    return levels
 
 
 def _is_int(value: object) -> bool:
@@ -372,7 +410,7 @@ def _read_out(module: Any) -> set[int]:
     while stack:
         for node in stack.pop():
             kind = node[0]
-            if kind == "readout":
+            if kind in ("readout", "probe"):
                 if node[2] >= 0:
                     found.add(lines[node[2]][1])
                 else:

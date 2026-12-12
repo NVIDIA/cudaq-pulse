@@ -71,7 +71,8 @@ bool isToneChange(mlir::Operation *op) {
 }
 
 bool isTimed(mlir::Operation *op) {
-  return mlir::isa<DriveOp, ReadoutOp, WaitOp, DriveBasebandOp>(op);
+  return pulse::isOneOf<DriveOp, ReadoutOp, ProbeOp, WaitOp, DriveBasebandOp>(
+      op);
 }
 
 /// A line's type, a coupling line's included: what a callee takes and
@@ -279,9 +280,10 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
   for (mlir::Type type : definition.getArgumentTypes()) {
     if (mlir::isa<QuditType>(type))
       ++qudits;
-    else if (!type.isF64() && !type.isInteger(64))
+    else if (!type.isF64() && !type.isInteger(64) &&
+             !mlir::isa<WaveformType>(type))
       return refuse() << "takes a " << type
-                      << "; a definition takes qudits, f64 and i64";
+                      << "; a definition takes qudits, f64, i64 and waveforms";
   }
   if (!qudits)
     return refuse() << "takes no qudit; a definition is a function of the "
@@ -467,12 +469,14 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
     if (!qudit.readoutLine || !qudit.driveLine)
       continue;
     free.clear();
-    ReadoutOp first;
+    // The first readout or probe: a probe plays what its acquisitions
+    // measure.
+    mlir::Operation *first = nullptr;
     mlir::Value latest = qudit.driveLine;
     for (mlir::Operation &op : entry) {
-      auto readout = mlir::dyn_cast<ReadoutOp>(op);
-      if (readout && rootOf(readout.getLine(), entry) == qudit.readoutLine) {
-        first = readout;
+      if (pulse::isOneOf<ReadoutOp, ProbeOp>(op) &&
+          rootOf(op.getOperand(0), entry) == qudit.readoutLine) {
+        first = &op;
         break;
       }
       timeOf(op);
@@ -483,7 +487,7 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
     }
     if (!first)
       continue;
-    auto synced = first.getLine().getDefiningOp<SyncOp>();
+    auto synced = first->getOperand(0).getDefiningOp<SyncOp>();
     if (synced && llvm::any_of(synced->getOperands(), [&](mlir::Value line) {
           return rootOf(line, entry) == qudit.driveLine;
         }))
@@ -496,10 +500,10 @@ mlir::FailureOr<mlir::func::FuncOp> makeCallee(mlir::func::FuncOp definition,
                       << ": a readout of a qudit follows its gates (the "
                          "callee syncs the qudit's drive line and readout "
                          "line before its first readout)";
-    mlir::Value line = first.getLine();
+    mlir::Value line = first->getOperand(0);
     int64_t held = std::max(driven, free.lookup(line));
     mlir::OpBuilder builder(first);
-    mlir::OperationState state(first.getLoc(), SyncOp::getOperationName());
+    mlir::OperationState state(first->getLoc(), SyncOp::getOperationName());
     state.addOperands({latest, line});
     state.addTypes({latest.getType(), line.getType()});
     mlir::Operation *sync = builder.create(state);

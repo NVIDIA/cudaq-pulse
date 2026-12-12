@@ -42,8 +42,9 @@
 namespace {
 
 static bool isTimedOp(mlir::Operation *op) {
-  return mlir::isa<pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
-                   pulse::MoveOp, pulse::DriveBasebandOp>(op);
+  return pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
+                        pulse::WaitOp, pulse::MoveOp, pulse::DriveBasebandOp>(
+      op);
 }
 
 /// The values a callee's `value` may continue: entry-block arguments of

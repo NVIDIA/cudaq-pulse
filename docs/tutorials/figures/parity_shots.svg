@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="407.52pt" height="53.51pt" viewBox="0 0 407.52 53.51" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">A thousand parity readouts</title>
- <desc id="desc">The 1000 shots of measure_parity, one square per shot in the order they were taken, 100 to a row. 500 read 1 and 500 read 0, with no pattern in which do.</desc>
+ <desc id="desc">The 1000 shots of measure_parity, one square per shot in the order they were taken, 100 to a row. 503 read 1 and 497 read 0, with no pattern in which do.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>
@@ -2329,7 +2329,7 @@ L 359.81 21.76
 L 359.81 18.48
 L 356.52 18.48
 z
-" clip-path="url(#p2c610eabe1)" style="fill: #e8e8e8"/>
+" clip-path="url(#p2c610eabe1)" style="fill: #c2185b"/>
    </g>
    <g id="patch_291">
     <path d="M 360.53 21.76
@@ -5121,7 +5121,7 @@ L 155.32 37.80
 L 155.32 34.51
 L 152.03 34.51
 z
-" clip-path="url(#p2c610eabe1)" style="fill: #e8e8e8"/>
+" clip-path="url(#p2c610eabe1)" style="fill: #c2185b"/>
    </g>
    <g id="patch_640">
     <path d="M 156.04 37.80
@@ -5673,7 +5673,7 @@ L 31.02 41.81
 L 31.02 38.52
 L 27.73 38.52
 z
-" clip-path="url(#p2c610eabe1)" style="fill: #e8e8e8"/>
+" clip-path="url(#p2c610eabe1)" style="fill: #c2185b"/>
    </g>
    <g id="patch_709">
     <path d="M 31.74 41.81
@@ -8020,7 +8020,7 @@ z
 " clip-path="url(#p2c610eabe1)" style="fill: #e8e8e8"/>
    </g>
    <g id="text_1">
-    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #c2185b" x="3.68" y="9.33" transform="rotate(-0 3.68 9.33)">read 1: 500 of 1000</text>
+    <text style="font-size: 8.5px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: start; fill: #c2185b" x="3.68" y="9.33" transform="rotate(-0 3.68 9.33)">read 1: 503 of 1000</text>
    </g>
    <g id="text_2">
     <text style="font-size: 8px; font-family:NVIDIA, Arial, Helvetica, sans-serif; text-anchor: end; fill: #5c636a" x="404.64" y="9.33" transform="rotate(-0 404.64 9.33)">one square per shot, in order</text>

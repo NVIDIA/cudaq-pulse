@@ -197,8 +197,9 @@ _FORMS: list[tuple[_Form, Callable[[re.Match[str]], Record]]] = [
     ),
     (
         _Form(
-            (" depends on the readout ending at ",),
-            r"line (\d+): the .+? at (\d+) depends on the readout ending at (-?\d+); the "
+            (" depends on the readout ending at ", " depends on the window ending at "),
+            r"line (\d+): the .+? at (\d+) depends on the (?:readout|window) ending at "
+            r"(-?\d+); the "
             r"controller needs (\d+) cycles of feedback latency",
         ),
         lambda m: (

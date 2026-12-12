@@ -208,6 +208,12 @@ def simulate_tree(
             placeholder_cache[key] = cached
         return cached[1]
 
+    queued: list[tuple[Callable[..., None], tuple[Any, ...]]] = []
+
+    def later(step: Callable[..., None], *arguments: Any) -> None:
+        """Walk on with *step* once the walks queued before it end."""
+        queued.append((step, arguments))
+
     def invoke(callee: str, inputs: tuple[Any, ...], calls: list[CallRecord]) -> Any:
         handler = handlers.get(callee)
         if handler is None:
@@ -241,7 +247,8 @@ def simulate_tree(
             if callee in with_lists:
                 _answer_values(function, answer)
             calls_here = [*calls, CallRecord(name, callee, start, inputs, answer, True)]
-            run(
+            later(
+                run,
                 current.bind_call(index, [], *schedule_args, entries),
                 path,
                 truth,
@@ -255,7 +262,8 @@ def simulate_tree(
         values = _answer_values(function, answer)
         limit = timeout if timeout >= 0 else function.timeout_ns
         if limit is None:
-            run(
+            later(
+                run,
                 current.bind_call(index, values, *schedule_args, entries),
                 path,
                 truth,
@@ -277,7 +285,8 @@ def simulate_tree(
             if p <= 0 or (sampled and n == 0):
                 continue
             bound = [1.0, *values] if in_time else [0.0] * (1 + len(values))
-            run(
+            later(
+                run,
                 current.bind_call(index, bound, *schedule_args, entries),
                 path,
                 truth,
@@ -375,7 +384,8 @@ def simulate_tree(
                 for value, drawn in enumerate(draws):
                     if sampled and drawn == 0:
                         continue
-                    answer_call(
+                    later(
+                        answer_call,
                         current,
                         entries,
                         path,
@@ -397,7 +407,8 @@ def simulate_tree(
                 except _NotReadyError:
                     # A decoder with nothing to decode: its NOT_READY is late.
                     record = CallRecord(function.base_name, callee, start, inputs, None, False)
-                    run(
+                    later(
+                        run,
                         current.bind_call(
                             index, _not_ready(function, call), *schedule_args, entries
                         ),
@@ -410,7 +421,8 @@ def simulate_tree(
                         [*calls, record],
                     )
                     return
-                answer_call(
+                later(
+                    answer_call,
                     current,
                     entries,
                     path,
@@ -454,7 +466,8 @@ def simulate_tree(
                 group = groups.setdefault(same, [inputs, answer, 0])
                 group[2] += 1
             for inputs, answer, k in groups.values():
-                answer_call(
+                later(
+                    answer_call,
                     current,
                     entries,
                     path,
@@ -511,7 +524,7 @@ def simulate_tree(
         t = max(end, t)
         if not engine.batches:
             for child_path, child_truth, branch, n, child_weight in followed:
-                run(current, child_path, child_truth, branch, t, n, child_weight, calls)
+                later(run, current, child_path, child_truth, branch, t, n, child_weight, calls)
             return
         # Siblings evolve their next intervals together (no call comes
         # between them and this measurement), then each walks on in turn.
@@ -532,7 +545,16 @@ def simulate_tree(
         for (child_path, child_truth, _, n, child_weight), state, step in zip(
             followed, states, steps, strict=True
         ):
-            run(current, child_path, child_truth, state, t, n, child_weight, calls, step)
+            later(run, current, child_path, child_truth, state, t, n, child_weight, calls, step)
 
-    run(module, [], {}, state, t_start, shots_count or 0, 1.0, [])
+    # The walks still to take are on a stack, the next one last: a path is
+    # as deep as it has measurements and calls, past any recursion limit.
+    pending: list[tuple[Callable[..., None], tuple[Any, ...]]] = [
+        (run, (module, [], {}, state, t_start, shots_count or 0, 1.0, []))
+    ]
+    while pending:
+        walk, arguments = pending.pop()
+        walk(*arguments)
+        pending.extend(reversed(queued))
+        queued.clear()
     return leaves, seen

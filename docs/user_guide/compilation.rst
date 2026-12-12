@@ -358,11 +358,112 @@ A fill shorter than its window is completed with
 waits: centred by default, or at the window's start or end with
 ``align="start"`` or ``align="end"``. A fill longer than its window is a
 ``CompilationError`` that gives both lengths; shorten the fill or raise the
-threshold. In this version a fill drives and waits on drive lines, each at
-that line's tone, and may shift those tones' phases by constants that add up
-to zero on each; a readout, a ``sync``, a change of frequency, a readout
-line, a coupling line or a classical call in a fill is a
-``CompilationError``.
+threshold. (A fill that reads out takes the length the schedule gives it,
+which no threshold foresees: where that is longer than the window, the
+window is left alone and says so, under every policy.) A fill drives and
+waits on drive lines, each at that line's tone, and may shift those tones'
+phases by constants that add up to zero on each. Where the kernel holds the
+qudit's readout line (it fetched it before the window), the fill may also
+read the qudit out, ``sync`` its lines, wait on the readout line and branch
+on what it read, and it may send requests to classical functions (below). A
+fill that reads nothing out may also drive a coupling line that reaches
+its qudit, at the line's tone (below). A change of frequency, any other
+coupling line, a pulse on a coupling line at baseband, a coupling line in
+a fill that reads out, a readout line the kernel does not hold or the
+answer of a classical call in a fill is a ``CompilationError``.
+
+**A fill that reads out.** An active reset is a fill:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def reset(qudit, window):
+       line = get_drive_line(qudit)
+       readout_line = get_readout_line(qudit)
+       sync(line, readout_line)
+       outcome = readout(readout_line, readout_line.get_calibration(pulse.gates.READOUT))
+       sync(line, readout_line)
+       if outcome:
+           drive(line, line.get_calibration(pulse.gates.X))
+
+Such a fill's length is where its last operation ends on any line it plays
+on, which only the schedule knows, so the program is compiled once more to
+read it, with the fill at its window's start. What it does on its readout
+line lies between two syncs of its lines (``sync(line, readout_line)``
+before its first readout and after its last), so it starts and ends on its
+lines together under every policy and in every round of a loop; a fill
+that is not written so is a ``CompilationError``. Compiling then checks
+that every pulse and readout of the fill lies in the window it fills, that
+in a loop the fill plays the same way in every round, and that none of them
+plays while the qudit's tone plays from another line. A readout of a fill
+is a readout of the program: results list it with the kernel's, in the
+order the readouts end (``result.measurements``, the columns of
+``result.records``), so a readout of the kernel after a filled window is
+one column later; what the kernel returns (``result.returned``) is
+unchanged, and both export formats hold the fill's readout where it plays.
+The readouts of a window are those that lie between its ``start`` and
+``end``.
+
+A window is left alone, and its ``result`` says why, where such a fill
+cannot be written: the program with the fill does not fit the control
+system's limits, or does not compile for a reason the fill brings (a
+request of the fill that misses its function's deadline; an error the
+program has without the fill is raised as it is); the qudit's readout line
+is not free when the window begins, or a sync of it that the program
+writes after the window would meet before the window ends; the window
+shares its stretch of idle with another; the kernel has read the qudit out
+and has yet to act on the outcome (the fill would read it out again, or
+change it, in between; in a loop this is asked of the whole loop); the
+program holds a coupling line, where that cannot be read yet; the fill
+uses a line the kernel fetches and never uses (a sync of that line with
+the qudit's drive line in the kernel, before the window, is enough); or,
+with the fill written in, an operation of the kernel would move. Where the
+program with the fills of several windows does not compile, the windows
+are tried one after another, each with those kept before it, and those
+whose fills compile are kept. A window that ends where a branch on a
+measurement of the qudit itself begins is filled by a fill that reads out,
+the fill written before the branch, where that changes nothing else; a fill
+that reads nothing out leaves it alone, as it always did. With
+``stagger=``, such a fill is given its qudit's colour as any fill is. A
+fill that reads out writes its loops out (``unroll_threshold``); a rolled
+loop of such a fill, a pulse in the ``else`` arm of its branch and a phase
+shift in a branch are ``CompilationError``\ s.
+
+A fill may send requests to classical functions
+(``enqueue.submit([outcome])``) and may not take their answers. Compiling
+checks that each request is sent in the window of the fill that sends it,
+on its function's link, and that no call of the kernel is sent, due or
+answered at another time than without the fills; a window whose fill would
+move one is left alone, and so is one in a loop whose fill sends a request
+(not supported yet).
+
+**Fills over several qudits.** A fill that reads out may also play on the
+lines other qudits have in the kernel: drive them, read them out and wait
+on them, which is how a syndrome-extraction round fills the idle of a patch
+that waits for a neighbour or for a decoder's answer. It is the fill of one
+qudit's window, the anchor's, and names the others as a kernel does:
+
+.. code-block:: python
+   :class: fragment
+
+   PATCH = qs.qudits[0:17]
+
+   @pulse.kernel
+   def rounds(qudit, window):
+       drives, readouts = lines_of(PATCH)   # the patch's lines, which the kernel holds
+       barrier(drives, readouts)            # a sync of all of them
+       for _ in range(window // ROUND):
+           enqueue.submit(extraction(drives, readouts))
+
+   filled = compiled.replace_idle(
+       pulse.IdleReplacement(rounds, threshold=ROUND, qudits=[qs.qudits[0]], align="start")
+   )
+
+It plays on another qudit's line only after a ``sync`` of its own drive line
+with that line, and ends with a sync of its own drive line with every such
+line, so it is one stretch on all of them. The row of its window is the
+anchor's; each of the other lines must be free over that window too, or the
+window is left alone and its ``result`` names the qudits.
 
 **Other qudits' lines.** A fill may drive the drive lines of other qudits,
 which it names as a kernel does (see :doc:`kernels`), when each of those lines
@@ -399,6 +500,12 @@ It is also left alone when the fills of two windows drive one line in one
 of its idle stretches (both are), when it is that line's own window (a window
 whose line another window's fill drives is not filled again), and when the
 filled program would move an operation of the kernel.
+
+**The coupling line of the qudit.** A fill may also drive a coupling line
+that reaches its own qudit, at the line's tone, on the same terms: the line,
+and with it each other qudit it reaches, must idle over the whole window. A
+cat qubit's storage keeps its pump on this way while it waits, with a drive
+of its buffer.
 
 **Staggered fills.** Two coupled qudits that idle together keep the ZZ
 between them when their flips line up: each flip toggles both states' signs
@@ -463,6 +570,26 @@ colour 1 of 2"``. A fill may use the colour any way it likes: one flip
 train offset by a lead per colour keeps 1/3 of the ZZ at three colours,
 and none at two. A staggered fill is centred in its window (``align``
 other than ``"center"`` is an ``InvalidValueError``).
+
+**Several rules.** ``compiled.replace_idle(rule_a, rule_b, ...)`` takes
+rules that each name their own qudits, such as a dynamical-decoupling fill
+on the qudits of a state that waits and another fill on its neighbours:
+
+.. code-block:: python
+   :class: fragment
+
+   filled = compiled.replace_idle(
+       pulse.IdleReplacement(dd, threshold=256, qudits=held),
+       pulse.IdleReplacement(cpmg4, threshold=512, qudits=neighbours),
+   )
+
+The windows are found once, on the program without fills; each qudit's
+windows take its own rule's threshold, fill, alignment and ``leading`` or
+``trailing``; and the program with all the fills is checked once, as for
+one rule. Every rule names its qudits (``qudits=[...]``) and no qudit is
+named twice, or ``replace_idle`` raises ``InvalidValueError``; a rule
+without a fill, which only lists windows, is given alone, and so, in this
+version, is a staggered one (``UnsupportedError``).
 
 **Loops.** A window in a loop is written once, in the loop's body, and the
 loop stays rolled: a thousand rounds compile as nine do. A ``sync`` of the

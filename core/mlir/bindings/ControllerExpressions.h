@@ -323,12 +323,14 @@ struct ControllerExpressions {
     mlir::Operation *def = value.getDefiningOp();
     if (!def)
       return add(Expression::Unknown, 0.0, 0, 0, "a value the kernel is given");
-    if (mlir::isa<pulse::ReadoutOp, classical::WaitOp>(def)) {
-      auto found = latest.find(def);
+    if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp, classical::WaitOp>(def)) {
+      // An acquisition's measurement is read with its probe's record.
+      auto acquire = mlir::dyn_cast<pulse::AcquireOp>(def);
+      auto found = latest.find(acquire ? acquire.getAnchor() : def);
       if (found == latest.end())
         return add(Expression::Unknown, 0.0, 0, 0,
                    "a readout or answer the program has not reached");
-      if (mlir::isa<pulse::ReadoutOp>(def))
+      if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp>(def))
         return add(Expression::Readout, 0.0, found->second);
       return add(Expression::Answer, 0.0, found->second,
                  static_cast<int64_t>(

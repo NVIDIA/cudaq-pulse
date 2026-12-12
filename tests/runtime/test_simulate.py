@@ -415,6 +415,45 @@ def test_levels_that_are_ints_are_accepted(levels, dims):
     assert pulse.simulate(lowered, levels=levels).dims == dims
 
 
+def test_a_qudit_handle_as_a_levels_key_sets_that_qudit_s_levels():
+    lowered = on(_target(2), conditional_flip, Q[0], Q[1])
+    q1 = lowered.quantum_system.qudits[1]
+    by_handle = pulse.simulate(lowered, levels={q1: 4})
+    by_index = pulse.simulate(lowered, levels={1: 4})
+    assert by_handle.dims == (3, 4)
+    np.testing.assert_array_equal(by_handle.density_matrix, by_index.density_matrix)
+
+
+@pytest.mark.parametrize(
+    ("key", "error", "message"),
+    [
+        ("D1", pulse.InvalidTypeError, "levels takes qudit indices or handles as keys, got 'D1'"),
+        (0.0, pulse.InvalidTypeError, "levels takes qudit indices or handles as keys, got 0.0"),
+        (99, pulse.InvalidValueError, "levels names qudit 99, which quantum system"),
+        (-1, pulse.InvalidValueError, "levels names qudit -1, which quantum system"),
+        (_target(3).qudits[0], pulse.InvalidValueError, "levels names <Qudit 0"),
+    ],
+    ids=["str", "float", "out-of-range", "negative", "other-system"],
+)
+def test_a_levels_key_that_names_no_qudit_of_the_system_is_refused(key, error, message):
+    lowered = on(_target(2), conditional_flip, Q[0], Q[1])
+    with pytest.raises(error, match=rf"^{re.escape(message)}.* has qudits 0\.\.1$"):
+        pulse.simulate(lowered, levels={key: 3})
+
+
+def test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored():
+    lowered = on(_target(3), conditional_flip, Q[0], Q[1])
+    assert pulse.simulate(lowered, levels={2: 4}).dims == (3, 3)
+
+
+def test_simulate_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit():
+    lowered = on(_target(1), measure, Q[0])
+    q0 = lowered.quantum_system.qudits[0]
+    assert pulse.simulate_map(lowered, levels={q0: 2}).levels == (2,)
+    with pytest.raises(pulse.InvalidValueError, match="^levels names qudit 99, "):
+        pulse.simulate_map(lowered, levels={99: 2})
+
+
 def test_levels_below_two_are_still_refused_as_values():
     with pytest.raises(
         pulse.InvalidValueError, match="^qudit 0 has 1 level; every qudit needs at least two$"

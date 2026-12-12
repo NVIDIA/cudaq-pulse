@@ -48,7 +48,7 @@ import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from .._errors import InvalidTypeError, InvalidValueError, NotFoundError, PulseError
+from .._errors import InvalidTypeError, InvalidValueError, NotFoundError, PulseError, _closest
 
 if TYPE_CHECKING:
     from importlib.metadata import EntryPoint
@@ -151,7 +151,10 @@ def register(name: str, factory: Callable[[], Backend]) -> None:
     if not name or not name.isidentifier():
         raise InvalidValueError(f"a backend name is an identifier, got {name!r}")
     if not callable(factory):
-        raise InvalidTypeError(f"a backend factory must be callable, got {factory!r}")
+        raise InvalidTypeError(
+            f"a backend factory must be callable, got {factory!r}; "
+            "pass the backend's class, or a function that returns it, such as lambda: backend"
+        )
     with _lock:
         _registered[name] = factory
         _loaded.pop((name, "registered"), None)
@@ -254,10 +257,14 @@ def get(name: str) -> Backend:
         return backend
     found = _entry_points().get(name)
     if found is None:
-        installed = ", ".join(available()) or "none"
+        names = available()
+        installed = ", ".join(names) or "none"
+        close = _closest(name, names)
+        hint = "" if close is None else f"; did you mean {close!r}?"
         raise BackendNotFoundError(
-            f"no controller backend {name!r} is installed (installed: {installed}); "
-            f"a backend registers an entry point in the {GROUP!r} group"
+            f"no controller backend {name!r} is installed (installed: {installed}){hint}; "
+            f"install a backend that registers an entry point in the {GROUP!r} group, "
+            "or call backends.register(name, factory) in this process"
         )
     key = (name, found.value)
     with _lock:

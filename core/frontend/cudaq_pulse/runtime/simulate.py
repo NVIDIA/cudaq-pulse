@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
+from .. import _named_values
 from .._errors import (
     ExecutionError,
     InvalidTypeError,
@@ -461,7 +462,7 @@ def simulate(
         Levels per qudit. By default each qudit has the levels its quantum system's
         simulation model declares for it (``QuantumSystem.model``; 3 for
         a ``TransmonModel``); an int sets every qudit's, and a dict by quantum system
-        qudit index sets those it names. A transmon with three or more
+        qudit index or handle sets those it names. A transmon with three or more
         levels includes its anharmonicity.
     initial_state:
         A state vector or density matrix over ``lowered.qudits``, the
@@ -643,10 +644,6 @@ def _simulate_lowered(
         )
     if backend not in ("cpu", "gpu"):
         raise InvalidValueError(f"unknown backend {backend!r}; choose 'cpu' or 'gpu'")
-    # Before the step is worked out from the levels, which reads them with
-    # int(), and before a kept step is found for a float equal to an int.
-    if levels is not None and levels.__class__ is not int:
-        _check_levels(levels)
     if dephasing not in ("t2_star", "t2_echo"):
         raise InvalidValueError(f"unknown dephasing {dephasing!r}; choose 't2_star' or 't2_echo'")
     if readout.__class__ is not str or readout not in ("ideal", "model", "model_with_decay"):
@@ -685,6 +682,11 @@ def _simulate_lowered(
         if quantum_system._drift:
             quantum_system = quantum_system._true_system()
             target = _check_quantum_system(lowered, quantum_system)
+    # Before the step is worked out from the levels, which reads them with
+    # int() and by qudit index, and before a kept step is found for a float
+    # equal to an int.
+    if levels is not None and levels.__class__ is not int:
+        levels = _check_levels(levels, target, (compiled_for, quantum_system))
     try:
         step = _STEPS.get(
             (
@@ -1303,19 +1305,27 @@ _VALUES_PUT_IN: dict[tuple[int, bytes], tuple[Any, Any]] = {}
 _VALUES_PUT_IN_LOCK = threading.Lock()
 
 
-def _with_values(compiled: Any, arguments: Sequence[float]) -> Any:
+def _with_values(compiled: Any, arguments: Sequence[Any]) -> Any:
     """*compiled*'s module with *arguments* put in and its schedule as it
     is (``with_values``, ``fold_arithmetic``), shared by the calls that put
     in the same values."""
+    from .._named_values import put_in
     from .._programs import _bits
 
     module = compiled._module
-    key = (id(module), _bits(tuple(arguments)))
+    # A waveform value's samples are keyed by their text (repr tells -0.0
+    # from 0.0), the numbers by their bits.
+    key = (
+        id(module),
+        repr(tuple(arguments)).encode()
+        if _named_values._SAMPLES_GIVEN and tuple in map(type, arguments)
+        else _bits(tuple(arguments)),
+    )
     found = _VALUES_PUT_IN.get(key)
     if found is not None and found[0] is module:
         return found[1]
     with compiled._lock:
-        made = module.with_values(list(arguments))
+        made = put_in(module, arguments)
     # Each interval lowers the module: its arithmetic of values done once.
     made.fold_arithmetic()
     with _VALUES_PUT_IN_LOCK:
@@ -1385,7 +1395,11 @@ def _simulate_compiled(
         )
         arguments = []
         lock = threading.RLock()
-    elif values_put_in and compiled.waits is None and arguments:
+    elif (values_put_in and compiled.waits is None and arguments) or (
+        _named_values._SAMPLES_GIVEN and tuple in map(type, arguments)
+    ):
+        # A waveform value's samples are put in: the simulator reads a
+        # waveform from its ops, not from an argument.
         module = _with_values(compiled, arguments)
         arguments = []
     elif backend == "gpu" or compiled.waits is not None:

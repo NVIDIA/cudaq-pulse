@@ -93,6 +93,17 @@ struct Scratch {
         text.contains("move_line")) [[unlikely]]
       pulse::registerCouplingLines(context);
   }
+  /// Ready to read `text` again after it failed to parse: a text that names
+  /// a probe, an acquisition, a derivative or a complex number, in a context
+  /// that does not register them yet, is read again with them registered;
+  /// whether one is read again.
+  bool takes(llvm::StringRef text) {
+    if (pulse::holdsCouplingLines(context) ||
+        !pulse::namesRegisteredApart(text))
+      return false;
+    pulse::registerCouplingLines(context);
+    return true;
+  }
   /// The errors emitted since the last call, and none kept.
   std::string taken() { return std::exchange(errors, std::string()); }
 
@@ -196,6 +207,11 @@ std::map<std::string, std::string> checkDefinitions(const Definitions &given,
     mlir::ParserConfig config(&scratch.context);
     auto module =
         mlir::parseSourceString<mlir::ModuleOp>(text, config, sourceOf(name));
+    if (!module && scratch.takes(text)) [[unlikely]] {
+      scratch.taken();
+      module =
+          mlir::parseSourceString<mlir::ModuleOp>(text, config, sourceOf(name));
+    }
     if (!module) {
       why = "is not a module of the Pulse dialect:" + scratch.taken();
       continue;
@@ -236,6 +252,11 @@ std::string definitionOfKernel(const std::string &text, const std::string &name,
   Scratch scratch;
   mlir::ParserConfig config(&scratch.context);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config, name);
+  if (!module && scratch.takes(text)) [[unlikely]] {
+    // A kernel that probes, say: read again with those ops registered.
+    scratch.taken();
+    module = mlir::parseSourceString<mlir::ModuleOp>(text, config, name);
+  }
   if (!module)
     throw std::invalid_argument("the kernel's module does not parse:" +
                                 scratch.taken());
@@ -246,15 +267,17 @@ std::string definitionOfKernel(const std::string &text, const std::string &name,
   if (definition.isExternal())
     throw std::invalid_argument("the kernel's function has no body");
 
-  // A definition holds a few readouts: each found by a scan of them.
+  // A definition holds a few readouts and acquisitions: each found by a
+  // scan of them.
   llvm::SmallVector<std::pair<int64_t, mlir::Value>> measured;
-  definition.walk([&](pulse::ReadoutOp readout) {
-    // As cudaq-pulse/Analysis/Timing.h numbers readouts (kReadoutNumberAttr).
-    auto number =
-        readout->getAttrOfType<mlir::IntegerAttr>("pulse.readout_number");
+  definition.walk([&](mlir::Operation *op) {
+    if (!pulse::isOneOf<pulse::ReadoutOp, pulse::AcquireOp>(op))
+      return;
+    // As cudaq-pulse/Analysis/Timing.h numbers them (kReadoutNumberAttr).
+    auto number = op->getAttrOfType<mlir::IntegerAttr>("pulse.readout_number");
     int64_t place = static_cast<int64_t>(measured.size());
     measured.emplace_back(number ? number.getInt() : place,
-                          readout->getResult(2));
+                          op->getResult(op->getNumResults() - 1));
   });
   llvm::SmallVector<mlir::Value> results;
   for (int64_t number : returned) {
@@ -687,6 +710,10 @@ bool resolveIn(mlir::ModuleOp module, const Definitions &given,
       mlir::ParserConfig definitionConfig(context);
       source = mlir::parseSourceString<mlir::ModuleOp>(
           found->second, definitionConfig, sourceOf(name));
+      // A definition that names a probe, say, in a context that does not
+      // register it: the module is read again in one that does.
+      if (!source) [[unlikely]]
+        requireRegisteredApart(found->second, context);
     }
     std::string why;
     mlir::func::FuncOp definition =
@@ -784,16 +811,20 @@ bool resolveIn(mlir::ModuleOp module, const Definitions &given,
   return true;
 }
 
-std::string
-resolveDefinitions(const std::string &text, const Definitions &given,
-                   const std::string &entry,
-                   const std::vector<std::pair<bool, bool>> &lines) {
-  Scratch scratch(text);
+/// resolveDefinitions in a context that registers what a context registers
+/// apart (pulse/CouplingLines.h) when `coupled`.
+static std::string resolveDefinitionsWith(
+    const std::string &text, const Definitions &given, const std::string &entry,
+    const std::vector<std::pair<bool, bool>> &lines, bool coupled) {
+  // The definitions are parsed in this context too.
+  Scratch scratch(text, coupled);
   mlir::ParserConfig config(&scratch.context, /*verifyAfterParse=*/false);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config, "-");
-  if (!module)
+  if (!module) {
+    requireRegisteredApart(text, &scratch.context);
     throw std::invalid_argument("load: cannot read the module" +
                                 scratch.taken());
+  }
   if (!resolveIn(*module, given, entry, lines, scratch))
     return {};
   // Printed with the locations of the module's text and of each
@@ -803,6 +834,19 @@ resolveDefinitions(const std::string &text, const Definitions &given,
   module->print(os, mlir::OpPrintingFlags().assumeVerified().enableDebugInfo(
                         /*enable=*/true, /*prettyForm=*/false));
   return out;
+}
+
+std::string
+resolveDefinitions(const std::string &text, const Definitions &given,
+                   const std::string &entry,
+                   const std::vector<std::pair<bool, bool>> &lines) {
+  try {
+    return resolveDefinitionsWith(text, given, entry, lines, false);
+  } catch (const NeedsRegisteredApart &) {
+    // A module or a definition that names a probe, say: read again in a
+    // context that registers it.
+    return resolveDefinitionsWith(text, given, entry, lines, true);
+  }
 }
 
 } // namespace

@@ -94,7 +94,7 @@ func.func private @either(%r: !r, %t: !t, %c: i64) -> (!r, !t, !m) attributes {p
 
 func.func @definition_returns_a_choice_of_measurements(%r0: !r, %t0: !t) -> (!r, !t) {
   %c = arith.constant 0 : i64
-  // expected-error @+1 {{calls @either, which returns a measurement that none of its readouts makes; a function a call runs returns the measurements its own readouts make}}
+  // expected-error @+1 {{calls @either, which returns a measurement that none of its readouts or acquisitions makes; a function a call runs returns the measurements its own readouts and acquisitions make}}
   %a:3 = pulse.call @either(%r0, %t0, %c) : (!r, !t, i64) -> (!r, !t, !m)
   return %a#0, %a#1 : !r, !t
 }
@@ -109,7 +109,7 @@ func.func private @after(%d: !d, %t: !t, %m: !pulse.measurement) -> (!d, !t) att
 }
 
 func.func @definition_takes_a_measurement(%d0: !d, %t0: !t, %m: !pulse.measurement) -> (!d, !t) {
-  // expected-error @+1 {{calls @after, which takes a '!pulse.measurement'; the schedule passes place a call of lines, tones, f64 and i64}}
+  // expected-error @+1 {{calls @after, which takes a '!pulse.measurement'; the schedule passes place a call of lines, tones, f64, i64 and waveforms}}
   %a:2 = pulse.call @after(%d0, %t0, %m) : (!d, !t, !pulse.measurement) -> (!d, !t)
   return %a#0, %a#1 : !d, !t
 }

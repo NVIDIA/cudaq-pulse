@@ -93,6 +93,9 @@ struct GivenValue {
   bool integer = false;
   int64_t whole = 0;
   double number = 0.0;
+  /// A waveform value's samples, one per cycle (`listed`).
+  bool listed = false;
+  std::vector<double> samples;
 };
 /// The values load() is given, by the names the module lists.
 using GivenValues = std::map<std::string, GivenValue>;
@@ -135,8 +138,10 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config);
   if (!module) {
     // A module that takes an expectation, read again by the caller in a
-    // context with the simulation dialect.
+    // context with the simulation dialect; one that names a probe, say, in
+    // one that registers it.
     requireSimulationDialect(text, ctx);
+    requireRegisteredApart(text, ctx);
     diagnostics.fail(what);
   }
   return module;
@@ -841,7 +846,8 @@ public:
     for (auto [index, type] : llvm::enumerate(found.getArgumentTypes())) {
       if (mlir::isa<pulse::QuditType>(type))
         ++taken;
-      else if (type.isF64() || type.isSignlessInteger(64))
+      else if (type.isF64() || type.isSignlessInteger(64) ||
+               mlir::isa<pulse::WaveformType>(type))
         valued.push_back(static_cast<unsigned>(index));
       else
         refuseArgument(entry, type);
@@ -1204,6 +1210,14 @@ private:
                                     entry +
                                     " is an i64, and values= gives it a "
                                     "float; give it as an int");
+      else if (mlir::isa<pulse::WaveformType>(
+                   function.getArgumentTypes()[index]) != value->second.listed)
+        throw std::invalid_argument(
+            "load: the value '" + name + "' of " + entry +
+            (value->second.listed
+                 ? " is a number, and values= gives it a list"
+                 : " is a waveform, and values= gives it a number; give its "
+                   "samples, one per cycle, as a list"));
     }
     if (!missing.empty())
       throw std::invalid_argument(
@@ -1318,7 +1332,10 @@ private:
       mlir::BlockArgument argument = body.getArgument(index);
       const GivenValue &value = given.at(name);
       bool whole = argument.getType().isSignlessInteger(64);
-      if (!whole && !setsLength(argument, module)) {
+      // A waveform value stays an argument: with_values() puts its samples
+      // in, as it puts in a number.
+      if (mlir::isa<pulse::WaveformType>(argument.getType()) ||
+          (!whole && !setsLength(argument, module))) {
         kept.push_back(builder.getStringAttr(name));
         continue;
       }
@@ -1809,8 +1826,8 @@ public:
         std::optional<int64_t> cycles;
         if (auto drive = mlir::dyn_cast<pulse::DriveOp>(op))
           cycles = lengthOf(drive.getPulse());
-        else if (auto readout = mlir::dyn_cast<pulse::ReadoutOp>(op))
-          cycles = lengthOf(readout.getPulse());
+        else if (pulse::isOneOf<pulse::ReadoutOp, pulse::ProbeOp>(op))
+          cycles = lengthOf(op.getOperand(1));
         else if (auto wait = mlir::dyn_cast<pulse::WaitOp>(op)) {
           if (auto made =
                   wait.getDuration().getDefiningOp<pulse::DurationFromIntOp>())
@@ -2436,6 +2453,18 @@ std::string entryOf(PyObject *entry, std::string &schedule, GivenValues &given,
   if (PyTuple_Size(entry) >= 3)
     forItems(PyTuple_GetItem(entry, 2), [&](PyObject *key, PyObject *value) {
       GivenValue &number = given[textOf(key)];
+      if (PyTuple_Check(value)) {
+        // A waveform value: its samples, as the frontend checked them.
+        number.listed = true;
+        Py_ssize_t count = PyTuple_Size(value);
+        number.samples.reserve(static_cast<size_t>(count));
+        for (Py_ssize_t i = 0; i < count; ++i) {
+          number.samples.push_back(PyFloat_AsDouble(PyTuple_GetItem(value, i)));
+          if (number.samples.back() == -1.0 && PyErr_Occurred())
+            wrongArgument("a waveform value is a tuple of floats");
+        }
+        return;
+      }
       number.integer = PyLong_Check(value);
       if (number.integer) {
         number.whole = PyLong_AsLongLong(value);

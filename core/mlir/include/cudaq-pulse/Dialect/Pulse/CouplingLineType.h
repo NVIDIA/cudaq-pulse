@@ -41,7 +41,49 @@ public:
   static constexpr llvm::StringLiteral getMnemonic() { return {"move_line"}; }
 };
 
+/// The probe pulse a pulse.probe plays, to which each pulse.acquire anchors
+/// its window. Written by hand for the same reason: a context registers it,
+/// with pulse.probe, pulse.acquire and pulse.derivative, beside the type and
+/// ops of coupling lines (CouplingLines.h).
+class ProbeType
+    : public mlir::Type::TypeBase<ProbeType, mlir::Type, mlir::TypeStorage> {
+public:
+  using Base::Base;
+  static constexpr llvm::StringLiteral name = "pulse.probe";
+  static constexpr llvm::StringLiteral getMnemonic() { return {"probe"}; }
+};
+
 } // namespace pulse
 
 MLIR_DECLARE_EXPLICIT_TYPE_ID(::pulse::CouplingLineType)
 MLIR_DECLARE_EXPLICIT_TYPE_ID(::pulse::MoveLineType)
+MLIR_DECLARE_EXPLICIT_TYPE_ID(::pulse::ProbeType)
+
+// The op interfaces of the dialect (PulseInterfaces.td): declared here,
+// because every file that declares the op classes includes this header
+// before them.
+#include "mlir/IR/OpDefinition.h"
+
+#include "cudaq-pulse/Dialect/Pulse/PulseInterfaces.h.inc"
+
+namespace pulse {
+/// Attach pulse.readout's MeasurementProducer model to the op in `context`,
+/// as the dialect registers it (PulseOps.cpp).
+void attachReadoutMeasurement(mlir::MLIRContext &context);
+
+/// Whether `op` is one of the ops `Ops`, from its TypeID read once: what
+/// `mlir::isa<Ops...>` says, without asking each class in turn.
+template <typename... Ops>
+inline bool isOneOf(mlir::Operation *op) {
+  mlir::TypeID id = op->getName().getTypeID();
+  return ((id == mlir::TypeID::get<Ops>()) || ...);
+}
+template <typename... Ops>
+inline bool isOneOf(mlir::Operation &op) {
+  return isOneOf<Ops...>(&op);
+}
+template <typename... Ops>
+inline bool isOneOf(const mlir::Operation &op) {
+  return isOneOf<Ops...>(const_cast<mlir::Operation *>(&op));
+}
+} // namespace pulse

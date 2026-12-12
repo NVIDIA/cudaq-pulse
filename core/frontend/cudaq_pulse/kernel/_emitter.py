@@ -105,7 +105,7 @@ if TYPE_CHECKING:
 _WAVEFORMS = frozenset(
     {"gaussian", "square", "drag", "cosine", "tanh_ramp", "gaussian_square", "custom"}
 )
-_WAVEFORM_ARITHMETIC = frozenset({"wf_add", "wf_sub", "wf_mul", "wf_scale", "wf_neg"})
+_WAVEFORM_ARITHMETIC = frozenset({"wf_add", "wf_sub", "wf_mul", "wf_scale", "wf_neg", "derivative"})
 _MAKES_WAVEFORM = _WAVEFORMS | _WAVEFORM_ARITHMETIC | {"custom_samples"}
 # The names of the kernel language: KERNEL_OPS's, and get_move_line and
 # move, which kernel/_moves.py traces (cudaq_pulse.ops gives them from
@@ -257,16 +257,12 @@ def _trace_condition(*args: Any, **kwargs: Any) -> Any:
 def _load_pulse_functions() -> None:
     from .. import ops
 
-    loaded = {}
-    for name in OP_TABLE:
-        op = getattr(ops, name, None)
-        if op is not None:
-            loaded[op] = name
-    _PLAY_FUNCTIONS.update({op: name for op, name in loaded.items() if name in _PLAYS})
-    # Without a row: _emit_pulse_call computes the one while tracing and
-    # hands the other to kernel/_coupling.py.
+    # Every op a kernel calls by name, those without a row too (acquire and
+    # get_coupling_line, which _emit_pulse_call hands over, and
+    # round_duration, which it computes while tracing).
+    loaded = {getattr(ops, name): name for name in KERNEL_OPS}
     loaded[ops.round_duration] = "round_duration"
-    loaded[ops.get_coupling_line] = "get_coupling_line"
+    _PLAY_FUNCTIONS.update({getattr(ops, name): name for name in _PLAYS})
     # One update, so another thread never sees part of the map.
     _PULSE_FUNCTIONS.update(loaded)
 
@@ -864,7 +860,7 @@ _UNBOUND = object()
 _UNRESOLVED = "__unresolved__"
 
 # Ops that play a waveform on a line, at its tone or at the keyword tone.
-_PLAYS = frozenset({"drive", "readout"})
+_PLAYS = frozenset({"drive", "readout", "probe"})
 _first = operator.itemgetter(0)
 
 _LINE_TYPES = ("drive_line", "readout_line")
@@ -881,6 +877,7 @@ _OPERAND_TYPES = {
     "get_readout_line": (_QUDIT,),
     "drive": (("drive_line",), _WAVEFORM, _TONE),
     "readout": (("readout_line",), _WAVEFORM, _TONE),
+    "probe": (("readout_line",), _WAVEFORM, _TONE),
     "wait": (_TIMED_LINES,),
     "shift_phase": (_TONE,),
     "set_phase": (_TONE,),
@@ -891,6 +888,7 @@ _OPERAND_TYPES = {
     "wf_mul": (_WAVEFORM, _WAVEFORM),
     "wf_scale": (_WAVEFORM,),
     "wf_neg": (_WAVEFORM,),
+    "derivative": (_WAVEFORM,),
 }
 # The ops with an optional last argument, and its attribute.
 _OPTIONAL_LAST = {"wait": "bounds", "custom_samples": "sample_rate_ghz"}
@@ -906,6 +904,7 @@ _TYPE_WORDS = {
     "tone": "tone",
     "waveform": "waveform",
     "measurement": "measurement result",
+    "probe": "probe",
 }
 
 
@@ -1877,7 +1876,10 @@ class PulseIREmitter:
                     fix="assign it on every path that reaches this line (an if on a value "
                     "known while tracing takes only one arm)",
                 )
+            # The private error's attributes, but the fix just given.
+            fix = error.fix
             error.__dict__.update(e.__dict__)
+            error.fix = fix
             raise error from None
 
     # ── Interpreter loop ─────────────────────────────────────────────
@@ -3662,9 +3664,9 @@ class PulseIREmitter:
                         raise self._unknown_name(name)
                     call_args = _bind_positional(op_fn, call_args, kwargs)
                 elif name in _PLAYS and len(call_args) > 2:
-                    from ._emit_errors import play_arity_error
+                    from ._emit_errors import line_op_arity_error
 
-                    raise play_arity_error(name, len(call_args))
+                    raise line_op_arity_error(name, len(call_args))
                 if name in KERNEL_OPS:
                     self._push_pulse_results(name, call_args)
                 elif name == "range":
@@ -3696,9 +3698,9 @@ class PulseIREmitter:
             elif kwargs:
                 call_args = _bind_positional(callable_val, call_args, kwargs)
             elif op_name in _PLAYS and call_args[2:]:
-                from ._emit_errors import play_arity_error
+                from ._emit_errors import line_op_arity_error
 
-                raise play_arity_error(op_name, len(call_args))
+                raise line_op_arity_error(op_name, len(call_args))
             self._push_pulse_results(op_name, call_args)
             return
 
@@ -4017,7 +4019,7 @@ class PulseIREmitter:
         operands = tuple(
             self._select_waveform(v) if v.__class__ is _Choice else v for v in operands
         )
-        if getattr(self, "_sampled", None) is not None and fname in ("drive", "readout"):
+        if getattr(self, "_sampled", None) is not None and fname in _PLAYS:
             from ._durations import for_line
 
             operands = for_line(self, fname, operands)
@@ -4099,7 +4101,7 @@ class PulseIREmitter:
         attrs: dict[str, Any],
         out_types: tuple[str, ...],
     ) -> tuple[Any, ...]:
-        if getattr(self, "_sampled", None) is not None and fname in ("drive", "readout"):
+        if getattr(self, "_sampled", None) is not None and fname in _PLAYS:
             from ._durations import for_line
 
             operands = for_line(self, fname, operands)
@@ -4260,6 +4262,8 @@ class PulseIREmitter:
             self.stack.append(results[0])
         elif len(results) == 1:
             self.stack.append(results[0])
+        elif fname == "probe":
+            self.stack.append(results[-1])
         elif len(results) > 1:
             self.stack.append(results)
         else:
@@ -4354,9 +4358,9 @@ class PulseIREmitter:
                     # drive(line, waveform) and readout(line, waveform): the
                     # line's own tone; the operand checks name a non-line.
                     if len(call_args) != 2:
-                        from ._emit_errors import play_arity_error
+                        from ._emit_errors import line_op_arity_error
 
-                        raise play_arity_error(fname, len(call_args))
+                        raise line_op_arity_error(fname, len(call_args))
                     line, waveform = call_args
                     try:
                         line_tone = line.chan.held.cells[1].value
@@ -4370,11 +4374,9 @@ class PulseIREmitter:
                             from ._emit_errors import no_broadcast_line
 
                             raise no_broadcast_line(len(call_args))
-                        raise CompilationError(
-                            f"{fname}: expected {value_count + len(attr_names)} args, "
-                            f"got {len(call_args)}",
-                            code="wrong_argument",
-                        )
+                        from ._emit_errors import arity_error
+
+                        raise arity_error(fname, value_count, attr_names, len(call_args))
                     optional = (last, call_args[-1])
                     call_args = call_args[:-1]
             # Operands must have their op's types. A line or tone read from a
@@ -4791,7 +4793,9 @@ def _bound(fn: Any, args: list[StackVal], kwargs: dict[str, StackVal]) -> inspec
     try:
         bound = hit[1].bind(*args, **kwargs)
     except TypeError as e:
-        raise CompilationError(f"{getattr(fn, '__name__', fn)}: {e}", code="wrong_argument") from e
+        from ._emit_errors import bind_error
+
+        raise bind_error(fn, kwargs, e) from e
     bound.apply_defaults()
     return bound
 

@@ -20,6 +20,10 @@ mlir_tablegen(PulseLeaveIfOp.cpp.inc -gen-op-defs -op-include-regex=^pulse[.]lea
 mlir_tablegen(PulseDialect.h.inc -gen-dialect-decls)
 mlir_tablegen(PulseDialect.cpp.inc -gen-dialect-defs)
 
+set(LLVM_TARGET_DEFINITIONS PulseInterfaces.td)
+mlir_tablegen(PulseInterfaces.h.inc -gen-op-interface-decls)
+mlir_tablegen(PulseInterfaces.cpp.inc -gen-op-interface-defs)
+
 set(LLVM_TARGET_DEFINITIONS PulseTypes.td)
 mlir_tablegen(PulseTypes.h.inc -gen-typedef-decls)
 mlir_tablegen(PulseTypes.cpp.inc -gen-typedef-defs)

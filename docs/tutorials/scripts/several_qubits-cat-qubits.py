@@ -9,39 +9,36 @@ the page, not this file.
 """
 
 # %% A register of qubits
-import cudaq_pulse as pulse
-from cudaq_pulse.quantum_systems import (
-    MicrowaveDrive,
-    OscillatorModel,
-    PhysicalQudit,
-)
+import math
 
-system = pulse.quantum_system(
-    name="three-storage-modes",
-    qudits={
-        k: PhysicalQudit(
-            k,
-            frequency_hz,
-            0.0,
-            0.0,
-            label=f"S{k + 1}",
-            drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-        )
-        for k, frequency_hz in enumerate((4.0e9, 4.2e9, 4.4e9))
-    },
-    model=OscillatorModel(levels={0: 8, 1: 8, 2: 8}),
-)
-data = system.qudits[0:3]
+import cudaq_pulse as pulse
+from cudaq_pulse.quantum_systems.cat import CatModel
+
+chain = pulse.quantum_system("cat_chain:3")
+model = chain.model
+assert isinstance(model, CatModel)
+levels = {q: 8 if q in model.cats else model.levels_of(q) for q in chain.physical_qudits}
+model = CatModel(cats=model.cats, photons=model.photons, levels=levels, buffer="eliminated")
+system = chain.replace(model=model)
+storages = system.qudits[0:6:2]
+print([system.physical_qudits[q.index].label for q in storages])
+
+# Prints:
+#   ['C0', 'C1', 'C2']
+
+
+scale = system.drive_amplitude_scale(storages[0].index)
+amplitude = 2 * 1.0 / (scale * 20)
 
 
 @pulse.kernel
-def displace_all(qudits):
-    for qudit in qudits:
+def displace_all(storages, amplitude: float):
+    for qudit in storages:
         drive_line = get_drive_line(qudit)
-        drive(drive_line, square(20 * pulse.ns, 0.1))
+        drive(drive_line, square(20 * pulse.ns, amplitude))
 
 
-scheduled = displace_all.lower(data)
+scheduled = displace_all.lower(storages, amplitude)
 
 print(f"{'kind':6} {'qudit':>5} {'start':>6}")
 for event in scheduled.schedule:
@@ -51,31 +48,33 @@ for event in scheduled.schedule:
 # Prints:
 #   kind   qudit  start
 #   drive      0      0
-#   drive      1      0
 #   drive      2      0
+#   drive      4      0
 
 
-result = pulse.simulate(displace_all, data)
-for qudit in data:
+result = pulse.simulate(displace_all, storages, amplitude)
+print("levels simulated:", result.dims)
+for qudit in storages:
     label = system.physical_qudits[qudit.index].label
     levels = result.level_populations(qudit)
     photons = sum(n * population for n, population in enumerate(levels))
     print(f"{label} mean photon number: {photons:.3f}")
 
 # Prints:
-#   S1 mean photon number: 1.000
-#   S2 mean photon number: 1.000
-#   S3 mean photon number: 1.000
+#   levels simulated: (8, 8, 8)
+#   C0 mean photon number: 1.000
+#   C1 mean photon number: 1.000
+#   C2 mean photon number: 1.000
 
 
 # %% Line pulses up with sync
 @pulse.kernel
-def uneven(first, second):
+def uneven(first, second, amplitude: float):
     first_drive = get_drive_line(first)
     second_drive = get_drive_line(second)
     first_readout = get_readout_line(first)
     second_readout = get_readout_line(second)
-    push = square(20 * pulse.ns, 0.1)
+    push = square(20 * pulse.ns, amplitude)
     count = square(200 * pulse.ns, 0.05)
 
     for _ in range(3):
@@ -91,132 +90,60 @@ def uneven(first, second):
 # %% Two scheduling policies
 for policy in ("alap", "asap"):
     compiled = pulse.compile(uneven, schedule=policy)
-    program = compiled.lower(data[0], data[1])
+    program = compiled.lower(storages[0], storages[1], amplitude)
     starts = []
     for event in program.schedule:
-        if event.qudit == 1 and event.kind == "drive":
+        if event.qudit == storages[1].index and event.kind == "drive":
             starts.append(event.start_cycles)
     print(f"{policy}: second mode's pulse at cycle {starts}")
 
 # Prints:
-#   alap: second mode's pulse at cycle [80]
+#   alap: second mode's pulse at cycle [40]
 #   asap: second mode's pulse at cycle [0]
 
 
 # %% Two coupled qubits
-# A transmon (5 levels) and a mode (12 levels), coupled by exchange
-import cmath
-import math
-
-import cudaq_pulse as pulse
-import numpy as np
-from cudaq_pulse.quantum_systems import (
-    Coupling,
-    MicrowaveDrive,
-    OscillatorModel,
-    PhysicalQudit,
-)
-
-F_Q, ALPHA, F_R, G = 6.0e9, -250.0e6, 7.0e9, 80.0e6
-NQ, NR = 5, 12
-system = pulse.quantum_system(
-    name="transmon-and-mode",
-    qudits={
-        0: PhysicalQudit(
-            0,
-            F_Q,
-            0.0,
-            0.0,
-            anharmonicity_hz=ALPHA,
-            label="ancilla",
-            drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-        ),
-        1: PhysicalQudit(
-            1,
-            F_R,
-            0.0,
-            0.0,
-            label="mode",
-            drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
-        ),
-    },
-    couplings=[Coupling((0, 1), G)],
-    model=OscillatorModel(levels={0: NQ, 1: NR}),
-)
-ancilla, mode = system.qudit("ancilla"), system.qudit("mode")
-
-
-# chi from the exact energies, in numpy: the dressed states that are
-# most like |transmon level, photons>, and chi = E11 - E10 - E01 + E00.
-a_q = np.kron(np.diag(np.sqrt(np.arange(1, NQ)), 1), np.eye(NR))
-a_r = np.kron(np.eye(NQ), np.diag(np.sqrt(np.arange(1, NR)), 1))
-n_q, n_r = a_q.T @ a_q, a_r.T @ a_r
-hamiltonian = (
-    F_Q * n_q
-    + ALPHA / 2 * n_q @ (n_q - np.eye(NQ * NR))
-    + F_R * n_r
-    + G * (a_q.T @ a_r + a_q @ a_r.T)
-)
-energies, vectors = np.linalg.eigh(hamiltonian)
-
-
-def dressed(level: int, photons: int) -> float:
-    return energies[np.argmax(np.abs(vectors[level * NR + photons, :]))]
-
-
-chi_exact = (
-    dressed(1, 1) - dressed(1, 0) - dressed(0, 1) + dressed(0, 0)
-)
-delta = F_Q - F_R
-chi_formula = 2 * G**2 * ALPHA / (delta * (delta + ALPHA))
-print(f"chi, exact energies: {chi_exact / 1e6:.4f} MHz")
-print(f"chi, formula:        {chi_formula / 1e6:.4f} MHz")
+ancilla = system.qudit("A01")
+for entry in system.residual_zz:
+    a, b = (system.physical_qudits[q].label for q in entry.qudits)
+    print(f"{a} shifts {b}: {entry.rate_hz / 1e6:g} MHz per photon")
+chi = system.residual_zz[0].rate_hz
 
 # Prints:
-#   chi, exact energies: -2.5074 MHz
-#   chi, formula:        -2.5600 MHz
+#   C0 shifts A01: 1 MHz per photon
+#   C1 shifts A01: 1 MHz per photon
+#   C1 shifts A12: 1 MHz per photon
+#   C2 shifts A12: 1 MHz per photon
 
 
 # %% A Ramsey sequence sees it
-# A Ramsey of the mode: (|0> + |1>) / sqrt(2) photons, the transmon in
-# |k>, idle for T; the mode's coherence turns 2 pi chi T more with the
-# transmon in |1>.
-T_NS = 500.0
+import cmath
+
+import numpy as np
 
 
 @pulse.kernel
-def idle(q, m, wait_ns: float):
-    wait(get_drive_line(q), wait_ns * pulse.ns)
-    wait(get_drive_line(m), wait_ns * pulse.ns)
+def idle(mode, aux, wait_ns: float):
+    wait(get_drive_line(mode), wait_ns * pulse.ns)
+    wait(get_drive_line(aux), wait_ns * pulse.ns)
 
 
+mode, wait_ns = storages[0], 200.0
+size = model.levels_of(mode.index)
 phases = []
 for k in (0, 1):
-    # Digit 0 of the state index is the transmon, digit 1 the mode.
-    psi = np.zeros(NQ * NR, dtype=complex)
-    psi[k] = psi[k + NQ] = 1.0 / math.sqrt(2.0)
+    # The register is (C0, A01); the state's index counts C0 fastest.
+    psi = np.zeros(2 * size, dtype=complex)
+    psi[k * size] = psi[k * size + 1] = 1.0 / math.sqrt(2.0)
     rho = pulse.simulate(
-        idle,
-        ancilla,
-        mode,
-        T_NS,
-        levels={0: NQ, 1: NR},
-        initial_state=psi,
+        idle, mode, ancilla, wait_ns, initial_state=psi
     ).density_matrix
-    phases.append(cmath.phase(rho[k, k + NQ]))
-conditional = (phases[1] - phases[0] + math.pi) % (
-    2 * math.pi
-) - math.pi
-turns = round(
-    (2 * math.pi * chi_exact * T_NS * 1e-9 - conditional)
-    / (2 * math.pi)
-)
-chi_ramsey = (conditional + 2 * math.pi * turns) / (
-    2 * math.pi * T_NS * 1e-9
-)
+    phases.append(cmath.phase(rho[k * size, k * size + 1]))
+chi_ramsey = (phases[1] - phases[0]) / (2 * math.pi * wait_ns * 1e-9)
+print(f"chi, residual_zz:      {chi / 1e6:.4f} MHz")
 print(f"chi, simulated Ramsey: {chi_ramsey / 1e6:.4f} MHz")
-assert abs(chi_ramsey / chi_exact - 1) < 1e-3
-assert abs(chi_formula / chi_exact - 1) < 0.03
+assert abs(chi_ramsey / chi - 1) < 1e-3
 
 # Prints:
-#   chi, simulated Ramsey: -2.5078 MHz
+#   chi, residual_zz:      1.0000 MHz
+#   chi, simulated Ramsey: 1.0000 MHz

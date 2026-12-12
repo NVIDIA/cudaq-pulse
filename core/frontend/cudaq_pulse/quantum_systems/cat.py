@@ -21,9 +21,10 @@ from .base import Coupling
 
 if TYPE_CHECKING:
     from .._device import QuantumSystem
+    from ..kernel._kernel import Kernel
     from .base import _Description
 
-__all__ = ["CatModel", "cat_chain", "two_photon_exchange"]
+__all__ = ["CatModel", "cat_chain", "pump_fill", "two_photon_exchange"]
 
 # How a model with a buffer kept and one with the buffer left out say so.
 _BUFFERS = ("modeled", "eliminated")
@@ -404,6 +405,82 @@ def _exchanged(coupling: Any) -> Any:
         two_photon_exchange,
         control,
     )
+
+
+def pump_fill(quantum_system: QuantumSystem, pump: float = 1.0) -> Kernel[...]:
+    """The fill that keeps each cat of *quantum_system* held while its
+    storage idles: a ``@pulse.kernel`` of ``(storage, window)`` for
+    ``pulse.IdleReplacement``.
+
+    For the whole window it drives the pump on the coupling line of the
+    storage and its buffer at amplitude *pump*, at the line's tone, and the
+    buffer's drive line at the amplitude that holds the cat at the model's
+    ``photons``: ``eps_d = photons g2``, with g2 the change of the
+    coupling's control from amplitude 0 to *pump* (the exchange the pump
+    adds to the coupling's static strength) and eps_d the buffer line's
+    drive at that amplitude, its sign
+    putting alpha on the real axis, where the code states are. The values
+    are read from the system when the fill is made and passed to the
+    kernel as plain numbers. A window whose buffer or coupling line is busy
+    is left alone, and says why.
+
+    Example::
+
+        system = pulse.quantum_system("cat_chain:2")
+        storages = [system.qudit("C0"), system.qudit("C1")]
+        rule = pulse.IdleReplacement(
+            pump_fill(system), threshold=100 * pulse.ns, qudits=storages, leading=True
+        )
+        held = pulse.compile(program).replace_idle(rule)
+
+    Parameters
+    ----------
+    quantum_system : QuantumSystem
+        A system whose model is a ``CatModel``.
+    pump : float
+        The pump's amplitude on each coupling line.
+    """
+    import cudaq_pulse as pulse
+
+    from ..ops import drive, get_coupling_line, get_drive_line, square
+
+    model = getattr(quantum_system, "model", None)
+    if not isinstance(model, CatModel):
+        raise InvalidValueError(
+            "pump_fill() holds the cats of a system whose model is a CatModel; "
+            f"this one's is {type(model).__name__}"
+        )
+    if pump.__class__ is bool or not isinstance(pump, numbers.Real) or not math.isfinite(pump):
+        raise InvalidTypeError(f"pump is the pump's amplitude, a finite number; got {pump!r}")
+    pump = float(pump)
+    handles = {q.index: q for q in quantum_system.qudits}
+    buffers: dict[Any, Any] = {}
+    amplitudes: dict[Any, float] = {}
+    for storage, buffer in model.cats.items():
+        coupling = next(c for c in quantum_system.couplings if c.qudits == (storage, buffer))
+        # The exchange the pump adds, as the simulator pumps it: the
+        # control's change from amplitude 0 (its static strength) to *pump*.
+        control = coupling.control
+        g2_hz = float(control(pump) - control(0.0)) if control is not None else 0.0
+        scale = quantum_system.drive_amplitude_scale(buffer)
+        if not g2_hz or not scale:
+            raise InvalidValueError(
+                f"pump_fill(): the cat of storage {storage} has "
+                + (f"g2 = 0 at pump {pump:g}" if not g2_hz else "a buffer with no drive scale")
+                + ", so no buffer drive holds it"
+            )
+        drive_hz = scale / 2 / (2 * math.pi) * 1e9  # eps / 2 pi at amplitude 1
+        buffers[handles[storage]] = handles[buffer]
+        amplitudes[handles[storage]] = -model._photons[storage] * g2_hz / drive_hz
+
+    @pulse.kernel
+    def pump_on(storage, window):
+        buffer = buffers[storage]
+        pump_line = get_coupling_line(storage, buffer)
+        drive(pump_line, square(window, pump), tone=pump_line.tone)
+        drive(get_drive_line(buffer), square(window, amplitudes[storage]))
+
+    return pump_on
 
 
 # ── The shipped system ──────────────────────────────────────────────────────

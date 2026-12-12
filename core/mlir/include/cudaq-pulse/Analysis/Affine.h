@@ -446,4 +446,49 @@ inline std::optional<Affine> affineNumber(mlir::Value value) {
   return affineNumber(value, numbers);
 }
 
+/// The parts of a complex factor (`pulse.scale`'s `complex<f64>` scale):
+/// the real and imaginary operands of a `complex.create`, or the two
+/// numbers of a `complex.constant` (with null operands). The ops are read
+/// by name, so that no pass links the complex dialect to read them.
+struct ComplexParts {
+  mlir::Value real, imag;
+  double constantReal = 0.0, constantImag = 0.0;
+};
+
+inline std::optional<ComplexParts> complexParts(mlir::Value value) {
+  mlir::Operation *def = value.getDefiningOp();
+  if (!def)
+    return std::nullopt;
+  llvm::StringRef name = def->getName().getStringRef();
+  if (name == "complex.create" && def->getNumOperands() == 2)
+    return ComplexParts{def->getOperand(0), def->getOperand(1)};
+  if (name == "complex.constant")
+    if (auto parts = def->getAttrOfType<mlir::ArrayAttr>("value");
+        parts && parts.size() == 2) {
+      auto real = mlir::dyn_cast<mlir::FloatAttr>(parts[0]);
+      auto imag = mlir::dyn_cast<mlir::FloatAttr>(parts[1]);
+      if (real && imag)
+        return ComplexParts{
+            {}, {}, real.getValueAsDouble(), imag.getValueAsDouble()};
+    }
+  return std::nullopt;
+}
+
+/// The two parts of a complex factor as affine functions of the entry
+/// function's arguments, if both are.
+inline std::optional<std::pair<Affine, Affine>>
+affineComplex(mlir::Value value) {
+  auto parts = complexParts(value);
+  if (!parts)
+    return std::nullopt;
+  if (!parts->real)
+    return std::pair<Affine, Affine>(Affine(parts->constantReal),
+                                     Affine(parts->constantImag));
+  auto real = affineNumber(parts->real);
+  auto imag = affineNumber(parts->imag);
+  if (!real || !imag)
+    return std::nullopt;
+  return std::pair<Affine, Affine>(*real, *imag);
+}
+
 } // namespace pulse

@@ -61,9 +61,16 @@ def _sweep(count: int, relocatable: bool) -> None:
         compiled.lower(q, 0.1).export_to_controller()
 
 
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--iterations", type=int, default=10)
+    parser.add_argument("--iterations", type=_positive_int, default=10)
     parser.add_argument("--min-speedup", type=float, default=2.0)
     options = parser.parse_args()
 

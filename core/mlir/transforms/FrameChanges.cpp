@@ -154,20 +154,14 @@ bool isFrameChange(mlir::Operation *op) {
 }
 
 bool isPulse(mlir::Operation *op) {
-  return mlir::isa<pulse::DriveOp, pulse::ReadoutOp>(op);
+  return pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp>(op);
 }
 
-mlir::Value toneOf(mlir::Operation *pulse) {
-  if (auto drive = mlir::dyn_cast<pulse::DriveOp>(pulse))
-    return drive.getTone();
-  return mlir::cast<pulse::ReadoutOp>(pulse).getTone();
-}
+// A drive, readout and probe take their line, waveform and tone in that
+// order.
+mlir::Value toneOf(mlir::Operation *pulse) { return pulse->getOperand(2); }
 
-mlir::Value lineOf(mlir::Operation *pulse) {
-  if (auto drive = mlir::dyn_cast<pulse::DriveOp>(pulse))
-    return drive.getLine();
-  return mlir::cast<pulse::ReadoutOp>(pulse).getLine();
-}
+mlir::Value lineOf(mlir::Operation *pulse) { return pulse->getOperand(0); }
 
 /// The iteration arg of the loop that `use` passes a value into, or null
 /// when `use` is not an init arg of an `scf.for`.
@@ -2744,11 +2738,18 @@ private:
       mlir::Operation *def = value.getDefiningOp();
       if (!def || !seen.insert(value).second)
         continue;
-      if (mlir::isa<pulse::ReadoutOp>(def)) {
-        if (!pulse::hasStart(def))
+      if (auto made = pulse::makesMeasurement(def)
+                          ? mlir::cast<pulse::MeasurementProducer>(def)
+                          : pulse::MeasurementProducer()) {
+        // Complete at its window's end: a readout's end, or an
+        // acquisition's offset and weights past its probe's start.
+        mlir::Operation *anchor = made.getAnchor();
+        if (!anchor || !pulse::hasStart(anchor))
           continue;
-        Time end = timeOf(def, pulse::scheduledDuration(def).value_or(0) +
-                                   outcomes.after(def, line));
+        int64_t window = mlir::isa<pulse::ReadoutOp>(def)
+                             ? pulse::scheduledDuration(def).value_or(0)
+                             : made.getWindowEndCycles().value_or(0);
+        Time end = timeOf(anchor, window + outcomes.after(anchor, line));
         end.base = outcomes.onLine(line, end.base);
         end.periods.resize(depth, 0);
         if (later(end, latest)) {
