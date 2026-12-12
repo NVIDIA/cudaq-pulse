@@ -2952,6 +2952,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **Initial density matrices are physical states.** `simulate` and
+  `KernelMap` reject density matrices that are not Hermitian or positive
+  semidefinite, and maps now apply the same shape, finiteness, trace and
+  state-vector norm checks as simulation.
 - **The docstrings of `drive`, `readout`, `shift_phase` and `set_phase`, and
   the error for a `drive` or `readout` with the wrong number of positional
   arguments, use the API's words.** They said "play" for the drive and

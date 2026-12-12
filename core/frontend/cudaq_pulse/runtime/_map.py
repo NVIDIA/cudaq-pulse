@@ -29,7 +29,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import numpy.typing as npt
 
-from .._errors import InvalidTypeError, InvalidValueError, UnsupportedError
+from .._errors import InvalidTypeError, InvalidValueError, UnsupportedError, _count
+from ._state import _initial_state
 
 if TYPE_CHECKING:
     from .._units import Time
@@ -117,14 +118,10 @@ class KernelMap:
     def __call__(self, state: npt.ArrayLike) -> npt.NDArray[np.complex128]:
         """The density matrix after the run, from *state* (a vector or a
         density matrix over every simulated level)."""
-        rho = np.asarray(state, dtype=complex)
         dim = math.prod(self.levels)
-        if rho.shape == (dim,):
+        rho = _initial_state(state, dim, "state")
+        if rho.ndim == 1:
             rho = np.outer(rho, rho.conj())
-        if rho.shape != (dim, dim):
-            raise InvalidValueError(
-                f"the map acts on states of dimension {dim}, got shape {rho.shape}"
-            )
         after: npt.NDArray[np.complex128] = (self._superoperator @ rho.reshape(-1)).reshape(
             dim, dim
         )
@@ -181,7 +178,7 @@ class KernelMap:
             matrix = np.asarray(ideal, dtype=complex)
         if matrix.shape != (d, d):
             raise InvalidValueError(
-                f"the map is on {len(self.levels)} qudit(s): its ideal gate is {d} x {d}, "
+                f"the map is on {_count(len(self.levels), 'qudit')}: its ideal gate is {d} x {d}, "
                 f"got {ideal!r} of shape {matrix.shape}"
             )
         if not np.allclose(matrix.conj().T @ matrix, np.eye(d), atol=1e-9):
