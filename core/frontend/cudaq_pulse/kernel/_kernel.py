@@ -632,6 +632,18 @@ class Kernel[**P]:
     cloudpickle (Ray, Dask): pickle cannot send one defined inside a
     function. A process keeps the kernels it unpickles this way, so sending
     one again does not compile it again.
+
+    Example::
+
+        import cudaq_pulse as pulse
+
+        @pulse.kernel
+        def excite(q):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        q = pulse.quantum_system("transmon_surface17").qudits[0]
+        program = excite.lower(q)  # Compile without simulating a shot.
+        print(program.schedule)
     """
 
     __name__: str
@@ -1031,6 +1043,20 @@ class CompiledKernel[**P]:
     its specializations, which compile again on first use where it is
     unpickled; pickle ``ck.lower(*args)`` to send a program that runs
     without compiling.
+
+    Example::
+
+        import cudaq_pulse as pulse
+
+        @pulse.kernel
+        def rabi(q, amplitude: float):
+            drive(get_drive_line(q), square(40 * pulse.ns, amplitude))
+
+        q = pulse.quantum_system("transmon_surface17").qudits[0]
+        sweep = pulse.compile(rabi)
+        sweep(q, 0.1)
+        sweep(q, 0.3)
+        assert sweep.cache_info().compiled == 1
     """
 
     def __init__(self, kernel: Kernel[P], opts: CompileOptions, qs: QuantumSystem | None) -> None:

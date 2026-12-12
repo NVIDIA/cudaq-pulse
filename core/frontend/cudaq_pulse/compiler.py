@@ -896,6 +896,20 @@ class ScheduledKernel:
     with them once they recur, so exporting or lowering the same call again
     does not build it again; values seen once keep nothing. The latest few
     are kept per module, fewer for a large one.
+
+    Example::
+
+        import cudaq_pulse as pulse
+
+        @pulse.kernel
+        def excite(q):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        q = pulse.quantum_system("transmon_surface17").qudits[0]
+        program = excite.lower(q)
+        print(program.schedule)
+        print(program.metrics.op_count)
+        print(program.export_to_controller()["events"])
     """
 
     __slots__ = (
@@ -3053,6 +3067,20 @@ def compile[**P](
     with new values never recompile. Parameters of any other type (qudits,
     ints) shape the program; each distinct value, on each quantum system, is
     compiled on first use and kept for the life of the compiled object.
+
+    Example::
+
+        import cudaq_pulse as pulse
+
+        @pulse.kernel
+        def rabi(q, amplitude: float):
+            drive(get_drive_line(q), square(40 * pulse.ns, amplitude))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        q = qs.qudits[0]
+        sweep = pulse.compile(rabi, quantum_system=qs, schedule="asap")
+        program = sweep.lower(q, 0.3)
+        print(sweep.cache_info())
 
     Parameters
     ----------

@@ -1495,6 +1495,21 @@ def quantum_system(
     cudaq_pulse --quantum-system NAME`` sets it); without one it raises
     ``NoProcessQuantumSystemError``.
 
+    Example::
+
+        import cudaq_pulse as pulse
+
+        surface = pulse.quantum_system("transmon_surface17")
+        lattice = pulse.quantum_system("transmon_lattice:4")
+        single = pulse.quantum_system(name="single", qudits={0: surface.physical_qudits[0]})
+
+        @pulse.kernel
+        def excite(q):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        for system in (surface, lattice, single):
+            program = excite.lower(system.qudits[0])
+
     ``quantum_system(name="chip", qudits={0: PhysicalQudit(...), ...})`` builds
     one: ``qudits`` are its ``PhysicalQudit`` carriers by index, ``couplings``
     and ``residual_zz`` its ``Coupling`` and ``ResidualZZ`` entries, ``model``

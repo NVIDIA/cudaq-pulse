@@ -61,6 +61,21 @@ def load(
 ) -> ScheduledKernel:
     """The compiled program of *entry*, a scheduled function of *module*.
 
+    Example::
+
+        import cudaq_pulse as pulse
+
+        @pulse.kernel
+        def excite(q: pulse.Qudit):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        q = pulse.quantum_system("transmon_surface17").qudits[0]
+        program = excite.lower(q)
+        # The generic module takes q as an argument. The bound call allocates it.
+        text = program.generic.mlir()
+        restored = pulse.load(text, entry="main", qudits=[q])
+        print(pulse.simulate(restored).level_population(1))
+
     *module* is the assembly or the bytecode of an MLIR module of the Pulse
     dialect, written by any compiler. *entry* names a function in it that
     takes its values and one ``!pulse.qudit`` per qudit it plays on, gets
