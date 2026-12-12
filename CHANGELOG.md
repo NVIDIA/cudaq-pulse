@@ -2949,6 +2949,16 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   raise an `InvalidTypeError` (still a `TypeError`) that names the decorator
   and the fix, or the unknown option, the closest option name and the
   options there are (#780).
+- **`simulate` and `simulate_map` check each option before the program is
+  lowered.** An `integrator` other than `"rk4"` on the CPU backend, which
+  integrates with RK4 and ignored it, raises `InvalidValueError` that says
+  it applies to `backend="gpu"`. A `handlers` that is not a mapping and a
+  `latency_branching` that is not a bool, which ran, raise
+  `InvalidTypeError`, as does an `integrator`, `backend`, `dephasing` or
+  `branches` that is not a string, naming the choices. A negative `seed`
+  raises `InvalidValueError` (it raised `InvalidTypeError`). `simulate_map`
+  checks `backend`, `integrator` and `dephasing` the same way before it
+  lowers the program and runs its simulations (#867).
 
 ### Fixed
 

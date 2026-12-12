@@ -8,6 +8,7 @@ labels of the Pauli errors, and what it refuses."""
 from __future__ import annotations
 
 import math
+import re
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -299,6 +300,43 @@ def test_a_map_says_what_it_cannot_take():
     with pytest.raises(InvalidValueError, match="acts on states of dimension 2"):
         m(np.eye(3))
     assert repr(m) == "<KernelMap of qudits (0,) at levels (2,)>"
+
+
+# An option simulate_map shares with simulate, checked as simulate checks it,
+# before the kernel is lowered and simulated: the class and a fragment.
+_WRONG_OPTIONS = {
+    "integrator-on-cpu": (
+        {"integrator": "magnus"},
+        InvalidValueError,
+        "integrator='magnus' is for backend='gpu': the CPU backend integrates with RK4",
+    ),
+    "integrator-unknown": ({"integrator": "rk3"}, InvalidValueError, "Unknown integrator 'rk3'"),
+    "integrator-not-a-string": (
+        {"integrator": 4},
+        InvalidTypeError,
+        "integrator must be 'crank_nicolson', 'magnus', 'rk1', 'rk2' or 'rk4', got 4",
+    ),
+    "backend-unknown": ({"backend": "tpu"}, InvalidValueError, "unknown backend 'tpu'"),
+    "backend-not-a-string": ({"backend": 3}, InvalidTypeError, "backend must be 'cpu' or 'gpu'"),
+    "dephasing-unknown": ({"dephasing": "t1"}, InvalidValueError, "unknown dephasing 't1'"),
+    "dephasing-not-a-string": (
+        {"dephasing": None},
+        InvalidTypeError,
+        "dephasing must be 't2_star' or 't2_echo', got None",
+    ),
+}
+
+
+@pytest.mark.parametrize("option", list(_WRONG_OPTIONS))
+def test_simulate_map_checks_each_option_before_lowering(option, monkeypatch):
+    options, error, message = _WRONG_OPTIONS[option]
+
+    def unexpected_lower(*args, **kwargs):
+        pytest.fail(f"simulate_map lowered the kernel before checking {option}")
+
+    monkeypatch.setattr(type(half), "lower", unexpected_lower)
+    with pytest.raises(error, match=re.escape(message)):
+        pulse.simulate_map(half, _target().qudits[0], levels=2, **options)
 
 
 # ── The tone at the end, as the next pulse sees it ───────────────────────────

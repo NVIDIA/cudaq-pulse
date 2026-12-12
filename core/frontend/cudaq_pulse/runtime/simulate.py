@@ -374,8 +374,80 @@ def _check_seed(seed: Any) -> None:
     is_integer = (isinstance(seed, int) and not isinstance(seed, bool)) or (
         isinstance(seed, np.integer) and seed.dtype.kind in ("i", "u")
     )
-    if not is_integer or seed < 0:
+    if not is_integer:
         raise InvalidTypeError(f"seed must be a non-negative int, got {seed!r}")
+    if seed < 0:
+        raise InvalidValueError(f"seed must be a non-negative int, got {seed!r}")
+
+
+# Refuse an option *name* of ``simulate`` or ``simulate_map`` whose *value*
+# is not a string: it takes one of *choices*.
+def _check_string(name: str, value: Any, choices: Sequence[str]) -> None:
+    if not isinstance(value, str):
+        named = ", ".join(repr(c) for c in choices[:-1]) + f" or {choices[-1]!r}"
+        raise InvalidTypeError(f"{name} must be {named}, got {value!r}")
+
+
+# Refuse a *backend*, *integrator* or *dephasing* that ``simulate`` and
+# ``simulate_map`` do not take, before anything is lowered or simulated.
+def _check_backend_options(backend: Any, integrator: Any, dephasing: Any) -> None:
+    if backend.__class__ is not str or backend not in ("cpu", "gpu"):
+        _check_string("backend", backend, ("cpu", "gpu"))
+        if backend not in ("cpu", "gpu"):
+            raise InvalidValueError(f"unknown backend {backend!r}; choose 'cpu' or 'gpu'")
+    if integrator.__class__ is not str or integrator not in _VALID_INTEGRATORS:
+        _check_string("integrator", integrator, sorted(_VALID_INTEGRATORS))
+        if integrator not in _VALID_INTEGRATORS:
+            raise InvalidValueError(
+                f"Unknown integrator {integrator!r}. "
+                f"Choose from: {', '.join(sorted(_VALID_INTEGRATORS))}"
+            )
+    if integrator != "rk4" and backend == "cpu":
+        raise InvalidValueError(
+            f"integrator={integrator!r} is for backend='gpu': the CPU backend integrates "
+            "with RK4; leave integrator out, or pass backend='gpu'"
+        )
+    if dephasing.__class__ is not str or dephasing not in ("t2_star", "t2_echo"):
+        _check_string("dephasing", dephasing, ("t2_star", "t2_echo"))
+        if dephasing not in ("t2_star", "t2_echo"):
+            raise InvalidValueError(
+                f"unknown dephasing {dephasing!r}; choose 't2_star' or 't2_echo'"
+            )
+
+
+# Check the options of ``simulate`` that do not depend on the program, before
+# it is lowered; the number of shots, as an int.
+def _checked_options(
+    shots_count: int | None,
+    seed: Any,
+    backend: Any,
+    integrator: Any,
+    dephasing: Any,
+    handlers: Any,
+    latency_branching: Any,
+    branches: Any,
+) -> int | None:
+    # A plain int of zero or more is a seed; anything else is looked at.
+    if seed is not None and (seed.__class__ is not int or seed < 0):
+        _check_seed(seed)
+    if shots_count is not None and (shots_count.__class__ is not int or shots_count < 1):
+        shots_count = _positive_int("shots_count", shots_count)
+    if branches not in ("all", "sampled"):
+        _check_string("branches", branches, ("all", "sampled"))
+        raise InvalidValueError(f"unknown branches {branches!r}; choose 'all' or 'sampled'")
+    if branches == "sampled" and not shots_count:
+        raise InvalidValueError(
+            "branches='sampled' follows the branches of the shots; pass shots_count >= 1"
+        )
+    _check_backend_options(backend, integrator, dephasing)
+    if handlers is not None and not isinstance(handlers, Mapping):
+        raise InvalidTypeError(
+            "handlers must be a mapping from classical function names to callables, "
+            f"got {handlers!r}"
+        )
+    if latency_branching.__class__ is not bool and not isinstance(latency_branching, np.bool_):
+        raise InvalidTypeError(f"latency_branching must be a bool, got {latency_branching!r}")
+    return shots_count
 
 
 # ``simulate(readout=)`` other than one of its names: a mapping from qudits of
@@ -476,7 +548,7 @@ def simulate(
         Sample this many per-shot measurement records: a positive int.
         ``None`` (the default) samples none.
     seed:
-        Seed for sampling the records.
+        Seed for sampling the records: an int of zero or more.
     backend:
         ``"cpu"`` for the NumPy reference integrator (RK4), ``"gpu"`` for
         the cuDensityMat runtime.
@@ -500,19 +572,22 @@ def simulate(
         than returning a state that is not finite.
     integrator:
         cuDensityMat integrator for the GPU backend: ``"rk1"``, ``"rk2"``,
-        ``"rk4"``, ``"magnus"`` or ``"crank_nicolson"``.
+        ``"rk4"``, ``"magnus"`` or ``"crank_nicolson"``. The CPU backend
+        integrates with RK4, and refuses another with ``InvalidValueError``.
     dephasing:
         Dephase at each qudit's Ramsey T2* (``"t2_star"``, the default) or
         its Hahn-echo T2 (``"t2_echo"``), which every simulated qudit must
         have.
     handlers:
-        For a program that calls classical functions, what answers each call,
-        by function name: a Python callable taking the call's arguments (bits
-        and levels as lists of ints, numbers as floats), by default the
-        function's own body. A key that names no function the program calls,
-        nor a function's template name, raises ``NotFoundError`` naming the
-        key and the functions called, before anything is simulated; a program
-        that calls no classical function accepts and ignores any mapping.
+        For a program that calls classical functions, a mapping of what
+        answers each call, by function name: a Python callable taking the
+        call's arguments (bits and levels as lists of ints, numbers as
+        floats), by default the function's own body. Anything but a mapping
+        raises ``InvalidTypeError``. A key that names no function the
+        program calls, nor a function's template name, raises
+        ``NotFoundError`` naming the key and the functions called, before
+        anything is simulated; a program that calls no classical function
+        accepts and ignores any mapping.
         Each call's answer is bound to its path, and the
         path is scheduled again, so answers that set amplitudes, frequencies,
         branches or wait lengths take effect exactly.
@@ -547,10 +622,10 @@ def simulate(
         whether it is this one or the one the program is compiled for; the
         call moves no time.
     latency_branching:
-        With a timeout, branch on whether the answer came in time with the
-        probability of the function's latency model; by default, without
-        shots, the answer is in time when the nominal latency is within the
-        timeout. With shots the in-time outcome is always sampled.
+        A bool. With a timeout, branch on whether the answer came in time
+        with the probability of the function's latency model; by default,
+        without shots, the answer is in time when the nominal latency is
+        within the timeout. With shots the in-time outcome is always sampled.
     branches:
         ``"all"`` (the default) follows every outcome of every measurement,
         so the state is the exact ensemble. ``"sampled"`` follows only the
@@ -567,9 +642,9 @@ def simulate(
     """
     from ..compiler import ScheduledKernel
 
-    # A plain int of zero or more is a seed; anything else is looked at.
-    if seed is not None and (seed.__class__ is not int or seed < 0):
-        _check_seed(seed)
+    shots_count = _checked_options(
+        shots_count, seed, backend, integrator, dephasing, handlers, latency_branching, branches
+    )
 
     if isinstance(program, ScheduledKernel):
         if not args:
@@ -633,18 +708,6 @@ def _simulate_lowered(
     quantum_system: Any = None,
     branches: BranchCoverage | str = BranchCoverage.ALL,
 ) -> SimulationResult:
-    if shots_count is not None and (shots_count.__class__ is not int or shots_count < 1):
-        shots_count = _positive_int("shots_count", shots_count)
-    if branches not in ("all", "sampled"):
-        raise InvalidValueError(f"unknown branches {branches!r}; choose 'all' or 'sampled'")
-    if branches == "sampled" and not shots_count:
-        raise InvalidValueError(
-            "branches='sampled' follows the branches of the shots; pass shots_count >= 1"
-        )
-    if backend not in ("cpu", "gpu"):
-        raise InvalidValueError(f"unknown backend {backend!r}; choose 'cpu' or 'gpu'")
-    if dephasing not in ("t2_star", "t2_echo"):
-        raise InvalidValueError(f"unknown dephasing {dephasing!r}; choose 't2_star' or 't2_echo'")
     if readout.__class__ is not str or readout not in ("ideal", "model", "model_with_decay"):
         readout = _readout_matrices(readout, lowered)
     if t_end is not None:
@@ -658,11 +721,6 @@ def _simulate_lowered(
         # time NaN; an infinite end cannot be reached.
         if not math.isfinite(t_end):
             raise InvalidValueError(f"t_end must be a finite time, got {t_end}")
-    if integrator not in _VALID_INTEGRATORS:
-        raise InvalidValueError(
-            f"Unknown integrator {integrator!r}. "
-            f"Choose from: {', '.join(sorted(_VALID_INTEGRATORS))}"
-        )
     if lowered.parameters:
         raise InvalidValueError(
             "the module has float parameters "

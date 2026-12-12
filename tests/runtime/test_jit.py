@@ -66,11 +66,14 @@ def test_simulate_annotates_the_module_with_the_target():
 
 
 @pytest.mark.parametrize("integrator", ["rk1", "rk2", "rk4", "magnus", "crank_nicolson"])
-def test_simulate_emits_the_selected_integrator(integrator):
-    """Every supported integrator name lowers to its dialect attribute."""
-    lowered = on(_qudit_target(), _jit_test_kernel, Q[0])
-    pulse.simulate(lowered, dt_ns=0.25, integrator=integrator)
-    assert f'qop.integrator = "{integrator}"' in lowered.mlir()
+def test_every_integrator_name_lowers_to_its_dialect_attribute(integrator):
+    """Every supported integrator name lowers to its dialect attribute. The
+    attributes are those the GPU backend's module carries; the CPU backend
+    takes only RK4, so they are built here without simulating."""
+    from cudaq_pulse.runtime._attributes import _target_attributes
+
+    attributes = _target_attributes(_qudit_target()._description, (0,), integrator=integrator)
+    assert f'qop.integrator = "{integrator}"' in attributes
 
 
 def test_simulate_rejects_an_unknown_integrator():

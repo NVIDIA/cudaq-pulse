@@ -411,7 +411,7 @@ _OPTIONS = {
             "t_start": 30.0,
             "t_end": 130.0,
             "dt_ns": 0.125,
-            "integrator": "magnus",
+            "integrator": "rk4",
             "dephasing": "t2_echo",
             "readout": "model_with_decay",
             "latency_branching": True,
