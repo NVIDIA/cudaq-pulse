@@ -2022,6 +2022,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   Rabi oscillation of each photon number. The simulation page says what is
   checked, and what the library does not do for such oscillators. The
   simulator is unchanged.
+- **Maps of a program on the Simulation page, and Examples for `simulate`,
+  `simulate_map` and `KernelMap`.** A new section of
+  `docs/simulation/index.rst` takes the calibrated X of
+  `transmon_surface17` through `pulse.simulate_map`: its error, leakage and
+  Pauli errors and how they relate, two maps composed, a map applied to a
+  state, and what a map costs and refuses. `tests/test_simulation_page.py`
+  runs the section and checks what it prints (#868).
 
 ### Changed
 

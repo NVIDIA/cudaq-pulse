@@ -497,6 +497,7 @@ jobs:
           tests/test_scheduling_page.py tests/test_exposure.py tests/test_sequencer_backend_example.py
           tests/test_writing_backends_page.py
           tests/test_api_docs.py tests/test_quantum_system_components_page.py
+          tests/test_simulation_page.py
           tests/test_error_codes.py tests/test_third_party_notices.py
           tests/test_ci_changes.py tests/test_perf_gate.py
           -q -m "not gpu" -p no:cacheprovider
