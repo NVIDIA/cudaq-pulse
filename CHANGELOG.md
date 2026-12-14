@@ -3062,6 +3062,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`PhysicalQudit.replace` keeps the tuning of a `transmon_surface17`
+  qudit.** A shipped qudit finds its calibrated `FluxTuning` by comparing
+  itself with the shipped one, so a copy with a changed value
+  (`d4.replace(t1_us=60.0)`) had none, and a coupling-line pulse on it no
+  longer moved its frequency. `replace` now passes the qudit's tuning on
+  unless it is given `tuning=` or `calibrations=`: the copy is the qudit of
+  its values given that tuning.
+
 - **A waveform on a coupling line is sampled at the line's own rate.** A
   `CouplingLine` that states its own `sample_rate_ghz` (a coupler output at
   0.5 GHz on a controller whose drive lines run at 8 GHz, say) had it read

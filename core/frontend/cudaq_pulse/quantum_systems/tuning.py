@@ -1019,7 +1019,7 @@ def _calibrated_tuning(qudit: PhysicalQudit) -> FluxTuning | None:
             == (
                 qudit
                 if qudit.label == label and qudit.metadata == built.metadata
-                else qudit.replace(label=label, metadata=built.metadata)
+                else qudit.replace(label=label, metadata=built.metadata, tuning=None)
             )
         ):
             continue

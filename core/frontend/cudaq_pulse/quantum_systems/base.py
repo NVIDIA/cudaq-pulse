@@ -1076,11 +1076,27 @@ class PhysicalQudit(_QuditFields):
         self.__class__ = cls
 
     def replace(self, **changes: Any) -> Self:
-        """A copy with the fields *changes* names set to their values."""
+        """A copy with the fields *changes* names set to their values. A
+        qudit of ``transmon_surface17`` keeps the tuning of its shipped
+        calibration unless *changes* gives ``tuning=`` or ``calibrations=``;
+        with ``tuning=None`` the copy has the tuning its values give, as
+        ``PhysicalQudit(...)`` of them does."""
         values = {n: getattr(self, n) for n in _QuditFields.__slots__}
         values["calibrations"] = values.pop("_calibrations")
         values.update(changes)
-        return type(self)(**values)
+        copy = type(self)(**values)
+        if (
+            "tuning" not in changes
+            and "calibrations" not in changes
+            and getattr(self._calibrations._content, "held", None) is None  # type: ignore[attr-defined]
+        ):
+            # A shipped qudit's tuning is found by comparing it with the shipped
+            # one, which a changed value no longer matches: give it to the copy.
+            # (A calibration's tuning goes with the calibrations the copy keeps.)
+            tuning = self.tuning
+            if tuning is not None and copy.tuning is None:
+                copy = type(self)(**values, tuning=tuning)
+        return copy
 
     __replace__ = replace
 

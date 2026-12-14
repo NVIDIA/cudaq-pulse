@@ -352,8 +352,11 @@ def test_a_system_rebuilt_from_anothers_values_gives_the_same_tunings(shipped):
     loaded = pulse.QuantumSystem.from_dict(data)
     assert loaded == twin and loaded.fingerprint == twin.fingerprint
     assert loaded.physical_qudits[D4].tuning == twin.physical_qudits[D4].tuning
-    # A qudit that is changed is no longer the calibrated one.
-    changed = shipped.physical_qudits[D4].replace(t1_us=40.0)
+    # A qudit that is changed keeps its tuning; one changed and given
+    # tuning=None is no longer the calibrated one.
+    d4 = shipped.physical_qudits[D4]
+    assert d4.replace(t1_us=40.0).tuning == d4.tuning
+    changed = d4.replace(t1_us=40.0, tuning=None)
     variant = shipped.replace(qudits={**shipped.physical_qudits, D4: changed})
     assert variant.physical_qudits[D4].tuning is None
     assert variant.physical_qudits[X2].tuning is shipped.physical_qudits[X2].tuning
@@ -419,7 +422,10 @@ def test_a_calibration_gives_a_charge_coupling_to_the_pairs_it_calibrates(shippe
     # X2-D4 with a control of its own, and D1-D2, a pair the calibration does
     # not calibrate.
     at = {0: X2, 1: D4, 2: 0, 3: 1}
-    qudits = {k: shipped.physical_qudits[i].replace(index=k, t1_us=33.0) for k, i in at.items()}
+    qudits = {
+        k: shipped.physical_qudits[i].replace(index=k, t1_us=33.0, tuning=None)
+        for k, i in at.items()
+    }
     strength = shipped.coupling(shipped.qudits[X2], shipped.qudits[D4]).strength_hz
 
     def exchange(amplitude):
@@ -450,6 +456,44 @@ def test_a_calibration_gives_a_charge_coupling_to_the_pairs_it_calibrates(shippe
     assert built.physical_qudits[1].tuning is None
     assert built.physical_qudits[0].tuning is not None
     assert built.couplings[0].charge_coupling_hz is None
+
+
+def test_a_shipped_qudit_keeps_its_tuning_through_replace(shipped):
+    """A changed copy of a tuned qudit of transmon_surface17 keeps the
+    tuning its calibration gives, unless replace() is given tuning=."""
+    tuned = {i: q for i, q in shipped.physical_qudits.items() if q.tuning is not None}
+    assert len(tuned) == 17
+    for index, q in tuned.items():
+        changed = q.replace(t1_us=60.0)
+        assert changed.t1_us == 60.0 and changed.tuning == q.tuning, index
+        assert changed == q.replace(t1_us=60.0, tuning=q.tuning), index
+        assert q.replace(t1_us=60.0, tuning=None).tuning is None, index
+
+
+@pytest.mark.level2
+def test_a_system_with_a_changed_shipped_qudit_simulates_its_coupling_line(shipped):
+    """A system given a changed copy of D4 simulates a pulse on its coupling
+    line as the copy given the tuning by hand does; a D4 without a tuning has
+    no coupling line."""
+
+    @pulse.kernel
+    def detune(q):
+        get_drive_line(q)
+        drive(get_coupling_line(q), square(40, 0.2))
+
+    def simulated(q):
+        qs = pulse.quantum_system(name="one", qudits={q.index: q})
+        plus = np.array([1, 1], dtype=complex) / 2**0.5
+        low = pulse.compile(detune, quantum_system=qs).lower(qs.qudits[0])
+        return pulse.simulate(low, levels=2, initial_state=plus).density_matrix
+
+    d4 = shipped.physical_qudits[D4]
+    changed = simulated(d4.replace(t1_us=60.0))
+    np.testing.assert_allclose(
+        changed, simulated(d4.replace(t1_us=60.0, tuning=d4.tuning)), atol=1e-12
+    )
+    with pytest.raises(pulse.CompilationError, match="qudit 3 has no tuning"):
+        simulated(d4.replace(t1_us=60.0, tuning=None))
 
 
 def test_a_kernel_on_a_custom_calibrations_qudit_uses_its_circuit():
@@ -1258,7 +1302,7 @@ def test_a_process_that_applies_no_calibration_writes_and_reads_as_before():
 
 
 def test_a_changed_qudit_has_its_tuning_only_from_a_calibration(shipped):
-    changed = shipped.physical_qudits[D4].replace(t1_us=40.0)
+    changed = shipped.physical_qudits[D4].replace(t1_us=40.0, tuning=None)
     assert changed.tuning is None
     plain = pulse.quantum_system(
         name="plain", qudits={**shipped.physical_qudits, D4: changed}, couplings=shipped.couplings
