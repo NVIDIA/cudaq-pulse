@@ -43,6 +43,15 @@ def test_a_compiler_only_build_passes_on_the_cpu(monkeypatch):
         assert "GPU simulation: not set up (GpuSupportNotBuiltError)" in output
         assert 'pip install "cudaq-pulse[cu12]" (NVIDIA driver 525.60.13 or newer)' in output
         assert 'pip install "cudaq-pulse[cu13]" (NVIDIA driver 580 or newer)' in output
+        # The install advice appears once: the error line says what is
+        # wrong, the hint says how to fix it, and neither repeats the other.
+        assert output.count('pip install "cudaq-pulse[cu12]"') == 1
+        assert output.count('pip install "cudaq-pulse[cu13]"') == 1
+        assert "rebuild from source" not in output
+        assert (
+            "This cudaq-pulse build does not include GPU support, so it cannot "
+            'run GPU simulations; CPU simulation (backend="cpu") works without it.'
+        ) in output
         assert output.rstrip().endswith(
             "Result: OK, compilation and CPU simulation work; GPU simulation is not set up."
         )

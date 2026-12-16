@@ -86,7 +86,7 @@ doctor passes on CPU simulation alone:
    GPU runtime built in: no
    CUDA extra installed: none
    GPU simulation: not set up (GpuSupportNotBuiltError)
-     ...
+     This cudaq-pulse build does not include GPU support, so it cannot run GPU simulations; CPU simulation (backend="cpu") works without it.
      To enable GPU simulation, on Linux with an NVIDIA GPU: pip install "cudaq-pulse[cu12]" (NVIDIA driver 525.60.13 or newer) or pip install "cudaq-pulse[cu13]" (NVIDIA driver 580 or newer).
    Result: OK, compilation and CPU simulation work; GPU simulation is not set up.
 

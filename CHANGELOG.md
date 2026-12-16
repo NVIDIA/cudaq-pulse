@@ -3153,6 +3153,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **The doctor prints the GPU install advice once on a build without GPU
+  support.** It printed the whole `GpuSupportNotBuiltError` message, whose
+  second sentence says how to install GPU support, and then its own hint
+  saying the same with the driver versions. The error line now says only
+  what is wrong and the hint says how to fix it (#784).
+
 - **A pinned compile of a kernel with a `list[float]`, `Qudit` or `Register`
   parameter refuses the qudits of an equal, separate quantum system.** Other
   kernels already raised `QuantumSystemMismatchError` for them, as the
