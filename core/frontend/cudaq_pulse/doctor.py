@@ -448,6 +448,13 @@ def _diagnose_gpu(report: _Report) -> gpu.GpuRuntimeError | None:
         set_up = _gpu_setup() is not None
         status = "unavailable" if set_up else "not set up"
         advice = None if set_up else _gpu_hint()
+        detail = str(error)
+        if advice is not None and isinstance(error, gpu.GpuSupportNotBuiltError):
+            # The hint already says how to install GPU support, which the
+            # error's second sentence repeats; print only what is wrong.
+            first, separator, _ = detail.partition(". ")
+            if separator:
+                detail = first + "."
         report.add(
             "gpu_simulation",
             {
@@ -457,7 +464,7 @@ def _diagnose_gpu(report: _Report) -> gpu.GpuRuntimeError | None:
                 "advice": advice,
             },
             f"GPU simulation: {status} ({type(error).__name__})",
-            f"  {error}",
+            f"  {detail}",
             *([f"  {advice}"] if advice is not None else []),
         )
         return error
