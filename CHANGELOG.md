@@ -3438,6 +3438,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   is compared by its bytes, read in place, at any strides. Warm calls cost
   no more than they did: a container without a zero is still compared by
   `==`, one with some by the objects it holds, read natively (#676).
+- **`viz.save_schedule()` refuses an unsupported filename extension before drawing.**
+  It raises `InvalidValueError` with the formats supported by the installed
+  Matplotlib instead of drawing the timeline and then surfacing a bare
+  `ValueError`; paths without an extension keep working (#954).
+
 - **`play`, `delay`, `barrier` and `measure` in a kernel name the kernel
   operation to use.** These names from other pulse-programming tools
   got a "did you mean" for the closest name in scope, often the kernel
