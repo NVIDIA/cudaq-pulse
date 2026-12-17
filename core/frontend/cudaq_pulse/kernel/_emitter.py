@@ -4258,6 +4258,14 @@ class PulseIREmitter:
 
         self.stack.append(result)
 
+    def _is_recovery_candidate(self,
+                               fname:str,
+                               error:CompilationError,
+                               ) -> bool:
+        if fname == "wait" and error.code == "invalid_duration":
+            return True
+        else:
+            return False
     def _push_pulse_results(
         self,
         fname: str,
