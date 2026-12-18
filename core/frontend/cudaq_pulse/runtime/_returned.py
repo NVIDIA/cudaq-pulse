@@ -25,7 +25,7 @@ import numpy as np
 
 from .._errors import CompilationError, ExecutionError, UnsupportedError, _hide
 from ..kernel._kernel import _Measured, _Sequence
-from ..kernel._returned import _Keyed, chosen
+from ..kernel._returned import chosen
 from .simulate import SimulationResult
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -60,7 +60,7 @@ def _shaped(spec: Any, level: Any, shots: int) -> Any:
         if kind is chosen:
             test, then, other = (_shaped(item, level, shots) for item in spec.items)
             return np.where(test != 0, then, other)
-        if kind.__class__ is _Keyed:
+        if kind is not list:
             return kind(_shaped(item, level, shots) for item in spec.items)
         spec = spec.items
     if kind is tuple:

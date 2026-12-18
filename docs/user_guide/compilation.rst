@@ -79,9 +79,10 @@ Return values
 A call returns what the kernel returns: ``None`` without a ``return``, a
 measurement's outcome (0, 1, ...) for a measurement made at the top level of
 the kernel, a number such measurements chose (``ones = (1 if first else 0)
-+ (1 if second else 0)``), values known at compile time, or tuples, lists
-and dicts of these. Returning a value computed from a ``float`` parameter,
-or a measurement made inside a loop or branch, is an error.
++ (1 if second else 0)``, ``not first``), values known at compile time, or
+tuples, NamedTuples, lists and dicts of these. Returning a value computed
+from a ``float`` parameter, a measurement made inside a loop or branch, or
+another object that holds measurements (a dataclass, a set) is an error.
 
 Which arm of an ``if`` on a measurement runs is known only when the program
 runs, so arms that each end the kernel with a ``return`` give one value: the

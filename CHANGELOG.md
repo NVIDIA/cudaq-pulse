@@ -3409,6 +3409,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A kernel that returns its measurements in a NamedTuple, or returns
+  `not m`, returns their outcomes.** A call handed back the trace's values
+  (`Outcomes(first=%v6:measurement, ...)`, `(not %v6:measurement)`) without
+  an error. A NamedTuple is now made again from the outcomes, in a call and
+  in `result.returned`, and `not m` is `True` where the measurement read 0.
+  A dataclass, a set or another object that holds measurements raises
+  `CompilationError` naming its type (#1104).
+
 - **Phases undone shift by shift come back to exactly 0 in the export.**
   Two constant phase shifts before one drive were folded into it as their
   sum in double. The export counts each phase value rounded once to 2^-128
