@@ -3409,6 +3409,16 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A deadline or timeout past the cycles 64 bits count is long, not
+  negative.** Nanoseconds were turned into cycles by a cast that does not
+  hold past 2^63, so `deadline_ns=1e30` or `reaction_deadline_ns=1e30` came
+  out as -2^63 cycles and was refused as missed with a positive slack, and
+  `timeout_ns=math.inf` or `result(timeout=10**25)` gave a budget of -2^63
+  cycles, an answer due before its request. Such a deadline is now met, and
+  a call that takes more than 2^60 cycles to send or to answer is refused
+  before it is scheduled. `@pulse.classical` refuses an infinite
+  `timeout_ns` or `deadline_ns`, as it does an infinite latency (#1102).
+
 - **Phases undone shift by shift come back to exactly 0 in the export.**
   Two constant phase shifts before one drive were folded into it as their
   sum in double. The export counts each phase value rounded once to 2^-128

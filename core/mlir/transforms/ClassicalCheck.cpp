@@ -1074,7 +1074,8 @@ static bool checkReaction(classical::SubmitOp submit,
   if (!pulse::hasStart(submit))
     return true;
   double reactionNs = callable.getReactionDeadlineNs()->convertToDouble();
-  int64_t limit = static_cast<int64_t>(std::floor(reactionNs * clock + 1e-9));
+  double whole = std::floor(reactionNs * clock + 1e-9);
+  int64_t limit = whole < 0x1p63 ? static_cast<int64_t>(whole) : INT64_MAX;
   llvm::SetVector<mlir::Operation *> readouts;
   if (!carriedReadouts(submit.getArgs(), readouts)) {
     submit.emitError("'")

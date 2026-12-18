@@ -144,11 +144,15 @@ budgetCycles(CallableOp callable, const LinkModel &link, double clockGHz,
                    : callable.getMode() == "timeout"
                        ? callable.getTimeoutNs()->convertToDouble()
                        : callable.getLatencyMaxNs().convertToDouble();
-  return ceilCycles(latency, clockGHz) +
-         ceilCycles(link.feedbackNs +
-                        uncertaintyNs.value_or(link.uncertaintyNs),
-                    clockGHz);
+  int64_t answer = ceilCycles(latency, clockGHz);
+  int64_t after = ceilCycles(
+      link.feedbackNs + uncertaintyNs.value_or(link.uncertaintyNs), clockGHz);
+  return answer < INT64_MAX - after ? answer + after : INT64_MAX;
 }
+
+/// The most cycles a call takes to send, or from then to its answer: as
+/// long as a program lasts.
+constexpr int64_t kLongestCall = int64_t(1) << 60;
 
 /// The waits that take `future`, following it into and out of
 /// `pulse.schedule_block`s.
@@ -909,7 +913,8 @@ callInstances(mlir::func::FuncOp function, mlir::ModuleOp module,
 
 /// Write the timing attributes of every call in `function` (see the file
 /// comment). Returns false if `function` makes no call; fails when a call
-/// over a per-controller link uses several controllers.
+/// over a per-controller link uses several controllers, or takes longer to
+/// send or to answer than a program lasts.
 inline mlir::FailureOr<bool>
 annotateClassicalCalls(mlir::func::FuncOp function) {
   auto module = function->getParentOfType<mlir::ModuleOp>();
@@ -926,7 +931,7 @@ annotateClassicalCalls(mlir::func::FuncOp function) {
   if (mlir::failed(callInstances(function, module, symbols, controllers, trace,
                                  takers, instances)))
     return mlir::failure();
-  bool any = false;
+  bool any = false, failed = false;
   // Every name interned and every link read once, not once per call: each
   // interning is a lookup in the context's uniquer.
   mlir::MLIRContext *context = function.getContext();
@@ -974,14 +979,23 @@ annotateClassicalCalls(mlir::func::FuncOp function) {
       Slots slots{callable.getDevice(),
                   instance == instances.end() ? -1 : instance->second};
       mlir::NamedAttrList attrs(op->getDiscardableAttrDictionary());
-      setInt(attrs, submitName, submitCycles(callable, link, clock));
+      int64_t send = submitCycles(callable, link, clock);
       std::optional<double> timeout = waitTimeoutNs(submit);
-      setInt(attrs, budgetName,
-             budgetCycles(callable, link, clock, timeout,
-                          callUncertaintyNs(
-                              submit, controllers, trace, takers,
-                              usedWhereItDecides(callable, link, controllers),
-                              link)));
+      int64_t budget = budgetCycles(
+          callable, link, clock, timeout,
+          callUncertaintyNs(submit, controllers, trace, takers,
+                            usedWhereItDecides(callable, link, controllers),
+                            link));
+      if (send > kLongestCall || budget > kLongestCall) {
+        submit.emitError("the call of '")
+            << submit.getCallee() << "' takes more than 2**60 cycles to "
+            << (send > kLongestCall ? "send" : "answer")
+            << ", longer than a program lasts";
+        failed = true;
+        return;
+      }
+      setInt(attrs, submitName, send);
+      setInt(attrs, budgetName, budget);
       setInt(attrs, deviceName, callable.getDevice());
       setInt(attrs, inFlightName, link.slots);
       if (callable.getSubmit() == "eager")
@@ -1016,6 +1030,8 @@ annotateClassicalCalls(mlir::func::FuncOp function) {
       op->setDiscardableAttrs(attrs.getDictionary(context));
     }
   });
+  if (failed)
+    return mlir::failure();
   // A link that T timelines use gives each its share of the slots, the
   // first ones one more when they do not divide evenly. A timeline sends one
   // request at a time, so each is sent at most after one pending send of

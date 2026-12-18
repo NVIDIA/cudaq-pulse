@@ -9437,8 +9437,9 @@ public:
             }
           if (callable)
             if (auto limit = callable.getDeadlineNs())
-              deadline = *start +
-                         classical::ceilCycles(limit->convertToDouble(), clock);
+              deadline = *start + std::min(classical::ceilCycles(
+                                               limit->convertToDouble(), clock),
+                                           INT64_MAX - *start);
           calls.emplace_back(
               submit.getCallee().str(), classical::intAttr(&op, names.device),
               std::vector<int64_t>(iteration.begin(), iteration.end()), *start,

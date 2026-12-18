@@ -116,11 +116,13 @@ inline std::optional<Descriptor> parseDescriptor(llvm::StringRef text) {
 }
 
 /// Clock cycles covering `ns` nanoseconds at `clockGHz`, rounded up so
-/// a budget is never optimistic.
+/// a budget is never optimistic; past what int64 counts, its highest.
 inline int64_t ceilCycles(double ns, double clockGHz) {
   double cycles = ns * clockGHz;
   double rounded = std::ceil(cycles - 1e-9);
-  return rounded < 0 ? 0 : static_cast<int64_t>(rounded);
+  return rounded < 0        ? 0
+         : rounded < 0x1p63 ? static_cast<int64_t>(rounded)
+                            : INT64_MAX;
 }
 
 } // namespace classical

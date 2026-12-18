@@ -822,8 +822,10 @@ class ClassicalFunction[**P, R]:
                 f"{name}: timeout_ns goes with latency_mode='timeout' (or pass "
                 "timeout to result() at the call)"
             )
-        if timeout_ns is not None and not timeout_ns > 0:
-            raise InvalidValueError(f"{name}: timeout_ns must be positive, got {timeout_ns!r}")
+        if timeout_ns is not None and not (timeout_ns > 0 and math.isfinite(timeout_ns)):
+            raise InvalidValueError(
+                f"{name}: timeout_ns must be positive and finite, got {timeout_ns!r}"
+            )
         self.latency_mode = latency_mode
         # What submit() outside a kernel answers with, chosen here so that
         # the call itself tests nothing.
@@ -832,8 +834,10 @@ class ClassicalFunction[**P, R]:
         if submit not in _SUBMIT_POLICIES:
             raise InvalidValueError(f"{name}: submit must be 'eager' or 'lazy', got {submit!r}")
         self.submit_policy = submit
-        if deadline_ns is not None and not deadline_ns > 0:
-            raise InvalidValueError(f"{name}: deadline_ns must be positive, got {deadline_ns!r}")
+        if deadline_ns is not None and not (deadline_ns > 0 and math.isfinite(deadline_ns)):
+            raise InvalidValueError(
+                f"{name}: deadline_ns must be positive and finite, got {deadline_ns!r}"
+            )
         self.deadline_ns = None if deadline_ns is None else float(deadline_ns)
         if reaction_deadline_ns is not None and not (
             isinstance(reaction_deadline_ns, (int, float))

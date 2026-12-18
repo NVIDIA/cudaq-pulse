@@ -85,6 +85,23 @@ module attributes {pulse.control_system = #pulse.control_system<clock_period_fs 
 
 // -----
 
+// A timeout past the cycles int64 counts: no answer is due that late.
+module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000>} {
+  classical.callable @f {dispatch_key = 3809224601 : i64, device = 0 : i64,
+      args = [], results = ["f64"], latency_min_ns = 0.0,
+      latency_nominal_ns = 50.0, latency_max_ns = 100.0, mode = "timeout",
+      submit = "eager", timeout_ns = 1.0e30}
+  func.func @never() {
+    %l = classical.get_link {device = 0 : i64} : !classical.link
+    // expected-error @+1 {{the call of 'f' takes more than 2**60 cycles to answer, longer than a program lasts}}
+    %l1, %h = classical.submit %l, @f() <{duration_cycles = 1 : i64, start_cycles = 0 : i64}> : () -> (!classical.link, !classical.future)
+    %ok, %v = classical.wait %h, @f <{duration_cycles = 0 : i64, start_cycles = 1 : i64}> : i1, f64
+    return
+  }
+}
+
+// -----
+
 // S7: the answer is taken before it is due (10 + 1 + 100 = 111).
 module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000>} {
   classical.callable @f {dispatch_key = 3809224601 : i64, device = 0 : i64,
