@@ -138,9 +138,11 @@ def test_maps_compose_to_the_whole_kernel():
     first = pulse.simulate_map(half, q, levels=3, quantum_system=moved)
     gap = pulse.simulate_map(idle, q, 400.0, levels=3, quantum_system=moved)
     composed = first @ gap @ first
-    np.testing.assert_allclose(composed.superoperator, whole.superoperator, atol=1e-9)
+    # Each run is within 1e-8 of a finer step, so two of them can differ by
+    # about twice that in a map entry.
+    np.testing.assert_allclose(composed.superoperator, whole.superoperator, atol=2e-8)
     ground = np.array([1, 0, 0])
-    assert composed(ground)[1, 1].real == pytest.approx(whole(ground)[1, 1].real, abs=1e-9)
+    assert composed(ground)[1, 1].real == pytest.approx(whole(ground)[1, 1].real, abs=1e-8)
     with pytest.raises(ValueError, match="same qudits with the same levels"):
         pulse.simulate_map(half, q, levels=2) @ first
 
@@ -555,7 +557,8 @@ def test_a_broadcast_line_gives_each_qudit_it_reaches_its_tone(change, stated):
     line = DriveLine([0, 1], broadcast=True, frequency_hz=stated)
     box = pulse.Controller(clock_ghz=1.0, drive_lines=[line], readout_lines=[0, 1])
     worst = _probe_check(on_the_line, qs, 0, control_system=box, args=(change,))
-    assert worst < 1e-9
+    # The default step is chosen for 1e-8 on the density matrix.
+    assert worst < 1e-8
 
 
 @pytest.mark.parametrize("frequency_hz", [None, "offset"], ids=["not-stated", "offset"])

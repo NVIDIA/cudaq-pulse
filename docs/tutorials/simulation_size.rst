@@ -335,9 +335,16 @@ numbers of 16 bytes.
 How many steps
 --------------
 
-``simulate`` integrates the state in steps of 0.05 ns, or shorter when the
+``simulate`` divides the schedule into steps of 0.05 ns, or shorter when the
 simulation holds a faster frequency (its ``dt_ns`` says when). So a
-program of length ``T`` takes at least ``T / 0.05 ns`` steps:
+program of length ``T`` is laid out in at least ``T / 0.05 ns`` steps, and
+more when that step is shorter. On the CPU a shaped stretch of the schedule
+may then be integrated with a longer step, a whole fraction of a clock cycle
+and no longer than the frequency bound, so the state that stretch is given
+stays within 1e-8 of a converged step. The counts below are the schedule,
+an upper bound on those RK4 steps. A
+``dt_ns`` passed in is used as given, and the GPU backend keeps the
+schedule step:
 
 .. tab-set::
    :sync-group: target
@@ -376,7 +383,8 @@ program of length ``T`` takes at least ``T / 0.05 ns`` steps:
       each pair ``r`` apart (``system.model.interaction_hz(r)``), and the
       default step is a twentieth of that period or less when that is
       shorter than 0.05 ns, rounded down to a whole fraction of a clock
-      cycle. So the steps grow with the atoms even at a fixed length:
+      cycle. The CPU does not take a longer step than that bound. So the
+      steps grow with the atoms even at a fixed length:
 
       .. code-block:: python
 

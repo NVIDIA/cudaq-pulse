@@ -383,6 +383,18 @@ model declares (three for a transmon); ``levels=2`` simulates qubits, an int
 sets every qudit's levels and a dict by quantum system qudit index sets those it
 names. With three or more levels a transmon includes its anharmonicity.
 
+Without ``dt_ns``, the schedule step is 0.05 ns, or shorter when a frequency
+the simulation holds needs 20 steps per period, and a whole fraction of a
+clock cycle. On the CPU each shaped stretch may take a longer step, still a
+whole fraction of a clock cycle and no longer than that bound: the longest
+that leaves the state that stretch is given within 1e-8 of a converged step.
+A state the schedule step already misses by more than that is not given a
+finer step. A wait or a square pulse is propagated exactly. A
+``dt_ns`` passed to ``simulate`` is a fixed step on either backend. The GPU
+backend keeps the schedule step and integrates with its own schemes
+(``integrator``): it is given that step from the same choice as the CPU, and
+the longer step is chosen only for the CPU's RK4 maps.
+
 Expectation values
 ~~~~~~~~~~~~~~~~~~
 

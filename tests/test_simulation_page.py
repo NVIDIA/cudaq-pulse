@@ -90,7 +90,8 @@ def test_the_error_is_the_fidelity_of_the_pauli_errors_and_the_leakage(section):
 
 def test_the_composed_map_is_the_map_of_both_pulses(section):
     composed, whole = section["composed"], section["whole"]
-    assert np.abs(composed.superoperator - whole.superoperator).max() < 1e-9
+    # Two default runs, each within 1e-8 of a finer step.
+    assert np.abs(composed.superoperator - whole.superoperator).max() < 1e-8
 
 
 def test_the_map_of_one_transmon_at_three_levels_runs_nine_states_in_one_simulation(

@@ -683,20 +683,30 @@ def simulate(
         End of the simulation: a time (``40 * pulse.ns``) or a number of
         ns, 0 or more; the end of the schedule by default.
     dt_ns:
-        Integration step: a time or a number of ns. By default 0.05 ns, or
-        shorter when the simulation holds a faster frequency: a coupling
-        turns at its qudits' detuning, and a qudit's levels at the spread of
-        their energies in its frame (of four or more transmon levels, a
-        multiple of its anharmonicity). The step resolves it with 20 steps
-        per period (0.024 ns at 2.1 GHz), a whole fraction of a clock
-        cycle. A step passed here that takes
-        fewer than 20 steps per period of the fastest frequency the
-        simulation holds, a qudit's anharmonicity with three or more levels
-        or the detuning of coupled qudits, warns with a ``PulseWarning``
-        that names that frequency and a step that resolves it. A step so
-        coarse that the integrator diverges raises ``ExecutionError``,
-        naming the same and the line that called ``simulate``, rather
-        than returning a state that is not finite.
+        Integration step: a time or a number of ns. Passed here, it is that
+        fixed step, on either backend. Left out, the schedule is divided at
+        0.05 ns, or shorter when the simulation holds a faster frequency: a
+        coupling turns at its qudits' detuning, and a qudit's levels at the
+        spread of their energies in its frame (of four or more transmon
+        levels, a multiple of its anharmonicity). That step resolves the
+        frequency with 20 steps per period (0.024 ns at 2.1 GHz), a whole
+        fraction of a clock cycle.         On the CPU, each shaped stretch may then
+        take a longer step from a short list of those fractions, and no
+        longer than that bound: the longest whose RK4 map leaves the state
+        that stretch is given within 1e-8 of a converged step. A state the
+        schedule step already misses by more than that is not given a finer
+        step, and several shaped stretches can add.
+        A wait or a square pulse is propagated exactly, at a cost that does
+        not depend on the step. The GPU backend is given the schedule step
+        from this same choice and keeps it: its integrators are its own, and
+        the longer step is chosen only for the CPU's RK4 maps. A step passed
+        here that takes fewer than 20 steps per period of the fastest
+        frequency the simulation holds, a qudit's anharmonicity with three or
+        more levels or the detuning of coupled qudits, warns with a
+        ``PulseWarning`` that names that frequency and a step that resolves
+        it. A step so coarse that the integrator diverges raises
+        ``ExecutionError``, naming the same and the line that called
+        ``simulate``, rather than returning a state that is not finite.
     integrator:
         cuDensityMat integrator for the GPU backend: ``"rk1"``, ``"rk2"``,
         ``"rk4"``, ``"magnus"`` or ``"crank_nicolson"``. The CPU backend
@@ -910,6 +920,19 @@ def _simulate_lowered(
     # equal to an int.
     if levels is not None and levels.__class__ is not int:
         levels = _check_levels(levels, target, (compiled_for, quantum_system))
+    # Set on every call, including one that takes a step kept in _STEPS:
+    # _step is what used to set it, and a hit does not call _step.
+    # fastest_hz is filled by _fastest during that step, and the CPU's
+    # coarser bound reads it instead of calling the coupling operator again.
+    # as_nanoseconds returns None only for None: whether a step was passed.
+    if dt_ns is None:
+        _FOUND.dt_given = False
+        # fastest_hz is filled by _fastest during the default step, and the
+        # CPU's coarser bound reads it. A step kept in _STEPS does not call
+        # _fastest, so an earlier call's value must not stand.
+        _FOUND.fastest_hz = None
+    else:
+        _FOUND.dt_given = True
     try:
         step = _STEPS.get(
             (
@@ -1210,18 +1233,51 @@ def _frames_differ(compiled: Any, simulated: Any) -> InvalidValueError:
 
 _DEFAULT_STEP_NS = 0.05
 _STEPS_PER_PERIOD = 20
+# Each entry of a CPU result stays within this of a run at a quarter of the
+# schedule step (_default_step). The only accuracy the default step uses: a
+# looser bound is this constant.
+_DEFAULT_ACCURACY = 1e-8
+# Steps per clock cycle a shaped stretch may be integrated at, longest step
+# first once the schedule step and the frequency bound have dropped the rest.
+_STEP_DIVISORS = (1, 2, 4, 5, 8, 10, 16, 20, 25, 40, 50, 80, 100)
+
+
+def _candidate_steps(h_floor: float, h_ceil: float, cycle: float) -> list[float]:
+    """Whole fractions of *cycle* from ``_STEP_DIVISORS``, longest first, that
+    lie between *h_floor* and *h_ceil*. *h_floor* is always last, so a stretch
+    can keep the schedule step."""
+    if not cycle > 0 or not h_floor > 0:
+        return [h_floor]
+    ceiling = max(h_ceil, h_floor)
+    found = []
+    for divisor in _STEP_DIVISORS:
+        step = cycle / divisor
+        if step > ceiling * (1.0 + 1e-9) or step < h_floor * (1.0 - 1e-9):
+            continue
+        found.append(step)
+    found.sort(reverse=True)
+    if not found or found[-1] > h_floor * (1.0 + 1e-6):
+        found.append(h_floor)
+    unique: list[float] = []
+    for step in found:
+        if unique and abs(unique[-1] - step) <= 1e-9 * step:
+            continue
+        unique.append(step)
+    return unique
 
 
 def _default_step(
     lowered: ScheduledKernel, target: Any = None, levels: int | dict[int, int] | None = None
 ) -> float:
-    """The integration step: 0.05 ns, or 20 steps per period of the fastest
+    """The schedule step: 0.05 ns, or 20 steps per period of the fastest
     frequency the simulation holds (see ``_fastest``), rounded down to a
     whole fraction of a clock cycle.
 
-    The frequencies are those of the simulated *target* (the compiled quantum
-    system by default), whose couplings and levels give the simulation its
-    terms."""
+    This is the step both backends are given. On the CPU a shaped stretch may
+    take a longer one (``_DEFAULT_ACCURACY``); it is never a shorter one, so
+    no program takes more steps than this schedule. The frequencies are those
+    of the simulated *target* (the compiled quantum system by default), whose
+    couplings and levels give the simulation its terms."""
     if target is None:
         target = lowered.quantum_system._description
     fastest = _fastest(target, lowered.qudits, levels)[0]
@@ -1286,7 +1342,66 @@ def _fastest(
                 turns = coupling_hz(c, qudits, target.model, levels)
                 if turns > fastest:
                     fastest, source = turns, ("operator", a, b)
+    _FOUND.fastest_hz = fastest
     return fastest, source
+
+
+def _coarsest_step(
+    target: Any,
+    qudits: tuple[int, ...],
+    levels: int | dict[int, int] | None,
+    clock_ghz: float,
+    schedule_step: float,
+) -> float:
+    """The longest step a shaped stretch may take: 20 per period of the fastest
+    frequency the simulation holds, including the sum of its residual ZZ rates
+    (the bound a neutral-atom model shortens the schedule to), or one clock
+    cycle when nothing turns. Never shorter than *schedule_step*.
+
+    A schedule already shorter than both 0.05 ns and that bound was shortened
+    by a frequency this does not see, and stays the bound. The frequency is
+    the one ``_fastest`` just found for this call (``_FOUND.fastest_hz``): a
+    coupling's operator is called once per simulation, for the step and the
+    terms together."""
+    fastest = getattr(_FOUND, "fastest_hz", None)
+    if fastest is None:
+        fastest = _fastest(target, qudits, levels)[0]
+    rates = []
+    for entry in getattr(target, "residual_zz", ()) or ():
+        rate = getattr(entry, "rate_hz", None)
+        if rate is not None:
+            rates.append(abs(float(rate)))
+    if rates:
+        fastest = max(fastest, sum(rates))
+    cycle = 1.0 / clock_ghz
+    if fastest > 0:
+        longest = 1e9 / (_STEPS_PER_PERIOD * fastest)
+        longest = cycle if longest >= cycle else cycle / math.ceil(cycle / longest - 1e-9)
+    else:
+        longest = cycle
+    if schedule_step < min(_DEFAULT_STEP_NS, longest) * (1.0 - 1e-6):
+        return schedule_step
+    return max(schedule_step, longest)
+
+
+def _arm_default_step(
+    engine: Any,
+    target: Any,
+    qudits: tuple[int, ...],
+    levels: int | dict[int, int] | None,
+    clock_ghz: float,
+    dt_ns: float,
+) -> None:
+    """Let a CPU stepper lengthen shaped stretches when *dt_ns* is the default.
+
+    Both backends receive *dt_ns* from ``_step``. The GPU backend never calls
+    this: it integrates at that step with its own schemes. A backend that fixed
+    its step (a coupling line mapped per interval) keeps the step it chose."""
+    if engine.fixed_step or getattr(_FOUND, "dt_given", True):
+        return
+    engine.adapt = True
+    engine.cycle_ns = 1.0 / clock_ghz
+    engine.h_max = _coarsest_step(target, qudits, levels, clock_ghz, dt_ns)
 
 
 # The largest frequency (Hz) times step (ns) that keeps 20 steps per period.
@@ -1500,6 +1615,12 @@ class _Backend:
     # Whether evolve_together runs states as one batch; if not, a walk
     # gains nothing by gathering siblings first.
     batches = False
+    # adapt is set by _arm_default_step when dt_ns is the schedule step.
+    # fixed_step: a subclass chose the step itself and it must stand. Class
+    # attributes, so a backend that was not armed (a GPU stand-in, which
+    # calls _CpuBackend.evolve on itself) reads these.
+    adapt = False
+    fixed_step = False
 
     def __init__(
         self, module: Any, dims: tuple[int, ...], dt_ns: float, base: str, lock: Any
@@ -1547,11 +1668,19 @@ class _Backend:
 
 
 class _CpuBackend(_Backend):
-    """Fixed-step RK4 on the density matrix: the reference for the GPU path.
+    """RK4 on the density matrix: the reference for the GPU path.
 
-    The lowering takes the float arguments as values, so a call with new
-    values lowers no differently from the last one.
+    The schedule step is fixed. A shaped stretch may take a longer one when
+    ``adapt`` is set (the default step); a step passed as ``dt_ns`` is not
+    lengthened. The lowering takes the float arguments as values, so a call
+    with new values lowers no differently from the last one.
     """
+
+    # adapt, h_max and cycle_ns are set by _arm_default_step when dt_ns is
+    # the schedule step. fixed_step: a subclass chose the step itself and it
+    # must stand.
+    h_max = 0.0
+    cycle_ns = 0.0
 
     def __init__(
         self,
@@ -1590,7 +1719,22 @@ class _CpuBackend(_Backend):
         if t1 <= t0:
             return state
         h = (t1 - t0) / steps
-        stepper = _Stepper(self.dims, static, driven, jumps, decay, h)
+        # A GPU stand-in calls this on a backend that was not armed: it keeps
+        # the schedule step, as the GPU path does.
+        if self.adapt:
+            stepper = _Stepper(
+                self.dims,
+                static,
+                driven,
+                jumps,
+                decay,
+                h,
+            )
+            stepper.adapt = True
+            stepper.h_max = self.h_max
+            stepper.cycle_ns = self.cycle_ns
+        else:
+            stepper = _Stepper(self.dims, static, driven, jumps, decay, h)
         if self.dims[1:] and any(k == 1 and p[1] >= 1e300 for k, p, _ in driven):
             # Couplings of detuned qudits play throughout: idle stretches
             # are propagated in the frame that turns with them.
@@ -1811,6 +1955,11 @@ def _simulate_compiled(
     engine: _Backend
     if backend == "cpu":
         engine = cpu_backend(module, dims, dt_ns, base, lock, arguments)
+        # Same dt_ns the GPU branch below is given. Only this backend may
+        # lengthen a shaped stretch; the GPU integrators keep the schedule step.
+        # A step passed as dt_ns is kept as it is, so nothing is armed.
+        if not _FOUND.dt_given:
+            _arm_default_step(engine, target, qudits, levels, clock_ghz, dt_ns)
     else:
         # A program with classical calls lowers only with their answers
         # bound: the backend lowers its placeholders, as each interval does.
@@ -2336,18 +2485,6 @@ def _interval_attributes(entries: list[list[int]], t0: float, t1: float, steps: 
     )
 
 
-def _keep_map(key: Any, propagator: npt.NDArray[np.complex128], h: float) -> None:
-    """Cache the RK4 map *propagator* of steps of *h*, unless it diverges.
-
-    A map that evolves states has no entry above 1 (each is a matrix element
-    of the image of a unit-trace-norm operator); one with a larger or
-    non-finite entry amplifies what it maps. Checked once, as it is built:
-    the cache keeps no map that diverges, and a hit is not checked again."""
-    if not np.abs(propagator).max() <= 2.0:
-        raise _DivergedError(h)
-    _propagate.keep(key, propagator)
-
-
 def _bounded(state: Any, start: Any) -> bool:
     """Whether every entry of *state*, evolved from *start*, is finite and
     at most twice what evolution keeps it to: *start*'s trace bounds each
@@ -2446,10 +2583,110 @@ _RK4_BLOCK = 256
 _BATCH_BYTES = 1 << 28
 
 
+class _StretchAccount:
+    """RK4 steps the CPU stepper applied on this thread, for tests of the
+    default step. ``step`` is that length when every stretch agreed, else NaN."""
+
+    __slots__ = ("applied_steps", "estimates", "step")
+
+    def __init__(self) -> None:
+        self.applied_steps = 0
+        self.estimates = 0
+        self.step: float | None = None
+
+
+_account_local = threading.local()
+
+
+def _stretch_account() -> _StretchAccount:
+    account = getattr(_account_local, "account", None)
+    if account is None:
+        account = _StretchAccount()
+        _account_local.account = account
+    return account
+
+
+def _reset_stretch_account() -> _StretchAccount:
+    account = _StretchAccount()
+    _account_local.account = account
+    return account
+
+
+def _within_accuracy(
+    coarse: npt.NDArray[np.complex128], fine: npt.NDArray[np.complex128], rho: npt.NDArray[Any]
+) -> bool:
+    """Whether *coarse* and *fine*, the stretch's maps at H and H/2, leave
+    *rho* within ``_DEFAULT_ACCURACY`` of a converged step.
+
+    The entries of the maps themselves are not that error: on a shaped pulse
+    they differ by orders of magnitude more than the density matrix they
+    produce. RK4's error scales as the fourth power of the step, so the map
+    at H/2 carries 1/16 of the coarse step's error and the difference is
+    15/16 of it."""
+    dim = rho.shape[0]
+    state = np.ascontiguousarray(rho, dtype=np.complex128).reshape(-1)
+    evolved = ((coarse - fine) @ state).reshape(dim, dim)
+    extrapolated = float(np.abs(evolved).max()) / (1.0 - 1.0 / 16.0)
+    return extrapolated <= _DEFAULT_ACCURACY
+
+
+def _map_acceptable(propagator: npt.NDArray[np.complex128]) -> bool:
+    """Whether *propagator* is finite and does not amplify what it maps.
+
+    A map that evolves states has no entry above 1 (each is a matrix element
+    of the image of a unit-trace-norm operator). One with a larger or
+    non-finite entry is not kept, and a hit is not checked again."""
+    return bool(np.isfinite(propagator).all() and np.abs(propagator).max() <= 2.0)
+
+
+# The step and the number of RK4 steps of each kept map, beside the map.
+# ``_propagate`` may drop a map; a missing choice is rebuilt with the map.
+_CHOSEN: dict[Any, tuple[float, int]] = {}
+_CHOSEN_LIMIT = 4096
+
+
+def _keep_choice(key: Any, propagator: npt.NDArray[np.complex128], step: float, taken: int) -> None:
+    """Keep *propagator* and the step it was built at, as one record.
+
+    The tolerance, when the step was chosen, is already part of *key*. The
+    map and the step share ``_propagate``'s lock: a reader does not apply a
+    map whose step was dropped, and a map ``keep`` evicts loses its step."""
+    if not _map_acceptable(propagator):
+        raise _DivergedError(step)
+    with _propagate._cache_lock:
+        # The same half ``keep`` is about to drop, taken while the lock is held.
+        doomed: list[Any] = []
+        if len(_propagate._cache) >= _propagate._CACHE_ENTRIES:
+            doomed = list(_propagate._cache)[: _propagate._CACHE_ENTRIES // 2]
+        _propagate.keep(key, propagator)
+        for old in doomed:
+            _CHOSEN.pop(old, None)
+        if len(_CHOSEN) >= _CHOSEN_LIMIT:
+            for old in list(_CHOSEN)[: _CHOSEN_LIMIT // 2]:
+                del _CHOSEN[old]
+        _CHOSEN[key] = (step, taken)
+
+
+def _recall(key: Any) -> tuple[npt.NDArray[np.complex128], tuple[float, int] | None] | None:
+    """The kept map for *key* and the step it was built at, or None."""
+    with _propagate._cache_lock:
+        propagator = _propagate._cache.get(key)
+        if propagator is None:
+            return None
+        return propagator, _CHOSEN.get(key)
+
+
 class _Stepper:
     """Steps one interval's density matrix in order (see ``_propagate``):
     exactly where the Lindbladian is constant, else with RK4, reusing kept
     maps on small registers."""
+
+    # adapt: the schedule step is the default, so a shaped stretch may take a
+    # longer one. h_max is the frequency bound; cycle_ns the clock.
+    # _CpuBackend.evolve sets them on a stepper it arms.
+    adapt = False
+    h_max = 0.0
+    cycle_ns = 0.0
 
     def __init__(
         self,
@@ -2557,12 +2794,12 @@ class _Stepper:
                     k += 1
             if flat[j] and k - j >= 2:
                 if pending < j:
-                    rho = self._stretch(rho, values[:, pending:j, :])
+                    rho = self._stretch(rho, values[:, pending:j, :], t0 + (lo + pending) * self.h)
                 rho = self.constant(rho, k - j, np.ascontiguousarray(values[:, j, 0]))
                 pending = k
             j = k
         if pending < count:
-            rho = self._stretch(rho, values[:, pending:, :])
+            rho = self._stretch(rho, values[:, pending:, :], t0 + (lo + pending) * self.h)
         return rho
 
     def ranges(self, t0: float, steps: int) -> list[tuple[int, int]]:
@@ -2614,31 +2851,120 @@ class _Stepper:
         self.done = part.done
         return rho
 
-    def _stretch(self, rho: Any, values: npt.NDArray[np.float64]) -> Any:
-        """RK4 over steps whose coefficients (terms x steps x 3) vary."""
+    def _stretch(self, rho: Any, values: npt.NDArray[np.float64], t_start: float) -> Any:
+        """RK4 over steps whose coefficients (terms x steps x 3) vary.
+
+        When this stepper adapts, the step is the longest whole fraction of a
+        clock cycle, from ``_candidate_steps``, whose RK4 map leaves *rho*
+        within ``_DEFAULT_ACCURACY`` of the map at half that step. The choice
+        is kept with the map; the tolerance and the state are in the key, so
+        a recurring stretch in the same state is estimated once. It is never
+        shorter than the schedule step and never longer than ``h_max``. A
+        register too large for a kept map stays on the schedule step: there
+        is no map to compare or keep."""
         n = values.shape[1]
         self.done += n
         if self.dim > _propagate.MAX_MAPPED_DIM:
             flat = values.reshape(len(self.operators), n * 3).T
             rows = 3 * max(1, _STRETCH_BYTES // (96 * self.dim * self.dim))
-            return self._rk4(
+            rho = self._rk4(
                 rho, (self._hamiltonians(flat[lo : lo + rows]) for lo in range(0, 3 * n, rows))
             )
+            self._note(self.h, n)
+            return rho
         # A digest, not the coefficients: a long pulse train's run to
         # megabytes, and the cache keeps thousands of keys.
         digest = _blake2b(np.round(values, 12).tobytes(), digest_size=16).digest()
-        key = (self.key, "rk4", digest)
-        propagator = _propagate.cached(key)
-        if propagator is None:
+        if self.adapt:
+            # The step that meets the tolerance depends on the state the
+            # stretch is given: a coherence of a transmon's levels is harder
+            # than its ground state. The state is in the key with the
+            # tolerance, so a recurring stretch in the same state is estimated
+            # once and a different state is not given the other's step.
+            state = _blake2b(np.round(np.asarray(rho), 8).tobytes(), digest_size=16).digest()
+            key: tuple[Any, ...] = (self.key, "rk4", digest, _DEFAULT_ACCURACY, state)
+        else:
+            key = (self.key, "rk4", digest)
+        recalled = _recall(key)
+        if recalled is None:
             if self._dissipator is None:
                 self._dissipator = _propagate.dissipator(self.jumps, self.dim, self.key[3])
             if self._terms is None:
                 self._terms = _propagate.commutators(self.operators)
-            propagator = _propagate.rk4_map(
-                _propagate.liouvillian(self.static, self._dissipator), self._terms, values, self.h
-            )
-            _keep_map(key, propagator, self.h)
+            generator = _propagate.liouvillian(self.static, self._dissipator)
+            if self.adapt:
+                propagator, step, taken = self._map_meeting(values, t_start, n, generator, rho)
+            else:
+                propagator = _propagate.rk4_map(generator, self._terms, values, self.h)
+                step, taken = self.h, n
+            _keep_choice(key, propagator, step, taken)
+        else:
+            propagator, chosen = recalled
+            step, taken = chosen if chosen is not None else (self.h, n)
+        self._note(step, taken)
         return _propagate.apply(propagator, rho)
+
+    def _note(self, step: float, taken: int) -> None:
+        """Count *taken* RK4 steps of length *step* on this thread's account."""
+        account = _stretch_account()
+        account.applied_steps += taken
+        if account.step is None:
+            account.step = step
+        elif not math.isclose(account.step, step, rel_tol=1e-9, abs_tol=1e-15):
+            account.step = math.nan
+
+    def _sample(self, t0: float, h: float, n: int) -> npt.NDArray[np.float64]:
+        """Drive coefficients (terms x steps x 3) of *n* steps of *h* from *t0*."""
+        values = np.zeros((len(self.operators), n, 3))
+        if n < 1:
+            return values
+        times = _step_times(t0, h, 0, n).tolist()
+        for (kind, params, _), row in zip(self.driven, self.row_of, strict=False):
+            values[row] += np.asarray(evaluate_callback(kind, params, times), dtype=float).reshape(
+                n, 3
+            )
+        return values
+
+    def _map_meeting(
+        self,
+        values: npt.NDArray[np.float64],
+        t_start: float,
+        n: int,
+        generator: npt.NDArray[np.complex128],
+        rho: npt.NDArray[Any],
+    ) -> tuple[npt.NDArray[np.complex128], float, int]:
+        """The RK4 map of this stretch at the longest step within
+        ``_DEFAULT_ACCURACY`` for *rho*, and that step and how many of them
+        cover it.
+
+        Step doubling: one map of the stretch at step H against the map at
+        H/2, both on the stretch's own coefficients, compared on *rho*. The
+        schedule step is always acceptable, and it is not an estimate."""
+        duration = n * float(self.h)
+        account = _stretch_account()
+        terms = self._terms
+        assert terms is not None
+        for step in _candidate_steps(self.h, self.h_max, self.cycle_ns):
+            if math.isclose(step, self.h, rel_tol=1e-9, abs_tol=1e-15):
+                mapped = _propagate.rk4_map(generator, terms, values, self.h)
+                return mapped, self.h, n
+            count = int(round(duration / step))
+            if count < 1 or count >= n:
+                continue
+            if abs(count * step - duration) > 1e-6 * max(duration, 1e-12):
+                continue
+            account.estimates += 1
+            coarse_values = self._sample(t_start, step, count)
+            half_values = self._sample(t_start, step / 2.0, count * 2)
+            with np.errstate(over="ignore", invalid="ignore"):
+                coarse = _propagate.rk4_map(generator, terms, coarse_values, step)
+                if not _map_acceptable(coarse):
+                    continue
+                half = _propagate.rk4_map(generator, terms, half_values, step / 2.0)
+            if _map_acceptable(half) and _within_accuracy(coarse, half, rho):
+                return coarse, step, count
+        mapped = _propagate.rk4_map(generator, terms, values, self.h)
+        return mapped, self.h, n
 
     def _hamiltonians(self, coefficients: npt.NDArray[np.float64]) -> npt.NDArray[np.complex128]:
         """The Hamiltonian at each row of drive coefficients (rows x terms)."""

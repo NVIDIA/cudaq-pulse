@@ -110,7 +110,9 @@ def test_square_plus_gaussian_rotates_by_the_summed_area():
         drive(d0, wf_add(square(80, 0.02), gaussian(80, 0.04, 20.0)))
 
     area = 0.02 * 80 / CLOCK_GHZ + _area(lambda t: _gaussian(t, 80, 0.04, 20.0), 80)
-    assert _excited(_simulate(mixed)) == pytest.approx(math.sin(area / 2) ** 2, abs=1e-9)
+    # The default step meets 1e-8 on the density matrix, so the population
+    # agrees with the pulse area to that, not to the old fixed 0.05 ns step.
+    assert _excited(_simulate(mixed)) == pytest.approx(math.sin(area / 2) ** 2, abs=1e-8)
 
 
 def test_products_are_sampled_once_per_clock_cycle():

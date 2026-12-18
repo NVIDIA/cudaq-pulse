@@ -160,7 +160,9 @@ def check(kernel, reference, *, loops, n=1, qvec=False, sim=True, args=(), **sim
         result = _simulate(kernel, n, qvec, args, **sim_kwargs)
         want = _simulate(reference, n, qvec, args, **sim_kwargs)
         assert result.times_ns == want.times_ns
-        np.testing.assert_allclose(result.density_matrix, want.density_matrix, atol=1e-9)
+        # A rolled loop and its unrolling can take different steps; each stays
+        # within the default step's 1e-8.
+        np.testing.assert_allclose(result.density_matrix, want.density_matrix, atol=1e-8)
         got = sorted(result.branches, key=lambda b: b.levels)
         ref = sorted(want.branches, key=lambda b: b.levels)
         assert [b.levels for b in got] == [b.levels for b in ref]

@@ -2293,6 +2293,22 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   same content; the examples page, `examples/README.md` and the API
   reference name the new file (#952).
 
+- **The CPU default step of `simulate` follows a stated accuracy.** Without
+  `dt_ns`, the schedule is still 0.05 ns, or 20 steps per period of the
+  fastest frequency the simulation holds, as a whole fraction of a clock
+  cycle. On the CPU, each shaped stretch then takes the longest step from
+  a short list of those fractions, and no longer than that bound, whose
+  RK4 map leaves the state it is given within 1e-8 of a converged step
+  (the difference from the map at half the step is 15/16 of that error).
+  A state the schedule step already misses by more than that is not given
+  a finer step. A single shaped stretch then stays within 1e-8 of a run at
+  a quarter of the schedule step; several stretches can add. No program
+  takes more steps than the schedule.
+  A wait or a square pulse is still propagated exactly. A `dt_ns` passed
+  in is that fixed step. The GPU backend is given the schedule step from
+  the same path and keeps its own integrators; the longer step is chosen
+  only when the CPU stepper builds a stretch's RK4 map, and a register
+  too large for that map keeps the schedule step.
 - **One `cudaq-pulse` wheel per CPython version: 3.12, 3.13, 3.14 and 3.15.**
   They replace the one abi3 wheel per platform, so the extension is built
   against the full C API and reads lists and tuples in place, which a

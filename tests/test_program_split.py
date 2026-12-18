@@ -241,7 +241,8 @@ def test_each_window_simulates_to_the_whole_s_state_where_it_ends(schedule):
         start = pulse.simulate(lowered, levels=2, t_end=a / clock).density_matrix if a else None
         target = pulse.simulate(lowered, levels=2, t_end=b / clock).density_matrix
         got = pulse.simulate(pieces[k], levels=2, initial_state=start, t_end=(b - a) / clock)
-        assert np.max(np.abs(np.asarray(got.density_matrix) - np.asarray(target))) < 1e-9
+        # Each window and the whole program integrate within 1e-8.
+        assert np.max(np.abs(np.asarray(got.density_matrix) - np.asarray(target))) < 1e-8
         if k:
             off = pulse.simulate(moved[k], levels=2, initial_state=start, t_end=(b - a) / clock)
             assert np.max(np.abs(np.asarray(off.density_matrix) - np.asarray(target))) > 1e-6
