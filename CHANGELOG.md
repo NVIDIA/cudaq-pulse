@@ -3353,6 +3353,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A system file reports an invalid qudit index at `qudits[i].index`.**
+  Boolean, float, string, list, mapping and null indices now raise
+  `QuantumSystemDefinitionError` with the same diagnostic as `quantum_system()`,
+  instead of failing while building or validating the qudit mapping (#955).
 - **A kernel with its own `schedule=` in an arm of an `if` on another
   controller's readout waits for the outcome to reach its controller.** Its
   block started once the outcome reached the controller that made the

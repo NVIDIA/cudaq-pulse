@@ -476,6 +476,30 @@ def test_a_qudit_is_keyed_by_its_index_an_int_0_or_more(key, index, problem):
     ]
 
 
+@pytest.mark.parametrize("index", [True, 0.0, "0", [0], {}, None])
+def test_a_system_file_reports_a_qudit_index_at_its_field(index):
+    data = _system_data()
+    data["qudits"][0]["index"] = index
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.QuantumSystem.from_dict(data)
+    # The layout still names qudit 0, which this file no longer defines.
+    problem = raised.value.problems[0]
+    assert problem.path == "qudits[0].index"
+    assert problem.value == index
+    assert [str(problem)] == _qudit_problems({0: PhysicalQudit(index, 5.0e9, 50.0, 40.0)})
+
+
+def test_a_system_file_leaves_a_negative_qudit_index_to_the_existing_checks():
+    data = _system_data()
+    data["qudits"][0]["index"] = -1
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.QuantumSystem.from_dict(data)
+    # Main reports a negative index only at the qudit, so the file keeps that.
+    assert [(p.path, str(p)) for p in raised.value.problems] == [
+        ("qudits[0].index", f"qudits[0].index: -1 {_NOT_AN_INDEX}")
+    ]
+
+
 def test_qudit_indices_need_not_be_consecutive():
     qudits = {i: PhysicalQudit(i, 5.0e9 + 1.0e8 * i, 50.0, 40.0) for i in (0, 5)}
     assert pulse.quantum_system(name="sparse", qudits=qudits).physical_qudits == qudits
