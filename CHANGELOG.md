@@ -3409,6 +3409,16 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A detuned tone's `phase_rad` names the float wait lengths it depends
+  on.** A tone retuned off its frame's frequency gains phase over time, and
+  a wait whose length is a float parameter or list element changes that
+  time between calls of one `program_id`. The export's `symbols` for
+  `phase_rad` named the tone's frequencies but not the wait, so a backend
+  that binds each call's values by them kept the first call's phase over a
+  Ramsey delay sweep. Such a drive, readout or `frame_update` now also names
+  every float a wait's length is computed from: the schedule can move events
+  before such a wait as well as after it (#1112).
+
 - **Phases undone shift by shift come back to exactly 0 in the export.**
   Two constant phase shifts before one drive were folded into it as their
   sum in double. The export counts each phase value rounded once to 2^-128

@@ -419,6 +419,10 @@ struct ControllerWalk : ControllerExpressions {
     bool retuned = false;
   };
   std::map<mlir::Operation *, FrameDependencies> frameDependencies;
+  /// With `track`, the arguments of `main` the length of any of its waits is
+  /// computed from, found once: they move the times of its events, over
+  /// which a retuned tone gains phase.
+  std::optional<std::vector<int64_t>> waitLengths;
 
   /// The arguments of `main` *value* is computed from.
   static void argumentsOf(mlir::Value value, std::vector<int64_t> &out) {
@@ -469,6 +473,18 @@ struct ControllerWalk : ControllerExpressions {
     return it->second;
   }
 
+  const std::vector<int64_t> &waitLengthsOf(mlir::Operation *op) {
+    if (!waitLengths) {
+      waitLengths.emplace();
+      if (auto main = op->getParentOfType<mlir::func::FuncOp>())
+        main->walk([&](pulse::WaitOp wait) {
+          argumentsOf(wait->getOperand(1), *waitLengths);
+        });
+      merge(*waitLengths, {});
+    }
+    return *waitLengths;
+  }
+
   /// The dependencies and native tone of drive or readout `op`.
   LLVM_ATTRIBUTE_NOINLINE void trackPlayed(mlir::Operation *op) {
     Dependencies &found = dependencies.back();
@@ -489,6 +505,7 @@ struct ControllerWalk : ControllerExpressions {
     if (frame.retuned) {
       merge(found[1], frame.frequency);
       merge(found[1], frame.frame);
+      merge(found[1], waitLengthsOf(op));
     }
     argumentsOf(op->getOperand(1), found[2]);
     merge(found[2], {});
@@ -1740,6 +1757,7 @@ struct ControllerWalk : ControllerExpressions {
       if (depends.retuned) {
         merge(c.phaseDependencies, depends.frequency);
         merge(c.phaseDependencies, depends.frame);
+        merge(c.phaseDependencies, waitLengthsOf(op));
       }
     }
     return c;

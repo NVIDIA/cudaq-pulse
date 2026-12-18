@@ -227,6 +227,35 @@ def test_a_frame_update_names_the_symbols_its_frame_depends_on():
         assert update["symbols"] == expected
 
 
+def test_a_detuned_tone_s_phase_names_the_floats_that_set_wait_lengths():
+    @pulse.kernel
+    def ramsey(q: Qudit, a: float, tau: float):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        shift_frequency(d.tone, 2e6)
+        drive(d, square(20, a))
+        wait(r, tau)
+        sync(d, r)
+        drive(d, square(20, a))
+        shift_phase(d.tone, 0.1)
+        readout(r, square(100, 0.05))
+
+    short, long = (ramsey.lower(H[9], 0.2, tau) for tau in (10.0, 200.0))
+    for version in (1, 2):
+        exports = [x.export_to_controller(version=version) for x in (short, long)]
+        assert exports[0]["program_id"] == exports[1]["program_id"]
+        for export in exports:
+            symbols = [e.get("symbols", {}) for e in export["events"]]
+            phases = [s["phase_rad"] for s in symbols if "phase_rad" in s]
+            # The drives and the shift; the readout's tone is at its frame.
+            assert phases == [["tau", "s0.f01"]] * 3
+    drives = [
+        [e["phase_rad"] for e in x.export_to_controller()["events"] if e["kind"] == "drive"]
+        for x in (short, long)
+    ]
+    assert drives[0][1] != drives[1][1]
+
+
 def test_static_qudit_exports_have_no_symbols():
     def k(q, a: float):
         d = get_drive_line(q)
