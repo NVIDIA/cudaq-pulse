@@ -3409,6 +3409,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **An op that reads several values one measurement-conditioned if chose
+  runs once in each arm.** With `n, amp, sigma, beta` set in the arms of
+  `if m:` and read by one `drag`, the drive was copied into 16 nested arms
+  on the same readout, 14 of them under contradictory conditions, and the
+  controller counted all of them against its limits: 12 such values made
+  4,096 drives. `pulse-lower-selects` now gives the copies in each arm that
+  arm's value of every select on the same measurement, so the op runs in
+  two arms, as when it is written in both (#1110).
+
 - **Phases undone shift by shift come back to exactly 0 in the export.**
   Two constant phase shifts before one drive were folded into it as their
   sum in double. The export counts each phase value rounded once to 2^-128

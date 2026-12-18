@@ -21,6 +21,10 @@
 // leaves a region copies the op that holds the region. Selects that are
 // left without uses are erased.
 //
+// The copies in each arm read that arm's value of every select on the same
+// condition, the same value or a `pulse.is_set` of the same measurement: an
+// op that reads several values one if chose runs once in each arm.
+//
 // An op that sends a request to a classical function is copied with the ops
 // after it, up to the last that takes the answer or computes from it: a
 // call's future and answers stay in the arm that makes the call, as in a
@@ -360,9 +364,12 @@ private:
       return mlir::failure();
     bool inside = anchor->isAncestor(select);
     Copied copies = copiedWith(anchor);
+    llvm::SmallVector<mlir::arith::SelectOp> selects{select};
+    if (!inside)
+      sameCondition(select, copies.ops, selects);
     llvm::SetVector<mlir::Operation *> between;
     if (!inside)
-      collectBetween(copies.ops, select, between);
+      collectBetween(copies.ops, selects, between);
 
     // What the arms yield: the results an op after the copies reads, and
     // those nothing reads but values that stay in the arms.
@@ -399,10 +406,29 @@ private:
       mlir::IRMapping mapping;
       if (!inside)
         mapping.map(select.getResult(), chosen);
-      for (mlir::Operation *op : between)
-        inArm.clone(*op, mapping);
+      auto take = [&](mlir::arith::SelectOp each) {
+        mapping.map(each.getResult(),
+                    mapping.lookupOrDefault(taken ? each.getTrueValue()
+                                                  : each.getFalseValue()));
+      };
+      for (mlir::arith::SelectOp other : llvm::drop_begin(selects))
+        take(other);
+      // A select computed from another on the condition takes its arm's
+      // value where it is, after what that value is computed from.
+      llvm::SmallVector<mlir::Operation *> computed;
+      for (mlir::Operation *op : between) {
+        auto each = mlir::dyn_cast<mlir::arith::SelectOp>(op);
+        if (each && llvm::is_contained(selects, each))
+          take(each);
+        else
+          computed.push_back(inArm.clone(*op, mapping));
+      }
       for (mlir::Operation *op : copies.ops)
         inArm.clone(*op, mapping);
+      // What only the other arm's value of such a select reads.
+      for (mlir::Operation *op : llvm::reverse(computed))
+        if (op->use_empty())
+          op->erase();
       if (inside) {
         mlir::Value copied = mapping.lookup(select.getResult());
         copied.replaceAllUsesWith(mapping.lookupOrDefault(chosen));
@@ -412,14 +438,17 @@ private:
       for (mlir::Value value : leaving)
         yielded.push_back(mapping.lookup(value));
       mlir::scf::YieldOp::create(inArm, anchor->getLoc(), yielded);
-      if (select.getType().isInteger(1))
+      if (llvm::any_of(selects, [](mlir::arith::SelectOp each) {
+            return each.getType().isInteger(1);
+          }))
         decide(arm);
     }
     for (auto [value, result] : llvm::zip_equal(leaving, branch.getResults()))
       value.replaceUsesWithIf(result, outside);
     for (mlir::Operation *op : between)
       dead.insert(op);
-    dead.insert(select);
+    for (mlir::arith::SelectOp each : selects)
+      dead.insert(each);
     if (mlir::Operation *def = select.getCondition().getDefiningOp())
       if (!anchor->isAncestor(def))
         dead.insert(def);
@@ -461,20 +490,55 @@ private:
     }
   }
 
+  /// The other selects on the condition of `select` that `copies` read
+  /// through pure ops outside them: on the same value, or on another
+  /// `pulse.is_set` of the same measurement, as a kernel makes one for
+  /// each select.
+  void sameCondition(mlir::arith::SelectOp select,
+                     llvm::ArrayRef<mlir::Operation *> copies,
+                     llvm::SmallVectorImpl<mlir::arith::SelectOp> &out) {
+    auto isSet = select.getCondition().getDefiningOp<pulse::IsSetOp>();
+    auto same = [&](mlir::Value condition) {
+      if (condition == select.getCondition())
+        return true;
+      auto other = condition.getDefiningOp<pulse::IsSetOp>();
+      return isSet && other && other.getMeasurement() == isSet.getMeasurement();
+    };
+    llvm::SmallVector<mlir::Value> work;
+    for (mlir::Operation *copy : copies)
+      copy->walk([&](mlir::Operation *op) {
+        llvm::append_range(work, op->getOperands());
+      });
+    llvm::DenseSet<mlir::Operation *> seen;
+    while (!work.empty()) {
+      mlir::Operation *def = work.pop_back_val().getDefiningOp();
+      if (!def || !computesOnly(def) || !seen.insert(def).second ||
+          llvm::any_of(copies, [&](mlir::Operation *copy) {
+            return copy->isAncestor(def);
+          }))
+        continue;
+      if (auto other = mlir::dyn_cast<mlir::arith::SelectOp>(def);
+          other && other != select && same(other.getCondition()))
+        out.push_back(other);
+      llvm::append_range(work, def->getOperands());
+    }
+  }
+
   /// The pure ops outside `copies` that compute what they read from
-  /// `select`, in an order that defines each before its uses.
+  /// `selects`, in an order that defines each before its uses.
   void collectBetween(llvm::ArrayRef<mlir::Operation *> copies,
-                      mlir::arith::SelectOp select,
+                      llvm::ArrayRef<mlir::arith::SelectOp> selects,
                       llvm::SetVector<mlir::Operation *> &between) {
     auto inCopies = [&](mlir::Operation *op) {
       return llvm::any_of(
           copies, [&](mlir::Operation *copy) { return copy->isAncestor(op); });
     };
-    // What the select's value reaches through pure ops.
+    // What the selects' values reach through pure ops.
     llvm::DenseSet<mlir::Operation *> reached;
     llvm::SmallVector<mlir::Operation *> work;
-    for (mlir::Operation *user : select->getUsers())
-      work.push_back(user);
+    for (mlir::arith::SelectOp select : selects)
+      for (mlir::Operation *user : select->getUsers())
+        work.push_back(user);
     while (!work.empty()) {
       mlir::Operation *op = work.pop_back_val();
       if (!computesOnly(op) || inCopies(op) || !reached.insert(op).second)
