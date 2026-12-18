@@ -1757,6 +1757,7 @@ class PulseIREmitter:
         "_fn_closures",
         "_can_roll",
         "_slots",
+        "_errors",
         "_durations",
         "_mutated",
         "_depth",
@@ -1806,6 +1807,7 @@ class PulseIREmitter:
             self._dict_items = caller._dict_items
             self._can_roll = caller._can_roll
             self._slots = caller._slots
+            self._errors = caller._errors
             self._durations = caller._durations
             self._mutated = caller._mutated
             self._depth = caller._depth + 1
@@ -1821,6 +1823,7 @@ class PulseIREmitter:
         # id(line or tone) -> (list, index, value) for values read out of a
         # list, so the op that consumes one can rebind the list slot.
         self._slots = {}
+        self._errors = list()
         # Waveform vid -> duration in clock cycles, when known at trace time.
         self._durations = {}
         # While a rolled loop body or a branch arm is traced: id -> (container,
@@ -4239,6 +4242,14 @@ class PulseIREmitter:
 
         self.stack.append(result)
 
+    def _is_recovery_candidate(self,
+                               fname:str,
+                               error:CompilationError,
+                               ) -> bool:
+        if fname == "wait" and error.code == "invalid_duration":
+            return True
+        else:
+            return False
     def _push_pulse_results(
         self,
         fname: str,
