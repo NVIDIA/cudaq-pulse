@@ -3409,6 +3409,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **The perf gate warns only of Callgrind dump summaries the marks do not
+  explain.** Under `--cache-sim=yes` a dump's summary differs from its
+  totals by case in several events, such as `D1mw -3` or `-2` and
+  `Ir -32, Dr +37` for `simulate_setup`, so every run warned of about 20
+  dumps that differed from the most common difference. A dump now warns
+  only when an event differs by more than the 64 the marks' own blocks can
+  add, and the note names the most common difference (#1116).
 - **Phases undone shift by shift come back to exactly 0 in the export.**
   Two constant phase shifts before one drive were folded into it as their
   sum in double. The export counts each phase value rounded once to 2^-128

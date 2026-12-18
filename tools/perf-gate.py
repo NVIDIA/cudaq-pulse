@@ -660,37 +660,43 @@ MARKS_INSTRUCTIONS = 64
 
 def dump_notes(differences: list[Difference]) -> tuple[list[str], str]:
     """Warnings for the dumps whose summary: differs from their totals: in
-    a way the marks do not explain, and a note when every dump differs by
-    the same few instructions, which the marks do.
+    a way the marks do not explain, and a note when the others differ by
+    a few events, which the marks do.
 
     The summary is the running total since the zeroing request, counted
     instruction by instruction under --cache-sim=yes. The cost lines count
     a block's instructions when the next block starts: they leave out the
     marks' block that ends in the dump request, and take in the one that
     ends in the zeroing request, which the summary leaves out. So the two
-    differ by the same number of instructions in every dump, fixed by the
-    machine code of marks.c, which cancels out of every comparison."""
+    differ by at most MARKS_INSTRUCTIONS in each event, by how much
+    depending on where the case's last blocks end and on which of the
+    marks' accesses miss the simulated cache."""
     if not differences:
         return [], ""
 
     def moved(above: dict[str, int]) -> str:
         return ", ".join(f"{k} {v:+d}" for k, v in above.items() if v)
 
-    counted = collections.Counter(tuple(sorted(above.items())) for _, above in differences)
-    shared = dict(counted.most_common(1)[0][0])
-    if not all(abs(v) <= MARKS_INSTRUCTIONS for v in shared.values()):
-        shared = {}
-    odd = [(where, above) for where, above in differences if not shared or above != shared]
+    def explained(above: dict[str, int]) -> bool:
+        return all(abs(v) <= MARKS_INSTRUCTIONS for v in above.values())
+
+    counted = collections.Counter(
+        tuple(sorted(above.items())) for _, above in differences if explained(above)
+    )
+    shared = dict(counted.most_common(1)[0][0]) if counted else {}
+    usual = moved(shared)
+    if len(counted) > 1:
+        usual = f"at most {MARKS_INSTRUCTIONS} in each event (most often {usual})"
+    odd = [(where, above) for where, above in differences if not explained(above)]
     warnings = [
         f"{where}: the dump's summary: differs from its totals: by {moved(above)}"
-        + (f", not {moved(shared)} like the other dumps" if any(shared.values()) else "")
+        + (f", not {usual} like the other dumps" if any(shared.values()) else "")
         for where, above in odd
-        if any(above.values())
     ]
     note = ""
     if any(shared.values()):
         note = (
-            f"{'every other' if odd else 'every'} dump's summary: is {moved(shared)} from its "
+            f"{'every other' if odd else 'every'} dump's summary: is {usual} from its "
             "totals: (the marks' own blocks); the totals are used"
         )
     return warnings, note
