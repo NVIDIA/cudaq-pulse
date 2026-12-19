@@ -603,8 +603,8 @@ class _Bound:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._module, name)
 
-    def bind_call(self, *args: Any) -> Any:
-        bound = self._module.bind_call(*(args[:7] if self._whole else args))
+    def bind_call(self, *args: Any, **kwargs: Any) -> Any:
+        bound = self._module.bind_call(*(args[:7] if self._whole else args), **kwargs)
         self._sizes.append(len(bound.events()))
         return _Bound(bound, self._sizes, self._whole)
 
@@ -729,6 +729,26 @@ def test_a_long_loop_of_calls_emulates_as_when_the_whole_program_is_bound_each_t
     whole, _ = _emulate_bound(monkeypatch, lowered, whole=True, **options)
     assert windows.calls == whole.calls
     assert windows.outcomes == whole.outcomes
+    assert windows.ends_ns == whole.ends_ns
+
+
+@pytest.mark.parametrize("schedule", ("asap", "alap"))
+def test_late_blocking_answers_emulate_as_when_the_whole_program_is_bound_each_time(
+    schedule, monkeypatch
+):
+    # A window holds the lines back for a late answer as the whole program does.
+    from cudaq_pulse.classical import emulation
+
+    qs = _relaxing()
+    lowered = pulse.compile(_tracking(12, "blocking"), quantum_system=qs, schedule=schedule).lower(
+        qs.qudits[0]
+    )
+    slow = emulation.Transport(fixed_ns=40, jitter_ns=40)
+    options = {"shots_count": 4, "seed": 5, "service_time": "none", "transport": slow}
+    windows, sizes = _emulate_bound(monkeypatch, lowered, **options)
+    whole, _ = _emulate_bound(monkeypatch, lowered, whole=True, **options)
+    assert 0 < windows.late_fraction < 1 and max(sizes) < 16
+    assert windows.calls == whole.calls
     assert windows.ends_ns == whole.ends_ns
 
 

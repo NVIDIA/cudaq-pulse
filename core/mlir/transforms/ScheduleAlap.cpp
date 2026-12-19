@@ -8740,9 +8740,12 @@ private:
     int64_t start =
         std::max({ready(wait.getFuture()), floorOf(t), armFloorOf(kAnyOwner)});
     // A blocking wait is a barrier: every line of its timeline is done
-    // before it.
+    // before it, and its answer has arrived: classical.late_cycles after it
+    // was due where bind_call bound it as late.
     if (wait->hasAttr("classical.blocking"))
-      start = std::max(start, endOf(t));
+      start = std::max({start, endOf(t),
+                        ready(wait.getFuture()) +
+                            classical::intAttr(wait, "classical.late_cycles")});
     record(wait, start);
     for (mlir::Value value : wait.getValues())
       readyAt[value] = start;

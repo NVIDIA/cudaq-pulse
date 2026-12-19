@@ -154,6 +154,50 @@ def test_late_answer_skips_the_second_readout():
     assert seen == [0]
 
 
+def test_a_late_blocking_answer_holds_back_the_lines_that_wait_for_it():
+    @pulse.classical(max_latency_ns=200, latency_mode="blocking", link="slow")
+    def decide(bits: pulse.Bits) -> bool:
+        return bool(bits[0])
+
+    @pulse.classical(max_latency_ns=200, link="fast")
+    def log(bits: pulse.Bits) -> bool:
+        return bool(bits[0])
+
+    @pulse.kernel
+    def blocking(q, other):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        flip = decide.submit([readout(r, square(300, 0.05))]).result()
+        sync(d, r)
+        if flip:
+            drive(d, square(40, 0.1))
+        sync(d, r)
+        log.submit([readout(r, square(300, 0.05))]).result()
+        log.submit([readout(get_readout_line(other), square(300, 0.05))]).result()
+
+    machine = ControlSystem(links={"slow": Link(), "fast": Link()})
+    low = pulse.compile(blocking, control_system=machine).lower(Q[0], Q[3])
+    clock = low.quantum_system.clock_ghz
+    static = sorted(c.submit_cycles / clock for c in low.classical_report())
+    in_time, late = (
+        emulation.emulate(
+            low,
+            transport={"slow": emulation.Transport(fixed_ns=delay_ns)},
+            outcomes=lambda q, _, rng: 1,
+            service_time="none",
+        )
+        for delay_ns in (0, 5000)
+    )
+    assert [c.submit_ns for c in in_time.calls[0]] == static
+    decided = late.calls[0][0]
+    excess = decided.latency_ns - decided.budget_ns
+    assert decided.function == "decide__1" and excess > 9000
+    # Only the lines that wait for the answer move, by how late it came.
+    shifted = [static[0], static[1], pytest.approx(static[2] + excess)]
+    assert [c.submit_ns for c in late.calls[0]] == shifted
+    assert late.ends_ns[0] == pytest.approx(in_time.ends_ns[0] + excess)
+
+
 def test_latency_includes_both_transfers_and_the_measured_service_time():
     class Timed(emulation.InProcess):
         def call(self, function, request):

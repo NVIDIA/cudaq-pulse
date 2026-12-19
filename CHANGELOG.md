@@ -5236,6 +5236,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   enough of them, and the shot took the timeout arm. Only the read is timed
   now, as over `serve_udp`, where the decoder keeps its state and replays
   nothing.
+- **`emulate()` holds back what waits for a late blocking answer.** A
+  `latency_mode="blocking"` call whose answer came after it was due left the
+  rest of the shot at its static times: later calls' `submit_ns` and the
+  shot's `ends_ns` were early by as much as the answer was late, though the
+  program waits for it. What follows on the lines that wait for the answer
+  now starts that much later, and other lines keep their times (#1108).
 
 - **`round_duration` and `custom()` on a line that has had an operation,
   where the controllers' timesteps or sample rates differ.** A kernel lost
