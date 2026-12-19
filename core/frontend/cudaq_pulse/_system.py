@@ -4419,6 +4419,26 @@ class _Reader:
         return stages
 
     def build[T](self, path: str, make: Callable[..., T], **kwargs: Any) -> T | None:
+        import math
+        for key in ("amplitude_scale_rad_per_ns", "depletion_ns", "frequency_hz"):
+            if key in kwargs:
+                val = kwargs[key]
+                if val is not None:
+                    check_val = val
+                    is_offset = False
+                    if key == "frequency_hz" and isinstance(val, Mapping) and set(val) == {"offset_hz"}:
+                        check_val = val["offset_hz"]
+                        is_offset = True
+                    
+                    if not isinstance(check_val, (int, float)) or isinstance(check_val, bool):
+                        self.problem(f"{path}.{key}" + (".offset_hz" if is_offset else ""), f"must be a number, got {type(check_val).__name__}", check_val)
+                        return None
+                    elif math.isnan(check_val) or math.isinf(check_val):
+                        self.problem(f"{path}.{key}" + (".offset_hz" if is_offset else ""), "must be a finite number", check_val)
+                        return None
+                    elif not is_offset and check_val < 0:
+                        self.problem(f"{path}.{key}", "must not be negative", check_val)
+                        return None
         try:
             return make(**kwargs)
         except (TypeError, ValueError) as error:
@@ -4467,10 +4487,22 @@ class _Reader:
                 positions[qudit.index] = i
         # The entries read, each with its index in the file.
         entries: dict[str, list[tuple[int, Any]]] = {"couplings": [], "residual_zz": []}
-        for i, item in enumerate(system.get("couplings", ())):
+        couplings_data = system.get("couplings", ())
+        if not isinstance(couplings_data, Sequence) or isinstance(couplings_data, (str, bytes)):
+            self.problem("couplings", f"must be a list of couplings, got {type(couplings_data).__name__}", couplings_data)
+            couplings_data = ()
+        for i, item in enumerate(couplings_data):
             where = f"couplings[{i}]"
             entry = self.mapping(item, where, _COUPLING_FIELDS)
-            if entry is None or self.missing(entry, where, _COUPLING_REQUIRED):
+            if entry is None:
+                continue
+            unknown = entry.keys() - _COUPLING_FIELDS
+            required = _COUPLING_REQUIRED
+            if unknown:
+                suggested = {_closest(str(key), _COUPLING_FIELDS) for key in unknown}
+                required = {key: fix for key, fix in required.items() if key not in suggested}
+            missing = self.missing(entry, where, required)
+            if unknown or missing:
                 continue
             given = {k: entry[k] for k in ("qudits", "strength_hz")}
             if "calibrations" in entry:
@@ -4480,11 +4512,23 @@ class _Reader:
             coupling = self.build(where, Coupling, **given)
             if coupling is not None:
                 entries["couplings"].append((i, coupling))
-        for i, item in enumerate(system.get("residual_zz", ())):
+        residual_zz_data = system.get("residual_zz", ())
+        if not isinstance(residual_zz_data, Sequence) or isinstance(residual_zz_data, (str, bytes)):
+            self.problem("residual_zz", f"must be a list of residual ZZ entries, got {type(residual_zz_data).__name__}", residual_zz_data)
+            residual_zz_data = ()
+        for i, item in enumerate(residual_zz_data):
             where = f"residual_zz[{i}]"
             # With the levels of an entry that names them.
             entry = self.mapping(item, where, ("qudits", "rate_hz", "levels"))
-            if entry is None or self.missing(entry, where, _RESIDUAL_ZZ_REQUIRED):
+            if entry is None:
+                continue
+            unknown = entry.keys() - {"qudits", "rate_hz", "levels"}
+            required = _RESIDUAL_ZZ_REQUIRED
+            if unknown:
+                suggested = {_closest(str(key), {"qudits", "rate_hz", "levels"}) for key in unknown}
+                required = {key: fix for key, fix in required.items() if key not in suggested}
+            missing = self.missing(entry, where, required)
+            if unknown or missing:
                 continue
             given = {k: v for k, v in entry.items() if k in ("qudits", "rate_hz", "levels")}
             residual = self.build(where, ResidualZZ, **given)
@@ -4810,7 +4854,12 @@ class _Reader:
         system = self.mapping(data, path, _CONTROL_KEYS)
         if system is None:
             return None
-        items = list(system.get("controllers", ()))
+        items_data = system.get("controllers", ())
+        if not isinstance(items_data, Sequence) or isinstance(items_data, (str, bytes)):
+            self.problem(f"{path}.controllers" if path else "controllers", f"must be a list of controllers, got {type(items_data).__name__}", items_data)
+            items = []
+        else:
+            items = list(items_data)
         unstated = []
         if self.every_peer_latency:
             # A 0 the writer could not tell from none stated: not stated.
