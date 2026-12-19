@@ -157,32 +157,73 @@ public:
     if (selects)
       function->setAttr(kSelectedValues,
                         mlir::UnitAttr::get(function.getContext()));
+    // Whether an op can lose a use other than with the dead op that has it:
+    // in the arms folded for a select of an i1, or with the ops in a
+    // condition's own branch.
+    bool folds = false;
+    function.walk([&](mlir::arith::SelectOp select) {
+      mlir::Operation *def = select.getCondition().getDefiningOp();
+      folds |= select.getType().isInteger(1) || (def && def->getNumRegions());
+    });
+    // The op of the body that the search for the next select to lower
+    // starts after. The selects up to it reach no op to copy, and copying
+    // ops for other selects keeps what each use takes, so they never will.
+    mlir::Operation *settled = nullptr;
     while (true) {
       mlir::arith::SelectOp select;
       mlir::Operation *anchor = nullptr;
-      function.walk([&](mlir::arith::SelectOp candidate) {
+      bool deferred = false;
+      auto visit = [&](mlir::arith::SelectOp candidate) {
         // A select an elif nests in another is copied after it, into the
         // arm that reads it only.
         if (llvm::any_of(candidate->getUses(), [&](mlir::OpOperand &use) {
               auto outer =
                   mlir::dyn_cast<mlir::arith::SelectOp>(use.getOwner());
               return outer && use.getOperandNumber() != 0 && firstAnchor(outer);
-            }))
+            })) {
+          deferred = true;
           return mlir::WalkResult::advance();
+        }
         if (mlir::Operation *found = firstAnchor(candidate)) {
           select = candidate;
           anchor = found;
           return mlir::WalkResult::interrupt();
         }
         return mlir::WalkResult::advance();
-      });
+      };
+      mlir::Region &body = function.getBody();
+      mlir::Operation *next = settled;
+      for (mlir::Block &block : body) {
+        for (mlir::Operation &op : llvm::make_range(
+                 settled ? std::next(settled->getIterator()) : block.begin(),
+                 block.end())) {
+          if (op.walk(visit).wasInterrupted())
+            break;
+          // In a body of one block, lowering erases an op with effects
+          // only after the select it lowers, or when the op makes a
+          // condition: the next search can start after this one, unless a
+          // select up to here waits for the one an elif nests it in.
+          if (body.hasOneBlock() && !deferred && !computesOnly(&op) &&
+              llvm::none_of(op.getResultTypes(),
+                            [](mlir::Type type) { return type.isInteger(1); }))
+            next = &op;
+        }
+        if (anchor)
+          break;
+      }
       if (failed)
         return mlir::failure();
       if (!anchor)
         break;
+      settled = next;
       if (mlir::failed(duplicate(anchor, select)))
         return mlir::failure();
       eraseDead();
+      // Unless arms fold, an op without effects that is still read loses a
+      // read only when eraseDead erases the op that reads it, and then
+      // looks at it again: it need not wait in `dead`.
+      if (!folds)
+        dead.remove_if([](mlir::Operation *op) { return computesOnly(op); });
     }
     eraseDead();
     return mlir::success();

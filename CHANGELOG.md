@@ -4023,6 +4023,18 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   Each function is now looked up in one table of the module, and the uses
   of every function are counted in one walk, so the time grows linearly
   with the number of called functions, with the same program (#671).
+
+- **Values that many measurement-conditioned ifs choose lower in time
+  linear in their number.** `pulse-lower-selects` looked for each select to
+  lower from the start of the function, past the ifs made for the ones
+  before it, and looked again each time at the constants and conditions
+  those ifs still read: a kernel of 4,000 written-out feedback steps, each
+  driving at an amplitude an `if` on a readout chose, spent 2.7 s there,
+  about 5 times more for each doubling, and now spends 0.04 s. The search
+  starts after the ops whose selects are done, and an op without effects
+  that is still read is looked at again only when an op that reads it is
+  erased. The MLIR is unchanged (#1114).
+
 - **alap gives one schedule for a loop, whether its rounds are walked or
   skipped.** A branch on a readout yields the lines it holds once the
   outcome reaches their controller, which can be after the program's last
