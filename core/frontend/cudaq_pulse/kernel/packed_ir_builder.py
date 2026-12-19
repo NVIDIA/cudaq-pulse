@@ -755,7 +755,12 @@ class PackedIRBuilder:
                 self._put((_WAIT_HEADER, lv, rlv, dur_raw))
                 return results
             if "duration" in a:
-                self._times("wait", a)
+                try:
+                    self._times("wait", a)
+                except CompilationError:
+                    self._next_id = vid
+                    self._op_count -= 1
+                    raise
                 dur_raw = a["duration"]
                 bounds = a.get("bounds")
             symbolic = is_symbolic(dur_raw)

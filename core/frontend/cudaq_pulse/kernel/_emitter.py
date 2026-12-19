@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import compress, count
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from .._errors import NotFoundError, PulseError, _hide
+from .._errors import NotFoundError, PulseError, _hide, Problem
 from ..classical import ClassicalFunction
 from . import _bytecode_normalize as bc
 from ._bytecode_normalize import (
@@ -1866,12 +1866,37 @@ class PulseIREmitter:
         prog = decode(code)
         return self._loop(prog, 0, -1, len(prog.instrs), -1)
 
+    def _raise_collected_errors(self) -> None:
+        """Raise collected errors together, preserving the original exception
+        when only one error was collected."""
+        if len(self._errors) <= 0:
+            return
+
+        if(len(self._errors) == 1):
+            raise self._errors[0]
+
+        from ._emit_errors import add_source_note
+        problems = list()
+        for error in self._errors:
+            add_source_note(error)
+            problem = error.location
+            if problem is None:
+                problem = Problem(error.args[0])
+            problems.append(problem)
+        first_error = self._errors[0]
+        raise CompilationError(first_error.args[0], code = first_error.code, problems = problems)
+
+
     def trace(self, prog: bc.DecodedCode) -> StackVal:
         """Trace a whole kernel, as ``run`` traces a helper. A name read
         before it is bound raises a plain ``CompilationError``: the private
         error is how a loop being rolled learns that, and stops here."""
         try:
-            return self._loop(prog, 0, -1, len(prog.instrs), -1)
+            result = self._loop(prog, 0, -1, len(prog.instrs), -1)
+            if self._errors:
+                self._raise_collected_errors()
+
+            return result
         except _UndefinedLocalError as e:
             if e.message:
                 error = CompilationError(e.message, code="unassigned_name")
@@ -1979,7 +2004,16 @@ class PulseIREmitter:
                         and not (fn[1] in _PLAYS and arg > 2)
                         and fn[1] in KERNEL_OPS
                     ):
-                        self._push_pulse_results(fn[1], call_args)
+                        try:
+                            self._push_pulse_results(fn[1], call_args)
+                        except CompilationError as error:
+                            if not self._is_recovery_candidate(fn[1],error):
+                                raise
+
+                            _note_source(error,prog,pc-1)
+                            self._errors.append(error)
+                            self.stack.append(None)
+                            raise
                     else:
                         self._dispatch_call(fn, call_args, None)
 
@@ -4262,10 +4296,12 @@ class PulseIREmitter:
                                fname:str,
                                error:CompilationError,
                                ) -> bool:
+        """Identify argument errors that may allow tracing to continue."""
         if fname == "wait" and error.code == "invalid_duration":
             return True
         else:
             return False
+
     def _push_pulse_results(
         self,
         fname: str,
