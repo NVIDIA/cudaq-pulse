@@ -10620,6 +10620,48 @@ public:
     return next;
   }
 
+  using OutcomeKey = std::pair<int64_t, std::vector<int64_t>>;
+  using OutcomeReads =
+      std::tuple<std::vector<std::tuple<int64_t, std::vector<int64_t>, double>>,
+                 std::vector<OutcomeKey>, bool>;
+
+  /// How the program uses the outcomes of its measurements, walked along
+  /// `path` (entries [readout index, iteration..., outcome]): per measurement
+  /// that a branch which ran on the path tests, as (readout index, iteration,
+  /// ns at which the last arm that ran ends, or the measurement ends where an
+  /// arm plays nothing); then the measurements that a branch the walk could
+  /// not run tests, or that sits in the arms of one that ran (an arm plays
+  /// when that outcome is known); then whether the walk could not name all
+  /// that a branch tests, in which case any outcome may be read at any time.
+  /// A measurement in none of these is read by nothing on the path.
+  OutcomeReads outcome_reads(const std::vector<std::vector<int64_t>> &path) {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    auto readouts = readoutOps();
+    pulse::Path chosen = toPath(path, readouts);
+    double clockGHz = clock();
+    pulse::ExecutionWalker walker(clockGHz, chosen);
+    walker.toneValues = false;
+    pulse::ExecutionWalker::OutcomeReads found;
+    walker.reads = &found;
+    auto function = getFuncOp();
+    if (!function)
+      throw std::runtime_error("no 'main' func in module");
+    if (!walker.run(function))
+      walkFailed(walker);
+    auto indexOf = [&](mlir::Operation *op) {
+      return static_cast<int64_t>(
+          std::distance(readouts.begin(), llvm::find(readouts, op)));
+    };
+    OutcomeReads result;
+    for (const auto &[key, end] : found.ended)
+      std::get<0>(result).emplace_back(indexOf(key.readout), key.iteration,
+                                       static_cast<double>(end) / clockGHz);
+    for (const auto &key : found.open)
+      std::get<1>(result).emplace_back(indexOf(key.readout), key.iteration);
+    std::get<2>(result) = found.opaque;
+    return result;
+  }
+
   /// (number, operator name, qudits, start cycles, readouts before) of each
   /// expectation the program takes, in program order: the qudits are those
   /// whose lines it takes, in the order it takes them (-1 for a qudit not
@@ -18380,6 +18422,14 @@ NB_MODULE(_cudaq_pulse_native, m) {
       .def("next_measurement", &PulseModule::next_measurement,
            nb::call_guard<nb::gil_scoped_release>(),
            "The next measurement without an outcome on a path", nb::arg("path"))
+      .def("outcome_reads", &PulseModule::outcome_reads,
+           nb::call_guard<nb::gil_scoped_release>(),
+           "How the program uses the outcomes of its measurements along a "
+           "path: (per measurement that a branch which ran tests: readout "
+           "index, iteration, ns its last arm ends; the measurements a branch "
+           "that did not run tests; whether the walk could not name all that "
+           "a branch tests)",
+           nb::arg("path"))
       .def("operator_program", &PulseModule::operator_program,
            nb::call_guard<nb::gil_scoped_release>(),
            "The lowered Hamiltonian and collapse operators as data, with the "

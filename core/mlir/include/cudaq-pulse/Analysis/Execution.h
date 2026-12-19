@@ -47,6 +47,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -299,6 +300,22 @@ public:
     return tones;
   }
 
+  /// What a walk with `reads` set learns of how a program uses its
+  /// outcomes (`outcome_reads`): for each measurement that a branch which ran
+  /// tests, the latest end (in cycles) of the arms that ran, or of the
+  /// measurement itself where no arm plays anything; `open` holds the
+  /// measurements that a branch the walk could not run tests, or that sits in
+  /// the arms of one that ran; `opaque` says that the walk could not name
+  /// everything a branch tests (a bit that a loop or a branch hands on, a
+  /// branch inside a skipped branch): then any outcome may be read at any
+  /// time.
+  struct OutcomeReads {
+    std::map<MeasurementKey, int64_t> ended;
+    std::set<MeasurementKey> open;
+    bool opaque = false;
+  };
+  OutcomeReads *reads = nullptr;
+
   /// Measurements without an outcome on the path that a branch tested. The
   /// walk skips such a branch: its arms run after the measurement completes.
   std::vector<MeasurementKey> undecided;
@@ -346,6 +363,8 @@ private:
       return fail(op, "operation is not scheduled; schedule the program and "
                       "specialize all numeric values first");
     occurrence = {op, iteration, *start, *duration, {}};
+    if (reads) [[unlikely]]
+      latestEnd = std::max(latestEnd, *start + *duration);
     if (onTimed)
       onTimed(occurrence);
     return true;
@@ -393,6 +412,8 @@ private:
         occurrence.tone = toneOf(readout.getTone());
       MeasurementKey key{op, iteration};
       measurementOf[readout.getResult()] = key;
+      if (reads) [[unlikely]]
+        readoutEnd[key] = occurrence.startCycles + occurrence.durationCycles;
       if (onReadout && onReadout(occurrence, key))
         stopped = true;
       return true;
@@ -496,6 +517,10 @@ private:
         onTimed(occurrence);
       MeasurementKey key{op, iteration};
       measurementOf[acquire.getResult()] = key;
+      if (reads) [[unlikely]] {
+        readoutEnd[key] = occurrence.startCycles + occurrence.durationCycles;
+        latestEnd = std::max(latestEnd, readoutEnd[key]);
+      }
       if (onReadout && onReadout(occurrence, key))
         stopped = true;
       return true;
@@ -823,8 +848,66 @@ private:
     }
   }
 
+  /// For `reads`: the measurements that `value` is computed from and the
+  /// walk holds, in `keys`; a bit that a loop or a branch hands on hides its
+  /// source, which makes the walk opaque.
+  void conditionReads(mlir::Value value, std::vector<MeasurementKey> &keys,
+                      llvm::SmallDenseSet<mlir::Value, 8> &seen) {
+    if (!seen.insert(value).second)
+      return;
+    if (mlir::isa<MeasurementType>(value.getType())) {
+      auto held = measurementOf.find(value);
+      if (held != measurementOf.end())
+        keys.push_back(held->second);
+      return;
+    }
+    if (given(value)) {
+      if (value.getType().isInteger(1))
+        reads->opaque = true;
+      return;
+    }
+    mlir::Operation *def = value.getDefiningOp();
+    if (!def || def->getNumRegions() != 0)
+      return;
+    for (mlir::Value operand : def->getOperands())
+      conditionReads(operand, keys, seen);
+  }
+
+  /// For `reads`: a branch that the walk skips tests `tested`, and its arms
+  /// play later, where the walk does not see them.
+  [[gnu::noinline]] void
+  skippedReads(mlir::scf::IfOp branch,
+               const std::vector<MeasurementKey> &tested) {
+    reads->open.insert(tested.begin(), tested.end());
+    for (const auto &outer : armKeys)
+      reads->open.insert(outer.begin(), outer.end());
+    int64_t branches = 0;
+    branch->walk([&](mlir::scf::IfOp) { ++branches; });
+    if (branches > 1)
+      reads->opaque = true;
+  }
+
+  /// For `reads`: a branch that ran tests `tested`, and its arm ended at
+  /// `armEnd` (cycles).
+  [[gnu::noinline]] void ranReads(const std::vector<MeasurementKey> &tested,
+                                  int64_t armEnd) {
+    for (const MeasurementKey &key : tested) {
+      auto at = readoutEnd.find(key);
+      int64_t end =
+          std::max(armEnd, at == readoutEnd.end() ? armEnd : at->second);
+      auto [it, inserted] = reads->ended.try_emplace(key, end);
+      if (!inserted)
+        it->second = std::max(it->second, end);
+    }
+  }
+
   bool ifOp(mlir::scf::IfOp branch) {
     size_t known = undecided.size();
+    std::vector<MeasurementKey> tested;
+    if (reads) [[unlikely]] {
+      llvm::SmallDenseSet<mlir::Value, 8> seen;
+      conditionReads(branch.getCondition(), tested, seen);
+    }
     auto taken = evaluate(branch.getCondition());
     if (!taken) {
       // A branch on a measurement without an outcome, on an answer that is
@@ -836,18 +919,35 @@ private:
         return fail(branch, "cannot evaluate this branch condition from "
                             "measurement outcomes" +
                                 notComputed(branch.getCondition()));
+      if (reads) [[unlikely]]
+        skippedReads(branch, tested);
       if (!iteration.empty() && branch.getNumResults() != 0) [[unlikely]]
         forget(branch);
       if (unknownTones) [[unlikely]]
         branch->walk([&](mlir::Operation *inner) { unknown(inner); });
       return true;
     }
-    if (*taken == 0.0 && branch.getElseRegion().empty())
+    if (*taken == 0.0 && branch.getElseRegion().empty()) {
+      if (reads) [[unlikely]]
+        ranReads(tested, std::numeric_limits<int64_t>::min());
       return true;
+    }
     mlir::Block &arm =
         *taken != 0.0 ? *branch.thenBlock() : *branch.elseBlock();
-    if (!block(arm))
+    if (reads) [[unlikely]] {
+      armKeys.push_back(tested);
+      int64_t outer = latestEnd;
+      latestEnd = std::numeric_limits<int64_t>::min();
+      bool ran = block(arm);
+      int64_t armEnd = latestEnd;
+      latestEnd = std::max(outer, armEnd);
+      armKeys.pop_back();
+      if (!ran)
+        return false;
+      ranReads(tested, armEnd);
+    } else if (!block(arm)) {
       return false;
+    }
     carry(arm.getTerminator()->getOperands(), branch.getResults());
     return true;
   }
@@ -868,6 +968,12 @@ private:
   llvm::DenseMap<mlir::Value, double> bits;
   std::vector<int64_t> iteration;
   bool stopped = false;
+  /// For `reads`: the end of each readout the walk has run (cycles), the
+  /// latest end of any op run since the arm in progress began, and the
+  /// measurements tested by the branches whose arms are being run.
+  std::map<MeasurementKey, int64_t> readoutEnd;
+  int64_t latestEnd = std::numeric_limits<int64_t>::min();
+  std::vector<std::vector<MeasurementKey>> armKeys;
 
   friend class BitWalker;
   void reportBit(mlir::Value target, double bit);

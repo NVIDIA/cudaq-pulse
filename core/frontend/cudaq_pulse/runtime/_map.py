@@ -490,13 +490,19 @@ def simulate_map(
     ``simulate`` of the program from L**2 states, L the levels of its
     qudits multiplied together (9 for one transmon at three levels, 81 for
     two). On the CPU backend they run together, stacked, in one
-    ``simulate``; a program that measures, calls functions or takes
-    expectations, a model simulated by trajectories, and the GPU backend
-    run one ``simulate`` per state. A measurement inside the program is
-    kept unread: the map is that of the run averaged over its outcomes.
-    Each state's simulation follows every path of outcomes, so the cost
-    doubles with each measured round of a loop: twenty rounds take about an
-    hour.
+    ``simulate``; a program that calls functions or takes expectations, a
+    model simulated by trajectories, and the GPU backend run one
+    ``simulate`` per state. A measurement inside the program is kept
+    unread: the map is that of the run averaged over its outcomes. A
+    measurement whose outcome nothing reads costs one more stretch of the
+    run, not a branch. A measurement whose outcome a later branch or
+    feedback reads is followed on each outcome until nothing reads it
+    again, and the arms then join; so a loop of measured rounds, each
+    resetting its qudit, costs a stretch for each round, and twenty rounds
+    take about four times as long as five. Where the arms cannot be shown
+    to join (they are at different times, a later stretch lowers to
+    different operators for them, or the outcome is read again), each path
+    of outcomes is followed, and the cost doubles with each such round.
 
     Each qudit's output is seen from the tone of the drive line that
     reaches it (a broadcast line reaches every qudit it names) as it is at
@@ -610,9 +616,12 @@ def simulate_map(
 
         # Where the program allows, one run of the stepper for each batch of
         # states, the batch and what a step forms from it at most
-        # _MAP_BATCH_BYTES. A program that calls functions, measures or takes
+        # _MAP_BATCH_BYTES. A program that calls functions or takes
         # expectations, or on the GPU, is not tried, and runs its states one
         # at a time; so does a register of more than _MAP_BATCH_UP_TO levels.
+        # A program that measures is batched; the one measurement whose arms
+        # the batch cannot join is refused when it is reached, and runs one
+        # at a time.
         size = max(1, _MAP_BATCH_BYTES // (_COPIES * 16 * dim * dim))
         together = dim <= _MAP_BATCH_UP_TO and not _batch_refused(lowered, backend)
         k = 0

@@ -2351,6 +2351,17 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   states at once. The map is the same to rounding. A program that measures,
   calls functions or takes expectations, a model that simulates by
   trajectories, and the GPU backend still run the states one at a time.
+- **`pulse.simulate_map` of a program that measures no longer follows every
+  path of outcomes.** A measurement whose outcome nothing reads is a
+  channel on the state, the sum of its projections, and costs one more
+  stretch of the run; a measurement whose outcome a branch or feedback
+  reads is followed on each outcome until nothing reads it again, and the
+  arms then join. A loop of measured rounds that reset their qudit takes
+  time in step with its rounds, where it took twice as long for each round
+  (a map of eleven rounds was refused at 1024 paths). These programs also
+  run in batches of states. The map is the same to 1e-9 as the one made one
+  state at a time; where the arms cannot be shown to join, each path is
+  followed as before. (#874)
 
 - **RK4 on the density matrix takes fewer array operations a step.** A
   register too large for a kept map (more than 4 levels in all) steps its

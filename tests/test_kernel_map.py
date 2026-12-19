@@ -967,14 +967,13 @@ def test_coupled_qudits_idle_as_a_batch_as_they_would_one_at_a_time(monkeypatch)
 
 @pytest.mark.parametrize(
     ("kernel", "args"),
-    [(measured, ()), (taken, ()), (answer_then_set, (False,))],
-    ids=["measured", "expectation", "call"],
+    [(taken, ()), (answer_then_set, (False,))],
+    ids=["expectation", "call"],
 )
 def test_a_program_the_batch_does_not_take_runs_its_states_one_at_a_time(kernel, args, monkeypatch):
-    """A program that measures, takes an expectation or calls a function
-    is not tried in batches: its states run one at a time, and the map is
-    that of one ``simulate`` of each. Given a batch, its simulation
-    refuses it."""
+    """A program that takes an expectation or calls a function is not tried
+    in batches: its states run one at a time, and the map is that of one
+    ``simulate`` of each. Given a batch, its simulation refuses it."""
     from cudaq_pulse.runtime import simulate as simulate_module
 
     qs = _target(t1_us=30.0)
@@ -991,13 +990,13 @@ def test_a_program_the_batch_does_not_take_runs_its_states_one_at_a_time(kernel,
 
 def test_a_batch_its_simulation_refuses_runs_its_states_one_at_a_time(monkeypatch):
     """A program the check before the map lets through, that its
-    simulation then refuses (here a measured one, the check told it may
-    batch): the first batch is refused before anything is evolved, and the
-    states run one at a time from there."""
+    simulation then refuses (here one that takes an expectation, the check
+    told it may batch): the first batch is refused before anything is
+    evolved, and the states run one at a time from there."""
     from cudaq_pulse.runtime import simulate as simulate_module
 
     qs = _target(t1_us=30.0)
-    program = measured.lower(qs.qudits[0])
+    program = taken.lower(qs.qudits[0])
     with monkeypatch.context() as m:
         m.setattr(simulate_module, "_batch_refused", lambda lowered, backend: False)
         made, run = _batches(m)
@@ -1025,3 +1024,230 @@ def test_16_levels_in_all_run_in_batches_and_25_one_at_a_time(monkeypatch):
         made, run = _batches(m)
         pulse.simulate_map(short, levels=5)
     assert made == run == []
+
+
+# ── A program that measures runs its states together, summed over outcomes ─────
+
+
+@pulse.kernel
+def unread_rounds(q, rounds: int):
+    d, r = get_drive_line(q), get_readout_line(q)
+    for _ in range(rounds):
+        drive(d, square(40, PI_AMP / 2))
+        sync(d, r)
+        readout(r, square(40, 0.05))
+        sync(d, r)
+
+
+@pulse.kernel
+def unread_rounds_each_driven_differently(q, rounds: int):
+    d, r = get_drive_line(q), get_readout_line(q)
+    for i in range(rounds):
+        drive(d, square(40, PI_AMP / (i + 2)))
+        sync(d, r)
+        readout(r, square(40, 0.05))
+        sync(d, r)
+
+
+@pulse.kernel
+def first_outcome_read_after_the_second_readout(q):
+    d, r = get_drive_line(q), get_readout_line(q)
+    drive(d, square(40, PI_AMP / 2))
+    sync(d, r)
+    first = readout(r, square(40, 0.05))
+    sync(d, r)
+    drive(d, square(40, PI_AMP / 3))
+    sync(d, r)
+    readout(r, square(40, 0.05))
+    sync(d, r)
+    if first:
+        drive(d, square(40, PI_AMP))
+
+
+@pulse.kernel
+def a_drive_on_both_outcomes(q):
+    d, r = get_drive_line(q), get_readout_line(q)
+    drive(d, square(40, PI_AMP / 2))
+    sync(d, r)
+    first = readout(r, square(40, 0.05))
+    sync(d, r)
+    drive(d, square(40, PI_AMP / 3))
+    sync(d, r)
+    second = readout(r, square(40, 0.05))
+    sync(d, r)
+    if first:
+        if second:
+            drive(d, square(40, PI_AMP))
+
+
+@pulse.kernel
+def the_same_phase_change_on_both_arms(q):
+    d, r = get_drive_line(q), get_readout_line(q)
+    drive(d, square(40, PI_AMP / 2))
+    sync(d, r)
+    m = readout(r, square(40, 0.05))
+    sync(d, r)
+    if m:
+        shift_phase(d.tone, 0.3)
+        drive(d, square(40, PI_AMP))
+    else:
+        shift_phase(d.tone, 0.3)
+    drive(d, square(40, PI_AMP / 2))
+
+
+def _evolves(monkeypatch):
+    """The number of states in each run of the CPU stepper, as they come."""
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    sizes: list[int] = []
+    evolve = simulate_module._CpuBackend.evolve
+
+    def counted(self, state, entries, t0, t1):
+        sizes.append(len(state) if state.ndim == 3 else 1)
+        return evolve(self, state, entries, t0, t1)
+
+    monkeypatch.setattr(simulate_module._CpuBackend, "evolve", counted)
+    return sizes
+
+
+_MEASURING = {
+    "measured": (measured, ()),
+    "measured_plain": (measured_plain, (False,)),
+    "measured_plain_probed": (measured_plain, (True,)),
+    "unread_rounds": (unread_rounds, (3,)),
+    "unread_rounds_each_driven_differently": (unread_rounds_each_driven_differently, (4,)),
+    "reset_rounds": (reset_rounds, (3, False)),
+    "reset_rounds_probed": (reset_rounds, (2, True)),
+    "first_outcome_read_later": (first_outcome_read_after_the_second_readout, ()),
+    "a_drive_on_both_outcomes": (a_drive_on_both_outcomes, ()),
+    "the_same_phase_change_on_both_arms": (the_same_phase_change_on_both_arms, ()),
+}
+
+
+def _measured_against_one_at_a_time(name, levels, t1_us):
+    kernel, args = _MEASURING[name]
+    qs = _target(t1_us=t1_us)
+    program = kernel.lower(qs.qudits[0], *args)
+    together = pulse.simulate_map(program, levels=levels, quantum_system=qs)
+    alone = _one_at_a_time(program, levels=levels, quantum_system=qs)
+    np.testing.assert_allclose(together.superoperator, alone.superoperator, rtol=0, atol=1e-9)
+    return together
+
+
+@pytest.mark.parametrize("name", ["measured", "reset_rounds", "first_outcome_read_later"])
+def test_a_measuring_program_gives_the_map_of_its_states_one_at_a_time(name):
+    _measured_against_one_at_a_time(name, 2, 30.0)
+
+
+@pytest.mark.level2
+@pytest.mark.parametrize("t1_us", [0.0, 30.0], ids=["closed", "relaxing"])
+@pytest.mark.parametrize("levels", [2, 3])
+@pytest.mark.parametrize("name", list(_MEASURING))
+def test_every_measuring_program_gives_the_map_of_its_states_one_at_a_time(name, levels, t1_us):
+    _measured_against_one_at_a_time(name, levels, t1_us)
+
+
+def test_rounds_driven_differently_are_not_one_round_repeated():
+    """Equal durations do not make equal rounds: the map of rounds whose
+    drives differ is the map of those rounds, not of the first one's
+    channel repeated (the two maps differ by far more than rounding)."""
+    qs = _target(t1_us=30.0)
+    q = qs.qudits[0]
+    varied = pulse.simulate_map(unread_rounds_each_driven_differently, q, 4, levels=2)
+    repeated = pulse.simulate_map(unread_rounds, q, 4, levels=2)
+    assert np.abs(varied.superoperator - repeated.superoperator).max() > 1e-2
+    alone = _one_at_a_time(unread_rounds_each_driven_differently, q, 4, levels=2)
+    np.testing.assert_allclose(varied.superoperator, alone.superoperator, rtol=0, atol=1e-9)
+
+
+def test_a_first_outcome_read_after_a_second_readout_keeps_its_arms_apart_until_then(monkeypatch):
+    """The second readout is read by nothing, so its outcomes are summed at
+    once; the first is read by the last drive, so its two arms run apart
+    through the second readout and are summed after that drive. Summing
+    them earlier changes the map (the delayed feedback of the thread of the
+    issue)."""
+    qs = _target(t1_us=30.0)
+    program = first_outcome_read_after_the_second_readout.lower(qs.qudits[0])
+    with monkeypatch.context() as m:
+        made, run = _batches(m)
+        sizes = _evolves(m)
+        found = pulse.simulate_map(program, levels=2)
+    assert made == run == [4]
+    # To the first readout; each arm to the second; each arm through its end.
+    assert sizes == [4] * 5
+    alone = _one_at_a_time(program, levels=2)
+    np.testing.assert_allclose(found.superoperator, alone.superoperator, rtol=0, atol=1e-9)
+
+
+def test_unread_outcomes_are_summed_where_they_are_measured(monkeypatch):
+    """One run of the stepper for each stretch between measurements, of all
+    the map's states together, however many rounds."""
+    qs = _target(t1_us=30.0)
+    for rounds in (1, 6):
+        program = unread_rounds.lower(qs.qudits[0], rounds)
+        with monkeypatch.context() as m:
+            made, run = _batches(m)
+            sizes = _evolves(m)
+            pulse.simulate_map(program, levels=2)
+        assert made == run == [4]
+        assert sizes == [4] * rounds
+
+
+def test_a_measured_if_is_summed_once_its_arms_have_ended(monkeypatch):
+    """Two arms a round, each run to the next readout, then one stack."""
+    qs = _target(t1_us=30.0)
+    for rounds in (1, 5):
+        program = reset_rounds.lower(qs.qudits[0], rounds, False)
+        with monkeypatch.context() as m:
+            sizes = _evolves(m)
+            pulse.simulate_map(program, levels=2)
+        assert sizes == [4] * (2 * rounds + 1)
+
+
+def test_arms_that_a_later_read_may_tell_apart_stay_apart_to_the_end(monkeypatch):
+    """A branch in a branch reads outcomes where the walk does not see them
+    all: every path runs apart, and the sum comes at the end of the program,
+    as the map of one state at a time sums its branches."""
+    qs = _target(t1_us=30.0)
+    program = a_drive_on_both_outcomes.lower(qs.qudits[0])
+    with monkeypatch.context() as m:
+        sizes = _evolves(m)
+        found = pulse.simulate_map(program, levels=2)
+    assert sizes == [4] * 6
+    alone = _one_at_a_time(program, levels=2)
+    np.testing.assert_allclose(found.superoperator, alone.superoperator, rtol=0, atol=1e-9)
+
+
+def test_arms_that_change_a_tone_are_not_summed_before_the_end(monkeypatch):
+    """A phase change on a branch moves what every later drive plays with,
+    even when both arms make the same change and the tone ends one way:
+    the arms run apart to the end."""
+    qs = _target(t1_us=30.0)
+    program = the_same_phase_change_on_both_arms.lower(qs.qudits[0])
+    with monkeypatch.context() as m:
+        sizes = _evolves(m)
+        pulse.simulate_map(program, levels=2)
+    assert sizes == [4] * 3
+
+
+@pytest.mark.level2
+@pytest.mark.parametrize("kernel", [unread_rounds, reset_rounds], ids=["unread", "reset"])
+def test_a_loop_of_measured_rounds_builds_in_time_linear_in_its_rounds(kernel):
+    """Twenty rounds take less than six times as long as five: four times as
+    long is what a cost linear in the rounds gives, and a path of outcomes
+    for each round would take about thirty thousand times as long."""
+    import time
+
+    qs = _target(t1_us=30.0)
+
+    def seconds(rounds):
+        args = (rounds,) if kernel is unread_rounds else (rounds, False)
+        program = kernel.lower(qs.qudits[0], *args)
+        best = math.inf
+        for _ in range(3):
+            started = time.perf_counter()
+            pulse.simulate_map(program, levels=3, quantum_system=qs)
+            best = min(best, time.perf_counter() - started)
+        return best
+
+    assert seconds(20) < 6 * seconds(5)
