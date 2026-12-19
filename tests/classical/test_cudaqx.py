@@ -699,7 +699,12 @@ def test_without_cudaq_qec_simulating_a_decoder_call_says_so(platform, monkeypat
     monkeypatch.setattr(_cudaqx, "_backend", None)
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setitem(sys.modules, "cudaq_qec", None)
-    match = "no macOS build" if platform == "darwin" else "cudaq_qec does not import"
+    match = (
+        "no macOS build"
+        if platform == "darwin"
+        else r"cudaq_qec does not import .*: pip install cudaq-qec-cu12 \(cudaq-qec-cu13 next to "
+        r"cudaq-pulse\[cu13\]"
+    )
     with pytest.raises(pulse.ExecutionError, match=match):
         pulse.simulate(low, levels=2)
     assert _cudaqx._backend is None

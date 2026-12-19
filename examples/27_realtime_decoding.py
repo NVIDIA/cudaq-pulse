@@ -47,7 +47,8 @@ QEC's simulation library, as it answers a CUDA-Q kernel on a simulator. The
 80 us deadline is compiled and reported here and not simulated; the
 tutorial simulates deadlines from 1 to 80 us.
 
-Requires cudaq-qec (``pip install cudaq-qec``; Linux, Python 3.12 or 3.13)
+Requires cudaq-qec (``pip install cudaq-qec-cu12``, or ``cudaq-qec-cu13``
+next to ``cudaq-pulse[cu13]``; Linux, Python 3.12 or 3.13)
 and a CUDA-Q compatible NVIDIA GPU for ``nv-qldpc-decoder``.
 """
 

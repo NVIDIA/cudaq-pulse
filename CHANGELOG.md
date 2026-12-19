@@ -3884,6 +3884,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   error. Only the per-transition rule was written down. `PhysicalQudit`'s
   docstring and the Quantum Systems guide now state both; the simulation is
   unchanged.
+- **The docs name the cudaq-qec wheel to install next to each GPU extra.**
+  The classical calls guide said that pip settles on cudaq-qec 0.6.0 next to
+  `cudaq-pulse[cu12]`, which no longer holds, and the tutorial, example 27,
+  the decoder benchmark and the error raised when `cudaq_qec` does not
+  import said `pip install cudaq-qec`. That meta-package takes the CUDA
+  major pip detects on the machine, which can put both majors' GPU libraries
+  next to the extra, and uv installs it without `cudaq_qec`. They now say
+  `cudaq-qec-cu12`, or `cudaq-qec-cu13` next to `cudaq-pulse[cu13]` (#1118).
 - **A loop that states its period is no longer refused for a line it
   leaves on time.** The check that each line and tone leaves such a loop
   once its last round is done with it (in the schedule pass and in

@@ -76,8 +76,8 @@ _NEEDS = {
     ),
     "cudaq-qec": (
         "CUDAQ_QEC",
-        "Blocks under ``if CUDAQ_QEC:`` need CUDA-Q QEC (``pip install cudaq-qec``)\n"
-        "# and the GPU runtime.",
+        "Blocks under ``if CUDAQ_QEC:`` need CUDA-Q QEC (``pip install cudaq-qec-cu12``,\n"
+        "# or ``cudaq-qec-cu13`` next to ``cudaq-pulse[cu13]``) and the GPU runtime.",
         'CUDAQ_QEC = GPU and importlib.util.find_spec("cudaq_qec") is not None',
     ),
 }

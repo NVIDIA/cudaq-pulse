@@ -560,8 +560,9 @@ class _SimulationLibrary:
             cudaq_qec = importlib.import_module("cudaq_qec")
         except ImportError as error:
             raise ExecutionError(
-                f"{what}, and cudaq_qec does not import ({error}): pip install cudaq-qec"
-                " (Linux, Python 3.11-3.13), or give the call a handler"
+                f"{what}, and cudaq_qec does not import ({error}): pip install cudaq-qec-cu12"
+                " (cudaq-qec-cu13 next to cudaq-pulse[cu13]; Linux, Python 3.11-3.13), or give"
+                " the call a handler"
             ) from error
         package_file = cudaq_qec.__file__
         if package_file is None:
