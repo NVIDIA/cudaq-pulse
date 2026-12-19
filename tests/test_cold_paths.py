@@ -780,7 +780,17 @@ _FIRST_COMPILE = {
     # submit() are in kernel/_emit_errors.py, loaded there; a submit() a class
     # names as a request (classical._timed, for a function declared with a
     # timeout) is asked of a method's class where its function is at hand.
-    "cudaq_pulse.kernel._emitter": 31_307,
+    # Less 12 nodes (31,307 -> 31,295): the submit() of a subclass of
+    # ClassicalFunction is a request too, and ClassicalFunction.submit(f, ...)
+    # one; the errors for a Python call given kernel parameters and for one
+    # that ran a pulse op, and the count of a kernel call's arguments, are in
+    # kernel/_emit_errors.py, loaded there.
+    # Less 31 nodes (31,295 -> 31,264): a submit() read off a class of
+    # classical function, or overridden, is told where an attribute is kept
+    # (kernel/_classical.py, loaded there); a subclass's direct call is
+    # refused in the branch for objects called; a custom() envelope's value
+    # that is not a float is read in kernel/_emit_errors.py, loaded there.
+    "cudaq_pulse.kernel._emitter": 31_264,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if

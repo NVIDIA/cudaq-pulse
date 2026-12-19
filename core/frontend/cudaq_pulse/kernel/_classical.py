@@ -24,6 +24,7 @@ from ..classical import (
     _KIND_FLOATS,
     _KIND_IQ,
     _LIST_NAME,
+    _REQUEST_SUBMITS,
     ClassicalFunction,
     ValueType,
     _enter_slow,
@@ -185,13 +186,68 @@ def _numbers(
     return vids
 
 
+# Whether *cls*, a class of classical function, reaches a submit() a
+# kernel does not take as a request: its own, a parent's or a mixin's, of
+# any kind (a function, a classmethod, a partialmethod, a descriptor),
+# also one set on the class after it was made.
+def overrides_submit(cls: type) -> bool:
+    for klass in cls.__mro__:
+        if "submit" in klass.__dict__:
+            return not _takes_request(klass.__dict__["submit"])
+    return False
+
+
+# Whether *method* is a submit() a kernel takes as a request. A loop, not
+# a generator: one would make submit()'s argument a cell on every call.
+def _takes_request(method: Any) -> bool:
+    for known in _REQUEST_SUBMITS:
+        if method is known:
+            return True
+    return False
+
+
+def overridden_submit(cls: type, function: Any = None) -> CompilationError:
+    """The error for a submit() *cls* overrides, reached in a kernel."""
+    name = "function" if function is None else function.name
+    return CompilationError(
+        f"{cls.__name__} overrides submit(): an overridden submit() is host Python and "
+        f"cannot run on the controller; call ClassicalFunction.submit({name}, ...) in the "
+        "kernel, or drop the override",
+        code="unsupported_construct",
+    )
+
+
+def kernel_submit(obj: Any, value: Any) -> Any:
+    """What ``obj.submit`` (*value* on the host) reads as in a kernel: for an
+    instance or a class of classical function whose submit() is overridden,
+    a refusal; for another class of classical function, ClassicalFunction's
+    submit(), which the tracer takes as a request for the function it is
+    given (``Mine.submit(function, ...)``); else *value*."""
+    if isinstance(obj, type):
+        if not issubclass(obj, ClassicalFunction):
+            return value
+        if overrides_submit(obj):
+            raise overridden_submit(obj)
+        return ClassicalFunction.__dict__["submit"]
+    if isinstance(obj, ClassicalFunction) and (
+        overrides_submit(type(obj)) or "submit" in vars(obj)
+    ):
+        raise overridden_submit(type(obj), obj)
+    return value
+
+
 def submit(
     builder: Any,
     function: ClassicalFunction[..., Any],
     args: Sequence[Any],
     kwargs: dict[str, Any] | None,
+    method: Any = None,
 ) -> Future:
-    """Record ``function.submit(*args)``."""
+    """Record ``function.submit(*args)``; *method*, the submit() a subclass
+    of ClassicalFunction called, must be one a kernel takes as a request
+    (classical._REQUEST_SUBMITS): any other is host Python."""
+    if method is not None and not _takes_request(method):
+        raise overridden_submit(type(function), function)
     _builder_supports(builder)
     if kwargs:
         raise CompilationError(

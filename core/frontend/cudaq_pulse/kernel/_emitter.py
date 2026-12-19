@@ -1038,6 +1038,11 @@ def _kept_attribute(obj: Any, attr: str, kept: dict[Any, Any] | None) -> Any:
         raise _attribute_error(obj, attr) from e
     if kept is not None:
         kept[(id(obj), attr)] = (obj, attr, value)
+    if attr == "submit":
+        # A classical function's, or its class's (kernel._classical).
+        from ._classical import kernel_submit
+
+        return kernel_submit(obj, value)
     return value
 
 
@@ -1163,7 +1168,9 @@ def _sample_envelope(
         try:
             number: complex = value.__float__()
         except (AttributeError, TypeError, ValueError):
-            number = _envelope_number(value, t * scale)
+            from ._emit_errors import envelope_number
+
+            number = envelope_number(value, t * scale)
         if number.imag != 0.0:
             raise CompilationError(
                 f"custom(): the envelope returned {number} at t={t * scale}; complex envelopes "
@@ -1177,21 +1184,6 @@ def _sample_envelope(
             )
         samples.append(number.real)
     return samples
-
-
-# *value*, what a ``custom()`` envelope returned at *t* without
-# ``__float__``, as complex() reads it; a string, which complex() would
-# parse, is an error.
-def _envelope_number(value: Any, t: float) -> complex:
-    if not isinstance(value, (str, bytes, bytearray)):
-        try:
-            return complex(value)
-        except (TypeError, ValueError):
-            pass
-    raise CompilationError(
-        f"custom(): the envelope returned {_describe(value)} at t={t}, not a number",
-        code="invalid_waveform",
-    )
 
 
 # The items of *value*, which is not a tuple or list, unpacked into *count*
@@ -3727,6 +3719,11 @@ class PulseIREmitter:
             self._push_range(call_args)
             return
 
+        # ClassicalFunction.submit(function, ...), also as Mine.submit or
+        # type(function).submit read (kernel._classical): a request.
+        if callable_val is _SUBMIT and call_args and isinstance(call_args[0], ClassicalFunction):
+            self.stack.append(_trace_submit(self.b, call_args[0], call_args[1:], kwargs))
+            return
         # Inline user helpers which consume IR values or call the pulse DSL.
         # Executing these as ordinary Python would invoke pulse operations
         # outside the compiler context and lose their IR effects.
@@ -3742,10 +3739,11 @@ class PulseIREmitter:
             and callable_val.__func__.__class__ is types.FunctionType
         ):
             fn = callable_val.__func__
-            # A submit() a class of classical function names as a request
-            # (classical._timed), off the path of the calls a kernel makes most.
-            if owner.__class__ in _CLASSES and fn is owner.__class__._kernel_submit:  # type: ignore[attr-defined]
-                self.stack.append(_trace_submit(self.b, owner, call_args, kwargs))
+            # The submit() of another class of classical function (a subclass,
+            # classical._timed's), off the path of the calls a kernel makes
+            # most: a request, or refused if it is not one (kernel._classical).
+            if isinstance(owner, ClassicalFunction) and fn.__name__ == "submit":
+                self.stack.append(_trace_submit(self.b, owner, call_args, kwargs, fn))
                 return
             if _takes_ir(call_args, kwargs) or _uses_pulse_ops(fn, owner=owner):
                 if self._dict_items is not None:
@@ -3771,6 +3769,11 @@ class PulseIREmitter:
             return
         # An object whose class defines __call__ in Python is a method call.
         if callable_val.__class__ not in _NATIVE_CALLABLES:
+            if isinstance(callable_val, ClassicalFunction):
+                # A subclass of one's own, called: refused as its parent is.
+                from ._emit_errors import host_call
+
+                raise host_call(callable_val)
             call = getattr(callable_val.__class__, "__call__", None)  # noqa: B004
             if (
                 call.__class__ is types.FunctionType
@@ -3809,18 +3812,9 @@ class PulseIREmitter:
                     if self._call_on_choice(callable_val, fname, call_args, kwargs):
                         return
                 else:
-                    names = [
-                        n
-                        for a in [*call_args, *(kwargs or {}).values()]
-                        for n in _parameter_names(a)
-                    ]
-                    raise SymbolicValueError(
-                        f"Cannot call {fname}() with symbolic parameter "
-                        "expressions. Only int(), float(), arithmetic, and pulse "
-                        "numeric arguments are supported.",
-                        tuple(dict.fromkeys(names)),
-                        f"{fname}()",
-                    )
+                    from ._emit_errors import symbolic_call_error
+
+                    raise symbolic_call_error(fname, call_args, kwargs)
             if not _is_pure_host_call(callable_val):
                 try:
                     self.b.impure = True
@@ -3863,12 +3857,9 @@ class PulseIREmitter:
             except NameError as e:
                 if e.name not in _PULSE_OP_NAMES:
                     raise
-                raise CompilationError(
-                    f"{fname}() calls the pulse op {e.name}() but ran as plain Python: "
-                    "only functions, methods and kernels are inlined into a kernel; "
-                    f"call {e.name}() from a module-level function instead",
-                    code="unsupported_construct",
-                ) from e
+                from ._emit_errors import pulse_op_in_host_call
+
+                raise pulse_op_in_host_call(fname, e.name) from e
             except CompilationError as e:
                 # bool() of a condition known only at run time is that condition.
                 if callable_val is bool and not kwargs and _runtime_bit(call_args[0]):
@@ -4176,10 +4167,9 @@ class PulseIREmitter:
             if kwargs or fn.__defaults__:
                 call_args = _bind_positional(fn, call_args, kwargs or {})
             if len(call_args) != len(params):
-                raise CompilationError(
-                    f"{fn.__name__}: expected {len(params)} args, got {len(call_args)}",
-                    code="wrong_argument",
-                )
+                from ._emit_errors import kernel_arity_error
+
+                raise kernel_arity_error(fn, len(params), len(call_args))
 
         helper = self.__class__(
             self.b,
