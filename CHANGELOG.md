@@ -80,6 +80,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   integration step, and prints a table per sweep or one JSON object with
   `--json`. A change that makes a simulation slower is now measurable;
   nothing is gated (#870).
+- **Property tests of the system file reader,
+  `tests/test_property_system_file.py`.** At level 2, under the derandomized
+  `ci` Hypothesis profile: a system file that `as_dict` writes, with and
+  without each optional field, reads back equal; every single mistake (a key
+  deleted, misspelled or added, a value of another JSON type or out of
+  range, an index that names nothing) is one `QuantumSystemDefinitionError`
+  problem at its path; and two mistakes in different entries are two
+  problems. A mistake the reader does not report that way today is a strict
+  expected failure that cites its issue (#967).
 - **`result.iq` and `result.iq_trace(m)`: a simulation's IQ points and the
   received signal they integrate.** `result.iq` is a `complex128` array
   shaped as `records`, NaN where a shot did not measure, drawn when first
