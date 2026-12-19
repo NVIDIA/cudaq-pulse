@@ -3456,6 +3456,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A value an op rejects names its kernel line under a controller's
+  longest program too.** With `Controller(max_program_duration=...)`, an
+  error such as "square amplitude must be finite" came without the line
+  that wrote the value: the compile writes the program's limit before the
+  kernel's records, and the second trace that finds the line looked two
+  words off. It now looks past that record.
+
 - **A kernel that calls definitions on a static qudit and on one bound at
   each call compiles.** With a parameter annotated `Qudit` beside an
   unannotated one, such a kernel raised `InvalidTypeError` ("argument 'c'

@@ -1958,7 +1958,14 @@ def _rejected_literal(
         located = _different_lines(message, None)
     else:
         located = CompilationError(message, code="wrong_argument")
-    finder = traced.finder(word)
+    from .kernel.packed_ir_builder import _MAX_CYCLES, _header
+
+    # The compile writes the record of a controller's longest program
+    # (limit_cycles) before the trace, and the second trace does not: it
+    # writes the program that far before.
+    program = traced.get_buffer()
+    skip = 2 if program and program[0] == _header(_MAX_CYCLES, 1) else 0
+    finder = traced.finder(word - skip)
     try:
         if not finder.locate(fn, trace_args):
             return located
@@ -1969,7 +1976,7 @@ def _rejected_literal(
         if finder.frames is None:
             return located
     written = finder.get_buffer()
-    if traced.get_buffer()[: len(written)] != written:
+    if traced.get_buffer()[skip : skip + len(written)] != written:
         return located
     if arms:
         located = _different_lines(message, finder.labels)

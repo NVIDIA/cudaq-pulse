@@ -110,6 +110,17 @@ def test_a_rejected_value_names_the_line(body, message):
     assert 'File "<kernel>", line 4, in k' in _note(info.value)
 
 
+def test_a_rejected_value_names_the_line_under_a_longest_program():
+    # A controller's longest program is a record the compile writes before
+    # the kernel's own; the line is found all the same.
+    kernel = _kernel("drive(d, square(8, nan))")
+    kernel.__wrapped__.__globals__.update(nan=NAN)
+    machine = pulse.ControlSystem(controllers=[pulse.Controller(max_program_duration=5_000)])
+    with pytest.raises(CompilationError, match="square amplitude must be finite") as info:
+        pulse.compile(kernel, control_system=machine).lower(Q[0])
+    assert 'File "<kernel>", line 4, in k' in _note(info.value)
+
+
 # Two values of one waveform that are both rejected: the message names the
 # first, whichever C++ compiler built the package. The native builder once
 # checked them in the order that compiler evaluated a call's arguments, which
