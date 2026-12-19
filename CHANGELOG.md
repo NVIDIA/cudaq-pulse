@@ -1159,6 +1159,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   refused as a compiled program's are. The lines and tones are followed
   back once for each value, so a function loads in time linear in its
   pulses.
+- **Examples for `controller.usage` and `UsageReport`.** `usage`'s
+  docstring shows a program with a `Processor` and the report it prints, and
+  says that `scheduled.controller_usage` is the same report; `UsageReport`'s
+  reads `within_limits` and one processor's row (#894).
 - **`simulate_map` of a program that holds a coupling line.** It refused
   such a program, as it read the drive lines' tones from the export, which
   holds no pulse on a coupling line. It now reads them from the program's

@@ -1083,7 +1083,21 @@ class UsageReport:
     limits exceeded, as text (``violations``) and for each numeric limit by
     how much (``exceeded``). ``str(report)`` is a table. A program over a
     limit of a processor does not compile: its ``ControllerLimitError``
-    carries the report as ``usage``."""
+    carries the report as ``usage``.
+
+    Example, with ``report`` from ``usage``'s Example: whether every limit
+    holds, and the row of controller 0's processor 0 with the function it
+    runs::
+
+        print(report.within_limits)
+        row = report.controllers[0].processors[0]
+        print(row.controller, row.index, row.clock_ghz, row.functions[0].function)
+
+    prints::
+
+        True
+        0 0 0.25 parity__1
+    """
 
     __module__ = "cudaq_pulse.controller"
 
@@ -1114,7 +1128,53 @@ def _peak(spans: Sequence[tuple[int, int]]) -> int:
 def usage(lowered: ScheduledKernel) -> UsageReport:
     """What *lowered*'s classical functions use of its control system's
     links and processors, and the limits they exceed (see ``Link`` and
-    ``Processor``)."""
+    ``Processor``). ``lowered.controller_usage`` is the same report.
+
+    A function counts against a processor only when a controller of the
+    control system has a ``Processor`` on the function's link: without one,
+    the function runs off board and only its link is reported. The Classical
+    calls guide's "What it costs the controller" says how each figure is
+    counted.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import classical, controller
+        from cudaq_pulse.classical import Link
+
+        @pulse.classical(max_latency_ns=400)
+        def parity(bits: classical.Bits) -> int:
+            return sum(bits) % 2
+
+        @pulse.kernel
+        def k(q):
+            m = readout(get_readout_line(q), square(400 * pulse.ns, 0.05))
+            if parity.submit([m]).result():
+                drive(get_drive_line(q), square(20 * pulse.ns, 0.1))
+
+        processor = pulse.Processor(links=["controller"], clock_ghz=0.25)
+        system = pulse.ControlSystem(
+            controllers=[pulse.Controller(processors=[processor])],
+            links={"controller": Link(fixed_ns=4)},
+        )
+        qs = pulse.quantum_system("transmon_surface17")
+        compiled = pulse.compile(k, quantum_system=qs, control_system=system)
+        report = controller.usage(compiled.lower(qs.qudits[0]))
+        print(report)
+        print(report.within_limits)
+
+    prints::
+
+        Controller usage: within limits
+        controller 0, processor 0 at 0.25 GHz (links: controller)
+          in all: ops 0, state 9 B, calls per shot 1, bytes per shot 57, at once 1 / 1
+          function                           ops       state B     compute / budget calls
+          parity__1                            0             9           0 / 400 ns     1
+        Links, per shot
+          link        calls     slots largest B   bytes
+          controller      1    1/64     32/1024      57
+        True
+    """
     return _usage(lowered, links=True)
 
 

@@ -5,9 +5,11 @@ uses of it (``ScheduledKernel.controller_usage``)."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import pickle
+import textwrap
 from dataclasses import dataclass, field, make_dataclass
 
 import cudaq_pulse as pulse
@@ -620,3 +622,28 @@ def test_a_bad_processor_in_a_system_file_is_a_problem_with_its_path():
     data["control_system"]["controllers"][0]["processors"][0]["unsupported"] = ["dvi"]
     with pytest.raises(QuantumSystemDefinitionError, match="did you mean 'div'"):
         pulse.QuantumSystem.from_dict(data)
+
+
+def _example(doc: str) -> tuple[str, str]:
+    """The code of a docstring's Example and the lines it says it prints."""
+    code, printed = doc.split("::", 1)[1].split("\nprints::", 1)
+    return textwrap.dedent(code), textwrap.dedent(printed).strip() + "\n"
+
+
+def test_the_usage_and_usage_report_examples_run_as_written(capsys):
+    from cudaq_pulse import controller
+    from cudaq_pulse.controller import UsageReport
+
+    code, printed = _example(inspect.getdoc(controller.usage).split("Example", 1)[1])
+    namespace: dict[str, object] = {}
+    exec(compile(code, "usage Example", "exec"), namespace)
+    assert capsys.readouterr().out == printed
+    report = namespace["report"]
+    assert report.within_limits
+    assert "parity__1" in str(report)
+    assert namespace["compiled"].lower(namespace["qs"].qudits[0]).controller_usage == report
+
+    # UsageReport's Example reads the report usage's Example made.
+    code, printed = _example(inspect.getdoc(UsageReport).split("Example", 1)[1])
+    exec(compile(code, "UsageReport Example", "exec"), namespace)
+    assert capsys.readouterr().out == printed
