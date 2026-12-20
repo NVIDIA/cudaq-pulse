@@ -213,6 +213,7 @@ def events(program) -> list:
     return sorted((e.kind, e.qudit, e.start_cycles, e.duration_cycles) for e in program.schedule)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("machine", MACHINES, ids=lambda m: m.__name__)
 def test_calls_on_controllers_with_different_clocks_are_placed_on_their_grids(machine, policy):
@@ -270,6 +271,7 @@ def branch(calls: bool, apart: int, read_call: bool = False) -> str:
     )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("machine", MACHINES, ids=lambda m: m.__name__)
 def test_a_call_in_a_branch_waits_for_the_outcome_to_reach_its_controller(machine, policy):
@@ -377,6 +379,7 @@ def _as_written(program, machine):
     )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("machine", MACHINES, ids=lambda m: m.__name__)
 def test_a_kept_program_simulates_as_its_calls_written_out(machine, policy):
@@ -407,6 +410,7 @@ def slow_other_controller() -> pulse.ControlSystem:
     )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("apart", (1, 2), ids=("same_controller", "other_controller"))
 def test_a_readout_gate_waits_for_its_own_controller_not_the_slowest(apart, policy):
@@ -560,6 +564,7 @@ def _native_events(text: str, policy: str) -> list:
     return sorted((kind, qudit, start, cycles) for kind, _, qudit, start, cycles in events)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("case", sorted(_BRANCHES))
 def test_a_call_elsewhere_leaves_branches_waiting_line_by_line(case, policy):

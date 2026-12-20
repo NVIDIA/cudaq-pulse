@@ -237,6 +237,80 @@ def test_a_failed_build_leg_leaves_the_other_legs_tests_running():
     assert condition.startswith("${{ !cancelled() && "), condition
 
 
+def _job_text(workflow, job):
+    text = (_WORKFLOWS / workflow).read_text(encoding="utf-8")
+    start = text.index(f"\n  {job}:\n") + 1
+    end = re.search(r"(?m)^  [A-Za-z][\w-]*:\n", text[start + 1 :])
+    return text[start : start + 1 + end.start()] if end else text[start:]
+
+
+# Each test job's matrix of parts, (first, SHARDS): 0 is the leg's checks,
+# 1 to SHARDS its pytest suite (tests/_shard.py). macOS runners are few and
+# queue, so its leg has fewer parts.
+_SHARDED = {"test": (0, 16), "test-macos": (0, 8), "test-free-threaded": (1, 16)}
+
+
+@pytest.mark.parametrize("job", sorted(_SHARDED))
+def test_each_test_job_runs_every_part_of_its_leg_once(job):
+    text = _job_text("ci.yml", job)
+    first, count = _SHARDED[job]
+    assert re.search(r"(?m)^      SHARDS: (\d+)$", text).group(1) == str(count)
+    shards = re.search(r"(?m)^        shard: \[([\d, ]+)\]$", text).group(1)
+    assert [int(part) for part in shards.split(",")] == list(range(first, count + 1))
+    if first == 0:
+        assert "PART: ${{ matrix.shard == 0 && 'checks' || 'tests' }}" in text
+    # The parts' pytest runs take --shard I/SHARDS, and each part's times
+    # go to an artifact of its own.
+    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert ci.count("format('{0}/{1}', matrix.shard, env.SHARDS)") == 2
+    assert ci.count('--shard="$SHARD"') == 2
+    assert ci.count("-${{ matrix.shard || 1 }}\n") == 2
+
+
+def test_a_pull_request_runs_no_macos_job():
+    """macOS runners are few and queue: a pull request runs the Linux legs
+    alone; a push to main, a manual run and the nightly run test macOS."""
+    jobs = _jobs("ci.yml")
+    macos = [job for job in jobs if "macos" in job]
+    assert macos == ["build-macos", "test-macos"]
+    plan = _ok().plan
+    for job in macos:
+        assert "github.event_name != 'pull_request'" in jobs[job][1], job
+        assert not plan(native=True, python=True, docs=True, pull_request=True)[job]
+        assert plan(native=True, python=True, docs=True, pull_request=False)[job]
+    nightly = (_WORKFLOWS / "property-nightly.yml").read_text(encoding="utf-8")
+    assert "  schedule:\n" in nightly
+    assert '{ platform: macos-aarch64, runner: macos-15, python: "3.12" }' in nightly
+
+
+def test_only_a_push_to_main_saves_the_compiler_cache():
+    """Every build restores main's last compiler cache; a pull request or a
+    manual run on a branch writes none (.github/actions/ccache)."""
+    action = (_ROOT / ".github" / "actions" / "ccache" / "action.yml").read_text(encoding="utf-8")
+    saves = action.split("- name: Save the compiler cache\n", 1)[1]
+    condition = " ".join(saves.split("uses:", 1)[0].split())
+    assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in condition
+    assert action.count("actions/cache/save@") == 1
+    assert "actions/cache@" not in action
+    # Each build that compiles the package sets the cache up before it
+    # configures.
+    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    for job in ("build", "build-free-threaded", "old-compilers", "perf-gate", "test-docs"):
+        text = _job_text("ci.yml", job) if job != "build" else ci[ci.index("\n  build:\n") :]
+        setup = text.index("uses: ./.github/actions/ccache\n")
+        assert "step: setup" in text[setup : setup + 120], job
+        build = min(text.index(word) for word in ("cmake", "perf-gate.py --build") if word in text)
+        assert setup < build, job
+    # The jobs that read another job's cache only print its hit rate.
+    for job in ("perf-gate-base", "test-docs"):
+        steps = _job_text("ci.yml", job).split("uses: ./.github/actions/ccache\n")[1:]
+        assert [step.split("\n")[1].strip() for step in steps] == ["step: setup", "step: save"], job
+        assert 'save: "false"' not in steps[0] and 'save: "false"\n' in steps[1], job
+    for job in ("build", "build-free-threaded", "old-compilers", "perf-gate"):
+        text = _job_text("ci.yml", job)
+        assert "step: save\n" in text and 'save: "false"' not in text, job
+
+
 def test_the_editor_types_check_runs_in_one_test_leg_from_a_fresh_environment():
     """It is steps of the legs' jobs (the build job's, which the test job
     runs too), so the summary waits for it with them: on the Linux x86-64,
@@ -465,9 +539,9 @@ def test_a_gpu_only_run_and_a_baseline_run_are_held_to_their_own_plans():
 
 
 def test_a_pull_request_is_held_to_one_job_per_leg():
-    # Its build jobs test the legs; the test jobs are skipped.
+    # Its build jobs test the Linux legs; the test jobs and macOS are skipped.
     python = _answers("python")
-    tests = ("test", "test-macos", "test-free-threaded")
+    tests = ("test", "test-macos", "test-free-threaded", "build-macos")
     legs = _results(tuple(job for job in _PYTHON_JOBS if job not in tests))
     assert _summary(legs, python, PULL_REQUEST="true").returncode == 0
     assert _summary(legs, python, PULL_REQUEST="false").returncode == 1
@@ -845,3 +919,334 @@ def test_the_summary_has_the_required_name_only_where_it_is_the_whole_run():
     assert "github.event_name == 'pull_request' || github.ref == 'refs/heads/main'" in job
     assert "!inputs.perf_baseline && 'ci-ok' ||" in job
     assert _summary(_results(())).returncode != 0
+
+
+# The perf gate's baseline from main's CI (tools/perf-gate-main-baseline.py):
+# only a push to main of this repository whose perf gate passed, read as
+# data; the committed baseline otherwise.
+_MAIN_BASELINE = _ROOT / "tools" / "perf-gate-main-baseline.py"
+_REPO = "NVIDIA/cudaq-pulse"
+
+
+def _main_baseline():
+    spec = importlib.util.spec_from_file_location("perf_gate_main_baseline", _MAIN_BASELINE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run(run_id, **overrides):
+    run = {
+        "id": run_id,
+        "event": "push",
+        "head_branch": "main",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "path": ".github/workflows/ci.yml",
+        "head_sha": f"{run_id:040d}",
+        "repository": {"full_name": _REPO},
+        "head_repository": {"full_name": _REPO},
+    }
+    run.update(overrides)
+    return run
+
+
+# Every run that is not a completed push to main of this repository, newest
+# first, ahead of the one run that is.
+_NOT_MAIN = [
+    _run(9, event="pull_request"),
+    _run(8, event="pull_request", head_repository={"full_name": "someone/cudaq-pulse"}),
+    _run(7, head_repository={"full_name": "someone/cudaq-pulse"}),
+    _run(6, head_branch="pull-request/12"),
+    _run(5, event="workflow_dispatch"),
+    _run(4, status="in_progress"),
+    _run(3, path=".github/workflows/wheels.yml"),
+    _run(2, repository={"full_name": "someone/cudaq-pulse"}),
+    _run(11, head_repository=None),
+]
+
+
+def test_the_main_baseline_reads_only_completed_pushes_to_main_of_this_repository():
+    tool = _main_baseline()
+    runs = [*_NOT_MAIN, _run(1), _run(42)]
+    assert tool.main_push_runs(runs, _REPO, current=42) == [1]
+    assert tool.main_push_runs(runs, "someone/cudaq-pulse", current=0) == []
+    # The perf gate job of the run's latest attempt, not the run, passed.
+    assert tool.gate_passed([{"name": "lint", "conclusion": "failure"},
+                             {"name": "perf gate (instructions and sizes)",
+                              "conclusion": "success"}])  # fmt: skip
+    assert not tool.gate_passed([{"name": "perf gate (x)", "conclusion": "failure"}])
+    assert not tool.gate_passed([{"name": "perf gate base (x)", "conclusion": "success"}])
+    assert not tool.gate_passed([])
+    good = {"id": 5, "name": "perf-gate-baseline", "expired": False, "workflow_run": {"id": 1}}
+    assert tool.artifact_id([good], 1) == 5
+    assert tool.artifact_id([{**good, "expired": True}], 1) is None
+    assert tool.artifact_id([{**good, "workflow_run": {"id": 2}}], 1) is None
+    assert tool.artifact_id([{**good, "name": "perf-gate-base-1"}], 1) is None
+    # Two in one run (a re-run's): the newer.
+    assert tool.artifact_id([good, {**good, "id": 6}], 1) == 6
+
+
+def _zip(files):
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    return out.getvalue()
+
+
+def _measured_on(of, committed, **source):
+    return {
+        **committed,
+        "source": {
+            "repository": _REPO,
+            "run": of["id"],
+            "attempt": 1,
+            "event": "push",
+            "ref": "refs/heads/main",
+            "commit": of["head_sha"],
+            "processes": 11,
+            **source,
+        },
+    }
+
+
+def test_the_artifact_is_data_checked_against_the_run_it_came_from():
+    tool = _main_baseline()
+    committed = json.loads((_ROOT / tool.COMMITTED).read_text())
+    run = _run(1)
+    baseline = _measured_on(run, committed)
+    assert tool.read_baseline(_zip({"perf_gate.json": json.dumps(baseline)})) == baseline
+    # Anything but one perf_gate.json of a JSON object is not read.
+    for files in (
+        {"perf_gate.json": "{}", "run.sh": "echo"},
+        {"../perf_gate.json": "{}"},
+        {"perf_gate.json": "[1]"},
+        {"perf_gate.json": "not json"},
+    ):
+        assert tool.read_baseline(_zip(files)) is None, files
+    assert tool.read_baseline(b"not a zip") is None
+    assert tool.why_not(baseline, run, _REPO, committed) is None
+    for key, value in (
+        ("event", "pull_request"),
+        ("ref", "refs/heads/pull-request/12"),
+        ("repository", "someone/cudaq-pulse"),
+        ("run", 2),
+        ("commit", "f" * 40),
+    ):
+        why = tool.why_not(_measured_on(run, committed, **{key: value}), run, _REPO, committed)
+        assert why and why.startswith(f"its source.{key} is "), (key, why)
+    other = {**baseline, "environment": {**committed["environment"], "valgrind": "x"}}
+    assert "environment differs" in tool.why_not(other, run, _REPO, committed)
+    assert "bootstrap" in tool.why_not({**baseline, "bootstrap": True}, run, _REPO, committed)
+
+
+def _api(runs, committed, gates=None, artifacts=None, fail=False):
+    """A stand-in for the REST API over *runs*; every path asked is logged."""
+    asked = []
+
+    def api(path):
+        asked.append(path)
+        if fail:
+            raise subprocess.CalledProcessError(1, ["gh", "api", path])
+        assert path.startswith(f"repos/{_REPO}/actions/")
+        if path.startswith(f"repos/{_REPO}/actions/workflows/ci.yml/runs?"):
+            assert "branch=main" in path and "event=push" in path
+            return json.dumps({"workflow_runs": runs}).encode()
+        run_id = int(re.search(r"/(?:runs|artifacts)/(\d+)", path).group(1))
+        if path.endswith("/jobs?per_page=100"):
+            passed = (gates or {}).get(run_id, "success")
+            return json.dumps({"jobs": [{"name": "perf gate (i)", "conclusion": passed}]}).encode()
+        if "/artifacts?name=perf-gate-baseline" in path:
+            listed = [] if run_id in (artifacts or ()) else [
+                {"id": 1000 + run_id, "name": "perf-gate-baseline", "expired": False,
+                 "workflow_run": {"id": run_id}}
+            ]  # fmt: skip
+            return json.dumps({"artifacts": listed}).encode()
+        if path.endswith("/zip"):
+            run = next(r for r in runs if r["id"] == run_id - 1000)
+            return _zip({"perf_gate.json": json.dumps(_measured_on(run, committed))})
+        raise AssertionError(path)
+
+    api.asked = asked
+    return api
+
+
+def test_the_gate_takes_main_s_newest_passing_measurement(tmp_path, monkeypatch, capsys):
+    tool = _main_baseline()
+    committed = json.loads((_ROOT / tool.COMMITTED).read_text())
+    monkeypatch.setenv("GITHUB_REPOSITORY", _REPO)
+    monkeypatch.setenv("GITHUB_RUN_ID", "99")
+    # Newest first: runs that are not main's pushes, main's push 30 whose
+    # gate failed, 21 without its artifact, then 20, which is taken.
+    newer = committed["source"]["run"] + 1
+    runs = [*_NOT_MAIN, _run(newer + 30), _run(newer + 21), _run(newer + 20), _run(newer + 10)]
+    api = _api(runs, committed, gates={newer + 30: "failure"}, artifacts={newer + 21})
+    out = tmp_path / "main" / "perf_gate.json"
+    assert tool.main([str(out)], api, after=lambda commit: True) == 0
+    taken = json.loads(out.read_text())
+    assert taken["source"]["run"] == newer + 20 and taken["cases"] == committed["cases"]
+    assert f"main's CI measurement of run {newer + 20}" in capsys.readouterr().out
+    # Not one request concerned a run that is not a push to main here, and
+    # only the taken run's artifact was downloaded.
+    for run in _NOT_MAIN:
+        assert not any(f"/runs/{run['id']}/" in path for path in api.asked)
+    assert [path for path in api.asked if path.endswith("/zip")] == [
+        f"repos/{_REPO}/actions/artifacts/{1000 + newer + 20}/zip"
+    ]
+
+
+@pytest.mark.parametrize("case", ["api fails", "none passed", "committed is newer"])
+def test_the_gate_falls_back_to_the_committed_baseline(tmp_path, monkeypatch, capsys, case):
+    tool = _main_baseline()
+    committed = json.loads((_ROOT / tool.COMMITTED).read_text())
+    monkeypatch.setenv("GITHUB_REPOSITORY", _REPO)
+    # Whatever its run id: the run's commit predates the committed baseline.
+    run = _run(committed["source"]["run"] + 1)
+    api = _api(
+        [*_NOT_MAIN, run],
+        committed,
+        gates={run["id"]: "failure" if case == "none passed" else "success"},
+        fail=case == "api fails",
+    )
+    out = tmp_path / "perf_gate.json"
+    after = lambda commit: case != "committed is newer"  # noqa: E731
+    assert tool.main([str(out)], api, after=after) == 0
+    assert not out.exists()
+    log = capsys.readouterr().out
+    assert "benchmarks/baselines/perf_gate.json" in log
+    # A failure to read the API is a warning on the run's page.
+    assert ("::warning title=Perf gate::main's runs could not be read" in log) == (
+        case == "api fails"
+    )
+    if case == "committed is newer":
+        assert "predates the last change of benchmarks/baselines/perf_gate.json" in log
+        # Its artifact was never downloaded.
+        assert not any(path.endswith("/zip") for path in api.asked)
+
+
+def _git(root, *args):
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_stale_main_measurement_never_beats_a_newly_committed_baseline(tmp_path):
+    """R1 takes a baseline on a pull request's branch; R2 measures main
+    before it merges; the merge's own run R3 is cancelled; R4, the next
+    run, must not take R2's measurement over the committed baseline, though
+    R2's run id is higher than R1's."""
+    tool = _main_baseline()
+    root = tmp_path / "repo"
+    (root / "benchmarks" / "baselines").mkdir(parents=True)
+    baseline = root / tool.COMMITTED
+    _git(root, "init", "-q", "-b", "main")
+    baseline.write_text('{"run": 0}\n')
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "an old baseline")
+    _git(root, "checkout", "-qb", "change")
+    (root / "code.py").write_text("x = 1\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "a change that moves a count")
+    baseline.write_text('{"run": 1}\n')  # R1, the branch's perf_baseline run
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "its baseline")
+    _git(root, "checkout", "-q", "main")
+    (root / "other.py").write_text("y = 1\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "another merge")
+    r2 = _git(root, "rev-parse", "HEAD")  # R2 measured this
+    _git(root, "merge", "-q", "--no-ff", "-m", "merge the change", "change")
+    merged = _git(root, "rev-parse", "HEAD")  # R3, cancelled
+    (root / "later.py").write_text("z = 1\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "a later merge")
+    # R4 runs here: R2 predates the committed baseline; the merge and
+    # later commits do not.
+    assert not tool.measured_after(r2, root)
+    assert tool.measured_after(merged, root)
+    assert tool.measured_after(_git(root, "rev-parse", "HEAD"), root)
+    # A commit git does not have is not taken.
+    assert not tool.measured_after("f" * 40, root)
+    # The change itself changes the committed baseline: its own is taken.
+    assert tool.changes_committed(r2, root)
+    assert not tool.changes_committed(merged, root)
+    assert not tool.changes_committed(None, root) and not tool.changes_committed("", root)
+    # A base git cannot compare with: the committed baseline, to be safe.
+    assert tool.changes_committed("f" * 40, root)
+
+
+def test_a_run_s_newest_artifact_is_taken_and_an_oversized_one_never_read():
+    tool = _main_baseline()
+    art = {"name": "perf-gate-baseline", "expired": False, "workflow_run": {"id": 1}}
+    older = {**art, "id": 5, "created_at": "2026-12-17T01:00:00Z"}
+    newer = {**art, "id": 6, "created_at": "2026-12-17T02:00:00Z"}
+    assert tool.artifact_id([newer, older], 1) == 6
+    assert tool.artifact_id([older, newer], 1) == 6
+    big = {**newer, "size_in_bytes": tool.MAX_BYTES + 1}
+    assert tool.artifact_id([big], 1) is None
+    assert tool.artifact_id([big, older], 1) == 5
+    # A zip whose file says it is larger than the limit is not read.
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("perf_gate.json", " " * (tool.MAX_BYTES + 1))
+    assert tool.read_baseline(out.getvalue()) is None
+    # A corrupt deflate stream is not read, and raises nothing.
+    good = io.BytesIO()
+    with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("perf_gate.json", json.dumps({"cases": {}}) * 50)
+    data = bytearray(good.getvalue())
+    start = data.index(b"perf_gate.json") + len(b"perf_gate.json")
+    for i in range(start, start + 40):
+        data[i] ^= 0xFF
+    assert tool.read_baseline(bytes(data)) is None
+
+
+def test_the_perf_gate_step_reads_main_s_baseline_only_as_data():
+    text = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    job = text[text.index("\n  perf-gate:\n") : text.index("\n  perf-gate-base:\n")]
+    # Read-only: the token reads the repository and its runs, nothing else.
+    assert "    permissions:\n      contents: read\n      actions: read\n" in job
+    step = job[job.index("- name: Perf gate\n") :]
+    script = step[step.index("run: |") : step.index("\n\n")]
+    # No expression is expanded into the script; inputs come as variables.
+    assert "${{" not in script
+    calls = [line.strip() for line in script.splitlines() if "perf-gate-main-baseline" in line]
+    assert calls == [
+        'python3 tools/perf-gate-main-baseline.py perf-gate/main/perf_gate.json "$base"'
+    ]
+    # Taken only where the run does not take a baseline.
+    lines = [line.strip() for line in script.splitlines()]
+    assert lines[lines.index(calls[0]) - 2 : lines.index(calls[0])] == ["strict=", "else"]
+    source = _MAIN_BASELINE.read_text()
+    # gh with fixed arguments, never a shell; the zip is read in memory.
+    assert "shell=True" not in source and ".extract" not in source and "exec(" not in source
+    assert 'subprocess.run(["gh", "api", path]' in source
+
+
+def test_every_gated_run_holds_the_cases_to_the_committed_anchor():
+    text = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    job = text[text.index("\n  perf-gate:\n") : text.index("\n  perf-gate-base:\n")]
+    step = job[job.index("- name: Perf gate\n") :]
+    script = step[step.index("run: |") : step.index("\n\n")]
+    lines = [line.strip() for line in script.splitlines()]
+    at = lines.index('if [ "$PERF_BASELINE" = true ]; then')
+    # Pull requests and pushes alike: only a perf_baseline run, which
+    # writes the baseline, goes without it.
+    assert lines[at - 1 : at + 3] == ["anchor=", lines[at], "strict=", "else"]
+    assert lines[at + 5 : at + 7] == ["anchor=benchmarks/baselines/perf_gate.json", "fi"]
+    # Set nowhere else, and passed to the gate only when set.
+    assert [line for line in lines if line.startswith("anchor=")] == [
+        "anchor=",
+        "anchor=benchmarks/baselines/perf_gate.json",
+    ]
+    assert script.count("--anchor") == 1 and '${anchor:+--anchor "$anchor"}' in script

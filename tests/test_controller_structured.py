@@ -813,6 +813,8 @@ _LIMITS = {
 }
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["40-max_pulses"])
 @pytest.mark.parametrize("name", list(_LIMITS))
 @pytest.mark.parametrize("n", [3, 40])
 def test_a_rolled_loop_is_checked_like_the_same_loop_unrolled(name, n):

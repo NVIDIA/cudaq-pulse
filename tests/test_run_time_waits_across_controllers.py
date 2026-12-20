@@ -515,6 +515,7 @@ def test_an_arm_that_plays_on_the_other_controller_is_refused():
 # ── What the wait holds back, and when ───────────────────────────────────────
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", SCHEDULES)
 @pytest.mark.parametrize("unroll_threshold", [0, 10**6])
 def test_a_kept_loop_after_the_wait_does_not_pull_the_other_controller_s_pulse_earlier(

@@ -167,8 +167,11 @@ class _Operated:
     def replace(self, **changes: Any) -> Coupling:
         """A copy with the fields *changes* names set to their values;
         ``operator=None`` gives one with the model's operator."""
+        from .base import _replaced_calibrations
+
         values = self._values()
         values.update(changes)
+        _replaced_calibrations(self, values, changes)
         made: Coupling = _root(type(self))(**values)
         return made
 

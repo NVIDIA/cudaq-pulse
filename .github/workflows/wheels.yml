@@ -156,7 +156,7 @@ jobs:
           unpack: ${{ runner.os == 'macOS' }}
 
       - name: Build the cudaq-pulse-tools wheel
-        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         with:
           package-dir: packaging/cudaq-pulse-tools
           output-dir: tools-wheelhouse
@@ -233,7 +233,7 @@ jobs:
           path: tools-wheelhouse
 
       - name: Build the cudaq-pulse wheel
-        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
 
       # PyPI rejects files over 100 MiB unless the project has a raised limit.
       - name: Check wheel sizes
@@ -306,7 +306,7 @@ jobs:
     needs: wheels
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -354,8 +354,9 @@ jobs:
           path: wheelhouse
           merge-multiple: true
 
+      # Level 0 of the CPU tests, as a pull request's CI runs them.
       - name: Install and test cudaq-pulse
-        run: bash tools/ci/install-test.sh --python "${{ matrix.python }}" base
+        run: bash tools/ci/install-test.sh --python "${{ matrix.python }}" --level 0 base
 
       # The pass plugin builds against the MLIR toolchain and a host compiler,
       # so only on the runners themselves.

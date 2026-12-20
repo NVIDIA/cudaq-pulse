@@ -630,6 +630,8 @@ def test_the_operators_apply_mode_by_mode_as_the_dense_matrices_do():
     jumps = [(re + 1j * im) * _full_operator(f, dims) for re, im, _, _, f in collapse]
     dense = dense - 0.5j * sum(c.conj().T @ c for c in jumps)
     psi = rng.normal(size=(24, 5)) + 1j * rng.normal(size=(24, 5))
+    # Fewer multiplications per column than one dense product: mode by mode.
+    assert operators.static is None
     assert np.allclose(operators.apply(psi, np.zeros(0)), dense @ psi, rtol=0, atol=1e-12)
     assert np.allclose(operators.matrix(np.zeros(0)), dense, rtol=0, atol=1e-12)
     for c, jump in enumerate(jumps):
@@ -640,6 +642,84 @@ def test_the_operators_apply_mode_by_mode_as_the_dense_matrices_do():
     assert len(operators.products) == 2
 
 
+def _ladder(d):
+    return np.diag(np.sqrt(np.arange(1, d)), 1).astype(complex)
+
+
+def _exchange_register(dims):
+    """Modes 0 and 1 with a static ZZ, a static product a b^+ (not
+    diagonal), a jump on each mode and one on both, and driven rows: an
+    exchange a^2 b^+ and its conjugate, and a drive on mode 0."""
+    a, b = _ladder(dims[0]), _ladder(dims[1])
+    na, nb = a.conj().T @ a, b.conj().T @ b
+    static = [
+        (0.3, 0.0, 0, None, [_factor(0, na)]),
+        (0.2, 0.0, 0, None, [_factor(0, na), _factor(1, nb)]),
+        (0.1, 0.05, 0, None, [_factor(0, a), _factor(1, b.conj().T)]),
+    ]
+    driven = [
+        [_factor(0, a @ a), _factor(1, b.conj().T)],
+        [_factor(0, a.conj().T @ a.conj().T), _factor(1, b)],
+        [_factor(0, a + a.conj().T)],
+    ]
+    collapse = [
+        (0.4, 0.0, 0, None, [_factor(1, b)]),
+        (0.2, 0.0, 0, None, [_factor(0, a)]),
+        (0.1, 0.0, 0, None, [_factor(0, a), _factor(1, b)]),
+    ]
+    hamiltonian = static + [(0.0, 0.0, 1, [0.0, 1.0], f) for f in driven]
+    operators = _trajectories._Operators(dims, hamiltonian, collapse, 0.0, 1.0)
+    return operators, static, driven, collapse
+
+
+@pytest.mark.parametrize(
+    ("dims", "dense"), [((8, 3), True), ((4, 4, 4), False), ((3, 1000), False)]
+)
+def test_h_eff_is_one_dense_matrix_on_a_small_coupled_register_only(dims, dense):
+    """On 8 x 3 levels the products mode by mode take more multiplications
+    per column than one dense product, and H_eff is held dense as well; on 4
+    x 4 x 4, fewer; on 3 x 1000, more, but the register is over
+    _DENSE_UP_TO. Every way gives the dense reference, a coefficient at
+    zero (its row left out) included; a product on one column, or on few
+    with the matrix to form, stays mode by mode."""
+    from cudaq_pulse.runtime.simulate import _full_operator
+
+    operators, static, driven, collapse = _exchange_register(dims)
+    assert (operators.static is not None) is dense
+    if dims == (3, 1000):
+        assert operators.dim * operators.dim <= operators.multiplications
+        return
+    rng = np.random.default_rng(5)
+    dim = operators.dim
+    jumps = [(re + 1j * im) * _full_operator(f, dims) for re, im, _, _, f in collapse]
+    reference = sum((re + 1j * im) * _full_operator(f, dims) for re, im, _, _, f in static)
+    reference = reference - 0.5j * sum(c.conj().T @ c for c in jumps)
+    for coefficients in (np.array([0.2, -0.7, 1.3]), np.array([0.2, -0.7, 0.0]), np.zeros(3)):
+        rows = zip(coefficients, driven, strict=True)
+        expected = reference + sum(v * _full_operator(f, dims) for v, f in rows)
+        assert np.allclose(operators.matrix(coefficients), expected, rtol=0, atol=1e-12)
+        formed = 4 * np.count_nonzero(coefficients) * dim * dim
+        for columns in (1, 2, 64):
+            psi = rng.normal(size=(dim, columns)) + 1j * rng.normal(size=(dim, columns))
+            out = operators.apply(psi, coefficients)
+            assert np.allclose(out, expected @ psi, rtol=0, atol=1e-12)
+            product = operators.at(coefficients, columns, uses=2)
+            assert np.allclose(product(psi), expected @ psi, rtol=0, atol=1e-12)
+            # Held dense: one product unless the matrix to form outweighs it.
+            pays = formed + columns * dim * dim <= columns * operators.multiplications
+            assert _one_product(operators.at(coefficients, columns)) is bool(dense and pays)
+    if dense:
+        # Without driven coefficients the static matrix needs no forming;
+        # on one column a matrix to form costs more than the products.
+        assert _one_product(operators.at(np.zeros(3), 1))
+        assert not _one_product(operators.at(np.array([0.2, -0.7, 1.3]), 1))
+
+
+def _one_product(product):
+    """Whether *product* is one dense matrix's product."""
+    return isinstance(getattr(product, "__self__", None), np.ndarray)
+
+
 def _driven_decay(steps, window=12.0):
     """One decaying mode of 4 levels under a drive that varies on every step
     (0.4 sin(pi t / window)**2 on a + a^+): every step an RK4 step."""
@@ -647,12 +727,16 @@ def _driven_decay(steps, window=12.0):
     number = lowering.conj().T @ lowering
     operators = _trajectories._Operators(
         (4,),
-        [(0.05, 0.0, 0, None, [_factor(0, number)])],
+        [
+            (0.05, 0.0, 0, None, [_factor(0, number)]),
+            (0.0, 0.0, 1, [0.0, window], [_factor(0, lowering + lowering.conj().T)]),
+        ],
         [(0.5, 0.0, 0, None, [_factor(0, lowering)])],
         0.0,
         window,
     )
-    operators.rows.append({0: lowering + lowering.conj().T})
+    # The drive's values are set below, not evaluated from a callback.
+    operators.driven.clear()
     unravel = _trajectories._Unravelling(operators, 0.0, window, steps, np.random.SeedSequence(3))
     h = window / steps
     times = np.arange(steps)[:, None] * h + np.array([0.0, 0.5, 1.0]) * h
@@ -872,7 +956,15 @@ class _Recorded:
         return REGISTER_360[q]
 
 
-def test_a_register_of_360_levels_equals_the_dense_stepper():
+def test_a_register_of_360_levels_equals_the_dense_stepper(monkeypatch):
+    held = []
+
+    class Recorded(_trajectories._Operators):
+        def __init__(self, *args):
+            super().__init__(*args)
+            held.append(self.static)
+
+    monkeypatch.setattr(_trajectories, "_Operators", Recorded)
     start = _fock(0, 360)
     assert _needed((24, 5, 3), False, fill_three_squares, start) == 5530
     traced = _run(
@@ -883,3 +975,5 @@ def test_a_register_of_360_levels_equals_the_dense_stepper():
         seed=1,
     )
     assert _agree(_Recorded(), traced)[1] >= 15
+    # Mode by mode: its products take fewer multiplications than a dense one.
+    assert held and all(static is None for static in held)

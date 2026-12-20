@@ -192,6 +192,7 @@ def _returned(
 AFTER = [(0, (0,), 1), (0, (1,), 1), (0, (2,), 1), (1, (), 0)]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("threshold", [ROLLED, UNROLLED])
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_measurement_returned_after_a_loop_of_readouts_is_found(policy, threshold, monkeypatch):

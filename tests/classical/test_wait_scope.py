@@ -434,6 +434,7 @@ def test_a_carried_measurement_keeps_the_timelines_of_its_lines(policy, shape, t
     assert rolled.duration == written.duration
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("shape", APART)
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_carried_measurement_keeps_its_timelines_scheduled_once(policy, shape):

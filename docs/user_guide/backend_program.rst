@@ -81,7 +81,11 @@ program uses, ``lines`` each line's index, ``role`` (``"drive"`` or
 ``"readout"``) and qudit (and, with line delays, its ``fine_delay_ns``;
 see below; on a shared line, the line's ``qudits`` and
 ``max_concurrent_tones``; see :ref:`Shared lines <control-systems-shared-lines>`), and ``limits`` the controller limits it was
-checked against (``null`` without). Each line also has
+checked against (``null`` without). Its ``supports`` lists a tone's
+frequency and phase set while the QPU runs (``runtime_frequency`` and
+``runtime_phase`` of a ``Controller``) as the one word
+``"runtime_frame_update"``, as the format has since it was frozen; a
+controller that supports only one of the two cannot be exported. Each line also has
 ``native_frequency_hz``, the frequency of its own tone (``line.tone``):
 on a drive line the frequency the qudit's 0-1 drive tone plays at, and on
 a readout line its readout's ``frequency_hz``, or that same drive

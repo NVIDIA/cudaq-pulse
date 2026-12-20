@@ -522,6 +522,7 @@ def test_three_updates_at_one_cycle_are_spaced_under_every_schedule(policy):
     assert _starts(lowered, "wait") == [(line, start + 40) for line, start in first]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "kernel", [turned_together, turned_then_synced, left_turned], ids=lambda k: k.__name__
@@ -532,6 +533,7 @@ def test_two_lines_are_spaced_under_every_schedule(kernel, policy):
     assert _length(lowered) == _length(_under(kernel, "asap", SPACED, 2))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("threshold", [0, 10**6], ids=["kept", "written out"])
 def test_a_loop_is_spaced_under_every_schedule(policy, threshold):
@@ -700,6 +702,7 @@ def three_turned_waiting(a, b, c, length: float):
 # module again from its ops, which would not keep a pulse moved ahead: only
 # the schedule that spaced the module placed it. Such a program is refused
 # under the late schedules as before; the early ones hold it back.
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "kernel, args",
@@ -985,6 +988,7 @@ def _counted(name: str) -> tuple[Any, list[int]]:
 
 # Other delays alone schedule the kernel's trace again, and space again the
 # module before spacing of one that spacing held or moved: no trace.
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "name, qudits, spaced", [("three_turned", 3, True), ("same_tones", 2, False)]

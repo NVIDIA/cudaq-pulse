@@ -1850,3 +1850,34 @@ def test_an_exchange_control_takes_a_complex_amplitude_likewise():
     assert control(0.1j) == pytest.approx(11.0e6j)
     assert control(0.06 + 0.08j) == pytest.approx(11.0e6 * (0.6 + 0.8j))
     assert control(-0.1) == pytest.approx(1.0e6)
+
+
+def test_a_merged_replace_keeps_what_a_calibration_made():
+    # replace(calibrations={gate: new}) changes the pulses only: a qudit
+    # keeps the tuning, and a coupling the charge coupling, a calibration
+    # gave it, here and in a system file.
+    from cudaq_pulse.gates import CZ, READOUT
+
+    mine = _my_lab_coupled()
+    qs = transmon_surface17(calibration=mine)
+    q = qs.physical_qudits[D4]
+    readout = q.get_calibration(READOUT).replace(duration_ns=500.0)
+    tuned = q.replace(calibrations={READOUT: readout})
+    assert q.tuning is not None and tuned.tuning == q.tuning
+    # A shipped qudit gives its tuning by being the shipped qudit's values;
+    # one with another readout is not, as with any other change.
+    shipped = pulse.quantum_system("transmon_surface17").physical_qudits[D4]
+    assert shipped.tuning is not None
+    assert shipped.replace(calibrations={READOUT: readout}).tuning is None
+    g_c = mine.charge_coupling_hz("X2-D4")
+    (coupling,) = (c for c in qs.couplings if set(c.qudits) == {X2, D4})
+    cz = coupling.get_calibration(CZ).replace(duration_ns=80.0)
+    merged = coupling.replace(calibrations={CZ: cz})
+    changed = qs.replace(couplings=[merged if c is coupling else c for c in qs.couplings])
+    data = json.loads(json.dumps(changed.as_dict()))
+    (pair,) = (e for e in data["calibrated"] if set(e.get("qudits", ())) == {X2, D4})
+    assert pair["charge_coupling_hz"] == g_c
+    back = pulse.QuantumSystem.from_dict(data)
+    assert back == changed and back.fingerprint == changed.fingerprint
+    assert back._description.coupling(X2, D4).charge_coupling_hz == g_c
+    assert back._description.coupling(X2, D4).get_calibration(CZ) == cz

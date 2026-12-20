@@ -178,6 +178,7 @@ def test_an_unusable_duration_is_rejected(qudit, duration, message):
         bad.lower(qudit)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
 @pytest.mark.parametrize("threshold", [0, 10**6])
 def test_waveforms_scaled_from_each_other_keep_their_length_in_loops_and_blocks(

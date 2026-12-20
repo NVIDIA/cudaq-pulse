@@ -304,6 +304,7 @@ def compare(index: int, policy: str, machine: Machine | None = None) -> str:
     return "equal"
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("part", range(6))
 def test_a_program_on_several_controllers_schedules_as_its_gates_written_out(policy, part):

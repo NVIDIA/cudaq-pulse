@@ -341,6 +341,15 @@ _READOUTS = {
 }
 
 
+# Level 0 runs the first 2; the others each catch a fault the cover misses.
+@pytest.mark.each_value(
+    keep=[
+        "m_late-ideal",
+        "m_phase_in_arm-model",
+        "m_after_measure_no_if-sampled",
+        "m_two_measurements-sampled",
+    ]
+)
 @pytest.mark.parametrize("readout", list(_READOUTS))
 @pytest.mark.parametrize("name", _MEASURED)
 def test_a_measured_kernel_simulates_as_with_the_values(name, readout, kernels, monkeypatch):
@@ -349,6 +358,8 @@ def test_a_measured_kernel_simulates_as_with_the_values(name, readout, kernels, 
     assert _moved(_check(monkeypatch, with_arguments, with_constants, levels=2, **options))
 
 
+# Level 0 runs the first; the others each catch a fault the cover misses.
+@pytest.mark.each_value(keep=["amplitude_product-ideal", "tone-ideal"])
 @pytest.mark.parametrize("readout", ["ideal", "model"])
 @pytest.mark.parametrize("name", list(_CROSSTALK))
 def test_a_readout_with_crosstalk_simulates_as_with_the_values(name, readout, kernels, monkeypatch):
@@ -359,6 +370,8 @@ def test_a_readout_with_crosstalk_simulates_as_with_the_values(name, readout, ke
     assert _moved(_check(monkeypatch, *calls, levels=2, readout=readout))
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["qudits1-ideal"])
 @pytest.mark.parametrize(
     "options",
     [
@@ -423,6 +436,7 @@ _OPTIONS = {
 }
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("name", ["m_both", "m_phase_in_arm"])
 @pytest.mark.parametrize("option", list(_OPTIONS))
 def test_each_option_of_the_simulation_holds_as_with_the_values(option, name, kernels, monkeypatch):

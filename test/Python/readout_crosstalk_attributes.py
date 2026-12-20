@@ -44,8 +44,8 @@ case("crossed_one_qudit", _target_attributes(crossed._description, (D5,), integr
 # CHECK:       pulse.crosstalk_pairs = array<i64>, pulse.crosstalk_chi_hz = array<f64>, pulse.readout_resonators = array<f64>, pulse.quantum_system
 
 # A resonator at offset zero is not at the tone: the values of
-# pulse.readout_resonators ([qudit, chi, linewidth, f_r, given, photons,
-# reference amplitude]), read as the pytest read them, one a line (a zero
+# pulse.readout_resonators ([qudit, chi, linewidth, f_r, given, photons at
+# unit amplitude]), read as the pytest read them, one a line (a zero
 # of either sign as 0.0).
 readout = DispersiveReadout(
     frequency_hz=Offset(0.0), dispersive_shift_hz=-2.9e6, linewidth_hz=12.2e6

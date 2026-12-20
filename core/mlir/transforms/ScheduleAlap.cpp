@@ -42,6 +42,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Support/CheckedArithmetic.h"
+#include "llvm/Support/ErrorHandling.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -49,6 +50,7 @@
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/PatternMatch.h"
+#include "mlir/IR/SymbolTable.h"
 #include "mlir/IR/Threading.h"
 #include "mlir/Pass/Pass.h"
 
@@ -1517,6 +1519,7 @@ public:
     if (tailNoted && !uncapped && tailMayPassOps())
       noteLastEnd();
     samples.clear();
+    callsInArms.clear();
     extrapolations.clear();
     covers.clear();
     resetLanes(makespan, /*backward=*/true);
@@ -3561,9 +3564,27 @@ private:
       if (found == samples.end())
         return;
       int64_t owner = owned ? ownerOfRecorded(op) : kAnyOwner;
+      // A call starts each controller where it first needs it.
+      pulse::ScheduleBlockOp call;
+      BlockShape shape;
+      bool inArm = false;
+      CallStarts starts;
+      if (owned && callsOnControllers) [[unlikely]]
+        if ((call = callProxyOf(op))) {
+          shape = shapeOf(call);
+          inArm = callsInArms.contains(call);
+        }
       for (const Sample &sample : llvm::reverse(found->second)) {
         if (!inIteration(sample.iteration))
           break;
+        if (call) {
+          callStartsOf(call, shape, sample.start, inArm, starts);
+          if (!starts.empty()) {
+            for (auto [at, c] : starts)
+              move(op, at, c, false);
+            continue;
+          }
+        }
         move(op, sample.start, owner, false);
       }
     });
@@ -6364,13 +6385,19 @@ private:
       if (!block->hasAttr(pulse::kCallProxyAttr))
         return start;
       int64_t own = 1;
-      for (auto [input, offset] : llvm::zip(block.getInputs(), shape.in))
-        if (offset >= 0 && isLineType(input.getType())) {
+      for (auto [index, input, offset] :
+           llvm::enumerate(block.getInputs(), shape.in)) {
+        if (offset < 0)
+          continue;
+        bool line = isLineType(input.getType());
+        if (line)
           own = std::lcm(own, grid.of(input, lines));
-          if (!armFloors.empty())
-            start =
-                std::max(start, armFloorOf(controllerOfLine(input)) - offset);
-        }
+        // A tone the call changes is changed by its line's controller,
+        // which waits for the outcomes too (changesTone).
+        if (!armFloors.empty() &&
+            (line || changesTone(block, input, static_cast<unsigned>(index))))
+          start = std::max(start, armFloorOf(controllerOfLine(input)) - offset);
+      }
       step = own;
     }
     return start;
@@ -6394,23 +6421,141 @@ private:
     return false;
   }
 
-  /// In an arm being scheduled backward, the call `block` wraps, placed at
-  /// `start`, first needs each line it has operations on at the cycle its
-  /// shape states: the outcomes the arm waits for reach that line's
-  /// controller by then. A call of no line waits as a block does, for
-  /// every controller.
-  LLVM_ATTRIBUTE_NOINLINE void noteCallArmStarts(pulse::ScheduleBlockOp block,
-                                                 const BlockShape &shape,
-                                                 int64_t start) {
-    bool noted = false;
+  /// Where the call `block` wraps (of shape `shape`), placed at `start`,
+  /// first needs each controller: (cycle, controller) for each line it has
+  /// operations on and, if the call is in an arm (`inArm`), each tone it
+  /// changes (changesTone), at the cycle its shape states; a tone's
+  /// controller is that of the line it is the tone of. Empty for a call of
+  /// neither, which starts on no one controller.
+  using CallStarts = llvm::SmallVector<std::pair<int64_t, int64_t>, 4>;
+  void callStartsOf(pulse::ScheduleBlockOp block, const BlockShape &shape,
+                    int64_t start, bool inArm, CallStarts &starts) {
+    starts.clear();
     if constexpr (Gridded)
-      for (auto [input, offset] : llvm::zip(block.getInputs(), shape.in))
-        if (offset >= 0 && isLineType(input.getType())) {
-          noteArmStart(controllerOfLine(input), start + offset);
-          noted = true;
-        }
-    if (!noted)
+      for (auto [index, input, offset] :
+           llvm::enumerate(block.getInputs(), shape.in))
+        if (offset >= 0 &&
+            (isLineType(input.getType()) ||
+             (inArm &&
+              changesTone(block, input, static_cast<unsigned>(index)))))
+          starts.push_back({start + offset, controllerOfLine(input)});
+  }
+
+  /// In an arm being scheduled backward, the call `block` wraps, placed at
+  /// `start`, first needs each controller where `starts` says
+  /// (callStartsOf): the outcomes the arm waits for reach it by then. A
+  /// call of no line or changed tone waits as a block does, for every
+  /// controller.
+  void noteCallArmStarts(int64_t start, const CallStarts &starts) {
+    if (starts.empty())
       armStart = std::min(armStart, start);
+    for (auto [at, c] : starts)
+      noteArmStart(c, at);
+  }
+
+  /// The call `block` wraps, if `op` is the wrapper of one.
+  static pulse::ScheduleBlockOp callProxyOf(mlir::Operation *op) {
+    auto block = mlir::dyn_cast<pulse::ScheduleBlockOp>(op);
+    if (block && block->hasAttr(pulse::kCallProxyAttr))
+      return block;
+    return {};
+  }
+
+  /// Whether `input`, input `index` of the call `block` wraps, is a tone
+  /// the function it runs changes (its phase or frequency): the controller
+  /// of the tone's own line makes the change where the call's shape says,
+  /// and in an arm waits for the outcomes first, as the change written in
+  /// place does. A tone the function only plays gains nothing from this:
+  /// its first need is that of the line that plays it.
+  ///
+  /// The function of a placed call has a body of one block that holds no
+  /// op of regions and no call (checkPlaceable in ScheduleCalls.cpp), so
+  /// the tone is followed through the pulses that hand it on. A function
+  /// that breaks that contract stops the process here: the walk would have
+  /// to follow the tone into it to answer.
+  bool changesTone(pulse::ScheduleBlockOp block, mlir::Value input,
+                   unsigned index) {
+    if (!mlir::isa<pulse::ToneType>(input.getType()))
+      return false;
+    mlir::Operation *call = &block.getBody().front().front();
+    auto unplaceable = [&](const llvm::Twine &what) {
+      llvm::report_fatal_error(
+          llvm::Twine("pulse schedule: a placed call runs a function that ") +
+          what + ", which checkPlaceable (ScheduleCalls.cpp) refuses");
+    };
+    auto callee = call->getAttrOfType<mlir::FlatSymbolRefAttr>("callee");
+    if (!callee)
+      unplaceable("is not named");
+    std::pair<mlir::Attribute, unsigned> key{callee.getAttr(), index};
+    if (auto known = tonesChanged.find(key); known != tonesChanged.end())
+      return known->second;
+    auto function =
+        mlir::SymbolTable::lookupNearestSymbolFrom<mlir::func::FuncOp>(call,
+                                                                       callee);
+    if (!function || function.isExternal())
+      unplaceable("has no body");
+    // The tone in the function: its argument where the call passes the
+    // wrapper's input, and each tone a pulse given it hands on.
+    mlir::BlockArgument inner = block.getBody().front().getArgument(index);
+    llvm::SmallVector<mlir::Value, 8> work;
+    for (auto [place, operand] : llvm::enumerate(call->getOperands()))
+      if (operand == inner && place < function.getNumArguments())
+        work.push_back(function.getArgument(static_cast<unsigned>(place)));
+    bool changed = false;
+    while (!work.empty() && !changed) {
+      mlir::Value tone = work.pop_back_val();
+      for (mlir::Operation *user : tone.getUsers()) {
+        if (mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
+                      pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(user)) {
+          changed = true;
+          break;
+        }
+        if (user->getNumRegions() > 0 ||
+            mlir::isa<mlir::func::CallOp, mlir::func::CallIndirectOp>(user) ||
+            user->getName().getStringRef() == "pulse.call")
+          unplaceable(llvm::Twine("holds a '") +
+                      user->getName().getStringRef() + "' the tone reaches");
+        for (mlir::Value result : user->getResults())
+          if (mlir::isa<pulse::ToneType>(result.getType()))
+            work.push_back(result);
+      }
+    }
+    return tonesChanged[key] = changed;
+  }
+
+  /// changesTone of each function a call runs and input of its tone, by
+  /// the function's name.
+  llvm::DenseMap<std::pair<mlir::Attribute, unsigned>, bool> tonesChanged;
+
+  /// How many arms of branches the backward pass is in: only there does a
+  /// call wait for an outcome where it changes a tone (callStartsOf).
+  int armsAround = 0;
+
+  /// The calls the backward pass placed in an arm (armsAround): the loops
+  /// that extrapolate them later, from outside the arm, read it here, not
+  /// from where the pass is then.
+  llvm::SmallPtrSet<mlir::Operation *, 8> callsInArms;
+
+  /// record() of the call `block` wraps, placed at `start` by the backward
+  /// pass, which first needs each controller where `starts` says
+  /// (callStartsOf): on several controllers the loops around it that
+  /// extrapolate group by group lower each controller's start in the arm
+  /// to that, not to where the call starts, which may be earlier than the
+  /// outcomes of a branch reach that controller.
+  void recordCall(pulse::ScheduleBlockOp block, int64_t start,
+                  const CallStarts &starts) {
+    if constexpr (Gridded)
+      if (several() && !tracks.empty()) [[unlikely]] {
+        samples[block].push_back({iteration, start});
+        for (Track *track : tracks) {
+          if (starts.empty())
+            track->noteOwned(block, start, kAnyOwner);
+          for (auto [at, c] : starts)
+            track->noteOwned(block, at, c);
+        }
+        return;
+      }
+    record(block, start);
   }
 
   /// Start the block once every operand is there when the block needs it.
@@ -7832,11 +7977,18 @@ private:
       start = pulse::LineGrid::roundDown(start, step);
     if (classical)
       start = takeBlockSlots(block, start, /*backward=*/true);
-    record(block, start);
-    if (call) [[unlikely]]
-      noteCallArmStarts(block, shape, start);
-    else
+    if (call) [[unlikely]] {
+      bool inArm = armsAround > 0;
+      if (inArm)
+        callsInArms.insert(block);
+      CallStarts starts;
+      callStartsOf(block, shape, start, inArm, starts);
+      recordCall(block, start, starts);
+      noteCallArmStarts(start, starts);
+    } else {
+      record(block, start);
       armStart = std::min(armStart, start);
+    }
     if constexpr (Gridded)
       if (!earliestAfter.empty())
         for (mlir::Value input : inputs)
@@ -8245,6 +8397,15 @@ private:
         if (found == samples.end())
           return;
         auto &list = found->second;
+        // A call starts each controller where it first needs it.
+        pulse::ScheduleBlockOp call;
+        BlockShape shape;
+        bool inArm = false;
+        if (!tracks.empty() && several() && callsOnControllers) [[unlikely]]
+          if ((call = callProxyOf(op))) {
+            shape = shapeOf(call);
+            inArm = callsInArms.contains(call);
+          }
         while (!list.empty() && list.back().iteration.size() > depth &&
                list.back().iteration[depth] == 0 &&
                llvm::ArrayRef(list.back().iteration).take_front(depth) ==
@@ -8252,11 +8413,22 @@ private:
           if (list.back().start < 0)
             skippedNegative = true;
           // A loop around that leaves iterations out moves this start too.
-          if (!tracks.empty())
-            skippedStarts.push_back(
-                {op, llvm::SmallVector<int64_t, 2>(outer.begin(), outer.end()),
-                 list.back().start,
-                 several() ? ownerOfRecorded(op) : kAnyOwner});
+          if (!tracks.empty()) {
+            CallStarts starts;
+            if (call) [[unlikely]]
+              callStartsOf(call, shape, list.back().start, inArm, starts);
+            auto skip = [&](int64_t start, int64_t owner) {
+              skippedStarts.push_back(
+                  {op,
+                   llvm::SmallVector<int64_t, 2>(outer.begin(), outer.end()),
+                   start, owner});
+            };
+            if (starts.empty())
+              skip(list.back().start,
+                   several() ? ownerOfRecorded(op) : kAnyOwner);
+            for (auto [at, c] : starts)
+              skip(at, c);
+          }
           list.pop_back();
         }
       });
@@ -8292,6 +8464,8 @@ private:
     ArmStarts savedArmStarts = takeArmStarts();
     auto savedLinks = linkLate;
     size_t mark = beginArm();
+    ++armsAround;
+    auto leftArms = llvm::make_scope_exit([&] { --armsAround; });
     for (auto [value, result] :
          llvm::zip(branch.thenYield().getOperands(), branch.getResults()))
       bound(value, late(result));

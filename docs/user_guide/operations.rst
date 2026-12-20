@@ -111,8 +111,10 @@ Scheduling Operations
 
 .. function:: sync(line1, line2, ...)
 
-   Synchronize two or more lines to a common time point.
-   All lines are padded to the latest time among them.
+   Synchronize lines to a common time point.
+   All lines are padded to the latest time among them. A sync of one line
+   does nothing, so ``sync(*[get_drive_line(q) for q in qudits])`` runs for
+   one qudit as well as for many; a sync of no lines is an error.
 
 .. _coupling-line-pulses:
 

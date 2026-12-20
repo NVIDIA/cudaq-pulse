@@ -18,6 +18,7 @@ import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse import QuantumSystemDefinitionError
 from cudaq_pulse.quantum_systems import (
+    Amplifier,
     Coupling,
     DispersiveReadout,
     FluxCZ,
@@ -166,7 +167,6 @@ def test_a_cz_calibration_belongs_to_its_coupling_and_is_read_only():
     assert cz == FluxCZ(duration_ns=98.0, buffer_ns=15.0, interaction_frequency_hz=4.4e9)
     with pytest.raises(AttributeError):
         cz.duration_ns = 4.5e9  # type: ignore[misc]
-    assert coupling.calibrations == {pulse.gates.CZ: cz}
     with pytest.raises(AttributeError, match="cannot assign to field 'strength_hz'"):
         coupling.strength_hz = 1.0  # type: ignore[misc]
     assert not hasattr(cz, "fidelity") and not hasattr(coupling, "gate")
@@ -577,6 +577,64 @@ def test_a_readout_efficiency_is_a_fraction_from_0_to_1(value, accepted):
         [problem] = _qudit_problems(qudits)
         assert problem.startswith("qudits[0].readout.efficiency: ")
         assert "is not a finite number in [0, 1]" in problem
+
+
+@pytest.mark.parametrize(
+    ("fields", "accepted"),
+    [
+        ({"phase_rad": -2.5, "delay_ns": 35.0}, True),
+        ({"phase_rad": math.nan}, False),
+        ({"phase_rad": math.inf}, False),
+        ({"delay_ns": -1.0}, False),
+        ({"delay_ns": math.nan}, False),
+    ],
+)
+def test_a_readout_receiver_phase_is_finite_and_its_delay_0_or_more(fields, accepted):
+    readout = DispersiveReadout(**fields)
+    qudits = {0: PhysicalQudit(0, 5.0e9, 50.0, 40.0, readout=readout)}
+    if accepted:
+        target = pulse.quantum_system(name="checked", qudits=qudits)
+        assert target.physical_qudits[0].readout == readout
+    else:
+        [problem] = _qudit_problems(qudits)
+        (name,) = fields
+        assert problem.startswith(f"qudits[0].readout.{name}: ")
+
+
+@pytest.mark.parametrize(
+    ("fields", "path"),
+    [
+        ({"loss_db": -1.0}, "loss_db"),
+        ({"loss_db": math.nan}, "loss_db"),
+        ({"loss_db": 4000.0}, "loss_db"),
+        (
+            {
+                "amplifiers": (
+                    Amplifier(gain_db=900.0, noise_temperature_k=1.0),
+                    Amplifier(gain_db=900.0, noise_temperature_k=1.0),
+                )
+            },
+            "amplifiers[1].gain_db",
+        ),
+        (
+            {"amplifiers": (Amplifier(gain_db=math.inf, noise_temperature_k=1.0),)},
+            "amplifiers[0].gain_db",
+        ),
+        (
+            {"amplifiers": (Amplifier(gain_db=20.0, noise_temperature_k=-0.1),)},
+            "amplifiers[0].noise_temperature_k",
+        ),
+        ({"amplifiers": ((20.0, 0.3),)}, "amplifiers[0]"),
+        (
+            {"efficiency": 0.4, "amplifiers": (Amplifier(gain_db=20.0, noise_temperature_k=0.3),)},
+            "efficiency",
+        ),
+    ],
+)
+def test_a_readout_amplifier_chain_is_checked(fields, path):
+    qudits = {0: PhysicalQudit(0, 5.0e9, 50.0, 40.0, readout=DispersiveReadout(**fields))}
+    [problem] = _qudit_problems(qudits)
+    assert problem.startswith(f"qudits[0].readout.{path}: ")
 
 
 @pytest.mark.parametrize(

@@ -57,7 +57,7 @@ def main_ef_rabi(q, amplitude: float, cycles: int):
 def test_a_line_without_the_new_keywords_is_the_plain_line():
     line = DriveLine(0, name=None, transition=None)
     assert type(line) is DriveLine and line == DriveLine(0)
-    assert line.name is None and line.transition is None and dict(line.calibrations) == {}
+    assert line.name is None and line.transition is None and not hasattr(line, "calibrations")
     assert pickle.loads(pickle.dumps(DriveLine([0, 1], max_concurrent_tones=2))) == DriveLine(
         [0, 1], max_concurrent_tones=2
     )

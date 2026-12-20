@@ -247,6 +247,7 @@ def test_a_nan_float_argument_fails_where_it_is_bound(body):
             use()
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("body", _FLOAT_USES)
 @pytest.mark.parametrize("value", [INF, -INF])
 def test_a_float_argument_that_is_not_finite_fails_where_the_program_is_used(body, value):

@@ -338,8 +338,8 @@ def _crosstalk_attributes(target: Any, active: set[int], module: Any = None) -> 
     out, the one shifted, and how many shifts by level follow),
     ``pulse.crosstalk_chi_hz`` and ``pulse.readout_resonators`` (per qudit
     read out: index, dispersive shift, linewidth, resonator frequency, 1 if
-    it is given (else the resonator is at the tone), photon number,
-    reference amplitude or 0). A qudit whose resonator an entry names needs
+    it is given (else the resonator is at the tone), photons at an envelope
+    of 1). A qudit whose resonator an entry names needs
     a ``DispersiveReadout`` with its ``dispersive_shift_hz`` and
     ``linewidth_hz`` when the program reads it out (a readout of it in
     *module*, the program's module, in any branch); an entry of a qudit
@@ -382,24 +382,21 @@ def _crosstalk_attributes(target: Any, active: set[int], module: Any = None) -> 
 def _resonator(target: Any, z: int) -> list[float] | None:
     """The resonator values of qudit *z* that ``pulse.readout_resonators``
     holds, or None if its readout gives no model of them."""
-    from ..quantum_systems.base import DispersiveReadout, ReadoutPulse
+    from ..quantum_systems.base import DispersiveReadout, _unit_photons
 
     qudit = target.qudits[z]
     readout = qudit.readout
-    # DispersiveReadout._fields and ReadoutPulse._fields, in their order.
+    # DispersiveReadout._fields, in their order.
     values = readout._values if isinstance(readout, DispersiveReadout) else None
     if values is None or values[1] is None or values[2] is None:
         return None
-    pulse = qudit._calibrations.get("readout") or ReadoutPulse()
-    _, amplitude, _, _, photons = pulse._values
     return [
         float(z),
         float(values[1]),
         float(values[2]),
         0.0 if values[0] is None else float(values[0]),
         0.0 if values[0] is None else 1.0,
-        float(photons),
-        float(amplitude or 0.0),
+        _unit_photons(qudit),
     ]
 
 

@@ -1496,7 +1496,7 @@ def _export(
         "calls": base["calls"],
         "links": base["links"],
         "manifest": base["manifest"],
-        "limits": None if limits is None else limits._as_limits(),
+        "limits": None if limits is None else _limits_exported(limits),
     }
     if role is not None:
         if plan is None or len(plan[1]) != len(events):
@@ -1705,10 +1705,17 @@ def _on_timesteps(
             _clocks.own_run_time(own, lines[event["line"]], event, False)
 
 
+def _limits_exported(controller: Controller) -> dict[str, Any]:
+    """The controller's fields as the exports list them (``_system._export_limits``)."""
+    from ._system import _export_limits
+
+    return _export_limits(controller)
+
+
 def _structured_controller(limits: Controller) -> dict[str, Any]:
     """The controller's fields as format /2 writes them, its ``processors``
     always listed."""
-    data = limits._as_limits()
+    data = _limits_exported(limits)
     data.setdefault("processors", [])
     return data
 
@@ -2627,7 +2634,7 @@ def _export_part(
         "calls": base["calls"],
         "links": base["links"],
         "manifest": base["manifest"],
-        "limits": system.controllers[index]._as_limits(),
+        "limits": _limits_exported(system.controllers[index]),
     }
     if role is not None:
         assert plan is not None

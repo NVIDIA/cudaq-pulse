@@ -248,6 +248,7 @@ def _timing(lowered):
     ]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap"])
 @pytest.mark.parametrize(
     ("kernel", "control", "n"), _PAIRS, ids=[kernel.__name__ for kernel, _, _ in _PAIRS]

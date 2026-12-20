@@ -1062,6 +1062,7 @@ def _yields_once(kernel):
             assert len(vids) == len(set(vids)), op
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("condition", ["m", "n > 3"])
 @pytest.mark.parametrize("case", list(_HELD))
 def test_lines_held_in_containers_cross_a_runtime_branch(case, condition):

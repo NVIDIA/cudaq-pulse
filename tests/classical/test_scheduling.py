@@ -159,6 +159,7 @@ def _rounds(n, fn=decode):
     return k
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("rolled", [True, False])
 def test_rounds_overlap_their_calls(policy, rolled):
@@ -175,6 +176,7 @@ def test_rounds_overlap_their_calls(policy, rolled):
     assert in_flight == min(8, math.ceil((1 + BUDGET) / READOUT))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("slots", [1, 2, 3])
 def test_link_slots_bound_requests_in_flight(policy, slots):
@@ -468,6 +470,7 @@ def _looped(shape: str, trips: int):
     return k
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap"])
 @pytest.mark.parametrize(
     ("shape", "loops", "boundaries"),

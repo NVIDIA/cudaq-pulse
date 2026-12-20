@@ -669,8 +669,11 @@ class _Tuned:
     def replace(self, **changes: Any) -> PhysicalQudit:
         """A copy with the fields *changes* names set to their values;
         ``tuning=None`` gives one without a tuning."""
+        from .base import _replaced_calibrations
+
         values = self._values()
         values.update(changes)
+        _replaced_calibrations(self, values, changes)
         made: type[PhysicalQudit] = self._untuned
         if issubclass(made, _HeldQudit):
             made = PhysicalQudit
@@ -813,8 +816,11 @@ class _Controlled:
 
     def replace(self, **changes: Any) -> Coupling:
         """A copy with the fields *changes* names set to their values."""
+        from .base import _replaced_calibrations
+
         values = self._values()
         values.update(changes)
+        _replaced_calibrations(self, values, changes)
         return Coupling(**values)
 
     __replace__ = replace

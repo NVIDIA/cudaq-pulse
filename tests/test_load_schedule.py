@@ -107,6 +107,8 @@ def compiled_and_text(case, policy):
     return compiled, text, [qpu.qudits[i] for i in indices], machine, controllers
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["shared_link-asap"])
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.__name__.strip("_"))
 def test_a_module_scheduled_on_load_is_the_compiled_program(case, policy):
@@ -183,6 +185,7 @@ def with_drives(text: str) -> str:
     return text[: head.end()] + shape + text[head.end() :]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "case",
@@ -347,6 +350,7 @@ def _a_drive_and_its_sync_as_one_call(text: str) -> str:
     return text.replace("  func.func @main(", DRIVE_THEN_SYNC + "  func.func @main(", 1)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("form", [_syncs_as_calls, _a_drive_and_its_sync_as_one_call])
 def test_a_sync_a_call_runs_after_an_answer_waited_for_is_listed_as_the_sync_in_place(form, policy):
@@ -490,6 +494,7 @@ def test_calls_on_a_grid_keep_the_switch_penalty_as_their_drives_do(drives, pena
         )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("outer", (3, 4, 40))
 def test_calls_in_rounds_of_rounds_load_under_resource_limits(outer, policy):
@@ -725,3 +730,49 @@ def test_a_schedule_past_a_limit_is_refused_where_compile_holds_to_it(limited):
     ).lower(system.qudits[0], system.qudits[2])
     assert compiled.options.schedule == "rcp"
     assert [event.start_cycles for event in compiled.schedule] == [0, 16]
+
+
+@pulse.kernel
+def _drives_twice(q):
+    d = get_drive_line(q)
+    drive(d, square(8, 0.1))
+    drive(d, square(8, 0.2))
+
+
+def _with_a_sync_of_one_line(text: str) -> str:
+    """*text* with a sync of the drive line alone before its second drive."""
+    drives = list(re.finditer(r"= pulse\.drive (%[\w#]+), ", text))
+    assert len(drives) == 2
+    second = drives[1]
+    line = second.group(1)
+    start = text.rfind("\n", 0, second.start()) + 1
+    pad = re.match(r" *", text[start:]).group(0)
+    synced = f"{pad}%one_line = pulse.sync {line} : {D} -> {D}\n"
+    body = text[start:].replace(f"pulse.drive {line}, ", "pulse.drive %one_line, ", 1)
+    return text[:start] + synced + body
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_loaded_sync_of_one_line_holds_nothing_back(policy):
+    # A sync of the one line read from MLIR text schedules as the kernel,
+    # which has none, and leaves no record of a sync for a backend to walk.
+    qpu = pulse.quantum_system("transmon_surface17")
+    machine = pulse.ControlSystem(controllers=[pulse.Controller(cycles_per_timestep=4)])
+    q = qpu.qudits[0]
+    kernel = pulse.compile(
+        _drives_twice, quantum_system=qpu, control_system=machine, schedule=policy
+    ).lower(q)
+    bare = pulse.compile(
+        _drives_twice, quantum_system=qpu, control_system=machine, schedule=policy, passes=()
+    ).lower(q)
+    text, _ = module_of(kernel, None)
+    text = _with_a_sync_of_one_line(unscheduled(text))
+    loaded = pulse.load(text, entry="main", qudits=[q], control_system=machine, schedule=policy)
+    starts = [e[2] for e in events(kernel)]
+    assert starts == [0, 8]
+    assert [e[2] for e in events(loaded)] == starts == [e[2] for e in events(bare)]
+    assert list(loaded.schedule) == list(kernel.schedule)
+    # No record of a sync in what a backend walks.
+    for program in (loaded, kernel):
+        exported = program.export_to_controller(version=2)
+        assert all(e["kind"] != "sync" for e in exported["events"])

@@ -32,7 +32,8 @@ supports = [
     "call",
     "answer",
     "branch",
-    "runtime_frame_update",
+    "runtime_frequency",
+    "runtime_phase",
     "forward_outcome",
     "loop",
 ]

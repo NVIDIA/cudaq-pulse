@@ -8,8 +8,9 @@ pastes them would run them, and each output block is what the block before
 it prints, line for line, as on a tutorial page. Its map is then held to
 what the section says of it: ``error`` is the average gate fidelity of the
 Pauli errors and the leakage, the composed map is the map of the kernel that
-drives both pulses, and the map of one transmon at three levels takes nine
-simulations. The page's other blocks are not run here.
+drives both pulses, and the map of one transmon at three levels is built
+from nine states, which the CPU backend runs together in one simulation.
+The page's other blocks are not run here.
 """
 
 from __future__ import annotations
@@ -92,17 +93,20 @@ def test_the_composed_map_is_the_map_of_both_pulses(section):
     assert np.abs(composed.superoperator - whole.superoperator).max() < 1e-9
 
 
-def test_the_map_of_one_transmon_at_three_levels_takes_nine_simulations(section, monkeypatch):
+def test_the_map_of_one_transmon_at_three_levels_runs_nine_states_in_one_simulation(
+    section, monkeypatch
+):
     import cudaq_pulse.runtime.simulate as simulation
 
-    calls = []
+    states = []
     simulate = simulation.simulate
 
     def counted(*args, **kwargs):
-        calls.append(kwargs.get("initial_state"))
+        start = kwargs.get("initial_state")
+        states.append(len(start.states) if isinstance(start, simulation._Batch) else 1)
         return simulate(*args, **kwargs)
 
     monkeypatch.setattr(simulation, "simulate", counted)
     x_map = section["pulse"].simulate_map(section["x_gate"], section["qubit"])
     assert x_map.levels == (3,)
-    assert len(calls) == 9 == x_map.levels[0] ** 2
+    assert states == [9] and x_map.levels[0] ** 2 == 9

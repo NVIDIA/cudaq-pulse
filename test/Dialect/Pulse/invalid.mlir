@@ -64,9 +64,9 @@ func.func @wait_that_changes_the_line_kind(%line: !pulse.drive_line, %dur: !puls
 
 // -----
 
-func.func @sync_of_one_line(%line: !pulse.drive_line) {
-  // expected-error @+1 {{'pulse.sync' op sync requires at least 2 lines, got 1}}
-  %s = pulse.sync %line : !pulse.drive_line -> !pulse.drive_line
+func.func @sync_of_no_line() {
+  // expected-error @+1 {{'pulse.sync' op sync requires at least 1 line, got 0}}
+  "pulse.sync"() : () -> ()
   return
 }
 

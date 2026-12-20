@@ -53,10 +53,9 @@ def test_the_shipped_systems_are_in_systems_and_not_in_quantum_systems():
     from cudaq_pulse.quantum_systems import cat, neutral_atom
 
     for module, name in ((cat, "cat_chain"), (neutral_atom, "atom_array")):
-        with pytest.raises(AttributeError, match=rf"use pulse\.systems\.{name}\(N\)"):
+        # No module __getattr__ (see test_import): the plain AttributeError.
+        with pytest.raises(AttributeError, match=rf"has no attribute '{name}'$"):
             getattr(module, name)
-        with pytest.raises(AttributeError, match=r"has no attribute 'no_such_name'$"):
-            module.no_such_name  # noqa: B018
 
 
 def test_the_function_arguments_are_checked_as_the_name_s_are():

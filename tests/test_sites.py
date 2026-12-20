@@ -769,6 +769,10 @@ def _replay_two(body, states, moves, seen, check, track):
 
 
 def _generated_two(seed, form):
+    # What this seed's trace records, alone: the statements fixture clears
+    # the records once per test, and a sweep runs many seeds in one.
+    for records in (MOVED, MOVES, SEEN, PATH_STATES):
+        records.clear()
     rng = random.Random(seed)
     body = _program_two(rng, form, results=[] if form == "again" else None)
     helpers: list[str] = []

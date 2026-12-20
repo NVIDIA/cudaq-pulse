@@ -38,6 +38,7 @@ def _events(kernel, **options):
 _SWAP = ("if m:", "    drive(a, square(16, 0.1))", "    a, b = b, a")
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     ("after", "held"),
     [
@@ -100,6 +101,7 @@ def test_tones_the_arms_bind_differently_are_named():
 _UPPER = ("t12 = a.tones[(1, 2)]", "u12 = b.tones[(1, 2)]")
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     ("body", "held", "line"),
     [

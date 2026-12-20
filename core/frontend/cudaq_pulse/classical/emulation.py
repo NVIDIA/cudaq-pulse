@@ -45,7 +45,7 @@ from .._errors import (
     _short_traceback,
 )
 from ..compiler import _dispatch_keys
-from ..runtime._calls import IQModel, _answer_values, _call_inputs, takes_iq
+from ..runtime._calls import IQModel, ReadoutSignal, _answer_values, _call_inputs, takes_iq
 from . import (
     _NOT_READY,
     _RESERVED_KEYS,
@@ -624,20 +624,31 @@ def emulate(
                     point = None
                     if iq_model is not None and takes_iq(fn):
                         model = iq_model
-                        drives = {
-                            (i + readouts, tuple(it)): (f, a, s)
-                            for i, it, f, a, s in module.readout_drives(entries)
+                        # Each readout's signal, made the first time a point of it is drawn.
+                        drives: dict[tuple[int, tuple[int, ...]], Any] = {
+                            (drive[0] + readouts, tuple(drive[1])): drive
+                            for drive in module.readout_drives(entries)
                         }
 
                         def point(key: tuple[int, tuple[int, ...]]) -> tuple[float, float]:
                             qudit, duration = seen[key]  # noqa: B023
-                            frequency, amplitude, line_start = drives.get(  # noqa: B023
-                                key, (math.nan, math.nan, math.nan)
-                            )
+                            drive = drives.get(key)  # noqa: B023
+                            if drive is None:
+                                drive = drives[key] = (math.nan, math.nan, math.nan, None)  # noqa: B023
+                            elif len(drive) > 4:  # as readout_drives gives it
+                                drive = drives[key] = ReadoutSignal.of(drive)  # noqa: B023
+                            frequency, amplitude, line_start, signal = drive
                             # At the level given: emulation has no relaxation.
                             truth = (known[key], ())  # noqa: B023
                             return model.sample(  # noqa: B023
-                                rng, qudit, truth, frequency, amplitude, duration, line_start
+                                rng,
+                                qudit,
+                                truth,
+                                frequency,
+                                amplitude,
+                                duration,
+                                line_start,
+                                signal,
                             )
 
                     inputs = _call_inputs(fn, arguments, known, point)

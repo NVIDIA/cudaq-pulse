@@ -737,6 +737,7 @@ _TIED_IN_PLACE = (
 )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("name", ["mzc", "mz3"])
 def test_a_drive_line_left_out_keeps_the_order_it_gave(plain, name, policy):

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import io
@@ -17,11 +18,13 @@ import types
 import warnings
 from collections.abc import Mapping
 from fractions import Fraction
+from pathlib import Path
 
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse import Controller, ControlSystem
+from cudaq_pulse._controller_checks import AFTER_TABLE, CHECKS, UNCHECKED, collect
 from cudaq_pulse._errors import (
     InvalidTypeError,
     InvalidValueError,
@@ -38,7 +41,7 @@ from cudaq_pulse.quantum_systems.base import (
     MicrowaveDrive,
     PhysicalQudit,
 )
-from cudaq_pulse.quantum_systems.models import SimulationModel
+from cudaq_pulse.quantum_systems.models import OscillatorModel, SimulationModel
 
 from tests._work import native_seconds_each
 
@@ -215,6 +218,7 @@ def test_a_control_system_keeps_a_positive_finite_reference_clock(value):
 _CYCLE_COUNTS = ["instruction_cycles", "min_idle_cycles", "detector_recovery_cycles"]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("name", _CYCLE_COUNTS)
 @pytest.mark.parametrize(
     ("wrong", "error"),
@@ -248,8 +252,8 @@ def test_a_controllers_cycle_count_is_in_its_own_cycles(name):
 @pytest.mark.parametrize(
     ("name", "message"),
     [
-        ("max_pulses", "Controller.max_pulses must be a positive int or None, got nan"),
-        ("min_idle_cycles", "Controller.min_idle_cycles is a whole number of cycles, got nan"),
+        ("max_pulses", "must be a positive int or None, got nan"),
+        ("min_idle_cycles", "is a whole number of cycles, got nan"),
     ],
 )
 def test_a_nan_limit_in_a_system_file_or_a_description_is_refused(name, message, tmp_path):
@@ -260,12 +264,13 @@ def test_a_nan_limit_in_a_system_file_or_a_description_is_refused(name, message,
     with pytest.raises(QuantumSystemDefinitionError) as raised:
         pulse.QuantumSystem.from_dict(json.loads(text))
     found = [(p.path, p.message) for p in raised.value.problems]
-    assert found == [("control_system.controllers[0]", message)]
+    assert found == [(f"control_system.controllers[0].{name}", message)]
     path = tmp_path / "box.toml"
     path.write_text(f'model = "lab.box"\nversion = "2"\n{name} = nan\n')
     with pytest.raises(QuantumSystemDefinitionError) as raised:
         pulse.controller(path)
-    assert [p.message for p in raised.value.problems] == [message]
+    found = [(p.path, p.message, p.line) for p in raised.value.problems]
+    assert found == [(name, message, 3)]
 
 
 def test_a_control_system_reports_every_wiring_problem_at_once():
@@ -818,6 +823,18 @@ def turns_by_an_outcome(q):
 
 
 @pulse.kernel
+def retunes_by_an_outcome(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    step = 1.0e6
+    if m:
+        step = 2.0e6
+    shift_frequency(d.tone, step)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
 def turns_by_a_parameter(q, phase: float):
     d = get_drive_line(q)
     shift_phase(d.tone, phase)
@@ -841,7 +858,8 @@ _NEEDING = {
     pulse.Capability.CALL: (corrected, (0, 1)),
     pulse.Capability.ANSWER: (corrected, (0, 1)),
     pulse.Capability.BRANCH: (drive_and_branch, (0, 1)),
-    pulse.Capability.RUNTIME_FRAME_UPDATE: (turns_by_an_outcome, (0,)),
+    pulse.Capability.RUNTIME_FREQUENCY: (retunes_by_an_outcome, (0,)),
+    pulse.Capability.RUNTIME_PHASE: (turns_by_an_outcome, (0,)),
     pulse.Capability.FORWARD_OUTCOME: (drive_and_branch, (0, 2)),
     pulse.Capability.LOOP: (loops, (0,)),
 }
@@ -872,13 +890,136 @@ def test_a_controller_lacking_only_one_capability_rejects_what_needs_it(capabili
         pulse.compile(kernel, quantum_system=qpu).lower(*qudits)
 
 
-def test_a_tone_a_parameter_sets_needs_no_runtime_frame_update():
-    others = [c for c in pulse.Capability if c != pulse.Capability.RUNTIME_FRAME_UPDATE]
+def test_a_tone_an_outcome_chooses_needs_both_run_time_tone_capabilities():
+    # Two arms that leave a tone apart leave its frequency and phase unknown
+    # in the program's events, so a phase an outcome chooses needs both.
+    for kernel in (turns_by_an_outcome, retunes_by_an_outcome):
+        for lacking in (pulse.Capability.RUNTIME_FREQUENCY, pulse.Capability.RUNTIME_PHASE):
+            others = [c for c in pulse.Capability if c != lacking]
+            qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=others))
+            with pytest.raises(ControllerLimitError, match=f"needs '{lacking}'"):
+                pulse.compile(kernel, quantum_system=qpu).lower(qpu.qudits[0])
+
+
+def test_the_old_run_time_tone_capability_is_refused_naming_its_two_replacements():
+    message = (
+        "Controller.supports has 'runtime_frame_update', which is two capabilities now: "
+        "'runtime_frequency' (a tone's frequency set from a value computed while the QPU runs) "
+        "and 'runtime_phase' (its phase likewise); list the ones the controller has"
+    )
+    with pytest.raises(pulse.InvalidValueError) as info:
+        pulse.Controller(drive_lines=[0], readout_lines=[0], supports=["runtime_frame_update"])
+    assert str(info.value) == message
+    assert not hasattr(pulse.Capability, "RUNTIME_FRAME_UPDATE")
+    # A system file that holds it is refused with the same message.
+    data = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=[])).as_dict()
+    data["control_system"]["controllers"][0]["supports"] = ["runtime_frame_update"]
+    # The file's problem is at its key, so its message drops the field name.
+    with pytest.raises(
+        pulse.PulseError, match=re.escape(message.removeprefix("Controller.supports "))
+    ):
+        pulse.QuantumSystem.from_dict(data)
+
+
+def test_a_tone_a_parameter_sets_needs_no_runtime_frequency_or_phase():
+    others = [
+        c
+        for c in pulse.Capability
+        if c not in (pulse.Capability.RUNTIME_FREQUENCY, pulse.Capability.RUNTIME_PHASE)
+    ]
     qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=others))
     compiled = pulse.compile(turns_by_a_parameter, quantum_system=qpu)
     assert (
         compiled.lower(qpu.qudits[0], 0.3).export_to_controller()["events"][0]["phase_rad"] == 0.3
     )
+
+
+# The capabilities in the order the frozen controller exports listed them,
+# before the run-time tone capability became two.
+_EXPORTED_BEFORE = (
+    "play",
+    "readout",
+    "wait",
+    "sync",
+    "call",
+    "answer",
+    "branch",
+    "runtime_frame_update",
+    "forward_outcome",
+    "loop",
+)
+_HALVES = (pulse.Capability.RUNTIME_FREQUENCY, pulse.Capability.RUNTIME_PHASE)
+
+
+def _exports(controller):
+    """The controller as /2 and /1 export it, as bytes, for a program on it."""
+    qpu = _qpu(dataclasses.replace(controller, drive_lines=[0, 1], readout_lines=[0, 1]))
+    lowered = pulse.compile(plays, quantum_system=qpu).lower(qpu.qudits[0])
+    two = lowered.export_to_controller(version=2)["controller"]
+    one = lowered.export_to_controller(version=1)["limits"]
+    return json.dumps(two, sort_keys=False), json.dumps(one, sort_keys=False), two, one
+
+
+def test_the_reference_controller_exports_the_capabilities_it_always_did():
+    box = pulse.controller("reference.controller")
+    assert [str(c) for c in box.supports][7:9] == ["runtime_frequency", "runtime_phase"]
+    # A system file holds the two words; the exports hold the one, in its place.
+    assert box.as_dict()["supports"][7:9] == ["runtime_frequency", "runtime_phase"]
+    two_bytes, one_bytes, two, one = _exports(box)
+    assert two["supports"] == one["supports"] == list(_EXPORTED_BEFORE)
+    for exported, text in ((two, two_bytes), (one, one_bytes)):
+        before = {**exported, "supports": list(_EXPORTED_BEFORE)}
+        assert text == json.dumps(before)
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_every_supports_list_exports_the_bytes_it_did_before_the_split(seed):
+    # Each list a controller of the tests gives: every capability but some,
+    # in the enum's order or shuffled, with both run-time tone halves or
+    # neither. Its exports are the lists the frozen format had: the halves
+    # as the one word, where the first of them is.
+    rng = np.random.default_rng(seed)
+    capabilities = list(pulse.Capability)
+    for _ in range(25):
+        # play stays: the program the exports are of drives a pulse.
+        kept = [
+            c
+            for c in capabilities
+            if c not in _HALVES and (c == pulse.Capability.PLAY or rng.random() < 0.7)
+        ]
+        if rng.random() < 0.5:
+            at = int(rng.integers(0, len(kept) + 1))
+            kept[at:at] = list(_HALVES) if rng.random() < 0.5 else list(_HALVES[::-1])
+        if rng.random() < 0.5:
+            rng.shuffle(kept)
+        before = []
+        for c in kept:
+            if c in _HALVES:
+                if "runtime_frame_update" not in before:
+                    before.append("runtime_frame_update")
+            else:
+                before.append(str(c))
+        two_bytes, one_bytes, two, one = _exports(pulse.Controller(supports=kept))
+        assert two["supports"] == one["supports"] == before
+        assert two_bytes == json.dumps({**two, "supports": before})
+        assert one_bytes == json.dumps({**one, "supports": before})
+
+
+@pytest.mark.parametrize("half", _HALVES)
+def test_a_controller_with_one_run_time_tone_half_is_refused_for_export(half):
+    other = next(c for c in _HALVES if c != half)
+    others = [c for c in pulse.Capability if c != other]
+    qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=others))
+    lowered = pulse.compile(plays, quantum_system=qpu).lower(qpu.qudits[0])
+    message = (
+        f"the controller supports '{half}' but not '{other}', which a controller export cannot "
+        "say: it lists the two as one capability, 'runtime_frame_update'; support both or "
+        "neither to export the program"
+    )
+    for version in (1, 2):
+        with pytest.raises(pulse.UnsupportedError) as info:
+            lowered.export_to_controller(version=version)
+        assert str(info.value) == message
 
 
 @pulse.kernel(unroll_threshold=0)
@@ -1076,6 +1217,7 @@ def test_the_exports_of_a_programs_parts_scan_for_the_takers_of_its_answers_once
     assert len(scanned_lists) == 3 and scanned_lists[2] is events
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
 @pytest.mark.parametrize("kernel", [answered_before_a_loop, answered_in_each_iteration])
 def test_a_rolled_loop_on_two_controllers_that_branches_on_an_answer_schedules_as_unrolled(
@@ -1474,6 +1616,305 @@ def test_a_description_file_reports_every_problem_with_its_line(tmp_path):
     )
 
 
+# The edits of the reference description in issue #968's three cases.
+_MISSPELLED = ("instruction_cycles = 1", "instruction_cycle = 1")
+_NEGATIVE_IDLE = ("min_idle_cycles = 0", "min_idle_cycles = -4")
+_NEGATIVE_RECOVERY = ("detector_recovery_cycles = 0", "detector_recovery_cycles = -1")
+_UNKNOWN_CAPABILITY = ('    "loop",\n', '    "loop",\n    "loops",\n')
+
+
+def _broken_reference(tmp_path, edits):
+    text = installed_descriptions()["reference.controller"].read_text()
+    for old, new in edits:
+        assert old in text, old
+        text = text.replace(old, new)
+    path = tmp_path / "broken.controller.toml"
+    path.write_text(text)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("edits", "expected"),
+    [
+        pytest.param(
+            [_MISSPELLED, _NEGATIVE_IDLE, _UNKNOWN_CAPABILITY],
+            [
+                ("instruction_cycle", 20, "is not a controller field"),
+                ("min_idle_cycles", 21, "cannot be negative, got -4"),
+                ("supports[11]", 39, "has an unknown capability 'loops'"),
+            ],
+            id="key-count-capability",
+        ),
+        pytest.param(
+            [_NEGATIVE_IDLE, _UNKNOWN_CAPABILITY],
+            [
+                ("min_idle_cycles", 21, "cannot be negative, got -4"),
+                ("supports[11]", 39, "has an unknown capability 'loops'"),
+            ],
+            id="count-capability",
+        ),
+        pytest.param(
+            [_NEGATIVE_IDLE, _NEGATIVE_RECOVERY],
+            [
+                ("min_idle_cycles", 21, "cannot be negative, got -4"),
+                ("detector_recovery_cycles", 24, "cannot be negative, got -1"),
+            ],
+            id="two-counts",
+        ),
+    ],
+)
+def test_a_description_file_reports_every_bad_value_at_its_key_and_line(edits, expected, tmp_path):
+    path = _broken_reference(tmp_path, edits)
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path, drive_lines=[0], readout_lines=[0])
+    problems = raised.value.problems
+    assert [(p.path, p.line) for p in problems] == [(key, line) for key, line, _ in expected]
+    for problem, (_, _, fragment) in zip(problems, expected, strict=True):
+        assert problem.message.startswith(fragment), problem.message
+        assert problem.file == os.path.realpath(path)
+    assert str(raised.value).startswith(f"{len(expected)} problems in the controller description:")
+
+
+@pytest.mark.level3
+def test_a_description_file_with_three_mistakes_reads_as_three_located_problems(tmp_path):
+    path = _broken_reference(tmp_path, [_MISSPELLED, _NEGATIVE_IDLE, _UNKNOWN_CAPABILITY])
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path, drive_lines=[0], readout_lines=[0])
+    where = os.path.realpath(path)
+    assert str(raised.value) == (
+        "3 problems in the controller description:\n"
+        f"  {where}:20: instruction_cycle: is not a controller field; did you mean "
+        "'instruction_cycles'?\n"
+        f"  {where}:21: min_idle_cycles: cannot be negative, got -4\n"
+        f"  {where}:39: supports[11]: has an unknown capability 'loops' (did you mean "
+        "'loop'?); the capabilities are play, readout, wait, sync, call, answer, branch, "
+        "runtime_frequency, runtime_phase, forward_outcome, loop"
+    )
+
+
+def test_a_description_checks_two_fields_against_each_other_only_when_both_are_good(tmp_path):
+    path = tmp_path / "box.toml"
+    path.write_text(
+        'model = "lab.box"\nversion = "2"\nmax_pulse_cycles = 4\nmin_pulse_cycles = 8\n'
+    )
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line, p.message) for p in raised.value.problems]
+    assert found == [
+        (
+            "max_pulse_cycles",
+            3,
+            "must be None or an int of at least 1 and at least min_pulse_cycles (8), got 4",
+        )
+    ]
+    # A bad min_pulse_cycles is the one problem: max_pulse_cycles is not
+    # checked against it (4 is below 10.5).
+    path.write_text(
+        'model = "lab.box"\nversion = "2"\nmax_pulse_cycles = 4\nmin_pulse_cycles = 10.5\n'
+    )
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line) for p in raised.value.problems]
+    assert found == [("min_pulse_cycles", 4)]
+
+
+def test_a_description_reports_its_key_mistakes_and_bad_values_together_by_line(tmp_path):
+    path = tmp_path / "box.toml"
+    path.write_text(
+        'model = "lab.box"\n'
+        "# limits\n"
+        "\n"
+        "min_idle_cycle = 2\n"
+        "instruction_cycles = 0\n"
+        "drive_lines = [0]\n"
+        "max_pulses = -1\n"
+    )
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line) for p in raised.value.problems]
+    assert found == [
+        ("min_idle_cycle", 4),
+        ("instruction_cycles", 5),
+        ("drive_lines", 6),
+        ("max_pulses", 7),
+        ("", None),
+    ]
+    assert "no version" in raised.value.problems[-1].message
+
+
+def test_a_description_notes_a_model_that_is_no_string_once(tmp_path):
+    path = tmp_path / "box.toml"
+    path.write_text('model = 5\nversion = "2"\nmax_pulses = 0\n')
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line, p.message) for p in raised.value.problems]
+    assert found == [
+        ("max_pulses", 3, "must be a positive int or None, got 0"),
+        ("", None, "the description has no model (a string)"),
+    ]
+
+
+def test_each_unknown_capability_of_a_description_is_at_its_own_line(tmp_path):
+    path = tmp_path / "box.toml"
+    path.write_text(
+        'model = "lab.box"\n'
+        'version = "2"\n'
+        "supports = [\n"
+        '    "play",\n'
+        '    # not "loop" here\n'
+        '    "loops",\n'
+        "\n"
+        "    'waits',\n"
+        "]\n"
+    )
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line) for p in raised.value.problems]
+    assert found == [("supports[1]", 6), ("supports[2]", 8)]
+    assert "'waits' (did you mean 'wait'?)" in raised.value.problems[1].message
+    # Items on the key's line, and an item that is no string, are at the key's line.
+    path.write_text('model = "lab.box"\nversion = "2"\nsupports = ["play", 5, "loops"]\n')
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line) for p in raised.value.problems]
+    assert found == [("supports[1]", 3), ("supports[2]", 3)]
+
+
+def test_a_description_value_checked_after_the_table_is_at_its_key(tmp_path):
+    path = tmp_path / "box.toml"
+    path.write_text('model = "lab.box"\nversion = "2"\nmax_line_instructions = { drive = 0 }\n')
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.controller(path)
+    found = [(p.path, p.line, p.message) for p in raised.value.problems]
+    assert found == [("max_line_instructions['drive']", 3, "must be a positive int, got 0")]
+
+
+def test_a_system_file_reports_every_bad_value_of_each_controller():
+    data = {
+        "name": TRANSMON_SURFACE17,
+        "control_system": {
+            "controllers": [
+                {"min_idle_cycles": -4, "supports": ["play", "loops"]},
+                {"max_pulses": 0},
+            ]
+        },
+    }
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.QuantumSystem.from_dict(data)
+    found = [(p.path, p.message.split(",")[0]) for p in raised.value.problems]
+    assert found == [
+        ("control_system.controllers[0].min_idle_cycles", "cannot be negative"),
+        (
+            "control_system.controllers[0].supports[1]",
+            "has an unknown capability 'loops' (did you mean 'loop'?); the capabilities are play",
+        ),
+        ("control_system.controllers[1].max_pulses", "must be a positive int or None"),
+    ]
+
+
+# A bad value of each check of the table, in the table's order.
+_BAD = [
+    ("persistent_frames", 1),
+    ("blocks_on_calls", "yes"),
+    ("space_updates", 0),
+    ("clock_ghz", "1"),
+    ("waveform_memory", "global"),
+    ("cycles_per_timestep", 0),
+    ("instruction_cycles", 1.5),
+    ("min_idle_cycles", -4),
+    ("detector_recovery_cycles", -1),
+    ("feedback_latency_cycles", "3"),
+    ("acquisition_stop_dead_cycles", -2),
+    ("instruction_cycles", 0),
+    ("min_pulse_cycles", -1),
+    ("max_pulse_cycles", 0),
+    ("max_program_duration", -5),
+    ("max_fine_delay_ns", -1.0),
+    ("alignment_tolerance_cycles", math.inf),
+    ("max_amplitude", 0),
+    ("sample_rate_ghz", -1.0),
+    ("waveform_memory_samples", 0),
+    ("max_frequencies_per_line", 2.5),
+    ("max_pulses", True),
+    ("max_instructions", 0),
+    ("detectors", 5),
+    ("drive_lines", [0, 0]),
+    ("readout_lines", [-1]),
+    ("update_buses", "bus"),
+    ("peer_latency_cycles", -3),
+    ("clock_skew_cycles", -1),
+    ("supports", "play"),
+    ("backend", 5),
+    ("model", 5),
+    ("version", 2.0),
+    ("processors", "cpu"),
+    ("max_slew_per_ns", 0),
+    ("max_frequency_offset_hz", -1.0),
+    ("move_lines", "lines"),
+    ("shot", 5),
+]
+
+
+@pytest.mark.parametrize(("name", "value"), _BAD, ids=[f"{n}={v!r}" for n, v in _BAD])
+def test_the_collected_problem_of_a_field_is_the_error_the_constructor_raises(name, value):
+    with pytest.raises((TypeError, ValueError)) as raised:
+        Controller(**{name: value})
+    found = [(path, type(error), str(error)) for path, error in collect({name: value})]
+    assert found == [(name, type(raised.value), str(raised.value))]
+
+
+@pytest.mark.parametrize(
+    ("given", "held"),
+    [
+        ({"max_fine_delay_ns": 4 * pulse.ns}, 4.0),
+        ({"instruction_cycles": 4.0}, 4),
+        ({"max_pulses": 8.0}, 8),
+    ],
+    ids=["time", "whole-float", "whole-float-count"],
+)
+def test_a_value_the_constructor_takes_once_normalised_is_no_problem(given, held):
+    # Each field's later check reads what its earlier one made of the value.
+    made = Controller(**given)
+    assert collect(given) == []
+    ((name, _),) = given.items()
+    assert (type(getattr(made, name)), getattr(made, name)) == (type(held), held)
+
+
+def test_a_controller_of_defaults_holds_each_default_as_its_checks_make_it():
+    made = Controller()
+    for f in dataclasses.fields(Controller):
+        checks = [c for c in CHECKS if c.field == f.name]
+        if f.default is dataclasses.MISSING or not checks or any(c.reads for c in checks):
+            continue
+        expected = f.default
+        for c in checks:
+            expected = c.check(expected)
+        held = getattr(made, f.name)
+        assert (type(held), held) == (type(expected), expected), f.name
+
+
+def test_a_controller_with_every_field_bad_raises_the_first_and_collects_each_in_order():
+    given = {
+        name: value for name, value in _BAD if (name, value) not in (("instruction_cycles", 0),)
+    }
+    with pytest.raises(InvalidValueError) as raised:
+        Controller(**given)
+    found = collect(given)
+    assert (type(found[0][1]), str(found[0][1])) == (type(raised.value), str(raised.value))
+    # max_pulse_cycles reads the bad min_pulse_cycles and is not checked,
+    # and instruction_cycles fails its first check, not its second.
+    assert [path for path, _ in found] == [name for name in given if name != "max_pulse_cycles"]
+    assert str(found[0][1]) == "Controller.persistent_frames must be a bool, got 1"
+
+
+@pytest.mark.level3
+def test_every_controller_field_is_checked_by_the_table_or_after_it():
+    table = [check.field for check in CHECKS]
+    assert {f.name for f in dataclasses.fields(Controller)} == {*table, *AFTER_TABLE, *UNCHECKED}
+    assert not set(table) & {*AFTER_TABLE, *UNCHECKED}
+    assert not collect({})
+
+
 def test_a_description_file_written_again_is_the_one_loaded(tmp_path):
     # Each write keeps the first one's time stamp, as writes within one tick
     # of the file system's clock do, or a copy that keeps times.
@@ -1599,6 +2040,71 @@ def test_a_system_file_keeps_the_simulation_model():
         match="model.kind: must be one of transmon, generic, neutral_atom",
     ):
         pulse.QuantumSystem.from_dict(data)
+
+
+def test_example_34s_oscillator_system_round_trips_and_simulates_the_same():
+    # The system of examples/34_driven_oscillator_with_loss.py, as it builds it.
+    example = Path(__file__).resolve().parents[1] / "examples" / "34_driven_oscillator_with_loss.py"
+    if not example.is_file():
+        pytest.skip("needs the source tree's examples/")
+    text = example.read_text()
+    code = text.split("# [start oscillator]\n", 1)[1].split("# [end oscillator]", 1)[0]
+    namespace: dict = {}
+    with contextlib.redirect_stdout(io.StringIO()):
+        exec(compile(code, example.name, "exec"), namespace)  # noqa: S102
+    system = namespace["system"]
+    data = json.loads(json.dumps(system.as_dict()))
+    assert data["model"] == {"kind": "oscillator", "levels": {"0": 16}}
+    again = pulse.QuantumSystem.from_dict(data)
+    assert type(again.model) is OscillatorModel and again.model == system.model
+    assert again == system and again.fingerprint == system.fingerprint
+
+    @pulse.kernel
+    def drive_with_loss(mode, duration, amplitude: float):
+        drive(get_drive_line(mode), square(duration, amplitude))
+
+    before, after = (
+        pulse.simulate(drive_with_loss, s.qudit("mode"), 400 * pulse.ns, 0.002, dt_ns=0.5)
+        for s in (system, again)
+    )
+    assert len(after.level_populations()) == 16
+    assert after.level_populations() == before.level_populations()
+
+
+@pytest.mark.parametrize(
+    ("model", "path", "said"),
+    [
+        ({"kind": "oscillator", "levels": {"x": 4}}, "model.levels", "keys must be qudit indices"),
+        (
+            {"kind": "oscillator", "levels": {"0": 4}, "photons": 3},
+            "model.photons",
+            "is not a known key; the keys are kind, levels",
+        ),
+    ],
+)
+def test_a_malformed_oscillator_model_entry_is_refused_by_path(model, path, said):
+    target = pulse.quantum_system(
+        name="mode",
+        qudits={0: PhysicalQudit(0, 4e9, 1.0, 2.0)},
+        model=OscillatorModel(levels={0: 4}),
+    )
+    data = json.loads(json.dumps(target.as_dict()))
+    data["model"] = model
+    with pytest.raises(QuantumSystemDefinitionError) as error:
+        pulse.QuantumSystem.from_dict(data)
+    assert [p.path for p in error.value.problems] == [path]
+    assert f"{path}: {said}" in str(error.value)
+
+
+def test_a_subclass_of_the_oscillator_model_is_not_written_as_one():
+    class Mode(OscillatorModel):
+        pass
+
+    target = pulse.quantum_system(
+        name="sub-mode", qudits={0: PhysicalQudit(0, 4e9, 1.0, 2.0)}, model=Mode()
+    )
+    with pytest.raises(InvalidValueError, match="Mode is none of them"):
+        target.as_dict()
 
 
 def test_a_system_file_names_a_model_it_cannot_hold():

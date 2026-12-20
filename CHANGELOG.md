@@ -19,6 +19,28 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   integration step, and prints a table per sweep or one JSON object with
   `--json`. A change that makes a simulation slower is now measurable;
   nothing is gated (#870).
+- **`result.iq` and `result.iq_trace(m)`: a simulation's IQ points and the
+  received signal they integrate.** `result.iq` is a `complex128` array
+  shaped as `records`, NaN where a shot did not measure, drawn when first
+  read as a classical call's IQ points are drawn (at the level the shot's
+  window started at, its relaxation in the window counted once), from a
+  stream of its own seeded by the simulation's seed (a seed drawn and kept
+  by the simulation when none is given, so a copy or a pickle reads the
+  same points), so `records` and the state do not depend on reading it; a
+  shot that gave a call its IQ points has those. `result.iq_trace(m)` takes an
+  index into `measurements` (or one of its entries) and gives, per shot,
+  the demodulated signal of that measurement's window with its noise, one
+  `complex64` sample per clock cycle, drawn given the shot's point so that
+  `iq[:, m] == (trace * conj(w)).sum(axis=1) * dt / sqrt(window_ns)`. A
+  300 ns window at 2 GHz is 240 MB for 50,000 shots, read one measurement
+  at a time. `postselect` keeps the kept shots' points and traces, and a
+  pickled result reads the same ones. They need `pulse.simulate(...,
+  shots_count=n, iq=True)`: without `iq=True` a result keeps nothing for
+  them and pickles as before, and `result.iq` raises an error that says
+  to pass it. `iq=True` is refused before anything is simulated where no
+  points are kept: a model that simulates by trajectories (a register past
+  its dense size), a cat model whose buffer is eliminated, a program that
+  takes expectations, and a program that holds a coupling line.
 - **Kernel ops for the derivative, complex factors and acquisitions, and
   operators on waveforms.** `derivative(w)`, `probe(readout_line, w)` and
   `acquire(probe, offset, weights, levels)` trace to `pulse.derivative`,
@@ -299,7 +321,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   format and its keys are unchanged.
 - **A shipped neutral-atom system, `atom_array:N`.**
   `pulse.quantum_system("atom_array:16")` (or `"atom_array:16:grid"`, and
-  `cudaq_pulse.quantum_systems.neutral_atom.atom_array(16)`) is an array of
+  `pulse.systems.atom_array(16)`) is an array of
   atoms 5 um apart under `NeutralAtomModel`, each with a 2 MHz Rabi rate at
   amplitude 1, a `FluorescenceReadout`, a Rydberg lifetime of 150 us and a
   ground-Rydberg T2* of 4 us. The values are illustrative, of the order the
@@ -1102,6 +1124,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   the operations of every call, placed in the module or by the schedule,
   calls of the calibration database among them; a wait whose length an
   answer sets counts at its highest length.
+- **`detail()`'s records on the Compilation API page.** `Detail`, `Pulse`,
+  `Wait`, `ToneChange` and `Acquisition` can be imported from
+  `cudaq_pulse.compiler`, the API page documents them, and
+  `ScheduledKernel.detail()` has an Example (#966).
 - **`max_instructions` counts what the controller holds, and `compile`'s
   count changed.** `compile` counted the operations the kernel traced
   (line fetches and waveform constructors among them) and stopped tracing
@@ -1156,9 +1182,9 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   many levels as the model gives it, where `TransmonModel` refuses it above two
   levels. `OscillatorModel` is immutable, as `SimulationModel` and
   `TransmonModel` are. Systems, programs and results on `TransmonModel` are
-  unchanged. A system file names the models `transmon` and `generic` only, so
-  `QuantumSystem.as_dict()` refuses a system on `OscillatorModel`, as it
-  refuses any other model.
+  unchanged. A system file holds the model as
+  `{"kind": "oscillator", "levels": {...}}`, the form of the `transmon` and
+  `generic` models.
 - **A static pair term between named levels: `ResidualZZ(..., levels=(i, j))`.**
   `ResidualZZ((a, b), rate_hz=V, levels=(2, 2))` adds 2 pi V |2><2| (x)
   |2><2| to the simulated Hamiltonian: the pair state |2, 2> rises by h V
@@ -1593,13 +1619,6 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   The default, `None`, is no limit, it may not be below `min_pulse_cycles`,
   and the export lists it among the limits only when it is set, so existing
   programs and exports are unchanged.
-- **Reading calibrations.** `PhysicalQudit.calibrations` and
-  `Coupling.calibrations` give the calibrations a qudit or coupling
-  publishes, read-only and keyed as `calibrations=` takes them (by
-  `pulse.gates.Gate`, or `(gate, transition)`), so a calibration step can
-  change one and keep the rest: `q.replace(calibrations={**q.calibrations,
-  pulse.gates.X: tuned})`. `get_calibration` still derives what is not
-  published.
 - **Conventions page.** The user guide's Conventions page states the
   units, time bases and signs a program depends on: bare numbers are clock
   cycles and frequencies Hz, the drive axis of a complex amplitude,
@@ -2102,6 +2121,91 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **A controller description reports every problem at once, each at its
+  key and line.** A bad value stopped the reading at the first one, without
+  its key or line, and only once every key was right, so a file with three
+  mistakes took three rounds to fix. `pulse.controller("path.toml", ...)`
+  now lists every unknown key and every bad value together, from the top of
+  the file down, each at its key and line (`min_idle_cycles: cannot be
+  negative, got -4`), and an unknown capability at its own line in
+  `supports` (`supports[3]`). A system file's controllers do the same, at
+  paths such as `control_system.controllers[0].min_idle_cycles`. The checks
+  of a `Controller`'s fields are one table that the constructor runs to its
+  first error and the two readers run to the end, so `Controller(...)`
+  raises the error it raised before, for the same first mistake. A key that
+  follows a blank line is located at its own line, not the blank one (#968).
+- **Two capabilities for tones set while the QPU runs: `RUNTIME_FREQUENCY`
+  and `RUNTIME_PHASE`.** `Capability.RUNTIME_FREQUENCY`
+  (`"runtime_frequency"`) is a tone's frequency set from a value computed
+  while the QPU runs, and `Capability.RUNTIME_PHASE` (`"runtime_phase"`)
+  its phase likewise; they replace the one capability that covered both. A
+  pulse whose tone's frequency is known only at run time needs the first,
+  one whose phase is, the second. A tone that two arms of a branch leave
+  apart has neither known after the branch, so a frequency or a phase that
+  an outcome chooses needs both. The shipped reference controller
+  supports both. A controller or a system file that lists the old
+  `"runtime_frame_update"` is refused with a message naming the two new
+  values. The controller exports (`/1` and `cudaq-pulse.controller/2`) do
+  not change: a controller that supports both lists them as the one word
+  `"runtime_frame_update"`, in the place of the first, and one that supports
+  only one of them is refused for export with an `UnsupportedError`, as the
+  frozen formats cannot say so.
+
+- **`QuantumSystemMismatchError` between two quantum systems of one name says
+  what differs.** A kernel compiled for `transmon_surface17` with a control
+  system and called with qudits of a `transmon_surface17` without one said
+  "compiled for quantum system 'transmon_surface17' and got qudits of
+  'transmon_surface17'". It now names the difference (their layouts, their
+  qudits, couplings or calibration, or their control systems, down to the
+  first field that differs) and the fix: take the qudits from the quantum
+  system the kernel is compiled for. `QuantumSystem.coupling` says the same
+  of a qudit of another system of its name. The check is as strict as before.
+
+- **`get_calibration(gate)` is the one way to read a calibration, and
+  `replace(calibrations=...)` changes only the gates it names.** A qudit,
+  a coupling and a drive line have no `calibrations` view: read a qudit's
+  or a coupling's with `get_calibration(gate)`, which gives what is
+  published and derives the rest (on `transmon_surface17` an `X` published
+  without an amplitude reads with the pi amplitude its drive gives), and a
+  line's in a kernel with `line.get_calibration(gate)`.
+  `q.replace(calibrations={pulse.gates.READOUT: r})` changes the readout
+  and keeps every other calibration exactly as stored (an unpublished
+  amplitude stays derived); a gate mapped to `None` is dropped, and
+  dropping one that is not published changes nothing. `Coupling.replace`
+  does the same. `replace(calibrations={})` therefore now changes nothing;
+  to clear a set, map each of its gates to `None`. A gate dropped and set
+  again goes back to its place, and what a calibration made of a qudit or
+  coupling (its tuning, its charge coupling) stays with the changed set.
+  The constructors' `calibrations=` is still the whole set, and system
+  files hold calibrations as before.
+
+- **`sync()` of one line does nothing.** A line is already in step with
+  itself, so `sync(d)`, `sync([d])` and generic code such as
+  `sync(*[get_drive_line(q) for q in qudits])` given one qudit compile and
+  emit no `pulse.sync`; before, they were a `CompilationError`. `sync()`
+  with no lines is still an error, and so is a line passed twice
+  (`sync(d, d)`). The `pulse.sync` verifier accepts one line too and
+  refuses only a sync of none; MLIR read from text or bytecode
+  (`pulse.load`, calibration definitions of a system file) has each
+  one-line sync erased as it is read, so it schedules and exports as the kernel does, with no
+  sync record.
+- **Trajectories on a small coupled register take one dense product per
+  step.** On a register of at most 128 levels whose mode-by-mode products
+  take at least `dim * dim` multiplications per column (two modes with a
+  coupling, such as a storage and a buffer), the trajectory stepper also
+  holds `H_eff` as dense matrices, forms it once per coefficient set of an
+  RK4 step and applies it in one matrix product wherever that, the forming
+  included, takes no more multiplications than the products mode by mode.
+  A detuned two-photon exchange of 8 x 3 levels takes one matrix product
+  per slope in place of nine; the results agree to rounding.
+- **`pulse.simulate_map` evolves its states together.** The L**2 states a
+  map is built from run through one run of the CPU stepper, stacked along a
+  batch axis, instead of one `simulate` each: the program is lowered and its
+  Hamiltonians formed once, and each RK4 step or kept map acts on all the
+  states at once. The map is the same to rounding. A program that measures,
+  calls functions or takes expectations, a model that simulates by
+  trajectories, and the GPU backend still run the states one at a time.
+
 - **RK4 on the density matrix takes fewer array operations a step.** A
   register too large for a kept map (more than 4 levels in all) steps its
   driven stretches with RK4 on the state; each Lindbladian there is now
@@ -2125,11 +2229,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   from: `transmon_surface17`, `transmon_lattice`, `available_quantum_systems`,
   `register_quantum_system` and `UnknownQuantumSystemError` left it, as
   `cat_chain` left `quantum_systems.cat` and `atom_array` left
-  `quantum_systems.neutral_atom`, with no aliases; reading one of them as an
-  attribute of its old module raises an `AttributeError` that names its place
-  in `pulse.systems` and its name form (a `from ... import` of it raises
-  Python's plain `ImportError`). `transmon_lattice` takes only the arguments its name
-  does: the keywords `base_frequency_hz`, `frequency_range_hz`,
+  `quantum_systems.neutral_atom`, with no aliases; looking one of the first
+  five up in `quantum_systems` raises an `AttributeError` that names its place
+  in `pulse.systems` and its name form, and `cat_chain` or `atom_array` read
+  from its old module raises Python's plain `AttributeError`.
+  `transmon_lattice` takes only the arguments its name does: the keywords `base_frequency_hz`, `frequency_range_hz`,
   `anharmonicity_hz`, `coupling_strength_hz`, `t1_us` and `t2_star_us` are
   gone (build a lattice of other values with
   `pulse.quantum_system(name=..., qudits=...)` or `qs.replace(...)`), and
@@ -2182,6 +2286,70 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `ControlSystem` reprs are, so a field added later is covered, and
   `eval(repr(x)) == x` holds where the fields' own reprs allow. Equality,
   hashing and pickling are unchanged (#892).
+- **IQ points come from a time-domain receiver.** A call that takes IQ
+  points gets the resonator's field as the readout's own envelope drives
+  it, sampled per cycle: it rings up while the pulse drives it and down after,
+  and the receiver integrates what it hears over the window. A readout's
+  window starts with its pulse and lasts the `READOUT` calibration's
+  `integration_ns` (else the pulse's length); an `acquire`'s starts at its
+  offset from its probe and integrates against the conjugate of its
+  weights, whose size scales the point and its noise alike. A short readout
+  loses signal to ring-up: a 300 ns square readout of a resonator of
+  linewidth 6.3 MHz keeps 76% of the steady state's separation of `|0>` and
+  `|1>`, and a window longer than the readout now integrates the ring-down
+  in place of a steady field. With `"model_with_decay"`, a qubit that
+  relaxed in the window, counted once as before, holds the field of each
+  level it passed through until it changed, and that field rings towards
+  the next level's. Each point draws the same random numbers as before.
+- **`DispersiveReadout` takes the receiver's `phase_rad` and `delay_ns`.**
+  `phase_rad` turns every IQ point; `delay_ns`, the output line's
+  electrical delay, starts the signal that late in the window (an
+  `acquire` whose window starts that much later hears it all) and turns a
+  tone `f` away from the resonator by a further `+2 pi f delay_ns` (the
+  sense in which the resonator's own phase turns with the tone). Both
+  are 0 by default, checked (finite, and the delay 0 or more), written to
+  system files and reached by `Drift`.
+- **A readout's loss and amplifier chain set its efficiency and IQ scale.**
+  `DispersiveReadout` takes `loss_db`, the loss before the first
+  amplifier, and `amplifiers`, a list of `Amplifier(gain_db=...,
+  noise_temperature_k=...)` stages, first stage first. The chain's added
+  noise follows Friis's formula, so a TWPA of 20 dB at 0.3 K before a HEMT
+  of 40 dB at 3 K behind 1 dB of loss gives an efficiency of 0.262 at
+  6.77 GHz, and the same chain with the TWPA's pump off 0.037. IQ points of
+  a readout with a chain are in the chain's output units: the signal
+  through the loss and the noise, times the chain's voltage gain.
+  `efficiency` is now `None` by default, which is 0.5 without a chain (a
+  `Drift` law on it starts there); stating it beside a chain is an error.
+  Without a chain, `loss_db` lowers the efficiency by its transmission.
+  `Drift` reaches each stage as `"readout": {"amplifiers": {0: {"gain_db":
+  law}}}`, so a TWPA's pump dropping out is a drift of its gain to 0 dB.
+  System files write the chain as a list of objects.
+- **The photons a readout holds are the device's: `ReadoutPulse` loses
+  `photon_number`.** `DispersiveReadout(photons_at_unit_amplitude=...)`
+  states the photons a readout of envelope 1 holds midway between the
+  pulled frequencies; a readout of amplitude `a` holds that times `a**2`.
+  Left out, it is `4 / A**2` of the `READOUT` calibration's amplitude `A`
+  (1.0 when it publishes none), so a readout at the calibrated amplitude
+  holds the 4 photons it held before. A readout at another amplitude on a
+  system that publishes no `READOUT` amplitude now holds fewer or more:
+  on `transmon_surface17`, a readout at 0.05 holds 0.01 photons where it
+  held 4. IQ points and readout crosstalk both follow it, and `Drift`
+  moves it (a law on it left out starts from the derived value), as the
+  line's attenuation drifts. `ReadoutPulse(photon_number=...)` is an
+  `InvalidTypeError` (a `TypeError`) that gives the conversion, a system
+  file whose `READOUT` entry states `photon_number` is refused with the
+  conversion `photons_at_unit_amplitude = photon_number / amplitude**2`,
+  and a `Drift` law under a qudit's `"calibrations"` is refused with a
+  message that says what drifts instead. A `ReadoutPulse` pickled before this release does not load.
+  To convert, move the number from the pulse to the qudit's readout:
+  `ReadoutPulse(amplitude=a, photon_number=n, ...)` becomes
+  `ReadoutPulse(amplitude=a, ...)` with
+  `DispersiveReadout(photons_at_unit_amplitude=n / a**2, ...)` (in a
+  system file, delete `photon_number` from the `READOUT` entry and add
+  `photons_at_unit_amplitude` to the qudit's `readout`). A pulse that
+  stated no `amplitude` held `n` photons at any amplitude; give
+  `n / a**2` for the amplitude `a` its readouts drive at. The default, 4
+  photons at the calibrated amplitude, needs no change.
 - **`qs.qudits` prints a readable repr.** It reads `<17 qudits of
   transmon_surface17>` (`<0 qudits>` for a system with none), one line for any
   number of qudits, in place of Python's default `object at` text.
@@ -3162,6 +3330,30 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **Lattice names explain invalid counts and topologies.** `transmon_lattice`
+  requires a positive count in ASCII digits without leading zeroes, explains
+  an empty topology, and rejects rings with fewer than three qudits before
+  constructing couplings, including calls through `systems.transmon_lattice` (#951).
+- **`pulse.simulate` rejects a negative `t_end` before scheduling.** `t_end=-5`
+  and `t_end=-5 * pulse.ns` now raise `InvalidValueError: t_end must be a time
+  of 0 or more, got -5 ns` instead of a late error that named a `t_start`
+  parameter `simulate` does not take. `t_end=0` still simulates (#956).
+
+- **`UnitError` derives from `PulseError` and `TypeError`.** Arithmetic that
+  mixes a time with a bare number (such as `20 * pulse.ns + 3`) is now caught
+  by `except pulse.PulseError` as well as `except TypeError` (#781).
+- **A call in a loop in an arm of a branch on another controller's readout
+  waits for the outcome on the controllers it plays on.** Under `alap`, a
+  loaded function whose calls of a definition on lines of two controllers
+  sat in loops in such an arm fell back to the `asap` schedule: the loop's
+  rounds told the branch the call's start, not where it first needs each
+  controller's line. A readout after the branch then started where the
+  outcome arrived (66) instead of at the end of the program (244). A call
+  in an arm that changes a tone (an `rz` as a tone change alone, or a phase
+  shift before the pulse it turns) also changed the tone before the outcome
+  reached that tone's controller, in a loop or not; it now waits, as the
+  same change written in place does.
+
 - **A simulated readout counts the relaxation in its window once.** A
   simulation takes a readout's true level at the end of its window,
   relaxation in it included, and IQ points were drawn at that level: under
@@ -3318,6 +3510,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   as they are without fills; a fill that does something refused gets the
   `CompilationError` that names it.
 
+- **A `probe` and its `acquire` feed a call that takes IQ points.** The
+  readout model read the acquisition's offset as its pulse and refused the
+  call; it now takes the probe's pulse and the acquisition's window and
+  weights. A readout of `custom_samples` gives IQ points too.
 - **The docstrings of `drive`, `readout`, `shift_phase` and `set_phase`, and
   the error for a `drive` or `readout` with the wrong number of positional
   arguments, use the API's words.** They said "play" for the drive and

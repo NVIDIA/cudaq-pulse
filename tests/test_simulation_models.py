@@ -215,8 +215,9 @@ def test_a_transmon_model_is_an_oscillator_model():
     for model in (OscillatorModel(), OscillatorModel(levels={0: 12, 2: 2})):
         moved = pickle.loads(pickle.dumps(model))
         assert type(moved) is OscillatorModel and moved == model
-    with pytest.raises(pulse.InvalidValueError, match="OscillatorModel is none of them"):
-        _target(OscillatorModel).as_dict()
+    data = _target(OscillatorModel).as_dict()
+    assert data["model"] == {"kind": "oscillator"}
+    assert pulse.QuantumSystem.from_dict(data).model == OscillatorModel()
 
 
 def test_the_oscillator_model_is_a_public_name_of_quantum_systems():

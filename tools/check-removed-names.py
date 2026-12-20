@@ -52,6 +52,7 @@ _WORDS = {
     "parameter_drift": "Drift(laws, seed=...) and drift(qs, age)",
     "parameter_drift_seed": "Drift(laws, seed=...)",
     "parameter_drift_time": "the age passed to drift(qs, age)",
+    "RUNTIME_FRAME_UPDATE": "RUNTIME_FREQUENCY and RUNTIME_PHASE",
 }
 _PATTERNS = [
     (re.compile(rf"(?<![\w-]){re.escape(old)}(?![\w-])"), old, new) for old, new in _WORDS.items()

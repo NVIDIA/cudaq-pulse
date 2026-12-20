@@ -346,8 +346,8 @@ there is an undelayed line.
    * - ``calibrations``
      - ``None``
      - ``DriveLine`` only: calibrated pulses by gate, as a qudit's, which
-       ``line.get_calibration(gate)`` gives; a gate given alone is of the
-       line's transition.
+       ``line.get_calibration(gate)`` gives in a kernel (the line has no
+       other view of them); a gate given alone is of the line's transition.
 
 .. _control-systems-line-output:
 

@@ -24,7 +24,7 @@ no other line is the program it is on such a system."""
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from . import _system
@@ -76,17 +76,6 @@ class _Extras:
     def amplitude_scale_rad_per_ns(self: Any) -> float | None:
         return cast("float | None", self._extras[2])
 
-    @property
-    def calibrations(self: Any) -> Mapping[Any, Any]:
-        found = self._extras[3]
-        if not found:
-            from types import MappingProxyType
-
-            return MappingProxyType({})
-        from .quantum_systems.base import _by_gate
-
-        return _by_gate(found)
-
     def __eq__(self: Any, other: Any) -> bool:
         if other.__class__ is not self.__class__:
             return NotImplemented
@@ -110,7 +99,9 @@ class _Extras:
         if scale is not None:
             said += f", amplitude_scale_rad_per_ns={scale!r}"
         if calibrations:
-            said += f", calibrations={dict(self.calibrations)!r}"
+            from .quantum_systems.base import _by_gate
+
+            said += f", calibrations={dict(_by_gate(calibrations))!r}"
         return f"{text[:-1]}{said})"
 
     def __reduce__(self: Any) -> tuple[Any, ...]:

@@ -295,6 +295,11 @@ def _described_lattice(qudit_count: int, *, topology: str = "linear") -> _Descri
         raise InvalidTypeError(f"qudit_count must be an int, got {qudit_count!r}")
     if qudit_count < 1:
         raise InvalidValueError(f"qudit_count must be >= 1, got {qudit_count}")
+    if topology == "ring" and qudit_count < 3:
+        raise InvalidValueError(
+            f"a ring needs 3 or more qudits, got {qudit_count}; "
+            f"use transmon_lattice:{qudit_count} for a chain"
+        )
     base_frequency_hz = 5.0e9
     frequency_range_hz = 100e6
 

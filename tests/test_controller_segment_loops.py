@@ -143,6 +143,8 @@ def _lowered(kernel: Any, schedule: str, **options: Any) -> Any:
     return pulse.compile(kernel, schedule=schedule, unroll_threshold=0, **options).lower(Q[0], Q[1])
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["asap-valued"])
 @pytest.mark.parametrize("name", list(_rounds(1)))
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp"])
 def test_a_summarizing_walk_of_segment_loops_has_every_iteration_s_events(name, schedule):
@@ -180,6 +182,7 @@ def _loops(events: list[Any]) -> list[Any]:
     return found
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("name", list(_rounds(1)))
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp"])
 def test_the_structured_export_keeps_an_segment_loop_rolled_and_unrolls_to_every_iteration(

@@ -66,10 +66,10 @@ def _no_argument(name: str, factory: Callable[[], Any]) -> QuantumSystemFactory:
 
 def _lattice(name: str, factory: Callable[..., Any]) -> QuantumSystemFactory:
     def make(arg: str | None) -> Any:
-        if arg is not None and arg.isdigit():
-            return factory(int(arg))
-        count, _, topology = (arg or "").partition(":")
-        if not count.isdigit():
+        count, colon, topology = (arg or "").partition(":")
+        if not (
+            count.isascii() and count.isdigit() and count == str(int(count)) and int(count) >= 1
+        ):
             if count:
                 raise InvalidValueError(
                     f"quantum system {name!r} takes a qudit count of 1 or more, got {count!r}; "
@@ -78,7 +78,12 @@ def _lattice(name: str, factory: Callable[..., Any]) -> QuantumSystemFactory:
             raise InvalidValueError(
                 f"quantum system {name!r} needs a qudit count, e.g. {name}:4 or {name}:4:ring"
             )
-        return factory(int(count), topology=topology)
+        if colon and not topology:
+            raise InvalidValueError(
+                f"quantum system {name!r} has an empty topology after the second colon; "
+                "use 'linear', 'ring', or 'grid'"
+            )
+        return factory(int(count), topology=topology) if colon else factory(int(count))
 
     return make
 

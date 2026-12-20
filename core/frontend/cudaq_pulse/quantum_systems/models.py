@@ -134,6 +134,12 @@ class SimulationModel:
             return transitions(self, qudit, levels, found)
         return found
 
+    def _keeps_iq(self, compiled: Any, target: Any, levels: Any) -> bool:
+        """Whether simulating *compiled* with this model keeps what
+        ``result.iq`` draws from (``simulate(..., iq=True)``): the dense
+        simulation does, and a model that simulates otherwise does not."""
+        return False
+
     def _simulate(self, *args: Any, **options: Any) -> SimulationResult:
         raise UnsupportedError(
             f"{type(self).__name__} has no simulator; this system compiles and "
@@ -169,6 +175,9 @@ class OscillatorModel(SimulationModel):
         if alpha is None:
             alpha = 0.0
         return [k * f01 + k * (k - 1) / 2 * alpha for k in range(levels)]
+
+    def _keeps_iq(self, compiled: Any, target: Any, levels: Any) -> bool:
+        return True
 
     def _simulate(self, *args: Any, **options: Any) -> SimulationResult:
         from ..runtime.simulate import _simulate_compiled

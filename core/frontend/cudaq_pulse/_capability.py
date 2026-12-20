@@ -21,8 +21,9 @@ class Capability(enum.StrEnum):
     fixed when the program compiles, one a call binds, and one computed
     while the QPU runs; ``sync`` lines; ``call`` a classical function and
     take its ``answer``; ``branch`` on an outcome or an answer;
-    ``runtime_frame_update`` a tone's frequency or phase from a value
-    computed while the QPU runs; ``forward_outcome`` of one of its readouts
+    ``runtime_frequency``: set a tone's frequency from a value computed
+    while the QPU runs; ``runtime_phase``: likewise for a tone's phase;
+    ``forward_outcome`` of one of its readouts
     to another controller, which branches on it; ``loop``: run a rolled
     loop itself, holding its body once. A controller without ``loop`` plays
     a rolled loop unrolled, so each iteration counts against its
@@ -38,6 +39,7 @@ class Capability(enum.StrEnum):
     CALL = "call"
     ANSWER = "answer"
     BRANCH = "branch"
-    RUNTIME_FRAME_UPDATE = "runtime_frame_update"
+    RUNTIME_FREQUENCY = "runtime_frequency"
+    RUNTIME_PHASE = "runtime_phase"
     FORWARD_OUTCOME = "forward_outcome"
     LOOP = "loop"

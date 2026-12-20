@@ -268,6 +268,7 @@ def _calls(lowered):
     return [(c.controller, c.submit_cycles, c.due_cycles) for c in lowered.classical_report()]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp"])
 @pytest.mark.parametrize(
     "form",

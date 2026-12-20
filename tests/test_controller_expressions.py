@@ -907,6 +907,7 @@ def _traced_condition(condition: str, version: int) -> dict:
     return found
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("version", [1, 2])
 @pytest.mark.parametrize("condition", _TRACED)
 def test_a_traced_condition_exports_the_branch_python_takes(condition, version):

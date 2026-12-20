@@ -313,6 +313,7 @@ GIVEN = {
 }
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", ["asap", "alap"])
 @pytest.mark.parametrize("case", sorted(GIVEN))
 def test_a_kernel_with_its_own_schedule_given_an_outcome_makes_its_requests(case, policy):

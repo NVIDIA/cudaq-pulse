@@ -249,6 +249,7 @@ def test_the_callee_takes_its_coupling_lines_after_the_qudits_lines():
     assert flux == [(2, 16, 24), (3, 16, 24)]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("machine", MACHINES)
 @pytest.mark.parametrize("policy", ("asap", "rcp"))
 def test_a_program_that_calls_a_flux_cz_is_the_kernel_with_it_in_place(policy, machine):
@@ -259,6 +260,7 @@ def test_a_program_that_calls_a_flux_cz_is_the_kernel_with_it_in_place(policy, m
     assert seen(loaded(control, policy)) == seen(compiled(control, policy))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("machine", MACHINES)
 @pytest.mark.parametrize("policy", ("alap", "alap_rcp"))
 def test_a_call_of_a_flux_cz_is_placed_late_as_one_block(policy, machine):
@@ -718,6 +720,7 @@ def _rows(program) -> list:
     )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(("step", "drive_ns"), [(8, 0.0), (8, 0.5), (4, 0.0)])
 @pytest.mark.parametrize("policy", POLICIES)
 def test_calls_off_a_coupling_lines_timestep_start_on_their_own_lines(policy, step, drive_ns):

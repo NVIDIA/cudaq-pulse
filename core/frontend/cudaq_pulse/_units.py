@@ -25,7 +25,7 @@ import sys
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, NoReturn, SupportsIndex
 
-from ._errors import InvalidTypeError, InvalidValueError, _hide
+from ._errors import InvalidTypeError, InvalidValueError, PulseError, _hide
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -117,7 +117,7 @@ def _is_array(value: Any) -> bool:
     return numpy is not None and isinstance(value, numpy.ndarray)
 
 
-class UnitError(TypeError):
+class UnitError(PulseError, TypeError):
     """Arithmetic that mixes a time with a number of cycles, or makes
     something other than a time."""
 

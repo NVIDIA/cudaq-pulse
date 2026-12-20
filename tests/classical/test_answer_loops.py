@@ -645,6 +645,7 @@ def test_simulating_a_long_loop_of_calls_schedules_each_answer_in_a_window(sched
     assert largest[64] == largest[8] < 16, largest
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("variant", ("variable", "blocking", "detuned"))
 @pytest.mark.parametrize("schedule", POLICIES)
 def test_a_long_loop_of_calls_simulates_as_when_the_whole_program_is_bound_each_time(
@@ -712,6 +713,8 @@ def test_emulating_a_long_loop_of_calls_binds_each_answer_in_a_window(schedule, 
     assert largest[64] == largest[8] < 16, largest
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["asap-detuned"])
 @pytest.mark.parametrize("variant", ("variable", "blocking", "detuned"))
 @pytest.mark.parametrize("schedule", POLICIES)
 def test_a_long_loop_of_calls_emulates_as_when_the_whole_program_is_bound_each_time(
@@ -1412,6 +1415,7 @@ _LOOPS_ON_ONE_LINK = (
 # its last iteration would: the next loop's first requests wait for the ones
 # still in flight, as written out. Loops over one name too, as `for _ in`
 # loops one after another are written.
+@pytest.mark.each_value
 @pytest.mark.parametrize("name", (None, "_"), ids=("own_names", "one_name"))
 @pytest.mark.parametrize("schedule", POLICIES)
 def test_loops_one_after_another_on_a_link_play_as_unrolled_within_its_slots(schedule, name):

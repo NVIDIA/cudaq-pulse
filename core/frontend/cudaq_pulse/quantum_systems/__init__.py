@@ -16,6 +16,7 @@ from .._errors import _hide
 # cudaq_pulse.systems: the first transmon system built does not pay for it.
 from . import transmon  # noqa: F401
 from .base import (
+    Amplifier,
     Coupling,
     DispersiveReadout,
     DragPulse,
@@ -41,6 +42,7 @@ __all__ = [
     "Offset",
     "Readout",
     "DispersiveReadout",
+    "Amplifier",
     "Drive",
     "MicrowaveDrive",
     "Coupling",

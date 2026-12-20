@@ -277,6 +277,7 @@ def with_calls(text: str, timed: bool) -> str:
     return text.replace("  func.func @main(", GATE + "  func.func @main(", 1)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("machine", MACHINES)
 @pytest.mark.parametrize("policy", POLICIES)
 def test_calls_beside_a_coupling_line_are_written_out_and_delayed(policy, machine):
@@ -502,6 +503,39 @@ def test_the_map_of_a_program_that_holds_a_coupling_line_is_its_simulation(kerne
         np.abs(mapped(np.outer(psi, psi.conj())) - seen_from @ rho @ seen_from.conj().T).max()
         <= 1e-9
     )
+
+
+def test_the_map_of_a_program_that_holds_a_coupling_line_evolves_its_states_together(
+    monkeypatch,
+):
+    """The coupling line's backend (runtime/_coupled.py) evolves the 36
+    states of the map as one batch, and the map is as one at a time."""
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    control, _ = machines("coupling_line_delayed")
+    compiled = compiled_on(KERNELS["in_place"], control, "asap")
+    levels = {0: 3, 1: 2}
+    batched = simulate_module._batched
+    backends: list[tuple[int, object]] = []
+
+    def counted(batch, *args, **kwargs):
+        backends.append((len(batch.states), kwargs["cpu_backend"]))
+        return batched(batch, *args, **kwargs)
+
+    def refused(*_, **__):
+        raise simulate_module._UnbatchedError
+
+    with monkeypatch.context() as m:
+        m.setattr(simulate_module, "_batched", counted)
+        together = pulse.simulate_map(compiled, levels=levels)
+    # The lowering every other program takes refuses it first, before its
+    # backend evolves anything; the coupling line's backend then runs it.
+    assert {size for size, _ in backends} == {36}
+    assert backends[-1][1] is not simulate_module._CpuBackend
+    with monkeypatch.context() as m:
+        m.setattr(simulate_module, "_batched", refused)
+        alone = pulse.simulate_map(compiled, levels=levels)
+    assert np.abs(together.superoperator - alone.superoperator).max() <= 1e-12
 
 
 def test_a_tuning_pulse_at_baseband_loads_and_maps_as_compiled():

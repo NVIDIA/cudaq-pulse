@@ -108,6 +108,7 @@ def _shaped(shape: str, n: float | None = None):
 SHAPES = ("square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square")
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_waveform_length_is_scheduled_again_as_a_fresh_compile(policy, shape):
@@ -229,6 +230,7 @@ def _rounds(kept: bool, n: float | None = None):
     return rounds
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("kept", (True, False), ids=("kept_loop", "written_out"))
 @pytest.mark.parametrize("policy", POLICIES)
 def test_rounds_follow_a_new_waveform_length(policy, kept):
@@ -290,6 +292,8 @@ def _two(wait_length: bool, n: float | None = None):
     return two
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["asap-wait"])
 @pytest.mark.parametrize("wait_length", (False, True), ids=("waveform", "wait"))
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_call_past_a_limit_is_placed_by_the_limits_as_a_fresh_compile(policy, wait_length):
@@ -533,6 +537,7 @@ def _reused_cases():
     return cases
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("case", range(len(SHAPES) + 9))
 def test_a_call_that_keeps_the_schedule_has_the_text_of_one_that_makes_it(case, policy):
@@ -682,6 +687,7 @@ def _call(compiled, first, way, gap, amplitude):
     return first.generic.bind([gap, amplitude])
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("way", ["lower", "rebind", "bind"])
 @pytest.mark.parametrize("policy", POLICIES)
 def test_calls_on_a_control_system_without_controllers_are_those_of_a_fresh_compile(policy, way):
@@ -785,6 +791,7 @@ def _offset_kernel(waveform: bool):
     return shifted
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("waveform", [True, False], ids=["waveform", "wait"])
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_frequency_offset_past_the_limit_is_refused_every_way(policy, waveform):
@@ -859,6 +866,7 @@ def _outcome(call):
         return str(error)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("case", list(_LINE_CASES))
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_limit_a_drive_line_states_is_checked_at_every_call(policy, case):

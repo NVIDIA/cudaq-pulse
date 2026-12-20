@@ -1087,13 +1087,7 @@ def _sync_lines(fname: str, call_args: list[Any]) -> list[IRValue]:
         add(value, f"argument {i + 1}")
     if not lines:
         raise CompilationError(
-            f"{fname}() got no lines; it aligns two or more lines, as in {fname}(d, r)",
-            code="wrong_argument",
-        )
-    if len(lines) == 1:
-        raise CompilationError(
-            f"{fname}() got one line, which has no other line to align with; pass two "
-            f"or more lines, as in {fname}(d, r), or remove the call",
+            f"{fname}() got no lines; it aligns one or more lines, as in {fname}(d, r)",
             code="wrong_argument",
         )
     if len({id(v) for v in lines}) != len(lines):
@@ -4406,6 +4400,9 @@ class PulseIREmitter:
 
         if value_count == -1:
             call_args = _sync_lines(fname, call_args)
+            if len(call_args) == 1:
+                # One line is already in step with itself: nothing to emit.
+                return ()
             operands = tuple(call_args)
             attrs: dict[str, Any] = {}
             out_types = tuple(v.vtype for v in operands) if rtypes is None else rtypes

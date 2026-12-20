@@ -100,6 +100,8 @@ def _traced(change: str, place: str) -> str:
     return lowered.mlir() + "\n".join(repr(e) for e in lowered.schedule)
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["*=-in a loop between ifs", "pop-in a loop between ifs"])
 @pytest.mark.parametrize("place", list(_PLACES))
 @pytest.mark.parametrize("way", list(_WAYS))
 def test_a_list_changed_in_place_traces_as_a_new_one(way, place):

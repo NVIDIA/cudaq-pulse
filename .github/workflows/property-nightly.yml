@@ -19,7 +19,9 @@
 # and a push to main levels 0 to 2, and on macOS with Python 3.13 to 3.15,
 # which ci.yml leaves to this run. Two more
 # jobs run the suite under a hash seed each, drawn for the run and logged.
-# The coverage job reports the coverage of the Python package.
+# The coverage job reports the coverage of the Python package. The
+# installed-wheel jobs run every level of the CPU suite against an installed
+# wheel on Linux and on macOS, which wheels.yml tests at level 0 only.
 #
 # A scheduled run that fails opens the issue "The nightly run fails", or
 # comments on it while it is open, and the next scheduled run that passes
@@ -332,6 +334,84 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # The CPU suite at every level against installed wheels: wheels.yml tests
+  # each wheel it builds at level 0, within its time limit, and this run
+  # tests one Linux and one macOS wheel (CPython 3.12) at every level. Each
+  # is built here as wheels.yml builds it, without cibuildwheel's tests, and
+  # installed with the cudaq-pulse-tools wheel built beside it.
+  installed-wheel-build:
+    name: installed wheel, build (${{ matrix.platform }}, cp312)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      CIBW_BUILD: cp312-*
+      CIBW_TEST_SKIP: "*"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: macos-aarch64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/mlir-toolchain
+        with:
+          unpack: ${{ runner.os == 'macOS' }}
+
+      - name: Build the cudaq-pulse-tools wheel
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+        with:
+          package-dir: packaging/cudaq-pulse-tools
+          output-dir: tools-wheelhouse
+
+      - name: Build the cudaq-pulse wheel
+        uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3.5
+
+      - name: Both wheels in one directory
+        run: cp tools-wheelhouse/*.whl wheelhouse/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-wheels-${{ matrix.platform }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  # Each wheel's tests in four parts (tests/_shard.py), side by side.
+  installed-wheel-test:
+    name: installed wheel, test (${{ matrix.os.platform }}, cp312, part ${{ matrix.part }})
+    needs: installed-wheel-build
+    runs-on: ${{ matrix.os.runner }}
+    timeout-minutes: 90
+    env:
+      PARTS: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: macos-aarch64, runner: macos-15 }
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-wheels-${{ matrix.os.platform }}
+          path: wheelhouse
+
+      - name: Install and test cudaq-pulse, every level
+        env:
+          PART: ${{ matrix.part }}
+        run: bash tools/ci/install-test.sh --python python3 --shard "$PART/$PARTS" base
+
   # One issue for the nightly run, found by its title. A scheduled run in
   # which a job failed or was cancelled opens it, or comments on it while it
   # is open, with the jobs and a link to the run; the next scheduled run
@@ -343,7 +423,7 @@ jobs:
   nightly-issue:
     name: nightly issue
     if: ${{ always() && github.event_name == 'schedule' && github.repository == 'NVIDIA/cudaq-pulse' }}
-    needs: [hypothesis, test, seeds, hash-seeds, test-free-threaded]
+    needs: [hypothesis, test, seeds, hash-seeds, test-free-threaded, installed-wheel-build, installed-wheel-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
