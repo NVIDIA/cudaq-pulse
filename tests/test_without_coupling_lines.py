@@ -219,6 +219,7 @@ def test_the_flux_cz_without_its_coupling_lines_is_its_other_events():
     assert "parameters" not in twin.export_to_controller(version=2)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("machine", cz.MACHINES)
 @pytest.mark.parametrize("policy", POLICIES)
 def test_the_flux_cz_on_each_control_system_and_policy(policy, machine):
@@ -319,6 +320,7 @@ def _fine_control(coupler_ns: float, tuning_ns: float, drive_ns: float) -> Contr
     )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     "delays",
     [(1.5, 0.0, 0.0), (2.0, 1.0, 0.5), (0.2, 0.0, 0.0), (2.25, 0.3, 0.2)],

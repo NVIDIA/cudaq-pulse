@@ -85,6 +85,7 @@ def two_readouts(qs):
     readout(r, square(400, 0.05))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("latency", [0, 400])
 def test_a_pulse_on_a_tone_a_branch_changed_waits_for_the_latency(latency, policy):
@@ -469,6 +470,7 @@ ANSWER_THEN_SYNC = {
 }
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", ["asap", "alap", "rcp", "alap_rcp"])
 @pytest.mark.parametrize("system", ["one", "two"])
 def test_an_answer_ends_by_the_last_end_as_a_pulse_does(system, policy):
@@ -498,6 +500,7 @@ def _answer_then_sync_loop(threshold):
     return answer_then_sync_loop
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("threshold", [0, 10**6])
 @pytest.mark.parametrize(
     ("system", "policy", "before", "now"),

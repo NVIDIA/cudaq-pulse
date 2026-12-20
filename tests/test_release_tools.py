@@ -176,6 +176,22 @@ def test_limited_api_syntax_check_removes_flags(flag, value):
     ]
 
 
+@pytest.mark.parametrize("launcher", [["ccache"], ["/opt/bin/sccache"], ["ccache", "ccache"]])
+def test_limited_api_syntax_check_runs_the_compiler_without_its_launcher(launcher):
+    # CI's build legs compile through ccache; the jobs that check have not
+    # installed it.
+    tool = _load("check-limited-api")
+    command = [*launcher, "/usr/bin/c++", "-DFOO", "-c", "src.cpp"]
+
+    assert tool.syntax_check(command, "0x030C0000") == [
+        "/usr/bin/c++",
+        "-DFOO",
+        "src.cpp",
+        "-fsyntax-only",
+        "-DPy_LIMITED_API=0x030C0000",
+    ]
+
+
 def test_limited_api_names_a_build_directory_without_a_cmake_cache(tmp_path, monkeypatch, capsys):
     tool = _load("check-limited-api")
     build = tmp_path / "missing"

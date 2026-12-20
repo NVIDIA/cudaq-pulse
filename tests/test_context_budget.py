@@ -72,6 +72,7 @@ def test_one_module_per_context(monkeypatch):
     assert _created() - before == 4
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("value", ["0", "-5", "12x", "1.5", " 8", "+8", "2000000000000", "lots"])
 @pytest.mark.parametrize("name", [MODULES, WORDS])
 def test_invalid_values_are_rejected_clearly(monkeypatch, name, value):

@@ -31,6 +31,7 @@ import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse.kernel._host_helpers import changes_nothing
 
+from tests import _pairwise
 from tests._handles import Q
 
 _ENV = "CUDAQ_PULSE_TEST_HELPER_CALLS"
@@ -1141,14 +1142,22 @@ def test_a_helper_gives_the_same_program_rolled_and_written_out(case):
 
 
 @pytest.mark.level2
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["a bound method-nested"])
 @pytest.mark.parametrize("kernel", ["twice", "nested", "carried"])
 @pytest.mark.parametrize("case", _BASE, ids=_ids(_BASE))
 def test_a_helper_gives_the_same_program_in_other_loops(case, kernel):
     _check(case, kernel)
 
 
+# Each helper through one of the wrappers, each wrapper around some of the
+# helpers (tests/_pairwise.py); --full-products runs every helper through
+# every wrapper.
+_WRAPPED_EACH = _pairwise.each_value(_WRAPPED, lambda case: case.name.rsplit(", ", 1))
+
+
 @pytest.mark.level2
-@pytest.mark.parametrize("case", _WRAPPED, ids=_ids(_WRAPPED))
+@pytest.mark.parametrize("case", _WRAPPED_EACH, ids=_ids(_WRAPPED_EACH))
 def test_a_helper_reached_through_another_gives_the_same_program(case):
     assert _check(case) is case.known
 

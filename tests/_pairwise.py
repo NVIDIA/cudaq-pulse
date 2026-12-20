@@ -18,6 +18,13 @@ Two ways to ask for it:
 * ``select(cases, key, keep)`` for a list of cases built as a product:
   *key* gives the factors of a case.
 
+A product of two factors gains nothing from all pairs: each of its
+combinations is a pair. ``@pytest.mark.each_value`` (two factors or more)
+and ``each_value(cases, key, keep)`` run only the combinations that
+``cover_values`` picks: every value of every factor in at least one of
+them, and the cases in *keep* beside them. A pair of factors whose
+combinations the code reads together keeps its full product.
+
 ``pytest --full-products`` runs every combination, as before the cut.
 
 Only the standard library is imported here and nothing of the package: the
@@ -49,42 +56,62 @@ def cover_pairs(rows: Sequence[Sequence[Hashable]], seeds: Iterable[int] = ()) -
     is the one that adds the most pairs not yet held, the earliest on a
     tie, so the same rows give the same answer everywhere.
     """
-    width = len(rows[0]) if rows else 0
-    if any(len(row) != width for row in rows):
-        raise ValueError("every row needs a value for each factor")
+    width = _width(rows)
     if width < 2:
         # One factor has no pairs: each of its values is a case of its own.
         return list(range(len(rows)))
-    ids: dict[tuple[int, Hashable, int, Hashable], int] = {}
-    pairs_of: list[list[int]] = []
-    for row in rows:
-        pairs = []
-        for i in range(width):
-            for j in range(i + 1, width):
-                pairs.append(ids.setdefault((i, row[i], j, row[j]), len(ids)))
-        pairs_of.append(pairs)
-    open_pairs = [True] * len(ids)
-    gain = [len(set(pairs)) for pairs in pairs_of]
+    return _cover(
+        [
+            [(i, row[i], j, row[j]) for i in range(width) for j in range(i + 1, width)]
+            for row in rows
+        ],
+        seeds,
+    )
+
+
+def cover_values(rows: Sequence[Sequence[Hashable]], seeds: Iterable[int] = ()) -> list[int]:
+    """The indices, in order, of rows that hold every value each factor
+    takes in *rows*: *seeds* first, then greedily as ``cover_pairs``. Of a
+    full product, as many rows as its largest factor has values."""
+    width = _width(rows)
+    return _cover([[(i, row[i]) for i in range(width)] for row in rows], seeds)
+
+
+def _width(rows: Sequence[Sequence[Hashable]]) -> int:
+    width = len(rows[0]) if rows else 0
+    if any(len(row) != width for row in rows):
+        raise ValueError("every row needs a value for each factor")
+    return width
+
+
+def _cover(held: Sequence[Sequence[Hashable]], seeds: Iterable[int]) -> list[int]:
+    """The indices, in order, of rows that together hold everything some
+    row holds (*held*, per row): *seeds* first, then the row that adds the
+    most not yet held, the earliest on a tie."""
+    ids: dict[Hashable, int] = {}
+    things_of = [[ids.setdefault(thing, len(ids)) for thing in things] for things in held]
+    open_things = [True] * len(ids)
+    gain = [len(set(things)) for things in things_of]
     rows_of: list[list[int]] = [[] for _ in ids]
-    for index, pairs in enumerate(pairs_of):
-        for pair in set(pairs):
-            rows_of[pair].append(index)
+    for index, things in enumerate(things_of):
+        for thing in set(things):
+            rows_of[thing].append(index)
     chosen: set[int] = set()
 
     def take(index: int) -> None:
         chosen.add(index)
-        for pair in set(pairs_of[index]):
-            if open_pairs[pair]:
-                open_pairs[pair] = False
-                for other in rows_of[pair]:
+        for thing in set(things_of[index]):
+            if open_things[thing]:
+                open_things[thing] = False
+                for other in rows_of[thing]:
                     gain[other] -= 1
 
     for index in seeds:
         if index not in chosen:
             take(index)
-    left = sum(open_pairs)
+    left = sum(open_things)
     while left:
-        best = max(range(len(rows)), key=lambda index: (gain[index], -index))
+        best = max(range(len(held)), key=lambda index: (gain[index], -index))
         left -= gain[best]
         take(best)
     return sorted(chosen)
@@ -102,6 +129,21 @@ def select[T](
     if FULL:
         return list(cases)
     picked = set(cover_pairs([tuple(key(case)) for case in cases]))
+    return [case for index, case in enumerate(cases) if index in picked or case in kept]
+
+
+def each_value[T](
+    cases: Sequence[T], key: Callable[[T], Sequence[Hashable]], keep: Iterable[T] = ()
+) -> list[T]:
+    """The cases, in order, whose factors (``key(case)``) hold every value
+    each factor takes among *cases*, and the cases in *keep*; all of them
+    under ``--full-products``."""
+    kept = list(keep)
+    if any(case not in cases for case in kept):
+        raise ValueError("each_value(keep=...) names a case that is not among the cases")
+    if FULL:
+        return list(cases)
+    picked = set(cover_values([tuple(key(case)) for case in cases]))
     return [case for index, case in enumerate(cases) if index in picked or case in kept]
 
 
@@ -125,9 +167,13 @@ def _named(config: pytest.Config) -> set[str]:
     return {arg.replace("\\", "/") for arg in config.args if "::" in arg and "[" in arg}
 
 
+#: The markers of a cut, the fewest factors each needs and its cover.
+_CUTS = {"pairwise": (3, cover_pairs), "each_value": (2, cover_values)}
+
+
 def _pairwise(config: pytest.Config, items: list[pytest.Item]) -> list[pytest.Item]:
-    """*items* without the combinations of marked tests that all-pairs
-    leaves out.
+    """*items* without the combinations of marked tests that their cover
+    (all pairs, or each value) leaves out.
 
     A test is cut only when every combination of its product was
     collected, so a run of some of its cases (by node id, or with
@@ -136,19 +182,24 @@ def _pairwise(config: pytest.Config, items: list[pytest.Item]) -> list[pytest.It
     """
     tests: dict[tuple[str, str], list[int]] = {}
     for index, item in enumerate(items):
-        if item.get_closest_marker("pairwise") is not None and hasattr(item, "callspec"):
+        if hasattr(item, "callspec") and any(map(item.get_closest_marker, _CUTS)):
             key = (item.parent.nodeid if item.parent else "", item.originalname)
             tests.setdefault(key, []).append(index)
     named = _named(config)
     dropped: set[int] = set()
     for indices in tests.values():
         first = items[indices[0]]
-        mark = first.get_closest_marker("pairwise")
+        marks = {name: first.get_closest_marker(name) for name in _CUTS}
+        marks = {name: mark for name, mark in marks.items() if mark is not None}
+        if len(marks) > 1:
+            raise pytest.UsageError(f"{first.nodeid}: pairwise or each_value, not both")
+        [(cut, mark)] = marks.items()
+        fewest, cover = _CUTS[cut]
         keep = set(mark.kwargs.get("keep", ()))
         factors = _factors(first)
-        if len(factors) < 3:
+        if len(factors) < fewest:
             raise pytest.UsageError(
-                f"{first.nodeid}: pairwise needs three factors or more; "
+                f"{first.nodeid}: {cut} needs {fewest} factors or more; "
                 f"with {len(factors)} it would run every combination anyway"
             )
         covered = {name for names, _ in factors for name in names}
@@ -156,7 +207,7 @@ def _pairwise(config: pytest.Config, items: list[pytest.Item]) -> list[pytest.It
             callspec = items[index].callspec
             if set(callspec.params) - covered or len(callspec._idlist) != len(factors):
                 raise pytest.UsageError(
-                    f"{items[index].nodeid}: pairwise cuts only parametrize decorators; "
+                    f"{items[index].nodeid}: {cut} cuts only parametrize decorators; "
                     f"{sorted(set(callspec.params) - covered)} come from elsewhere"
                 )
         sizes = [size for _, size in factors]
@@ -166,14 +217,14 @@ def _pairwise(config: pytest.Config, items: list[pytest.Item]) -> list[pytest.It
         ids = [items[index].callspec.id for index in indices]
         if keep - set(ids):
             raise pytest.UsageError(
-                f"{first.nodeid}: pairwise(keep=...) names no case {sorted(keep - set(ids))}"
+                f"{first.nodeid}: {cut}(keep=...) names no case {sorted(keep - set(ids))}"
             )
         if FULL:
             continue
         # A value is told by its place among the decorator's values: its id
         # there, which pytest makes unique within the decorator.
         rows = [tuple(items[index].callspec._idlist) for index in indices]
-        picked = set(cover_pairs(rows))
+        picked = set(cover(rows))
         for n, index in enumerate(indices):
             nodeid = items[index].nodeid
             if (
@@ -190,7 +241,7 @@ def add_options(parser: pytest.Parser) -> None:
         OPTION,
         action="store_true",
         help="run every combination of the tests whose parameters are cut to all pairs "
-        "(tests/_pairwise.py)",
+        "or to each value (tests/_pairwise.py)",
     )
 
 

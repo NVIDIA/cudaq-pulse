@@ -98,6 +98,7 @@ def agree(compiled, timed, scheduled, most, refused: bool) -> None:
         assert f"{most + 1} instructions" in outcomes[0][2]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("case", CASES)
 def test_a_loaded_program_holds_the_instructions_of_the_compiled_one(case, policy):
@@ -197,6 +198,7 @@ def _three(first, second, third):
     return three
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("only", (0, 1, 2))
 def test_each_controller_holds_the_events_of_its_own_export(only, policy):
@@ -352,6 +354,7 @@ def test_a_shot_of_definitions_holds_the_instructions_of_the_shot_in_place(polic
         assert (called[0] == "ControllerLimitError") == refused
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("shape", ["plain", "loop"])
 def test_classical_calls_count_their_submissions_and_answers(shape, policy):
@@ -507,6 +510,8 @@ def test_a_coupled_program_counts_its_tone_changes_as_its_plain_twin_does():
     assert coupled == plain == 8
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["kept_loop-two_controllers", "measured_if-undelayed"])
 @pytest.mark.parametrize("machine", ("undelayed", "two_controllers"))
 @pytest.mark.parametrize("kernel", ("in_place", "measured_if", "kept_loop", "tones", "kept_1000"))
 def test_a_coupled_program_counts_the_events_of_its_full_walk(kernel, machine):

@@ -6,6 +6,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "ModuleLoader.h"
+#include "cudaq-pulse/Dialect/Pulse/OneLineSyncs.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
@@ -144,6 +145,7 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
     requireRegisteredApart(text, ctx);
     diagnostics.fail(what);
   }
+  pulse::eraseOneLineSyncs(module.get(), text);
   return module;
 }
 

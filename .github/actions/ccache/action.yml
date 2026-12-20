@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: ccache
+description: >
+  The compiler cache of a build leg. With `step: setup`, before CMake
+  configures: install ccache (a pinned release binary, its checksum
+  checked), restore the leg's cache and make ccache CMake's compiler
+  launcher (CMAKE_<LANG>_COMPILER_LAUNCHER). With `step: save`, after the
+  build: print the hit rate and, on a push to main, save the cache. Only
+  main saves; every other run, a pull request's and a manual run's
+  included, starts from main's latest cache and writes none, so a branch
+  cannot fill the repository's cache or put objects in main's.
+
+inputs:
+  step:
+    description: setup or save
+    required: true
+  key:
+    description: The leg, unique per build configuration (e.g. linux-x86_64-py3.12).
+    required: true
+  save:
+    description: Whether this job saves the cache on main; "false" for a job that only reads it.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install ccache
+      if: inputs.step == 'setup'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CCACHE_VERSION: "4.14.4"
+        RUNNER_OS_: ${{ runner.os }}
+        RUNNER_ARCH_: ${{ runner.arch }}
+      # What goes to GITHUB_PATH and GITHUB_ENV is this step's own constants
+      # and the runner's paths, nothing of the event's.
+      run: | # zizmor: ignore[github-env]
+        set -euo pipefail
+        # The release's own checksums (its assets' sha256 digests).
+        case "$RUNNER_OS_-$RUNNER_ARCH_" in
+          Linux-X64)
+            name="ccache-$CCACHE_VERSION-linux-x86_64-musl-static"
+            sha256=0bc8e7d2f7f23a9c31d824955d51e6b61eb4ffbe32ae2615696769d87c3a07a2 ;;
+          Linux-ARM64)
+            name="ccache-$CCACHE_VERSION-linux-aarch64-musl-static"
+            sha256=9d0232495e07dc10ba498b33a3650db339b8970ed022f254af6d8270250be490 ;;
+          macOS-ARM64)
+            name="ccache-$CCACHE_VERSION-darwin"
+            sha256=de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72 ;;
+          *) echo "::error::no ccache binary for $RUNNER_OS_-$RUNNER_ARCH_"; exit 1 ;;
+        esac
+        dir="$RUNNER_TEMP/ccache-bin"
+        mkdir -p "$dir"
+        gh release download "v$CCACHE_VERSION" --repo ccache/ccache \
+          --pattern "$name.tar.gz" --dir "$dir" --clobber
+        python3 - "$dir/$name.tar.gz" "$sha256" <<'EOF'
+        import hashlib, sys
+        path, wanted = sys.argv[1:]
+        with open(path, "rb") as f:
+            actual = hashlib.sha256(f.read()).hexdigest()
+        sys.exit(0 if actual == wanted else f"{path}: sha256 {actual}, expected {wanted}")
+        EOF
+        tar -xzf "$dir/$name.tar.gz" -C "$dir"
+        echo "$dir/$name" >> "$GITHUB_PATH"
+        {
+          # In the home directory, which a container job's actions see at the
+          # same path as its steps (runner.temp is the host's path there).
+          echo "CCACHE_DIR=$HOME/.ccache"
+          # No CCACHE_BASEDIR: it would rewrite the compiler's paths, and
+          # so the objects (__FILE__, debug info), which the perf gate counts.
+          echo "CCACHE_MAXSIZE=1G"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+        } >> "$GITHUB_ENV"
+
+    - name: Restore the compiler cache
+      if: inputs.step == 'setup'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ccache
+        key: ccache-v1-${{ inputs.key }}-${{ github.sha }}
+        restore-keys: ccache-v1-${{ inputs.key }}-
+
+    - name: Zero the cache's counters
+      if: inputs.step == 'setup'
+      shell: bash
+      run: ccache --zero-stats > /dev/null
+
+    - name: Compiler cache statistics
+      if: inputs.step == 'save'
+      shell: bash
+      run: ccache --show-stats
+
+    - name: Save the compiler cache
+      if: >-
+        inputs.step == 'save' && inputs.save == 'true'
+        && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ccache
+        key: ccache-v1-${{ inputs.key }}-${{ github.sha }}

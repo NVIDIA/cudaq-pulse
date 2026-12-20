@@ -263,6 +263,7 @@ def _slack(compiled):
     return [start - end for start, end in zip(drives, readouts[:-1], strict=True)]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("kernel", _CARRIED)
 @pytest.mark.parametrize("policy", ["asap", "alap", "rcp", "alap_rcp", None])
 def test_a_branch_on_a_carried_measurement_waits_for_its_readout(kernel, policy):
@@ -271,6 +272,7 @@ def test_a_branch_on_a_carried_measurement_waits_for_its_readout(kernel, policy)
     assert min(_slack(compiled)) >= 0
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("kernel", _CARRIED)
 @pytest.mark.parametrize("policy", ["rcp", "alap_rcp"])
 def test_a_carried_measurement_leaves_the_latency_under_rcp(kernel, policy):

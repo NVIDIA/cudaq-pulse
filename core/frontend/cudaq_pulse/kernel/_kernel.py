@@ -352,23 +352,33 @@ def _two_systems(name: str, found: QuantumSystem, quantum_system: QuantumSystem)
             "the same definition, as two pulse.quantum_system() calls make; pass handles "
             "of one quantum system"
         )
-    from .._errors import _ranges
-
     both = (
         f"both named {quantum_system.name!r}"
         if found.name == quantum_system.name
         else f"named {found.name!r} and {quantum_system.name!r}"
     )
+    differences = _differences(found, quantum_system, "one", "the other")
+    return (
+        f"{name}() got qudits of two different quantum systems, {both}: "
+        f"{'; '.join(differences)}; pass handles of one quantum system"
+    )
+
+
+# What makes *first* and *second*, two quantum systems that are not equal,
+# differ, one clause each; *one* and *other* name them in the clauses.
+def _differences(first: QuantumSystem, second: QuantumSystem, one: str, other: str) -> list[str]:
+    from .._errors import _ranges
+
     differences = []
-    if found.layout != quantum_system.layout:
+    if first.layout != second.layout:
         differences.append(
-            f"one with layout {_ranges(found.layout)}, the other with layout "
-            f"{_ranges(quantum_system.layout)}"
+            f"{one} with layout {_ranges(first.layout)}, {other} with layout "
+            f"{_ranges(second.layout)}"
         )
-    elif found.fingerprint != quantum_system.fingerprint:
+    elif first.fingerprint != second.fingerprint:
         differences.append("the same layout, but different qudits, couplings or calibration")
-    one, other = found.control_system, quantum_system.control_system
-    if one != other:
+    a, b = first.control_system, second.control_system
+    if a != b:
 
         def described(system: Any) -> str:
             if system is None:
@@ -376,31 +386,37 @@ def _two_systems(name: str, found: QuantumSystem, quantum_system: QuantumSystem)
             count = len(system.controllers)
             return f"{count} controller{'' if count == 1 else 's'}"
 
-        def first_difference(a: Any, b: Any, path: str) -> str | None:
-            if isinstance(a, dict) and isinstance(b, dict):
-                for key in [*a, *(k for k in b if k not in a)]:
-                    if a.get(key) != b.get(key):
-                        return first_difference(a.get(key), b.get(key), f"{path}.{key}")
+        def first_difference(x: Any, y: Any, path: str) -> str | None:
+            if isinstance(x, dict) and isinstance(y, dict):
+                for key in [*x, *(k for k in y if k not in x)]:
+                    if key not in x or key not in y:
+                        return f"{path} has no {key!r} in {one if key not in x else other}"
+                    if x[key] != y[key]:
+                        return first_difference(x[key], y[key], f"{path}.{key}")
                 return None
-            if isinstance(a, list) and isinstance(b, list):
-                if len(a) != len(b):
-                    return f"{path} has {len(a)} in one and {len(b)} in the other"
-                for i, (x, y) in enumerate(zip(a, b, strict=True)):
-                    if x != y:
-                        return first_difference(x, y, f"{path}[{i}]")
+            if isinstance(x, list) and isinstance(y, list):
+                if len(x) != len(y):
+                    return f"{path} has {len(x)} in {one} and {len(y)} in {other}"
+                for i, (u, v) in enumerate(zip(x, y, strict=True)):
+                    if u != v:
+                        return first_difference(u, v, f"{path}[{i}]")
                 return None
-            return None if a == b else f"{path} is {a!r} in one and {b!r} in the other"
+            return None if x == y else f"{path} is {x!r} in {one} and {y!r} in {other}"
 
         where: str | None
-        if one is None or other is None:
-            where = f"one has {described(one)}, the other {described(other)}"
+        if a is None or b is None:
+            where = f"{one} has {described(a)}, {other} {described(b)}"
         else:
-            where = first_difference(one.as_dict(), other.as_dict(), "control_system")
+            from .._errors import UnsupportedError
+
+            try:
+                where = first_difference(a.as_dict(), b.as_dict(), "control_system")
+            except UnsupportedError:
+                # A control system a system file cannot hold (move lines, a
+                # backend without an id): no field to name.
+                where = None
         differences.append("their control systems differ" + (f" ({where})" if where else ""))
-    return (
-        f"{name}() got qudits of two different quantum systems, {both}: "
-        f"{'; '.join(differences)}; pass handles of one quantum system"
-    )
+    return differences
 
 
 # How many handles in *value* are of the qudit at *index*.
@@ -607,6 +623,14 @@ def _pin_mismatch(name: str, pin: QuantumSystem, got: QuantumSystem) -> QuantumS
             f"{name}() is compiled for a quantum system of {pin.name!r} and got qudits of "
             "another, separate quantum system of it with the same definition; pass "
             "handles of the quantum system it is compiled for"
+        )
+    if got.name == pin.name:
+        # Two systems of one name: say what differs, as the names cannot.
+        differences = _differences(pin, got, "the system it is compiled for", "the qudits' system")
+        return QuantumSystemMismatchError(
+            f"{name}() is compiled for quantum system {pin.name!r} and got qudits of another "
+            f"quantum system of that name: {'; '.join(differences)}; take the qudits from the "
+            "quantum system it is compiled for (its qudits[i])"
         )
     return QuantumSystemMismatchError(
         f"{name}() is compiled for quantum system {pin.name!r} and got qudits of {got.name!r}"

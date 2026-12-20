@@ -31,6 +31,7 @@ from cudaq_pulse.controller import (
 )
 from cudaq_pulse.ops import Waveform
 from cudaq_pulse.quantum_systems import (
+    Amplifier,
     Coupling,
     DispersiveReadout,
     DragPulse,
@@ -176,8 +177,12 @@ assert_type(pulse.controller.Shot(period=1 * pulse.us).period, float | pulse.Tim
 assert_type(lowered.generic, pulse.ScheduledKernel)
 assert_type(pulse.simulate(lowered.generic, 0.7), pulse.SimulationResult)
 # Readout errors by qudit for one simulation, and each shot's true levels.
-modelled = pulse.simulate(lowered, readout={0: [[0.9, 0.1], [0.2, 0.8]]}, shots_count=10)
+modelled = pulse.simulate(lowered, readout={0: [[0.9, 0.1], [0.2, 0.8]]}, shots_count=10, iq=True)
 assert_type(modelled.true_records, npt.NDArray[np.int64] | None)
+assert_type(modelled.iq, npt.NDArray[np.complex128])
+assert_type(modelled.iq_trace(0), npt.NDArray[np.complex64])
+assert_type(modelled.iq_trace(modelled.measurements[0]), npt.NDArray[np.complex64])
+modelled.iq_trace("0")  # type: ignore[arg-type]
 assert_type(lowered.generic.bind([0.7]), pulse.ScheduledKernel)
 # A program's values are rebound by name, the schedule kept.
 assert_type(lowered.rebind({"amp": 0.7}), pulse.ScheduledKernel)
@@ -355,12 +360,21 @@ pulse.controller(3)  # type: ignore[arg-type]
 
 readout = DispersiveReadout(frequency_hz=7.0e9, linewidth_hz=1.0e6)
 assert_type(readout.frequency_hz, float | None)
-assert_type(readout.efficiency, float)
+assert_type(readout.efficiency, float | None)
+chained = DispersiveReadout(
+    loss_db=1.0, amplifiers=[Amplifier(gain_db=20.0, noise_temperature_k=0.3)]
+)
+assert_type(chained.amplifiers, tuple[Amplifier, ...])
+assert_type(chained.amplifiers[0].gain_db, float)
+Amplifier(20.0, 0.3)  # type: ignore[call-arg]
 assert_type(readout.confusion, tuple[tuple[float, ...], ...] | None)
 DispersiveReadout(confusion=[[0.98, 0.02], [0.1, 0.9]])
 assert_type(readout.replace(linewidth_hz=2.0e6), DispersiveReadout)
 DispersiveReadout(7.0e9)  # type: ignore[call-arg]
 DispersiveReadout(photon_number=4.0)  # type: ignore[call-arg]
+assert_type(readout.photons_at_unit_amplitude, float | None)
+DispersiveReadout(photons_at_unit_amplitude=1600.0)
+ReadoutPulse(amplitude=0.05, photon_number=4.0)  # type: ignore[arg-type]
 readout.linewidth_hz = 2.0e6  # type: ignore[misc]
 imaged = FluorescenceReadout(error_1to0=0.01, error_0to1=0.002)
 assert_type(imaged.error_1to0, float)

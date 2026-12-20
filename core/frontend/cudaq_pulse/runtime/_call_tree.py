@@ -37,6 +37,7 @@ from ..classical import ClassicalFunction, _NotReadyError
 from ._calls import (
     CallRecord,
     IQModel,
+    ReadoutSignal,
     _answer_values,
     _call_inputs,
     latency_in_time_probability,
@@ -55,9 +56,10 @@ _NEGLIGIBLE = 1e-14
 class _Leaf:
     """One branch of the call tree: its state, path (the reported level of
     each measurement), shots and calls, and the true level of each
-    measurement (``truth``, by the path's keys), with the probabilities
-    that the measured qudit started the readout's window at each level
-    (``IQModel.window_starts``; none without IQ points)."""
+    measurement (``truth``, by the path's keys), with the measured qudit's
+    level populations at the readout's window's end, from which IQ points
+    infer the level it started the window at
+    (``IQModel.window_starts``)."""
 
     state: Any
     path: list[tuple[tuple[int, tuple[int, ...]], int]]
@@ -66,6 +68,15 @@ class _Leaf:
     calls: list[CallRecord]
     end: float = 0.0
     truth: Mapping[tuple[int, tuple[int, ...]], tuple[int, Sequence[float]]] | None = None
+    # The window of the program the path ended in: its module, the path's
+    # entries in it and the number of readouts before it (``result.iq``).
+    window: Any = None
+    # Per call of ``calls``, the window of the program it ended: its module,
+    # the path's entries in it and, for a call that took IQ points, each of
+    # its shots' points by measurement (else None). Kept beside the calls,
+    # not on them, so that a ``CallRecord`` is the same with or without
+    # ``iq=True``.
+    call_windows: list[Any] | None = None
 
 
 class ReadoutModel:
@@ -167,15 +178,28 @@ def simulate_tree(
     modes: Mapping[int, int],
     iq_model: IQModel | None = None,
     sampled: bool = False,
+    keep_iq: bool = False,
 ) -> tuple[list[_Leaf], dict[tuple[int, tuple[int, ...]], Any]]:
     """Walk every path; returns the leaves and the measurements seen.
 
     *modes* gives the state's mode of each quantum system qudit. With *sampled*,
-    only the paths some shot takes are walked."""
+    only the paths some shot takes are walked. With *keep_iq* (``simulate(...,
+    iq=True)``) each call and leaf keeps the window of the program it ended
+    in and a call its shots' IQ points, which ``result.iq`` reads; without it
+    they keep none."""
     by_name = {f.name: f for f in functions}
     with_lists = {f.name for f in functions if not all(s.is_scalar for s in f.results)}
     seen: dict[tuple[int, tuple[int, ...]], Any] = {}
     leaves: list[_Leaf] = []
+    # With keep_iq, each call's window by id(record), the record held with it.
+    call_windows: dict[int, tuple[CallRecord, Any]] = {}
+
+    def record_of(window: Any, *fields: Any) -> CallRecord:
+        record = CallRecord(*fields)
+        if keep_iq:
+            call_windows[id(record)] = (record, window)
+        return record
+
     placeholder_cache: dict[int, Any] = {}
     end_cache: dict[int, tuple[Any, float]] = {}
     norm = engine.weight(state)
@@ -226,14 +250,19 @@ def simulate_tree(
         call: Any,
         inputs: tuple[Any, ...],
         answer: Any,
+        points: Any = None,
     ) -> None:
         index, start, callee, arguments, answered, timeout = call
         function = by_name[callee]
         name = function.base_name
+        window = (current, entries, points) if keep_iq else None
         if not answered:
             if callee in with_lists:
                 _answer_values(function, answer)
-            calls_here = [*calls, CallRecord(name, callee, start, inputs, answer, True)]
+            calls_here = [
+                *calls,
+                record_of(window, name, callee, start, inputs, answer, True),
+            ]
             later(
                 run,
                 current.bind_call(index, [], *schedule_args, entries),
@@ -258,7 +287,7 @@ def simulate_tree(
                 t,
                 count,
                 weight,
-                [*calls, CallRecord(name, callee, start, inputs, answer, True)],
+                [*calls, record_of(window, name, callee, start, inputs, answer, True)],
             )
             return
         p_ok = latency_in_time_probability(function, limit)
@@ -283,7 +312,15 @@ def simulate_tree(
                 weight * p,
                 [
                     *calls,
-                    CallRecord(name, callee, start, inputs, answer if in_time else None, in_time),
+                    record_of(
+                        window,
+                        name,
+                        callee,
+                        start,
+                        inputs,
+                        answer if in_time else None,
+                        in_time,
+                    ),
                 ],
             )
         return
@@ -393,7 +430,15 @@ def simulate_tree(
                     answer = invoke(callee, inputs, calls)
                 except _NotReadyError:
                     # A decoder with nothing to decode: its NOT_READY is late.
-                    record = CallRecord(function.base_name, callee, start, inputs, None, False)
+                    record = record_of(
+                        (current, entries, None),
+                        function.base_name,
+                        callee,
+                        start,
+                        inputs,
+                        None,
+                        False,
+                    )
                     later(
                         run,
                         current.bind_call(
@@ -428,31 +473,63 @@ def simulate_tree(
                 raise InvalidValueError(
                     f"{callee}: IQ points are drawn per shot; simulate with shots_count"
                 )
-            drives = {
-                (i + readouts, tuple(it)): (f, a, s)
-                for i, it, f, a, s in current.readout_drives(entries)
+            # Each readout's signal, made the first time a point of it is drawn.
+            drives: dict[tuple[int, tuple[int, ...]], Any] = {
+                (drive[0] + readouts, tuple(drive[1])): drive
+                for drive in current.readout_drives(entries)
             }
+
+            # The points the shot being drawn took, by measurement, each with
+            # the levels it held and when it changed (``IQModel.drawn_path``).
+            taken: dict[tuple[int, tuple[int, ...]], tuple[float, ...]] = {}
+            # The probabilities of the level a measurement's window started
+            # at, by measurement: one path's, so one per measurement.
+            started: dict[tuple[int, tuple[int, ...]], Sequence[float]] = {}
 
             def point(key: tuple[int, tuple[int, ...]]) -> tuple[float, float]:
                 _, _, qudit, begin, finish = seen[key]
-                frequency, amplitude, line_start = drives.get(key, (math.nan, math.nan, math.nan))
-                return iq_model.sample(
-                    rng, qudit, truth[key], frequency, amplitude, finish - begin, line_start
+                drive = drives.get(key)
+                if drive is None:
+                    drive = drives[key] = (math.nan, math.nan, math.nan, None)
+                elif len(drive) > 4:  # as readout_drives gives it
+                    drive = drives[key] = ReadoutSignal.of(drive)
+                frequency, amplitude, line_start, signal = drive
+                level, ends = truth[key]
+                starts = started.get(key)
+                if starts is None:
+                    starts = started[key] = iq_model.window_starts(qudit, ends, finish - begin)[
+                        level
+                    ]
+                drawn = iq_model.sample(
+                    rng,
+                    qudit,
+                    (level, starts),
+                    frequency,
+                    amplitude,
+                    finish - begin,
+                    line_start,
+                    signal,
                 )
+                taken[key] = (*drawn, *iq_model.drawn_path)
+                return drawn
 
             # Each shot draws its own points; a path that got no shots still
             # draws one, for the ensemble state. What follows depends only on
             # the answer, so shots with equal answers continue as one path
-            # (its record holds the first such shot's inputs).
+            # (its record holds the first such shot's inputs, and each of
+            # its shots' points, which result.iq reads).
             n = max(count, 1)
             groups: dict[tuple[float, ...], list[Any]] = {}
             for _ in range(n):
+                taken = {}
                 inputs = _call_inputs(function, arguments, outcomes, point)
                 answer = invoke(callee, inputs, calls)
                 same = tuple(_answer_values(function, answer)) if answered else ()
-                group = groups.setdefault(same, [inputs, answer, 0])
+                group = groups.setdefault(same, [inputs, answer, 0, []])
                 group[2] += 1
-            for inputs, answer, k in groups.values():
+                if keep_iq:
+                    group[3].append(taken)
+            for inputs, answer, k, points in groups.values():
                 later(
                     answer_call,
                     current,
@@ -467,10 +544,23 @@ def simulate_tree(
                     call,
                     inputs,
                     answer,
+                    points if count and keep_iq else None,
                 )
             return
         if found is None or found[4] > end_here:
-            leaves.append(_Leaf(state, path, count, weight, calls, max(t, end_here), truth))
+            leaves.append(
+                _Leaf(
+                    state,
+                    path,
+                    count,
+                    weight,
+                    calls,
+                    max(t, end_here),
+                    truth,
+                    (current, entries, readouts) if keep_iq else None,
+                    [call_windows[id(r)][1] for r in calls] if keep_iq else None,
+                )
+            )
             return
         index, iteration, qudit, start, end = found
         key = (index, tuple(iteration))
@@ -499,13 +589,6 @@ def simulate_tree(
             if count and total > 0
             else np.zeros(len(branches), dtype=np.int64)
         )
-        # The state was taken at the window's end, relaxation in it included:
-        # IQ points need the level the window started at.
-        starts: Sequence[Sequence[float]] = (
-            iq_model.window_starts(qudit, norms, end - start)
-            if iq_model is not None
-            else [()] * dims[m]
-        )
         followed = []
         for (r, k, branch, p), n in zip(branches, counts, strict=False):
             if sampled:
@@ -515,7 +598,10 @@ def simulate_tree(
                 # each followed outcome is kept at unit weight instead.
                 branch = branch / norms[k]
             followed.append(
-                ([*path, (key, r)], {**truth, key: (k, starts[k])}, branch, int(n), weight * p)
+                # The state was taken at the window's end, relaxation in it
+                # included: IQ points infer the level the window started at
+                # from the populations there.
+                ([*path, (key, r)], {**truth, key: (k, norms)}, branch, int(n), weight * p)
             )
         t = max(end, t)
         if not engine.batches:

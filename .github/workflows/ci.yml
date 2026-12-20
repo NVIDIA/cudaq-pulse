@@ -127,6 +127,12 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - uses: ./.github/actions/mlir-toolchain
+      # The leg's compiler cache, from main's last run (.github/actions/ccache).
+      - if: env.PART == 'build' || env.PART == 'all'
+        uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: ${{ matrix.platform }}-py${{ matrix.python }}
 
       - name: Configure
         if: env.PART == 'build' || env.PART == 'all'
@@ -141,6 +147,11 @@ jobs:
       - name: check-pulse (lit and runtime host tests)
         if: env.PART == 'build' || env.PART == 'all'
         run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir check-pulse-runtime
+      - if: env.PART == 'build' || env.PART == 'all'
+        uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: ${{ matrix.platform }}-py${{ matrix.python }}
 
       # The jobs of the leg unpack it at the same path, so its absolute
       # paths hold; nothing rebuilds there.
@@ -215,8 +226,10 @@ jobs:
         run: >
           uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
           -m "not gpu" --shard="$SHARD" --durations-log="$RUNNER_TEMP/durations.tsv"
+      # Informational: a failed upload (a reset connection) fails no job.
       - name: Upload the tests' times
         if: always() && (env.PART == 'tests' || env.PART == 'all')
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ matrix.platform }}-py${{ matrix.python }}-${{ matrix.shard || 1 }}
@@ -348,12 +361,13 @@ jobs:
           --pyright "$RUNNER_TEMP/user/bin/pyright"
 
   # The macOS leg of the build job, apart so that the Linux legs' tests do
-  # not wait for a macOS runner: Python 3.12, on a pull request and on a
-  # push to main and a manual run. macOS runners are few; the nightly run
-  # (property-nightly.yml) tests macOS with Python 3.13 to 3.15.
+  # not wait for a macOS runner: Python 3.12, on a push to main and a manual
+  # run, never on a pull request, which runs the Linux legs alone (macOS
+  # runners are few and queue for up to hours). The nightly run
+  # (property-nightly.yml) tests macOS with Python 3.12 to 3.15.
   build-macos:
-    name: ${{ github.event_name == 'pull_request' && 'test' || 'build and lit' }} (macos-aarch64, py${{ matrix.python }})
-    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.python == 'true' }}
+    name: build and lit (macos-aarch64, py${{ matrix.python }})
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
     needs: changes
     runs-on: macos-15
     timeout-minutes: 90
@@ -364,7 +378,7 @@ jobs:
         python: ["3.12"]
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      PART: ${{ github.event_name == 'pull_request' && 'all' || 'build' }}
+      PART: build
     steps: *leg-steps
 
   # On a push to main and a manual run, the pytest suite of each leg of the
@@ -398,11 +412,11 @@ jobs:
           - { platform: linux-x86_64, runner: ubuntu-24.04 }
           - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
         # 0 to SHARDS.
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       PART: ${{ matrix.shard == 0 && 'checks' || 'tests' }}
-      SHARDS: 8
+      SHARDS: 16
     steps: *leg-steps
 
   # The macOS legs of the test job, after build-macos.
@@ -417,7 +431,8 @@ jobs:
       matrix:
         platform: [macos-aarch64]
         python: ["3.12"]
-        # As the test job's.
+        # 0 to SHARDS: fewer parts than the test job's, as macOS runners
+        # are few and queue.
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8]
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
@@ -481,6 +496,12 @@ jobs:
           python-version: "3.12.15"
       - run: uv sync --locked --no-default-groups --group build
       - uses: ./.github/actions/mlir-toolchain
+      # ccache hands back the objects the compiler made from the same
+      # inputs, so the counts are those of a fresh build.
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: perf-gate
 
       # The gate builds a base it compares by calls the same way (GATE_CMAKE_ARGS),
       # with the extension's symbols kept so that its functions have names.
@@ -514,6 +535,18 @@ jobs:
       # stands for a base measured here: the same base, judged the same way,
       # on a host of the same environment, kernel and CPU (perf-gate.py
       # measured_beside); otherwise it measures the base here, as before.
+      #
+      # The baseline is main's own: the perf-gate-baseline artifact of the
+      # newest push to main whose perf gate passed, read as data through the
+      # API with this run's token (tools/perf-gate-main-baseline.py: never a
+      # pull request's, a fork's or another branch's run, and never
+      # executed). The committed benchmarks/baselines/perf_gate.json is the
+      # fallback, and the baseline when the change changes it or it is newer.
+      # So a gain passes and main's next run keeps it; nothing commits to
+      # main. The run that takes a baseline compares with the committed one.
+      # Every such run also holds each case to at most 1% above the lower of
+      # the committed one, the anchor, and the baseline (--anchor), so that
+      # main's runs cannot add up past it, nor a gain become room to creep.
       - name: Perf gate
         env:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
@@ -527,13 +560,25 @@ jobs:
             base="$(git merge-base HEAD origin/main)"
           fi
           strict=yes
-          if [ "$PERF_BASELINE" = true ]; then strict=; fi
-          uv run --no-sync python tools/perf-gate.py \
+          baseline=benchmarks/baselines/perf_gate.json
+          anchor=
+          if [ "$PERF_BASELINE" = true ]; then
+            strict=
+          else
+            python3 tools/perf-gate-main-baseline.py perf-gate/main/perf_gate.json "$base"
+            if [ -f perf-gate/main/perf_gate.json ]; then baseline=perf-gate/main/perf_gate.json; fi
+            anchor=benchmarks/baselines/perf_gate.json
+          fi
+          uv run --no-sync python tools/perf-gate.py --baseline "$baseline" ${anchor:+--anchor "$anchor"} \
             ${strict:+--strict} ${base:+--base-commit "$base"} \
             --base-measured perf-gate/base \
             --fetch-base "sh tools/perf-gate-fetch-base.sh perf-gate/base perf-gate-base-" \
             --out perf-gate/perf_gate.json --dumps perf-gate/callgrind \
             --summary "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: perf-gate
 
       # This run's measurements in the baseline's format; the summary of a
       # failed run gives the command that makes them the baseline.
@@ -542,7 +587,8 @@ jobs:
         with:
           name: perf-gate-baseline
           path: perf-gate/perf_gate.json
-          retention-days: 14
+          # Main's runs are later runs' baselines (perf-gate-main-baseline.py).
+          retention-days: 90
 
       # Callgrind's raw dumps and Valgrind's log for each run, to inspect
       # the counts (callgrind_annotate reads them).
@@ -584,6 +630,11 @@ jobs:
           python-version: "3.12.15"
       - run: uv sync --locked --no-default-groups --group build
       - uses: ./.github/actions/mlir-toolchain
+      # The perf-gate job's cache, read only.
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: perf-gate
 
       # The perf-gate job's base commit, found as there.
       - name: Measure the base
@@ -598,6 +649,13 @@ jobs:
           if [ -n "$base" ]; then
             uv run --no-sync python tools/perf-gate.py --base-commit "$base" --base-only perf-gate/base
           fi
+      # The hit rate; the perf-gate job saves the cache.
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: perf-gate
+          save: "false"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -636,6 +694,11 @@ jobs:
       # The lint and docs tools are checked on the GIL build.
       - run: uv sync --locked --no-default-groups --group build --group test --group bench
       - uses: ./.github/actions/mlir-toolchain
+      - if: env.PART == 'build' || env.PART == 'all'
+        uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: linux-x86_64-py3.14t
 
       - name: Configure and build
         if: env.PART == 'build' || env.PART == 'all'
@@ -658,6 +721,11 @@ jobs:
       - name: check-pulse (lit and runtime host tests)
         if: env.PART == 'build' || env.PART == 'all'
         run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir check-pulse-runtime
+      - if: env.PART == 'build' || env.PART == 'all'
+        uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: linux-x86_64-py3.14t
 
       - name: Pack the build tree
         if: env.PART == 'build'
@@ -712,8 +780,10 @@ jobs:
         run: >
           uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
           -m "not gpu" --shard="$SHARD" --durations-log="$RUNNER_TEMP/durations.tsv"
+      # Informational: a failed upload (a reset connection) fails no job.
       - name: Upload the tests' times
         if: always() && (env.PART == 'tests' || env.PART == 'all')
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-linux-x86_64-py3.14t-${{ matrix.shard || 1 }}
@@ -741,12 +811,12 @@ jobs:
       fail-fast: false
       matrix:
         # The test job's parts 1 to SHARDS.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     env:
       PYTHONWARNINGS: "error:The global interpreter lock (GIL) has been enabled:RuntimeWarning"
       CUDAQ_PULSE_OPTIONAL_TOOLS: pyright,mypy
       PART: tests
-      SHARDS: 8
+      SHARDS: 16
     steps: *free-threaded-steps
 
   # The oldest compilers the build supports, Ubuntu 22.04's GCC 11 and
@@ -775,6 +845,10 @@ jobs:
           python-version: "3.12"
       - run: uv sync --locked --no-default-groups --group build --group test
       - uses: ./.github/actions/mlir-toolchain
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: linux-x86_64-${{ matrix.compiler }}
 
       - name: Configure and build
         env:
@@ -788,6 +862,10 @@ jobs:
 
       - name: lit
         run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir
+      - uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: linux-x86_64-${{ matrix.compiler }}
 
   # A change to the pages or to a file that tests read (the README, the
   # changelog, the contributing guide, the license files) and to nothing
@@ -812,13 +890,30 @@ jobs:
           python-version: "3.12"
       - run: uv sync --locked
       - uses: ./.github/actions/mlir-toolchain
+      # The build job's linux-x86_64, py3.12 leg's cache, which that job
+      # saves: the same preset and interpreter.
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: linux-x86_64-py3.12
       - name: Configure
         run: uv run --no-sync cmake --preset dev
       - name: Build
         run: uv run --no-sync cmake --build build/dev
+      # The hit rate; the build job saves the cache.
+      - uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: linux-x86_64-py3.12
+          save: "false"
+      # In one worker process per CPU, as the test job's, with its BLAS
+      # threads: serially, the job took 50 minutes.
       - name: The tests that read the pages
         env:
           PYTHONPATH: build/dev/python
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
         run: >-
           PATH="$PWD/build/dev/bin:$PATH" uv run --no-sync python -m pytest
           tests/test_tutorials.py tests/test_tutorial_scripts.py tests/test_tutorial_figures.py
@@ -833,7 +928,7 @@ jobs:
           tests/test_simulation_page.py
           tests/test_error_codes.py tests/test_third_party_notices.py
           tests/test_ci_changes.py tests/test_perf_gate.py
-          -q -m "not gpu" -p no:cacheprovider
+          -q -m "not gpu" -p no:cacheprovider -n auto --dist worksteal
 
   # The check of this workflow to require on main. It always runs, and holds
   # the run to the plan the classifier's answers give (tools/ci-ok.py): every

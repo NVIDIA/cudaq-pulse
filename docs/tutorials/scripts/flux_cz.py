@@ -295,7 +295,7 @@ corrections = {
     f"{PAIR}.cz.phase_aux": -math.radians(aux_phase),
 }
 corrected = program.rebind(corrections)
-cz_map = pulse.simulate_map(corrected, levels=LEVELS)  # 81 simulations
+cz_map = pulse.simulate_map(corrected, levels=LEVELS)  # from 81 states
 error = cz_map.error(pulse.gates.CZ)
 print(f"CZ error {error:.1e}, fidelity {1.0 - error:.4f}, leakage {cz_map.leakage():.1e}")
 # Errors equal by symmetry (X and Y on a qubit) differ in the last bits;

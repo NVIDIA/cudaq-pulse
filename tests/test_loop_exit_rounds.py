@@ -570,6 +570,15 @@ ROUNDS = {
 }
 
 
+# Level 0 runs the first 3; the others each catch a fault the cover misses.
+@pytest.mark.each_value(
+    keep=[
+        "read, leave on 0, flip-2",
+        "drive, read, leave on 0-2",
+        "two readouts, leave on the second-2",
+        "drive, read, leave on 0-1",
+    ]
+)
 @pytest.mark.parametrize("budget", [1, pytest.param(2, marks=pytest.mark.level0), 3, 4])
 @pytest.mark.parametrize("name", list(ROUNDS))
 def test_a_kept_loop_counts_the_depth_its_rounds_written_out_reach(name, budget):

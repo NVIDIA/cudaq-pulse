@@ -170,6 +170,14 @@ def test_arithmetic_that_is_not_a_time_is_an_error(expression, message):
         expression(20 * ns)
 
 
+def test_unit_error_is_caught_as_pulse_error():
+    from cudaq_pulse import PulseError
+
+    with pytest.raises(PulseError, match="mixes a time with 3 cycles"):
+        _ = 20 * ns + 3
+
+
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     "compare",
     [
@@ -205,6 +213,7 @@ def test_a_numpy_number_on_the_left_follows_the_same_rules(number):
         _ = ns * np.array([number])
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     ("expression", "message"),
     [
@@ -693,7 +702,7 @@ def test_simulate_takes_its_end_and_step_as_times():
 @pytest.mark.parametrize(
     ("time", "message"),
     [
-        ({"t_end": -1 * ns}, "must not precede"),
+        ({"t_end": -1 * ns}, "t_end must be a time of 0 or more, got -1 ns"),
         ({"dt_ns": 0 * ns}, "dt_ns must be positive"),
         ({"dt_ns": float("nan")}, "dt_ns must be positive, got nan"),
         ({"dt_ns": float("inf")}, "dt_ns must be finite, got inf"),

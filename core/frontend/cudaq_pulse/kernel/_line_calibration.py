@@ -122,7 +122,7 @@ def calibrated_waveform(emitter: PulseIREmitter, pulse: Any) -> IRValue | None:
             (factor,) = emit("square", [duration * ns, complex(math.cos(phase), math.sin(phase))])
             (waveform,) = emit("wf_mul", [waveform, factor])
         return waveform
-    duration, amplitude, sigma, _, _ = pulse._values
+    duration, amplitude, sigma, _ = pulse._values
     if duration is None:
         raise CompilationError(
             f"{pulse!r} has no duration_ns, so it does not play", code="calibration"

@@ -784,6 +784,7 @@ _REACHED = {
 }
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("where", list(_REACHED))
 @pytest.mark.parametrize("passes", [None, ("fold_phases",), ("fuse_pulses",)])
 def test_values_bound_inside_an_arm_or_a_loop_fold_as_literals_do(where, passes):

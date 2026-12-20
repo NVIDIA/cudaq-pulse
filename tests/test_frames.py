@@ -542,6 +542,7 @@ _TIMING_CORPUS = [
 _UNFUSED = [p for p in DEFAULT_PASSES if p != Pass.FUSE_PULSES]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("threshold", [None, 0], ids=["default", "rolled"])
 @pytest.mark.parametrize(
     ("name", "kernel", "quantum_system"), _TIMING_CORPUS, ids=[n for n, _, _ in _TIMING_CORPUS]

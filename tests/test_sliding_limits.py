@@ -102,6 +102,8 @@ def test_two_drives_that_can_meet_fit_a_limit_of_two(schedule):
     assert list(pulse.controller.check(_compiled(_TWO_DRIVES, schedule, limit=2))) == []
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["bounds apart-alap"])
 @pytest.mark.parametrize("schedule", _SCHEDULES)
 @pytest.mark.parametrize(
     "body",
@@ -787,6 +789,8 @@ def _events(lowered):
     return [(e.kind, e.line, e.start_cycles, e.duration_cycles) for e in lowered.schedule]
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["waits on two lines-alap"])
 @pytest.mark.parametrize("schedule", ["asap", "alap"])
 @pytest.mark.parametrize("name", list(_REFUSED))
 def test_slides_placed_as_rcp_does(name, schedule, monkeypatch):

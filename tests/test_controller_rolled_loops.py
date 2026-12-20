@@ -274,6 +274,7 @@ def test_rolled_loops_of_10_15_iterations_are_held_to_concurrency_limits_in_boun
     assert "ops" in _in_a_child(kernel, 10**15, system=_given(1, "asap", qudits))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     ("kernel", "qudits", "trips"),
     # The rcp schedules place a loop beside a long pulse, or in a branch arm,

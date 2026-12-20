@@ -11,11 +11,14 @@
 #include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassRegistry.h"
 
+#include <complex>
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace pulse {
 /// A call's values that take its schedule past a controller's longest
@@ -25,6 +28,13 @@ struct ValuesPastProgramLimit : std::invalid_argument {
 };
 
 std::unique_ptr<mlir::Pass> createPulseToQOpPass();
+
+/// The complex envelope of `waveform` at the middle of each of its `cycles`
+/// cycles of 1 / `clockGHz` ns, before the carrier, as the simulator's
+/// lowering samples a readout's pulse; none if a sample is not a number
+/// (sampled waveforms take constant parameters only).
+std::optional<std::vector<std::complex<double>>>
+sampleEnvelope(mlir::Value waveform, int64_t cycles, double clockGHz);
 
 std::unique_ptr<mlir::Pass> createPulseVerifyPass();
 

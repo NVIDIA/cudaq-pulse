@@ -47,6 +47,26 @@ if TYPE_CHECKING:
 
 __all__ = ["KernelMap", "simulate_map"]
 
+# The states simulate_map evolves together, and what one step of the stepper
+# forms from them, take at most this many bytes: about what a core's cache
+# holds, past which a batch's array operations wait on memory (81 levels in
+# batches of 26 took 1.35 times as long as one at a time). What a step forms
+# is an estimate, _COPIES stacks: the state and the step's start, RK4's four
+# slopes, the argument of the next slope and the sum, and the Lindbladian's
+# products, with a margin. Left out: an exact propagator of a constant
+# stretch ((dim**2)**2 numbers, 1 MB at 16 levels) and a kept map, which the
+# stepper forms and keeps once whether the states run in batches or one at
+# a time.
+_MAP_BATCH_BYTES = 1 << 21
+_COPIES = 14
+
+# Batches are formed for registers of at most this many levels in all. A
+# map's time against its states one at a time, on one runner: 0.28 (4
+# levels), 0.08 (8), 0.23 (9), 0.63 to 0.78 (16); past 16 the gain is a few
+# percent or none (0.94 at 25, 1.00 at 36), and 27 levels took 0.93 on one
+# runner and 1.20 on another.
+_MAP_BATCH_UP_TO = 16
+
 _PAULI = {
     "I": np.eye(2, dtype=complex),
     "X": np.array([[0, 1], [1, 0]], dtype=complex),
@@ -469,10 +489,14 @@ def simulate_map(
     ``dephasing`` mean what they mean there. The map is built from
     ``simulate`` of the program from L**2 states, L the levels of its
     qudits multiplied together (9 for one transmon at three levels, 81 for
-    two). A measurement inside the program is kept unread: the map is that
-    of the run averaged over its outcomes. Each of those simulations follows
-    every path of outcomes, so the cost doubles with each measured round of
-    a loop: twenty rounds take about an hour.
+    two). On the CPU backend they run together, stacked, in one
+    ``simulate``; a program that measures, calls functions or takes
+    expectations, a model simulated by trajectories, and the GPU backend
+    run one ``simulate`` per state. A measurement inside the program is
+    kept unread: the map is that of the run averaged over its outcomes.
+    Each state's simulation follows every path of outcomes, so the cost
+    doubles with each measured round of a loop: twenty rounds take about an
+    hour.
 
     Each qudit's output is seen from the tone of the drive line that
     reaches it (a broadcast line reaches every qudit it names) as it is at
@@ -491,17 +515,23 @@ def simulate_map(
             drive(drive_line, drive_line.get_calibration(pulse.gates.X))
 
         system = pulse.quantum_system("transmon_surface17")
-        x_map = pulse.simulate_map(x_gate, system.qudits[0])  # 9 simulations
+        x_map = pulse.simulate_map(x_gate, system.qudits[0])  # from 9 states
         x_map.error(pulse.gates.X)  # 1 - the average gate fidelity, leakage counted
         x_map.leakage()  # the population that leaves levels 0 and 1
         x_map.pauli_error(pulse.gates.X)  # {"X": ..., "Y": ..., "Z": ...}
     """
     from ..compiler import ScheduledKernel
-    from .simulate import _check_backend_options, simulate
+    from .simulate import (
+        _Batch,
+        _batch_refused,
+        _check_backend_options,
+        _UnbatchedError,
+        simulate,
+    )
 
     # An error leaves with the caller's own lines.
     try:
-        # Before the program is lowered and simulated L**2 times.
+        # Before the program is lowered and simulated.
         _check_backend_options(backend, integrator, dephasing)
         if isinstance(program, ScheduledKernel):
             lowered = program.bind(args) if args else program
@@ -523,7 +553,7 @@ def simulate_map(
             "dephasing": dephasing,
         }
 
-        def run(state: npt.NDArray[np.complex128]) -> Any:
+        def run(state: Any) -> Any:
             return simulate(lowered, initial_state=state, **options)
 
         simulated = _simulated_system(lowered, quantum_system)
@@ -540,16 +570,63 @@ def simulate_map(
         turns = _reference_turns(lowered, simulated, float(lowered.duration))
         dim = math.prod(dims)
         basis = np.eye(dim, dtype=complex)
+        # Each basis state, then for each pair i < j their sum and their sum
+        # with j turned by i, normalized: dim**2 states, the k-th made when
+        # it runs.
+        pairs = [(i, j) for i in range(dim) for j in range(i + 1, dim)]
+
+        def state(k: int) -> Any:
+            if k < dim:
+                return basis[k]
+            i, j = pairs[(k - dim) // 2]
+            turn = 1.0 if (k - dim) % 2 == 0 else 1j
+            return (basis[i] + turn * basis[j]) / math.sqrt(2)
+
+        # Each state's end goes into its column as it comes: a basis state's
+        # is its column; a pair's sum waits for its turned sum, and the two
+        # with the basis states' ends give the pair's two columns.
         columns = np.zeros((dim * dim, dim * dim), dtype=complex)
-        diagonal = [np.asarray(run(basis[i]).density_matrix) for i in range(dim)]
-        for i in range(dim):
-            columns[:, i * dim + i] = diagonal[i].reshape(-1)
-            for j in range(i + 1, dim):
-                plus = np.asarray(run((basis[i] + basis[j]) / math.sqrt(2)).density_matrix)
-                turned = np.asarray(run((basis[i] + 1j * basis[j]) / math.sqrt(2)).density_matrix)
-                off = plus + 1j * turned - 0.5 * (1 + 1j) * (diagonal[i] + diagonal[j])
-                columns[:, i * dim + j] = off.reshape(-1)
-                columns[:, j * dim + i] = off.conj().T.reshape(-1)
+        waiting: list[npt.NDArray[np.complex128]] = []
+
+        def put(k: int, rho: npt.NDArray[np.complex128]) -> None:
+            if k < dim:
+                columns[:, k * dim + k] = rho.reshape(-1)
+                return
+            if (k - dim) % 2 == 0:
+                waiting.append(rho.copy())
+                return
+            i, j = pairs[(k - dim) // 2]
+            ends_i = columns[:, i * dim + i].reshape(dim, dim)
+            ends_j = columns[:, j * dim + j].reshape(dim, dim)
+            off = waiting.pop() + 1j * rho - 0.5 * (1 + 1j) * (ends_i + ends_j)
+            columns[:, i * dim + j] = off.reshape(-1)
+            columns[:, j * dim + i] = off.conj().T.reshape(-1)
+
+        # Where the program allows, one run of the stepper for each batch of
+        # states, the batch and what a step forms from it at most
+        # _MAP_BATCH_BYTES. A program that calls functions, measures or takes
+        # expectations, or on the GPU, is not tried, and runs its states one
+        # at a time; so does a register of more than _MAP_BATCH_UP_TO levels.
+        size = max(1, _MAP_BATCH_BYTES // (_COPIES * 16 * dim * dim))
+        together = dim <= _MAP_BATCH_UP_TO and not _batch_refused(lowered, backend)
+        k = 0
+        while k < dim * dim:
+            if not together:
+                put(k, np.asarray(run(state(k)).density_matrix))
+                k += 1
+                continue
+            stop = min(k + size, dim * dim)
+            stack = np.stack([np.outer(s, s.conj()) for s in map(state, range(k, stop))])
+            try:
+                ends = np.asarray(run(_Batch(stack)).density_matrix)
+            except _UnbatchedError:
+                together = False
+                continue
+            del stack
+            for rho in ends:
+                put(k, rho)
+                k += 1
+            del ends
         phase = np.zeros(dim)
         for flat in range(dim):
             rest = flat
@@ -557,7 +634,7 @@ def simulate_map(
                 phase[flat] += (rest % levels_k) * turns[k]
                 rest //= levels_k
         u = np.exp(-1j * phase)
-        columns = (np.outer(u, u.conj()).reshape(-1))[:, None] * columns
+        columns *= np.outer(u, u.conj()).reshape(-1)[:, None]
         return KernelMap(columns, tuple(lowered.qudits), dims)
     except PulseError as error:
         _short_traceback(error)

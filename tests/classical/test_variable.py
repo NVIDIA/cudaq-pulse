@@ -75,6 +75,7 @@ def test_a_variable_wait_cannot_be_in_a_block_or_a_branch_arm():
     pulse.compile(in_block, flatten_schedules=True).lower(Q[0])
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("tied", [False, True])
 @pytest.mark.parametrize("policy", POLICIES)
 def test_segments_and_their_shift_ranges(policy, tied):
@@ -489,6 +490,8 @@ def _readout_1_delayed():
     )
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["tau_100-asap"])
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "written, for_any, values",

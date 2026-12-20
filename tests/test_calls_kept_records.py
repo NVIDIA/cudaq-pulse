@@ -411,6 +411,7 @@ def test_a_shot_of_readout_calls_loads_as_its_gates_written_out(build, policy, s
     assert export_or_refusal(with_calls) == export_or_refusal(written)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("build", SHOTS, ids=lambda build: build.__name__)
 def test_a_shot_of_readout_calls_simulates_as_its_gates_written_out(build, policy, system):
@@ -427,6 +428,7 @@ def test_a_shot_of_readout_calls_simulates_as_its_gates_written_out(build, polic
     )
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("build", SHOTS, ids=lambda build: build.__name__)
 def test_the_schedule_read_through_readout_calls_is_the_schedule_written_out(build, policy, system):
@@ -551,6 +553,7 @@ def test_rounds_of_a_codes_size_load_as_their_gates_written_out(policy, system):
         assert call["submit_cycles"] >= last
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     ("build", "head"),

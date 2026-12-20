@@ -106,6 +106,7 @@ def test_a_fill_drives_an_idle_neighbours_line_from_the_windows_start_to_its_end
     assert program.duration == pulse.compile(middle, schedule=schedule).lower(*Q[0:3]).duration
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(("align", "lead"), [("start", 0), ("center", 80), ("end", 160)])
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
 def test_the_lines_a_fill_drives_are_aligned_as_its_longest(schedule, align, lead):

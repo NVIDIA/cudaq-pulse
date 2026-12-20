@@ -59,6 +59,7 @@
 #include "cudaq-pulse/Runtime/WaveformCallback.h"
 
 #include "ReadoutPhotons.h"
+#include "cudaq-pulse/Transforms/Passes.h"
 
 #include <complex>
 #include <map>
@@ -1004,7 +1005,7 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
   auto resonators =
       module->getAttrOfType<DenseF64ArrayAttr>("pulse.readout_resonators");
   if (!chis || !resonators || pairs.size() % 3 != 0 ||
-      resonators.size() % 7 != 0) {
+      resonators.size() % 6 != 0) {
     module.emitError("pulse.crosstalk_pairs needs pulse.crosstalk_chi_hz and "
                      "pulse.readout_resonators");
     return failure();
@@ -1030,13 +1031,12 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
     at += count;
   }
   // Each resonator: [qudit, chi Hz, linewidth Hz, f_r Hz, 1 if f_r is
-  // given (else at the tone), photon number, reference amplitude (0: the
-  // peak played)].
-  std::map<int64_t, std::pair<cudaq_pulse::ReadoutResonator, double>> byQudit;
+  // given (else at the tone), photons at an envelope of 1].
+  std::map<int64_t, cudaq_pulse::ReadoutResonator> byQudit;
   ArrayRef<double> r = resonators.asArrayRef();
-  for (size_t i = 0; i < r.size(); i += 7)
-    byQudit[static_cast<int64_t>(r[i])] = {
-        {r[i + 3], r[i + 4] == 0.0, r[i + 1], r[i + 2], r[i + 5]}, r[i + 6]};
+  for (size_t i = 0; i < r.size(); i += 6)
+    byQudit[static_cast<int64_t>(r[i])] = {r[i + 3], r[i + 4] == 0.0, r[i + 1],
+                                           r[i + 2], r[i + 5]};
 
   pulse::AllocationTracer trace;
   SmallVector<std::pair<pulse::Occurrence, int64_t>> found;
@@ -1085,8 +1085,7 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
       const double startNs = occurrence.startCycles / clockGHz;
       const double mostNs =
           occurrence.durationCycles / clockGHz +
-          cudaq_pulse::readoutRingDownSteps(byQudit[readOut].first, stepNs) *
-              stepNs;
+          cudaq_pulse::readoutRingDownSteps(byQudit[readOut], stepNs) * stepNs;
       if ((windowEnd && startNs >= *windowEnd) ||
           (windowStart && startNs + mostNs <= *windowStart))
         continue;
@@ -1102,7 +1101,6 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
     const double startNs = occurrence.startCycles / clockGHz;
     const double durationNs = occurrence.durationCycles / clockGHz;
     std::vector<std::complex<double>> drive;
-    double peak = 0.0;
     for (int64_t k = 0; k < occurrence.durationCycles; ++k) {
       auto value =
           envelopeAt(pulseOf, (k + 0.5) * stepNs, durationNs, clockGHz);
@@ -1114,9 +1112,8 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
         return failure();
       }
       drive.push_back(*value);
-      peak = std::max(peak, std::abs(*value));
     }
-    auto [resonator, reference] = byQudit[readOut];
+    cudaq_pulse::ReadoutResonator resonator = byQudit[readOut];
     // A resonator without a stated frequency sits at the tone its line
     // started the program at, so that a later frequency change detunes it.
     if (resonator.atTone) {
@@ -1131,10 +1128,6 @@ appendReadoutCrosstalk(ModuleOp module, func::FuncOp mainFunc,
       resonator.frequencyHz = occurrence.tone.frameFrequencyHz.constant;
       resonator.atTone = false;
     }
-    const double scale = reference > 0.0 ? reference : peak;
-    if (scale > 0.0)
-      for (auto &u : drive)
-        u /= scale;
     // The photons by level of the qudit read out, worked out once.
     std::map<int64_t, std::vector<double>> photons;
     for (const Entry &entry : entries) {
@@ -2403,6 +2396,21 @@ namespace pulse {
 
 std::unique_ptr<mlir::Pass> createPulseToQOpPass() {
   return std::make_unique<PulseToQOpPass>();
+}
+
+std::optional<std::vector<std::complex<double>>>
+sampleEnvelope(mlir::Value waveform, int64_t cycles, double clockGHz) {
+  const double stepNs = 1.0 / clockGHz;
+  const double durationNs = static_cast<double>(cycles) * stepNs;
+  std::vector<std::complex<double>> samples;
+  samples.reserve(static_cast<size_t>(std::max<int64_t>(cycles, 0)));
+  for (int64_t k = 0; k < cycles; ++k) {
+    auto value = envelopeAt(waveform, (k + 0.5) * stepNs, durationNs, clockGHz);
+    if (!value)
+      return std::nullopt;
+    samples.push_back(*value);
+  }
+  return samples;
 }
 
 } // namespace pulse

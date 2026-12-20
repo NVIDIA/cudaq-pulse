@@ -174,6 +174,7 @@ def a_correction_after_a_readout_call(shot):
 CALL_LATENCY = 37
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "build", [a_correction_after_a_readout_call, a_correction_in_each_round], ids=["once", "rounds"]
@@ -363,6 +364,7 @@ def _timed(case, kernel, policy):
     return lowered, at, controller
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("case", list(TIMED_LINES))
 def test_a_tone_change_in_an_arm_starts_where_the_arms_ops_on_its_line_do(case, policy):
@@ -377,6 +379,7 @@ def test_a_tone_change_in_an_arm_starts_where_the_arms_ops_on_its_line_do(case, 
     assert math.remainder(phase, 2 * math.pi) == pytest.approx(0.0, abs=1e-12)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("case", list(TIMED_LINES))
 def test_a_tone_change_no_drive_follows_is_exported_where_the_arms_ops_would_start(case, policy):

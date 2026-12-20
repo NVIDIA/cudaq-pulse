@@ -104,6 +104,7 @@ def test_a_compiled_wait_length_rebinds_as_a_fresh_lower(system, policy):
         call.rebind({"tau": -10.0})
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("kept", (True, False), ids=("kept_loop", "written_out"))
 @pytest.mark.parametrize("policy", POLICIES)
 def test_rounds_follow_a_new_wait_length(system, policy, kept):
@@ -139,6 +140,7 @@ def _as_loaded(call) -> tuple[str, list[int]]:
     return text, [int(index) for _, index in allocated]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("kept", (True, False), ids=("kept_loop", "written_out"))
 @pytest.mark.parametrize("policy", POLICIES)
 def test_a_loaded_wait_length_rebinds_as_a_fresh_load(system, policy, kept):
@@ -589,6 +591,10 @@ def test_chained_rebinds_read_the_module_once(system, monkeypatch):
             values={"width": width, "amplitude": 0.1, "gap_ns": 8.0},
         )
 
+    # A rebind reads the module again once the pool retires the context of
+    # its read (after 256 builders, which the tests run before this one in
+    # the same process may bring it to): keep that context for the rebinds.
+    monkeypatch.setenv("CUDAQ_PULSE_CONTEXT_MAX_MODULES", str(1 << 30))
     program = loaded(16)
     counts = _counting_builders(monkeypatch)
     for width in (24, 32, 40, 48):

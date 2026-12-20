@@ -19,6 +19,7 @@ from tests._handles import Q
 NOT_CALLABLE = object()
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
 @pytest.mark.parametrize(
     ("call", "what"),
@@ -149,7 +150,7 @@ def test_qudits_of_two_devices_of_one_target_name_their_layouts():
     )
 
 
-def _played(peer_latency_cycles=0):
+def _controlled(peer_latency_cycles=0):
     return pulse.ControlSystem(
         controllers=[
             pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1]),
@@ -172,23 +173,77 @@ def test_qudits_of_two_devices_that_differ_in_their_control_system_name_the_diff
         return str(info.value)
 
     bare = pulse.quantum_system("transmon_lattice:4")
-    played = pulse.quantum_system("transmon_lattice:4", control_system=_played())
+    controlled = pulse.quantum_system("transmon_lattice:4", control_system=_controlled())
     head = "k() got qudits of two different quantum systems, both named 'transmon_lattice:4': "
     tail = "; pass handles of one quantum system"
-    assert message(played, bare) == (
+    assert message(controlled, bare) == (
         head + "their control systems differ (one has 2 controllers, the other none)" + tail
     )
-    assert message(bare, played) == (
+    assert message(bare, controlled) == (
         head + "their control systems differ (one has none, the other 2 controllers)" + tail
     )
-    slower = pulse.quantum_system("transmon_lattice:4", control_system=_played(12))
-    assert message(played, slower) == (
+    slower = pulse.quantum_system("transmon_lattice:4", control_system=_controlled(12))
+    assert message(controlled, slower) == (
         head + "their control systems differ (control_system.controllers[1]."
         "peer_latency_cycles is 0 in one and 12 in the other)" + tail
+    )
+    unstated = pulse.quantum_system("transmon_lattice:4", control_system=_controlled(None))
+    assert message(unstated, slower) == (
+        head + "their control systems differ (control_system.controllers[1] has no "
+        "'peer_latency_cycles' in one)" + tail
+    )
+    assert message(slower, unstated) == (
+        head + "their control systems differ (control_system.controllers[1] has no "
+        "'peer_latency_cycles' in the other)" + tail
     )
     q0 = bare.physical_qudits[0]
     detuned = bare.replace(qudits={**bare.physical_qudits, 0: q0.replace(frequency_hz=5.1e9)})
     assert message(bare, detuned) == (
+        head + "the same layout, but different qudits, couplings or calibration" + tail
+    )
+
+
+def test_a_kernel_compiled_for_a_system_says_what_another_of_its_name_differs_in():
+    @pulse.kernel
+    def k(q0):
+        drive(get_drive_line(q0), square(8, 0.1))
+
+    bare = pulse.quantum_system("transmon_lattice:4")
+    controlled = pulse.quantum_system("transmon_lattice:4", control_system=_controlled())
+    with pytest.raises(pulse.QuantumSystemMismatchError) as info:
+        pulse.compile(k, quantum_system=controlled).lower(bare.qudits[0])
+    assert str(info.value) == (
+        "k() is compiled for quantum system 'transmon_lattice:4' and got qudits of another "
+        "quantum system of that name: their control systems differ (the system it is compiled "
+        "for has 2 controllers, the qudits' system none); take the qudits from the quantum "
+        "system it is compiled for (its qudits[i])"
+    )
+    # As strict as before: the qudits of the system it is compiled for pass.
+    pulse.compile(k, quantum_system=controlled).lower(controlled.qudits[0])
+    with pytest.raises(pulse.QuantumSystemMismatchError) as info:
+        controlled.coupling(bare.qudits[0], controlled.qudits[1])
+    assert str(info.value) == (
+        f"{bare.qudits[0]!r} is a qudit of another quantum system named "
+        "'transmon_lattice:4': their control systems differ (this one has 2 controllers, the "
+        "qudit's none); take the qudits from this quantum system (its qudits[i])"
+    )
+    head = (
+        "k() is compiled for quantum system 'transmon_lattice:4' and got qudits of another "
+        "quantum system of that name: "
+    )
+    tail = "; take the qudits from the quantum system it is compiled for (its qudits[i])"
+    fewer = pulse.quantum_system("transmon_lattice:4", layout=[0, 1, 2])
+    with pytest.raises(pulse.QuantumSystemMismatchError) as info:
+        pulse.compile(k, quantum_system=bare).lower(fewer.qudits[0])
+    assert str(info.value) == (
+        head + "the system it is compiled for with layout 0..3, the qudits' system with "
+        "layout 0..2" + tail
+    )
+    q0 = bare.physical_qudits[0]
+    detuned = bare.replace(qudits={**bare.physical_qudits, 0: q0.replace(frequency_hz=5.1e9)})
+    with pytest.raises(pulse.QuantumSystemMismatchError) as info:
+        pulse.compile(k, quantum_system=bare).lower(detuned.qudits[0])
+    assert str(info.value) == (
         head + "the same layout, but different qudits, couplings or calibration" + tail
     )
 
@@ -240,6 +295,8 @@ def idle():
     return k.lower(Q[0])
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["emulate-2.5-InvalidTypeError"])
 @pytest.mark.parametrize(
     ("shots_count", "error"),
     [

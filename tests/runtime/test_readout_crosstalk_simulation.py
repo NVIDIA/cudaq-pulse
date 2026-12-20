@@ -73,7 +73,9 @@ def _reference_phase(qs, level, chi_hz, fock=16, dt=0.025):
     pulse_cal = qs.physical_qudits[Z2].get_calibration(pulse.gates.READOUT)
     duration, sigma = pulse_cal.duration_ns, pulse_cal.sigma_ns
     delta = 2 * math.pi * (TONE_SHIFT_HZ - (2 * level - 1) * chi) * 1e-9
-    epsilon = math.sqrt(pulse_cal.photon_number) * abs(complex(kappa / 2, 2 * math.pi * chi * 1e-9))
+    # The READOUT calibration, driven at its amplitude, holds 4 photons
+    # (photons_at_unit_amplitude left out); envelope() is its shape of peak 1.
+    epsilon = math.sqrt(4.0) * abs(complex(kappa / 2, 2 * math.pi * chi * 1e-9))
     edge = 2 * sigma
 
     def envelope(t):

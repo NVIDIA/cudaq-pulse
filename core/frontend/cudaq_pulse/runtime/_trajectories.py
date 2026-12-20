@@ -109,6 +109,8 @@ from .simulate import (
 __tracebackhide__ = _hide
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import numpy.typing as npt
 
 # A group of trajectories holds at most this many amplitudes per array.
@@ -148,6 +150,10 @@ _EXACT_RUNS_UP_TO = 2048
 # A result forms its density matrix (dim**2 numbers) up to this dimension.
 _DENSITY_UP_TO = 2048
 
+# H_eff may be applied as one dense matrix (one per driven row held, dim**2
+# numbers each) up to this dimension; above, mode by mode.
+_DENSE_UP_TO = 128
+
 
 class _TrajectoryOscillatorModel(OscillatorModel):
     """``OscillatorModel`` that simulates a register larger than
@@ -180,6 +186,11 @@ class _TrajectoryOscillatorModel(OscillatorModel):
     def __repr__(self) -> str:
         own = f"levels={dict(self._levels)!r}, " if self._levels else ""
         return f"{type(self).__name__}({own}dense_up_to={self._dense_up_to})"
+
+    def _keeps_iq(self, compiled: Any, target: Any, levels: Any) -> bool:
+        # Trajectories keep no paths' ends for IQ points; the dense stepper does.
+        dims, _ = _level_attributes(target, compiled.qudits, levels)
+        return math.prod(dims) <= self._dense_up_to
 
     def _simulate(self, compiled: Any, target: Any, **options: Any) -> SimulationResult:
         dims, _ = _level_attributes(target, compiled.qudits, options["levels"])
@@ -913,7 +924,16 @@ class _Operators:
     matrix per mode, applied as one product along that axis (``dim * d``
     multiplications per column); a product of diagonal factors on several
     modes (a ZZ term) into one diagonal over the register (``dim``); any
-    other product of several modes is applied factor by factor."""
+    other product of several modes is applied factor by factor.
+
+    On a register of at most ``_DENSE_UP_TO`` levels whose products take at
+    least ``dim * dim`` multiplications per column (a small register with a
+    coupling of two modes), the static part and each driven row are also
+    held as ``dim x dim`` matrices. ``H_eff`` at a step's coefficients is
+    then formed once (``4 * dim * dim`` per nonzero coefficient) and applied in
+    one product, wherever that, the forming included, takes no more
+    multiplications than the products mode by mode: on many columns, not on
+    the one column of a trajectory that jumps inside a step."""
 
     def __init__(
         self,
@@ -950,6 +970,61 @@ class _Operators:
             self._add(-0.5j * abs(c) ** 2, {m: f.conj().T @ f for m, f in on.items()})
         self.has_diagonal = bool(np.any(self.diagonal))
         self.used = [m for m, matrix in enumerate(self.local) if np.any(matrix)]
+        self.multiplications = self._multiplications()
+        # The dense form, where one dense product takes no more
+        # multiplications per column than the products mode by mode: the
+        # static matrix and one matrix per driven row.
+        self.static: npt.NDArray[np.complex128] | None = None
+        self.row_matrices: list[npt.NDArray[np.complex128]] = []
+        if dim <= _DENSE_UP_TO and dim * dim <= self.multiplications:
+            eye = np.eye(dim, dtype=np.complex128)
+            self.static = self._mode_by_mode(eye, np.zeros(0))
+            self.row_matrices = [self._product(on, eye) for on in self.rows]
+
+    def _multiplications(self) -> int:
+        """The multiplications per column of ``H_eff psi`` mode by mode,
+        every driven row counted."""
+        dim, dims = self.dim, self.dims
+        count = dim if self.has_diagonal else 0
+        local = set(self.used)
+        for on in self.rows:
+            if len(on) == 1:
+                local.update(on)
+            else:
+                count += sum(dim * dims[m] for m in on)
+        count += sum(dim * dims[m] for m in local)
+        count += sum(dim * dims[m] for _, on in self.products for m in on)
+        return count
+
+    def _generator(self, coefficients: npt.NDArray[np.float64]) -> npt.NDArray[np.complex128]:
+        """``H_eff`` as a dense matrix at these coefficients of the driven
+        rows (none: the static part, not a copy), from the dense form."""
+        assert self.static is not None
+        if not np.any(coefficients):
+            return self.static
+        out = self.static.copy()
+        term = np.empty_like(out)
+        for value, matrix in zip(coefficients.tolist(), self.row_matrices, strict=True):
+            if value != 0.0:
+                np.multiply(matrix, value, out=term)
+                out += term
+        return out
+
+    def at(
+        self, coefficients: npt.NDArray[np.float64], columns: int, uses: int = 1
+    ) -> Callable[[npt.NDArray[np.complex128]], npt.NDArray[np.complex128]]:
+        """``psi -> H_eff psi`` at these coefficients of the driven rows,
+        for *uses* products on *columns* columns: one dense product where,
+        forming the matrix included, it takes no more multiplications than
+        the products mode by mode; else those."""
+        if self.static is not None:
+            # Forming adds each nonzero row's matrix in two passes (scale,
+            # add), each pass on memory: four multiplications' worth an entry.
+            formed = 4 * int(np.count_nonzero(coefficients)) * self.dim * self.dim
+            dense = formed + uses * columns * self.dim * self.dim
+            if dense <= uses * columns * self.multiplications:
+                return self._generator(coefficients).__matmul__
+        return lambda psi: self._mode_by_mode(psi, coefficients)
 
     def _add(self, coefficient: complex, on: dict[int, npt.NDArray[np.complex128]]) -> None:
         if len(on) == 1:
@@ -985,7 +1060,12 @@ class _Operators:
         self, psi: npt.NDArray[np.complex128], coefficients: npt.NDArray[np.float64]
     ) -> npt.NDArray[np.complex128]:
         """``H_eff psi`` for the columns of *psi*, at these coefficients of
-        the driven rows."""
+        the driven rows (none: the static part)."""
+        return self.at(coefficients, psi.shape[1])(psi)
+
+    def _mode_by_mode(
+        self, psi: npt.NDArray[np.complex128], coefficients: npt.NDArray[np.float64]
+    ) -> npt.NDArray[np.complex128]:
         local = self.local
         used = self.used
         extra: list[tuple[complex, dict[int, npt.NDArray[np.complex128]]]] = []
@@ -1019,7 +1099,9 @@ class _Operators:
     def matrix(self, coefficients: npt.NDArray[np.float64]) -> npt.NDArray[np.complex128]:
         """``H_eff`` as a ``dim x dim`` matrix: only for a register small
         enough to diagonalize (``_EXACT_RUNS_UP_TO``)."""
-        return self.apply(np.eye(self.dim, dtype=np.complex128), coefficients)
+        if self.static is not None:
+            return self._generator(coefficients).copy()
+        return self._mode_by_mode(np.eye(self.dim, dtype=np.complex128), coefficients)
 
 
 class _Unravelling:
@@ -1312,11 +1394,14 @@ class _Unravelling:
     ) -> tuple[npt.NDArray[np.complex128], npt.NDArray[np.complex128]]:
         """One RK4 step of length *h* with coefficients *values* (rows x 3:
         start, middle, end), without jumps; with the first slope."""
-        middle = values[:, 1]
-        k1 = self._apply(psi, values[:, 0])
-        k2 = self._apply(psi + 0.5 * h * k1, middle)
-        k3 = self._apply(psi + 0.5 * h * k2, middle)
-        k4 = self._apply(psi + h * k3, values[:, 2])
+        n = psi.shape[1]
+        start = self.operators.at(values[:, 0], n)
+        middle = self.operators.at(values[:, 1], n, uses=2)
+        end = self.operators.at(values[:, 2], n)
+        k1 = -1j * start(psi)
+        k2 = -1j * middle(psi + 0.5 * h * k1)
+        k3 = -1j * middle(psi + 0.5 * h * k2)
+        k4 = -1j * end(psi + h * k3)
         out = psi + (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
         if not np.all(self._norms(out) <= 2.0 * self._norms(psi) + 1e-12):
             raise _DivergedError(self.h)

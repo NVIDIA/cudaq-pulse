@@ -189,6 +189,7 @@ def _train_estimate(error, turns):
     return cal.pi_train_amplitude(1.0, theta, turns)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("error", [-0.02, -0.005, 0.0, 0.01, 0.02])
 @pytest.mark.parametrize("turns", [21, 41])
 def test_a_pulse_train_corrects_the_amplitude(error, turns):
@@ -322,6 +323,7 @@ def test_a_1_through_a_readout_that_never_reads_0_as_1_adds_the_wait_to_the_rate
             assert found == (shape, rate + wait), (wait, error_1to0)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(("shape", "rate"), _PRIORS)
 @pytest.mark.parametrize("excited", [0, 1])
 def test_the_t1_update_is_the_exact_posterior_from_short_waits_to_long(shape, rate, excited):

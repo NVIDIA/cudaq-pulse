@@ -166,6 +166,7 @@ SHAPES = [
 ]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(("rounds", "grids", "delays"), SHAPES)
 def test_kept_loops_schedule_as_their_rounds_written_out(rounds, grids, delays, policy):

@@ -75,10 +75,9 @@ def _trace(
     emitter_type: type[PulseIREmitter] | None = None,
 ) -> Any:
     if len(args) != len(params):
-        raise CompilationError(
-            f"{fn.__name__}: expected {len(params)} args, got {len(args)}",
-            code="wrong_argument",
-        )
+        from ._emit_errors import kernel_arity_error
+
+        raise kernel_arity_error(fn, len(params), len(args))
 
     closures = _extract_closures(fn) if fn.__closure__ else {}
     if emitter_type is not None:

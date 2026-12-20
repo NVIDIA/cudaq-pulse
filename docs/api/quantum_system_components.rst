@@ -47,6 +47,9 @@ and its fields.
 .. autoclass:: cudaq_pulse.quantum_systems.DispersiveReadout
    :members:
 
+.. autoclass:: cudaq_pulse.quantum_systems.Amplifier
+   :members:
+
 Couplings
 ---------
 

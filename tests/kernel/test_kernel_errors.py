@@ -172,15 +172,38 @@ def test_sync_flattens_lists_and_tuples_from_the_friction_log():
     pulse.compile(k).lower(Q[0], Q[1], Q[2])
 
 
+# Their IR, without a pulse.sync, is checked in test/Python/sync_one_line.py.
+@pytest.mark.parametrize("call", ["sync(d0)", "sync([d0])", "sync((d0,))", "sync(*[d0])"])
+def test_sync_of_one_line_does_nothing(call):
+    namespace: dict = {}
+    exec(
+        "def k(q0):\n    d0 = get_drive_line(q0)\n    drive(d0, square(8, 0.1))\n"
+        f"    {call}\n    drive(d0, square(8, 0.1))\n",
+        namespace,
+    )
+    pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+
+
+def test_sync_of_each_qudit_drive_line_works_for_one_qudit():
+    @pulse.kernel
+    def k(*qs):
+        for q in qs:
+            drive(get_drive_line(q), square(8, 0.1))
+        sync(*[get_drive_line(q) for q in qs])
+        for q in qs:
+            drive(get_drive_line(q), square(8, 0.1))
+
+    k.lower(Q[0])
+    k.lower(Q[0], Q[1])
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
         ("sync(d0, d0.tone)", r"sync\(\): argument 2 must be a line, got a tone"),
         ("sync([d0, 3])", r"sync\(\): argument 1\[1\] must be a line, got int 3"),
         ("sync([d0, d0.tone])", r"argument 1\[1\] must be a line, got a tone; pass the"),
-        ("sync(d0)", r"sync\(\) got one line, which has no other line to align with; pass two"),
-        ("sync([d0])", r"sync\(\) got one line, .* as in sync\(d, r\), or remove the call"),
-        ("sync()", r"sync\(\) got no lines; it aligns two or more lines, as in sync\(d, r\)"),
+        ("sync()", r"sync\(\) got no lines; it aligns one or more lines, as in sync\(d, r\)"),
         ("sync([])", r"sync\(\) got no lines"),
         ("sync([d0], d0)", r"sync\(\): lines 1 and 2 are the same line; a line is in step"),
         ("sync([d0, d1, d0])", r"sync\(\): lines 1 and 3 are the same line"),
@@ -196,6 +219,7 @@ def test_sync_rejects_anything_but_lines(body, message):
         python_ir(pulse.kernel(namespace["k"]), Q[0], Q[1])
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     ("body", "places", "line"),
     [

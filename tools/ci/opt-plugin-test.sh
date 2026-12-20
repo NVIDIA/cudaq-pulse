@@ -57,6 +57,12 @@ for key, value in {
     "CUDAQ_PULSE_SOURCE_DIR": root,
     "LLVM_TOOLS_BINARY_DIR": llvm_tools,
     "CUDAQ_PULSE_EXAMPLE_PLUGIN": plugin,
+    # The tools wheel has no frontend: a PYTHONPATH without the built package
+    # makes test/Python unsupported (its lit.local.cfg); check-pulse-python
+    # runs those tests in a CMake build.
+    "Python_EXECUTABLE": sys.executable,
+    "CUDAQ_PULSE_PYTHONPATH": str(Path(out).parent),
+    "CUDAQ_PULSE_SANITIZERS": "",
 }.items():
     text = text.replace(f"@{key}@", value)
 assert not re.search(r"@\w+@", text), text

@@ -144,12 +144,16 @@ where ``simulate`` reports each qudit in its own reference:
 What a map costs, and what it refuses:
 
 - ``simulate_map`` builds the map from ``simulate`` of the program from
-  L**2 states, L the levels of its qudits multiplied together: 9
-  simulations for one transmon at three levels, 81 for two. ``levels``,
+  L**2 states, L the levels of its qudits multiplied together: 9 states
+  for one transmon at three levels, 81 for two. On the CPU backend they
+  run together, stacked, in one ``simulate``: the program is lowered once
+  and each step acts on all of them. A program that measures, calls
+  functions or takes expectations, a model simulated by trajectories, and
+  the GPU backend run one ``simulate`` per state. ``levels``,
   ``quantum_system``, ``backend``, ``dt_ns``, ``integrator`` and
   ``dephasing`` mean what they mean for ``simulate``.
 - A measurement inside the program is kept unread: the map is that of the
-  run averaged over its outcomes. Each of the simulations follows every
+  run averaged over its outcomes. Each state's simulation follows every
   path of outcomes, so the cost doubles with each measured round of a loop.
 - Each qudit's output is seen from the tone of the drive line that reaches
   it, as that tone is at the end of the program. A program that changes the
@@ -503,6 +507,51 @@ system. Here the active reset above, whose arm follows a wrong report too:
            scheduled, readout={qs.qudits[0]: matrix}, shots_count=1000, seed=7
        )
        wrong = (swept.records != swept.true_records).mean()   # about error
+
+A simulation with shots also gives each shot's IQ points and, one
+measurement at a time, the received signal they integrate. Neither is
+drawn until it is read, and reading them changes no other value of the
+result. The qubit needs a resonator to read out through:
+
+.. code-block:: python
+
+   from cudaq_pulse.quantum_systems import DispersiveReadout
+
+   resonator = DispersiveReadout(
+       dispersive_shift_hz=-2.0e6, linewidth_hz=6.3e6, photons_at_unit_amplitude=1600.0
+   )
+   read_qs = qs.replace(qudits={0: qs.physical_qudits[0].replace(readout=resonator)})
+   result = pulse.simulate(
+       active_reset.lower(read_qs.qudits[0]),
+       shots_count=2000,
+       seed=11,
+       readout="model",
+       iq=True,
+   )
+   result.iq.shape            # (2000, 1): complex128, NaN where a shot did not measure
+   trace = result.iq_trace(0)  # (2000, 1000): complex64, a sample per cycle of the 500 ns window
+
+``iq=True`` asks the simulation to keep what the points are drawn from;
+without it a result keeps nothing for them, pickles as before, and
+``result.iq`` raises an error that says to pass it. Without a ``seed``,
+the simulation draws one and keeps it, so a copy or a pickle of the
+result reads the same points. ``iq=True`` is refused before anything is
+simulated where no points are kept: a model that simulates by
+trajectories (a register past its dense size), a cat model whose buffer
+is eliminated, a program that takes expectations, and a program that
+holds a coupling line. ``result.iq`` is drawn
+from the qudit's ``DispersiveReadout`` and the
+envelope its readout drove, as a classical call's IQ points are
+(:doc:`../user_guide/classical_calls`): at the level the shot's window
+started at, so a relaxation in the window counts once. A shot that gave a
+call its points has those. ``result.iq_trace(m)`` is the
+demodulated signal of measurement ``m``'s window with its noise, drawn
+given each shot's point so that it integrates to it:
+``iq[:, m] == (trace * conj(w)).sum(axis=1) * dt / sqrt(window_ns)``, with
+``w`` the window's weights (1 for a ``readout``) and ``dt`` one cycle. A
+trace of a 300 ns window at 2 GHz takes 240 MB for 50,000 shots, so it is
+read per measurement. ``postselect`` keeps the kept shots' points and
+traces, and a pickled result reads the same ones.
 
 What is not modeled
 -------------------

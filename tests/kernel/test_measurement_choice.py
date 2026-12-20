@@ -1184,6 +1184,7 @@ def test_run_time_values_do_not_grow_with_the_uses(at_runtime, uses):
     assert len(arms.export_to_controller()["events"]) == 2 * uses + 1
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap"])
 @pytest.mark.parametrize(
     ("kernel", "n"),

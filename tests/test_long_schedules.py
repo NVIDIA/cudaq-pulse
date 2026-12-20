@@ -20,6 +20,7 @@ def _every_event(lowered):
     return [ScheduledEvent(*event) for event in lowered._module.events()]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("name", ["close", "branches", "before", "nested"])
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp"])
 def test_a_long_schedule_gives_what_the_list_of_every_event_would(name, schedule):

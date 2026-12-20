@@ -40,6 +40,10 @@ EXTENSIONS = (
 # Flags that write files: a syntax check writes none.
 _WITH_VALUE = {"-o", "-MF", "-MT", "-MQ"}
 _ALONE = {"-c", "-MD", "-MMD"}
+# Compiler launchers a build may run the compiler through (CI's build legs
+# use ccache, which the jobs that only check have not installed): the check
+# runs the compiler itself.
+_LAUNCHERS = {"ccache", "sccache"}
 
 
 def limited_api() -> str:
@@ -54,6 +58,8 @@ def limited_api() -> str:
 
 def syntax_check(command: list[str], define: str) -> list[str]:
     """*command*, which compiles one source, as a syntax check with *define*."""
+    while command and Path(command[0]).name in _LAUNCHERS:
+        command = command[1:]
     out: list[str] = []
     skip = False
     for arg in command:

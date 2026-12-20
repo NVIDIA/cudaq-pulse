@@ -226,6 +226,7 @@ def test_two_schedules_compare_with_plain_python():
 # -- The figures against a count over every execution -------------------------
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("kernel", [three_lines, three_lines_fetched_backwards])
 def test_the_figures_of_a_flat_program_equal_a_count_of_its_schedule(kernel, policy):
@@ -1287,6 +1288,14 @@ WRITTEN_OUT = pulse.kernel(unroll_threshold=100_000)(_round)
 _SHARED_DETECTOR = dict(detectors={Q[0].index: 0, Q[1].index: 0}, detector_recovery_cycles=30)
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(
+    keep=[
+        "limits3-min_idle_cycles-1000",
+        "limits0-min_pulse_cycles-1000",
+        "limits4-detector_recovery_cycles-1000",
+    ]
+)
 @pytest.mark.parametrize("trips", [2, 40, 1000])
 @pytest.mark.parametrize(
     ("limits", "limit"),

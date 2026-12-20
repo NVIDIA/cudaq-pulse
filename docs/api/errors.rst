@@ -58,6 +58,11 @@ imported: it reads ``__tracebackhide__`` from a line's local names, which
 at module level are the module's globals, and takes any value set there as
 true.
 
+The last line is a note on the error (``err.__notes__``), not part of its
+message: ``str(err)`` is the message alone. pytest's ``match=`` also matches
+an error's notes, so a pattern for the exact message should check
+``str(excinfo.value)`` instead, or not end with ``$``.
+
 Set the environment variable ``CUDAQ_PULSE_TRACEBACK`` to ``full`` to keep
 every line and every chained error, as when reporting a bug:
 

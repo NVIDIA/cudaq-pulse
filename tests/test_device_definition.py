@@ -317,16 +317,60 @@ _EXAMPLES = "e.g. transmon_lattice:4 or transmon_lattice:4:ring"
             "transmon_lattice:four",
             f"takes a qudit count of 1 or more, got 'four'; {_EXAMPLES}",
         ),
+        ("transmon_lattice:0", f"takes a qudit count of 1 or more, got '0'; {_EXAMPLES}"),
+        ("transmon_lattice:04", f"takes a qudit count of 1 or more, got '04'; {_EXAMPLES}"),
+        ("transmon_lattice:04:ring", f"takes a qudit count of 1 or more, got '04'; {_EXAMPLES}"),
+        ("transmon_lattice:٤", f"takes a qudit count of 1 or more, got '٤'; {_EXAMPLES}"),
+        ("transmon_lattice:²", f"takes a qudit count of 1 or more, got '²'; {_EXAMPLES}"),
         ("transmon_lattice:", f"needs a qudit count, {_EXAMPLES}"),
         ("transmon_lattice", f"needs a qudit count, {_EXAMPLES}"),
     ],
-    ids=["negative", "float", "word", "empty", "none"],
 )
 def test_a_lattice_name_without_a_valid_qudit_count_says_what_it_got(spec, message):
     whole = f"quantum system 'transmon_lattice' {message}"
     with pytest.raises(pulse.InvalidValueError) as caught:
         pulse.quantum_system(spec)
     assert str(caught.value) == whole
+
+
+@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize("by_name", [False, True], ids=["python", "registry"])
+def test_a_lattice_ring_needs_three_qudits(count, by_name, monkeypatch):
+    from cudaq_pulse.quantum_systems import transmon
+    from cudaq_pulse.systems import transmon_lattice
+
+    def unexpected_coupling(*args, **kwargs):
+        pytest.fail("an invalid ring must be refused before constructing couplings")
+
+    monkeypatch.setattr(transmon, "Coupling", unexpected_coupling)
+
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        if by_name:
+            pulse.quantum_system(f"transmon_lattice:{count}:ring")
+        else:
+            transmon_lattice(count, topology="ring")
+    assert str(caught.value) == (
+        f"a ring needs 3 or more qudits, got {count}; use transmon_lattice:{count} for a chain"
+    )
+
+
+def test_a_lattice_name_explains_an_empty_topology():
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        pulse.quantum_system("transmon_lattice:4:")
+    assert str(caught.value) == (
+        "quantum system 'transmon_lattice' has an empty topology after the second colon; "
+        "use 'linear', 'ring', or 'grid'"
+    )
+
+
+def test_a_three_qudit_ring_still_builds_by_name_and_from_python():
+    from cudaq_pulse.systems import transmon_lattice
+
+    for system in (
+        pulse.quantum_system("transmon_lattice:3:ring"),
+        transmon_lattice(3, topology="ring"),
+    ):
+        assert system.coupling_map == [(0, 1), (1, 2), (2, 0)]
 
 
 def test_a_lattice_spans_its_frequency_range():

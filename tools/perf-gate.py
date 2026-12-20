@@ -11,8 +11,9 @@ Runs the cases of ``benchmarks/perf_gate/cases.py`` and compares them with
 - instructions executed per repetition (Callgrind's ``Ir``), measured under
   Valgrind on Linux x86-64; more than ``REGRESSION`` above the baseline
   fails (a case of ``cases.py`` may declare its own ``tolerance``, which
-  the baseline records), and more than ``IMPROVEMENT`` below it fails too,
-  until the baseline is updated, so that the gain is kept. Callgrind's
+  the baseline records); more than ``IMPROVEMENT`` below it is a gain,
+  reported and passing: the baseline taken from main's CI after the merge
+  keeps it (``tools/perf-gate-main-baseline.py``). Callgrind's
   cache simulation, with a fixed cache geometry, also gives an estimate of
   cycles (``L1 hits + 5 x LL hits + 35 x memory accesses``); it is
   reported, not gated.
@@ -27,7 +28,7 @@ Runs the cases of ``benchmarks/perf_gate/cases.py`` and compares them with
   type version tags and so its method cache's collisions; the case still
   fails, to be judged before re-baselining, unless its own change moved
   it by layout (below). Otherwise it is a
-  ``regression`` or a ``gain`` (to keep by updating the baseline), with
+  ``regression`` or a ``gain`` (which passes), with
   each counter's change if the work changed, or a note that the change is
   in native code if it did not. A baseline without the work (format 1)
   labels only regressions and gains.
@@ -210,6 +211,12 @@ STATES = 11
 # instructions per repetition, where a few hundred make a percent).
 SPREAD_WARNING = 0.03
 IMPROVEMENT = 0.01
+# The most a case may be above its anchor (--anchor: the lower of the
+# committed baseline, taken by a perf_baseline run, and the baseline this run
+# compares with): the baseline refreshes from main's own runs, each of which
+# may be up to its tolerance above the last, and the anchor bounds what they
+# add up to; a gain lowers it, so a gain is not room to creep back.
+ANCHOR_DRIFT = 0.01
 
 # The paths a change may touch and keep its base's measured code: the
 # package's Python sources, and files the perf-gate job never reads. Any
@@ -1018,7 +1025,9 @@ def compare(
 # A case not in the baseline yet ("new") is reported and passes: a baseline
 # comes only from a CI run (--help, taking a baseline), and the first one
 # taken from main's CI after the case is added gates it.
-FAILING = {"slower", "improved", "sizes", "removed", "no baseline"}
+# A gain ("improved") is reported and passes (gain_notes): only a slowdown
+# fails on instructions.
+FAILING = {"slower", "sizes", "removed", "no baseline"}
 
 
 def failure_kind(r: Row) -> str | None:
@@ -1088,7 +1097,7 @@ def failure_reason(r: Row) -> str:
     kind = failure_kind(r)
     reason = {
         "slower": f"{_pct(r.delta)} instructions (limit +{100 * r.tolerance:g}%)",
-        "improved": f"{_pct(r.delta)} instructions (limit -{100 * IMPROVEMENT:g}%)",
+        "improved": f"{_pct(r.delta)} instructions (beyond -{100 * IMPROVEMENT:g}%)",
         "sizes": f"program sizes changed: {r.sizes}",
         "removed": "in the baseline but no longer a case",
         "no baseline": "no instruction count in the baseline",
@@ -1109,7 +1118,7 @@ def failure_reason(r: Row) -> str:
             + keyed
         )
     if kind == "gain":
-        reason += ": update the baseline to keep the gain"
+        reason += ": passes, kept by the next baseline from main's CI"
     if kind == "layout only":
         reason += f"; {LAYOUT_ONLY}"
     elif r.work_changes == []:
@@ -1127,6 +1136,26 @@ def failure_reason(r: Row) -> str:
     elif r.scope:
         reason += f"; judged against the stored baseline: no base built in this job ({r.scope})"
     return f"{r.name}: {kind}, {reason}{keyed}"
+
+
+def gain_notes(rows: list[Row]) -> list[str]:
+    """One line for each row more than ``IMPROVEMENT`` below the baseline
+    (and not judged against its base): reported, and passing."""
+    notes = []
+    for r in rows:
+        if r.verdict != "improved":
+            continue
+        line = f"{r.name}: gain, {_pct(r.delta)} instructions (beyond -{100 * IMPROVEMENT:g}%)"
+        if r.work_changes:
+            line += f"; Python work changed per repetition: {', '.join(r.work_changes)}"
+        elif r.work_changes == []:
+            line += "; same Python work" + (
+                f" (within {100 * LAYOUT_SHIFT:g}%: may be layout only)"
+                if abs(r.delta or 0) <= LAYOUT_SHIFT
+                else ": the change is below Python, in native code"
+            )
+        notes.append(line + ": passes")
+    return notes
 
 
 def layout_notes(rows: list[Row]) -> list[str]:
@@ -2103,6 +2132,40 @@ def failure_counts(rows: list[Row]) -> str:
     )
 
 
+def anchor_errors(
+    anchor: dict[str, Any],
+    instructions: dict[str, Measured] | None,
+    name: str,
+    baseline: dict[str, Any] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Each case's change from its anchor (one line each, for the log): the
+    lower of the *anchor*'s count and the *baseline*'s, and a failure for
+    each more than ``ANCHOR_DRIFT`` above it. A case the anchor does not
+    count is not compared."""
+    drift: list[str] = []
+    errors: list[str] = []
+    for case, m in sorted((instructions or {}).items()):
+        fixed = anchor.get("cases", {}).get(case, {}).get("instructions")
+        if not fixed:
+            continue
+        lower = ((baseline or {}).get("cases", {}).get(case) or {}).get("instructions")
+        if lower and lower < fixed:
+            fixed, name_of = lower, "the baseline, below the anchor"
+        else:
+            name_of = f"the anchor {name}"
+        measured = count(m.instructions)
+        change = measured / fixed - 1
+        drift.append(f"{case} {_pct(change)}")
+        if measured - fixed > ANCHOR_DRIFT * fixed:
+            errors.append(
+                f"{case}: {_pct(change)} instructions above {name_of} "
+                f"(limit +{100 * ANCHOR_DRIFT:g}%): main's runs have added up to more than "
+                "the anchor allows; find the cause, or take a new anchor with a "
+                "perf_baseline run (--help, the anchor)"
+            )
+    return drift, errors
+
+
 def baseline_error(baseline: dict[str, Any], frozen: bool = False) -> str | None:
     """Why the baseline is not allowed, or None: an instruction count that
     is not a positive number, a ``bootstrap`` field next to counts, or any
@@ -2401,6 +2464,29 @@ def _update_command() -> str:
 
 
 _REGENERATE = """\
+the baseline in CI:
+  Every run but the one that takes a baseline compares with main's own
+  measurement: the perf-gate-baseline artifact of the newest push to
+  main whose perf gate passed, read through the API as data
+  (tools/perf-gate-main-baseline.py, which says which run it took). The
+  committed benchmarks/baselines/perf_gate.json is taken instead when
+  there is none, when it is newer, when its environment differs (a new
+  pin), or when the change changes it (a baseline taken on purpose,
+  below). Nothing commits to main: the committed file is the fallback
+  and changes only by a pull request.
+
+the anchor:
+  Every CI run but the one that takes a baseline also compares each case
+  with its anchor (--anchor): the lower of the committed
+  benchmarks/baselines/perf_gate.json and the baseline the run compares
+  with, and fails a case more than 1% above it. Each of main's runs may
+  be up to its tolerance above the last; the anchor bounds what they add
+  up to, and as it follows a gain down, a gain is not room to creep back.
+  A pull request is held to it too, so that its merge cannot turn main
+  red. The log and the summary give every case's change from it. Only a
+  new baseline taken as below (a perf_baseline run, its artifact
+  committed in a pull request) moves the committed anchor up.
+
 taking a baseline:
   The instruction counts are only taken in CI's environment (the perf-gate
   job of .github/workflows/ci.yml); every run of the job uploads its
@@ -2435,12 +2521,14 @@ taking a baseline:
   --cpus does not change the count).
 
 regressions, gains and "layout only":
-  Every failure on instructions fails the gate, and says its kind; the
-  log's "Perf gate failed" line and the summary count them by kind.
+  A row above its limit fails the gate, and says its kind; the log's
+  "Perf gate failed" line and the summary count them by kind. A gain
+  passes.
   - regression: above the limit. Find the cause, or, if it is intended,
     take a new baseline.
-  - gain: more than 1% below. Take a new baseline to keep it, so that a
-    later regression cannot hide in it.
+  - gain: more than 1% below. Reported (a notice, and the summary's
+    "Gains"), and passes: in CI the baseline is the newest measurement of
+    main's own CI (below), so the gain is kept once it is merged.
   - layout only: the same Python work as the baseline's (its "Python
     work" column says "same"), or as its base's where the row was
     compared with its base, and a change of at most 2% either way. The
@@ -2590,6 +2678,12 @@ def main() -> int:
         metavar="SHA",
         help="the commit this tree's change was applied to: a failure it could judge is "
         "compared with it (--help, base comparison)",
+    )
+    parser.add_argument(
+        "--anchor",
+        type=Path,
+        help="also fail a case more than ANCHOR_DRIFT (1%%) above the lower of this "
+        "baseline's count and --baseline's: CI, with the committed baseline (--help, the anchor)",
     )
     parser.add_argument("--update", action="store_true", help="rewrite the baseline")
     parser.add_argument("--out", type=Path, help="write this run in the baseline's format")
@@ -2747,17 +2841,14 @@ def main() -> int:
                     "off (setarch -R)" if no_aslr else "on: setarch -R is not permitted here"
                 )
                 python_work, work_note = measure_python_work(args.python, env)
-                # The base is measured only when a row fails on instructions:
-                # a layout-only row is judged against it.
+                # The base is measured only when a row is slower: a
+                # layout-only row is judged against it. A gain passes.
                 if (
                     args.base_commit
                     and not problems
                     and python_work is not None
                     and any(
-                        r.verdict == "slower"
-                        and r.work_changes is not None
-                        or r.verdict == "improved"
-                        and r.work_changes == []
+                        r.verdict == "slower" and r.work_changes is not None
                         for r in compare(baseline, sizes, instructions, python_work)
                     )
                 ):
@@ -2874,6 +2965,7 @@ def main() -> int:
             r.shift = shift_detail(*median_pair(pairs))
     notes = layout_notes(rows)
     keyed = keyed_notes(rows)
+    gains = gain_notes(rows)
     # Counts that failed the checks are reported but never become a baseline.
     # The listed functions' entries and cost per repetition, from this run's
     # dumps, for the baseline that this run may become.
@@ -2937,6 +3029,10 @@ def main() -> int:
             print(f"::notice title=Perf gate::{line}: {why}")
         for line in keyed:
             print(f"::notice title=Perf gate::{line}: {AS_KEYED}")
+        for line in gains:
+            print(f"::notice title=Perf gate::{line}")
+    if gains:
+        print("\nGains (pass):\n" + "".join(f"  {line}\n" for line in gains))
     if notes:
         why = AS_NATIVE_BASE if native is not None else AS_BASE
         print("\nLayout:\n" + "".join(f"  {line}\n" for line in notes) + f"  ({why})")
@@ -3012,6 +3108,17 @@ def main() -> int:
             baseline, instructions is not None, no_aslr, note, args.baseline.name
         )
     lines += strict
+    anchor_drift: list[str] = []
+    if args.anchor and not problems:
+        anchor_drift, drifted = anchor_errors(
+            json.loads(args.anchor.read_text()), instructions, args.anchor.name, baseline
+        )
+        lines += drifted
+        if anchor_drift:
+            print(
+                f"\nAgainst the anchor (the lower of {args.anchor} and the baseline): "
+                + ", ".join(anchor_drift)
+            )
     if os.environ.get("GITHUB_ACTIONS"):
         dumps_hint = "the perf-gate-callgrind-dumps artifact has each run's dumps and Valgrind log"
     elif args.dumps:
@@ -3059,6 +3166,13 @@ def main() -> int:
                     + f" To inspect: {dumps_hint}.\n\n"
                 )
             f.write(render(rows, markdown=True) + "\n\n")
+            if gains:
+                f.write(
+                    "> [!TIP]\n"
+                    f"> **Gains ({len(gains)}), which pass.** "
+                    + " ".join(f"{line}." for line in gains)
+                    + " The baseline taken from main's CI after the merge keeps them.\n\n"
+                )
             if notes:
                 f.write(
                     "> [!NOTE]\n"
@@ -3083,8 +3197,8 @@ def main() -> int:
             f.write(
                 f"Fails above +{100 * REGRESSION:.1f}% "
                 + (f"(own tolerances: {own}) " if own else "")
-                + f"or below -{100 * IMPROVEMENT:.1f}% "
-                "instructions per repetition, or on any change in program size; a row with "
+                + "instructions per repetition, or on any change in program size; more than "
+                f"{100 * IMPROVEMENT:.1f}% below is a gain, which passes; a row with "
                 "its base's Python work, and no call outside the layout classes that differs "
                 "from its base's, is judged against its base built in this job: it passes as "
                 f"layout up to +{100 * REGRESSION:.1f}% above it, and any lower count passes "
@@ -3101,6 +3215,11 @@ def main() -> int:
             )
             if note:
                 f.write(f"{note}\n\n")
+            if anchor_drift:
+                f.write(
+                    f"Against the anchor, the lower of `{args.anchor}` and the baseline "
+                    f"(limit +{100 * ANCHOR_DRIFT:g}%): " + ", ".join(anchor_drift) + ".\n\n"
+                )
             if new_note:
                 f.write(f"{new_note[0].upper()}{new_note[1:]}.\n\n")
             if work_note:
@@ -3145,8 +3264,10 @@ def main() -> int:
     if bootstrapped:
         print("\nPerf gate passed in bootstrap mode: instruction counts were not gated.")
     else:
-        passed = [f"{len(notes)} layout"] * bool(notes) + [f"{len(keyed)} address-keyed"] * bool(
-            keyed
+        passed = (
+            [f"{len(gains)} gain{'s' * (len(gains) > 1)}"] * bool(gains)
+            + [f"{len(notes)} layout"] * bool(notes)
+            + [f"{len(keyed)} address-keyed"] * bool(keyed)
         )
         print("\nPerf gate passed" + (f" ({', '.join(passed)})." if passed else "."))
     return 0

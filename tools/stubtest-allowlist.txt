@@ -6,7 +6,7 @@
 # cannot compare them. Everything else in the package is checked.
 cudaq_pulse\._native\._cudaq_pulse_native\.(JITModule|MLIRPipeline|PulseModule|PulseModuleBuilder)
 cudaq_pulse\._native\._cudaq_pulse_native\.(JITModule|PulseModule)\.__init__
-cudaq_pulse\._native\._cudaq_pulse_native\.(build_stamp|check_definitions|decoder_enqueue|decoder_enqueue_mapped|decoder_get|decoder_get_logical|decoder_reset|definition_of_kernel|evaluate_callback|freeze_type|guard_copy|identity_key|identity_keys|infer_list_lengths|kept_set|kept_sets|resolve_definitions|same_buffers|same_objects|sample_envelope|shared_context_budget|shared_context_stats|take_coupling_lines|take_coupling_lines_init|verifies_everything)
+cudaq_pulse\._native\._cudaq_pulse_native\.(build_stamp|check_definitions|decoder_enqueue|decoder_enqueue_mapped|decoder_get|decoder_get_logical|decoder_reset|definition_of_kernel|evaluate_callback|freeze_type|guard_copy|identity_key|identity_keys|infer_list_lengths|kept_set|kept_sets|resolve_definitions|same_buffers|same_objects|sample_envelope|shared_context_budget|shared_context_stats|shared_load_context_stats|take_coupling_lines|take_coupling_lines_init|verifies_everything)
 cudaq_pulse\.backends\._walk_native\.(Program|read)
 cudaq_pulse\.backends\._walk_native\.Program\.__init__
 # PEP 695 generic classes carry __type_params__ at runtime, which stubtest
@@ -27,7 +27,7 @@ cudaq_pulse\.kernel\._emitter\._Choice\.program_cycles
 # ints with a __get__, which stubtest accepts as a property only where an int
 # fits the property's type, as a float; these fields are strings and tuples.
 cudaq_pulse\.quantum_systems\.tuning\.(FluxTuning\.source|Table\.(amplitudes|values|source)|ExchangeControl\.(unit|amplitudes|exchange_hz|source))
-cudaq_pulse\.quantum_systems(\.base)?\.DispersiveReadout\.confusion
+cudaq_pulse\.quantum_systems(\.base)?\.DispersiveReadout\.(confusion|amplifiers)
 # PhysicalQudit's tuning= shares metadata='s default and Coupling's control= and
 # charge_coupling_hz= default to the classes its checks compare with, so a qudit
 # or a coupling given none passes the checks it passed before; typed as None.

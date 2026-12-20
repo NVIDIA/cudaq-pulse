@@ -889,6 +889,7 @@ def _shapes():
     }
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", ["asap", "alap", "rcp", "alap_rcp"])
 @pytest.mark.parametrize("shape", list(_shapes()))
 def test_drives_fuse_across_runs_of_statements_and_keep_their_place(shape, policy):
@@ -1281,6 +1282,7 @@ def number_of_the_second(x, y):
     return y.conj().T @ y
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", _POLICIES)
 @pytest.mark.parametrize("statements", [_of_b, _of_b_then_a, _of_both])
 def test_where_a_line_is_fetched_changes_neither_time_nor_value(statements, policy):
@@ -1459,6 +1461,8 @@ def _looped(shape, early):
     return pulse.kernel(unroll_threshold=0)(k)
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["readouts-alap"])
 @pytest.mark.parametrize("policy", _POLICIES)
 @pytest.mark.parametrize("shape", ["drives", "waits", "readouts", "phase", "sync", "later"])
 def test_a_line_fetched_late_whose_first_use_is_a_loop_places_the_statement_as_early(shape, policy):
@@ -1554,6 +1558,8 @@ def _sync_last(shape, fetch):
     return pulse.kernel(unroll_threshold=0)(k)
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["joint, loop of syncs-alap"])
 @pytest.mark.parametrize("policy", _POLICIES)
 @pytest.mark.parametrize("shape", ["sync(d0, d1)", "sync(d0, d1, r0, r1)", "joint, loop of syncs"])
 def test_a_late_line_whose_first_use_is_a_last_sync_places_the_statement_as_early(shape, policy):

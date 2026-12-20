@@ -1460,6 +1460,7 @@ def _assert_slots_serve_every_path(program, tones):
                 assert any(arms2.get(branch, arm) != arm for branch, arm in arms.items())
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     "kernel", [arms_and_a_third, nested_arms, elif_chain, arms_in_a_rolled_loop]
 )

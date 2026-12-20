@@ -81,7 +81,8 @@ def plan(
         "changes": not gpu_only,
         "lint": whole,
         "build": whole and python,
-        "build-macos": whole and python,
+        # macOS runs on a push to main and a manual run, not on a pull request.
+        "build-macos": shards,
         "test": shards,
         "test-macos": shards,
         "perf-gate": not gpu_only and python,

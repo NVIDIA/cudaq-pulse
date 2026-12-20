@@ -555,6 +555,7 @@ def _in_a_branch_after_a_longer_line(n: int) -> Any:
 # the arm. Before, they started it for no one controller, the readout was
 # to end the other controller's latency earlier, and where it had no room
 # for that the forward schedule stood.
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", ["asap", "alap"])
 @pytest.mark.parametrize("trips", [2, 3, 4, 13, 40])
 def test_a_loop_in_a_branch_on_one_of_two_controllers_is_scheduled_as_unrolled(trips, schedule):

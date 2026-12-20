@@ -480,6 +480,7 @@ def _assert_agree(lowered: Any) -> collections.Counter[tuple[int, int]]:
 _AFTER_NEST = {"asap": 0, "alap": 352, "rcp": 288, "alap_rcp": 352}
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     "kernel", [after_nest, after_nest_unused], ids=["used", "unused_parameter"]
@@ -545,6 +546,8 @@ def _fresh(kernel: Any) -> Any:
     )
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(keep=["k12-asap"])
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize(
     ("kernel", "values"),

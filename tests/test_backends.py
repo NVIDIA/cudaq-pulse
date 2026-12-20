@@ -124,6 +124,7 @@ def test_a_registered_backend_takes_precedence_and_can_be_removed(installed):
         backends.register("not a name", Other)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("name", [3, None, b"text", ["text"]])
 @pytest.mark.parametrize("registered", [False, True])
 def test_unregistering_a_name_that_is_not_a_str_raises(installed, name, registered):

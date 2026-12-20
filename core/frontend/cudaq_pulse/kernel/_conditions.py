@@ -424,10 +424,14 @@ def loaded() -> Any:
 # module, which puts what it stands for in its place, and calls it: a
 # kernel compiles to the same program whether it is the process's first
 # or not, and a process whose kernels only choose between values does not
-# import the module.
+# import the module. A thread checks a mark that goes in after the last
+# of them, so one that finds the first in place before the rest puts them
+# all in again (the same stand-ins) and never traces without one
+# (`n.bit_length()` with no __getattr__). No lock: a process forked while
+# another thread held one would keep it held.
 def stand_ins() -> None:
     cls: Any = _Choice
-    if "__invert__" in cls.__dict__:
+    if "_stood_in" in cls.__dict__:
         return
 
     def late(name: str) -> Any:
@@ -449,6 +453,7 @@ def stand_ins() -> None:
         return _CHOICE_OPS["pow"](base, exponent)
 
     _CHOICE_OPS["pow"] = power
+    cls._stood_in = True
 
 
 _BOOL_OR_CHOICE = frozenset({bool, _Choice})

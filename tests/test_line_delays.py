@@ -540,6 +540,18 @@ PLACED_ON = {
 PLACEMENTS = ((0, 1), (1, 0), (2, 3), (3, 1), (1, 2))
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(
+    keep=[
+        "waited_on_two-values5-two_clocks",
+        "rounds-values3-two_controllers,_delays",
+        "rounded_drive-values6-two_clocks",
+        "sampled_drive-values7-no_control_system",
+        "one_readout-values0-two_clocks",
+        "sampled_drive-values7-two_controllers,_delays",
+        "rounded_drive-values6-no_control_system",
+    ]
+)
 @pytest.mark.parametrize("system", PLACED_ON, ids=lambda name: name.replace(" ", "_"))
 @pytest.mark.parametrize(
     "kernel, values",

@@ -38,3 +38,14 @@ func.func @timed_block(%x: !w) {
   }
   return
 }
+
+// A sync of one line verifies and holds nothing back: it goes, and the drive
+// takes the line it was given.
+// CHECK-LABEL: func.func @sync_of_one_line
+// CHECK-NOT: pulse.sync
+// CHECK: pulse.drive %arg0
+func.func @sync_of_one_line(%line: !d, %tone: !t, %x: !w) {
+  %s = pulse.sync %line : !d -> !d
+  %d1, %t1 = pulse.drive %s, %x, %tone : !d, !w, !t -> !d, !t
+  return
+}

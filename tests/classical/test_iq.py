@@ -10,14 +10,20 @@ import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse.quantum_systems import DispersiveReadout, PhysicalQudit, ReadoutPulse
-from cudaq_pulse.runtime._calls import IQModel
+from cudaq_pulse.runtime._calls import IQModel, ReadoutSignal
 
 PI_AMP = math.pi / 20
 PLUS = [2**-0.5, 2**-0.5]
 
 
 def _device(t1_us=0.0, thermal_population=0.0, **readout):
-    fields = {"dispersive_shift_hz": 1e6, "linewidth_hz": 2e6, "efficiency": 0.5}
+    # 4 photons at 0.05, the amplitude these tests read out at.
+    fields = {
+        "dispersive_shift_hz": 1e6,
+        "linewidth_hz": 2e6,
+        "efficiency": 0.5,
+        "photons_at_unit_amplitude": 4 / 0.05**2,
+    }
     tuned = {k: readout.pop(k) for k in ReadoutPulse._fields if k in readout}
     fields.update(readout)
     qudit = PhysicalQudit(
@@ -65,7 +71,7 @@ def _iq_reset(discriminate):
 
 
 def test_discrimination_errors_match_the_gaussian_overlap():
-    dev = _device(photon_number=0.3)
+    dev = _device(photons_at_unit_amplitude=0.4 / 0.05**2)
     q = dev.qudits[0]
     discriminate = _threshold(dev)
     shots_count = 4000
@@ -116,11 +122,22 @@ def test_iq_points_scale_with_the_readout_amplitude():
     mean_low = np.mean(seen[0.05])
     mean_high = np.mean(seen[0.1])
     assert abs(mean_high / mean_low) == pytest.approx(2.0, rel=0.1)
-    # Without an amplitude the reference is the amplitude played: 4 photons at any.
-    free = IQModel(_device()._description, (0,), decay=False)
+    # Left out, the photons at unit amplitude are 4 / A**2 of the READOUT
+    # amplitude A: 4 photons at 0.05 here, and at 1.0 without one.
     tau = 1000 / dev.clock_ghz
-    assert abs(free.center(0, 0, math.nan, 0.1, tau)) == pytest.approx(
-        abs(free.center(0, 0, math.nan, 0.05, tau))
+    stated = IQModel(dev._description, (0,), decay=False)
+    derived = IQModel(
+        _device(amplitude=0.05, photons_at_unit_amplitude=None)._description, (0,), decay=False
+    )
+    assert derived.center(0, 0, math.nan, 0.05, tau) == pytest.approx(
+        stated.center(0, 0, math.nan, 0.05, tau), rel=1e-12
+    )
+    free = IQModel(_device(photons_at_unit_amplitude=None)._description, (0,), decay=False)
+    assert free.center(0, 0, math.nan, 1.0, tau) == pytest.approx(
+        stated.center(0, 0, math.nan, 0.05, tau), rel=1e-12
+    )
+    assert free.center(0, 0, math.nan, 0.05, tau) == pytest.approx(
+        free.center(0, 0, math.nan, 1.0, tau) / 20, rel=1e-12
     )
 
 
@@ -170,11 +187,14 @@ def test_a_readout_the_model_cannot_evaluate_is_an_error():
         record.submit(readout(r, custom_samples([0.05] * 200))).result()
 
     lowered = pulse.compile(probe, quantum_system=dev).lower(q)
-    message = r"qudit 0 depend on its pulse's peak amplitude, .* READOUT calibration's amplitude"
+    # The receiver samples a custom envelope of constant samples.
+    pulse.simulate(lowered, shots_count=10, seed=2, levels=2)
+    # A peak amplitude that is not a number is an error.
+    message = r"qudit 0 depend on its pulse's peak amplitude, which is not a number"
     with pytest.raises(pulse.UnsupportedError, match=message):
-        pulse.simulate(lowered, shots_count=10, seed=2, levels=2)
-    # Without a readout amplitude the pulse's does not matter.
-    plain = _device()
+        IQModel(dev._description, (0,), False).center(0, 0, math.nan, math.nan, 500)
+    # Without a READOUT amplitude, and photons derived from 1.0, it simulates too.
+    plain = _device(photons_at_unit_amplitude=None)
     pulse.simulate(
         pulse.compile(probe, quantum_system=plain).lower(plain.qudits[0]),
         shots_count=10,
@@ -268,6 +288,54 @@ def _window_points(t1_us, mode, thermal=0.0, initial_state=None, shots_count=400
     return np.array(seen), true_zero, window, _centers(dev, duration_ns=window)
 
 
+def _window_mean(dev, window, start_one, decay=True):
+    """The exact mean point of "model_with_decay" (*decay*, else "model")
+    under the receiver, for a readout of *window* ns, flat at 0.05, whose
+    qudit is at |1> with probability *start_one* when the window starts:
+    per end level, the shots that changed level once in the window are
+    drawn at the start's point, or with *decay* ring from the start's field
+    to the end's from the cycle the change falls in."""
+    model = IQModel(dev._description, (0,), decay=decay)
+    response = model._response(0, math.nan, 0.05, window, None, None)
+    g, _ = model._ladder(0, 2)
+    down, up = g[0][1], g[1][0]
+    rate = down + up
+    steady = up / rate
+    end_one = steady + (start_one - steady) * math.exp(-window * rate)
+    step = 1 / dev.clock_ghz
+    edges = np.arange(0.0, window + step / 2, step)
+    leave = (up, down)
+    mean = 0j
+    for level, weight in ((0, 1 - end_one), (1, end_one)):
+        starts = model.window_starts(0, [1 - end_one, end_one], window)[level]
+        changed = 1 - starts[level] if starts else 0.0
+        r = leave[1 - level] - leave[level]
+        if abs(r * window) > 1e-12:
+            chance = (np.exp(-r * edges[:-1]) - np.exp(-r * edges[1:])) / -math.expm1(-r * window)
+        else:
+            chance = np.full(len(edges) - 1, 1 / (len(edges) - 1))
+        moved = (
+            sum(
+                c * model._switched(response, 1 - level, level, t)
+                for c, t in zip(chance, edges[:-1], strict=True)
+            )
+            if decay
+            else model.center(0, 1 - level, math.nan, 0.05, window)
+        )
+        mean += weight * (
+            changed * moved + (1 - changed) * model.center(0, level, math.nan, 0.05, window)
+        )
+    return mean
+
+
+def _boxcar(c0, c1, window, t1, p, start_one=1.0):
+    """The decay mean of a resonator that follows the qudit at once: P_1
+    held over the window, c0 + (c1 - c0) mean P_1(t), with P_1(t) = p +
+    (start_one - p) exp(-t / T1)."""
+    held = p + (start_one - p) * (t1 / window) * (1 - math.exp(-window / t1))
+    return c0 + (c1 - c0) * held
+
+
 def _close(points, expected, c0, c1):
     """The mean of *points* is *expected*, within 5 standard errors of
     the shots (the noise and the spread of the levels)."""
@@ -285,29 +353,50 @@ def test_a_readout_counts_the_relaxation_in_its_window_once(t1_us):
     assert true_zero == pytest.approx(lost, abs=4 * math.sqrt(lost * (1 - lost) / 4000))
     # "model" draws every point at |1>, the level the window started at.
     _close(model, c1, c0, c1)
-    # "model_with_decay" relaxes once: E[min(t, window)] / window at |1>,
-    # t ~ Exp(T1).
+    # "model_with_decay" relaxes once, at t ~ Exp(T1): the field of |1>
+    # until t rings towards |0>'s after.
     decay, true_zero, _, _ = _window_points(t1_us, "model_with_decay", initial_state=[0, 1])
     assert true_zero == pytest.approx(lost, abs=4 * math.sqrt(lost * (1 - lost) / 4000))
-    held = (t1 / window) * lost
-    _close(decay, c0 + (c1 - c0) * held, c0, c1)
+    dev = _device(t1_us=t1_us)
+    expected = _window_mean(dev, window, 1.0)
+    _close(decay, expected, c0, c1)
+    # It lies between the two points, and ring-up keeps it off the mean of
+    # a resonator that follows the qudit at once by less than the ring time.
+    assert 0 < abs(expected - c1) < abs(c1 - c0)
 
 
 def test_iq_points_follow_the_thermal_population():
     p, t1_us = 0.1, 1.0
-    t1 = t1_us * 1e3
     # The thermal mixture is steady: P(|1>) = p at the start and the end.
     model, true_zero, window, (c0, c1) = _window_points(t1_us, "model", thermal=p)
     assert true_zero == pytest.approx(1 - p, abs=4 * math.sqrt(p * (1 - p) / 4000))
     _close(model, (1 - p) * c0 + p * c1, c0, c1)
+    dev = _device(t1_us=t1_us, thermal_population=p)
     decay, _, _, _ = _window_points(t1_us, "model_with_decay", thermal=p)
-    _close(decay, (1 - p) * c0 + p * c1, c0, c1)
+    _close(decay, _window_mean(dev, window, p), c0, c1)
     # From |1>, relaxation towards p: P_1(t) = p + (1 - p) exp(-t / T1).
     model, _, _, _ = _window_points(t1_us, "model", thermal=p, initial_state=[0, 1])
     _close(model, c1, c0, c1)
     decay, _, _, _ = _window_points(t1_us, "model_with_decay", thermal=p, initial_state=[0, 1])
-    held = p + (1 - p) * (t1 / window) * (1 - math.exp(-window / t1))
-    _close(decay, c0 + (c1 - c0) * held, c0, c1)
+    _close(decay, _window_mean(dev, window, 1.0), c0, c1)
+
+
+@pytest.mark.parametrize(("t1_us", "p"), [(0.2, 0.0), (1.0, 0.0), (5.0, 0.0), (1.0, 0.1)])
+def test_a_fast_resonator_gives_the_held_population(t1_us, p):
+    # A resonator that rings in 1/kappa = 0.16 ns follows the qudit at once:
+    # "model" gives P_1s c1 + (1 - P_1s) c0, and "model_with_decay"
+    # c0 + (c1 - c0) mean P_1(t) over the window.
+    dev = _device(t1_us=t1_us, thermal_population=p, linewidth_hz=1e9, dispersive_shift_hz=2e8)
+    window, t1 = 500.0, t1_us * 1e3
+    c0, c1 = _centers(dev, duration_ns=window)
+    for start_one in (1.0, 0.3):
+        model = _window_mean(dev, window, start_one, decay=False)
+        assert model == pytest.approx(start_one * c1 + (1 - start_one) * c0, abs=1e-9 * abs(c1))
+        # With a thermal population the qudit may change level twice in the
+        # window (up and back down), which the points leave out: a few 1e-3.
+        assert abs(
+            _window_mean(dev, window, start_one) - _boxcar(c0, c1, window, t1, p, start_one)
+        ) < (6e-3 if p else 2e-3) * abs(c1 - c0)
 
 
 def test_the_start_of_a_window_is_inferred_from_its_end():
@@ -353,9 +442,10 @@ def test_the_start_of_a_window_is_inferred_from_its_end():
 def test_a_qutrit_that_cascades_in_the_window_is_drawn_from_where_it_started(mode):
     # From |2> with T1 = 1 us over the 500 ns window: 2 -> 1 at 2 / T1 and
     # 1 -> 0 at 1 / T1; most shots end at |1> or |0>, every one started at |2>.
+    # The resonator rings in 0.16 ns, so it follows the qudit at once.
     t1_us = 1.0
     t1 = t1_us * 1e3
-    dev = _device(t1_us=t1_us)
+    dev = _device(t1_us=t1_us, linewidth_hz=1e9, dispersive_shift_hz=2e8)
     seen: list[complex] = []
 
     @pulse.classical(max_latency_ns=0, name="record")
@@ -411,9 +501,21 @@ def test_an_integration_past_the_readout_relaxes_the_rest():
     rng = np.random.default_rng(2)
     window = 500.0
     points = [complex(*model.sample(rng, 0, (1, ()), math.nan, 0.05, window)) for _ in range(20000)]
-    # E[min(t, tau)] / tau at |1>, t = window + Exp(T1).
-    held = (window + t1 * (1 - math.exp(-(tau - window) / t1))) / tau
-    assert abs(np.mean(points) - (c0 + (c1 - c0) * held)) < 0.03 * abs(c1 - c0)
+    # E[point] over the relaxation time t = window + Exp(T1), at the cycle it
+    # falls in (the receiver changes the qudit's level at a cycle boundary);
+    # one past the integration leaves the point of |1>.
+    response = model._response(0, math.nan, 0.05, window, None, None)
+    held = model.center(0, 1, math.nan, 0.05, window)
+    step = 1 / dev.clock_ghz
+    edges = np.arange(window, tau + step / 2, step)
+    chance = np.exp(-(edges[:-1] - window) / t1) - np.exp(-(edges[1:] - window) / t1)
+    expected = (
+        sum(p * model._switched(response, 1, 0, t) for p, t in zip(chance, edges[:-1], strict=True))
+        + math.exp(-(tau - window) / t1) * held
+    )
+    assert abs(np.mean(points) - expected) < 0.03 * abs(c1 - c0)
+    # Most shots relax after the readout: the mean lies between the two.
+    assert 0 < abs(expected - held) < abs(c1 - c0)
 
 
 def test_iq_calls_need_shots_and_are_seeded():
@@ -437,7 +539,7 @@ def test_depletion_time_follows_kappa():
 def test_emulation_draws_iq_points_at_the_reported_levels():
     from cudaq_pulse.classical import emulation
 
-    dev = _device()
+    dev = _device(photons_at_unit_amplitude=10.0 / 0.05**2)
     lowered = pulse.compile(_iq_reset(_threshold(dev)), quantum_system=dev).lower(dev.qudits[0])
     result = emulation.emulate(lowered, shots_count=200, outcomes=lambda q, _, rng: 1, seed=3)
     answers = [traces[0].answer for traces in result.calls]
@@ -474,5 +576,7 @@ def test_the_17_qudit_twin_separates_its_readout_states():
     points = [traces[0].inputs[0][0] for traces in result.calls]
     assert all(math.isfinite(p.real) and math.isfinite(p.imag) for p in points)
     # The readout line's own tone is at the resonator, so the points gather
-    # at its |0> point.
-    assert abs(np.mean(points) - c0) < 0.25
+    # at the |0> point of this readout: 200 ns, integrated over the 400 ns window.
+    driven = ReadoutSignal([0.1] * 400, 0, 400, None, False)
+    expected = model.center(0, 0, given.frequency_hz, 0.1, 200.0, signal=driven)
+    assert abs(np.mean(points) - expected) < 0.25

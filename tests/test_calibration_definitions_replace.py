@@ -300,6 +300,7 @@ def test_a_call_of_the_modules_own_function_a_definition_names_is_refused(plain,
     assert [event.duration_cycles for event in loaded.schedule] == [80]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize(
     "separator", [" ", "\x0c", "\x85", "\x1c"], ids=["u2028", "ff", "nel", "fs"]
 )

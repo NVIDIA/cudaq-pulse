@@ -64,11 +64,13 @@ from .._units import Time
 from ..compiler import _COPIED_SLOTS, _copied_slots
 from .base import (
     Coupling,
+    DispersiveReadout,
     MicrowaveDrive,
     PhysicalQudit,
     _frequency_frame,
     _HeldQudit,
     _qudit_value_problems,
+    _unit_photons,
 )
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -551,8 +553,9 @@ def _law(value: Any, where: str) -> Any:
     )
 
 
-def _laws_of(fields: Any, where: str) -> dict[str, Any]:
-    """The laws *fields* gives one qudit, coupling, drive or readout."""
+def _laws_of(fields: Any, where: str, stages: bool = False) -> dict[Any, Any]:
+    """The laws *fields* gives one qudit, coupling, drive or readout, or
+    with *stages* the stages of an amplifier chain by position."""
     if isinstance(fields, ParameterDrift):
         fields = fields._laws()
     if not isinstance(fields, Mapping):
@@ -560,12 +563,25 @@ def _laws_of(fields: Any, where: str) -> dict[str, Any]:
             f"Drift's laws at {where} are a dict of laws by the names replace() takes, as "
             f'{{"frequency_hz": law}}, or a ParameterDrift; got {fields!r}'
         )
-    laws: dict[str, Any] = {}
+    laws: dict[Any, Any] = {}
     for name, value in fields.items():
+        inner = f"{where}[{name!r}]"
+        if stages:
+            # A stage of a readout's amplifier chain is named by its position.
+            if name.__class__ is not int or not isinstance(value, Mapping):
+                raise InvalidTypeError(
+                    f"Drift's laws at {where} name the chain's stages by position, as "
+                    f'{{0: {{"gain_db": law}}}}; got {name!r}: {value!r}'
+                )
+            laws[name] = _laws_of(value, inner)
+            continue
         if name.__class__ is not str:
             raise InvalidTypeError(f"Drift names a parameter at {where} by a str, got {name!r}")
-        inner = f"{where}[{name!r}]"
-        laws[name] = _laws_of(value, inner) if isinstance(value, Mapping) else _law(value, inner)
+        laws[name] = (
+            _laws_of(value, inner, stages=name == "amplifiers")
+            if isinstance(value, Mapping)
+            else _law(value, inner)
+        )
     return laws
 
 
@@ -629,6 +645,18 @@ class Drift:
                     f"(a coupling), got {target!r}"
                 )
             checked[target] = _laws_of(fields, f"{_target_name(target)}")
+            if "calibrations" in checked[target]:
+                owner = _target_name(target)
+                instead = (
+                    f"drift {owner}'s readout.photons_at_unit_amplitude (the line's "
+                    "attenuation) or drive.amplitude_scale_rad_per_ns"
+                    if target.__class__ is int
+                    else f"drift {owner}'s strength_hz"
+                )
+                raise InvalidValueError(
+                    f"Drift names {owner}'s calibrations: calibrations are what the "
+                    f"controller drives the lines with and do not drift; {instead}"
+                )
         self._given = laws
         self._laws = checked
         self._seed = seed
@@ -674,6 +702,36 @@ class Drift:
             if current is None and field == "amplitude_scale_rad_per_ns":
                 # Derived by the system from the qudit's frequency.
                 current = _drive_scale(qudit)
+            if (
+                current is None
+                and field == "photons_at_unit_amplitude"
+                and isinstance(value, DispersiveReadout)
+            ):
+                # Derived by the system from the READOUT calibration's amplitude.
+                current = _unit_photons(qudit)
+            if current is None and field == "efficiency" and isinstance(value, DispersiveReadout):
+                if value.amplifiers:
+                    raise InvalidValueError(
+                        f"Drift has a law for {_where(here)}, which the amplifier chain gives: "
+                        f"drift {_where((*name, 'amplifiers'))} or {_where((*name, 'loss_db'))}"
+                    )
+                current = 0.5
+            if isinstance(law, dict) and current.__class__ is tuple:
+                # The stages of a chain, by position.
+                stages = list(current)
+                for position, inner in law.items():
+                    if position.__class__ is not int or not 0 <= position < len(stages):
+                        held = f"stages 0 to {len(stages) - 1}" if stages else "no stages"
+                        raise InvalidValueError(
+                            f"Drift names {_where((*here, position))}, but {_where(here)} has "
+                            f"{held}"
+                        )
+                    stages[position] = self._moved(
+                        stages[position], inner, seconds, (*here, position), qudit
+                    )
+                if stages != list(current):
+                    changes[field] = tuple(stages)
+                continue
             if isinstance(law, dict):
                 if current is None:
                     raise InvalidValueError(
@@ -785,7 +843,7 @@ def _drift_rebuilt(laws: dict[Any, Any], seed: int) -> Drift:
 
 def _where(name: tuple[Any, ...]) -> str:
     target, *fields = name
-    return f"{_target_name(target)}'s {'.'.join(fields)}"
+    return f"{_target_name(target)}'s {'.'.join(map(str, fields))}"
 
 
 class _OneQudit:

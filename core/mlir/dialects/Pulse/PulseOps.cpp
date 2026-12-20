@@ -322,10 +322,11 @@ LogicalResult MoveOp::verify() {
 }
 
 LogicalResult SyncOp::verify() {
-  // Sync semantics: align time of multiple lines. Two or more lines required.
-  if (getLines().size() < 2)
-    return emitOpError("sync requires at least 2 lines, got ")
-           << getLines().size();
+  // Sync semantics: align the time of its lines. One line is already in step
+  // with itself (pulse-simplify-control-flow removes such a sync); none is an
+  // error.
+  if (getLines().empty())
+    return emitOpError("sync requires at least 1 line, got 0");
   if (getLines().size() != getSyncedLines().size())
     return emitOpError("number of input lines (")
            << getLines().size() << ") must match number of output lines ("

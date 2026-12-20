@@ -326,6 +326,9 @@ class CatModel(_TrajectoryOscillatorModel):
             parts.append(f"buffer={self._buffer!r}")
         return f"{type(self).__name__}({', '.join(parts)})"
 
+    def _keeps_iq(self, compiled: Any, target: Any, levels: Any) -> bool:
+        return self._buffer != "eliminated" and super()._keeps_iq(compiled, target, levels)
+
     def _simulate(self, compiled: Any, target: Any, **options: Any) -> Any:
         if self._buffer == "eliminated":
             from ._cat_eliminated import simulate_eliminated
@@ -590,16 +593,3 @@ def _described_cat_chain(cat_count: int) -> _Description:
         attribution=_CHAIN_ATTRIBUTION,
         clock_ghz=1.0,
     )
-
-
-# cat_chain moved to pulse.systems; a name looked up here says where it went.
-# Called only for a name the module does not have; type checkers do not see it.
-if not TYPE_CHECKING:
-
-    def __getattr__(name: str) -> object:
-        if name == "cat_chain":
-            raise AttributeError(
-                f"module {__name__!r} has no attribute {name!r}: use "
-                'pulse.systems.cat_chain(N) or pulse.quantum_system("cat_chain:N")'
-            )
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

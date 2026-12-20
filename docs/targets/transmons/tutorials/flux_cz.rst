@@ -328,7 +328,7 @@ The phases each qubit gathers alone are what ``%phase_data`` and
 qubit gathered, so that the gates that follow drive in the qubit's new
 phase. On the chip they are measured with a Ramsey sequence on each qubit
 around the CZ. ``pulse.simulate_map`` then gives the map of the whole gate,
-from 81 simulations, and its error against a CZ: one less the average gate
+from 81 states, and its error against a CZ: one less the average gate
 fidelity, leakage counted:
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py

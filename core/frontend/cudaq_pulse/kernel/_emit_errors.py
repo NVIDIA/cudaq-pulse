@@ -221,6 +221,13 @@ def bind_error(fn: Any, kwargs: dict[str, Any], error: TypeError) -> Compilation
     return CompilationError(f"{name}: {error}", code="wrong_argument")
 
 
+def kernel_arity_error(fn: Any, expected: int, got: int) -> CompilationError:
+    # A kernel traced with a count of arguments its parameters do not take.
+    return CompilationError(
+        f"{fn.__name__}: expected {expected} args, got {got}", code="wrong_argument"
+    )
+
+
 def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> CompilationError:
     """The error for waveform *fname* given *count* positional arguments: its
     call form, and the parameters missing or how many are extra."""

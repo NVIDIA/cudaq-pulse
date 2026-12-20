@@ -85,6 +85,8 @@ def _rabi(transition):
     return other
 
 
+# Level 0 runs this case.
+@pytest.mark.each_value(keep=["50-12"])
 @pytest.mark.parametrize("transition", [(0, 1), (1, 2), (0, 2)], ids=["01", "12", "02"])
 @pytest.mark.parametrize("t", [20, 50, 85])
 def test_each_transition_rabis_alone_at_the_drive_scale(transition, t):

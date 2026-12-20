@@ -251,7 +251,11 @@ def test_ci_gives_each_shard_its_part_of_one_shard_count(job, build, first):
     steps = built if anchor else _ci_job("build")
     name = anchor.group(1) if anchor else "leg-steps"
     assert f"\n    steps: *{name}\n" in text
-    assert "\n      PART: ${{ github.event_name == 'pull_request' && 'all' || 'build' }}\n" in built
+    # macOS has no pull request part: a pull request runs no macOS job.
+    part = "${{ github.event_name == 'pull_request' && 'all' || 'build' }}"
+    if job == "test-macos":
+        part = "build"
+    assert f"\n      PART: {part}\n" in built
     assert "|| format('{0}/{1}', matrix.shard, env.SHARDS) }}" in steps
     assert '--shard="$SHARD" --durations-log="$RUNNER_TEMP/durations.tsv"' in steps
 

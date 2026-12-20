@@ -896,6 +896,7 @@ def test_fills_that_need_more_drive_lanes_than_there_are_are_left_alone(schedule
     assert [w.qudit for w in program.idle_windows] == [0, 1]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("n", [3, 9, 1000])
 def test_a_window_in_a_loop_is_filled_in_every_round_and_the_loop_stays_rolled(schedule, n):
@@ -1162,6 +1163,15 @@ def test_a_window_before_waits_the_passes_merge_is_written_before_the_first():
     ]
 
 
+# The cases beside the cover each catch a fault it misses.
+@pytest.mark.each_value(
+    keep=[
+        "memory-args8-settings8-alap",
+        "tone_first-args11-settings11-alap",
+        "uneven-args12-settings12-alap",
+        "memory_then_gate-args10-settings10-alap",
+    ]
+)
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize(
     ("kernel", "args", "settings"),
@@ -1394,6 +1404,7 @@ def synced_every_round(a, b, n: int):
     drive(da, square(40, 0.1))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("n", [1, 2, 4, 30])
 def test_a_window_bounded_by_syncs_in_a_loop_is_filled_in_every_round(schedule, n):
@@ -1486,6 +1497,7 @@ def synced_with_a_gap_between_rounds(a, b, n: int):
     drive(da, square(40, 0.1))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("n", [2, 4, 30])
 def test_a_window_from_a_sync_into_the_next_round_is_filled_and_once_after_the_loop(schedule, n):
@@ -1545,6 +1557,7 @@ def a_loop_then_synced_rounds(a, b, n: int):
     drive(da, square(40, 0.1))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("n", [3, 30])
 def test_syncs_in_a_loop_after_another_loop_of_their_lines_keep_the_program(schedule, n):
@@ -1600,6 +1613,7 @@ def read_out_then_synced_rounds(a, b, n: int):
     drive(da, square(40, 0.1))
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("n", [4, 30])
 def test_a_readout_of_the_qudit_before_a_loop_of_syncs_leaves_its_rounds_filled(schedule, n):
@@ -1611,6 +1625,7 @@ def test_a_readout_of_the_qudit_before_a_loop_of_syncs_leaves_its_rounds_filled(
     ]
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("kernel", [read_out_beside_synced_rounds, read_out_before_trailing_rounds])
 def test_syncs_in_a_loop_while_the_qudit_is_read_out_outside_it_cut_no_window(schedule, kernel):
@@ -1703,6 +1718,7 @@ def only_waits(qudit, window):
     wait(get_drive_line(qudit), window)
 
 
+@pytest.mark.each_value
 @pytest.mark.parametrize("schedule", _POLICIES)
 @pytest.mark.parametrize("fill", [nothing, only_waits])
 def test_a_window_a_fill_plays_no_pulse_in_is_left_alone_and_says_so(schedule, fill):

@@ -126,6 +126,47 @@ def _infinite_limits(given: dict[str, Any]) -> dict[str, Any]:
 # A dedicated line's max_concurrent_tones (an int 1 is this object).
 _ONE_TONE = 1
 _NEEDS = MappingProxyType({"drive": "play", "readout": "readout", "wait": "wait"})
+# What a pulse whose tone has a frequency or a phase known only while the QPU
+# runs (None in its event) needs of its controller, by the event's field.
+_RUNTIME_TONE = (("frequency_hz", "runtime_frequency"), ("phase_rad", "runtime_phase"))
+# Capabilities a controller held before, by the ones that replace them.
+_REPLACED_CAPABILITIES = MappingProxyType(
+    {"runtime_frame_update": ("runtime_frequency", "runtime_phase")}
+)
+# The controller exports (/1 and /2) are frozen: they list the two run-time
+# tone capabilities as the one word they had.
+_EXPORT_WORD = "runtime_frame_update"
+_EXPORT_HALVES = ("runtime_frequency", "runtime_phase")
+
+
+def _export_limits(controller: Any) -> dict[str, Any]:
+    """``controller._as_limits()`` as a controller export lists it: its
+    ``supports`` in the export's words, the two run-time tone capabilities
+    as the one they were when the format was frozen. A controller that
+    supports one of the two and not the other is refused, as the export
+    cannot say so."""
+    data: dict[str, Any] = controller._as_limits()
+    supports = data.get("supports")
+    if supports is None:
+        return data
+    frequency, phase = _EXPORT_HALVES
+    has_frequency = frequency in supports
+    if has_frequency is (phase in supports):
+        if has_frequency:
+            first = min(supports.index(frequency), supports.index(phase))
+            words = [c for c in supports if c != frequency and c != phase]
+            words.insert(first, _EXPORT_WORD)
+            data["supports"] = words
+        return data
+    from ._errors import UnsupportedError
+
+    have, lacks = (frequency, phase) if has_frequency else (phase, frequency)
+    named = f"the controller {controller.model!r}" if controller.model else "the controller"
+    raise UnsupportedError(
+        f"{named} supports {have!r} but not {lacks!r}, which a controller export cannot "
+        f"say: it lists the two as one capability, {_EXPORT_WORD!r}; support both or neither "
+        "to export the program"
+    )
 
 
 class _Line(tuple[Any, ...]):
@@ -236,12 +277,6 @@ class _Line(tuple[Any, ...]):
         def amplitude_scale_rad_per_ns(self) -> float | None:
             """The Rabi rate in rad/ns of its transition for a pulse of
             amplitude 1; ``None``: each qudit's ``Drive`` gives it."""
-            ...
-
-        @property
-        def calibrations(self) -> Mapping[Any, Any]:
-            """The calibrated pulses it holds, by gate (or by ``(gate,
-            transition)``): read-only, empty on a line given none."""
             ...
 
         def __new__(
@@ -358,12 +393,6 @@ class _Line(tuple[Any, ...]):
             """The Rabi rate in rad/ns of its transition for a pulse of
             amplitude 1; ``None``: each qudit's ``Drive`` gives it."""
             return None
-
-        @property
-        def calibrations(self):
-            """The calibrated pulses it holds, by gate (or by ``(gate,
-            transition)``): read-only, empty on a line given none."""
-            return MappingProxyType({})
 
         def __new__(
             cls,
@@ -1133,16 +1162,22 @@ def _backend_key(backend: Any) -> Any:
     return (backend.name, "id", str(ident))
 
 
-def _hold_backend(controller: Any, backend: Any) -> None:
-    """Check that *backend*, which *controller* holds and is no name, is a
-    backend object (a str ``name``), and have the controller's export name
-    it (``_as_limits``, written on this controller alone, so that one that
-    holds a name pays nothing)."""
+def _backend_checked(backend: Any) -> None:
+    """Check that *backend*, a ``Controller.backend`` that is no name, is a
+    backend object (a str ``name``)."""
     if not isinstance(getattr(backend, "name", None), str):
         raise InvalidTypeError(
             "Controller.backend is an installed backend's name or a backend "
             f"(an object with a str name, cudaq_pulse.backends.Backend), got {backend!r}"
         )
+
+
+def _hold_backend(controller: Any, backend: Any) -> None:
+    """Check that *backend*, which *controller* holds and is no name, is a
+    backend object (a str ``name``), and have the controller's export name
+    it (``_as_limits``, written on this controller alone, so that one that
+    holds a name pays nothing)."""
+    _backend_checked(backend)
     object.__setattr__(controller, "_as_limits", partial(_limits_naming_backend, controller))
 
 
@@ -1167,6 +1202,19 @@ def _backend_eq(made: Callable[[Any, Any], Any]) -> Callable[[Any, Any], Any]:
         return same
 
     return equal
+
+
+# Controller's checks as its constructor runs them (_controller_checks),
+# made on first use.
+_TABLE: tuple[tuple[str, Callable[..., Any], tuple[str, ...], Any], ...] = ()
+
+
+def _checks_table() -> tuple[tuple[str, Callable[..., Any], tuple[str, ...], Any], ...]:
+    from ._controller_checks import fast_table
+
+    global _TABLE
+    _TABLE = fast_table()
+    return _TABLE
 
 
 @_dataclass_when_used(frozen=True)
@@ -1548,184 +1596,21 @@ class Controller:
         return made
 
     def __post_init__(self) -> None:
-        for name in ("persistent_frames", "blocks_on_calls", "space_updates"):
-            if not isinstance(getattr(self, name), bool):
-                raise InvalidValueError(
-                    f"Controller.{name} must be a bool, got {getattr(self, name)!r}"
-                )
-        clock = self.clock_ghz
-        if clock is not None:
-            if isinstance(clock, bool) or not isinstance(clock, numbers.Real):
-                raise InvalidTypeError(
-                    f"Controller.clock_ghz must be a positive number or None, got {clock!r}"
-                )
-            if not (math.isfinite(clock) and clock > 0):
-                raise InvalidValueError(
-                    f"Controller.clock_ghz must be a positive number or None, got {clock!r}"
-                )
-        from .controller import WaveformMemoryScope
-
-        try:
-            scope = WaveformMemoryScope(self.waveform_memory)
-        except ValueError:
-            raise InvalidValueError(
-                "Controller.waveform_memory must be 'per_line' or 'shared', "
-                f"got {self.waveform_memory!r}"
-            ) from None
-        object.__setattr__(self, "waveform_memory", scope)
-        steps = self.cycles_per_timestep
-        if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
-            raise InvalidValueError(
-                f"Controller.cycles_per_timestep must be an int of at least 1, got {steps!r}"
-            )
-        for name in (
-            "instruction_cycles",
-            "min_idle_cycles",
-            "detector_recovery_cycles",
-            "feedback_latency_cycles",
-            "acquisition_stop_dead_cycles",
-        ):
-            object.__setattr__(self, name, _cycles(getattr(self, name), name, whole_floats=True))
-        if self.instruction_cycles < 1:
-            raise InvalidValueError(
-                f"Controller.instruction_cycles must be at least 1, got {self.instruction_cycles!r}"
-            )
-        least = self.min_pulse_cycles
-        if isinstance(least, bool) or not isinstance(least, int) or least < 0:
-            raise InvalidValueError(
-                f"Controller.min_pulse_cycles must be an int of at least 0, got {least!r}"
-            )
-        most = self.max_pulse_cycles
-        if most is not None and (
-            isinstance(most, bool) or not isinstance(most, int) or most < max(least, 1)
-        ):
-            raise InvalidValueError(
-                "Controller.max_pulse_cycles must be None or an int of at least 1 and at "
-                f"least min_pulse_cycles ({least}), got {most!r}"
-            )
-        object.__setattr__(self, "max_fine_delay_ns", as_nanoseconds(self.max_fine_delay_ns))
-        if self.max_program_duration is not None:
-            object.__setattr__(
-                self, "max_program_duration", _longest_program(self.max_program_duration)
-            )
-        for name in ("max_fine_delay_ns", "alignment_tolerance_cycles"):
+        # The checks of its fields, in order, each raising its error
+        # (_controller_checks): the first bad field is the error. A field
+        # at a default its check gives back as it is needs none.
+        for name, check, reads, default in _TABLE or _checks_table():
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                raise InvalidTypeError(
-                    f"Controller.{name} must be a finite number >= 0, got {value!r}"
-                )
-            if not math.isfinite(value) or value < 0:
-                raise InvalidValueError(
-                    f"Controller.{name} must be a finite number >= 0, got {value!r}"
-                )
-        peak = self.max_amplitude
-        if peak is not None and (
-            isinstance(peak, bool)
-            or not isinstance(peak, (int, float))
-            or not math.isfinite(peak)
-            or not peak > 0
-        ):
-            raise InvalidValueError(
-                f"Controller.max_amplitude must be a positive number or None, got {peak!r}"
-            )
-        rate = self.sample_rate_ghz
-        if rate is not None and (
-            isinstance(rate, bool)
-            or not isinstance(rate, (int, float))
-            or not math.isfinite(rate)
-            or not rate > 0
-        ):
-            raise InvalidValueError(
-                f"Controller.sample_rate_ghz must be a positive number or None, got {rate!r}"
-            )
-        for name in ("waveform_memory_samples", "max_frequencies_per_line", "max_pulses"):
-            value = getattr(self, name)
-            if value is None:
+            if value is default:
                 continue
-            # A whole number of another type (4096.0) is that count, as before.
-            count = _whole(value)
-            if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-                raise InvalidValueError(
-                    f"Controller.{name} must be a positive int or None, got {value!r}"
-                )
-            object.__setattr__(self, name, count)
-        size = self.max_instructions
-        if size is not None and (isinstance(size, bool) or not isinstance(size, int) or size < 1):
-            raise InvalidValueError(
-                f"Controller.max_instructions must be a positive int or None, got {size!r}"
-            )
-        object.__setattr__(self, "detectors", MappingProxyType(dict(self.detectors)))
-        object.__setattr__(self, "drive_lines", _lines(self.drive_lines, "drive_lines", DriveLine))
-        object.__setattr__(
-            self, "readout_lines", _lines(self.readout_lines, "readout_lines", ReadoutLine)
-        )
-        object.__setattr__(self, "update_buses", _update_buses(self.update_buses))
-        peers = self.peer_latency_cycles
-        if isinstance(peers, Mapping):
-            # A mapping that names no receiver states nothing.
-            object.__setattr__(
-                self,
-                "peer_latency_cycles",
-                MappingProxyType(
-                    {
-                        _cycles(k, "peer_latency_cycles keys"): _cycles(v, "peer_latency_cycles")
-                        for k, v in peers.items()
-                    }
-                )
-                if peers
-                else None,
-            )
-        elif peers is not None:
-            _cycles(peers, "peer_latency_cycles")
+            checked = check(value, *[getattr(self, r) for r in reads]) if reads else check(value)
+            if checked is not value:
+                object.__setattr__(self, name, checked)
         # What an outcome counts: 0 where no latency is stated.
         object.__setattr__(self, "_peers", self.peer_latency_cycles or 0)
-        _cycles(self.clock_skew_cycles, "clock_skew_cycles")
-        if self.supports is not None:
-            if isinstance(self.supports, str):
-                raise InvalidTypeError(
-                    f"Controller.supports is a list of capabilities, got {self.supports!r}"
-                )
-            from ._capability import Capability
-
-            supported = []
-            for given in self.supports:
-                try:
-                    supported.append(Capability(given))
-                except ValueError:
-                    hint = _closest(str(given), [c.value for c in Capability])
-                    raise InvalidValueError(
-                        f"Controller.supports has an unknown capability {given!r}"
-                        + (f" (did you mean {hint!r}?)" if hint else "")
-                        + f"; the capabilities are {', '.join(c.value for c in Capability)}"
-                    ) from None
-            object.__setattr__(self, "supports", tuple(dict.fromkeys(supported)))
-        for name in ("backend", "model", "version"):
-            value = getattr(self, name)
-            if value is not None and not isinstance(value, str):
-                if name == "backend":
-                    _hold_backend(self, value)
-                    continue
-                raise InvalidTypeError(f"Controller.{name} is a string, got {value!r}")
-        if isinstance(self.processors, (str, bytes, Processor, Mapping)) or not isinstance(
-            self.processors, Iterable
-        ):
-            raise InvalidTypeError(
-                f"Controller.processors is a list of pulse.Processor, got {self.processors!r}"
-            )
-        processors = []
-        for index, item in enumerate(self.processors):
-            if isinstance(item, Mapping):
-                # As a description or a system file states it.
-                try:
-                    item = _processor_of(item)
-                except TypeError as error:
-                    raise InvalidValueError(f"Controller.processors[{index}]: {error}") from None
-            elif not isinstance(item, Processor):
-                raise InvalidTypeError(
-                    f"Controller.processors[{index}] is not a pulse.Processor: {item!r}"
-                )
-            processors.append(item)
-        object.__setattr__(self, "processors", tuple(processors))
+        backend = self.backend
+        if backend is not None and not isinstance(backend, str):
+            _hold_backend(self, backend)
         if self.max_slew_per_ns is not None or self.max_frequency_offset_hz is not None:
             from ._line_limits import stated
 
@@ -1733,14 +1618,6 @@ class Controller:
         elif _LIMITED and not _LIMITED.isdisjoint(map(type, self.drive_lines)):
             # A drive line of it states a limit of its own (_line_limits).
             object.__setattr__(self, "_analog", True)
-        if self.move_lines:
-            from ._move_lines import move_lines
-
-            object.__setattr__(self, "move_lines", move_lines(self.move_lines))
-        if self.shot is not None:
-            from ._shot_time import shot_of
-
-            object.__setattr__(self, "shot", shot_of(self.shot))
         if (
             self.max_line_instructions
             or self.max_condition_readouts is not None
@@ -3368,11 +3245,16 @@ class ControlSystem:
                 if kind in _PLAYED and (
                     event["frequency_hz"] is None or event["phase_rad"] is None
                 ):
-                    # Without a call's values, the tone may be a parameter's.
-                    if unresolved is None:
-                        need(index, "runtime_frame_update", event)
-                    elif "runtime_frame_update" not in (self.controllers[index].supports or ()):
-                        unresolved.append(f"line {event['line']}: frame")
+                    # A tone's frequency, its phase or both known only while
+                    # the QPU runs. Without a call's values, it may be a
+                    # parameter's.
+                    for field, capability in _RUNTIME_TONE:
+                        if event[field] is not None:
+                            continue
+                        if unresolved is None:
+                            need(index, capability, event)
+                        elif capability not in (self.controllers[index].supports or ()):
+                            unresolved.append(f"line {event['line']}: {capability}")
                 if event["conditions"]:
                     need(index, "branch", event)
                 for condition in event["conditions"]:
@@ -3702,8 +3584,55 @@ def _installed() -> dict[str, str]:
 
 
 def _toml_line(text: str, key: str) -> int | None:
-    match = re.search(rf"^\s*{re.escape(key)}\s*=", text, re.MULTILINE)
+    # The key, bare or quoted, or the header of its table or array of
+    # tables; [ \t]*, not \s*, so that a blank line before it is not its line.
+    k = re.escape(key)
+    match = re.search(
+        rf"""^[ \t]*(?:["']?{k}["']?[ \t]*=|\[\[?[ \t]*{k}[ \t]*\]\]?)""", text, re.MULTILINE
+    )
     return None if match is None else text.count("\n", 0, match.start()) + 1
+
+
+# A string, a comment or the end of an array, read from inside the array.
+_TOML_ITEM = re.compile(r""""(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*|\]""")
+
+
+def _toml_path_line(text: str, path: str, given: Mapping[str, Any]) -> int | None:
+    """The line of *path* in a description's *text*: its key's, or for an
+    item of an array of strings (``supports[3]``), the item's own."""
+    key, _, rest = path.partition("[")
+    items = given.get(key)
+    index = rest.partition("]")[0]
+    if index.isdigit() and isinstance(items, list) and all(isinstance(i, str) for i in items):
+        start = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*\[", text, re.MULTILINE)
+        if start is not None:
+            count = int(index)
+            for token in _TOML_ITEM.finditer(text, start.end()):
+                item = token.group()
+                if item == "]":
+                    break
+                if item[0] != "#":
+                    if not count:
+                        return text.count("\n", 0, token.start()) + 1
+                    count -= 1
+    return _toml_line(text, key)
+
+
+# A message that starts by naming the field it is about, and an item of it.
+_FIELD = re.compile(r"Controller\.(\w+)(\[[^\]]*\])?:? ")
+
+
+def _field_problem(path: str, message: str) -> tuple[str, str]:
+    """The path and message of a problem of the field at *path* (the field
+    the message names, where *path* is empty): the message without the
+    ``Controller.<field>`` it starts with, which the path says, and an item
+    it names after the field (``processors[1]``) on the path."""
+    match = _FIELD.match(message)
+    if match is None or (path and match.group(1) != path.partition("[")[0]):
+        return path, message
+    if "[" not in path:
+        path = match.group(1) + (match.group(2) or "")
+    return path, message[match.end() :]
 
 
 _PARSED: dict[tuple[str, bytes], Controller] = {}
@@ -3779,19 +3708,47 @@ def _parse_description(path: str, text: str) -> Controller:
                     f"the description has no {key} (a string)", file=path, fix=f'add {key} = "..."'
                 )
             )
-    if problems:
-        raise QuantumSystemDefinitionError(
-            f"{_count(len(problems), 'problem')} in the controller description",
-            problems=problems,
-        )
     given = {k: v for k, v in data.items() if k in known}
-    try:
-        return Controller(**given)
-    except (TypeError, ValueError) as error:
-        raise QuantumSystemDefinitionError(
-            "the controller description has a bad value",
-            problems=[Problem(str(error), file=path)],
-        ) from None
+    # A good description is checked once, by the constructor; only one that
+    # fails is checked again, for every bad value.
+    first: Exception | None = None
+    if not problems:
+        try:
+            return Controller(**given)
+        except (TypeError, ValueError) as refused:
+            first = refused
+    from ._controller_checks import collect
+
+    # Every bad value too, each at its key (_controller_checks); a model or
+    # version that is no string is noted above already.
+    checked = {
+        k: v for k, v in given.items() if k not in ("model", "version") or isinstance(v, str)
+    }
+    found = collect(checked)
+    for at, bad in found:
+        at, message = _field_problem(at, str(bad))
+        problems.append(Problem(message, path=at, file=path, line=_toml_path_line(text, at, given)))
+    if first is not None and not found:
+        # A check the constructor runs after the table (its line programs).
+        at, message = _field_problem("", str(first))
+        problems.append(
+            Problem(
+                message,
+                path=at,
+                file=path,
+                line=_toml_path_line(text, at, given) if at else None,
+            )
+        )
+    # From the top of the file down; a problem of no line (no model) last.
+    problems.sort(key=_by_line)
+    raise QuantumSystemDefinitionError(
+        f"{_count(len(problems), 'problem')} in the controller description",
+        problems=problems,
+    )
+
+
+def _by_line(problem: Problem) -> tuple[bool, int]:
+    return (problem.line is None, problem.line or 0)
 
 
 def load_controller(description: str | os.PathLike[str], /, **wiring: Any) -> Controller:
@@ -3964,6 +3921,16 @@ def _component_kinds(load: bool = False) -> dict[str, Mapping[str, Any]]:
     }
 
 
+_RECEIVER_DEFAULTS: dict[str, Any] = {
+    "efficiency": None,
+    "phase_rad": 0.0,
+    "delay_ns": 0.0,
+    "loss_db": 0.0,
+    "amplifiers": (),
+    "photons_at_unit_amplitude": None,
+}
+
+
 def _component_data(member: str, component: Any) -> dict[str, Any] | None:
     if component is None:
         return None
@@ -3979,6 +3946,16 @@ def _component_data(member: str, component: Any) -> dict[str, Any] | None:
     data = {"kind": kind, **dict(zip(component._fields, component._values, strict=True))}
     if data.get("confusion") is not None:
         data["confusion"] = [list(row) for row in data["confusion"]]
+    if kind == "dispersive":
+        # The receiver's fields are written only when stated, so that a
+        # system that states none writes the file it wrote before them.
+        for key, default in _RECEIVER_DEFAULTS.items():
+            if data[key] == default:
+                del data[key]
+    if "amplifiers" in data:
+        data["amplifiers"] = [
+            dict(zip(stage._fields, stage._values, strict=True)) for stage in data["amplifiers"]
+        ]
     return data
 
 
@@ -4015,7 +3992,7 @@ def _model_kinds(load: bool = False) -> dict[str, Any]:
     """The simulation models a system file holds, by the kind it writes;
     with *load*, the neutral-atom one is loaded (else ``None`` until a
     program loads it), and the cat one once a program loads it."""
-    from .quantum_systems.models import SimulationModel, TransmonModel
+    from .quantum_systems.models import OscillatorModel, SimulationModel, TransmonModel
 
     atoms = _atoms(load)
     cats = _cats_module()
@@ -4024,6 +4001,7 @@ def _model_kinds(load: bool = False) -> dict[str, Any]:
         "generic": SimulationModel,
         "neutral_atom": None if atoms is None else atoms.NeutralAtomModel,
         "cat": None if cats is None else cats.CatModel,
+        "oscillator": OscillatorModel,
     }
 
 
@@ -4035,6 +4013,7 @@ _MODEL_KEYS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "generic": ("levels",),
         "neutral_atom": ("c6_hz_um6",),
         "cat": ("cats", "photons", "levels", "dense_up_to", "buffer"),
+        "oscillator": ("levels",),
     }
 )
 
@@ -4044,12 +4023,17 @@ def _model_data(model: Any) -> dict[str, Any] | None:
     or the keywords it is made with."""
     if model is None:
         return None
-    from .quantum_systems.models import SimulationModel, TransmonModel
+    from .quantum_systems.models import OscillatorModel, SimulationModel, TransmonModel
 
-    made = type(model)
-    if made is TransmonModel or made is SimulationModel:
+    # By the exact type: a subclass is no plain kind, and is refused below.
+    plain_kind = {
+        TransmonModel: "transmon",
+        SimulationModel: "generic",
+        OscillatorModel: "oscillator",
+    }.get(type(model))
+    if plain_kind is not None:
         # The models every installation has: no other kind is looked up.
-        plain: dict[str, Any] = {"kind": "transmon" if made is TransmonModel else "generic"}
+        plain: dict[str, Any] = {"kind": plain_kind}
         if model._levels:
             plain["levels"] = {str(q): n for q, n in model._levels.items()}
         return plain
@@ -4322,7 +4306,36 @@ class _Reader:
             if data is None:
                 return None
         self.mapping(data, path, ("kind", *known))
-        return self.build(path, made, **{k: data[k] for k in known if k in data})
+        kwargs = {k: data[k] for k in known if k in data}
+        if kind == "dispersive" and "amplifiers" in kwargs:
+            stages = self.amplifiers(kwargs["amplifiers"], f"{path}.amplifiers")
+            if stages is None:
+                return None
+            kwargs["amplifiers"] = stages
+        return self.build(path, made, **kwargs)
+
+    def amplifiers(self, data: Any, path: str) -> list[Any] | None:
+        """A dispersive readout's amplifier chain: a list of stages, each a
+        mapping of an ``Amplifier``'s fields."""
+        from .quantum_systems.base import Amplifier
+
+        if not isinstance(data, list):
+            self.problem(path, f"must be a list of stages, got {type(data).__name__}", data)
+            return None
+        stages = []
+        for i, item in enumerate(data):
+            where = f"{path}[{i}]"
+            if not isinstance(item, Mapping):
+                self.problem(where, f"must be a mapping, got {type(item).__name__}", item)
+                return None
+            self.mapping(item, where, Amplifier._fields)
+            stage = self.build(
+                where, Amplifier, **{k: item[k] for k in Amplifier._fields if k in item}
+            )
+            if stage is None:
+                return None
+            stages.append(stage)
+        return stages
 
     def build[T](self, path: str, make: Callable[..., T], **kwargs: Any) -> T | None:
         try:
@@ -4493,6 +4506,35 @@ class _Reader:
                 )
                 continue
             made = _CALIBRATION_TYPES[gate]
+            if "photon_number" in item and made.__name__ == "ReadoutPulse":
+                # Files written before the photons became the device's.
+                photons, amplitude = item["photon_number"], item.get("amplitude")
+                numbers = all(
+                    v.__class__ in (int, float) and math.isfinite(v) for v in (photons, amplitude)
+                )
+                if amplitude is None:
+                    fix = (
+                        "state readout.photons_at_unit_amplitude = photon_number / a**2, with "
+                        "a the amplitude the readouts drive at (this file's photons were held at "
+                        "any amplitude)"
+                    )
+                else:
+                    example = (
+                        f" (here {photons:g} / {amplitude:g}**2 = {photons / amplitude**2:g})"
+                        if numbers and amplitude
+                        else ""
+                    )
+                    fix = (
+                        "state readout.photons_at_unit_amplitude = photon_number / "
+                        f"amplitude**2{example}"
+                    )
+                self.problem(
+                    where,
+                    "ReadoutPulse has no photon_number: the photons a readout holds belong "
+                    "to the device",
+                    fix=fix,
+                )
+                item = {k: v for k, v in item.items() if k != "photon_number"}
             self.mapping(item, where, ("gate", "transition", *made._fields))
             pulse = self.build(where, made, **{k: item[k] for k in made._fields if k in item})
             if pulse is None:
@@ -4522,11 +4564,11 @@ class _Reader:
             return None
         kind = data.get("kind")
         cls: Any
-        if kind == "transmon" or kind == "generic":
+        if kind == "transmon" or kind == "generic" or kind == "oscillator":
             # The models every installation has: no other kind is looked up.
-            from .quantum_systems.models import SimulationModel, TransmonModel
+            from .quantum_systems.models import OscillatorModel, SimulationModel, TransmonModel
 
-            cls = TransmonModel if kind == "transmon" else SimulationModel
+            cls = {"transmon": TransmonModel, "generic": SimulationModel}.get(kind, OscillatorModel)
         else:
             kinds = _model_kinds(load=kind == "neutral_atom")
             cls = kinds.get(kind) if isinstance(kind, str) else None
@@ -4587,7 +4629,22 @@ class _Reader:
                 if None in read:
                     return None
                 given[name] = read
-        controller: Controller | None = self.build(path, Controller, **given)
+        # A good controller is checked once, by the constructor; only one that
+        # fails is checked again, for every bad value, each at its key
+        # (_controller_checks).
+        controller: Controller | None
+        try:
+            controller = Controller(**given)
+        except (TypeError, ValueError):
+            from ._controller_checks import collect
+
+            found = collect(given)
+            for where, error in found:
+                where, message = _field_problem(where, str(error))
+                self.problem(f"{path}.{where}", message)
+            if found:
+                return None
+            controller = self.build(path, Controller, **given)
         if controller is not None:
             _notice_version(controller, path if self.file is None else f"{self.file}: {path}")
         return controller

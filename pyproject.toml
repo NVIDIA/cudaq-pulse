@@ -241,13 +241,16 @@ test-sources = [
     "examples/transmon/transmon_surface17_memory_gadgets.py",
     "examples/transmon/transmon_surface17_flux_cz.py",
 ]
+# Level 0 of the CPU tests, in worker processes: every test of the suite
+# runs against the installed wheels in the install-test jobs of
+# .github/workflows/wheels.yml, which test these same wheels.
 test-command = [
-    # In a second, before the long run: the copy holds every file listed.
+    # In a second: the copy holds every file listed.
     "python tests/_sources.py check",
     "python -c \"import cudaq_pulse._build_config as c; assert sorted(c.GPU_RUNTIME_LIBRARIES) == [12, 13], 'release wheels must include the CUDA 12 and CUDA 13 GPU runtimes'\"",
     "python -c \"import sys, sysconfig, cudaq_pulse; assert not sysconfig.get_config_var('Py_GIL_DISABLED') or not sys._is_gil_enabled(), 'importing cudaq_pulse enabled the GIL'\"",
     "cudaq-pulse-opt --version",
-    "python tests/_run.py -m \"not gpu\"",
+    "python tests/_run.py -m \"not gpu\" --level 0 -n auto",
 ]
 
 [tool.cibuildwheel.linux]
@@ -272,7 +275,7 @@ test-command = [
     "python -c \"import cudaq_pulse._build_config as c; assert not c.GPU_RUNTIME_ENABLED, 'macOS wheels must be compiler-only'\"",
     "python -c \"import sys, sysconfig, cudaq_pulse; assert not sysconfig.get_config_var('Py_GIL_DISABLED') or not sys._is_gil_enabled(), 'importing cudaq_pulse enabled the GIL'\"",
     "cudaq-pulse-opt --version",
-    "python tests/_run.py -m \"not gpu\"",
+    "python tests/_run.py -m \"not gpu\" --level 0 -n auto",
 ]
 
 [tool.codespell]
@@ -360,5 +363,6 @@ markers = [
     "level2: exhaustive test: a sweep, a property test or a large program (--level 2)",
     "level3: fine detail or a long case (--level 3); not the nightly marker",
     "pairwise: run the all-pairs combinations of the stacked parametrize decorators (tests/_pairwise.py)",
+    "each_value: run combinations of the stacked parametrize decorators that hold each value of each (tests/_pairwise.py)",
     "quarantine: brittle test that runs and is reported but never fails the run (tests/_run.py)",
 ]

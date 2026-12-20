@@ -180,6 +180,20 @@ def test_simulate_rejects_an_invalid_seed_before_lowering(monkeypatch):
         pulse.simulate(measure, Q[0], seed=-1)
 
 
+@pytest.mark.parametrize("t_end", [-5, -5 * pulse.ns], ids=["number", "time"])
+def test_simulate_rejects_a_negative_t_end_before_scheduling(t_end):
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        pulse.simulate(_rabi(_PI), Q[0], t_end=t_end)
+    message = str(caught.value)
+    assert message == f"t_end must be a time of 0 or more, got {t_end:g} ns"
+    assert "t_start" not in message
+
+
+def test_simulate_accepts_a_zero_t_end():
+    result = pulse.simulate(_rabi(_PI), Q[0], t_end=0)
+    assert result.times_ns == (0.0, 0.0)
+
+
 # An option of the wrong type or value, refused before the kernel is
 # lowered: the class and a fragment of the message.
 _WRONG_OPTIONS = {
