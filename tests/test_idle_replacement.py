@@ -875,21 +875,24 @@ def test_the_windows_of_several_qudits_that_end_at_one_sync_are_all_filled(sched
 
 
 @pytest.mark.parametrize("schedule", ["rcp", "alap_rcp"])
-def test_fills_that_need_more_drive_lanes_than_there_are_are_left_alone(schedule):
+def test_fills_that_fit_the_drive_lanes_are_made_under_the_rcp_policies(schedule):
     # Under rcp and alap_rcp a fill's pulses take drive lanes like any
-    # pulse: a window whose fill would move an operation of the kernel is
-    # left unfilled and says why, and the program compiles.
-    from cudaq_pulse._idle_windows import LANES, UNTRIED
-
+    # pulse. The four windows' fills drive four lines at once, as the
+    # kernel does at its start, within the four drive lanes; each drive
+    # takes the lane freed last of those free when it is ready, so no fill
+    # moves an operation of the kernel and every window is filled.
+    # (test_windows_left_alone_for_lanes_keep_the_reasons_of_the_others
+    # leaves windows alone for the lanes.)
     program = _filled(many, Q[0], Q[1], Q[2], Q[3], Q[4], fill=pair, schedule=schedule)
     plain = pulse.compile(many, schedule=schedule).lower(Q[0], Q[1], Q[2], Q[3], Q[4])
-    results = [w.result for w in program.idle_windows]
-    assert LANES in results
-    assert all(w.filled or w.result in (LANES, UNTRIED) for w in program.idle_windows)
+    assert [(w.qudit, w.start, w.end, w.result) for w in program.idle_windows] == [
+        (qudit, 100, 700, "filled by pair()") for qudit in range(4)
+    ]
     assert program.duration == plain.duration
     host = _events(plain)
     assert [event for event in _events(program) if event in host] == host
-    # Two qudits fit.
+    drives = [(start, end) for kind, _, start, end in _events(program) if kind == "drive"]
+    assert max(sum(1 for a, b in drives if a <= at < b) for at, _ in drives) == 4
     program = _filled(
         many, Q[0], Q[1], Q[2], Q[3], Q[4], fill=pair, schedule=schedule, qudits=[Q[0], Q[1]]
     )
@@ -2606,26 +2609,22 @@ def first_round_apart(b, c):
         drive(db, square(40, 0.1))
 
 
-def test_a_fill_that_moves_a_round_the_schedule_listed_apart_is_left_alone():
-    # Under alap_rcp the loop's first round is scheduled apart from the
-    # others; with both windows before it filled, it is one of them, a
-    # round earlier: an operation moved, which under this policy leaves
-    # the window alone. (It was taken for a kernel traced differently.)
-    from cudaq_pulse._idle_windows import LANES
-
+def test_a_loop_whose_lines_keep_their_lanes_is_filled_under_alap_rcp_as_under_alap():
+    # Two drive lines, four drive lanes: under alap_rcp each drive keeps a
+    # lane of its own, so the loop is scheduled as under alap, its first
+    # round with the others, and the window before it is filled.
     kernel = first_round_apart
-    program = _filled(
-        kernel, Q[1], Q[2], fill=echo, schedule="alap_rcp", threshold=300, leading=True
-    )
-    plain = pulse.compile(kernel, schedule="alap_rcp").lower(Q[1], Q[2])
-    host = _events(plain)
-    assert [event for event in _events(program) if event in host] == host
-    assert program.duration == plain.duration
-    assert [(w.start, w.end, w.filled, w.result) for w in program.idle_windows] == [
-        (0, 880, True, "filled by echo()"),
-        (1080, 2080, False, LANES),
-        (2120, 3040, False, "left alone: its rounds differ"),
-    ]
+    windows = {}
+    for schedule in ("alap", "alap_rcp"):
+        program = _filled(
+            kernel, Q[1], Q[2], fill=echo, schedule=schedule, threshold=300, leading=True
+        )
+        plain = pulse.compile(kernel, schedule=schedule).lower(Q[1], Q[2])
+        host = _events(plain)
+        assert [event for event in _events(program) if event in host] == host
+        assert program.duration == plain.duration
+        windows[schedule] = [(w.start, w.end, w.filled, w.result) for w in program.idle_windows]
+    assert windows["alap_rcp"] == windows["alap"] == [(0, 2800, True, "filled by echo()")]
 
 
 @pulse.kernel
@@ -2826,11 +2825,12 @@ def test_executions_too_many_to_compare_leave_the_window_alone_under_rcp(monkeyp
     assert sum(w.filled for w in program.idle_windows) == 3
 
 
-def test_executions_too_many_to_compare_leave_the_window_alone_under_alap_rcp(monkeypatch):
-    # The window whose fill moves a round of the loop
-    # (test_a_fill_that_moves_a_round_the_schedule_listed_apart_is_left_alone)
-    # with fewer executions compared than the program has: nothing says
-    # that an operation would move.
+def test_executions_too_many_to_compare_leave_a_fill_that_moves_nothing_made_under_alap_rcp(
+    monkeypatch,
+):
+    # With fewer executions compared than the program has, a fill that
+    # moves no operation (the window of the test above) is made all the
+    # same: nothing needs comparing.
     from cudaq_pulse import _idle_windows
 
     monkeypatch.setattr(_idle_windows, "_LISTED", 8)
@@ -2839,9 +2839,7 @@ def test_executions_too_many_to_compare_leave_the_window_alone_under_alap_rcp(mo
         kernel, Q[1], Q[2], fill=echo, schedule="alap_rcp", threshold=300, leading=True
     )
     assert [(w.start, w.end, w.filled, w.result) for w in program.idle_windows] == [
-        (0, 880, True, "filled by echo()"),
-        (1080, 2080, False, _NOT_COMPARED.format(8)),
-        (2120, 3040, False, "left alone: its rounds differ"),
+        (0, 2800, True, "filled by echo()"),
     ]
 
 
@@ -3009,16 +3007,19 @@ def _stretches(monkeypatch=None, outcomes=()):
     return program, windows, len(left)
 
 
-def test_the_stretch_after_the_rounds_of_a_window_that_moves_something_is_filled(monkeypatch):
+def test_the_stretch_after_the_rounds_of_a_window_is_filled_with_it_in_one_compilation(
+    monkeypatch,
+):
     # Qudit 1 idles for 200 cycles in every round of the innermost loop
     # of three rounds, and as long after its last round, a stretch that
     # runs on into the next round of the loop around. With every window
-    # filled the stretch is a round of the window between the rounds,
-    # whose fill moves another operation under rcp: that window is left
-    # alone, the stretch is then a window of its own, and it is tried as
-    # the others were and filled, in each of its four rounds.
+    # filled the stretch is a round of the window between the rounds; under
+    # rcp each drive takes the lane freed last of those free when it is
+    # ready, so that fill moves no other operation, and one compilation
+    # fills every window, the stretch with the rounds of the window before
+    # it. (The tests below make the fill move something with the test
+    # hooks: the stretch is then a window of its own.)
     from cudaq_pulse import _idle_windows
-    from cudaq_pulse._idle_windows import LANES
 
     chosen = []
     plan = _idle_windows.plan
@@ -3028,20 +3029,14 @@ def test_the_stretch_after_the_rounds_of_a_window_that_moves_something_is_filled
         return plan(*args, **more)
 
     monkeypatch.setattr(_idle_windows, "plan", noting)
-    spare = RuntimeError("a sixth compilation")
-    program, windows, left = _stretches(monkeypatch, [None, None, None, None, None, spare])
-    assert left == 1
+    program, windows, left = _stretches()
+    assert left == 0
     assert [(w.start, w.end, w.rounds, w.filled) for w in windows] == [
-        (4260, 4460, 4, False),
-        (4720, 4920, 8, False),
-        (5640, 5840, 4, True),
+        (4260, 4460, 4, True),
+        (4720, 4920, 12, True),
     ]
-    # The plan of every window, one for each of its three filled
-    # windows, and one for the stretch with the window kept before it,
-    # which is the plan of the kept windows: it is compiled once.
-    assert chosen == [None, {(1, 4460)}, {(1, 4920)}, {(2, 2000)}, {(2, 2000), (1, 5840)}]
-    assert [w.result for w in windows[:2]] == [LANES, LANES]
-    assert sum(w.rounds for w in program.idle_windows if w.filled) == 6
+    assert chosen == [None]
+    assert sum(w.rounds for w in program.idle_windows if w.filled) == 18
 
 
 def test_a_stretch_tried_after_the_others_is_left_alone_when_its_fill_moves_something(

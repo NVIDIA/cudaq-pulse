@@ -1070,6 +1070,27 @@ def _launch_module(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[st
     )
 
 
+def test_the_launcher_looks_for_imports_beside_the_script(tmp_path: Path, monkeypatch):
+    folder = tmp_path / "experiment"
+    folder.mkdir()
+    (folder / "pulse_settings.py").write_text("WIDTH = 40\n")
+    (tmp_path / "pulse_settings.py").write_text("WIDTH = 80\n")
+    script = folder / "run.py"
+    script.write_text("from pulse_settings import WIDTH\nprint(WIDTH)\n")
+    args = ("--quantum-system", "transmon_surface17", str(script))
+
+    monkeypatch.delenv("PYTHONSAFEPATH", raising=False)
+    run = _launch_module(tmp_path, *args)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "40"
+
+    # Safe path leaves the explicit PYTHONPATH entry first.
+    monkeypatch.setenv("PYTHONSAFEPATH", "1")
+    safe = _launch_module(tmp_path, *args)
+    assert safe.returncode == 0, safe.stderr
+    assert safe.stdout.strip() == "80"
+
+
 def test_the_launcher_passes_a_modules_arguments_through(tmp_path: Path):
     plain = _launch_module(
         tmp_path, "--quantum-system", "transmon_lattice:3", "-m", "launcher_probe", "data.json"

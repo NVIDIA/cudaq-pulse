@@ -99,6 +99,9 @@ _GIVEN_BACKENDS: ContextVar[tuple[Any, ...]] = ContextVar("given_backends", defa
 
 
 _PLAYED = frozenset({"drive", "readout"})
+# What a controller plays on its own lines and another's sees untimed: its
+# drives and readouts, and its probes, whose windows hold its detectors.
+_OWNED = _PLAYED | {"probe"}
 # What states a limit of a line's analog output (``_line_limits``): the line
 # classes of lines that state one, and Controller once a controller states
 # one for its lines. Empty until a limit is stated in the process, so a
@@ -125,7 +128,11 @@ def _infinite_limits(given: dict[str, Any]) -> dict[str, Any]:
 
 # A dedicated line's max_concurrent_tones (an int 1 is this object).
 _ONE_TONE = 1
-_NEEDS = MappingProxyType({"drive": "play", "readout": "readout", "wait": "wait"})
+# What each line event needs of the controller that plays it; a probe, whose
+# windows its controller records, is a readout's.
+_NEEDS = MappingProxyType(
+    {"drive": "play", "readout": "readout", "probe": "readout", "wait": "wait"}
+)
 # What a pulse whose tone has a frequency or a phase known only while the QPU
 # runs (None in its event) needs of its controller, by the event's field.
 _RUNTIME_TONE = (("frequency_hz", "runtime_frequency"), ("phase_rad", "runtime_phase"))
@@ -139,25 +146,19 @@ _EXPORT_WORD = "runtime_frame_update"
 _EXPORT_HALVES = ("runtime_frequency", "runtime_phase")
 
 
-def _export_limits(controller: Any) -> dict[str, Any]:
-    """``controller._as_limits()`` as a controller export lists it: its
-    ``supports`` in the export's words, the two run-time tone capabilities
-    as the one they were when the format was frozen. A controller that
+def _export_supports(controller: Any, supports: list[str]) -> list[str]:
+    """*supports*, a controller's capabilities, which list one of the two
+    run-time tone capabilities or both, in a controller export's words: the
+    two as the one they were when the format was frozen. A controller that
     supports one of the two and not the other is refused, as the export
     cannot say so."""
-    data: dict[str, Any] = controller._as_limits()
-    supports = data.get("supports")
-    if supports is None:
-        return data
     frequency, phase = _EXPORT_HALVES
     has_frequency = frequency in supports
     if has_frequency is (phase in supports):
-        if has_frequency:
-            first = min(supports.index(frequency), supports.index(phase))
-            words = [c for c in supports if c != frequency and c != phase]
-            words.insert(first, _EXPORT_WORD)
-            data["supports"] = words
-        return data
+        first = min(supports.index(frequency), supports.index(phase))
+        words = [c for c in supports if c != frequency and c != phase]
+        words.insert(first, _EXPORT_WORD)
+        return words
     from ._errors import UnsupportedError
 
     have, lacks = (frequency, phase) if has_frequency else (phase, frequency)
@@ -1181,10 +1182,10 @@ def _hold_backend(controller: Any, backend: Any) -> None:
     object.__setattr__(controller, "_as_limits", partial(_limits_naming_backend, controller))
 
 
-def _limits_naming_backend(controller: Any) -> dict[str, Any]:
+def _limits_naming_backend(controller: Any, export: bool = False) -> dict[str, Any]:
     """``Controller._as_limits`` of a controller that holds a backend object:
     the export names the backend."""
-    data: dict[str, Any] = type(controller)._as_limits(controller)
+    data: dict[str, Any] = type(controller)._as_limits(controller, export)
     data["backend"] = controller.backend.name
     return data
 
@@ -1261,15 +1262,24 @@ class Controller:
     a drive or readout whose envelope peaks above this one is a violation
     naming its line. Exports list it among the limits only when it is set.
     ``detectors`` and ``detector_recovery_cycles``: the detector reading
-    each qudit. A readout holds its detector for its duration plus
-    ``detector_recovery_cycles``, and the check refuses a readout that
-    starts while an earlier one on the same detector holds it on a path of
-    the program they share (readouts in the two arms of one measured ``if``
-    share none). In rolled loops the readouts are held against every
-    iteration, from the loops' periods; only when pairing the iterations
-    of two readouts takes more than 32,768 trials (several long loops of
-    different periods around each) are the first two iterations and the
-    last of those loops compared alone. The scheduler does not place readouts
+    each qudit. A readout holds its detector for its duration, then
+    ``detector_recovery_cycles``. The acquisition windows of one probe
+    (``pulse.acquire``) are one acquisition: they hold the detector from
+    the first window's start to the last window's end, gaps between them
+    included, and the recovery follows the last window. A window whose
+    offset or length the kernel's arguments give is checked at its place
+    once they are bound, when the program loads; one placed only when the
+    program runs (by a measurement's outcome) on a qudit with a detector is
+    refused, since its hold is not known, and one the values place before
+    the program's first cycle is refused on any controller. The check refuses
+    a readout or acquisition that starts while an earlier one on the same
+    detector holds it on a path of the program they share (the two arms of
+    one measured ``if`` share none). In rolled loops readouts and
+    acquisitions are held against every iteration, from the loops'
+    periods; only when pairing the iterations of two of them takes more
+    than 32,768 trials (several long loops of different periods around
+    each) are the first two iterations and the last of those loops
+    compared alone. The scheduler does not place readouts
     around a shared detector; ``ControlSystem(max_concurrent_readouts=...)``
     limits the readouts it places at once.
     ``feedback_latency_cycles``: the least time from the end of a readout to
@@ -1727,12 +1737,14 @@ class Controller:
             programs_data(self, data)
         return data
 
-    def _as_limits(self) -> dict[str, Any]:
+    def _as_limits(self, export: bool = False) -> dict[str, Any]:
         """The controller as the ``limits`` of a controller export list it:
         ``as_dict()`` with a peer latency of 0 where none is stated, the
         latency an outcome counts, and without the limits of its lines'
         analog output (``max_slew_per_ns``, ``max_frequency_offset_hz``),
-        which a backend reads from the control system it is given."""
+        which a backend reads from the control system it is given. With
+        *export*, its ``supports`` are in the export's words
+        (``_export_supports``); ``as_dict()`` keeps the current ones."""
         # Every field in order but those.
         data = {name: getattr(self, name) for name in self._exported}
         data["detectors"] = {str(k): v for k, v in sorted(self.detectors.items())}
@@ -1773,7 +1785,12 @@ class Controller:
         elif not isinstance(peers := self.peer_latency_cycles, int):
             data["peer_latency_cycles"] = {str(k): v for k, v in sorted(peers.items())}
         if self.supports is not None:
-            data["supports"] = [str(c) for c in self.supports]
+            supports = [str(c) for c in self.supports]
+            # Checked here, not in a function of its own, so that an export
+            # of a controller without them pays no call.
+            if export and (_EXPORT_HALVES[0] in supports or _EXPORT_HALVES[1] in supports):
+                supports = _export_supports(self, supports)
+            data["supports"] = supports
         if self.processors:
             data["processors"] = [p.as_dict() for p in self.processors]
         else:
@@ -1857,7 +1874,7 @@ def _known(owners: Iterable[int | None]) -> list[int]:
 
 class _SeenBy(Sequence[dict[str, Any]]):
     """*events* as the controller *index* sees them: another controller's
-    drives and readouts untimed, made as each is read."""
+    drives, readouts and probes untimed, made as each is read."""
 
     __slots__ = ("_events", "_index", "_owners")
 
@@ -1871,6 +1888,12 @@ class _SeenBy(Sequence[dict[str, Any]]):
     def __len__(self) -> int:
         return len(self._events)
 
+    @property
+    def raw(self) -> Sequence[dict[str, Any]]:
+        """The events as every controller has them, to filter before
+        reading them through this view."""
+        return self._events
+
     def __getitem__(self, k: Any) -> Any:
         return self._seen(self._events[k])
 
@@ -1878,7 +1901,7 @@ class _SeenBy(Sequence[dict[str, Any]]):
         return map(self._seen, self._events)
 
     def _seen(self, e: dict[str, Any]) -> dict[str, Any]:
-        if e["kind"] not in _PLAYED or self._owners[e["line"]] == self._index:
+        if e["kind"] not in _OWNED or self._owners[e["line"]] == self._index:
             return e
         return {**e, "end_cycles": None}
 
@@ -2081,11 +2104,16 @@ class ControlSystem:
         # The indices of the controllers that block on calls.
         _blocking: tuple[int, ...] = field(init=False)
         _shares: ClassVar[Any]
+        _fixed_tones: ClassVar[bool]
     else:
         # False, or with a line that reaches several qudits what writes its
         # programs' exports: the _shared_lines module, or with a broadcast
         # line _broadcast_lines; set only then. Not a field.
         _shares = False
+        # Whether its one controller lacks runtime_frequency or
+        # runtime_phase, so a check reads the version=2 export's tones
+        # (_unknown_in_export); set only then. Not a field.
+        _fixed_tones = False
 
     def __repr__(self) -> str:
         return _non_default_repr(self)
@@ -2258,6 +2286,9 @@ class ControlSystem:
         )
         links: dict[int | str, Link] = {name: link for name, link in self.links.items()}
         one = controllers[0] if single else None
+        if one is not None and one.supports is not None:
+            if any(capability not in one.supports for _, capability in _RUNTIME_TONE):
+                object.__setattr__(self, "_fixed_tones", True)
         # Programs are checked against the system as one controller (or,
         # without controllers, against its lanes only) when that controller
         # plays every line, supports everything, computes nothing, and no
@@ -3042,7 +3073,7 @@ class ControlSystem:
             user = owners[event["line"]]
             if user is None:
                 continue
-            forwards = several and kind in _PLAYED
+            forwards = several and kind in _OWNED
             if run_time:
                 readouts: list[int] = []
                 answers: list[int] = []
@@ -3122,11 +3153,12 @@ class ControlSystem:
             # One tree of the events for all the controllers, and the pulses
             # each plays: a controller is checked on its own, not on a copy
             # of every event with the others' hidden.
-            # (The walk's pulses are drives and readouts; a "play", which
-            # only an export in format /2 holds, is no controller's here.)
+            # (The walk's pulses are drives, readouts and probes; a "play",
+            # which only an export in format /2 holds, is no controller's
+            # here.)
             def owner(i: int) -> int | None:
                 e = events[i]
-                if e["kind"] not in _PLAYED or e["end_cycles"] is None:
+                if e["kind"] not in _OWNED or e["end_cycles"] is None:
                     return None
                 found: int | None = owners[e["line"]]
                 return found
@@ -3242,9 +3274,7 @@ class ControlSystem:
                 if index is None:
                     continue
                 need(index, _NEEDS[kind], event)
-                if kind in _PLAYED and (
-                    event["frequency_hz"] is None or event["phase_rad"] is None
-                ):
+                if kind in _OWNED and (event["frequency_hz"] is None or event["phase_rad"] is None):
                     # A tone's frequency, its phase or both known only while
                     # the QPU runs. Without a call's values, it may be a
                     # parameter's.
@@ -3275,7 +3305,42 @@ class ControlSystem:
                     need(index, "call" if kind == "submit" else "answer", event)
                 verb = "sends the measurements of" if kind == "submit" else "answers"
                 self._reach(lowered, event, callers, verb, found)
+        if self._fixed_tones and unresolved is None:
+            self._unknown_in_export(lowered, events, lacked, found)
         return found
+
+    def _unknown_in_export(
+        self,
+        lowered: ScheduledKernel,
+        events: Sequence[Mapping[str, Any]],
+        lacked: set[str],
+        found: list[str],
+    ) -> None:
+        """A program the one controller plays without ``runtime_frequency``
+        or ``runtime_phase`` needs it all the same where format /2 writes a
+        tone whose frequency or phase it does not know: a loop that holds
+        back the phase changes of a tone otherwise from round to round, of
+        more rounds than the export walks out, leaves it so. Noted in
+        *found* as the export refuses it, from the walk the export makes and
+        keeps; a capability the check already notes is not noted again."""
+        from .controller import _structured_unknown_tone, _unknown_tone_texts
+
+        supports = self.controllers[0].supports or ()
+        if all(
+            capability in supports or any(f"'{capability}'" in text for text in lacked)
+            for _, capability in _RUNTIME_TONE
+        ):
+            return
+        if not any(event["kind"] in _PLAYED for event in events):
+            return
+        unknown = _structured_unknown_tone(lowered)
+        if unknown is None:
+            return
+        bare = getattr(self._machine, "_bare", False)
+        for text in _unknown_tone_texts(unknown, supports, bare, lacked):
+            if text not in lacked:
+                lacked.add(text)
+                found.append(text)
 
     def _parts(
         self, events: Sequence[Mapping[str, Any]], owners: Sequence[int | None]
@@ -3877,12 +3942,23 @@ _LINK_KEYS = (
 )
 
 
+def _json_number(value: Any) -> Any:
+    """Keep JSON numbers as given and convert other real scalars, including NumPy's."""
+    if value is None or isinstance(value, (int, float)):
+        return value
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Real):
+        return float(value)
+    return value
+
+
 def _plain(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {str(k): _plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_plain(v) for v in value]
-    return value
+    return _json_number(value)
 
 
 def _atoms(load: bool) -> Any:
@@ -3943,7 +4019,10 @@ def _component_data(member: str, component: Any) -> dict[str, Any] | None:
             f"a system file holds a qudit's {member} as one of {', '.join(kinds)}; "
             f"got a {type(component).__name__}"
         )
-    data = {"kind": kind, **dict(zip(component._fields, component._values, strict=True))}
+    data = {
+        "kind": kind,
+        **dict(zip(component._fields, map(_json_number, component._values), strict=True)),
+    }
     if data.get("confusion") is not None:
         data["confusion"] = [list(row) for row in data["confusion"]]
     if kind == "dispersive":
@@ -3968,7 +4047,9 @@ def _calibration_data(calibrations: Mapping[Any, Any]) -> list[dict[str, Any]]:
         entry: dict[str, Any] = {"gate": str.__str__(gate)}
         if transition is not None:
             entry["transition"] = list(transition)
-        entry.update(zip(pulse._fields, pulse._values, strict=True))
+        # A DragPulse without area_rad holds no value for it: written as
+        # before the field.
+        entry.update(zip(pulse._fields, map(_json_number, pulse._values), strict=False))
         data.append(entry)
     return data
 
@@ -4069,7 +4150,7 @@ def _quantum_data(target: _Description) -> dict[str, Any]:
         "attribution": target.attribution,
         "qudits": [_qudit_data(q) for q in sorted(target.qudits.values(), key=lambda q: q.index)],
         "couplings": [
-            {"qudits": list(c.qudits), "strength_hz": c.strength_hz}
+            {"qudits": list(c.qudits), "strength_hz": _json_number(c.strength_hz)}
             | ({"calibrations": _calibration_data(c._calibrations)} if c._calibrations else {})
             if c.operator is None or _model_operator(target.model, c)
             # A coupling that states its own operator holds a function,

@@ -24,6 +24,7 @@ import numbers
 import operator
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -693,7 +694,18 @@ def simulate(
         fewer than 20 steps per period of the fastest frequency the
         simulation holds, a qudit's anharmonicity with three or more levels
         or the detuning of coupled qudits, warns with a ``PulseWarning``
-        that names that frequency and a step that resolves it. A step so
+        that names that frequency and a step that resolves it. Without a
+        step passed, the CPU backend steps a register too large to keep
+        its RK4 maps (more than 4 levels in all) adaptively where that
+        costs less than the default step: Dormand-Prince 5(4) steps, each
+        held to an error of at most 1e-12 plus 1e-10 times the state's
+        largest entry, from the default step up, ending on the edges of
+        pulses and of the clock cycles they play in. Its steps follow the
+        state: ``simulate_map`` runs its states, in batches or one at a
+        time, on the fixed default step, so a state's column of a map may
+        differ from ``simulate`` of that state alone by about that error;
+        and results that differ by a small change of a parameter may
+        differ by it too, so pass ``dt_ns`` for finite differences. A step so
         coarse that the integrator diverges raises ``ExecutionError``,
         naming the same and the line that called ``simulate``, rather
         than returning a state that is not finite.
@@ -925,6 +937,9 @@ def _simulate_lowered(
         step = None
     if step is None:
         step = _step(lowered, target, levels, dt_ns)
+    # Whether this call was given its step, from the call itself: _step
+    # writes it only when it runs, and a kept step skips it.
+    _FOUND.dt_given = dt_ns is not None
     # _step refused a target without a model; a target does not change.
     simulates: SimulationModel = target.model  # type: ignore[assignment]
     if simulates._with_terms is not None:
@@ -1143,6 +1158,11 @@ _MAX_STEPS = 256
 # dt_ns was given (dt_given), which a model that shortens the default step
 # reads (NeutralAtomModel, whose steps are never kept in _STEPS).
 _FOUND = threading.local()
+# Set while simulate_map runs its states: a map is linear in the state only
+# if every state takes the same steps, which steps adapted to each state's
+# error do not, so its states take the fixed default step (as a batch of
+# them does).
+_FIXED_STEPS: ContextVar[bool] = ContextVar("_FIXED_STEPS", default=False)
 _STEPS: dict[tuple[Any, ...], float] = {}
 # A weak reference to each target with steps in _STEPS, by id.
 _WATCHED: dict[int, Any] = {}
@@ -1257,7 +1277,9 @@ def _level_spread(
 
 
 def _fastest(
-    target: Any, active: tuple[int, ...], levels: int | dict[int, int] | None
+    target: Any,
+    active: tuple[int, ...],
+    levels: int | dict[int, int] | None,
 ) -> tuple[float, tuple[str, int, int]]:
     """The fastest frequency, in Hz, that a simulation of *active* on
     *target* holds, with its source: ``("levels", qudit, levels)``,
@@ -1266,16 +1288,26 @@ def _fastest(
     Each qudit turns in the frame of its 0-1 transition: a coherence of two
     of its levels turns at the difference of their energies' offsets from
     evenly spaced levels, which is zero with two levels, and an exchange
-    coupling at the qudits' detuning."""
+    coupling at the qudits' detuning. A coupling that states its own
+    operator turns as that operator's parts do, where its static term is
+    simulated: not at strength 0 (a pulse on its coupling line gives the
+    term, and shortens the step itself, ``_coupled.mapped_step``), nor on a
+    buffer the model leaves out (``CatModel(buffer="eliminated")``): the
+    elimination bounds its own steps, and takes a given step only as a
+    further bound (``_cat_eliminated``)."""
     fastest = 0.0
     source = ("", 0, 0)
     if levels.__class__ is not int or levels > 2:
         fastest, q, d = _level_spread(target, active, levels)
         source = ("levels", q, d)
     qudits = target.qudits
+    model = target.model
+    left_out = set(model.cats.values()) if getattr(model, "_buffer", None) == "eliminated" else ()
     for c in target.couplings:
         a, b = c.qudits
         if a in active and b in active:
+            if c.operator is not None and (a in left_out or b in left_out or c.strength_hz == 0):
+                continue
             if c.operator is None:
                 detuning = abs(qudits[a]._frame_hz - qudits[b]._frame_hz)
                 if detuning > fastest:
@@ -1565,6 +1597,11 @@ class _CpuBackend(_Backend):
         super().__init__(module, dims, dt_ns, base, lock)
         self.arguments = arguments
 
+    # Set by _simulate_compiled: the default step, adapted (``_adaptive``),
+    # and the clock cycle in ns.
+    adaptive = False
+    cycle_ns = 1.0
+
     def prepare(self, state: npt.NDArray[np.complex128]) -> Any:
         return self.density(state)
 
@@ -1591,6 +1628,9 @@ class _CpuBackend(_Backend):
             return state
         h = (t1 - t0) / steps
         stepper = _Stepper(self.dims, static, driven, jumps, decay, h)
+        if getattr(self, "adaptive", False):
+            stepper.t0 = t0
+            stepper.cycle = self.cycle_ns
         if self.dims[1:] and any(k == 1 and p[1] >= 1e300 for k, p, _ in driven):
             # Couplings of detuned qudits play throughout: idle stretches
             # are propagated in the frame that turns with them.
@@ -1714,14 +1754,14 @@ def _simulate_compiled(
         )
         arguments = []
         lock = threading.RLock()
-    elif (values_put_in and compiled.waits is None and arguments) or (
+    elif (values_put_in and not compiled.waits and arguments) or (
         _named_values._SAMPLES_GIVEN and tuple in map(type, arguments)
     ):
         # A waveform value's samples are put in: the simulator reads a
         # waveform from its ops, not from an argument.
         module = _with_values(compiled, arguments)
         arguments = []
-    elif backend == "gpu" or compiled.waits is not None:
+    elif backend == "gpu" or compiled.waits:
         module = compiled._concrete()
     elif compiled.carriers:
         from .._programs import _placement
@@ -1811,6 +1851,13 @@ def _simulate_compiled(
     engine: _Backend
     if backend == "cpu":
         engine = cpu_backend(module, dims, dt_ns, base, lock, arguments)
+        if (
+            isinstance(engine, _CpuBackend)
+            and not getattr(_FOUND, "dt_given", True)
+            and not _FIXED_STEPS.get()
+        ):
+            engine.adaptive = True
+            engine.cycle_ns = 1.0 / clock_ghz
     else:
         # A program with classical calls lowers only with their answers
         # bound: the backend lowers its placeholders, as each interval does.
@@ -2438,6 +2485,9 @@ _APART_RANGES = 3
 # Hamiltonians of its steps (three per step) in parts; a part and the one
 # built after it take at most about this many bytes.
 _STRETCH_BYTES = 1 << 25
+# The fewest fixed steps a stretch takes adaptive steps over: fewer gain
+# nothing on the first adaptive step, which is the fixed step.
+_ADAPTIVE_FROM = 4
 # The steps of RK4 on the state whose Lindbladian sides (_Stepper._rk4) are
 # formed at once.
 _RK4_BLOCK = 256
@@ -2499,6 +2549,53 @@ class _Stepper:
         self._rk4_cost = 4 * (4 + 2 * len(jumps)) * self.dim**3 + 5e4
         self._exact_base = float(self.dim) ** 6
 
+    # Set where the default step adapts (``_adaptive``): the interval's
+    # start and the clock cycle (ns). Steps a register too large for kept
+    # maps would take with RK4 then take adaptive steps instead.
+    t0 = 0.0
+    cycle: float | None = None
+
+    # Set once a stretch's adaptive steps cost more than fixed ones: the
+    # interval's later stretches take fixed steps.
+    dearer = False
+
+    def _adapts(self, n: int) -> bool:
+        return (
+            self.cycle is not None
+            and not self.dearer
+            and n >= _ADAPTIVE_FROM
+            and self.dim > _propagate.MAX_MAPPED_DIM
+        )
+
+    def _adaptive(self, rho: Any, static: Any, driven: list[Any], n: int) -> tuple[Any, int]:
+        """Up to *n* steps from ``done`` in adaptive steps
+        (``_adaptive.evolve``), while they cost less than fixed ones: the
+        state and the fixed steps they cover (``done`` counts them); none
+        where a term turns too fast for them to (``turns_too_fast``)."""
+        from . import _adaptive
+
+        assert self.cycle is not None
+        start = self.t0 + self.done * self.h
+        if _adaptive.turns_too_fast(driven, start, start + n * self.h, self.h):
+            return rho, 0
+        rho, reached = _adaptive.evolve(
+            rho,
+            static,
+            driven,
+            self.jumps,
+            self.decay,
+            start,
+            start + n * self.h,
+            self.h,
+            self.cycle,
+            self.h,
+        )
+        covered = min(n, round((reached - start) / self.h))
+        self.done += covered
+        if covered < n:
+            self.dearer = True
+        return rho, covered
+
     def _exact_pays(self, n: int, hamiltonian: npt.NDArray[np.complex128]) -> bool:
         if self.dim <= 8:
             return True
@@ -2514,6 +2611,11 @@ class _Stepper:
     def constant(self, rho: Any, n: int, values: npt.NDArray[np.float64]) -> Any:
         """*n* steps with every drive coefficient at *values*."""
         hamiltonian = self.static + np.tensordot(values, self.operators, axes=1)
+        if not self._exact_pays(n, hamiltonian) and self._adapts(n):
+            rho, covered = self._adaptive(rho, hamiltonian, [], n)
+            n -= covered
+            if n == 0:
+                return rho
         self.done += n
         if not self._exact_pays(n, hamiltonian):
             hs = np.broadcast_to(hamiltonian, (n * 3, self.dim, self.dim))
@@ -2617,6 +2719,12 @@ class _Stepper:
     def _stretch(self, rho: Any, values: npt.NDArray[np.float64]) -> Any:
         """RK4 over steps whose coefficients (terms x steps x 3) vary."""
         n = values.shape[1]
+        if self._adapts(n):
+            rho, covered = self._adaptive(rho, self.static, self.driven, n)
+            if covered == n:
+                return rho
+            values = values[:, covered:, :]
+            n -= covered
         self.done += n
         if self.dim > _propagate.MAX_MAPPED_DIM:
             flat = values.reshape(len(self.operators), n * 3).T

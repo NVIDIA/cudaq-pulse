@@ -105,14 +105,56 @@ qudits. Unannotated, the kernel is specialized on which qudits it gets. A
 call may pass none, as with an empty register; ``*qudits`` takes only qudit
 handles, so unpack a register into it (``*reg``). See :doc:`compilation`.
 
-Qudits always come from a quantum system: a kernel takes them as parameters, and a
-call passes the quantum system's handles (``qs.qudits[i]``, or a register
-``qs.qudits[0:4]``). A call without handles raises
-``NoQuantumSystemError``, unless the kernel was compiled for a quantum system with
-``pulse.compile(k, quantum_system=qs)``.
+How a kernel gets its quantum system
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A kernel may also name a qudit it was not given, by a handle it reads from a
-global or a closure, and may read a dict keyed by handles with one of its own
+Qudits always come from a quantum system, and a kernel runs on the quantum
+system of the qudit handles it uses. It gets them in one of three ways:
+
+* **Passed**: the kernel takes qudits as parameters, and a call passes the
+  quantum system's handles (``qs.qudits[i]``, or a register ``qs.qudits[0:4]``).
+* **Read**: the kernel reads handles, or the quantum system itself, from a
+  global or a closure (``qs.qudits[0]`` with ``qs`` a global). Called without
+  handles, it runs on that quantum system, as if the handles had been passed.
+* **Compiled for**: ``pulse.compile(k, quantum_system=qs)`` gives the kernel
+  ``qs``, and the handles it is passed or reads are of ``qs``.
+
+.. code-block:: python
+
+   system = pulse.systems.transmon_surface17()
+
+   @pulse.kernel
+   def rabi():
+       qudit = system.qudits[0]
+       drive(get_drive_line(qudit), square(40 * pulse.ns, 0.3))
+
+   rabi()                                    # one shot on system
+   assert rabi.lower().quantum_system is system
+
+A global is read when the kernel is called, as Python reads it: bound to another
+quantum system (or a helper that reads another's handles), the next call runs
+there, compiled once for it, and bound back, the call finds the program compiled
+before ("Caching and Python semantics" in :doc:`compilation`). A kernel called
+from another brings the handles it reads along. What counts is the value the
+kernel gets: a handle, a register, ``qs.qudits``, ``qs.qudit``, a list, tuple or
+dict of handles or quantum systems, or the quantum system; a value read off a
+quantum system that is none of these (``qs.name``, ``qs.qudit_freq``) gives no
+quantum system. A read with constant keys gets the item at them: ``rows[0][1]``
+counts that one handle, not the rest of ``rows``.
+
+``QuantumSystemMismatchError`` names both quantum systems when handles
+disagree: a call passes handles of two quantum systems; a call without
+handles goes to a kernel that reads handles of two (the error says which
+global or closure holds each; two drift ages of one quantum system are two);
+or a kernel names a qudit by a read handle of a quantum system other than
+the one it compiles for, that of the handles passed or of
+``quantum_system=``. A read handle the kernel names no qudit by
+(``len(other.qudits)``) is not checked. A call that passes no handles, to a
+kernel that reads none and was not compiled for a quantum system, raises
+``NoQuantumSystemError``.
+
+Besides its own qudits, a kernel may name a qudit it was not given by a
+handle it reads, and may read a dict keyed by handles with one of its own
 qudits. Each is that qudit of the quantum system the kernel compiles for:
 
 .. code-block:: python
@@ -128,8 +170,7 @@ Such a handle goes wherever the kernel's own qudits go: ``get_drive_line``,
 ``get_coupling_line(s, BUFFER[s])``) and ``expectation``. This holds for a
 kernel specialized on which qudits it gets. A kernel whose qudits are
 runtime (annotated ``Qudit`` or ``Register``) names qudits by its parameters
-only, and a handle of another quantum system, or a dict without a key for the
-qudit, is a ``CompilationError``.
+only, and a dict without a key for the qudit is a ``CompilationError``.
 
 The kernel language (``get_drive_line``, ``drive``, ``gaussian``, ...) lives
 in ``cudaq_pulse.ops``; inside a kernel its names are used bare, as above.

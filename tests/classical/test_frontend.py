@@ -532,6 +532,107 @@ def test_an_answer_of_a_function_with_a_timeout_says_it_came_in_time():
     assert pair.submit(1.5).result(timeout=20) == (True, 3.0, 1)
 
 
+def test_a_function_with_a_timeout_is_a_classical_function_as_any_other():
+    from cudaq_pulse.classical import ClassicalFunction
+
+    @pulse.classical(max_latency_ns=400, latency_mode="timeout", timeout_ns=250)
+    def timed(x: float) -> float:
+        return 2 * x
+
+    @pulse.classical(max_latency_ns=400, latency_mode="timeout", timeout_ns=250)
+    def timed_list(xs: list[float]) -> float:
+        return sum(xs)
+
+    @pulse.classical(max_latency_ns=400)
+    def plain(x: float) -> float:
+        return 2 * x
+
+    assert isinstance(timed, ClassicalFunction) and type(plain) is ClassicalFunction
+    assert repr(timed).startswith("<classical function timed")
+    assert (timed.latency_mode, timed.timeout_ns) == ("timeout", 250.0)
+    assert plain.submit(1.5).result() == 3.0
+    assert timed.submit(1.5).result() == (True, 3.0)
+    # A version by list lengths answers as its template does.
+    assert timed_list.specialize(xs=2).submit([1.0, 2.0]).result() == (True, 3.0)
+    # Made again as pickling by value makes it: of its own class.
+    make, args = object.__reduce_ex__(timed, 2)[:2]
+    assert type(make(*args)) is type(timed)
+    # Its attributes are not kept by a trace, as a plain one's are not.
+    from cudaq_pulse.classical import _CLASSES
+    from cudaq_pulse.kernel._emitter import _ATTRIBUTES_NOT_KEPT
+
+    assert type(timed) in _CLASSES and type(timed) in _ATTRIBUTES_NOT_KEPT
+
+
+def test_a_classical_function_shows_its_parameters():
+    from cudaq_pulse.classical import ClassicalFunction
+
+    names = list(inspect.signature(ClassicalFunction).parameters)
+    assert names[:3] == ["implementation", "name", "max_latency_ns"]
+    assert {"latency_mode", "timeout_ns", "link"} <= set(names)
+
+
+def test_a_subclass_declared_with_a_timeout_answers_outside_a_kernel_as_in_one():
+    from cudaq_pulse.classical import ClassicalFunction
+
+    class Mine(ClassicalFunction):
+        pass
+
+    def twice(x: float) -> float:
+        return 2 * x
+
+    def total(xs: list[float]) -> float:
+        return sum(xs)
+
+    timed = Mine(twice, max_latency_ns=400, latency_mode="timeout", timeout_ns=250)
+    timed_list = Mine(total, max_latency_ns=400, latency_mode="timeout", timeout_ns=250)
+    plain = Mine(twice, max_latency_ns=400)
+    assert type(timed) is Mine and type(plain) is Mine
+    assert timed.submit(1.5).result() == (True, 3.0)
+    assert timed_list.specialize(xs=2).submit([1.0, 2.0]).result() == (True, 3.0)
+    assert plain.submit(1.5).result() == 3.0
+
+
+def test_a_subclass_keeps_a_submit_of_its_parent_or_a_mixin():
+    from cudaq_pulse.classical import ClassicalFunction
+
+    class Parent(ClassicalFunction):
+        def submit(self, *args, **kwargs):
+            return "parent"
+
+    class Child(Parent):
+        pass
+
+    class Mix:
+        def submit(self, *args, **kwargs):
+            return "mixin"
+
+    class Mixed(Mix, ClassicalFunction):
+        pass
+
+    def twice(x: float) -> float:
+        return 2 * x
+
+    options = {"max_latency_ns": 400, "latency_mode": "timeout", "timeout_ns": 250}
+    assert Child(twice, **options).submit(1.5) == "parent"
+    assert Mixed(twice, **options).submit(1.5) == "mixin"
+
+
+def test_declaring_a_function_again_sets_its_class_by_its_latency_mode():
+    from cudaq_pulse.classical import ClassicalFunction
+
+    def twice(x: float) -> float:
+        return 2 * x
+
+    function = ClassicalFunction(twice, max_latency_ns=400, latency_mode="timeout", timeout_ns=250)
+    assert function.submit(1.5).result() == (True, 3.0)
+    function.__init__(twice, max_latency_ns=400)
+    assert type(function) is ClassicalFunction
+    assert function.submit(1.5).result() == 3.0
+    function.__init__(twice, max_latency_ns=400, latency_mode="timeout", timeout_ns=250)
+    assert function.submit(1.5).result() == (True, 3.0)
+
+
 def test_an_answer_shows_its_value_in_its_repr():
     @pulse.classical(max_latency_ns=100)
     def pair(x: float) -> tuple[float, int]:

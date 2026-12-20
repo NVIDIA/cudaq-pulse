@@ -110,7 +110,11 @@ def calibrated_waveform(emitter: PulseIREmitter, pulse: Any) -> IRValue | None:
     emit = emitter._emit_pulse_call
     waveform: IRValue
     if cls is DragPulse:
-        duration, sigma, amplitude, beta, phase = pulse._values
+        try:
+            duration, sigma, amplitude, beta, phase = pulse._values
+        except ValueError:
+            # Given by its rotation (area_rad): no amplitude yet.
+            amplitude = None
         if amplitude is None:
             raise CompilationError(
                 f"{pulse!r} has no amplitude, so it does not play; line.get_calibration gives "

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" --pulse-verify | FileCheck %s --check-prefixes=CHECK,TWO --implicit-check-not "start_cycles = -"
-// RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=3 max-readouts=1 alap" --pulse-verify | FileCheck %s --check-prefixes=CHECK,THREE --implicit-check-not "start_cycles = -"
-// RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1" --pulse-verify | FileCheck %s --check-prefixes=CHECK,TWO
-// RUN: env CUDAQ_PULSE_TEST_FORGET_SKIPPED_STARTS=1 not cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" 2>&1 | FileCheck %s --check-prefix=FORGET
+// RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" --pulse-verify | FileCheck %s --check-prefixes=CHECK,LATE,TWO --implicit-check-not "start_cycles = -"
+// RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=3 max-readouts=1 alap" --pulse-verify | FileCheck %s --check-prefixes=CHECK,LATE,THREE --implicit-check-not "start_cycles = -"
+// RUN: cudaq-pulse-opt %s --pulse-schedule-alap --pulse-verify | FileCheck %s --check-prefixes=CHECK,LATE,THREE
+// RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1" --pulse-verify | FileCheck %s --check-prefixes=CHECK,EARLY,TWO
 
 // Rounds of rounds with a call in each, under resource limits. Each inner
 // round calls a function with two drives at once and drives one of its
@@ -12,17 +12,15 @@
 // outer loop carries do not all move alike; calls follow the loops.
 //
 // The schedule that starts every operation as late as possible hands the
-// lanes out from the end. Here that leaves the call of the last round, and
-// so of every round, 8 cycles earlier than the schedule that starts each as
-// soon as possible has it: the call of the first round would start at -8.
-// The pass simulates the last rounds of each loop only. An inner loop tells
-// the outer one where its operations start in the rounds it left out, so
-// the outer loop sees the start before time zero in the rounds it leaves
-// out itself, and the pass keeps the schedule that starts each operation as
-// soon as possible, which fits: the first call starts at 0.
-//
-// Without that (the test hook), the pass fails rather than write the start
-// before time zero.
+// lanes out from the end, each op taking the lane that frees soonest after
+// it of those free then, so the calls of the rounds keep their lanes: the
+// rounds are placed as alap places them, the first call at time zero and
+// the drive after it at 40, its rounds 64 and 320 cycles apart. With three
+// lanes the calls after the loops are too; with two they wait for lanes as
+// the schedule placed from the start has them. (Before, ops took the lane
+// that freed first: the call of the first round would have started at -8,
+// and the pass kept the schedule placed from the start, the drive at 32.
+// tests/test_calls_kept.py checks a program that still would.)
 
 !d = !pulse.drive_line
 !t = !pulse.tone
@@ -53,7 +51,8 @@ func.func private @one(%amp: f64, %d: !d, %t: !t) -> (!d, !t) attributes {pulse.
 }
 // CHECK-LABEL: func.func @kernel(
 // CHECK: pulse.call @three({{.*}}<{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
-// CHECK: pulse.drive {{.*}}<{duration_cycles = 24 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 32 : i64}>
+// LATE: pulse.drive {{.*}}<{duration_cycles = 24 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 40 : i64}>
+// EARLY: pulse.drive {{.*}}<{duration_cycles = 24 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 32 : i64}>
 // TWO: pulse.call @one({{.*}}start_cycles = 1272 : i64}>
 // TWO: pulse.call @three({{.*}}start_cycles = 1312 : i64}>
 // TWO: pulse.call @one({{.*}}start_cycles = 1376 : i64}>

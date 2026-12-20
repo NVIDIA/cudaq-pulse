@@ -315,6 +315,176 @@ def test_a_kernel_that_traces_differently_the_second_time_still_says_what_is_wro
     assert _note(info.value).startswith(AT_HOST_CODE)
 
 
+@pytest.mark.parametrize(
+    "waveform",
+    [
+        "gaussian(40, 0.1, s)",
+        "drag(40, 0.1, s, -0.5)",
+        "tanh_ramp(40, 0.1, s)",
+        "gaussian_square(40, 0.1, s, 20)",
+    ],
+)
+def test_a_float_sigma_is_checked_on_every_bind(waveform):
+    kernel = _kernel(f"drive(d, {waveform})", "q, s: float")
+    call = kernel.lower(Q[0], 0.25)
+    assert not call.rescheduled
+    for value in (0.0, -1.0):
+        with pytest.raises(pulse.InvalidValueError, match="sigma.*positive"):
+            kernel.lower(Q[0], value)
+        with pytest.raises(pulse.InvalidValueError, match="sigma.*positive"):
+            call.generic.bind([value])
+        with pytest.raises(pulse.InvalidValueError, match="sigma.*positive"):
+            call.rebind({"s": value})
+
+
+def test_a_placed_waveform_checks_its_sigma_after_pickling():
+    import pickle
+
+    @pulse.kernel
+    def k(q: pulse.Qudit, s: float):
+        drive(get_drive_line(q), gaussian(40, 0.1, s * pulse.ns))
+
+    call = k.lower(Q[0], 2.0)
+    with pytest.raises(pulse.InvalidValueError, match="gaussian sigma.*positive"):
+        k.lower(Q[1], 0.0)
+    restored = pickle.loads(pickle.dumps(call))
+    with pytest.raises(pulse.InvalidValueError, match="gaussian sigma.*positive"):
+        restored.generic.bind([-1.0])
+
+
+def test_a_computed_sigma_is_checked_even_when_the_length_is_reused():
+    @pulse.kernel
+    def k(q, length: float, s: float):
+        drive(get_drive_line(q), gaussian(length, 0.1, s - 1))
+
+    for s in (2.0, 3.0, 4.0):
+        k.lower(Q[0], 40.0, s)
+    with pytest.raises(pulse.InvalidValueError, match="gaussian sigma.*positive"):
+        k.lower(Q[0], 40.0, 1.0)
+
+
+def _sigma_and_amplitude():
+    @pulse.kernel
+    def k(q, length: float, amp: float, s: float):
+        drive(get_drive_line(q), gaussian(length * pulse.ns, amp, s * pulse.ns))
+
+    return k
+
+
+@pytest.mark.parametrize("way", ["lower", "call"])
+def test_a_sigma_is_checked_whatever_infinite_value_it_does_not_read(way):
+    """An infinite value the sigma does not read gives no reason to pass
+    it: the call is refused for its sigma, and so is the next call with its
+    lengths, which would take the module kept for them."""
+    k = _sigma_and_amplitude()
+    run = k.lower if way == "lower" else k
+    k.lower(Q[0], 40.0, 0.5, 2.0)
+    for amp in (INF, 0.5):
+        with pytest.raises(pulse.InvalidValueError, match="gaussian sigma.*positive"):
+            run(Q[0], 40.0, amp, 0.0)
+
+
+def _kept_sweep_counts(system, monkeypatch):
+    from cudaq_pulse import _programs
+
+    accepted = []
+    accept = _programs._CheckedPerCall._accept
+
+    def counted(self, view, placement=b""):
+        accepted.append(view.arguments)
+        return accept(self, view, placement)
+
+    monkeypatch.setattr(_programs._CheckedPerCall, "_accept", counted)
+    compiled = pulse.compile(_sigma_and_amplitude(), control_system=system)
+    kept = []
+    for s in (2.0, 3.0, 4.0, 5.0, 6.0, 7.0):
+        call = compiled.lower(Q[0], 40.0, 0.5, s)
+        kept.append(call._module is not call.generic._module)
+    return kept, len(accepted)
+
+
+def test_a_sigma_sweep_at_one_length_takes_the_kept_module_after_one_checked_call(monkeypatch):
+    """On a control system whose limits read no value, calls are accepted
+    by their lengths: one checked call, and every later call of the sweep
+    takes the module kept for its length."""
+    system = pulse.ControlSystem(
+        controllers=[pulse.Controller(max_program_duration=100_000 * pulse.ns)]
+    )
+    kept, checked = _kept_sweep_counts(system, monkeypatch)
+    assert kept == [False, True, True, True, True, True]
+    assert checked == 1
+
+
+def test_a_sigma_sweep_under_a_limit_that_reads_values_is_counted_by_its_lengths(monkeypatch):
+    """Under a limit that reads the values, the calls with one length are
+    counted together whatever their sigma, and the module kept for it is
+    taken once three were checked."""
+    system = pulse.ControlSystem(controllers=[pulse.Controller(max_amplitude=0.9)])
+    kept, _ = _kept_sweep_counts(system, monkeypatch)
+    assert kept == [False, False, False, True, True, True]
+
+
+@pytest.mark.parametrize("scale", [1.0, 2.0])
+def test_a_sigma_a_measured_if_chooses_is_checked_for_each_value(scale):
+    """A sigma that a measured if chooses may be either value when the
+    program runs: a call is refused when the one set by a float is not
+    positive."""
+
+    @pulse.kernel
+    def k(q, s: float):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        m = readout(r, square(80, 0.05))
+        sync(r, d)
+        if m:
+            sg = s
+        else:
+            sg = 2.0
+        drive(d, gaussian(40, 0.1, sg * scale))
+
+    call = k.lower(Q[0], 2.0)
+    for value in (0.0, -1.0):
+        with pytest.raises(pulse.InvalidValueError, match="gaussian sigma.*positive"):
+            k.lower(Q[0], value)
+        with pytest.raises(pulse.InvalidValueError, match="gaussian sigma.*positive"):
+            call.generic.bind([value])
+
+
+def test_a_float_sigma_alone_keeps_the_checks_of_a_module_without_variable_lengths():
+    """A module whose float sets only a sigma is scheduled once, as one
+    without variable lengths: its limits are checked when it compiles."""
+    from cudaq_pulse.controller import ControllerLimitError
+
+    @pulse.kernel
+    def k(q, s: float):
+        drive(get_drive_line(q), gaussian(40, 0.1, s * pulse.ns))
+
+    machine = pulse.ControlSystem(controllers=[pulse.Controller(max_amplitude=0.05)])
+    with pytest.raises(ControllerLimitError, match="max_amplitude"):
+        pulse.compile(k, control_system=machine).lower(Q[0], 2.0)
+    call = k.lower(Q[0], 2.0)
+    assert not call.generic.waits
+    assert not call.rescheduled
+
+
+def test_ten_thousand_sigmas_are_recorded_in_place():
+    """Each sigma floats set is added to the builder's one list: a kernel
+    with many of them records them in linear time, never copying them."""
+    from types import SimpleNamespace
+
+    from cudaq_pulse._waits import note_sigma
+    from cudaq_pulse.kernel.ir_builder import Parameter
+
+    builder = SimpleNamespace(sigmas=())
+    s = Parameter("s", 0, "f64")
+    note_sigma(builder, "gaussian", s)
+    recorded = builder.sigmas
+    for _ in range(9_999):
+        note_sigma(builder, "gaussian", s * 2.0)
+    assert builder.sigmas is recorded
+    assert len(recorded) == 10_000
+
+
 def _host_counter(calls):
     calls.append(1)
     return 0.1
@@ -359,6 +529,26 @@ def test_finding_the_line_runs_no_host_code_again_and_names_the_last_line_before
     assert calls == [1]
     assert next(counter) == 1
     assert printed == ["tracing"]
+
+
+@pytest.mark.parametrize("directory", ["site-packages", "dist-packages"])
+def test_finding_the_line_does_not_repeat_an_installed_helper(directory, monkeypatch):
+    import sysconfig
+    from pathlib import Path
+
+    filename = Path(sysconfig.get_path("platstdlib")) / directory / "calibration.py"
+    code = _host_counter.__code__.replace(co_filename=str(filename))
+    monkeypatch.setattr(_host_counter, "__code__", code)
+    calls = []
+
+    @pulse.kernel
+    def k(q):
+        drive(get_drive_line(q), gaussian(40, _host_counter(calls), 0.0))
+
+    with pytest.raises(CompilationError, match="gaussian sigma must be positive") as info:
+        k.lower(Q[0])
+    assert _note(info.value).startswith(AT_HOST_CODE)
+    assert calls == [1]
 
 
 def test_the_builtin_print_and_a_generator_are_host_code(capsys):

@@ -11,6 +11,7 @@
 #include "cudaq-pulse/Analysis/Variant.h"
 
 #include "cudaq-pulse/Analysis/Timing.h"
+#include "mlir/IR/Builders.h"
 #include "mlir/IR/Value.h"
 
 #include <optional>
@@ -88,6 +89,29 @@ inline std::optional<int64_t> moveCycles(MoveOp move) {
   if (auto conversion = move.getDuration().getDefiningOp<DurationFromIntOp>())
     return constantInteger(conversion.getCycles());
   return std::nullopt;
+}
+
+/// Gives `wait` a constant length of `cycles`: its own constant changed in
+/// place where nothing else reads it, else a new one, leaving no op unread.
+inline void setWaitCycles(WaitOp wait, int64_t cycles) {
+  mlir::OpBuilder builder(wait);
+  auto length = wait.getDuration().getDefiningOp<DurationFromIntOp>();
+  if (length && length->hasOneUse()) {
+    auto constant = length.getCycles().getDefiningOp<mlir::arith::ConstantOp>();
+    if (constant && constant->hasOneUse() &&
+        mlir::isa<mlir::IntegerType>(constant.getType())) {
+      constant.setValueAttr(mlir::IntegerAttr::get(constant.getType(), cycles));
+      return;
+    }
+    builder.setInsertionPoint(length);
+    length.getCyclesMutable().assign(
+        mlir::arith::ConstantIntOp::create(builder, wait.getLoc(), cycles, 64));
+    return;
+  }
+  mlir::Value constant =
+      mlir::arith::ConstantIntOp::create(builder, wait.getLoc(), cycles, 64);
+  wait.getDurationMutable().assign(DurationFromIntOp::create(
+      builder, wait.getLoc(), wait.getDuration().getType(), constant));
 }
 
 PULSE_VARIANT_CLOSE

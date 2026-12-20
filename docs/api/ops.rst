@@ -39,6 +39,11 @@ Scheduling
 
 .. autofunction:: cudaq_pulse.ops.move
 
+Calibration Definitions
+-----------------------
+
+.. autofunction:: cudaq_pulse.ops.call
+
 Phase and Frequency
 -------------------
 

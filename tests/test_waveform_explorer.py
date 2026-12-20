@@ -340,7 +340,13 @@ def _parametric_constructors() -> dict[str, list[str]]:
         if any(p.annotation in waveform for p in signature.parameters.values()):
             continue
         if name not in ("custom", "custom_samples"):
-            found[name] = list(signature.parameters)
+            # The envelope's own parameters: not area=, tone= and qudit=,
+            # which ask for a rotation in place of an amplitude.
+            found[name] = [
+                p.name
+                for p in signature.parameters.values()
+                if p.kind is not inspect.Parameter.KEYWORD_ONLY
+            ]
     return found
 
 

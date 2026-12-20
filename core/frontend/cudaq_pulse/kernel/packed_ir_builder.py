@@ -95,6 +95,9 @@ _STAND_IN = 46
 # pulse.derivative of a waveform: [result, waveform].
 _WF_DERIVATIVE = 55
 # 56 to 58, a complex factor, a probe and an acquisition: kernel/_acquire.py.
+# 59, a call of a definition of the quantum system by name:
+# kernel/_definition_calls.py.
+# 60 and 61, ceil and max of floats: kernel/_rounding.py.
 _LATENCY_MODE = {"bounded": 0, "timeout": 1, "blocking": 2}
 # "and" and "or" take two i1 values only (compare_bits).
 _COMPARE = {"==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5, "and": 6, "or": 7}
@@ -423,10 +426,19 @@ class PackedIRBuilder:
     # Of the float arguments that reach an integer, those named here record
     # the instructions being traced then, innermost first, in structural_at.
     locate_structural: frozenset[str] = frozenset()
+    # (waveform, value) of each sigma that float arguments set, checked on
+    # every call (_waits.note_sigma): a list once the first is added.
+    sigmas: Any = ()
     structural_at: dict[str, list[tuple[Any, int]]]
     # Whether the trace emitted a select: lowering then chooses per target
     # how each op that reads one runs.
     selects = False
+    # Whether the trace called a definition of the quantum system by name:
+    # compile() then makes the callees (kernel/_definition_calls.py).
+    definition_calls = False
+    # The lines first fetched in arms of ifs (kernel/_arm_lines.py): a dict
+    # from the first if on.
+    _arm_lines: Any = None
 
     def __init__(
         self,
@@ -942,7 +954,7 @@ class PackedIRBuilder:
             ub = _as_i64(attrs.get("ub", 0), "loop upper bound")
             step = _as_i64(attrs.get("step", 1), "loop step")
             self._record(_FOR_BEGIN, [lb, ub, step])
-            self._regions.append({"cached": len(self._numeric_vids)})
+            self._regions.append({"cached": len(self._numeric_vids), "mark": object()})
             self._open_scope(loop=True)
         elif kind == "scf.for_end":
             self._close_scope()
@@ -957,7 +969,12 @@ class PackedIRBuilder:
             # "if": what the if tests, for a test inside its arms of the same
             # value (``_settled``); the arm is the else arm once the region
             # has an "else".
-            self._regions.append({"cached": len(self._numeric_vids), "if": operands})
+            # "mark": the region's own, which a checkpoint's copy keeps
+            # (kernel/_arm_lines.py).
+            self._regions.append(
+                {"cached": len(self._numeric_vids), "if": operands, "mark": object()}
+            )
+            self._arm_lines = self._arm_lines or {}
             self._open_scope(False)
         elif kind == "scf.else":
             self._record(_ELSE, [])
@@ -1254,6 +1271,7 @@ class PackedIRBuilder:
             [dict(region) for region in self._regions],
             self._n_readouts,
             len(self.variable_waits),
+            len(self.sigmas),
             len(self._block_marks),
             len(self.classical),
             list(self._scope),
@@ -1270,6 +1288,7 @@ class PackedIRBuilder:
             regions,
             self._n_readouts,
             waits,
+            sigmas,
             blocks,
             classical_count,
             scope,
@@ -1278,6 +1297,8 @@ class PackedIRBuilder:
         ) = checkpoint
         self._regions = regions
         del self.variable_waits[waits:]
+        if len(self.sigmas) > sigmas:
+            del self.sigmas[sigmas:]
         if self.wait_grids is not None:
             del self.wait_grids[waits:]
         del self._block_marks[blocks:]
@@ -1442,12 +1463,6 @@ class PackedIRBuilder:
         dtype = "f64" if value.op == "div" else expected_dtype
         if value.op in ("floordiv", "mod"):
             dtype = "i64"
-        if value.op == "pow":
-            raise CompilationError(
-                "symbolic exponentiation is not supported; specialize "
-                "that value before compilation",
-                code="symbolic_parameter",
-            )
         if value.op == "neg":
             operand = yield value.lhs, dtype
             result = self._next_id
@@ -1456,15 +1471,17 @@ class PackedIRBuilder:
         else:
             opcode = _BINARY_OP.get(value.op)
             if opcode is None:
-                raise CompilationError(
-                    f"unsupported symbolic operation {value.op!r}",
-                    code="symbolic_parameter",
-                )
-            lhs = yield value.lhs, dtype
-            rhs = yield value.rhs, dtype
-            result = self._next_id
-            self._next_id += 1
-            self._put((_header(_NUM_BINARY, 5), result, _NUMERIC_TYPE[dtype], opcode, lhs, rhs))
+                # ceil and max, or the refusal of another operation.
+                from ._rounding import rounding_steps
+
+                dtype = "f64"
+                result = yield from rounding_steps(self, value)
+            else:
+                lhs = yield value.lhs, dtype
+                rhs = yield value.rhs, dtype
+                result = self._next_id
+                self._next_id += 1
+                self._put((_header(_NUM_BINARY, 5), result, _NUMERIC_TYPE[dtype], opcode, lhs, rhs))
         if dtype != expected_dtype:
             result = self._emit_numeric_cast(result, dtype, expected_dtype)
         self._numeric_vids[cache_key] = result
@@ -1633,6 +1650,11 @@ class PackedIRBuilder:
                     if cls is not int:
                         v = self._shape_time(wf_code, i, v)
                     dtype = "f64"
+                    # A sigma floats set: tested here, not for every symbolic value.
+                    if i == 2 and is_symbolic(v):
+                        from .._waits import note_sigma
+
+                        note_sigma(self, _WF_NAMES[wf_code], v)
                 if is_symbolic(v):
                     pvid = self._get_numeric_vid(v, dtype)
                     encoded.append(pvid)
@@ -1756,46 +1778,6 @@ class PackedIRBuilder:
 class _Stop(BaseException):
     """Ends a ``_RecordFinder`` trace; a BaseException, so that no handler
     for errors of the traced code catches it."""
-
-
-# Code from these directories is the compiler's own or the standard
-# library's, which the trace may run again; any other is the kernel's host
-# code, which it must not.
-_TRUSTED_DIRS: tuple[str, ...] | None = None
-# Builtins whose call from a kernel acts on the world outside the trace, by
-# id: next() advances an iterator the kernel may not own.
-_ACTING_BUILTINS = frozenset(
-    map(id, (print, input, open, breakpoint, exec, eval, setattr, delattr, __import__, next))
-)
-
-
-def _trusted_dirs() -> tuple[str, ...]:
-    global _TRUSTED_DIRS
-    if _TRUSTED_DIRS is None:
-        import os
-        import sysconfig
-
-        paths = sysconfig.get_paths()
-        found = [os.path.dirname(os.path.dirname(__file__)), paths["stdlib"], paths["platstdlib"]]
-        numpy = sys.modules.get("numpy")
-        if numpy is not None and numpy.__file__:
-            found.append(os.path.dirname(numpy.__file__))
-        dirs = {f(d) for d in found for f in (os.path.abspath, os.path.realpath)}
-        _TRUSTED_DIRS = tuple(os.path.join(d, "") for d in dirs)
-    return _TRUSTED_DIRS
-
-
-def _trusted(code: Any, seen: dict[Any, bool]) -> bool:
-    trusted = seen.get(code)
-    if trusted is None:
-        import os
-
-        name = code.co_filename
-        trusted = name.startswith(("<frozen ", "<string>")) or os.path.abspath(name).startswith(
-            _trusted_dirs()
-        )
-        seen[code] = trusted
-    return trusted
 
 
 class _RecordFinder(PackedIRBuilder):

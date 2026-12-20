@@ -2571,6 +2571,336 @@ def test_callees_of_many_definitions_are_made_in_linear_time(tmp_path):
     assert added[32000] < max(added[2000], 0.01) * 16 * TOLERANCE, added
 
 
+def _loop_counting_bits(rounds: int, branch: bool = False, after: bool = False) -> str:
+    """A loop of *rounds* rounds that drives, reads out and carries the
+    count of the bits read, which nothing else reads; with *branch*, it
+    drives only when the count of the rounds before is odd. With *after*,
+    the count starts from a bit read out before the loop, and after the
+    loop a drive is played only when the count is odd."""
+    if branch:
+        drive = """%par = arith.andi %c, %one_i : i64
+    %odd = arith.cmpi ne, %par, %none : i64
+    %d2, %t2 = scf.if %odd -> (!d, !t) {
+      %d3, %t3 = pulse.drive %d, %x, %t : !d, !w, !t -> !d, !t
+      scf.yield %d3, %t3 : !d, !t
+    } else {
+      scf.yield %d, %t : !d, !t
+    }"""
+    else:
+        drive = "%d2, %t2 = pulse.drive %d, %x, %t : !d, !w, !t -> !d, !t"
+    before = after_loop = ""
+    start, line, tone = "%none", "%r0", "%tr0"
+    if after:
+        before = """%rb, %trb, %mb = pulse.readout %r0, %ro, %tr0, discriminated
+      : !r, !w, !t -> !r, !t, !m
+  %bb = pulse.is_set %mb : !m -> i1
+  %cb = arith.extui %bb : i1 to i64"""
+        start, line, tone = "%cb", "%rb", "%trb"
+        after_loop = """%pa = arith.andi %res#2, %one_i : i64
+  %oa = arith.cmpi ne, %pa, %none : i64
+  %da, %ta = scf.if %oa -> (!d, !t) {
+    %da2, %ta2 = pulse.drive %res#0, %x, %res#1 : !d, !w, !t -> !d, !t
+    scf.yield %da2, %ta2 : !d, !t
+  } else {
+    scf.yield %res#0, %res#1 : !d, !t
+  }"""
+    return f"""!d = !pulse.drive_line
+!r = !pulse.readout_line
+!t = !pulse.tone
+!w = !pulse.waveform
+!m = !pulse.measurement
+func.func @main() {{
+  %q0 = pulse.qudit_alloc {{qudit = 0 : i64}} : !pulse.qudit
+  %q1 = pulse.qudit_alloc {{qudit = 1 : i64}} : !pulse.qudit
+  %d0, %t0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!d, !t)
+  %r0, %tr0 = pulse.get_readout_line %q0 : (!pulse.qudit) -> (!r, !t)
+  %amp = arith.constant 0.1 : f64
+  %zero = arith.constant 0.0 : f64
+  %none = arith.constant 0 : i64
+  %one_i = arith.constant 1 : i64
+  %c64 = arith.constant 64 : i64
+  %c40 = arith.constant 40 : i64
+  %lb = arith.constant 0 : index
+  %ub = arith.constant {rounds} : index
+  %step = arith.constant 1 : index
+  %ro = pulse.square %c64, %amp, %zero : i64, f64, f64 -> !w
+  %x = pulse.square %c40, %amp, %zero : i64, f64, f64 -> !w
+  {before}
+  %res:5 = scf.for %i = %lb to %ub step %step
+      iter_args(%d = %d0, %t = %t0, %c = {start}, %r = {line}, %tr = {tone})
+      -> (!d, !t, i64, !r, !t) {{
+    {drive}
+    %r2, %tr2, %m = pulse.readout %r, %ro, %tr, discriminated : !r, !w, !t -> !r, !t, !m
+    %bit = pulse.is_set %m : !m -> i1
+    %one = arith.extui %bit : i1 to i64
+    %c2 = arith.addi %c, %one : i64
+    scf.yield %d2, %t2, %c2, %r2, %tr2 : !d, !t, i64, !r, !t
+  }}
+  {after_loop}
+  return
+}}
+"""
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("policy", ["asap", "alap", "rcp"])
+def test_a_loop_carrying_a_count_of_measured_bits_is_scheduled_in_constant_time(tmp_path, policy):
+    # The count is computed from a measurement but only adds up to itself:
+    # no branch and no other op reads it, so nothing waits for it and the
+    # schedule skips the rounds after the second, as for a loop that
+    # carries nothing. Gone through round by round, 10**8 rounds take
+    # minutes against milliseconds for 100.
+    opt = shutil.which("cudaq-pulse-opt", path=str(_BUILD_BIN)) or shutil.which("cudaq-pulse-opt")
+    if opt is None:
+        missing("cudaq-pulse-opt", "cudaq-pulse-opt is not built or on PATH")
+    seconds = {}
+    for rounds in (100, 10**8):
+        module = tmp_path / f"count_{rounds}.mlir"
+        module.write_text(_loop_counting_bits(rounds))
+        out = tmp_path / f"scheduled_{rounds}.mlir"
+        one = [opt, "--mlir-disable-threading", f"--pulse-schedule-{policy}", str(module)]
+        seconds[rounds] = _child_cpu_seconds([*one, "-o", str(out)])
+    assert seconds[10**8] < max(seconds[100], 0.01) * FLAT_LOOP_LIMIT, seconds
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("policy", ["asap", "alap", "rcp"])
+def test_a_loop_branching_on_a_count_of_measured_bits_is_scheduled_in_constant_time(
+    tmp_path, policy
+):
+    # Each round drives when the count of the bits read before is odd, so
+    # it waits for the readout of the round before. Backward, the count is
+    # due by the drive, so it moves with the drive's lines and not with
+    # the readout's: alap skips the rounds after the second too, where it
+    # went through 10**8 rounds one by one in minutes.
+    opt = shutil.which("cudaq-pulse-opt", path=str(_BUILD_BIN)) or shutil.which("cudaq-pulse-opt")
+    if opt is None:
+        missing("cudaq-pulse-opt", "cudaq-pulse-opt is not built or on PATH")
+    seconds = {}
+    for rounds in (100, 10**8):
+        module = tmp_path / f"branch_{rounds}.mlir"
+        module.write_text(_loop_counting_bits(rounds, branch=True))
+        out = tmp_path / f"scheduled_{rounds}.mlir"
+        one = [opt, "--mlir-disable-threading", f"--pulse-schedule-{policy}", str(module)]
+        seconds[rounds] = _child_cpu_seconds([*one, "-o", str(out)])
+    assert seconds[10**8] < max(seconds[100], 0.01) * FLAT_LOOP_LIMIT, seconds
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("policy", ["asap", "alap", "rcp", "rcp=alap=true"])
+def test_a_loop_counting_bits_a_branch_after_it_reads_is_scheduled_in_constant_time(
+    tmp_path, policy
+):
+    # A branch after the loop waits for the count's last readout. The
+    # count starts from a readout before the loop, which it is ready with
+    # for the first rounds, so the rounds are skipped only once it moves
+    # with the loop's readouts; then 10**8 rounds take as long as 100, where
+    # they went one by one in seconds.
+    opt = shutil.which("cudaq-pulse-opt", path=str(_BUILD_BIN)) or shutil.which("cudaq-pulse-opt")
+    if opt is None:
+        missing("cudaq-pulse-opt", "cudaq-pulse-opt is not built or on PATH")
+    seconds = {}
+    for rounds in (100, 10**8):
+        module = tmp_path / f"after_{rounds}.mlir"
+        module.write_text(_loop_counting_bits(rounds, after=True))
+        out = tmp_path / f"scheduled_{rounds}.mlir"
+        one = [opt, "--mlir-disable-threading", f"--pulse-schedule-{policy}", str(module)]
+        seconds[rounds] = _child_cpu_seconds([*one, "-o", str(out)])
+    assert seconds[10**8] < max(seconds[100], 0.01) * FLAT_LOOP_LIMIT, seconds
+
+
+# A loop, reduced from a generated program, that carries bits and counts
+# computed from a readout before it, branches on them through chains of ifs,
+# and has readouts of 1000 cycles in arms of branches it never takes. Timed
+# from when the ops they come through end, rather than from the readouts
+# they come from, its rounds came out apart from the first one's, and the
+# loop was peeled one round at a time: minutes for a few hundred rounds,
+# where main took milliseconds. Its branches form chains, so alap walks
+# its rounds one by one, once each.
+_LOOP_BRANCHING_ON_CARRIED_READOUTS = """!d = !pulse.drive_line
+!r = !pulse.readout_line
+!t = !pulse.tone
+!w = !pulse.waveform
+!m = !pulse.measurement
+func.func @main() {
+  %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %q1 = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit
+  %q2 = pulse.qudit_alloc {qudit = 2 : i64} : !pulse.qudit
+  %q3 = pulse.qudit_alloc {qudit = 3 : i64} : !pulse.qudit
+  %q4 = pulse.qudit_alloc {qudit = 4 : i64} : !pulse.qudit
+  %R0, %S0 = pulse.get_readout_line %q0 : (!pulse.qudit) -> (!r, !t)
+  %R1, %S1 = pulse.get_readout_line %q1 : (!pulse.qudit) -> (!r, !t)
+  %D0, %T0 = pulse.get_drive_line %q2 : (!pulse.qudit) -> (!d, !t)
+  %D1, %T1 = pulse.get_drive_line %q3 : (!pulse.qudit) -> (!d, !t)
+  %D2, %T2 = pulse.get_drive_line %q4 : (!pulse.qudit) -> (!d, !t)
+  %amp = arith.constant 0.1 : f64
+  %zero = arith.constant 0.0 : f64
+  %zi = arith.constant 0 : i64
+  %one = arith.constant 1 : i64
+  %true = arith.constant true
+  %false = arith.constant false
+  %lb = arith.constant 0 : index
+  %x1 = arith.constant 1 : index
+  %u1 = arith.constant 1 : index
+  %u2 = arith.constant 2 : index
+  %u3 = arith.constant 3 : index
+  %ub = arith.constant ROUNDS : index
+  %k16 = arith.constant 16 : i64
+  %w16 = pulse.square %k16, %amp, %zero : i64, f64, f64 -> !w
+  %k64 = arith.constant 64 : i64
+  %w64 = pulse.square %k64, %amp, %zero : i64, f64, f64 -> !w
+  %k1000 = arith.constant 1000 : i64
+  %w1000 = pulse.square %k1000, %amp, %zero : i64, f64, f64 -> !w
+  %l1, %t2, %m3 = pulse.readout %R1, %w16, %S1, discriminated : !r, !w, !t -> !r, !t, !m
+  %b4 = pulse.is_set %m3 : !m -> i1
+  %e9 = arith.extui %b4 : i1 to i64
+  %res24, %res25, %res26, %res27, %res28, %res29, %res30, %res31, %res32, %res33, %res34,
+      %res35, %res36 = scf.for %i10 = %lb to %ub step %u1 iter_args(%a11 = %R0, %a12 = %S0, %a13
+      = %l1, %a14 = %t2, %a15 = %D0, %a16 = %T0, %a17 = %D1, %a18 = %T1, %a19 = %D2, %a20 = %T2,
+      %c21 = %b4, %c22 = %zi, %c23 = %e9) -> (!r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64,
+      i64) {
+    %l92, %t93, %l94, %t95, %l96, %t97, %l98, %t99, %y100, %y101, %y102, %y103 = scf.if %c21 ->
+        (!r, !t, !r, !t, !d, !t, !d, !t, i64, i64, i64, i1) {
+      scf.yield %a11, %a12, %a13, %a14, %a17, %a18, %a19, %a20, %c22, %c23, %c22, %b4 : !r, !t,
+          !r, !t, !d, !t, !d, !t, i64, i64, i64, i1
+    } else {
+      scf.yield %a11, %a12, %a13, %a14, %a17, %a18, %a19, %a20, %c22, %c23, %c22, %b4 : !r, !t,
+          !r, !t, !d, !t, !d, !t, i64, i64, i64, i1
+    }
+    %a106 = arith.andi %y100, %one : i64
+    %c107 = arith.cmpi ne, %a106, %zi : i64
+    %l165, %t166, %l167, %t168, %l169, %t170, %y171, %y172 = scf.if %c107 -> (!r, !t, !r, !t,
+        !d, !t, i64, i64) {
+      scf.yield %l92, %t93, %l94, %t95, %l96, %t97, %y100, %y101 : !r, !t, !r, !t, !d, !t, i64,
+          i64
+    } else {
+      %l156, %t157, %l158, %t159, %l160, %t161, %y162, %y163, %y164 = scf.if %false -> (!r, !t,
+          !r, !t, !d, !t, i64, i64, i64) {
+        %l120, %t121, %y122 = scf.if %false -> (!r, !t, i64) {
+          %e118 = arith.extui %false : i1 to i64
+          %u117 = arith.xori %y101, %e118 : i64
+          scf.yield %l94, %t95, %u117 : !r, !t, i64
+        } else {
+          %mx119 = arith.xori %y101, %y100 : i64
+          scf.yield %l94, %t95, %mx119 : !r, !t, i64
+        }
+        %e128 = arith.extui %false : i1 to i64
+        %u127 = arith.xori %y100, %e128 : i64
+        scf.yield %l92, %t93, %l94, %t95, %l96, %t97, %u127, %y101, %zi : !r, !t, !r, !t, !d,
+            !t, i64, i64, i64
+      } else {
+        %a129 = arith.andi %c22, %one : i64
+        %c130 = arith.cmpi ne, %a129, %zi : i64
+        %s131 = arith.select %y103, %false, %true : i1
+        %x132 = arith.andi %c130, %s131 : i1
+        %l145, %t146, %y147, %y148, %y149 = scf.if %x132 -> (!r, !t, i64, i64, i64) {
+          scf.yield %l92, %t93, %y100, %y101, %y101 : !r, !t, i64, i64, i64
+        } else {
+          scf.yield %l92, %t93, %y100, %y101, %y101 : !r, !t, i64, i64, i64
+        }
+        scf.yield %l92, %t146, %l94, %t95, %l96, %t97, %y147, %y101, %zi : !r, !t, !r, !t, !d,
+            !t, i64, i64, i64
+      }
+      scf.yield %l92, %t157, %l94, %t95, %l96, %t97, %y100, %y101 : !r, !t, !r, !t, !d, !t, i64,
+          i64
+    }
+    %l313, %t314, %l315, %t316, %l317, %t318, %l319, %t320, %l321, %t322, %y323, %y324, %y325,
+        %y326 = scf.if %false -> (!r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64, i64) {
+      %u178 = arith.xori %c21, %false : i1
+      scf.yield %l165, %t166, %l167, %t168, %a15, %a16, %l169, %t170, %l98, %t99, %u178, %y171,
+          %y172, %c22 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64, i64
+    } else {
+      %l220, %t221, %l222, %t223, %l224, %t225, %l226, %t227, %l228, %t229, %y230, %y231, %y232
+          = scf.if %false -> (!r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i1) {
+        %l182, %t183, %m184 = pulse.readout %l165, %w64, %t166, discriminated : !r, !w, !t ->
+            !r, !t, !m
+        %b185 = pulse.is_set %m184 : !m -> i1
+        %u186 = arith.xori %c21, %b185 : i1
+        %res201, %res202, %res203, %res204, %res205, %res206, %res207, %res208, %res209,
+            %res210, %res211, %res212, %res213 = scf.for %i187 = %lb to %u3 step %u1
+            iter_args(%a188 = %l182, %a189 = %t183, %a190 = %l167, %a191 = %t168, %a192 = %a15,
+            %a193 = %a16, %a194 = %l169, %a195 = %t170, %a196 = %l98, %a197 = %t99, %c198 =
+            %u186, %c199 = %y171, %c200 = %y172) -> (!r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1,
+            i64, i64) {
+          %l214, %t215, %m216 = pulse.readout %a190, %w1000, %a191, discriminated : !r, !w, !t
+              -> !r, !t, !m
+          %b217 = pulse.is_set %m216 : !m -> i1
+          %p219 = arith.addi %c199, %one : i64
+          %u218 = arith.select %b217, %p219, %c199 : i64
+          scf.yield %a188, %a189, %l214, %t215, %a192, %a193, %a194, %a195, %a196, %a197, %c198,
+              %u218, %c200 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64
+        }
+        scf.yield %l165, %t166, %l167, %t168, %a15, %a16, %l169, %t170, %l98, %t99, %res211,
+            %res212, %b4 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i1
+      } else {
+        scf.yield %l165, %t166, %l167, %t168, %a15, %a16, %l169, %t170, %l98, %t99, %c21, %y171,
+            %b4 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i1
+      }
+      scf.yield %l165, %t166, %l167, %t168, %a15, %a16, %l169, %t170, %l98, %t99, %y230, %y231,
+          %y172, %c22 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64, i64
+    }
+    %x327 = arith.index_cast %y172 : i64 to index
+    %a328 = arith.remui %x327, %u2 : index
+    %c329 = arith.cmpi eq, %a328, %x1 : index
+    %l478, %t479, %l480, %t481, %l482, %t483, %l484, %t485, %l486, %t487, %y488, %y489, %y490 =
+        scf.if %c329 -> (!r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64) {
+      scf.yield %l313, %t314, %l315, %t316, %l317, %t318, %l319, %t320, %l321, %t322, %y323,
+          %y324, %y325 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64
+    } else {
+      %l470, %t471, %l472, %t473, %l474, %t475, %y476, %y477 = scf.if %false -> (!r, !t, !d, !t,
+          !d, !t, i64, i64) {
+        scf.yield %l315, %t316, %l317, %t318, %l319, %t320, %y324, %y325 : !r, !t, !d, !t, !d,
+            !t, i64, i64
+      } else {
+        %l463, %t464, %l465, %t466, %l467, %t468, %y469 = scf.if %false -> (!r, !t, !d, !t, !d,
+            !t, i64) {
+          %l453, %t454, %m455 = pulse.readout %l315, %w1000, %t316, discriminated : !r, !w, !t
+              -> !r, !t, !m
+          scf.yield %l315, %t454, %l317, %t318, %l319, %t320, %y324 : !r, !t, !d, !t, !d, !t,
+              i64
+        } else {
+          %l461, %t462 = pulse.drive %l319, %w16, %t320 : !d, !w, !t -> !d, !t
+          scf.yield %l315, %t316, %l317, %t318, %l319, %t462, %y324 : !r, !t, !d, !t, !d, !t,
+              i64
+        }
+        scf.yield %l315, %t464, %l317, %t318, %l319, %t320, %y324, %y325 : !r, !t, !d, !t, !d,
+            !t, i64, i64
+      }
+      scf.yield %l313, %t314, %l315, %t471, %l317, %t318, %l319, %t320, %l321, %t322, %y323,
+          %y324, %y325 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64
+    }
+    scf.yield %l478, %t479, %l480, %t481, %l482, %t483, %l484, %t485, %l486, %t487, %y488,
+        %y489, %y490 : !r, !t, !r, !t, !d, !t, !d, !t, !d, !t, i1, i64, i64
+  }
+  scf.if %false {
+  } else {
+  }
+  return
+}
+"""
+
+
+@pytest.mark.scaling
+@pytest.mark.parametrize("policy", ["asap", "alap", "rcp"])
+def test_a_loop_branching_on_values_carried_from_readouts_is_scheduled_in_linear_time(
+    tmp_path, policy
+):
+    opt = shutil.which("cudaq-pulse-opt", path=str(_BUILD_BIN)) or shutil.which("cudaq-pulse-opt")
+    if opt is None:
+        missing("cudaq-pulse-opt", "cudaq-pulse-opt is not built or on PATH")
+    # Eight times the rounds: at most about 8x the time when each round is
+    # walked once (asap and rcp skip them), 64x when the loop is peeled one
+    # round at a time.
+    seconds = {}
+    for rounds in (1000, 8000):
+        module = tmp_path / f"carried_{rounds}.mlir"
+        module.write_text(_LOOP_BRANCHING_ON_CARRIED_READOUTS.replace("ROUNDS", str(rounds)))
+        out = tmp_path / f"scheduled_{rounds}.mlir"
+        one = [opt, "--mlir-disable-threading", f"--pulse-schedule-{policy}", str(module)]
+        seconds[rounds] = _child_cpu_seconds([*one, "-o", str(out)])
+    assert seconds[8000] < max(seconds[1000], 0.01) * 16, seconds
+
+
 def _calls_of_functions(n: int) -> str:
     """A function that calls *n* scheduled functions in a row, each once."""
     line = "!pulse.drive_line, !pulse.tone"

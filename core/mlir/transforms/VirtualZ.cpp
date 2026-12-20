@@ -18,6 +18,7 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
 
+#include "cudaq-pulse/Analysis/Turns.h"
 #include "cudaq-pulse/Analysis/Variant.h"
 
 namespace {
@@ -48,18 +49,26 @@ struct FoldShiftPhaseIntoDrive
     if (!driveOp || driveOp.getTone() != result)
       return mlir::failure();
 
-    double existing = 0.0;
-    if (auto attr =
-            driveOp->getAttrOfType<mlir::FloatAttr>("frame_phase_offset"))
-      existing = attr.getValueAsDouble();
+    auto attr = driveOp->getAttrOfType<mlir::FloatAttr>("frame_phase_offset");
+    double existing = attr ? attr.getValueAsDouble() : 0.0;
 
     auto phaseVal = op.getPhaseRad();
     if (auto cst = phaseVal.getDefiningOp<mlir::arith::ConstantFloatOp>()) {
       if (followed(op)) [[unlikely]]
         return mlir::failure();
       double delta = cst.value().convertToDouble();
-      driveOp->setAttr("frame_phase_offset",
-                       rewriter.getF64FloatAttr(existing + delta));
+      double sum = existing + delta;
+      // A phase reaches the export as its value rounded once to 2^-128
+      // turn (Turns), and the changes of a tone add there exactly. The
+      // sum in double is one value, rounded once: unless that is the sum
+      // of the two values' turns, the two shifts stay apart (pi / 2 and
+      // pi / 2 make pi, a turn's 2^-128 from their turns' sum, and a
+      // later -pi / 2 twice would not bring the phase back to 0).
+      if (attr && pulse::Turns::ofRadians(sum).value !=
+                      pulse::Turns::ofRadians(existing).value +
+                          pulse::Turns::ofRadians(delta).value)
+        return mlir::failure();
+      driveOp->setAttr("frame_phase_offset", rewriter.getF64FloatAttr(sum));
     } else {
       return mlir::failure();
     }

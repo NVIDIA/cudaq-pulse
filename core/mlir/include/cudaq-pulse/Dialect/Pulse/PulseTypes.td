@@ -207,11 +207,10 @@ def AnyLineType : Type<
 
 // Values that become available at a time: lines, tones, measurements, and
 // the links and call handles of the classical dialect.
+// The set itself is ::pulse::isTimedValueType (CouplingLineType.h), the one
+// definition that the verifiers of pulse.schedule_block and pulse.call share.
 def AnyTimedType : Type<
-  Or<[DriveLineType.predicate, ReadoutLineType.predicate,
-      MoveLineType.predicate, CouplingLineType.predicate, ToneType.predicate,
-      MeasurementType.predicate, ProbeType.predicate,
-      CPred<"$_self.getDialect().getNamespace() == \"classical\"">]>,
+  CPred<"::pulse::isTimedValueType($_self)">,
   "a pulse line, tone, measurement, probe, link or call handle"
 >;
 

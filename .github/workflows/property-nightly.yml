@@ -19,9 +19,11 @@
 # and a push to main levels 0 to 2, and on macOS with Python 3.13 to 3.15,
 # which ci.yml leaves to this run. Two more
 # jobs run the suite under a hash seed each, drawn for the run and logged.
-# The coverage job reports the coverage of the Python package. The
+# The coverage jobs report the coverage of the Python package. The
 # installed-wheel jobs run every level of the CPU suite against an installed
-# wheel on Linux and on macOS, which wheels.yml tests at level 0 only.
+# wheel on Linux and on macOS, which wheels.yml tests at level 0 only. Each
+# of these runs the suite in parts, side by side, so that every job ends
+# well inside its time limit.
 #
 # A scheduled run that fails opens the issue "The nightly run fails", or
 # comments on it while it is open, and the next scheduled run that passes
@@ -128,15 +130,22 @@ jobs:
           include-hidden-files: true
 
   # check-pulse at every test level, on the legs of ci.yml's test job and on
-  # macOS with Python 3.13 to 3.15, which ci.yml leaves to this run.
+  # macOS with Python 3.13 to 3.15, which ci.yml leaves to this run. Each
+  # leg runs the suite in PARTS parts (tests/_shard.py), side by side, each
+  # in one worker process per CPU (pytest-xdist) as ci.yml's test job does:
+  # one leg in one process took 60 to 85 minutes on Linux and more than 90
+  # on macOS, past the job's limit. Part 1 also runs the lit suite and the
+  # runtime host tests. Each test's time and outcome go to a log as it ends,
+  # uploaded whatever the outcome, so a part cut off by its limit still says
+  # where the time went.
   test:
-    name: test (${{ matrix.platform }}, py${{ matrix.python }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    name: test (${{ matrix.leg.platform }}, py${{ matrix.leg.python }}, part ${{ matrix.part }})
+    runs-on: ${{ matrix.leg.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
+        leg:
           - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.12" }
           - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.13" }
           - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.14" }
@@ -147,8 +156,10 @@ jobs:
           - { platform: macos-aarch64, runner: macos-15, python: "3.13" }
           - { platform: macos-aarch64, runner: macos-15, python: "3.14" }
           - { platform: macos-aarch64, runner: macos-15, python: "3.15" }
+        part: [1, 2, 3]
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      PARTS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,19 +167,45 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ matrix.leg.python }}
       - run: uv sync --locked
       - uses: ./.github/actions/mlir-toolchain
 
-      - name: Configure
-        run: uv run --no-sync cmake --preset dev
+      - name: Build
+        run: |
+          uv run --no-sync cmake --preset dev
+          uv run --no-sync cmake --build --preset dev
 
-      # Without --level every level runs; --full-products runs every
-      # combination of the tests cut to all pairs (tests/_pairwise.py).
-      - name: check-pulse (lit + pytest, every level)
+      - name: check-pulse (lit and runtime host tests)
+        if: matrix.part == 1
+        run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir check-pulse-runtime
+
+      # As check-pulse runs pytest (cmake/CudaqPulseTesting.cmake), a failed
+      # test run once more (tests/_run.py). Without --level every level
+      # runs; --full-products runs every combination of the tests cut to all
+      # pairs (tests/_pairwise.py). One BLAS and OpenMP thread per worker, as
+      # in ci.yml's test job: a worker per CPU already fills the runner.
+      - name: pytest, every level
+        working-directory: build/dev
         env:
-          PYTEST_ADDOPTS: --durations=30 --full-products
-        run: uv run --no-sync cmake --build build/dev --target check-pulse
+          PYTHONPATH: ${{ github.workspace }}/build/dev/python
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          PYTEST_ADDOPTS: --durations=30 --full-products -n auto --dist worksteal
+          PART: ${{ matrix.part }}
+        run: >
+          uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
+          -m "not gpu" --shard="$PART/$PARTS" --durations-log="$RUNNER_TEMP/durations.tsv"
+      - name: Upload the tests' times
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-durations-${{ matrix.leg.platform }}-py${{ matrix.leg.python }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/durations.tsv
+          if-no-files-found: warn
+          retention-days: 30
 
   # Python randomizes str hashes in every run (PYTHONHASHSEED=random is the
   # default), but a failure that depends on the seed can't be replayed
@@ -204,19 +241,21 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The suite once under each seed, on Linux x86-64 with Python 3.13, each
-  # in a job of its own beside the test jobs: the leg that ran both after
-  # its own pass took three times half an hour.
+  # in jobs of its own beside the test jobs, in PARTS parts as the test job.
   hash-seeds:
-    name: test (linux-x86_64, py3.13, PYTHONHASHSEED=${{ matrix.seed }})
+    name: test (linux-x86_64, py3.13, part ${{ matrix.part }}, PYTHONHASHSEED=${{ matrix.seed }})
     needs: seeds
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 60
+    env:
+      PARTS: 3
     strategy:
       fail-fast: false
       matrix:
         seed:
           - ${{ needs.seeds.outputs.first }}
           - ${{ needs.seeds.outputs.second }}
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,27 +274,39 @@ jobs:
 
       # An empty seed would leave the hashes random and the run not
       # replayable; Python itself refuses one that is not a number in range.
+      # The workers of pytest-xdist inherit the seed.
       - name: pytest under the logged hash seed
         env:
           PYTHONPATH: build/dev/python
           PYTHONHASHSEED: ${{ matrix.seed }}
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          PART: ${{ matrix.part }}
         run: |
           if [ -z "$PYTHONHASHSEED" ]; then
             echo "::error title=PYTHONHASHSEED::no seed was drawn for this job"
             exit 1
           fi
           echo "::notice title=PYTHONHASHSEED::pytest with PYTHONHASHSEED=$PYTHONHASHSEED"
-          if ! uv run --no-sync python -m pytest tests -q -m "not gpu" -p no:cacheprovider; then
+          if ! uv run --no-sync python -m pytest tests -q -m "not gpu" -p no:cacheprovider \
+            -n auto --dist worksteal --shard="$PART/$PARTS"; then
             echo "::error title=PYTHONHASHSEED::the suite failed with PYTHONHASHSEED=$PYTHONHASHSEED"
             exit 1
           fi
 
-  # Free-threaded CPython, as ci.yml's test-free-threaded, at every level.
+  # Free-threaded CPython, as ci.yml's test-free-threaded, at every level,
+  # in PARTS parts as the test job.
   test-free-threaded:
-    name: test (linux-x86_64, py3.14t)
+    name: test (linux-x86_64, py3.14t, part ${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     env:
+      PARTS: 3
       PYTHONWARNINGS: "error:The global interpreter lock (GIL) has been enabled:RuntimeWarning"
       # The type checkers' tests run in the test job (tests/_tools.py).
       CUDAQ_PULSE_OPTIONAL_TOOLS: pyright,mypy
@@ -278,20 +329,40 @@ jobs:
             -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
           uv run --no-sync cmake --build build/dev
 
-      - name: check-pulse (lit + pytest, every level)
+      - name: check-pulse (lit and runtime host tests)
+        if: matrix.part == 1
+        run: uv run --no-sync cmake --build build/dev --target check-pulse-mlir check-pulse-runtime
+
+      - name: pytest, every level
+        working-directory: build/dev
         env:
-          PYTEST_ADDOPTS: --durations=30
-        run: uv run --no-sync cmake --build build/dev --target check-pulse
+          PYTHONPATH: ${{ github.workspace }}/build/dev/python
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          PYTEST_ADDOPTS: --durations=30 -n auto --dist worksteal
+          PART: ${{ matrix.part }}
+        run: >
+          uv run --no-sync python "$GITHUB_WORKSPACE/tests/_run.py" "$GITHUB_WORKSPACE/tests" -q
+          -m "not gpu" --shard="$PART/$PARTS"
 
   # Line and branch coverage of the Python package by the CPU suite, at
   # every level. It is a report only: there is no threshold, and a failure
   # here is not part of the nightly issue. Code that runs only in a
-  # subprocess the tests start is not measured.
+  # subprocess the tests start, or in a worker process, is not measured, so
+  # the suite runs in one process per part, in PARTS parts, and
+  # coverage-report adds the parts up.
   coverage:
-    name: coverage (report only, linux-x86_64, py3.12)
+    name: coverage (report only, linux-x86_64, py3.12, part ${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    env:
+      PARTS: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -311,13 +382,53 @@ jobs:
       - name: pytest under coverage
         env:
           PYTHONPATH: build/dev/python
+          PART: ${{ matrix.part }}
         run: >
-          uv run --no-sync coverage run --branch --source=cudaq_pulse
-          -m pytest tests -q -m "not gpu" -p no:cacheprovider
+          uv run --no-sync coverage run --branch --parallel-mode --source=cudaq_pulse
+          -m pytest tests -q -m "not gpu" -p no:cacheprovider --shard="$PART/$PARTS"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage-data-${{ matrix.part }}
+          path: .coverage.*
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 3
+
+  # The report reads the measured files where the parts measured them, in
+  # the build tree, so it builds the package the same way.
+  coverage-report:
+    name: coverage (report only, linux-x86_64, py3.12)
+    needs: coverage
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --group coverage
+      - uses: ./.github/actions/mlir-toolchain
+
+      - name: Build
+        run: |
+          uv run --no-sync cmake --preset dev
+          uv run --no-sync cmake --build --preset dev
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-data-*
+          merge-multiple: true
 
       - name: Report
-        if: ${{ !cancelled() }}
         run: |
+          uv run --no-sync coverage combine
           uv run --no-sync coverage xml -o coverage/coverage.xml
           uv run --no-sync coverage html -d coverage/html
           {
@@ -327,7 +438,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
         with:
           name: coverage
           path: coverage

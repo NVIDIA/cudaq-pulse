@@ -339,6 +339,35 @@ def test_a_feedline_reads_out_its_qudits_together():
     }
 
 
+@pulse.kernel
+def readout_and_probe(a, b):
+    ra = get_readout_line(a)
+    rb = get_readout_line(b)
+    sync(ra, rb)
+    readout(ra, square(200, 0.05))
+    acquire(
+        probe(rb, square(200, 0.05)),
+        10,
+        (square(30, 1.0), square(30, 0.0)),
+        ((0.0, 0.0, 0.002), (1.0, 0.0, 0.0)),
+    )
+
+
+@pytest.mark.level0
+def test_a_probe_plays_a_tone_of_its_feedline():
+    # A probe plays its qudit's tone on the line as a readout does: with a
+    # readout beside it, a line of one tone at once plays two.
+    with pytest.raises(pulse.controller.ControllerLimitError) as caught:
+        _lowered(readout_and_probe, _feedline(1, (0, 1)), 0, 1)
+    assert list(caught.value.violations) == [
+        "the readout line of qudits 0..1 (controllers[0].readout_lines[0]) plays 2 tones at once "
+        "from cycle 0 (the probes and readouts of qudits 0, 1); it plays at most 1 "
+        "(max_concurrent_tones): play some after the others end (a sync of their lines between "
+        "them), or raise its max_concurrent_tones"
+    ]
+    _lowered(readout_and_probe, _feedline(2, (0, 1)), 0, 1)
+
+
 def test_a_feedline_plays_at_most_its_tones_at_once():
     with pytest.raises(pulse.controller.ControllerLimitError) as caught:
         _lowered(multiplexed, _feedline(2), 0, 1, 2, 3)

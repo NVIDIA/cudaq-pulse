@@ -236,6 +236,84 @@ def test_notes_say_what_each_unsupported_instruction_was():
     assert isinstance(depth, int) and isinstance(lasti, bool)
 
 
+_WITH_SHAPES = {
+    "a call": "with effect():\n        pass",
+    "several items": "with effect() as f, effect():\n        pass",
+    "a conditional expression": "with (effect() if a else effect()):\n        pass",
+    "a comprehension in the expression": "with effect([effect(x) for x in a]):\n        pass",
+    "an expression over several lines": (
+        "with effect(\n        a,\n        b=1,\n    ) as f:\n        pass"
+    ),
+    "after a for loop": "for x in a:\n        b = x\n    with effect():\n        pass",
+    "after an if and else": (
+        "if a:\n        b = 1\n    else:\n        b = 2\n    with effect():\n        pass"
+    ),
+    "in an arm": "if a:\n        with effect():\n            pass",
+    "first in a try": (
+        "try:\n        with effect():\n            pass\n    except ValueError:\n        pass"
+    ),
+}
+
+
+@pytest.mark.parametrize("body", _WITH_SHAPES.values(), ids=_WITH_SHAPES)
+def test_a_with_expression_is_not_decoded_before_the_statement_is_refused(body):
+    """The tracer stops at the first UNSUPPORTED it runs, so nothing the with
+    statement's expression evaluates may come before one."""
+    namespace: dict = {}
+    exec(f"def f(a, b):\n    {body}\n", namespace)
+    d = decode(namespace["f"].__code__)
+    first = next(i for i, (op, _) in enumerate(d.instrs) if op == bc.UNSUPPORTED)
+    assert d.notes[first] == ("try",)
+    assert "effect" not in [arg for op, arg in d.instrs[:first] if op == bc.LOAD_GLOBAL]
+    assert "effect" in [arg for op, arg in d.instrs if op == bc.LOAD_GLOBAL]
+
+
+def test_a_with_statement_is_marked_just_after_the_statement_before_it():
+
+    def f(xs):
+        x = 1
+        with open("f") as g:
+            x = g.read()
+        return x
+
+    d = decode(f.__code__)
+    first = next(i for i, (op, _) in enumerate(d.instrs) if op == bc.UNSUPPORTED)
+    assert [bc.OP_NAMES[op] for op, _ in d.instrs[:first]] == ["LOAD_CONST", "STORE_FAST"]
+    # It reads as the enter opcode did: the span of the expression.
+    enter = next(i for i, n in d.notes.items() if i != "handlers" and n[0] in bc._WITH_ENTER)
+    assert d.positions[first] == d.positions[enter]
+
+
+def test_a_loop_that_ends_before_a_with_statement_exits_to_its_marker():
+
+    def f(xs):
+        for x in xs:
+            print(x)
+        with open("f"):
+            pass
+
+    d = decode(f.__code__)
+    (exit_,) = [arg[0] for op, arg in d.instrs if op == bc.FOR_ITER]
+    assert d.instrs[exit_][0] == bc.UNSUPPORTED and d.notes[exit_] == ("try",)
+
+
+def test_the_arms_of_an_if_before_a_with_statement_meet_at_its_marker():
+
+    def f(c):
+        if c:
+            print(1)
+        else:
+            print(2)
+        with open("f"):
+            pass
+
+    d = decode(f.__code__)
+    (skip,) = [arg for op, arg in d.instrs if op == bc.JUMP_IF_FALSE]
+    (over,) = [arg for op, arg in d.instrs if op == bc.JUMP]
+    assert d.instrs[over][0] == bc.UNSUPPORTED and d.notes[over] == ("try",)
+    assert d.instrs[skip][0] != bc.UNSUPPORTED  # the else arm, which falls through to it
+
+
 def test_a_comprehension_inside_a_try_is_caught_by_the_try():
 
     def f(xs):

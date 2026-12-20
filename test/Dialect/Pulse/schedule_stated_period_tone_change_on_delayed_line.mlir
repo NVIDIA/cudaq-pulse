@@ -9,18 +9,21 @@
 // drive. A change of a tone stands on its line's timeline, which starts the
 // line's delay late (the tone-changes pass): pulse-verify reads it that
 // delay early, as it reads the drive. The line's last round is done with it
-// at 2039782 before the delay (2039789 as played), and the ops after the
-// loop on that line start at 2039782 and 2039784 (2039791 as played). Read
+// at 563800 before the delay (563807 as played), and the ops after the loop
+// on that line start at 563802 (563809 as played). (The loop starts where
+// alap places it, at 84000 before the delay: each op takes the lane freed
+// last of those free when it is ready, so the loops before it hold no lane
+// it waits for; before, it started at 1559982.) Read
 // without the delay on the change alone, the round was done at 2039789 and
 // the program was refused where the 5000 rounds after it began written out;
 // where they stayed a loop, pulse-verify did not read its start, and the
 // same schedule passed.
 
 // CHECK-LABEL: func.func @kernel
-// CHECK: pulse.drive %{{.*}}period_cycles = array<i64: 240>, start_cycles = 1559989 : i64
-// CHECK: pulse.shift_phase %{{.*}}period_cycles = array<i64: 240>, start_cycles = 1560029 : i64
+// CHECK: pulse.drive %{{.*}}period_cycles = array<i64: 240>, start_cycles = 84007 : i64
+// CHECK: pulse.shift_phase %{{.*}}period_cycles = array<i64: 240>, start_cycles = 84047 : i64
 // CHECK: } {pulse.period_cycles = 240 : i64}
-// CHECK: pulse.drive %{{.*}}start_cycles = 2039791 : i64
+// CHECK: pulse.drive %{{.*}}start_cycles = 563809 : i64
 module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [0], controller = 0>, #pulse.line<readout, qudits = [0], controller = 0>, #pulse.line<drive, qudits = [1], controller = 1, delay_cycles = 7>, #pulse.line<readout, qudits = [1], controller = 1, delay_cycles = 1>, #pulse.line<drive, qudits = [2], controller = 0>, #pulse.line<readout, qudits = [2], controller = 0>, #pulse.line<drive, qudits = [3], controller = 1, delay_cycles = 1>, #pulse.line<readout, qudits = [3], controller = 1>], controllers = [#pulse.controller<grid_cycles = 4, start_uncertainty_cycles = 3>, #pulse.controller<grid_cycles = 3, start_uncertainty_cycles = 1>]>} {
 
   func.func @kernel() {

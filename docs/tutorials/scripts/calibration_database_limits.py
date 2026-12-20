@@ -127,11 +127,8 @@ show(load(LATE, one_controller(2.0)))
 show(load(LATE, one_controller(1.0)))
 
 # Prints:
-#   drive 0 0 16
-#   drive 0 16 40
-
-
-from cudaq_pulse.controller import ControllerLimitError
+#   drive 0 2 16
+#   drive 0 18 40
 
 
 @pulse.kernel
@@ -144,17 +141,27 @@ def late(amplitude: float, q: Qudit):
 waited = device.replace(
     mlir_definitions={**device.mlir_definitions, "late": late}
 )
-try:
-    pulse.load(
-        LATE,
-        entry="shot",
-        qudits=waited.qudits[:2],
-        control_system=one_controller(1.0),
-        schedule="asap",
-        values={"amp": 0.25},
-    )
-except ControllerLimitError as error:
-    print("isn't a whole number of timesteps" in str(error))
+kept = pulse.load(
+    LATE,
+    entry="shot",
+    qudits=waited.qudits[:2],
+    control_system=one_controller(1.0),
+    schedule="asap",
+    values={"amp": 0.25},
+)
+
+
+def drives(program):
+    return [
+        (e.qudit, e.start_cycles, e.duration_cycles)
+        for e in program.schedule
+        if e.kind == "drive"
+    ]
+
+
+print(drives(kept))
+print(drives(kept) == drives(load(LATE, one_controller(1.0))))
 
 # Prints:
+#   [(0, 2, 16), (0, 18, 40)]
 #   True

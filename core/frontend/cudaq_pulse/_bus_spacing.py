@@ -45,17 +45,32 @@ def spaced(
     """*module*, scheduled, with the updates on the buses of *controllers*
     spaced (``_held_back``). Under a late schedule a program that cannot be
     spaced by holding updates back is spaced from its end (``_from_the_end``),
-    unless a call or a simulation schedules it again unchecked; one that
-    neither way settles raises the error of the first. *checked_per_call* is true
+    unless a call or a simulation schedules it again unchecked (a program of
+    calls of definitions keeps the moves, ``_keeps_moves``, and is spaced
+    from its end too); one that neither way settles raises the error of the
+    first. *checked_per_call* is true
     when each call of the program is checked against the controller limits
     (it has a float wait length). *module* is never one spacing returned: compiling
     again for other line delays spaces again the module from before
     spacing (``compiler.with_line_delays``)."""
     try:
         return _held_back(module, controllers, target, schedule_args)
-    except CompilationError:
-        if schedule_args[0] not in _LATE or _scheduled_again(module, checked_per_call):
+    except CompilationError as error:
+        if schedule_args[0] not in _LATE:
             raise
+        if _scheduled_again(module, checked_per_call) and not _keeps_moves(module):
+            if "classical.submit" in module.print():
+                raise
+            # A call of the program schedules it again from its ops, which
+            # would lose the waits that spacing from the end places.
+            raise CompilationError(
+                f"{error}. Under {schedule_args[0]!r} a program that takes values or qudits when "
+                "called (a float argument of the kernel, a number a call of a definition names, "
+                "or a qudit bound at each call) is spaced "
+                "only by holding updates back, which does not settle here; compile it with "
+                "schedule='asap' or 'rcp', or space the updates with waits or syncs",
+                code="limit_exceeded",
+            ) from None
         found = _from_the_end(module, controllers, target, schedule_args)
         if found is None:
             raise
@@ -74,6 +89,15 @@ def _scheduled_again(module: Any, checked_per_call: Any) -> bool:
     if "classical.submit" in text:
         return True
     return not checked_per_call and "func.func @main()" not in text
+
+
+def _keeps_moves(module: Any) -> bool:
+    """Whether a later schedule of *module* keeps the moves of
+    ``_from_the_end``: a program of calls of definitions is scheduled again
+    from the module its calls are written out of, which keeps the waits
+    that place them (``PulseModule.with_holds``). Not one that also
+    simulates its classical calls."""
+    return bool(module.keeps_calls()) and "classical.submit" not in module.print()
 
 
 def _bus_cycles(controllers: Sequence[Controller], clock: float) -> list[list[int]]:
@@ -129,8 +153,33 @@ def _from_the_end(
             op, by = ids[previous["index"]], -need
         if op < 0:
             return None
+        # Two updates of one call, which moves whole: moving one moves the
+        # other, so no number of rounds spaces them.
+        if _one_call(current.held_calls(), op, ids[event["index"]], current.written_in_place()):
+            return None
         holds[op] = holds.get(op, 0) + by
     return None
+
+
+def _one_call(spans: Sequence[int], op: int, other: int, apart: Sequence[int] = ()) -> bool:
+    """Whether ops *op* and *other*, two of them, are in one call that
+    ``with_holds`` held back whole (*spans*: each call's first op and count;
+    *apart*: the numbers of a call's changes written in place, each held
+    on its own)."""
+    if op == other or op in apart or other in apart:
+        return False
+    for index in range(0, len(spans), 2):
+        first, count = spans[index], spans[index + 1]
+        if first <= op < first + count:
+            return first <= other < first + count
+    return False
+
+
+def _earliest(events: Sequence[Any], ids: Sequence[int], op: int) -> int | None:
+    """The earliest start of op *op* among *events* (``ids``: each event's
+    op number), or ``None`` when it has none."""
+    starts = [e["start_cycles"] for e in events if ids[e["index"]] == op]
+    return min(starts) if starts else None
 
 
 def _held_back(
@@ -148,13 +197,21 @@ def _held_back(
     moves what follows the op on its line, through syncs as the scheduler
     places them, and can change which later pulses are updates (a retuned
     tone gains phase over the delay), so each round checks the whole
-    program again. *module* itself when nothing clashes; a
-    ``CompilationError`` when an update cannot move or the rounds do not
+    program again. A hold that leaves its op where it was (its lines idle
+    longer than the hold before what else starts it) is doubled until the
+    op moves (under asap and rcp), then taken back to the start the op
+    needs. *module* itself when nothing clashes; a ``CompilationError`` when
+    an update cannot move, moves with the update before it (a call is held
+    back whole, its pulses kept at their places in it), or the rounds do not
     settle."""
     clock = target.clock_ghz
     cycles = _bus_cycles(controllers, clock)
     holds: dict[int, int] = {}
-    last: tuple[int, int] | None = None
+    last: tuple[int, int, int, int] | None = None
+    # An op whose hold left it where it was: its number, its earliest start
+    # then, the start its update needs, and the hold added since.
+    stuck: tuple[int, int, int, int] | None = None
+    early = schedule_args[0] not in _LATE
     for _ in range(MAX_ROUNDS):
         # Scheduled again from the same module, with its ops numbered.
         current = module.with_holds(holds, *schedule_args)
@@ -162,6 +219,17 @@ def _held_back(
         lines, events, _ = current.controller_program(
             _PARAMETERS, _AMPLITUDES, False, exportable=False, ids=ids
         )
+        if stuck is not None:
+            held, before_start, wanted, _added = stuck
+            now = _earliest(events, ids, held)
+            if now is not None and now > before_start:
+                # Moved at last: by as much as its hold passed the slack of
+                # its lines, which the doubling overshoots. Back to the start
+                # it needs, and checked again.
+                stuck = None
+                if now > wanted:
+                    holds[held] -= now - wanted
+                    continue
         first = None
         for controller, bus_cycles in zip(controllers, cycles, strict=True):
             for index, previous, event, gap in _bus_clashes(
@@ -173,15 +241,49 @@ def _held_back(
             return current if holds else module
         index, event, need, previous = first
         op = ids[event["index"]]
-        if op < 0 or last == (op, event["start_cycles"]):
+        start, gap = event["start_cycles"], event["start_cycles"] - previous["start_cycles"]
+        before = ids[previous["index"]]
+        if last is not None and last[:2] == (op, start) and op >= 0 and early:
+            # The hold left it where it was: something other than its lines
+            # starts it (a wait of run-time length, the outcome an arm waits
+            # for, a tone), with its lines idle longer than the hold. Held
+            # back more, twice as much each round, until it moves; a hold of
+            # its start plus *need* moves it if its lines can place it. A
+            # late schedule keeps a held op where it is and is spaced from
+            # its end instead (``spaced``).
+            if stuck is None or stuck[0] != op:
+                earliest = _earliest(events, ids, op)
+                first_start = start if earliest is None else earliest
+                stuck = (op, first_start, first_start + need, 0)
+            added = min(stuck[3] + max(need, stuck[3]), start + need)
+            if added > stuck[3]:
+                holds[op] += added - stuck[3]
+                stuck = stuck[:3] + (added,)
+                continue
+        if op < 0 or (last is not None and last[:2] == (op, start)):
             raise CompilationError(
                 f"Controller.space_updates: the {event['kind']} on line {event['line']} at "
-                f"{event['start_cycles']} cannot be held back to space update bus {index}, "
+                f"{start} cannot be held back to space update bus {index}, "
                 f"{need} cycles after the {previous['kind']} on line {previous['line']} at "
                 f"{previous['start_cycles']}; space them with a wait or a sync",
                 code="limit_exceeded",
             )
-        last = (op, event["start_cycles"])
+        # Held back, it took the update before it along, both in one call
+        # held back whole: holding it again would not space them.
+        if (
+            last is not None
+            and last == (op, last[1], gap, before)
+            and _one_call(current.held_calls(), op, before, current.written_in_place())
+        ):
+            raise CompilationError(
+                f"Controller.space_updates: spacing the updates of the update buses did not "
+                f"settle: the {event['kind']} on line {event['line']} at {start}, held back "
+                f"to space update bus {index}, moves with the {previous['kind']} on line "
+                f"{previous['line']} {gap} cycles before it (one call holds both); space them "
+                f"with a wait or a sync",
+                code="limit_exceeded",
+            )
+        last = (op, start, gap, before)
         holds[op] = holds.get(op, 0) + need
     raise CompilationError(
         f"Controller.space_updates: spacing the updates of the update buses did not settle "

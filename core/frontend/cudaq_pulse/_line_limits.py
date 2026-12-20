@@ -453,6 +453,28 @@ def _rounds(copies: int) -> list[tuple[int, str]]:
     return [(0, "first"), (1, "mid"), (2, "aux"), (copies - 2, "aux"), (copies - 1, "last")]
 
 
+def _touching(events: Sequence[Mapping[str, Any]]) -> set[int]:
+    """The drives of *events* that overlap or end where another drive of
+    their line starts (or start where one ends)."""
+    by_line: dict[Any, list[tuple[int, int, int]]] = {}
+    for n, e in enumerate(events):
+        if e["kind"] == "drive" and e["end_cycles"] is not None:
+            by_line.setdefault(e["line"], []).append((e["start_cycles"], e["end_cycles"], n))
+    found: set[int] = set()
+    for spans in by_line.values():
+        spans.sort()
+        reach, holder = None, -1
+        for start, end, n in spans:
+            # Sorted by start: a drive touches an earlier one exactly when
+            # it starts at or before the furthest end so far.
+            if reach is not None and start <= reach:
+                found.add(n)
+                found.add(holder)
+            if reach is None or end > reach:
+                reach, holder = end, n
+    return found
+
+
 def _materialized(
     nodes: list[Any],
     events: Sequence[Mapping[str, Any]],
@@ -461,6 +483,8 @@ def _materialized(
     out: list[_Played],
     phases: _Phases,
     loops: tuple[tuple[int, int], ...] = (),
+    steps: dict[tuple[int, int, Any], int] | None = None,
+    touching: set[int] | None = None,
 ) -> bool:
     """The drives of *nodes* (``_loops._tree``), each loop read from the
     rounds ``_rounds`` names, in program order, onto *out*; *phases*: the
@@ -470,9 +494,22 @@ def _materialized(
     copy to that copy, counted in the walk's exact turns: a later round's
     phase is exact at any count, and unknown where the walk has no exact
     phase for it. ``False`` where that does not hold: a tone whose
-    frequency changes from round to round, or a phase known in one round and
-    not the other."""
+    frequency changes from round to round, a phase known in one round and
+    not the other, or one the walk knows with no exact turns of it.
+
+    ``False`` too where two drives of one line at one frequency that touch
+    a drive (``_touching``) turn by different amounts each round, in a loop
+    of more rounds than ``_READ_ROUNDS`` (*steps*: by loop, line and
+    frequency, the turn of each round): the turn between them then differs
+    from round to round, and so may the step where they touch, which the
+    second round does not stand for. A drive that touches none steps only
+    from and into idle, where its phase does not matter, and a loop of
+    fewer rounds is read round by round."""
     exact, whole = phases.exact, phases.whole
+    if steps is None:
+        steps = {}
+    if touching is None:
+        touching = _touching(events)
     for node in nodes:
         if type(node) is int:
             event = events[node]
@@ -481,14 +518,27 @@ def _materialized(
             phase, ending = phases.starts[node], phases.ends[node]
             now = exact.get(node)
             turns = None if now is None else [now[0], now[1]]
-            for size, j in loops:
+            for level, (size, j) in enumerate(loops):
                 before = events[node - size]
                 if before["frequency_hz"] != event["frequency_hz"]:
                     return False
                 if (before["phase_rad"] is None) != (event["phase_rad"] is None):
                     return False
+                was = exact.get(node - size)
+                if now is None or was is None:
+                    if not math.isnan(phases.starts[node]):
+                        return False
+                elif node in touching and ctx[level][3] > _READ_ROUNDS:
+                    # Only the start's turns (now[0]) are compared: a drive
+                    # ends at its start's turn plus its own, the same in
+                    # every round, so the end's step follows the start's.
+                    key = (ctx[level][0], event["line"], event["frequency_hz"])
+                    if (
+                        steps.setdefault(key, (now[0] - was[0]) % whole)
+                        != (now[0] - was[0]) % whole
+                    ):
+                        return False
                 if j:
-                    was = exact.get(node - size)
                     if turns is None or now is None or was is None:
                         turns = None
                         phase = ending = math.nan
@@ -501,6 +551,8 @@ def _materialized(
             continue
         size = node.end - node.begin
         if node.begin < size:
+            # A guard: the walk lists a round before the one it summarizes
+            # from, so a loop's events always have one before them.
             return False
         for j, role in _rounds(node.copies):
             inner = (*ctx, (id(node), j, role, node.copies, node.period))
@@ -512,6 +564,8 @@ def _materialized(
                 out,
                 phases,
                 (*loops, (size, j)),
+                steps,
+                touching,
             ):
                 return False
     return True
@@ -538,35 +592,6 @@ def _summable(
         if not _summable(node.body, events, span or (node.begin, node.end)):
             return False
     return True
-
-
-_TONE_CHANGES = (
-    "pulse.shift_phase",
-    "pulse.set_phase",
-    "pulse.shift_frequency",
-    "pulse.set_frequency",
-)
-
-
-def _tones_change_in_loops(lowered: ScheduledKernel) -> bool:
-    """Whether a kept loop of *lowered*'s module changes a tone's phase or
-    frequency by an op. A turn right before a drive is folded into the
-    drive (its ``frame_phase_offset`` attribute), not an op: such a loop is
-    read from five rounds."""
-    regions: list[bool] = []
-    for line in lowered.mlir().splitlines():
-        text = line.strip()
-        if text.startswith("}"):
-            if regions:
-                regions.pop()
-            if text.endswith("{"):
-                regions.append(False)
-            continue
-        if any(regions) and any(name in text for name in _TONE_CHANGES):
-            return True
-        if text.endswith("{"):
-            regions.append("scf.for" in text)
-    return False
 
 
 def _window(
@@ -662,8 +687,7 @@ def _violations(lowered: ScheduledKernel, controller: Controller | None) -> tupl
 
             tree, _ = _tree(events, repeats)
             if not (
-                not _tones_change_in_loops(lowered)
-                and _summable(tree, events, None)
+                _summable(tree, events, None)
                 and _apart_outputs(tree, events, _of_lines(lowered, lines, by_line, every), every)
                 and _materialized(tree, events, 0, (), played, _Phases(phases))
             ):

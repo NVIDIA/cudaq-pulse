@@ -606,9 +606,14 @@ terms), with one cycle per step, it is ``b``; at 2.4 GHz samples on a
 error like any other off its timesteps; it is never rounded.
 
 The scheduler places every operation on whole timesteps of its line and
-meets a sync on a multiple of every synced line's timestep; a length that
-is not a whole number of timesteps fails to compile with
-``ControllerLimitError``, which names the line and the fix:
+meets a sync on a multiple of every synced line's timestep. A wait of a
+constant length lasts the whole timesteps that cover it: ``wait(line, 5)``
+on a line of 2-cycle timesteps lasts 6. A wait whose length comes from a
+``float`` argument is not specialized on it: each call checks that its
+length is a whole number of timesteps, and refuses one that is not with
+the nearest lengths. A drive or readout length that is not a whole number
+of timesteps fails to compile with ``ControllerLimitError``, which names
+the line and the fix:
 ``line d3 moves in timesteps of 4 cycles; 22 cycles isn't a whole number of
 timesteps``. ``pulse.round_duration(line, duration)`` in a kernel rounds a
 length to whole timesteps (``direction="up"`` by default, ``"down"`` or

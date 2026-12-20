@@ -67,6 +67,14 @@ MLIR_DECLARE_EXPLICIT_TYPE_ID(::pulse::ProbeType)
 #include "cudaq-pulse/Dialect/Pulse/PulseInterfaces.h.inc"
 
 namespace pulse {
+/// Whether `type` is one of the timed values: lines (drive, readout, move,
+/// coupling), tones, measurements, probes, and the links and call handles of
+/// the classical dialect. This is the one definition of the set: AnyTimedType
+/// in PulseTypes.td calls it, and so do the verifiers of pulse.schedule_block
+/// and pulse.call, so the three cannot disagree. Defined in PulseDialect.cpp,
+/// where every one of the types is complete.
+bool isTimedValueType(mlir::Type type);
+
 /// Attach pulse.readout's MeasurementProducer model to the op in `context`,
 /// as the dialect registers it (PulseOps.cpp).
 void attachReadoutMeasurement(mlir::MLIRContext &context);

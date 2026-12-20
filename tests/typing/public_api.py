@@ -54,6 +54,9 @@ from cudaq_pulse.summary import summary
 from cudaq_pulse.systems import cat_chain
 
 wave = pulse.ops.gaussian(40, 0.1, 10.0)
+pulse.ops.gaussian(40, 0.1)  # type: ignore[call-overload]
+pulse.ops.drag(40, 0.1, 10.0)  # type: ignore[call-overload]
+pulse.ops.gaussian(40, area=1.0)  # type: ignore[call-overload]
 assert_type(wave, Waveform)
 assert_type(pulse.ops.wf_scale(wave, 0.5), Waveform)
 pulse.ops.wf_scale(0.5, wave)  # type: ignore[arg-type]
@@ -84,6 +87,17 @@ def x_gate(amplitude: float, q: pulse.Qudit) -> None:
 
 
 assert_type(dev.replace(mlir_definitions={"x": x_gate}), pulse.QuantumSystem)
+
+
+# A kernel calls a definition by name: its qudits, then its values by keyword.
+@pulse.kernel
+def calls_x(q: pulse.Qudit, amplitude: float) -> None:
+    pulse.ops.call("x", q, amplitude=amplitude)
+    pulse.ops.call("x", q, amplitude=0.2, length=40)
+    pulse.ops.call(q, amplitude=0.2)  # type: ignore[arg-type]
+    pulse.ops.call("x", q, amplitude="high")  # type: ignore[arg-type]
+
+
 assert_type(
     dev.replace(mlir_definitions={**dev.mlir_definitions, "x": x_gate, "y": "module {}"}),
     pulse.QuantumSystem,

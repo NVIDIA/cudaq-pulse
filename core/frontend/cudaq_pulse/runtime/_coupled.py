@@ -65,6 +65,7 @@ _PUMPED = 4
 _HEADER = 10
 # Hz to rad/ns.
 _RADIANS = 2.0 * math.pi * 1.0e-9
+_CIRCLE = 2.0 * math.pi
 # The most a mapped coefficient may turn in one step of the integrator, in
 # radians: the step is shortened to it in the intervals a pulse plays in.
 _TURN = 0.05
@@ -279,6 +280,8 @@ class _Mapping:
         # coupling's strength (_operator_terms.operator_attributes).
         values = (_RADIANS if what == 1 or what == 2 else 2.0 * _RADIANS) * sign * shift
         self.fastest = max(self.fastest, float(np.max(np.abs(values), initial=0.0)))
+        if what == 3:
+            self._turning(float(params[9]), values)
         mapped = [*params[:_HEADER], *values.tolist()]
         return [mapped if params.__class__ is list else tuple(mapped)]
 
@@ -322,6 +325,7 @@ class _Mapping:
         header = [float(v) for v in params[:_HEADER]]
         header[2:7] = [0.0] * 5
         header[9] = rate + side * tone_rate
+        self._turning(header[9], coefficient)
         header[7] = phase + side * tone_phase
         imaginary = list(header)
         imaginary[7] += 0.5 * math.pi
@@ -330,6 +334,18 @@ class _Mapping:
             [*imaginary, *coefficient.imag.tolist()],
         ]
         return made if params.__class__ is list else [tuple(m) for m in made]
+
+    def _turning(self, rate: float, coefficient: Any) -> None:
+        """A term a pulse on a coupling line gives, turning at *rate*
+        (rad/ns) with *coefficient* where a pulse on its line plays: the step
+        keeps 20 per period of that rate there (20 exactly, rounded either
+        way, keeps the step). ``_simulate._fastest`` counts no static term at
+        strength 0, and a pump's kept half turns at ``|w| - f``, which may be
+        faster than the static term's ``|w|``."""
+        if not rate or not np.any(coefficient):
+            return
+        turning = abs(rate) * _TURN * _simulate._STEPS_PER_PERIOD / (_CIRCLE * (1 + 1e-9))
+        self.fastest = max(self.fastest, turning)
 
     def _pump_change(self, qudits: tuple[int, ...], amplitudes: Any) -> Any:
         """In Hz, complex: the control of the coupling of *qudits* at each

@@ -120,6 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     if ns.module is not None:
         runpy.run_module(argv_target[0], run_name="__main__", alter_sys=True)
     else:
+        # For a file, run_path leaves the working directory from python -m
+        # first. Match python script.py, including its -P option.
+        if not sys.flags.safe_path:
+            sys.path[0] = os.path.dirname(os.path.realpath(argv_target[0]))
         runpy.run_path(argv_target[0], run_name="__main__")
     return 0
 

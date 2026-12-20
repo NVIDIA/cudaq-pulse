@@ -1142,6 +1142,10 @@ def _acquire(tracer: Any, fname: str, spec: _Spec, qudit: int) -> Any:
     logged.spec = spec
     logged.qudit = qudit
     lines.log.append((logged, qref))
+    if getattr(builder, "_arm_lines", None) is not None:
+        from .kernel._arm_lines import first_fetch
+
+        first_fetch(tracer, key, fname)
     tracer._acquired[0] += 1
     readout = fname == "get_readout_line"
     types = ("readout_line" if readout else "drive_line", "tone")

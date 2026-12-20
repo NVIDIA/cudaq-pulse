@@ -15,6 +15,7 @@
 #ifndef CUDAQ_PULSE_BINDINGS_HOLDWAITS_H
 #define CUDAQ_PULSE_BINDINGS_HOLDWAITS_H
 
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinOps.h"
 #include <cstdint>
 #include <map>
@@ -29,6 +30,13 @@ namespace cudaq_pulse {
 /// inserted any.
 bool waitAfterHeld(mlir::ModuleOp module,
                    const std::map<int64_t, int64_t> &holds);
+
+/// A wait of `cycles` after `call` on each line it uses (a drive, readout,
+/// move or coupling line `callee` does not hand back as it was given),
+/// marked as waitAfterHeld() marks one: under a late schedule the call then
+/// ends that much earlier. Whether it inserted any.
+bool waitAfterCall(mlir::Operation *call, mlir::func::FuncOp callee,
+                   int64_t cycles);
 
 /// Removes the waits waitAfterHeld() inserted from `module`, scheduled: each
 /// later use of a line takes the line before the wait. The scheduled starts

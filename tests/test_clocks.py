@@ -266,14 +266,14 @@ def off_grid(q):
 def test_a_length_off_the_grid_fails_to_compile_naming_the_line_and_the_fix():
     with pytest.raises(ControllerLimitError) as caught:
         pulse.compile(off_grid, control_system=_machine(1.0)).lower(Q[3])
-    drive, wait = caught.value.violations
+    # The wait of 5 lasts the 3 timesteps that cover it; the drive's
+    # length is refused.
+    (drive,) = caught.value.violations
     assert drive == (
         "line d3 moves in timesteps of 2 cycles; 41 cycles isn't a whole number of "
         "timesteps (the drive at cycle 0; pulse.round_duration(line, 41) gives 42, or "
         "40 rounding down)"
     )
-    assert wait.startswith("line d3 moves in timesteps of 2 cycles; 5 cycles isn't")
-    assert "(the wait at cycle 42; pulse.round_duration(line, 5) gives 6" in wait
     # A controller that starts every cycle takes it.
     assert pulse.compile(off_grid, control_system=_machine(2.0)).lower(Q[3]).schedule
 
@@ -340,6 +340,25 @@ def test_a_variable_wait_off_the_grid_fails_at_the_call():
     compiled = pulse.compile(variable_wait, control_system=_machine(0.5))
     lowered = compiled.lower(Q[0], 6.0)
     assert [e.start for e in lowered.schedule if e.kind == "drive"] == [0, 20]
+    with pytest.raises(ValueError, match="nearest lengths are 4 and 8"):
+        compiled.lower(Q[0], 3.0)
+
+
+@pulse.kernel
+def constant_wait(q):
+    d = get_drive_line(q)
+    drive(d, square(8, 0.1))
+    wait(d, 6)
+    drive(d, square(8, 0.1))
+
+
+def test_a_constant_wait_off_the_grid_lasts_whole_timesteps_a_float_one_is_checked():
+    """A wait of 6 cycles on a line of 4-cycle timesteps lasts 8; the same
+    length from a float argument is checked at each call instead, and
+    refused off the grid (the test above)."""
+    lowered = pulse.compile(constant_wait, control_system=_machine(0.5)).lower(Q[0])
+    assert [e.start for e in lowered.schedule if e.kind == "drive"] == [0, 16]
+    compiled = pulse.compile(variable_wait, control_system=_machine(0.5))
     with pytest.raises(ValueError, match="nearest lengths are 4 and 8"):
         compiled.lower(Q[0], 3.0)
 

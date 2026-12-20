@@ -868,14 +868,21 @@ def _one_at_a_time(*args, **options):
 
 def _state_by_state(lowered, levels):
     """The superoperator of *lowered* as ``simulate_map`` defines it, from
-    one ``simulate`` of each state, written out here."""
+    one ``simulate`` of each state, written out here, each on the fixed
+    default step as ``simulate_map`` runs them (``_FIXED_STEPS``)."""
+    from cudaq_pulse.runtime import simulate as simulate_module
     from cudaq_pulse.runtime._map import _reference_turns
 
     dims = (levels,) * len(lowered.qudits)
     dim = math.prod(dims)
 
     def end(psi):
-        return np.asarray(pulse.simulate(lowered, initial_state=psi, levels=levels).density_matrix)
+        token = simulate_module._FIXED_STEPS.set(True)
+        try:
+            found = pulse.simulate(lowered, initial_state=psi, levels=levels)
+        finally:
+            simulate_module._FIXED_STEPS.reset(token)
+        return np.asarray(found.density_matrix)
 
     basis = np.eye(dim, dtype=complex)
     diagonal = [end(basis[i]) for i in range(dim)]

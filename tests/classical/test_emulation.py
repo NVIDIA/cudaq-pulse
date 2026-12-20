@@ -131,6 +131,47 @@ def test_late_answers_take_the_timeout_arm_at_the_modelled_rate():
     assert all(c.budget_ns == due_ns for shot in result.calls for c in shot)
 
 
+def test_late_answer_skips_the_second_readout():
+    @pulse.kernel
+    def conditional(q, other):
+        m = readout(get_readout_line(q), square(300, 0.05))
+        ok, _ = decode.submit([m]).result(timeout=500 * pulse.ns)
+        if ok:
+            readout(get_readout_line(other), square(300, 0.05))
+
+    low = pulse.compile(conditional).lower(Q[0], Q[3])
+    seen = []
+
+    def outcome(qudit, _, rng):
+        seen.append(qudit)
+        return 0
+
+    emulation.emulate(low, outcomes=outcome, service_time="none")
+    assert seen == [0, 3]
+    seen.clear()
+    slow = emulation.Transport(fixed_ns=1000)
+    emulation.emulate(low, outcomes=outcome, transport=slow, service_time="none")
+    assert seen == [0]
+
+
+def test_latency_includes_both_transfers_and_the_measured_service_time():
+    class Timed(emulation.InProcess):
+        def call(self, function, request):
+            answer, _ = super().call(function, request)
+            return answer, 400.0
+
+    low = pulse.compile(feedback).lower(Q[0])
+    channel = Timed(low.classical, {"decode": decode.implementation})
+    transport = emulation.Transport(fixed_ns=10, bytes_per_ns=0.5)
+    measured = emulation.emulate(low, channel=channel, transport=transport)
+    skipped = emulation.emulate(low, channel=channel, transport=transport, service_time="none")
+    # Both the request and the answer carry one bit in a 25-byte message.
+    transfer = 2 * (10 + 25 / 0.5)
+    assert measured.calls[0][0].latency_ns == transfer + 400
+    assert skipped.calls[0][0].latency_ns == transfer
+    assert measured.late_fraction == 1.0 and skipped.late_fraction == 0.0
+
+
 def test_a_transport_for_a_link_the_control_system_lacks_is_refused():
     system = ControlSystem(links={"decoder": Link(fixed_ns=100)})
     low = pulse.compile(feedback, control_system=system).lower(Q[0])
@@ -206,6 +247,15 @@ def _decoded(timeout):
     functions = low.classical
     inner = emulation.InProcess(functions, {fn.name: fn.implementation for fn in functions})
     return low, inner, "get_corrections__0_1"
+
+
+@pytest.mark.usefixtures("one_bit_decoder")
+def test_late_fraction_excludes_calls_sent_without_waiting():
+    low, inner, _ = _decoded(timeout=True)
+    transport = emulation.Transport(fixed_ns=50)
+    result = emulation.emulate(low, channel=inner, transport=transport, service_time="none")
+    assert [call.in_time for call in result.calls[0]] == [False, True]
+    assert result.late_fraction == 0.0
 
 
 @pytest.mark.usefixtures("one_bit_decoder")

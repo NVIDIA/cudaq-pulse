@@ -25,10 +25,12 @@
 
 namespace cudaq_pulse {
 
-/// A timed readout of a qudit that has a detector, as the detector check
-/// reads it: its place among the walk's records, its qudit and detector,
-/// when it starts
-/// and ends, the executions it stands for, the number of loops around it,
+/// A timed readout or acquisition of a qudit that has a detector, as the
+/// detector check reads it: its place among the walk's records, its qudit
+/// and detector, the number of acquisition windows of the probe it is
+/// (`windows`, 0 for a readout; a probe's windows are one acquisition),
+/// when it starts and ends (of windows, the first one's start and the last
+/// one's end), the executions it stands for, the number of loops around it,
 /// the (branch, arm) of the branches it lies in, from `arms` to `armsEnd`
 /// of the arms given with the readouts, and the sampled loops around it
 /// (loop instance, 1 for its iteration 1, 2 for its last).
@@ -36,6 +38,7 @@ struct DetectorReadout {
   size_t index = 0;
   int64_t qudit = -1;
   int64_t detector = -1;
+  uint32_t windows = 0;
   int64_t start = 0;
   int64_t stop = 0;
   int64_t weight = 1;

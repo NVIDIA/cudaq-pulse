@@ -164,6 +164,7 @@ def attach(system: QuantumSystem, definitions: Mapping[str, str]) -> QuantumSyst
     system.__class__ = _WithDefinitions
     system.__dict__["_mlir_definitions"] = MappingProxyType(kept)
     system.__dict__["_identity"] = (identity, tuple(kept.items()))
+    system.__dict__["_definitions_key"] = tuple(kept.items())
     return system
 
 

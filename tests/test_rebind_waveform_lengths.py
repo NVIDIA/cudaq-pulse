@@ -761,8 +761,9 @@ def test_new_lengths_under_a_limit_that_reads_values_are_those_of_a_fresh_compil
 
 
 def _offset_kernel(waveform: bool):
-    """A phase change by a value in an arm of a measured if, with lengths
-    (of a waveform, or of waits) set by floats too: the READ1 repro."""
+    """A frequency change by a value in an arm of a measured if, with
+    lengths (of a waveform, or of waits) set by floats too: the READ1 repro.
+    A value that changes the frequency leaves it unknown after the branch."""
 
     @pulse.kernel
     def shifted(a, b, c, first: float, second: float, amp: float):
@@ -781,7 +782,7 @@ def _offset_kernel(waveform: bool):
         if m:
             drive(db, square(16, amp - 0.1))
         else:
-            shift_phase(dc.tone, amp)
+            shift_frequency(dc.tone, amp * 1.0e8)
         if waveform:
             drive(dc, square((first + second) * pulse.ns, 0.2))
         else:

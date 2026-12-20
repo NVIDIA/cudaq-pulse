@@ -118,15 +118,29 @@ def _edit_ini(text: str, section: str, key: str, wanted: list[str]) -> str | Non
     nxt = re.search(r"^\[[^\]\n]+\]\s*$", text[header.end() :], re.MULTILINE)
     end = header.end() + nxt.start() if nxt else len(text)
     body = text[header.end() : end]
-    line = re.search(rf"^{re.escape(key)}\s*[=:]\s*(.*)$", body, re.MULTILINE)
-    merged = _merge(line.group(1) if line else None, wanted)
-    if merged is None:
-        return None
-    entry = f"{key} = {', '.join(merged)}"
-    if line is not None:
-        body = body[: line.start()] + entry + body[line.end() :]
+    line = re.search(rf"^{re.escape(key)}[ \t]*[=:][ \t]*(.*)$", body, re.MULTILINE)
+    if line is None:
+        body = f"\n{key} = {', '.join(wanted)}" + body
     else:
-        body = "\n" + entry + body
+        # Keep comments and continuation lines in place. Append to the last
+        # line of the value, which need not be the line with the key.
+        parts = [line.group(1)]
+        last = line.end()
+        for item in re.compile(r"^.+$", re.MULTILINE).finditer(body, last):
+            part = item.group()
+            if not part.strip() or part.lstrip().startswith(("#", ";")):
+                continue
+            if not part[0].isspace():
+                break
+            parts.append(part.strip())
+            last = item.end()
+        current = "\n".join(parts).strip()
+        have = [v.strip() for v in current.split(",") if v.strip()]
+        missing = [v for v in wanted if v not in have]
+        if not missing:
+            return None
+        separator = "" if not current else " " if current.endswith(",") else ", "
+        body = body[:last] + separator + ", ".join(missing) + body[last:]
     return text[: header.end()] + body + text[end:]
 
 

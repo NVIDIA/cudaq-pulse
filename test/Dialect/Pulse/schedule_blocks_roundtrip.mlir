@@ -21,3 +21,19 @@ func.func @roundtrip(%m0: !pulse.measurement, %d0: !pulse.drive_line, %t0: !puls
   }
   return
 }
+
+// A coupling line comes into the block as an operand.
+// CHECK-LABEL: func.func @coupling_line_operand
+// CHECK: pulse.schedule_block asap (%{{.*}}) : (!pulse.coupling_line) -> !pulse.coupling_line
+// CHECK: ^bb0(%[[C:.*]]: !pulse.coupling_line):
+// CHECK: pulse.drive_baseband %[[C]], %{{.*}} : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
+module attributes {pulse.coupling_lines} {
+func.func @coupling_line_operand(%c0: !pulse.coupling_line, %x: !pulse.waveform) {
+  %c1 = pulse.schedule_block asap (%c0) : (!pulse.coupling_line) -> (!pulse.coupling_line) {
+  ^bb0(%c: !pulse.coupling_line):
+    %c2 = pulse.drive_baseband %c, %x : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
+    pulse.yield %c2 : !pulse.coupling_line
+  }
+  return
+}
+}

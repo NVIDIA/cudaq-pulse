@@ -291,6 +291,141 @@ def test_every_pass_list_keeps_the_simulated_state_under_each_policy(drawn, poli
     )
 
 
+# The example the test above shrank to under rcp: four drives in a row on one
+# line, then one on another line, both lines ready at 0. An op takes the lane
+# freed last of those free when it is ready, so the four keep one lane and the
+# drive on the other line starts at 0, as where the four are one drive or
+# where it is written first; fusing the four changes nothing. Before, each of
+# the four took the lane freed first and the other drive waited for one.
+_FOUR_THEN_OTHER = """\
+def program(q0, q1):
+    d0 = get_drive_line(q0)
+    d1 = get_drive_line(q1)
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d1, square(8, 0.05))
+"""
+_ONE_LONG_THEN_OTHER = """\
+def program(q0, q1):
+    d0 = get_drive_line(q0)
+    d1 = get_drive_line(q1)
+    drive(d0, square(32, 0.05))
+    drive(d1, square(8, 0.05))
+"""
+_OTHER_FIRST = """\
+def program(q0, q1):
+    d0 = get_drive_line(q0)
+    d1 = get_drive_line(q1)
+    drive(d1, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+"""
+
+
+@pytest.mark.parametrize("lanes", [30, 64, 70, 97])
+def test_a_drive_takes_the_lane_that_fits_it_best_of_many_under_rcp(lanes):
+    """100 lines drive three rounds of pulses of 8 to 40 cycles on `lanes`
+    drive lanes: each drive starts as best-fit places it (of the lanes free
+    when it is ready, the one freed last, ties to the lower index; else the
+    one free first), with 64 lanes or fewer as with more."""
+    from cudaq_pulse import ControlSystem
+
+    from tests._handles import Q
+
+    lines, rounds = 100, 3
+
+    def length(i: int, j: int) -> int:
+        return 8 * (1 + (i * 7 + j * 3) % 5)
+
+    source = ["def program(qudits):", "    lines = [get_drive_line(q) for q in qudits]"]
+    source += [
+        f"    drive(lines[{i}], square({length(i, j)}, 0.05))"
+        for j in range(rounds)
+        for i in range(lines)
+    ]
+    lowered = pulse.compile(
+        _kernel("\n".join(source) + "\n"),
+        schedule="rcp",
+        control_system=ControlSystem(max_concurrent_drives=lanes),
+        passes=("verify",),
+        unroll_threshold=100_000,
+    ).lower(Q[0:lines])
+    starts: dict[int, list[int]] = {}
+    for event in lowered.schedule:
+        starts.setdefault(event.qudit, []).append(event.start_cycles)
+    free, ends, expected = [0] * lanes, [0] * lines, {}
+    for j in range(rounds):
+        for i in range(lines):
+            fit = [k for k in range(lanes) if free[k] <= ends[i]]
+            k = (
+                max(fit, key=lambda k: (free[k], -k))
+                if fit
+                else min(range(lanes), key=lambda k: (free[k], k))
+            )
+            start = max(ends[i], free[k])
+            free[k] = ends[i] = start + length(i, j)
+            expected[i] = [*expected.get(i, []), start]
+    assert {i: sorted(starts[i]) for i in range(lines)} == expected
+
+
+@pytest.mark.parametrize("policy", ["rcp", "alap_rcp"])
+def test_a_drive_takes_a_lane_free_when_it_is_ready_under_the_rcp_policies(policy):
+    group = (0, 10)
+    starts = {
+        source: [
+            event.start_cycles
+            for event in _lower(_kernel(source), group, schedule=policy, passes=()).schedule
+            if event.qudit == 10
+        ]
+        for source in (_FOUR_THEN_OTHER, _ONE_LONG_THEN_OTHER, _OTHER_FIRST)
+    }
+    assert starts[_FOUR_THEN_OTHER] == starts[_ONE_LONG_THEN_OTHER] == starts[_OTHER_FIRST]
+    kernel = _kernel(_FOUR_THEN_OTHER)
+    passes = (
+        pulse.Pass.VERIFY,
+        pulse.Pass.FOLD_CONSTANTS,
+        pulse.Pass.REMOVE_UNUSED,
+        pulse.Pass.FOLD_PHASES,
+        pulse.Pass.FUSE_PULSES,
+    )
+    _assert_same_state(
+        _simulated(kernel, group, schedule=policy, passes=()),
+        _simulated(kernel, group, schedule=policy, passes=passes),
+    )
+
+
+# Another example test_every_pass_list_keeps_the_simulated_state_under_each_policy
+# shrank to: fused drives held a length without a start, which pulse-verify
+# reads as a scheduled operation without a start.
+_THREE_FUSED_DRIVES = """\
+def program(q0):
+    d0 = get_drive_line(q0)
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+    drive(d0, square(8, 0.05))
+"""
+
+
+@pytest.mark.parametrize(
+    "passes",
+    [
+        (pulse.Pass.FUSE_PULSES, pulse.Pass.VERIFY),
+        (pulse.Pass.FUSE_PULSES, pulse.Pass.HOIST_LOOP_INVARIANTS, pulse.Pass.VERIFY),
+    ],
+)
+@pytest.mark.parametrize("policy", POLICIES)
+def test_fused_drives_stay_unscheduled_until_the_schedule(policy, passes):
+    kernel = _kernel(_THREE_FUSED_DRIVES)
+    _assert_same_state(
+        _simulated(kernel, (0,), schedule=policy, passes=()),
+        _simulated(kernel, (0,), schedule=policy, passes=passes),
+    )
+
+
 _RESULT = re.compile(r"(%[\w#]+) = pulse\.readout ")
 _IS_SET = re.compile(r"(%[\w#]+) = pulse\.is_set (%[\w#]+)")
 _IF = re.compile(r"scf\.if (%[\w#]+)")

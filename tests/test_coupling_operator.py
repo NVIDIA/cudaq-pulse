@@ -354,6 +354,94 @@ def test_the_default_step_holds_the_operators_rotation(f_buffer, turns_hz):
     assert step == cycle / math.ceil(cycle / bound - 1e-9)
 
 
+def test_an_operator_coupling_at_strength_0_sets_no_step():
+    """A static term of strength 0 is no term: the default step is that of
+    the frequencies the simulation holds, not 20 per period of the 3 GHz
+    the operator would turn at, and a coarse step passed does not warn of
+    it."""
+    import warnings
+
+    from cudaq_pulse.runtime.simulate import _default_step, _fastest
+
+    qs = _system(f_buffer=5.0e9, couplings=[Coupling((0, 1), 0.0, operator=two_photon)])
+    lowered = _lowered(qs, idle_pair, 0, 1)
+    levels = {0: 4, 1: 3}
+    fastest, source = _fastest(qs._description, (0, 1), levels)
+    assert source[0] != "operator"
+    real = 1e9 / (20 * fastest) if fastest else math.inf
+    step = _default_step(lowered, qs._description, levels)
+    cycle = 1.0 / qs.clock_ghz
+    assert step == cycle / math.ceil(cycle / min(0.05, real) - 1e-9)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pulse.PulseWarning)
+        pulse.simulate(lowered, levels=levels, dt_ns=1.0)
+
+
+@pulse.kernel
+def _pumped_hold(storage, buffer, pump: float, buffer_drive: float, duration):
+    sl, bl = get_drive_line(storage), get_drive_line(buffer)
+    pl = get_coupling_line(storage, buffer)
+    sync(sl, bl, pl)
+    drive(pl, square(duration, pump), tone=pl.tone)
+    drive(bl, square(duration, buffer_drive))
+
+
+def test_a_pumped_cat_takes_the_step_of_its_real_rates():
+    """cat_chain:1 holds its cat with the pump on its coupling line: the
+    static two-photon term is of strength 0, and the pump's half that the
+    simulation keeps turns at the pump's detuning. Nothing turns at the 1
+    GHz of 2 f_s - f_b: the default step is no smaller than the fastest
+    rate the simulation holds sets, a step of 1 ns does not warn, and its
+    state is the default step's to rounding."""
+    import warnings
+
+    from cudaq_pulse.quantum_systems.cat import CatModel
+    from cudaq_pulse.runtime.simulate import _default_step, _fastest
+
+    one = pulse.quantum_system("cat_chain:1")
+    levels = {0: 10, 1: 3}
+    qs = one.replace(model=CatModel(cats={0: 1}, photons=2.0, levels=levels))
+    storage, buffer = qs.qudit("C0"), qs.qudit("B0")
+    lowered = pulse.compile(_pumped_hold, quantum_system=qs).lower(
+        storage, buffer, 1.0, -0.2, 40 * pulse.ns
+    )
+    fastest, source = _fastest(qs._description, (0, 1), None)
+    assert source[0] == "levels"
+    step = _default_step(lowered, qs._description)
+    real = 1e9 / (20 * fastest)
+    cycle = 1.0 / qs.clock_ghz
+    assert step == cycle / math.ceil(cycle / min(0.05, real) - 1e-9)
+    reference = np.asarray(pulse.simulate(lowered).density_matrix)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pulse.PulseWarning)
+        coarse = np.asarray(pulse.simulate(lowered, dt_ns=1.0).density_matrix)
+    np.testing.assert_allclose(coarse, reference, rtol=0, atol=1e-8)
+
+
+def test_a_step_given_to_an_eliminated_buffer_does_not_warn_of_the_pumps_rate():
+    """With the buffer eliminated, the elimination bounds its own steps and
+    takes a given step only as a further bound: neither the default step
+    nor 1 ns counts the pump's 1 GHz against the left-out buffer, and 1 ns
+    gives the default step's result, without a warning."""
+    import warnings
+
+    from cudaq_pulse.quantum_systems.cat import CatModel
+    from cudaq_pulse.runtime.simulate import _fastest
+
+    one = pulse.quantum_system("cat_chain:1")
+    model = CatModel(cats={0: 1}, photons=2.0, levels={0: 10, 1: 3}, buffer="eliminated")
+    qs = one.replace(model=model)
+    assert _fastest(qs._description, (0, 1), None)[1][0] != "operator"
+    lowered = pulse.compile(_pumped_hold, quantum_system=qs).lower(
+        qs.qudit("C0"), qs.qudit("B0"), 0.2, -0.2, 20 * pulse.ns
+    )
+    default = np.asarray(pulse.simulate(lowered).density_matrix)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", pulse.PulseWarning)
+        given = np.asarray(pulse.simulate(lowered, dt_ns=1.0).density_matrix)
+    np.testing.assert_allclose(given, default, atol=1e-8)
+
+
 def test_the_gpu_path_is_refused_by_name():
     qs = _system()
     with pytest.raises(UnsupportedError, match=r"states its own operator .* backend='cpu'"):

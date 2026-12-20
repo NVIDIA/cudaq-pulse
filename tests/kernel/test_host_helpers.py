@@ -1732,3 +1732,23 @@ def test_what_a_helper_may_call_is_a_fixed_list():
     assert bytes not in calls
     assert not any(getattr(value, "__module__", "").startswith("numpy") for value in calls)
     assert len([value for value in calls if type(value) is type and value.__flags__ & 1 << 9]) == 0
+
+
+class _NamesKernelSubmit:
+    """A helper of one's own with a class attribute named as the tracer's
+    hook for a classical function's submit(): it is no classical function."""
+
+    def amplitude(self, x):
+        return 0.25 + x
+
+    _kernel_submit = amplitude
+
+
+def test_a_helper_with_an_attribute_named_as_the_submit_hook_runs_as_any_other():
+    helper = _NamesKernelSubmit()
+
+    def calls_it(q0):
+        drive(get_drive_line(q0), square(16, helper.amplitude(0.25)))
+
+    ir = compile_kernel_bytecode(calls_it)(Q[0])
+    assert _amplitudes(ir) == [0.5]

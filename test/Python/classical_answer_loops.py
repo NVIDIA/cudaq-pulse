@@ -112,7 +112,9 @@ def pulse_ir(kernel, schedule: str, *qudits) -> str:
 
 # A loop that repeats every iteration, line by line or once its lanes settle,
 # is extrapolated as it was before loops could be regrouped, to a program of
-# the same size at 64 and 300 trips.
+# the same size at 64 and 300 trips. Under rcp and alap_rcp each op takes the
+# lane freed last of those free when it is ready, so each line keeps its lane
+# and the loops are as small as under asap and alap.
 for trips in (64, 300):
     kernels = settled(trips)
     for name, schedule in (
@@ -133,17 +135,17 @@ for trips in (64, 300):
 # CHECK-COUNT-4: start_cycles
 # CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=64 early rcp
-# CHECK-COUNT-13: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-4: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=64 early alap_rcp
-# CHECK-COUNT-22: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-4: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=64 two_lines rcp
-# CHECK-COUNT-18: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-2: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=64 two_lines alap_rcp
-# CHECK-COUNT-14: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-2: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=300 early asap
 # CHECK-COUNT-4: start_cycles
 # CHECK-NOT:     start_cycles
@@ -151,22 +153,24 @@ for trips in (64, 300):
 # CHECK-COUNT-4: start_cycles
 # CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=300 early rcp
-# CHECK-COUNT-13: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-4: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=300 early alap_rcp
-# CHECK-COUNT-22: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-4: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=300 two_lines rcp
-# CHECK-COUNT-18: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-2: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: settled trips=300 two_lines alap_rcp
-# CHECK-COUNT-14: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-2: start_cycles
+# CHECK-NOT:     start_cycles
 
-# The readouts take four lanes in turn, so the lanes repeat only every four
-# iterations. Past the tries each lane has to repeat on its own, a long loop
-# of calls is run four iterations at a time (17 trips leave too few); one
-# without calls is left as it was, for the controller check to summarize.
+# The readouts keep one lane (each takes the lane freed last of those free
+# when it is ready), so the lanes repeat every iteration and a loop of calls
+# stays one iteration a trip, at 17, 64 and 300 trips alike. (Before, they
+# took four lanes in turn, and past the tries a long loop of calls was run
+# four iterations at a time.) One without calls is left as it was, for the
+# controller check to summarize.
 for schedule in ("rcp", "alap_rcp"):
     for trips in (17, 64, 300):
         print(f"// CASE: lanes {schedule} answered trips={trips}")
@@ -179,11 +183,11 @@ for schedule in ("rcp", "alap_rcp"):
 # CHECK-COUNT-5: start_cycles
 # CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: lanes rcp answered trips=64
-# CHECK-COUNT-20: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-5: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: lanes rcp answered trips=300
-# CHECK-COUNT-20: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-5: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: lanes rcp feedback trips=17
 # CHECK-COUNT-3: start_cycles
 # CHECK-NOT:     start_cycles
@@ -197,11 +201,11 @@ for schedule in ("rcp", "alap_rcp"):
 # CHECK-COUNT-5: start_cycles
 # CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: lanes alap_rcp answered trips=64
-# CHECK-COUNT-20: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-5: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: lanes alap_rcp answered trips=300
-# CHECK-COUNT-20: start_cycles
-# CHECK-NOT:      start_cycles
+# CHECK-COUNT-5: start_cycles
+# CHECK-NOT:     start_cycles
 # CHECK-LABEL: // CASE: lanes alap_rcp feedback trips=17
 # CHECK-COUNT-3: start_cycles
 # CHECK-NOT:     start_cycles

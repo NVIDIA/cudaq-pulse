@@ -31,11 +31,12 @@ def resolve_unroll_threshold(value: int | None = None) -> int:
     ``DEFAULT_UNROLL_THRESHOLD``. 0 never unrolls."""
     if value is None:
         return DEFAULT_UNROLL_THRESHOLD
-    message = f"unroll_threshold must be a non-negative int (0 means never unroll), got {value!r}"
-    if type(value) is not int:
-        raise InvalidTypeError(message)
-    if value < 0:
-        raise InvalidValueError(message)
+    if type(value) is not int or value < 0:
+        # The message is made only for a value refused: each compile passes here.
+        message = (
+            f"unroll_threshold must be a non-negative int (0 means never unroll), got {value!r}"
+        )
+        raise (InvalidTypeError if type(value) is not int else InvalidValueError)(message)
     return value
 
 
@@ -44,9 +45,7 @@ def resolve_max_traced_operations(value: int | None = None) -> int:
     ``MAX_TRACED_OPERATIONS``."""
     if value is None:
         return MAX_TRACED_OPERATIONS
-    message = f"max_traced_operations must be a positive int, got {value!r}"
-    if type(value) is not int:
-        raise InvalidTypeError(message)
-    if value < 1:
-        raise InvalidValueError(message)
+    if type(value) is not int or value < 1:
+        message = f"max_traced_operations must be a positive int, got {value!r}"
+        raise (InvalidTypeError if type(value) is not int else InvalidValueError)(message)
     return value

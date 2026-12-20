@@ -24,9 +24,9 @@ scheduled again was folded without the pattern passes the program ran
 (``k12``).
 
 ``after_nest`` is the kernel the drive-tones read found the mismatch with
-(line 1's drive after the nest, at 288 under rcp and 352 under alap_rcp in
-the module, 272 in the export), already right before this fix: it stays as
-a guard, with the other generated kernels of that read's consistency fuzz
+(line 1's drive after the nest, then at 288 under rcp and 352 under
+alap_rcp in the module, 272 in the export), already right before this fix:
+it stays as a guard, with the other generated kernels of that read's consistency fuzz
 whose export had a drive start the module did not, each on the control
 system it failed on.
 """
@@ -476,8 +476,10 @@ def _assert_agree(lowered: Any) -> collections.Counter[tuple[int, int]]:
     return tree
 
 
-# Line 1's drive after the nest, by policy.
-_AFTER_NEST = {"asap": 0, "alap": 352, "rcp": 288, "alap_rcp": 352}
+# Line 1's drive after the nest, by policy: under rcp at 0 as under asap,
+# since it takes a lane free when it is ready (the lane freed last of
+# those), not the one freed first.
+_AFTER_NEST = {"asap": 0, "alap": 352, "rcp": 0, "alap_rcp": 352}
 
 
 @pytest.mark.each_value

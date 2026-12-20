@@ -158,7 +158,16 @@ def simulate_eliminated(compiled: Any, target: Any, mapping: Any = None, **optio
         # A step given to simulate() bounds the RK4 steps; the default step,
         # set by terms the buffer's elimination drops, does not.
         given_dt = float(options["dt_ns"])
-        if given_dt == _simulate._step(compiled, target, options["levels"], None):
+        # _step sets the simulation's thread-local findings (whether a step
+        # was given, the operator groups found) for the call it serves: the
+        # default step asked for here keeps the outer call's.
+        found = dict(_simulate._FOUND.__dict__)
+        try:
+            default_dt = _simulate._step(compiled, target, options["levels"], None)
+        finally:
+            _simulate._FOUND.__dict__.clear()
+            _simulate._FOUND.__dict__.update(found)
+        if given_dt == default_dt:
             given_dt = math.inf
         rho = _evolve(
             module,

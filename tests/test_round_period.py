@@ -570,25 +570,28 @@ def _closing_pair(period):
 
 
 @pytest.mark.parametrize("penalty", [0, 8])
-def test_a_round_whose_latest_placement_runs_longer_keeps_the_period_of_the_loop_without_one(
-    penalty,
-):
-    # On two lanes, placing each pulse as late as it may go makes a round a
-    # few cycles longer than the period the loop without one runs at; that
-    # loop keeps the schedule that starts each pulse as soon as it may, and
-    # so does the loop that states the period.
+def test_a_round_on_two_lanes_runs_at_the_period_of_the_loop_without_limits(penalty):
+    # On two lanes each pulse takes the lane freed last of those free when
+    # it is ready, so a's pulses keep one lane and b's and c's share the
+    # other: placed as late as each may go, a round runs at the period of
+    # the loop without a limit on lanes (104 cycles; a's three rounds of 32
+    # and its close of 8), switch penalty or not. The loop that states that
+    # period keeps it and ends where the loop without one does.
     system = _penalized(2, penalty)
+    unlimited = pulse.compile(_closing_pair(0), schedule="alap").lower(Q[0], Q[1], Q[2])
     plain = pulse.compile(_closing_pair(0), schedule="alap_rcp", control_system=system).lower(
         Q[0], Q[1], Q[2]
     )
     a = sorted(e.start_cycles for e in plain.schedule if e.kind == "drive" and e.qudit == 0)
     period = a[8] - a[4]
+    assert period == 104
+    assert plain.duration == unlimited.duration
     held = pulse.compile(_closing_pair(period), schedule="alap_rcp", control_system=system).lower(
         Q[0], Q[1], Q[2]
     )
-    assert sorted((e.start_cycles, e.qudit) for e in held.schedule if e.kind == "drive") == sorted(
-        (e.start_cycles, e.qudit) for e in plain.schedule if e.kind == "drive"
-    )
+    a = sorted(e.start_cycles for e in held.schedule if e.kind == "drive" and e.qudit == 0)
+    assert [a[4] - a[0], a[8] - a[4], a[12] - a[8]] == [period] * 3, a
+    assert held.duration == plain.duration
 
 
 def _held_open(period, rounds):

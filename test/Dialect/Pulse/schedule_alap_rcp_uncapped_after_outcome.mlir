@@ -4,17 +4,18 @@
 // Nested kept loops read qudits 0 and 1 and branch on each outcome with
 // qudit 2's line, on controllers[1]; qudit 1's drive line is 3 cycles late.
 // Under alap_rcp the round under the last end (the forward schedule's last
-// operation, the readout ending at 540) does not keep to it, so the round is
-// scheduled again without it: the makespan reaches the last outcome's
-// instant, and qudit 1's last drive runs 516 to 556, 553 net of its line's
-// delay, after the last readout. Before, that round did not fit either and
-// the forward schedule stood (the drive at 488, as under rcp).
+// operation, the readout ending at 540) keeps to it: each op takes the lane
+// freed last of those free when it is ready, so qudit 1's last drive runs
+// 503 to 543, 540 net of its line's delay, ending with the last readout.
+// Under rcp it starts at 243, as under asap. Before, ops took the lane freed
+// first: the round under the last end did not keep to it and was scheduled
+// again without it (the drive at 516), and under rcp the drive was at 488.
 // RUN: cudaq-pulse-opt '--pulse-schedule-rcp=alap max-drives=2 max-readouts=1' %s | FileCheck %s --check-prefix=ALAP
 // RUN: cudaq-pulse-opt '--pulse-schedule-rcp=max-drives=2 max-readouts=1' %s | FileCheck %s --check-prefix=RCP
 // RUN: cudaq-pulse-opt '--pulse-schedule-rcp=alap max-drives=2 max-readouts=1' --pulse-verify %s > /dev/null
 
-// ALAP: pulse.drive {{.*}}duration_cycles = 40 : i64, start_cycles = 516 : i64
-// RCP: pulse.drive {{.*}}duration_cycles = 40 : i64, start_cycles = 488 : i64
+// ALAP: pulse.drive {{.*}}duration_cycles = 40 : i64, start_cycles = 503 : i64
+// RCP: pulse.drive {{.*}}duration_cycles = 40 : i64, start_cycles = 243 : i64
 module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [0], controller = 1>, #pulse.line<readout, qudits = [0], controller = 0>, #pulse.line<drive, qudits = [1], controller = 1, delay_cycles = 3>, #pulse.line<readout, qudits = [1], controller = 0>, #pulse.line<drive, qudits = [2], controller = 1>], controllers = [#pulse.controller<start_uncertainty_cycles = 2, feedback_latency_cycles = 10>, #pulse.controller<start_uncertainty_cycles = 1, feedback_latency_cycles = 10, peer_latency_cycles = 40>]>} {
   func.func @kernel() {
     %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit

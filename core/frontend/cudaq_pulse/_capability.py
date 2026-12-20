@@ -22,8 +22,11 @@ class Capability(enum.StrEnum):
     while the QPU runs; ``sync`` lines; ``call`` a classical function and
     take its ``answer``; ``branch`` on an outcome or an answer;
     ``runtime_frequency``: set a tone's frequency from a value computed
-    while the QPU runs; ``runtime_phase``: likewise for a tone's phase;
-    ``forward_outcome`` of one of its readouts
+    while the QPU runs; ``runtime_phase``: likewise for a tone's phase (a
+    tone that the arms of a measured branch leave apart needs
+    ``runtime_phase`` at a later drive, and ``runtime_frequency`` too where
+    they leave its frequency apart: its phase then turns at an unknown
+    frequency); ``forward_outcome`` of one of its readouts
     to another controller, which branches on it; ``loop``: run a rolled
     loop itself, holding its body once. A controller without ``loop`` plays
     a rolled loop unrolled, so each iteration counts against its

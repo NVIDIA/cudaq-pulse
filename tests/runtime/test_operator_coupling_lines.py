@@ -164,3 +164,24 @@ def test_a_complex_rate_at_baseband_is_refused_by_name():
     qs = _system(two_photon, control=lambda a: 2.0e6 * a * (1.0 + 0.5j))
     with pytest.raises(InvalidValueError, match=r"complex rate for a real amplitude .* tone"):
         _simulated(pulsed, qs, 0.5, 40, _fock(2, 0))
+
+
+@pytest.mark.parametrize("dt_ns", [None, 0.5])
+def test_a_pulse_on_a_coupling_of_strength_0_takes_steps_that_resolve_its_turning(dt_ns):
+    # 2 f_s - f_b = 2 GHz: the static term of strength 0 sets no step, and
+    # the pulse's term turns at 2 GHz. A step of one 0.5 ns cycle would
+    # see it at one phase, as if resonant, and convert ~40 %; the step is
+    # shortened where the pulse plays, and the conversion stays off resonance.
+    qs = _system(two_photon, fb=8.0e9)
+    s, b = qs.qudits[0], qs.qudits[1]
+    lowered = pulse.compile(pulsed, quantum_system=qs).lower(s, b, 1.0, 80)
+    psi0 = _fock(2, 0)
+    options = {} if dt_ns is None else {"dt_ns": dt_ns}
+    rho = np.asarray(
+        pulse.simulate(lowered, initial_state=np.outer(psi0, psi0.conj()), **options).density_matrix
+    )
+    steps = 8000
+    psi = _reference(two_photon, ([2.0e6] * steps, 40.0 / steps), 5.0e9, 8.0e9, psi0)
+    assert abs(psi[_DS]) ** 2 < 1e-4
+    assert rho[_DS, _DS].real == pytest.approx(abs(psi[_DS]) ** 2, abs=1e-6)
+    assert rho[2, 2].real == pytest.approx(abs(psi[2]) ** 2, abs=1e-6)

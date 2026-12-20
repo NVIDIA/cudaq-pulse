@@ -43,8 +43,10 @@ _extend_tracer()
 
 
 class Keywords(dict):  # type: ignore[type-arg]
-    """The keyword arguments of a call to ``move`` or ``get_move_line``,
-    passed last among its arguments (``_emitter._bind_positional``)."""
+    """The keyword arguments of a call to ``move``, ``get_move_line`` or
+    ``call``, passed last among its arguments (``_emitter._bind_positional``);
+    every keyword of ``call``, ``tone`` and ``name`` too, is a value of its
+    definition."""
 
 
 class _Acquired:
@@ -116,6 +118,10 @@ def _get_move_line(emitter: Any, args: list[Any], keywords: dict[str, Any]) -> t
         lines.share(held)
         return (held.cells[0].value,)
     lines.log.append(("get_move_line", _Acquired(index)))
+    if getattr(emitter.b, "_arm_lines", None) is not None:
+        from ._arm_lines import first_fetch
+
+        first_fetch(emitter, key, "get_move_line")
     emitter._acquired[0] += 1
     builder = emitter.b
     # Read by compile(): the scheduled program is checked for where its

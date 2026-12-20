@@ -100,12 +100,9 @@ def test_an_anchored_fill_drives_and_reads_out_on_its_partners_lines(schedule):
         pair_idles, Q[0], Q[1], Q[2], fill=pair_round, schedule=schedule, align="start"
     )
     (window,) = program.idle_windows
-    if schedule == "alap_rcp":
-        # As on the branch with group=: the policy's drive lanes would move
-        # another operation.
-        assert not window.filled and "drive lanes" in window.result
-        return
-    # A plain one-qudit row: the anchor's window.
+    # A plain one-qudit row: the anchor's window. Under alap_rcp too: each
+    # drive takes the lane freed last of those free when it is ready, so the
+    # fill's drives keep lanes of their own and move no other operation.
     assert (window.qudit, window.start, window.end, window.filled) == (0, 40, 3040, True)
     assert window.result == "filled by pair_round()"
     assert [e for e in added if e[0] != "wait"] == [

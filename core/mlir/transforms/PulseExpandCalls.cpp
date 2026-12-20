@@ -154,16 +154,63 @@ static mlir::LogicalResult expandCall(pulse::CallOp call,
     llvm::append_range(periods, pulse::calls::periodCycles(op));
     pulse::calls::setPeriodCycles(op, periods);
   };
+  // A kernel's call of a definition numbers the readouts it writes out
+  // among the kernel's (pulse.readout_numbers), in the callee's order.
+  // A discardable attribute: read without the op's inherent ones, which a
+  // call that states none never holds. A call without any (one of a loaded
+  // module) is not read by name.
+  mlir::DictionaryAttr discardable = call->getDiscardableAttrDictionary();
+  const bool stated = !discardable.empty();
+  auto numbers = stated ? mlir::dyn_cast_or_null<mlir::DenseI64ArrayAttr>(
+                              discardable.get("pulse.readout_numbers"))
+                        : mlir::DenseI64ArrayAttr();
+  // The loop iterations the kernel gave the call, where the passes copied
+  // it out of or within a loop: its readouts take them.
+  mlir::Attribute iterations =
+      numbers ? discardable.get(pulse::kReadoutIterationAttr)
+              : mlir::Attribute();
+  size_t numbered = 0;
+  // Spacing for an update bus numbers the operations a call writes out
+  // from the call's first number (pulse.op_id), each by its place in the
+  // function (pulse.op_local).
+  auto firstId = stated ? mlir::dyn_cast_or_null<mlir::IntegerAttr>(
+                              discardable.get("pulse.op_id"))
+                        : mlir::IntegerAttr();
+  mlir::StringAttr fromCall;
   for (mlir::Operation &op : body.without_terminator()) {
     mlir::Operation *copy = builder.clone(op, mapping);
     copy->walk(shift);
+    if (firstId) [[unlikely]]
+      copy->walk([&](mlir::Operation *inner) {
+        if (auto local = mlir::dyn_cast_or_null<mlir::IntegerAttr>(
+                inner->getDiscardableAttr("pulse.op_local"))) {
+          inner->setAttr("pulse.op_id", mlir::IntegerAttr::get(
+                                            firstId.getType(),
+                                            firstId.getInt() + local.getInt()));
+          inner->removeAttr("pulse.op_local");
+        }
+      });
+    if (numbers) [[unlikely]]
+      copy->walk([&](pulse::ReadoutOp readout) {
+        if (numbered < static_cast<size_t>(numbers.size())) {
+          readout->setAttr(pulse::kReadoutNumberAttr,
+                           mlir::IntegerAttr::get(
+                               mlir::IntegerType::get(call.getContext(), 64),
+                               numbers[numbered++]));
+          if (iterations)
+            readout->setAttr(pulse::kReadoutIterationAttr, iterations);
+        }
+      });
     if (callSites)
       copy->walk([&](mlir::Operation *inner) {
         inner->setLoc(mlir::CallSiteLoc::get(inner->getLoc(), call.getLoc()));
       });
     if (mark) [[unlikely]]
       copy->walk([&](pulse::DriveBasebandOp baseband) {
-        baseband->setAttr(pulse::kFromCallAttr, mark);
+        if (!fromCall)
+          fromCall = mlir::StringAttr::get(baseband->getContext(),
+                                           pulse::kFromCallAttr);
+        baseband->setAttr(fromCall, mark);
       });
   }
   llvm::SmallVector<mlir::Value> results;
@@ -232,7 +279,8 @@ static mlir::LogicalResult expandAllCalls(
         llvm::SmallVector<pulse::CallOp> calls;
         function.walk([&](pulse::CallOp call) { calls.push_back(call); });
         for (pulse::CallOp call : calls) {
-          auto callee = symbols.lookup<mlir::func::FuncOp>(call.getCallee());
+          auto callee = symbols.lookup<mlir::func::FuncOp>(
+              call.getCalleeAttr().getAttr());
           if (!callee || callee.isExternal()) {
             call.emitOpError("calls '")
                 << call.getCallee() << "', which has no body here";

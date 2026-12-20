@@ -49,6 +49,7 @@ from .quantum_systems.base import (
     _DRIVE_FRAMES,
     _TRANSMON,
     PhysicalQudit,
+    _as_float,
     _Description,
     _DressedTones,
     dressed_frequencies,
@@ -96,13 +97,15 @@ __all__ = [
 
 
 class NoQuantumSystemError(NoProcessQuantumSystemError):
-    """A kernel was called without qudit handles and was not compiled for a
-    quantum system, so it has no quantum system to run on. The process quantum system is never used
-    for a kernel call."""
+    """A kernel was called without qudit handles, reads none from its globals
+    or closures, and was not compiled for a quantum system, so it has no
+    quantum system to run on. The process quantum system is never used for a
+    kernel call."""
 
 
 class QuantumSystemMismatchError(PulseError, RuntimeError):
-    """A kernel call mixes handles of different quantum systems, or of an unpinned one."""
+    """A kernel call mixes handles of different quantum systems, passed or read
+    from the kernel's globals and closures, or of an unpinned one."""
 
 
 _public_name(NoQuantumSystemError, QuantumSystemMismatchError)
@@ -158,31 +161,36 @@ def _readout_content(readout: Any) -> tuple[Any, ...]:
 # calibration the quantum system holds: quantum systems of one fingerprint are one quantum
 # system.
 def _fingerprint(target: _Description, layout: tuple[int, ...], calibration: Any) -> str:
+    def component(part: Any) -> Any:
+        if part is None:
+            return None
+        return type(part).__name__, tuple(map(_as_float, part._values))
+
     qudits = [
         (
             q.index,
-            q.frequency_hz,
-            q.anharmonicity_hz,
-            q.t1_us,
-            q.t2_star_us,
-            q.t2_echo_us,
-            q.thermal_population,
-            None if (drive := q.drive) is None else (type(drive).__name__, drive._values),
+            _as_float(q.frequency_hz),
+            _as_float(q.anharmonicity_hz),
+            _as_float(q.t1_us),
+            _as_float(q.t2_star_us),
+            _as_float(q.t2_echo_us),
+            _as_float(q.thermal_population),
+            component(q.drive),
             None
             if (readout := q.readout) is None
-            else (type(readout).__name__, _readout_content(readout)),
+            else (type(readout).__name__, tuple(map(_as_float, _readout_content(readout)))),
             q._calibrations._content,  # type: ignore[attr-defined]
         )
         for q in sorted(target.qudits.values(), key=lambda q: q.index)
     ]
     couplings = [
-        (c.qudits, c.strength_hz, c._calibrations._content)  # type: ignore[attr-defined]
+        (c.qudits, _as_float(c.strength_hz), c._calibrations._content)  # type: ignore[attr-defined]
         for c in target.couplings
     ]
-    residual_zz = [(x.qudits, x.rate_hz) for x in target.residual_zz]
+    residual_zz = [(x.qudits, _as_float(x.rate_hz)) for x in target.residual_zz]
     content: tuple[Any, ...] = (
         target.model,
-        target.clock_ghz,
+        _as_float(target.clock_ghz),
         qudits,
         couplings,
         residual_zz,
@@ -493,6 +501,10 @@ class QuantumSystem:
     # What a kernel whose qudits are runtime parameters depends on, made by
     # the first such kernel (_programs._structure).
     _structure: str | None = None
+    # The calibration definitions, as (name, text) pairs: part of what a
+    # compiled kernel that calls one reads (kernel/_definition_calls.py), so
+    # of the keys of its caches. Empty for a system without definitions.
+    _definitions_key: tuple[tuple[str, str], ...] = ()
 
     def __init__(
         self,

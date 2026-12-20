@@ -32,7 +32,8 @@ from mypy.nodes import (
     Statement,
     TupleExpr,
 )
-from mypy.plugin import Plugin
+from mypy.options import Options
+from mypy.plugin import Plugin, ReportConfigContext
 
 from . import ops
 from ._errors import _hide
@@ -85,6 +86,15 @@ def _bound(defs: list[Statement]) -> set[str]:
 
 
 class CudaqPulsePlugin(Plugin):
+    def __init__(self, options: Options) -> None:
+        super().__init__(options)
+        self._injected: set[str] = set()
+
+    def report_config_data(self, ctx: ReportConfigContext) -> bool:
+        # A recheck with cached dependencies skips get_additional_deps and
+        # loses the synthetic import. Invalidate only files we added it to.
+        return not ctx.is_check and ctx.id in self._injected
+
     def get_additional_deps(self, file: MypyFile) -> list[tuple[int, str, int]]:
         if file.fullname == _PACKAGE or file.fullname.startswith(_PACKAGE + "."):
             return []
@@ -101,6 +111,7 @@ class CudaqPulsePlugin(Plugin):
             imp.is_top_level = True
             file.defs.insert(anchor + 1, imp)
             file.imports.append(imp)
+            self._injected.add(file.fullname)
         return [(_PRIORITY, _OPS_MODULE, -1)]
 
 

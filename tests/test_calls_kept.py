@@ -265,41 +265,132 @@ ROUNDS_OF_ROUNDS = {
 @pytest.mark.parametrize("outer", (3, 4, 5, 1000))
 @pytest.mark.parametrize("shape", ROUNDS_OF_ROUNDS)
 def test_a_call_in_rounds_of_rounds_starts_no_earlier_than_time_zero(shape, outer, drives):
-    """Placed from the end under resource limits, the call of the last round
-    comes 8 cycles (16 with three lanes) earlier than placed from the
-    start, and so does the call of every round: the first would start
-    before time zero. The pass simulates the last rounds of each loop only;
-    a loop tells the loops around it where its operations start in the
-    rounds it left out, so the outer loop sees that start in the rounds it
-    leaves out itself, and the schedule placed from the start stands."""
+    """Placed from the end under resource limits, the calls of every round
+    take the lanes the schedule placed from the start frees in time: the
+    first round's call starts at time zero, not before it, the schedule
+    ends where the one placed from the start does, and it keeps the
+    limits. The pass simulates the last rounds of each loop only; a loop
+    tells the loops around it where its operations start in the rounds it
+    left out."""
     program = calls_in_rounds_of_rounds(outer, **ROUNDS_OF_ROUNDS[shape])
     module = native.MLIRPipeline().parse_to_module(program)
     module.schedule("alap_rcp", max_drives=drives, max_readouts=1)
-    text = module.print()
     module.run_passes(["pulse-verify"])
     forward = native.MLIRPipeline().parse_to_module(program)
     forward.schedule("rcp", max_drives=drives, max_readouts=1)
-    assert text == forward.print()
-    if outer <= 5:
-        module.run_passes(["pulse-expand-calls"])
-        assert _most_at_once(module, "drive") == drives
-        assert min(start for _, _, _, start, _ in module.events()) == 0
+    for scheduled in (module, forward):
+        scheduled.run_passes(["pulse-expand-calls"])
+    events = list(module.events())
+    assert min(start for _, _, _, start, _ in events) == 0
+    assert max(start + cycles for *_, start, cycles in events) == max(
+        start + cycles for *_, start, cycles in forward.events()
+    )
+    assert _most_at_once(module, "drive") <= drives
+    assert _most_at_once(module, "readout") <= 1
+
+
+# A function whose first drive, on its first line, starts at 100 and whose
+# second, on its other line, at 10: written in place, the pass meets the one
+# at 100 first.
+_LATE_FIRST = (
+    f"  func.func private @late_first(%x: {_D}, %xt: {_T}, %y: {_D}, %yt: {_T})"
+    f" -> ({_D}, {_T}, {_D}, {_T}) attributes {{pulse.length_cycles = 110 : i64, {_TIMED}}} {{\n"
+    + _square("", 10)
+    + f"    %x1, %xt1 = pulse.drive %x, %w, %xt {_at(100, 10)} : {_DRIVES}\n"
+    f"    %y1, %yt1 = pulse.drive %y, %w, %yt {_at(10, 10)} : {_DRIVES}\n"
+    f"    return %x1, %xt1, %y1, %yt1 : {_D}, {_T}, {_D}, {_T}\n  }}\n"
+)
+
+
+def _late_first_program(called: bool) -> str:
+    """A drive of 5 cycles on line z, then late_first on lines x and y,
+    called or written in place, then a drive of 10 cycles on z."""
+    if called:
+        body = (
+            f"    %c:4 = pulse.call @late_first(%x, %xt, %y, %yt)"
+            f" : ({_D}, {_T}, {_D}, {_T}) -> ({_D}, {_T}, {_D}, {_T})\n"
+        )
+    else:
+        body = (
+            "    %n100 = arith.constant 100 : i64\n"
+            "    %d100 = pulse.duration_from_int %n100 : (i64) -> !pulse.duration\n"
+            "    %n10 = arith.constant 10 : i64\n"
+            "    %d10 = pulse.duration_from_int %n10 : (i64) -> !pulse.duration\n"
+            f"    %xw = pulse.wait %x, %d100 : ({_D}, !pulse.duration) -> {_D}\n"
+            f"    %x1, %xt1 = pulse.drive %xw, %w, %xt : {_DRIVES}\n"
+            f"    %yw = pulse.wait %y, %d10 : ({_D}, !pulse.duration) -> {_D}\n"
+            f"    %y1, %yt1 = pulse.drive %yw, %w, %yt : {_DRIVES}\n"
+        )
+    return (
+        "module attributes {pulse.control_system = #pulse.control_system<"
+        "clock_period_fs = 1000000, lines = ["
+        + ", ".join(f"#pulse.line<drive, qudits = [{q}], controller = 0>" for q in range(3))
+        + "]>} {\n"
+        + (_LATE_FIRST if called else "")
+        + "  func.func @kernel() {\n"
+        + "".join(
+            f"    %q{q} = pulse.qudit_alloc {{qudit = {q} : i64}} : !pulse.qudit\n"
+            for q in range(3)
+        )
+        + f"    %lz, %lzt = pulse.get_drive_line %q0 : (!pulse.qudit) -> ({_D}, {_T})\n"
+        f"    %x, %xt = pulse.get_drive_line %q1 : (!pulse.qudit) -> ({_D}, {_T})\n"
+        f"    %y, %yt = pulse.get_drive_line %q2 : (!pulse.qudit) -> ({_D}, {_T})\n"
+        + _square("5", 5)
+        + _square("", 10)
+        + f"    %z1, %zt1 = pulse.drive %lz, %w5, %lzt : {_DRIVES}\n"
+        + body
+        + f"    %z2, %zt2 = pulse.drive %z1, %w, %zt1 : {_DRIVES}\n"
+        "    return\n  }\n}\n"
+    )
+
+
+def test_a_call_takes_its_lanes_in_the_order_of_its_body():
+    """On two drive lanes, the drive on z leaves one lane free from 5 and
+    the other from 0. Written in place, late_first's drive at 100 (first in
+    its body) takes the lane freed last, the one free from 5, and its drive
+    at 10 the other: both lanes are taken until 20 at least, so the second
+    drive on z, ready at 5, starts at 20. The call takes its lanes as its
+    body written in place does; taking them in the order of their starts,
+    the drive at 10 would take the lane free from 5 and the one at 100 that
+    lane again, leaving the other free for the drive on z at 5. (From the
+    start only: placed from the end, the waits written in place before
+    late_first's drives stretch, and the call's drives keep their
+    distances.)"""
+    events = {}
+    for called in (True, False):
+        module = native.MLIRPipeline().parse_to_module(_late_first_program(called))
+        module.schedule("rcp", max_drives=2, max_readouts=1)
+        module.run_passes(["pulse-verify", "pulse-expand-calls"])
+        # The drives: written in place, the waits before late_first's
+        # drives are events of their own.
+        events[called] = sorted(e for e in module.events() if e[0] == "drive")
+    assert events[True] == events[False]
+    assert [e[3] for e in events[True] if e[2] == 0] == [0, 20]
 
 
 def test_the_pass_fails_rather_than_write_a_start_before_time_zero(monkeypatch):
-    """With the test hook the inner loop tells the outer one nothing, as
-    before: the first call would be written at -8. The pass fails."""
+    """A random program (seed 228 of the scheduler fuzz) whose rounds placed
+    from the end under alap_rcp would start an operation before time zero
+    in a round the inner loop left out; the inner loop tells the outer one
+    where its operations start there, and the pass keeps the schedule
+    placed from the start. With the test hook the inner loop tells the
+    outer one nothing: the start would be written at -956, and the pass
+    fails."""
+    from tests.test_skip_walk_agree import program
+
+    text, cases = program(228)
+    limits = dict(cases)["alap_rcp"]
     monkeypatch.setenv("CUDAQ_PULSE_TEST_FORGET_SKIPPED_STARTS", "1")
-    module = native.MLIRPipeline().parse_to_module(calls_in_rounds_of_rounds(4))
+    module = native.MLIRPipeline().parse_to_module(text)
     with pytest.raises(
         RuntimeError,
-        match="the schedule pass placed this operation before time zero: start -8; the schedule "
-        "that starts every operation as late as possible does not fit here",
+        match="the schedule pass placed this operation before time zero: start -956; the "
+        "schedule that starts every operation as late as possible does not fit here",
     ):
-        module.schedule("alap_rcp", max_drives=2, max_readouts=1)
+        module.schedule("alap_rcp", **limits)
     monkeypatch.delenv("CUDAQ_PULSE_TEST_FORGET_SKIPPED_STARTS")
-    module = native.MLIRPipeline().parse_to_module(calls_in_rounds_of_rounds(4))
-    module.schedule("alap_rcp", max_drives=2, max_readouts=1)
+    module = native.MLIRPipeline().parse_to_module(text)
+    module.schedule("alap_rcp", **limits)
     module.run_passes(["pulse-verify"])
 
 

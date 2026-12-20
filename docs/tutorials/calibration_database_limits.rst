@@ -196,22 +196,22 @@ controller cycle 1 is off the grid:
 .. code-block:: text
    :class: output
 
-   drive 0 0 16
-   drive 0 16 40
+   drive 0 2 16
+   drive 0 18 40
 
-The call of ``late`` runs a copy scheduled again for the grid: its drive
-starts as early as its line allows, at cycle 0, so the copy lasts 16
-cycles, and ``x`` starts at cycle 16, on the grid. A copy keeps the order
-of each line's operations, not a gap its writer left without a wait.
+The call of ``late`` runs a copy scheduled again for the grid. A copy
+starts each line no earlier than its first operation is written: the
+drive written at cycle 1 starts at the next step of the grid, cycle 2, so
+the copy lasts 18 cycles, and ``x`` starts at cycle 18, on the grid. Each
+line keeps the order of its operations. A gap between two operations of a
+line with no wait in it may close, as it does written out in place.
 
-Written as a kernel, the same gate states its gap as a wait of one cycle,
-and a wait is kept: the 1 GHz controller cannot wait one cycle of the
-2 GHz clock, so loading the shot there is refused, and names the fix:
+Written as a kernel, the same gate states its gap as a wait of one cycle.
+The 1 GHz controller cannot wait one cycle of the 2 GHz clock, so the
+wait lasts the whole timestep that covers it, 2 cycles, in place as in a
+copy, and the drives are the ones above:
 
 .. code-block:: python
-
-   from cudaq_pulse.controller import ControllerLimitError
-
 
    @pulse.kernel
    def late(amplitude: float, q: Qudit):
@@ -223,26 +223,36 @@ and a wait is kept: the 1 GHz controller cannot wait one cycle of the
    waited = device.replace(
        mlir_definitions={**device.mlir_definitions, "late": late}
    )
-   try:
-       pulse.load(
-           LATE,
-           entry="shot",
-           qudits=waited.qudits[:2],
-           control_system=one_controller(1.0),
-           schedule="asap",
-           values={"amp": 0.25},
-       )
-   except ControllerLimitError as error:
-       print("isn't a whole number of timesteps" in str(error))
+   kept = pulse.load(
+       LATE,
+       entry="shot",
+       qudits=waited.qudits[:2],
+       control_system=one_controller(1.0),
+       schedule="asap",
+       values={"amp": 0.25},
+   )
+
+
+   def drives(program):
+       return [
+           (e.qudit, e.start_cycles, e.duration_cycles)
+           for e in program.schedule
+           if e.kind == "drive"
+       ]
+
+
+   print(drives(kept))
+   print(drives(kept) == drives(load(LATE, one_controller(1.0))))
 
 .. code-block:: text
    :class: output
 
+   [(0, 2, 16), (0, 18, 40)]
    True
 
-A gap left unwaited, as the text above leaves it, is one a copy may move;
-a wait is a length the gate asks for, and every controller that runs the
-gate must keep it.
+The text and the kernel say the same thing, that the drive starts no
+earlier than cycle 1, and every controller that runs the gate keeps it,
+on its own grid.
 
 Where the copies are
 --------------------

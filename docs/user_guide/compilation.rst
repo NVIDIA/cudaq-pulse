@@ -144,11 +144,12 @@ reading ``returned`` then raises ``ExecutionError`` naming the measurement.
 Quantum systems
 ---------------
 
-A kernel runs on the quantum system of the qudit handles it is called with; see
+A kernel runs on the quantum system of the qudit handles it is called with, or of
+the handles it reads from its globals and closures; see :doc:`kernels` and
 :doc:`quantum_systems`. One kernel serves every quantum system it is called with, each with
-its own specializations. A call without handles raises ``NoQuantumSystemError``,
-unless the kernel is compiled for one quantum system (``quantum_system=`` below); the
-process quantum system is never used for it. Qudit frequencies and the pulse clock
+its own specializations. A call without handles, to a kernel that reads none, raises
+``NoQuantumSystemError``, unless the kernel is compiled for one quantum system
+(``quantum_system=`` below); the process quantum system is never used for it. Qudit frequencies and the pulse clock
 come from the quantum system.
 
 Caching and Python semantics
@@ -251,7 +252,7 @@ the kernel's own arguments.
 choose which.
 
 .. themed-figure:: figures/schedule_policies.svg
-   :alt: Four timelines of one kernel on the drive lines of D1, D2 and D3: an X pulse on D1, one on D2 and two on D3, then a sync of the three lines. asap: D1 at 0 ns, D2 at 0 ns, D3 at 0 and 40 ns, done at 80 ns; alap: D1 at 40 ns, D2 at 40 ns, D3 at 0 and 40 ns, done at 80 ns; rcp: D1 at 0 ns, D2 at 0 ns, D3 at 40 and 80 ns, done at 120 ns; alap_rcp: D1 at 0 ns, D2 at 40 ns, D3 at 40 and 80 ns, done at 120 ns. asap and alap drive 3 lines at once; rcp and alap_rcp never more than 2. Each pulse's Q quadrature is drawn dashed where it is large enough.
+   :alt: Four timelines of one kernel on the drive lines of D1, D2 and D3: an X pulse on D1, one on D2 and two on D3, then a sync of the three lines. asap: D1 at 0 ns, D2 at 0 ns, D3 at 0 and 40 ns, done at 80 ns; alap: D1 at 40 ns, D2 at 40 ns, D3 at 0 and 40 ns, done at 80 ns; rcp: D1 at 0 ns, D2 at 0 ns, D3 at 40 and 80 ns, done at 120 ns; alap_rcp: D1 at 40 ns, D2 at 80 ns, D3 at 40 and 80 ns, done at 120 ns. asap and alap drive 3 lines at once; rcp and alap_rcp never more than 2. Each pulse's Q quadrature is drawn dashed where it is large enough.
    :width: 100%
 
    The four policies on one kernel: an X pulse on D1, one on D2 and two on
@@ -264,8 +265,10 @@ choose which.
    program order and never move a later one ahead of an earlier one, so
    here D1 and D2 take both lanes first and D3's pulses wait, though an
    order starting with D3 would end at 80 ns.
-   ``alap_rcp`` hands out lanes from the end in reverse program order, so
-   D1 here gets the first slot. Dashed blue is a pulse's Q quadrature.
+   ``alap_rcp`` hands out lanes from the end in reverse program order, each
+   pulse taking the lane that frees soonest after it of those free then:
+   D3's two pulses keep one lane, D2 ends at the sync on the other, and D1
+   takes that lane before D2. Dashed blue is a pulse's Q quadrature.
 
 .. _idle-replacement:
 
@@ -1181,9 +1184,13 @@ definition serves every controller:
   ``"alap_rcp"``, its lanes) allow, named after the definition and the grid
   of each line argument (``@cx.grid12.5``; the limits' part, below, follows
   under limits) and stating ``pulse.line_grids``. The copy keeps the order
-  each line gives its operations, but not a gap its writer left without a
-  wait. It is made once per set of grids and shared by every call that
-  needs it, and the definition itself is not changed.
+  each line gives its operations and starts each line no earlier than its
+  first operation is written, rounded up to the line's grid. A gap between
+  two operations of a line with no wait in it may close, as it does written
+  out in place. A wait of a constant length lasts the whole timesteps of
+  its line that cover it, in place as in a copy (a wait of 1 cycle on a
+  grid of 2 lasts 2). It is made once per set of grids and shared by every
+  call that needs it, and the definition itself is not changed.
 - A sync of lines on different grids is placed on their common grid, as one
   written in place is, so a call hands those lines on there.
 - In a branch on readouts a call waits, line by line, until their outcomes

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .._device import Qudit
+from .._device import QuantumSystemMismatchError, Qudit
 from .._errors import InternalError, _hide
 from ._emitter import _ACQUIRES
 from .ir_builder import CompilationError, IRValue
@@ -54,10 +54,12 @@ def qudit_ref(emitter: Any, fname: str, value: Any, place: int = 1) -> IRValue |
             code="wrong_argument",
         )
     if value.quantum_system.fingerprint != target.fingerprint:
-        raise CompilationError(
-            f"{where}, and the kernel compiles for {target.name}",
-            code="wrong_argument",
-            fix=f"take the handle from {target.name}",
+        # Handles of two quantum systems in one call, as two passed handles
+        # of two quantum systems would be.
+        raise QuantumSystemMismatchError(
+            f"{where}, and the kernel compiles for {target.name}: take the handle from "
+            f"{target.name}, or pass handles of {value.quantum_system.name} (or compile "
+            "for it)"
         )
     if _bound_at_call(emitter):
         raise CompilationError(f"{where}, and the kernel {_BOUND}", code="wrong_argument")

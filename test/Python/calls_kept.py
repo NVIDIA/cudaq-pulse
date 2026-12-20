@@ -25,6 +25,7 @@
 #   test_a_lane_a_call_holds_itself_is_not_one_it_waits_for
 #   test_the_operations_of_a_called_function_are_numbered_by_its_line_arguments
 
+import re
 import subprocess
 
 from cudaq_pulse._native import _cudaq_pulse_native as native
@@ -392,7 +393,23 @@ RZ = (
 )
 
 
-def rounds_of_x_and_rz(rounds: int) -> str:
+def rounds_of_x_and_rz(rounds: int, by_hand: bool = False) -> str:
+    """Each round an x and an rz on one qudit, and an rz on a tone whose line
+    the loop leaves alone; *by_hand*: the two changes written in place."""
+    if by_hand:
+        z = (
+            "      %p = arith.constant 0.5 : f64\n"
+            f"      %zt = pulse.shift_phase %x#1, %p : {_T}, f64 -> {_T}\n"
+            f"      %yt = pulse.shift_phase %mt, %p : {_T}, f64 -> {_T}\n"
+            f"      scf.yield %x#0, %zt, %m, %yt : {_D}, {_T}, {_D}, {_T}\n"
+        )
+    else:
+        z = (
+            f"      %z:2 = pulse.call @rz(%x#0, %x#1) : ({_D}, {_T}) -> ({_D}, {_T})\n"
+            # A change on a tone whose line the loop leaves alone.
+            f"      %y:2 = pulse.call @rz(%m, %mt) : ({_D}, {_T}) -> ({_D}, {_T})\n"
+            f"      scf.yield %z#0, %z#1, %y#0, %y#1 : {_D}, {_T}, {_D}, {_T}\n"
+        )
     return (
         "module {\n" + X40 + RZ + "  func.func @kernel(%q: !pulse.qudit, %other: !pulse.qudit) {\n"
         f"    %a, %at = pulse.get_drive_line %q : (!pulse.qudit) -> ({_D}, {_T})\n"
@@ -402,26 +419,33 @@ def rounds_of_x_and_rz(rounds: int) -> str:
         f"    %out:4 = scf.for %i = %c0 to %cn step %c1 iter_args(%l = %a, %lt = %at, %m = %b,"
         f" %mt = %bt) -> ({_D}, {_T}, {_D}, {_T}) {{\n"
         f"      %x:2 = pulse.call @x(%l, %lt) : ({_D}, {_T}) -> ({_D}, {_T})\n"
-        f"      %z:2 = pulse.call @rz(%x#0, %x#1) : ({_D}, {_T}) -> ({_D}, {_T})\n"
-        # A change on a tone whose line the loop leaves alone.
-        f"      %y:2 = pulse.call @rz(%m, %mt) : ({_D}, {_T}) -> ({_D}, {_T})\n"
-        f"      scf.yield %z#0, %z#1, %y#0, %y#1 : {_D}, {_T}, {_D}, {_T}\n"
-        "    }\n    return\n  }\n}\n"
+        + z
+        + "    }\n    return\n  }\n}\n"
     )
 
 
-# A function that only changes a tone lasts no time. Its call starts where
-# the tone is free: after the pulse before it on that tone, in every round;
-# and no later than what follows it on the tone. The loop is kept rolled
-# whatever its number of rounds (the module of 4000 rounds is less than 16
-# characters longer than that of 5), also with a call whose tone the rounds
-# do not move.
+def changes(text: str) -> list[tuple[str, str]]:
+    """Each tone change of the kernel of *text*, scheduled, and where it is
+    placed."""
+    kernel = text[text.index("func.func @kernel(") :]
+    return re.findall(r"pulse\.(shift_phase|set_phase) [^<]*<\{(.*?)\}>", kernel)
+
+
+# A function that only changes a tone lasts no time. Its call is written in
+# place before the schedule, and its change placed as the same change
+# written there is: after the pulse before it on that tone, in every round.
+# The loop is kept rolled whatever its number of rounds (the module of 4000
+# rounds is less than 16 characters longer than that of 5), also with a
+# change whose tone the rounds do not move.
 for policy in POLICIES:
     texts = {rounds: scheduled(rounds_of_x_and_rz(rounds), policy) for rounds in (5, 4000)}
     print(f"// CASE: a call that only changes a tone policy={policy}")
     print(f"kept rolled at 4000 rounds: {len(texts[4000]) < len(texts[5]) + 16}")
     for rounds, text in texts.items():
+        hand = scheduled(rounds_of_x_and_rz(rounds, by_hand=True), policy)
         print(f"// rounds={rounds} policy={policy}")
+        print(f"changes placed as written by hand: {changes(text) == changes(hand)}")
+        print(f"first change: {changes(text)[0][1]}")
         print(text)
 
 # A function that changes its second tone and hands both lines on untouched.
@@ -434,10 +458,25 @@ PHASE_OF_THE_SECOND = (
 )
 
 
-def rounds_that_do_not_move_a_call(rounds: int) -> str:
+def rounds_that_do_not_move_a_call(rounds: int, by_hand: bool = False) -> str:
     """Each round changes, through a call, a tone that nothing drives on,
     drives the other line, and syncs the two lines: every line moves by the
-    round, and the call that waits for the tone alone does not."""
+    round. *by_hand*: the change written in place."""
+    if by_hand:
+        z = (
+            "      %p = arith.constant 0.5 : f64\n"
+            f"      %bt1 = pulse.set_phase %mt, %p : {_T}, f64 -> {_T}\n"
+            f"      %x:2 = pulse.call @x(%l, %lt) : ({_D}, {_T}) -> ({_D}, {_T})\n"
+            f"      %s:2 = pulse.sync %x#0, %m : {_D}, {_D} -> {_D}, {_D}\n"
+            f"      scf.yield %s#0, %x#1, %s#1, %bt1 : {_LINES}\n"
+        )
+    else:
+        z = (
+            f"      %z:4 = pulse.call @pz(%l, %lt, %m, %mt) : ({_LINES}) -> ({_LINES})\n"
+            f"      %x:2 = pulse.call @x(%z#0, %z#1) : ({_D}, {_T}) -> ({_D}, {_T})\n"
+            f"      %s:2 = pulse.sync %x#0, %z#2 : {_D}, {_D} -> {_D}, {_D}\n"
+            f"      scf.yield %s#0, %x#1, %s#1, %z#3 : {_LINES}\n"
+        )
     return (
         "module {\n"
         + X40
@@ -448,19 +487,14 @@ def rounds_that_do_not_move_a_call(rounds: int) -> str:
         "    %c0 = arith.constant 0 : index\n    %c1 = arith.constant 1 : index\n"
         f"    %cn = arith.constant {rounds} : index\n"
         f"    %out:4 = scf.for %i = %c0 to %cn step %c1 iter_args(%l = %a, %lt = %at, %m = %b,"
-        f" %mt = %bt) -> ({_LINES}) {{\n"
-        f"      %z:4 = pulse.call @pz(%l, %lt, %m, %mt) : ({_LINES}) -> ({_LINES})\n"
-        f"      %x:2 = pulse.call @x(%z#0, %z#1) : ({_D}, {_T}) -> ({_D}, {_T})\n"
-        f"      %s:2 = pulse.sync %x#0, %z#2 : {_D}, {_D} -> {_D}, {_D}\n"
-        f"      scf.yield %s#0, %x#1, %s#1, %z#3 : {_LINES}\n"
-        "    }\n    return\n  }\n}\n"
+        f" %mt = %bt) -> ({_LINES}) {{\n" + z + "    }\n    return\n  }\n}\n"
     )
 
 
-# A call that waits only for a tone the rounds leave alone starts at the
-# same cycle in every round, while the lines of the loop move by the round.
-# The loop is kept rolled, with each call written once, whatever its number
-# of rounds.
+# A call that changes only a tone is written in place, and its change placed
+# where the tone's line is in the program, as the change written there is:
+# it moves with the line, synced by the round. The loop is kept rolled, with
+# the other call written once, whatever its number of rounds.
 for policy in POLICIES:
     texts = {
         rounds: scheduled(rounds_that_do_not_move_a_call(rounds), policy) for rounds in (7, 4000)
@@ -468,7 +502,9 @@ for policy in POLICIES:
     print(f"// CASE: a call the rounds do not move policy={policy}")
     print(f"kept rolled at 4000 rounds: {len(texts[4000]) < len(texts[7]) + 16}")
     for rounds, text in texts.items():
+        hand = scheduled(rounds_that_do_not_move_a_call(rounds, by_hand=True), policy)
         print(f"// rounds={rounds} policy={policy}")
+        print(f"changes placed as written by hand: {changes(text) == changes(hand)}")
         print(text)
 
 
@@ -721,177 +757,153 @@ print("// END")
 # CHECK-LABEL: // CASE: a call that only changes a tone policy=asap
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=5 policy=asap
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=asap
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // CASE: a call that only changes a tone policy=alap
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=5 policy=alap
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=alap
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // CASE: a call that only changes a tone policy=rcp
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=5 policy=rcp
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=rcp
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // CASE: a call that only changes a tone policy=alap_rcp
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=5 policy=alap_rcp
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=alap_rcp
+# CHECK-NEXT:  changes placed as written by hand: True
+# CHECK-NEXT:  first change: {{.*}}period_cycles = array<i64: 40>, start_cycles = 40 : i64
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 40>, start_cycles = 40 : i64}>
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @rz({{[^)]*}}) {{<\{[^}]*}}period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 
 # CHECK-LABEL: // CASE: a call the rounds do not move policy=asap
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=7 policy=asap
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=asap
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // CASE: a call the rounds do not move policy=alap
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=7 policy=alap
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=alap
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // CASE: a call the rounds do not move policy=rcp
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=7 policy=rcp
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=rcp
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // CASE: a call the rounds do not move policy=alap_rcp
 # CHECK-NEXT:  kept rolled at 4000 rounds: True
 # CHECK-LABEL: // rounds=7 policy=alap_rcp
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK-LABEL: // rounds=4000 policy=alap_rcp
+# CHECK-NEXT:  changes placed as written by hand: True
 # CHECK-LABEL: func.func @kernel(
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       scf.for
-# CHECK-NOT:   {{pulse.call @|scf.for}}
-# CHECK:       pulse.call @pz({{[^)]*}}) <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>
 # CHECK-NOT:   {{pulse.call @|scf.for}}
 # CHECK:       pulse.call @x({{[^)]*}}) <{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 0 : i64}>
 # CHECK-NOT:   {{pulse.call @|scf.for}}

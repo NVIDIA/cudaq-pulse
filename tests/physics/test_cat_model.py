@@ -566,3 +566,33 @@ def test_a_coupling_on_all_the_time_needs_both_its_qudits_in_the_program():
     system = _cat(strength_hz=1.0e5)
     with pytest.raises(pulse.UnsupportedError, match="give qudit 1 a line in the program"):
         pulse.simulate(_displace, system.qudit("C0"), 0.5)
+
+
+@pytest.mark.parametrize("dt_ns", [None, 0.025])
+def test_the_buffer_left_out_keeps_what_the_simulation_found_of_its_step(dt_ns, monkeypatch):
+    """The elimination asks for the default step to compare a given one
+    with: whether a step was given stays that of the call, not of that
+    question."""
+    from cudaq_pulse.quantum_systems import _cat_eliminated
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    seen = []
+    evolve = _cat_eliminated._evolve
+
+    def watched(*args, **kwargs):
+        seen.append(simulate_module._FOUND.dt_given)
+        return evolve(*args, **kwargs)
+
+    monkeypatch.setattr(_cat_eliminated, "_evolve", watched)
+    qs = _cat(photons=2.0, buffer="eliminated", levels=(8, 3))
+    kwargs = {} if dt_ns is None else {"dt_ns": dt_ns}
+    pulse.simulate(
+        _hold,
+        qs.qudit("C0"),
+        qs.qudit("B0"),
+        1.0,
+        -2.0 * _G2_HZ / _DRIVE_HZ,
+        20 * pulse.ns,
+        **kwargs,
+    )
+    assert seen == [dt_ns is not None]

@@ -149,7 +149,11 @@ def from_another_system(q):
 
 
 def test_a_handle_of_another_quantum_system_is_refused():
-    with pytest.raises(pulse.CompilationError, match=r"qudit 1 of ladder:4, and the kernel"):
+    with pytest.raises(
+        pulse.QuantumSystemMismatchError,
+        match=r"qudit 1 of ladder:4, and the kernel compiles for ladder:\d+: take the handle "
+        r"from ladder:\d+, or pass handles of ladder:4",
+    ):
         pulse.compile(from_another_system).lower(Q[0])
 
 
@@ -251,7 +255,7 @@ def test_a_handle_of_another_system_in_a_coupling_line_is_refused_by_place():
         drive(get_coupling_line(s, elsewhere), square(40, 0.1))
 
     with pytest.raises(
-        pulse.CompilationError,
+        pulse.QuantumSystemMismatchError,
         match=r"get_coupling_line\(\): argument 2 is qudit 1 of handles-coupled-elsewhere, "
         r"and the kernel compiles for handles-coupled",
     ):

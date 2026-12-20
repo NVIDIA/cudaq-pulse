@@ -9,6 +9,7 @@
 #include "cudaq-pulse/Dialect/Pulse/OneLineSyncs.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
@@ -26,6 +27,7 @@
 #include "mlir/Parser/Parser.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <initializer_list>
 #include <map>
 #include <optional>
@@ -469,7 +471,8 @@ public:
     std::optional<int64_t> stated = call.getDurationCycles();
     if (!stated)
       return;
-    auto runs = source.lookupSymbol<mlir::func::FuncOp>(call.getCallee());
+    auto runs =
+        source.lookupSymbol<mlir::func::FuncOp>(call.getCalleeAttr().getAttr());
     auto length =
         runs ? runs->getAttrOfType<mlir::IntegerAttr>(pulse::kLengthCyclesAttr)
              : mlir::IntegerAttr();
@@ -622,7 +625,8 @@ public:
         std::string name = call.getCallee().str();
         if (!kept.insert(name).second)
           return;
-        auto callee = symbols.lookup<mlir::func::FuncOp>(name);
+        auto callee =
+            symbols.lookup<mlir::func::FuncOp>(call.getCalleeAttr().getAttr());
         if (!callee || callee.isDeclaration())
           throw std::invalid_argument("load: " + caller + " calls " + name +
                                       ", which the module does not define");
@@ -954,10 +958,15 @@ public:
     // Only a call the loader writes out names the call a pulse came from
     // (pulse::expandCallsMarked): a pulse.from_call the module writes is
     // not read.
-    if ((*source)->hasAttr(pulse::kCouplingLinesAttr)) [[unlikely]]
-      main.walk([](pulse::DriveBasebandOp baseband) {
-        baseband->removeAttr(pulse::kFromCallAttr);
+    if ((*source)->hasAttr(pulse::kCouplingLinesAttr)) [[unlikely]] {
+      mlir::StringAttr fromCall;
+      main.walk([&](pulse::DriveBasebandOp baseband) {
+        if (!fromCall)
+          fromCall =
+              mlir::StringAttr::get(main.getContext(), pulse::kFromCallAttr);
+        baseband->removeAttr(fromCall);
       });
+    }
     // What the calls wrote starts a call's start later, each level adding
     // its own: it is held to the range again.
     bool keepsCalls = false, wrote = false, written = false;
@@ -995,6 +1004,7 @@ public:
     // function is known to be valid; nothing else makes one.
     llvm::SmallVector<mlir::Operation *> joins;
     mlir::Dialect *own = &controlSystem.getDialect();
+    mlir::StringAttr deviceName;
     main.walk([&](mlir::Operation *op) {
       mlir::Dialect *dialect = op->getDialect();
       if (dialect == own)
@@ -1024,7 +1034,9 @@ public:
               "load: " + entry + " gets link " +
               std::to_string(stated.getInt()) +
               ", which none of the module's classical functions travels on");
-        op->setAttr("device", builder_.getI64IntegerAttr(device->second));
+        if (!deviceName)
+          deviceName = builder_.getStringAttr("device");
+        op->setAttr(deviceName, builder_.getI64IntegerAttr(device->second));
       }
     });
     mlir::NamedAttrList kept;
@@ -1055,13 +1067,16 @@ public:
     main.walk([&](mlir::Operation *op) {
       if (op == main.getOperation())
         return;
-      // Read once: an operation that keeps some in its properties builds
-      // the list each time. One without attributes has none to drop.
-      llvm::ArrayRef<mlir::NamedAttribute> stated = op->getAttrs();
+      // An operation's own attributes are all kept: only those beside
+      // them are read (an operation that keeps its own in its properties
+      // would build the whole list each time), and set again only when one
+      // is dropped. One without them has none to drop.
+      mlir::DictionaryAttr stated = op->getDiscardableAttrDictionary();
       if (stated.empty())
         return;
       llvm::ArrayRef<mlir::StringAttr> own = op->getName().getAttributeNames();
       mlir::NamedAttrList attributes;
+      bool dropped = false;
       for (mlir::NamedAttribute attribute : stated)
         if ((attribute.getName().getValue().starts_with("pulse.") &&
              !(coupled && isToneMark(attribute.getName().getValue()))) ||
@@ -1073,7 +1088,10 @@ public:
             (attribute.getName().getValue().starts_with("simulation.") &&
              mlir::isa<simulation::ExpectationOp>(op)))
           attributes.append(attribute);
-      op->setAttrs(attributes);
+        else
+          dropped = true;
+      if (dropped)
+        op->setDiscardableAttrs(attributes.getDictionary(op->getContext()));
     });
     // Attributes on the arguments and results are another compiler's too.
     main.removeArgAttrsAttr();
@@ -1232,8 +1250,10 @@ private:
   }
   /// Whether `value` reaches a length: the length of a wait or of a
   /// waveform, through the numbers computed from it and the arguments of
-  /// the functions its calls run in `module`.
-  static bool setsLength(mlir::Value value, mlir::ModuleOp module) {
+  /// the functions its calls run in `module`. With `widthOnly`, only the
+  /// length of a waveform counts: not a wait's, nor a loop's trips.
+  static bool setsLength(mlir::Value value, mlir::ModuleOp module,
+                         bool widthOnly = false) {
     // A waveform's numbers after the first that set no length: as
     // PulseModule::parameter_roles reads them.
     static const llvm::StringMap<llvm::SmallVector<unsigned, 2>> amplitudes = {
@@ -1251,8 +1271,12 @@ private:
       for (mlir::OpOperand &use : next.getUses()) {
         mlir::Operation *user = use.getOwner();
         llvm::StringRef name = user->getName().getStringRef();
-        if (mlir::isa<pulse::WaitOp>(user) || name == "pulse.duration_from_int")
-          return true;
+        if (mlir::isa<pulse::WaitOp>(user) ||
+            name == "pulse.duration_from_int") {
+          if (!widthOnly)
+            return true;
+          continue;
+        }
         if (user->getNumResults() == 1 &&
             mlir::isa<pulse::WaveformType>(user->getResult(0).getType())) {
           // Its place among the operands that are numbers.
@@ -1269,8 +1293,8 @@ private:
           continue;
         }
         if (auto call = mlir::dyn_cast<pulse::CallOp>(user)) {
-          auto callee =
-              module.lookupSymbol<mlir::func::FuncOp>(call.getCallee());
+          auto callee = module.lookupSymbol<mlir::func::FuncOp>(
+              call.getCalleeAttr().getAttr());
           if (callee && !callee.isDeclaration() &&
               use.getOperandNumber() < callee.getNumArguments())
             open.push_back(callee.getArgument(use.getOperandNumber()));
@@ -1282,8 +1306,11 @@ private:
         unsigned number = use.getOperandNumber();
         if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(user)) {
           unsigned control = loop.getNumControlOperands();
-          if (number < control)
-            return true;
+          if (number < control) {
+            if (!widthOnly)
+              return true;
+            continue;
+          }
           open.push_back(loop.getRegionIterArgs()[number - control]);
           open.push_back(loop.getResult(number - control));
           continue;
@@ -1341,6 +1368,30 @@ private:
         kept.push_back(builder.getStringAttr(name));
         continue;
       }
+      // A length is a whole number of cycles up to 2**53, as a kernel's
+      // call takes it: a wait's from 0, as load took it before, and a
+      // waveform's width from 1. An f64 sets a wait; an i64 may set either,
+      // or a loop's trips, and is looked up only when out of a width's
+      // range.
+      constexpr double kMaxCycles = 9007199254740992.0; // 2**53
+      const double number =
+          whole ? static_cast<double>(value.whole) : value.number;
+      const bool width = whole && (number < 1 || number > kMaxCycles) &&
+                         setsLength(argument, module, /*widthOnly=*/true);
+      if ((!whole && !(std::isfinite(number) && std::trunc(number) == number &&
+                       number >= 0 && number <= kMaxCycles)) ||
+          width) [[unlikely]] {
+        llvm::SmallString<24> text;
+        if (whole)
+          text = std::to_string(value.whole);
+        else
+          llvm::APFloat(number).toString(text);
+        throw std::invalid_argument("load: the value " + name +
+                                    " sets a length, a whole number of "
+                                    "cycles from " +
+                                    (width ? "1" : "0") + " to 2**53, got " +
+                                    std::string(text.str()));
+      }
       mlir::Value constant =
           whole ? mlir::Value(mlir::arith::ConstantIntOp::create(
                       builder, main.getLoc(), value.whole, 64))
@@ -1371,8 +1422,10 @@ public:
     if (wrote)
       foldLengths(main);
     refuseRunTimeLengths(main, entry);
-    if (!kept)
-      main.walk([](mlir::Operation *op) { op->removeAttr(kValueOfAttr); });
+    if (!kept) {
+      auto valueOf = mlir::StringAttr::get(main.getContext(), kValueOfAttr);
+      main.walk([&](mlir::Operation *op) { op->removeAttr(valueOf); });
+    }
   }
 
   /// The calls of `main`, and of the functions they run, kept beside it to
@@ -1394,6 +1447,12 @@ public:
   /// branch is refused. Once the calls are placed, the numbers go back to
   /// being the copy's arguments (restoreArguments), so a call written out
   /// reads what it passes, as the function as written would.
+  /// setsLength, for a kernel's call of a definition (loader::setsLength).
+  static bool setsLengthOf(mlir::Value value, mlir::ModuleOp module,
+                           bool widthOnly) {
+    return setsLength(value, module, widthOnly);
+  }
+
   [[gnu::cold, gnu::noinline]] static void
   retimeCalled(mlir::ModuleOp module, mlir::func::FuncOp main, bool always) {
     Copies copies;
@@ -1477,7 +1536,8 @@ public:
                    const std::string &entry) {
     mlir::SymbolTable symbols(module);
     main.walk([&](pulse::CallOp call) {
-      auto runs = symbols.lookup<mlir::func::FuncOp>(call.getCallee());
+      auto runs =
+          symbols.lookup<mlir::func::FuncOp>(call.getCalleeAttr().getAttr());
       if (!runs || !call.getStartCycles())
         return;
       auto length =
@@ -2516,6 +2576,15 @@ function(mlir::OwningOpRef<mlir::ModuleOp> module, PyObject *entry,
                                    copies);
 }
 
+bool setsLength(mlir::Value value, mlir::ModuleOp module, bool widthOnly) {
+  return Loader::setsLengthOf(value, module, widthOnly);
+}
+
+void retimeCalls(mlir::ModuleOp module) {
+  if (auto main = module.lookupSymbol<mlir::func::FuncOp>("main"))
+    Loader::retimeCalled(module, main, /*always=*/true);
+}
+
 bool writeCalls(mlir::MLIRContext *ctx, mlir::ModuleOp module) {
   auto main = module.lookupSymbol<mlir::func::FuncOp>("main");
   if (!main)
@@ -2732,7 +2801,8 @@ const char *besideCouplingLines(mlir::ModuleOp module) {
       } else if (auto loop = mlir::dyn_cast<mlir::scf::WhileOp>(user)) {
         reach(loop.getBeforeArguments()[at]);
       } else if (auto call = mlir::dyn_cast<pulse::CallOp>(user)) {
-        auto callee = module.lookupSymbol<mlir::func::FuncOp>(call.getCallee());
+        auto callee = module.lookupSymbol<mlir::func::FuncOp>(
+            call.getCalleeAttr().getAttr());
         if (callee && !callee.isDeclaration() && at < callee.getNumArguments())
           reach(callee.getArgument(at));
       }

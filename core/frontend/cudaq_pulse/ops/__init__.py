@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, overload
 
 from .._errors import CompilationError, InvalidTypeError, _hide
 from ..kernel.ir_builder import Parameter
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "acquire",
+    "call",
     "cosine",
     "custom",
     "custom_samples",
@@ -354,6 +355,61 @@ def readout(line: Line, waveform: Waveform, *, tone: Tone | None = None) -> Meas
     _require_context("readout")
 
 
+def call(name: str, /, *qudits: Any, **values: Numeric) -> Any:
+    """Run the calibration definition *name* of the quantum system the
+    kernel compiles for, on *qudits*, with its values given by keyword.
+
+    A definition is a gate kept as Pulse MLIR in the system's
+    ``mlir_definitions`` (see the calibration database guide). The call
+    fetches the lines the definition plays on, as ``get_drive_line()``,
+    ``get_readout_line()`` and ``get_coupling_line()`` fetch them, and runs
+    the definition as one unit: the schedule places it by the definition's
+    own schedule, line by line, and each line goes on after it. A line the
+    kernel holds goes on after the call too.
+
+    Each value is given by the name the definition gives it, as a number or
+    a float argument of the kernel. A number is a value of the program,
+    named after the qudits, the definition and the value:
+    ``"X2__D4.cz.amplitude"``, the qudits' labels joined by ``__``, so
+    ``program.rebind({"X2__D4.cz.amplitude": 0.22})`` changes it (a qudit
+    without a label by its index, ``q3``). A float argument of the kernel
+    keeps its own name; an int argument is a number the kernel is compiled
+    for, named after the call as a literal is. Two calls that give one name different numbers are
+    refused, and so is one name for two values (of other definitions, values
+    or qudits), naming both calls. A number that sets a length (an ``i64``
+    value, or an ``f64`` one the definition waits or plays for) is a whole
+    number of cycles from 1 to 2**53, put in when the kernel compiles: a
+    ``rebind`` of it, or of a float argument given as one, compiles the
+    kernel again. Every keyword is a value of the definition, ``tone`` and
+    ``name`` too.
+
+    Example::
+
+        @pulse.kernel
+        def k(aux, data, transition: float):
+            call("cz", aux, data, amplitude=0.21, transition=transition,
+                 park=0.33, phase_aux=0.0, phase_data=0.0,
+                 plateau=62, edge=2, buffer=8)
+            d = get_drive_line(data)
+            drive(d, gaussian(40, 0.3, 10))
+
+        program = pulse.compile(k).lower(aux, data, 0.199)
+        stronger = program.rebind({"X2__D4.cz.amplitude": 0.22})
+
+    Args:
+        name: The definition's name, a key of the quantum system's
+            ``mlir_definitions``.
+        qudits: The qudits it plays on, in the order the definition takes
+            them.
+        values: Each value the definition takes, by its name.
+
+    Returns:
+        The measurements the definition returns: ``None``, one
+        ``MeasurementResult``, or a tuple of them.
+    """
+    return _require_context("call")
+
+
 def probe(line: Line, waveform: Waveform, *, tone: Tone | None = None) -> Probe:
     """Play a probe pulse on a readout line, for acquisitions.
 
@@ -586,7 +642,35 @@ def set_frequency(tone: Tone, frequency: Numeric) -> Tone:
 # ── Waveform constructors ───────────────────────────────────────────────
 
 
-def gaussian(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform:
+@overload
+def gaussian(
+    duration: Numeric,
+    amplitude: Numeric,
+    sigma: Numeric,
+    *,
+    area: None = None,
+    tone: None = None,
+    qudit: Any = None,
+) -> Waveform: ...
+@overload
+def gaussian(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    *,
+    area: Numeric,
+    tone: Tone,
+    qudit: Any = None,
+) -> Waveform: ...
+def gaussian(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a Gaussian envelope waveform.
 
     The envelope is ``amplitude * exp(-(t - duration / 2)**2 / (2 * sigma**2))``
@@ -601,12 +685,49 @@ def gaussian(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform:
             drive_line = get_drive_line(qudit)
             drive(drive_line, gaussian(40 * pulse.ns, 0.3, 10 * pulse.ns))
 
+    Ask for a rotation: with ``area=`` the amplitude, and the length when
+    not given, are solved so that the pulse turns the transition of
+    ``tone=`` by *area* radians at the qudit's Rabi rate (the integral of
+    the envelope times the rate, ``Drive.rabi_rate_rad_per_ns``). With a
+    *duration*, the amplitude is solved; with an *amplitude*, it is a
+    ceiling and the pulse is the shortest whole number of cycles that
+    reaches *area* under it, its amplitude then trimmed; with neither, the
+    pulse is the shortest whose spectrum stays clear of the neighbouring
+    transition (within 1% of its value at zero detuning, the pulse's area,
+    from the qudit's anharmonicity out: about 6.7 / ``|anharmonicity|``, 36.5 ns
+    at 184 MHz on a 2 GHz clock) and whose amplitude stays within
+    ``Controller.max_amplitude`` (on a qudit with no anharmonicity, that
+    limit alone). *sigma* not given is a quarter of the length. The
+    waveform holds the solved numbers, so it prints, exports and combines
+    as any other::
+
+        @pulse.kernel
+        def pi_pulse(qudit):
+            d = get_drive_line(qudit)
+            drive(d, gaussian(40 * pulse.ns, area=math.pi, tone=d.tone))
+            drive(d, gaussian(area=math.pi, tone=d.tones[(1, 2)]), tone=d.tones[(1, 2)])
+
+        qs = pulse.quantum_system("transmon_surface17")
+        event = pi_pulse.lower(qs.qudits[0]).export_to_controller()["events"][0]
+        print(event["waveform"])
+        # {'shape': 'gaussian', 'params': {'duration': 80.0,
+        #  'amplitude': 0.1313058652516393, 'sigma': 20.0}}: the qudit's X
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
         amplitude: Peak amplitude, with no limit but the controller's
             (``Controller.max_amplitude``).
         sigma: Standard deviation in clock cycles, or a time.
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value for use with ``drive()`` or waveform arithmetic.
@@ -614,7 +735,32 @@ def gaussian(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform:
     return _require_context("gaussian")
 
 
-def square(duration: Numeric, amplitude: Numeric | complex | Sequence[float]) -> Waveform:
+@overload
+def square(
+    duration: Numeric,
+    amplitude: Numeric | complex | Sequence[float],
+    *,
+    area: None = None,
+    tone: None = None,
+    qudit: Any = None,
+) -> Waveform: ...
+@overload
+def square(
+    duration: Numeric | None = None,
+    amplitude: Numeric | complex | Sequence[float] | None = None,
+    *,
+    area: Numeric,
+    tone: Tone,
+    qudit: Any = None,
+) -> Waveform: ...
+def square(
+    duration: Numeric | None = None,
+    amplitude: Numeric | complex | Sequence[float] | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a flat-top (square) envelope waveform.
 
     Example::
@@ -624,12 +770,35 @@ def square(duration: Numeric, amplitude: Numeric | complex | Sequence[float]) ->
             drive_line = get_drive_line(qudit)
             drive(drive_line, square(40 * pulse.ns, 0.3))
 
+    With ``area=`` and ``tone=`` the amplitude, or with an amplitude
+    ceiling the length, is solved for that rotation, as ``gaussian``
+    describes; its area per unit amplitude is its length. Alone, the
+    shortest square pulse whose spectrum stays clear of the neighbouring
+    transition is long (its sidelobes fall only as one over the detuning):
+    about 31.5 / ``|anharmonicity|`` (171.5 ns at 184 MHz, on a 2 GHz clock).
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, square(20 * pulse.ns, area=math.pi / 2, tone=d.tone))
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
         amplitude: Constant amplitude: a real number, a complex number
             ``re + im*1j``, or ``[re, im]``, with no limit but the
             controller's (``Controller.max_amplitude``).
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.
@@ -637,7 +806,38 @@ def square(duration: Numeric, amplitude: Numeric | complex | Sequence[float]) ->
     return _require_context("square")
 
 
-def drag(duration: Numeric, amplitude: Numeric, sigma: Numeric, beta: Numeric) -> Waveform:
+@overload
+def drag(
+    duration: Numeric,
+    amplitude: Numeric,
+    sigma: Numeric,
+    beta: Numeric,
+    *,
+    area: None = None,
+    tone: None = None,
+    qudit: Any = None,
+) -> Waveform: ...
+@overload
+def drag(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    beta: Numeric | None = None,
+    *,
+    area: Numeric,
+    tone: Tone,
+    qudit: Any = None,
+) -> Waveform: ...
+def drag(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    beta: Numeric | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a DRAG (Derivative Removal by Adiabatic Gate) waveform.
 
     The envelope is ``G(t) + i beta dG/dt`` with ``G`` the Gaussian (Motzoi
@@ -652,6 +852,18 @@ def drag(duration: Numeric, amplitude: Numeric, sigma: Numeric, beta: Numeric) -
             drive_line = get_drive_line(qudit)
             drive(drive_line, drag(40 * pulse.ns, 0.3, 10 * pulse.ns, 0.1 * pulse.ns))
 
+    With ``area=`` and ``tone=`` it is solved as ``gaussian`` is, the area
+    being that of the in-phase Gaussian (the derivative quadrature
+    integrates to about 0). *beta* not given is ``-1 / alpha``, the
+    qudit's anharmonicity in radians per ns, or 0 on a qudit without one.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, drag(area=math.pi, tone=d.tone))   # length, sigma, beta solved
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
@@ -659,6 +871,15 @@ def drag(duration: Numeric, amplitude: Numeric, sigma: Numeric, beta: Numeric) -
             (``Controller.max_amplitude``).
         sigma: Gaussian standard deviation in clock cycles, or a time.
         beta: DRAG coefficient in clock cycles, or a time.
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.
@@ -666,7 +887,32 @@ def drag(duration: Numeric, amplitude: Numeric, sigma: Numeric, beta: Numeric) -
     return _require_context("drag")
 
 
-def cosine(duration: Numeric, amplitude: Numeric) -> Waveform:
+@overload
+def cosine(
+    duration: Numeric,
+    amplitude: Numeric,
+    *,
+    area: None = None,
+    tone: None = None,
+    qudit: Any = None,
+) -> Waveform: ...
+@overload
+def cosine(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    *,
+    area: Numeric,
+    tone: Tone,
+    qudit: Any = None,
+) -> Waveform: ...
+def cosine(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a raised-cosine envelope waveform.
 
     The envelope is ``amplitude * (1 - cos(2 * pi * t / duration)) / 2``
@@ -680,11 +926,33 @@ def cosine(duration: Numeric, amplitude: Numeric) -> Waveform:
             drive_line = get_drive_line(qudit)
             drive(drive_line, cosine(40 * pulse.ns, 0.3))
 
+    With ``area=`` and ``tone=`` it is solved as ``gaussian`` is; its area
+    per unit amplitude is half its length. Alone, it is the shortest of the
+    shapes clear of the neighbouring transition, about 2.8 / ``|anharmonicity|``
+    (15.5 ns at 184 MHz, on a 2 GHz clock): it starts and ends at 0 with no
+    step.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, cosine(area=math.pi, tone=d.tone))
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
         amplitude: Peak amplitude, with no limit but the controller's
             (``Controller.max_amplitude``).
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.
@@ -692,7 +960,35 @@ def cosine(duration: Numeric, amplitude: Numeric) -> Waveform:
     return _require_context("cosine")
 
 
-def tanh_ramp(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform:
+@overload
+def tanh_ramp(
+    duration: Numeric,
+    amplitude: Numeric,
+    sigma: Numeric,
+    *,
+    area: None = None,
+    tone: None = None,
+    qudit: Any = None,
+) -> Waveform: ...
+@overload
+def tanh_ramp(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    *,
+    area: Numeric,
+    tone: Tone,
+    qudit: Any = None,
+) -> Waveform: ...
+def tanh_ramp(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a hyperbolic-tangent ramp waveform.
 
     The envelope is ``amplitude * (1 + tanh((t - duration / 2) / sigma)) / 2``
@@ -709,12 +1005,32 @@ def tanh_ramp(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform
             drive_line = get_drive_line(qudit)
             drive(drive_line, tanh_ramp(40 * pulse.ns, 0.3, 10 * pulse.ns))
 
+    With ``area=`` and ``tone=`` it is solved as ``gaussian`` is; its area
+    per unit amplitude is half its length, whatever *sigma* (a quarter of
+    the length when not given).
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, tanh_ramp(40 * pulse.ns, area=math.pi / 2, tone=d.tone))
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
         amplitude: Peak amplitude, with no limit but the controller's
             (``Controller.max_amplitude``).
         sigma: Rise/fall steepness in clock cycles, or a time.
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.
@@ -722,11 +1038,37 @@ def tanh_ramp(duration: Numeric, amplitude: Numeric, sigma: Numeric) -> Waveform
     return _require_context("tanh_ramp")
 
 
+@overload
 def gaussian_square(
     duration: Numeric,
     amplitude: Numeric,
     sigma: Numeric,
     width: Numeric,
+    *,
+    area: None = None,
+    tone: None = None,
+    qudit: Any = None,
+) -> Waveform: ...
+@overload
+def gaussian_square(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    width: Numeric | None = None,
+    *,
+    area: Numeric,
+    tone: Tone,
+    qudit: Any = None,
+) -> Waveform: ...
+def gaussian_square(
+    duration: Numeric | None = None,
+    amplitude: Numeric | None = None,
+    sigma: Numeric | None = None,
+    width: Numeric | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
 ) -> Waveform:
     """Create a Gaussian-square (flat-top Gaussian) waveform.
 
@@ -747,6 +1089,21 @@ def gaussian_square(
             drive_line = get_drive_line(qudit)
             drive(drive_line, gaussian_square(40 * pulse.ns, 0.3, 5 * pulse.ns, 20 * pulse.ns))
 
+    With ``area=`` and ``tone=`` it is solved as ``gaussian`` is, by its
+    flat top: each edge lasts at least ``2 * sigma`` (the edges together an
+    even number of cycles) and *width* is solved, a whole number of
+    cycles. With a *duration* and no *width*, *sigma* not given is an
+    eighth of the length; with neither, *sigma* is that of the shortest
+    Gaussian clear of the neighbouring transition, and the flat top grows
+    until the amplitude is within ``Controller.max_amplitude``.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, gaussian_square(amplitude=0.05, sigma=5 * pulse.ns, area=math.pi, tone=d.tone))
+
     Args:
         duration: Total pulse duration: an int number of clock cycles, or
             a time (``20 * pulse.ns``).
@@ -754,6 +1111,15 @@ def gaussian_square(
             (``Controller.max_amplitude``).
         sigma: Gaussian edge standard deviation in clock cycles, or a time.
         width: Flat-top width: an int number of clock cycles, or a time.
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.
@@ -761,7 +1127,14 @@ def gaussian_square(
     return _require_context("gaussian_square")
 
 
-def custom(duration: int | Time, envelope_fn: Callable[[float], float]) -> Waveform:
+def custom(
+    duration: int | Time,
+    envelope_fn: Callable[[float], float],
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a waveform by sampling a Python function while the kernel is traced.
 
     *envelope_fn* is called once per sample of the lines it plays on, at the
@@ -787,10 +1160,30 @@ def custom(duration: int | Time, envelope_fn: Callable[[float], float]) -> Wavef
     the kernel: a lambda or ``def`` in a kernel body raises
     ``CompilationError``.
 
+    With ``area=`` and ``tone=`` the envelope is scaled
+    (``wf_scale``) so that it makes that rotation: its area is the sum of
+    its samples, one per clock cycle, times the cycle.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, custom(40 * pulse.ns, triangle, area=math.pi, tone=d.tone))
+
     Args:
         duration: Pulse duration: an int number of clock cycles, or a time
             (``20 * pulse.ns``).
         envelope_fn: A function ``f(t) -> float`` of the time in clock cycles.
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.
@@ -798,7 +1191,14 @@ def custom(duration: int | Time, envelope_fn: Callable[[float], float]) -> Wavef
     return _require_context("custom")
 
 
-def custom_samples(samples: Sequence[float], sample_rate_ghz: float | None = None) -> Waveform:
+def custom_samples(
+    samples: Sequence[float],
+    sample_rate_ghz: float | None = None,
+    *,
+    area: Numeric | None = None,
+    tone: Tone | None = None,
+    qudit: Any = None,
+) -> Waveform:
     """Create a waveform from pre-computed sample data.
 
     Each sample is held until the next. One waveform holds at most 252
@@ -812,10 +1212,29 @@ def custom_samples(samples: Sequence[float], sample_rate_ghz: float | None = Non
     ``CompilationError``, never a change in how long they last. Resample
     them for the line, or use ``custom``, which samples at the line's rate.
 
+    With ``area=`` and ``tone=`` the samples are scaled (``wf_scale``)
+    so that they make that rotation: their area is their sum over the rate.
+
+    Example::
+
+        @pulse.kernel
+        def k(qudit):
+            d = get_drive_line(qudit)
+            drive(d, custom_samples([0.2, 1.0, 1.0, 0.2], area=math.pi / 2, tone=d.tone))
+
     Args:
         samples: Non-empty array-like of real envelope sample values.
         sample_rate_ghz: The rate the samples were made for, in GHz; they
             must last a whole number of clock cycles.
+        area: The rotation in radians the waveform makes on the transition
+            of *tone*, in place of an amplitude (see ``gaussian``, and "Ask
+            for a rotation" in the operations guide). Negative turns the
+            other way.
+        tone: With *area*: the tone the waveform is for, ``line.tone`` or
+            ``line.tones[(1, 2)]``, which names the line, its qudit and the
+            transition.
+        qudit: With *area* on a broadcast line: the qudit whose Rabi rate
+            the rotation is of (needed when its qudits' rates differ).
 
     Returns:
         Waveform value.

@@ -194,7 +194,7 @@ def _not_split(lowered: ScheduledKernel, system: ControlSystem | None) -> str | 
         return "it plays on several controllers"
     if lowered.classical:
         return "it calls classical functions"
-    if lowered.waits is not None:
+    if lowered.waits:
         return "a wait's length is a float value"
     if lowered.fine_delays is not None:
         return "its lines have delays"

@@ -50,12 +50,47 @@
 #include "cudaq-pulse/Analysis/Timing.h"
 // clang-format on
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 
 namespace {
+
+/// The cycles from its probe's start to the start and to the end of the
+/// window of `acquire` once the program's values are bound, as the
+/// controller walk lists them (ControllerExpressions::windowCycles, which
+/// this follows): the op's own constants, else the whole number `whole`
+/// gives for its offset and for its weights' length.
+template <typename Whole>
+std::pair<std::optional<int64_t>, std::optional<int64_t>>
+windowPlace(pulse::AcquireOp acquire, Whole whole) {
+  std::optional<int64_t> from = acquire.getWindowStartCycles();
+  if (std::optional<int64_t> to = acquire.getWindowEndCycles(); from && to)
+    return {from, to};
+  if (!from)
+    from = whole(acquire.getOffset());
+  std::optional<int64_t> length;
+  for (mlir::Operation *op = acquire.getWeights().getDefiningOp(); op;
+       op = op->getOperand(0).getDefiningOp()) {
+    if (auto samples = mlir::dyn_cast<pulse::CustomSamplesOp>(op)) {
+      length = samples.getDurationCycles();
+      break;
+    }
+    if (op->getName().getDialectNamespace() != "pulse" ||
+        op->getNumOperands() == 0 || op->getNumResults() != 1 ||
+        !mlir::isa<pulse::WaveformType>(op->getResult(0).getType()))
+      break;
+    if (!mlir::isa<pulse::WaveformType>(op->getOperand(0).getType())) {
+      length = whole(op->getOperand(0));
+      break;
+    }
+  }
+  if (!from || !length)
+    return {from, std::nullopt};
+  return {from, *from + *length};
+}
 
 /// Python failed while the tree was made; its exception is set.
 struct PythonFailed {};
@@ -616,8 +651,22 @@ private:
         // start (the probe's at the first iteration, plus the offset) and
         // its length; it moves with the probe.
         mlir::Operation *probe = acquire.getAnchor();
-        std::optional<int64_t> from = acquire.getWindowStartCycles();
-        std::optional<int64_t> to = acquire.getWindowEndCycles();
+        // The call's values place it (amountOf() binds them).
+        auto [from, to] =
+            windowPlace(acquire, [&](mlir::Value v) -> std::optional<int64_t> {
+              Amount amount = amountOf(v);
+              if (amount.state == Amount::Real) {
+                double x = amount.real;
+                if (!std::isfinite(x) || x != std::trunc(x) ||
+                    std::fabs(x) > 9.0e15)
+                  return std::nullopt;
+                return static_cast<int64_t>(x);
+              }
+              if (auto integer = mlir::dyn_cast_if_present<mlir::IntegerAttr>(
+                      amount.other))
+                return integer.getValue().getSExtValue();
+              return std::nullopt;
+            });
         std::optional<int64_t> start =
             probe ? pulse::scheduledStart(probe, iteration) : std::nullopt;
         Ref shifts = list();

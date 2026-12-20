@@ -516,6 +516,7 @@ def checked_waits(waits: Any, lowered: Any, moves: Mapping[int, Iterable[int]] |
     made.waits = waits.waits
     made.length = waits.length
     made.shapes = waits.shapes
+    made.sigmas = waits.sigmas
     made.ok = waits.ok
     if grid:
         made.grids = waits.grids

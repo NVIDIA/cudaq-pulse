@@ -69,6 +69,19 @@ class _Field(int):
         return component._values[self]
 
 
+class _LastField(_Field):
+    """A component's last field, which it holds only when it is given:
+    ``None`` when it is not."""
+
+    __slots__ = ()
+
+    def __get__(self, component: Any, owner: Any = None) -> Any:
+        if component is None:
+            return self
+        values = component._values
+        return values[self] if len(values) > self else None
+
+
 class _Component:
     """A read-only value of named fields (``_fields``, the keywords of its
     ``__init__``), held in ``_values`` and read through ``_Field``
@@ -97,7 +110,9 @@ class _Component:
         defaults = type(self).__init__.__kwdefaults__ or {}
         given = ", ".join(
             f"{name}={value!r}"
-            for name, value in zip(self._fields, self._values, strict=True)
+            # A DragPulse without area_rad holds one value fewer than its
+            # names, its last one left out.
+            for name, value in zip(self._fields, self._values, strict=False)
             if value != defaults.get(name)
         )
         return f"{type(self).__name__}({given})"
@@ -108,11 +123,11 @@ class _Component:
         values: Iterable[Any] = self._values
         if not {MappingProxyType, _Calibrations}.isdisjoint(map(type, values)):
             values = map(_plain_value, values)
-        return (rebuilt, (type(self), dict(zip(self._fields, values, strict=True))))
+        return (rebuilt, (type(self), dict(zip(self._fields, values, strict=False))))
 
     def replace(self, **changes: Any) -> Self:
         """A copy with the fields *changes* names set to their values."""
-        values = dict(zip(self._fields, self._values, strict=True))
+        values = dict(zip(self._fields, self._values, strict=False))
         values.update(changes)
         return type(self)(**values)
 
@@ -243,6 +258,36 @@ class Drive(_Component):
 
     def __init__(self, *, amplitude_scale_rad_per_ns: float | None = None) -> None:
         object.__setattr__(self, "_values", (amplitude_scale_rad_per_ns,))
+
+    def rabi_rate_rad_per_ns(
+        self, amplitude: float, qudit: PhysicalQudit, transition: tuple[int, int] = (0, 1)
+    ) -> float:
+        """The Rabi rate in rad/ns a drive of *amplitude* gives on
+        *transition* of *qudit*, the qudit this drive is of: the response a
+        waveform's ``area=`` is solved through, the rotation of a pulse
+        being this rate integrated over its envelope.
+
+        A ``Drive`` and a ``MicrowaveDrive`` respond linearly: *amplitude*
+        times ``amplitude_scale_rad_per_ns`` (without it, the scale that
+        makes the qudit's published ``X`` a pi rotation, else 1.0), times
+        sqrt(upper) on a ladder transition ``(upper - 1, upper)``. A
+        subclass whose response is not linear overrides this; one that does
+        not states no response, and ``area=`` refuses it.
+
+        Example::
+
+            q = pulse.quantum_system("transmon_surface17").physical_qudits[0]
+            q.drive.rabi_rate_rad_per_ns(0.1, q)            # 0.1 rad/ns
+            q.drive.rabi_rate_rad_per_ns(0.1, q, (1, 2))    # 0.1 * sqrt(2)
+        """
+        if type(self) not in _SCALED_DRIVES:
+            raise UnsupportedError(
+                f"a {type(self).__name__} states no Rabi response; give it a "
+                "rabi_rate_rad_per_ns(amplitude, qudit, transition) of its own"
+            )
+        if qudit.drive is not self:
+            qudit = qudit.replace(drive=self)
+        return float(amplitude) * _rabi_rate(qudit, _transition(transition))
 
     if TYPE_CHECKING:
 
@@ -506,10 +551,20 @@ class DragPulse(_Component):
     when the phase is not 0. An ``amplitude`` of ``None`` is one not
     published: ``get_calibration`` gives the pulse the amplitude that makes
     its rotation, at the qudit's drive scale.
+
+    ``area_rad`` is the rotation in radians the pulse is tuned to make, in
+    place of its gate's (pi for ``X``, pi / 2 for ``X90``): the gate's own
+    small correction on top of the qudit's Rabi rate, which
+    ``get_calibration`` turns into the amplitude, as
+    ``x.replace(area_rad=math.pi * 1.004)``. ``X90``, ``Y`` and ``Y90``
+    derived from such an ``X`` follow it. A pulse gives an ``amplitude`` or
+    an ``area_rad``, not both.
     """
 
     __slots__ = ()
-    _fields = ("duration_ns", "sigma_ns", "amplitude", "beta_ns", "phase_rad")
+    # A pulse holds the first five values, as before area_rad, unless it is
+    # given one: _Component pairs the names with the values it holds.
+    _fields = ("duration_ns", "sigma_ns", "amplitude", "beta_ns", "phase_rad", "area_rad")
 
     def __init__(
         self,
@@ -519,8 +574,21 @@ class DragPulse(_Component):
         amplitude: float | None = None,
         beta_ns: float = 0.0,
         phase_rad: float = 0.0,
+        area_rad: float | None = None,
     ) -> None:
-        object.__setattr__(self, "_values", (duration_ns, sigma_ns, amplitude, beta_ns, phase_rad))
+        if area_rad is not None and amplitude is not None:
+            raise InvalidValueError(
+                f"DragPulse(amplitude={amplitude!r}, area_rad={area_rad!r}): the amplitude is "
+                "what get_calibration makes of the area at the qudit's Rabi rate; give one of them"
+            )
+        if area_rad is None:
+            object.__setattr__(
+                self, "_values", (duration_ns, sigma_ns, amplitude, beta_ns, phase_rad)
+            )
+        else:
+            object.__setattr__(
+                self, "_values", (duration_ns, sigma_ns, amplitude, beta_ns, phase_rad, area_rad)
+            )
 
     if TYPE_CHECKING:
 
@@ -549,8 +617,14 @@ class DragPulse(_Component):
             """The phase it plays at."""
             ...
 
+        @property
+        def area_rad(self) -> float | None:
+            """The rotation it is tuned to make (``None``: its gate's)."""
+            ...
+
     else:
         duration_ns, sigma_ns, amplitude, beta_ns, phase_rad = map(_Field, range(5))
+        area_rad = _LastField(5)
 
 
 class VirtualZ(_Component):
@@ -811,7 +885,10 @@ class _Calibrations(dict[Any, Any]):
     def __init__(self, checked: Mapping[Any, Any]) -> None:
         dict.__init__(self, checked)
         # A gate's calibration has one type, so the values say what it is.
-        self._content = (tuple(self), tuple(map(_calibration_content, self.values())))
+        self._content = (
+            tuple(self),
+            tuple(tuple(map(_as_float, p._fingerprint)) for p in self.values()),
+        )
 
     def _read_only(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise InvalidTypeError("calibrations are read-only; replace() makes a changed copy")
@@ -1020,10 +1097,17 @@ def _qudit_calibration(qudit: PhysicalQudit, gate: Any, transition: Any) -> Any:
     found: Any = qudit._calibrations.get(_calibration_key(name, at))
     if found is not None:
         if found.__class__ is DragPulse and found._values[2] is None:
+            if len(found._values) == 5:
+                return found.replace(
+                    amplitude=math.pi
+                    / _PI_DIVISORS[name]
+                    / (_rabi_rate(qudit, at) * _area_ns(found, _qudit_name(qudit)))
+                )
+            # Tuned to its own rotation (DragPulse.area_rad).
             return found.replace(
-                amplitude=math.pi
-                / _PI_DIVISORS[name]
-                / (_rabi_rate(qudit, at) * _area_ns(found, _qudit_name(qudit)))
+                amplitude=found._values[5]
+                / (_rabi_rate(qudit, at) * _area_ns(found, _qudit_name(qudit))),
+                area_rad=None,
             )
         return found
     if _CALIBRATION_TYPES[name] is VirtualZ:
@@ -1801,9 +1885,11 @@ class ReadoutCrosstalk:
         object.__setattr__(self, "chi_hz", chi)
 
 
-# *value* as a float if it is a real number other than a bool or an Offset
-# (which the checks refuse as a shift), else itself.
+# Real-valued fields have one representation in the fingerprint. An Offset
+# carries a reference, and a bool must reach the value checks as a bool.
 def _as_float(value: Any) -> Any:
+    if value is None or value.__class__ is float:
+        return value
     if value.__class__ not in (bool, Offset) and isinstance(value, numbers.Real):
         return float(value)
     return value

@@ -38,8 +38,9 @@ are part of what the system is: two systems with different definitions are
 not equal, ``as_dict()`` writes them back (as format
 ``cudaq-pulse.system/2``), ``replace`` keeps them and checks them again when
 it changes the program clock, and a pickled system carries them. They are
-not part of its ``fingerprint``, which keys what a compiled kernel reads,
-since no compiled kernel reads a definition.
+not part of its ``fingerprint``; a compiled kernel that calls one is keyed
+by the system's definitions too, so it is compiled again for a system with
+other definitions.
 
 A definition is found by its name alone. It is a function of the qudits it
 plays on, so one ``x`` serves every qudit, and the numbers that differ
@@ -136,6 +137,15 @@ of another copy. Four things make one today:
   lines' grids, and a function whose operations do not all start on their
   lines' grids is scheduled again for them, from cycle 0. The copy states
   ``pulse.line_grids``.
+
+  A copy starts each line no earlier than its first operation is written,
+  rounded up to the line's grid. Each line keeps the order of its
+  operations. A gap between two operations of a line with no wait in it
+  may close, as it does where the operations are written out in place. A
+  wait of a constant length on a line with a coarser grid lasts the whole
+  timesteps that cover it, in place as in a copy: a wait of 1 cycle on a
+  grid of 2 lasts 2.
+
 - **Starts not known exactly.** Under ``"rcp"`` and ``"alap_rcp"`` on
   controllers whose starts are not known exactly (no shared reference
   clock, or a clock skew), each pulse of a call takes a lane another
@@ -224,12 +234,26 @@ them as it reads any program (:doc:`../user_guide/backend_program`).
 ``pulse.load`` and ``pulse.compile``
 ------------------------------------
 
-The definitions are read by ``pulse.load``, and by a C++ host that calls
-``makeCallee`` itself. ``pulse.compile`` does not read them: a kernel's
-gates come from the quantum system's calibrations in Python, by gate of
+The definitions are read by ``pulse.load``, by ``pulse.compile`` for a
+kernel that calls one with ``call`` (:doc:`../user_guide/calibrations`),
+and by a C++ host that calls ``makeCallee`` itself. A kernel's own gates
+come from the quantum system's calibrations in Python, by gate of
 ``pulse.gates`` (:doc:`../api/quantum_system_components`), and a compiled
-program writes the kernels it calls in place, so it holds no
-``pulse.call``.
+program writes the kernels it calls in place.
+
+A kernel's ``call("cz", a, b, amplitude=0.21)`` traces to one
+``pulse.call`` of the definition's name: its values in the definition's
+order, then the lines and tones of its qudits that the callee step takes
+for the lines the control system has, fetched as ``get_drive_line`` and
+the other line operations fetch them. The passes that run before the
+schedule run on the module before the callees are in it; the schedule then
+makes each definition's callee with ``makeCallee``, gives a call that
+passes another length a copy of it timed for that length, places the
+calls and writes them out as ``pulse.load`` does, and verifies the
+result. In a kernel whose readouts are numbered (one in a loop, or after a
+branch on a measurement), a call states the numbers of the readouts it
+makes among the kernel's (``pulse.readout_numbers``), and writing it out
+gives them to its callee's readouts.
 
 ``pulse.load`` takes a module and the entry function in it, and in order:
 

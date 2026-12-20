@@ -43,8 +43,12 @@ def case(name, text):
 
 
 # test_a_call_in_rounds_of_rounds_starts_no_earlier_than_time_zero: no
-# start is negative, and the call of the last round starts at 0 with the
-# periods of its loops.
+# start is negative, and the call of the first round written in a loop
+# starts at 0 with the periods of the loops around it. Each op takes the
+# lane that frees soonest after it of those free then, so the rounds are
+# placed from the end as alap places them; with three outer rounds of the
+# two loops, the outer rounds are written out and the call's loop is the
+# inner one.
 for shape, options in enumerate(ROUNDS_OF_ROUNDS):
     for outer in (3, 4, 5, 1000):
         for drives in (2, 3):
@@ -58,11 +62,11 @@ for shape, options in enumerate(ROUNDS_OF_ROUNDS):
 # CHECK-LABEL: // CASE: rounds_0_3_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_0_3_2_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_0_3_3_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_0_3_3_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_0_4_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_0_4_2_call{{$}}
@@ -90,11 +94,11 @@ for shape, options in enumerate(ROUNDS_OF_ROUNDS):
 # CHECK-LABEL: // CASE: rounds_1_3_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_1_3_2_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_1_3_3_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_1_3_3_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_1_4_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_1_4_2_call{{$}}
@@ -122,11 +126,11 @@ for shape, options in enumerate(ROUNDS_OF_ROUNDS):
 # CHECK-LABEL: // CASE: rounds_2_3_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_2_3_2_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 1920, 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_2_3_3_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_2_3_3_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 1920, 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_2_4_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_2_4_2_call{{$}}
@@ -154,11 +158,11 @@ for shape, options in enumerate(ROUNDS_OF_ROUNDS):
 # CHECK-LABEL: // CASE: rounds_3_3_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_3_3_2_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 1920, 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_3_3_3_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_3_3_3_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 1920, 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_3_4_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_3_4_2_call{{$}}
@@ -186,11 +190,11 @@ for shape, options in enumerate(ROUNDS_OF_ROUNDS):
 # CHECK-LABEL: // CASE: rounds_4_3_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_4_3_2_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 1920, 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_4_3_3_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_4_3_3_call{{$}}
-# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 1920, 320, 64>, start_cycles = 0 : i64}>
+# CHECK:       pulse.call @three(%arg{{[^)]*}}) <{duration_cycles = 64 : i64, period_cycles = array<i64: 320, 64>, start_cycles = 0 : i64}>
 # CHECK-LABEL: // CASE: rounds_4_4_2_starts{{$}}
 # CHECK-NOT:   start_cycles = -
 # CHECK-LABEL: // CASE: rounds_4_4_2_call{{$}}

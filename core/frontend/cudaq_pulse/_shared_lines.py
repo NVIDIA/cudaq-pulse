@@ -370,8 +370,8 @@ def on_lines(
 
 # ── Checks ──────────────────────────────────────────────────────────────────
 
-# The format /1 kinds of events that play a tone.
-_PLAYED = frozenset({"drive", "readout"})
+# The kinds of events that play a tone: a probe plays one as a readout does.
+_TIMED_KINDS = frozenset({"drive", "readout", "probe"})
 
 
 def _groups(
@@ -407,10 +407,10 @@ def _sharing(
 
 
 def _timed_on(event: Mapping[str, Any], of: Mapping[int, int]) -> int | None:
-    """The position (``_sharing``) of the shared line a drive or readout
+    """The position (``_sharing``) of the shared line a drive, readout or probe
     *event* with known times plays on; ``None`` for any other event."""
     if (
-        event["kind"] in _PLAYED
+        event["kind"] in _TIMED_KINDS
         and event["start_cycles"] is not None
         and event["end_cycles"] is not None
     ):

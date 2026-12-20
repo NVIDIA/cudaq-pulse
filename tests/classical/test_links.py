@@ -62,10 +62,11 @@ def test_transport_may_be_given_per_link_name():
     machine = ControlSystem(links={"controller": CONTROLLER})
     low = pulse.compile(_kernel(_function("controller")), control_system=machine).lower(Q[0])
     slow = emulation.Transport(fixed_ns=1000)
-    result = emulation.emulate(low, shots_count=5, transport={"controller": slow}, seed=1)
-    assert result.late_fraction == 1.0
-    result = emulation.emulate(low, shots_count=5, transport={0: slow}, seed=1)
-    assert result.late_fraction == 1.0
+    assert emulation.emulate(low, service_time="none").late_fraction == 0.0
+    for link in ("controller", 0):
+        result = emulation.emulate(low, transport={link: slow}, service_time="none")
+        assert result.calls[0][0].latency_ns == 2000
+        assert result.late_fraction == 1.0
 
 
 def test_unknown_names_and_bad_keys_are_errors():

@@ -569,8 +569,8 @@ as ``python -m`` does, and everything after the module name, dashes included, go
 the module; the launcher's own options (``--quantum-system``, ``--quiet``, which drops
 the banner it prints to stderr) come before ``-m``. ``pulse.quantum_system()`` with no
 argument returns the process quantum system, whose handles the script then
-passes to its kernels; a kernel call with no qudit handles always raises
-``NoQuantumSystemError``.
+passes to its kernels, or that its kernels read from a global; a kernel call
+that neither passes nor reads qudit handles raises ``NoQuantumSystemError``.
 
 Registered names are ``transmon_surface17``, ``transmon_lattice:N``
 (``transmon_lattice:N:ring`` and ``transmon_lattice:N:grid`` for the other

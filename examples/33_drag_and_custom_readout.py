@@ -18,7 +18,9 @@ population it leaves in level 2 is lower than without DRAG.
 
 It prints the x90's samples as a controller plays them, and the probe and
 its window as a backend reads them from ``ScheduledKernel.detail()``, and
-checks both against what they are written to be.
+checks both against what they are written to be. On a controller that
+states a detector for the qudit, the window holds that detector, and its
+record names it.
 """
 
 import math
@@ -119,6 +121,21 @@ def main():
     assert window.levels == ((0.0, 0.0, threshold), (1.0, 0.0, 0.0))
     weights = sample_waveform(window.weights, window.window_cycles)
     assert np.abs(weights - 1.0).max() == 0.0
+
+    # On a controller whose detector 0 records the qudit, the check counts
+    # the window's hold on it, and the window's record names it.
+    controller = pulse.Controller(detectors={probe_pulse.qudit: 0})
+    on_controller = qs.replace(control_system=pulse.ControlSystem(controllers=[controller]))
+    recorded = pulse.compile(x90_then_measure, quantum_system=on_controller).lower(
+        on_controller.qudits[0], amp, beta, threshold
+    )
+    (window_there,) = recorded.detail().acquisitions
+    print(
+        f"window on line {window_there.probe.line}: detector {window_there.detector}, "
+        f"outcome {window_there.index}"
+    )
+    assert window_there.detector == 0 and window_there.index == 0
+    assert window_there.window_start_cycles == window.window_start_cycles
 
     # A new threshold and new DRAG numbers are a rebind: nothing compiles again.
     again = program.rebind({"beta": 0.1, "threshold": -0.004})

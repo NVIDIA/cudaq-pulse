@@ -29,14 +29,6 @@ using namespace mlir;
 
 namespace pulse {
 
-/// The types AnyTimedType admits: lines, tones, measurements, and the
-/// classical dialect's links and call handles.
-static bool isTimedValueType(Type type) {
-  return isa<DriveLineType, ReadoutLineType, MoveLineType, CouplingLineType,
-             ToneType, MeasurementType>(type) ||
-         type.getDialect().getNamespace() == "classical";
-}
-
 /// Set when a pulse.call is verified: the passes look for calls only in a
 /// process that has one (callsVerified). Every module the passes see is
 /// verified first (parsed, or loaded), and no code builds a pulse.call; code
@@ -49,11 +41,13 @@ bool callsVerified() { return callVerified.load(std::memory_order_relaxed); }
 LogicalResult CallOp::verify() {
   callVerified.store(true, std::memory_order_relaxed);
   // A call takes lines, tones, measurements, links and numbers; qudits and
-  // other values do not cross into a function scheduled on its own.
+  // other values do not cross into a function scheduled on its own. A probe
+  // stays in its function: its acquisitions are anchored to the pulse.probe
+  // there.
   for (auto [index, arg] : llvm::enumerate(getArgs())) {
     Type type = arg.getType();
-    if (isTimedValueType(type) || type.isF64() || type.isInteger(64) ||
-        isa<WaveformType>(type))
+    if ((isTimedValueType(type) && !isa<ProbeType>(type)) || type.isF64() ||
+        type.isInteger(64) || isa<WaveformType>(type))
       continue;
     return emitOpError("argument ")
            << index << " is a " << type

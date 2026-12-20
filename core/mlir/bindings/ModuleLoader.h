@@ -80,6 +80,21 @@ function(mlir::OwningOpRef<mlir::ModuleOp> module, PyObject *entry,
          double clockGHz, int64_t qudits, PyObject *latencies, PyObject *keys,
          PyObject *devices);
 
+/// Whether the number `value` (a function's argument) sets a length in
+/// `module`: a wait's, a waveform's, or one in a function a call passes it
+/// to, as load() puts such a number in. With `widthOnly`, only a
+/// waveform's length counts: a wait takes 0 cycles, a waveform 1 or more.
+bool setsLength(mlir::Value value, mlir::ModuleOp module,
+                bool widthOnly = false);
+
+/// Each call of `module`'s main that passes a function numbers that set a
+/// length in it runs that function's copy with those numbers in, timed for
+/// them, as load() makes it when its passes schedule the function (a
+/// kernel's calls of definitions by name): also at the lengths the function
+/// is written with, so that a call whose number is an f64 is one unit of a
+/// known length.
+void retimeCalls(mlir::ModuleOp module);
+
 /// For a `module` whose main function() gave to be scheduled with the
 /// functions its calls run beside it, once it is scheduled: writes every
 /// call of main out, as function() does for a function that came

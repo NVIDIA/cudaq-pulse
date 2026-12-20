@@ -80,6 +80,27 @@ static double phaseAttr(pulse::DriveOp drive, llvm::StringRef name) {
   return 0.0;
 }
 
+/// The length of the drive that fuses `first` and `second`, `fused` cycles
+/// long, in its properties: none when neither is scheduled, `fused` when the
+/// second starts where the first ends in every iteration, and failure
+/// otherwise (one scheduled and not the other, or a gap between them that
+/// one pulse would play through).
+static mlir::FailureOr<std::optional<int64_t>>
+fusedDurationCycles(pulse::DriveOp first, pulse::DriveOp second,
+                    int64_t fused) {
+  std::optional<int64_t> start1 = first.getStartCycles(),
+                         start2 = second.getStartCycles(),
+                         length1 = first.getDurationCycles(),
+                         length2 = second.getDurationCycles();
+  if (!start1 && !start2 && !length1 && !length2)
+    return std::optional<int64_t>();
+  if (!start1 || !start2 || !length1 || !length2 ||
+      *start2 != *start1 + *length1 ||
+      first.getPeriodCycles() != second.getPeriodCycles())
+    return mlir::failure();
+  return std::optional<int64_t>(fused);
+}
+
 struct FuseAdjacentSquareDrives
     : public mlir::OpRewritePattern<pulse::DriveOp> {
   using OpRewritePattern::OpRewritePattern;
@@ -146,6 +167,11 @@ struct FuseAdjacentSquareDrives
     if (!dur1 || !dur2)
       return mlir::failure();
     int64_t fusedDur = *dur1 + *dur2;
+    // An unscheduled pair makes an unscheduled drive: a length without a
+    // start reads as a scheduled operation that lacks one.
+    auto fusedLength = fusedDurationCycles(firstDrive, secondDrive, fusedDur);
+    if (mlir::failed(fusedLength))
+      return mlir::failure();
 
     auto loc = firstDrive.getLoc();
     auto i64Ty = rewriter.getIntegerType(64);
@@ -159,7 +185,7 @@ struct FuseAdjacentSquareDrives
         rewriter, loc, firstDrive.getUpdatedLine().getType(),
         firstDrive.getUpdatedTone().getType(), firstDrive.getLine(),
         fusedWf.getResult(), firstDrive.getTone(), firstDrive.getStartCycles(),
-        fusedDur, firstDrive.getPeriodCycles());
+        *fusedLength, firstDrive.getPeriodCycles());
 
     for (llvm::StringRef name : {"frame_phase_offset", "phase_offset"})
       if (auto a = firstDrive->getAttr(name))
@@ -280,6 +306,10 @@ struct FuseAdjacentSquareDrives
     auto dur2 = traceConstantI64(secondWf.getDuration());
     if (!dur1 || !dur2)
       return mlir::failure();
+    auto fusedLength =
+        fusedDurationCycles(firstDrive, secondDrive, *dur1 + *dur2);
+    if (mlir::failed(fusedLength))
+      return mlir::failure();
 
     // The fused drive stands where the first did.
     rewriter.setInsertionPoint(firstDrive);
@@ -293,7 +323,7 @@ struct FuseAdjacentSquareDrives
         rewriter, loc, firstDrive.getUpdatedLine().getType(),
         firstDrive.getUpdatedTone().getType(), firstDrive.getLine(),
         fusedWf.getResult(), firstDrive.getTone(), firstDrive.getStartCycles(),
-        *dur1 + *dur2, firstDrive.getPeriodCycles());
+        *fusedLength, firstDrive.getPeriodCycles());
     for (llvm::StringRef name : {"frame_phase_offset", "phase_offset"})
       if (auto a = firstDrive->getAttr(name))
         fusedDrive->setAttr(name, a);

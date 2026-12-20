@@ -49,7 +49,17 @@ probe's ``iteration`` it names one outcome. A probe's acquisitions are listed
 by ``index``. A branch on a window names its probe's event in its
 condition's ``readouts``, and the window in ``measurements``: in a program
 that holds a probe, each condition lists the kernel's numbers of the
-measurements it reads, which are the ``index`` of each window. Records are per occurrence, as format ``/1`` lists events.
+measurements it reads, which are the ``index`` of each window. Records are
+per occurrence, as format ``/1`` lists events.
+
+An acquisition's ``detector`` is the detector of the controller that records
+it (``Controller.detectors`` of the probe's qudit, the one a call binds in a
+program whose qudits are bound per call), or ``None`` when the controller
+states none for that qudit. The windows of one probe are one acquisition on that detector: it is
+held from the first window's start to the last window's end, gaps between
+windows included, and ``detector_recovery_cycles`` follows the last window.
+The controller check refuses a readout or acquisition that starts while
+another holds the same detector.
 
 .. code-block:: python
 
@@ -57,10 +67,18 @@ measurements it reads, which are the ``index`` of each window. Records are per o
 
 
    def windows(program):
-       """Each window's start and its weights, sampled at sample midpoints."""
+       """Each window's line, start, detector and outcome number, and its
+       weights sampled at sample midpoints."""
        for window in program.detail().acquisitions:
            weights = sample_waveform(window.weights, window.window_cycles, at=0.5)
-           yield window.window_start_cycles, weights  # the probe's start plus the offset
+           # The start is the probe's start plus the offset.
+           yield (
+               window.probe.line,
+               window.window_start_cycles,
+               window.detector,
+               window.index,
+               weights,
+           )
 
 .. _backend-program-exporting:
 
@@ -130,7 +148,10 @@ qudit parameters gives it as the slot's symbols instead (``s0.f01``,
 ``s0.f_ro``; see below) and its lines leave it out. ``events`` lists every drive, readout,
 wait, sync, classical call and ``frame_update`` event (a tone change that
 no later pulse takes) in program order, once per loop
-iteration and both arms of a branch. ``segments``, ``calls``, ``links`` and
+iteration and both arms of a branch; a loop whose lines fall into groups
+that repeat at different periods, with nothing ordering one group against
+another, lists each group's rounds in turn (see ``loop`` events below).
+``segments``, ``calls``, ``links`` and
 ``manifest`` are those of ``ScheduledKernel.export_to_emulator()`` (see
 :doc:`classical_calls`).
 
@@ -501,9 +522,30 @@ length; for one on its own clock, or with line delays, export
     ``period_cycles`` apart, its ``start_cycles`` and ``duration_cycles``
     spanning them, and its ``body``, the events of its first iteration. An
     event in the body of loops starts ``start_cycles`` plus, for each loop
-    around it, the iterations since its first times its period. A first
-    iteration that differs from the rest is exported before its loop; a
-    loop that does not repeat is exported once per iteration, as in ``/1``.
+    around it, the iterations since its first times its period. The first
+    iterations that differ from the rest are exported before its loop; a
+    loop whose iterations differ from some iteration on is exported in
+    parts: a loop up to that iteration, then the rest as another loop from
+    its ``first_iteration`` (a few: once per iteration); a loop that does
+    not repeat is exported once per iteration, as in ``/1``.
+    A loop whose lines fall into groups that nothing in its body orders
+    against each other (no sync, shared tone, or value one group reads from
+    another) and that share no hardware (one physical line, one detector,
+    the links of one processor), and that repeat at different periods, is
+    one ``loop`` event per group, one after the other, each with its own
+    ``period_cycles``: they overlap in time, as two loops of the kernel on
+    other lines can. ``/1`` lists each group's rounds in turn, as it lists
+    two such loops; tones and branches keep the numbers the whole loop
+    gives them. The lines of an ``UpdateBus`` do not tie groups: the bus
+    spaces their updates in whatever order the program gives them.
+    In a program that computes nothing at run time, the export raises
+    ``ValueError`` rather than write out more than 4,194,304 events of a
+    loop of more than 64 iterations (of all its groups, for a loop split
+    so), or of the more than 64 iterations a loop exported in parts writes
+    out, as the controller check bounds the
+    iterations it plays. A loop whose lines move by periods of their own
+    but share hardware, or that a program of several controllers holds, is
+    one such loop: syncing its lines every iteration keeps it one ``loop``.
 ``waveforms``
     Each distinct waveform expression once; a play or readout gives the
     index of its own in ``waveform``. With ``sample_rate_ghz``, ``samples``

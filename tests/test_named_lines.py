@@ -1189,3 +1189,32 @@ def test_a_qudit_another_of_its_lines_drives_does_not_idle():
 
     assert on_qudit_0(own_ef_own) == [40, 400, 40]
     assert on_qudit_0(own_other_own) == [40, 40, 40]
+
+
+@pulse.kernel
+def ef_in_an_arm_then_again(q):
+    m = readout(get_readout_line(q), square(64, 0.1))
+    if m:
+        drive(get_drive_line(q, line="ef"), square(16, 0.1))
+    drive(get_drive_line(q, line="ef"), square(16, 0.1))
+
+
+@pulse.kernel
+def ef_before_the_if(q):
+    ef = get_drive_line(q, line="ef")
+    m = readout(get_readout_line(q), square(64, 0.1))
+    if m:
+        drive(ef, square(16, 0.1))
+    drive(ef, square(16, 0.1))
+
+
+def test_a_named_line_fetched_again_after_the_if_that_first_fetched_it_is_refused():
+    """A named line first fetched in an arm of an if is that arm's own, as a
+    plain line is (tests/test_lines_fetched_in_arms.py)."""
+    with pytest.raises(
+        pulse.CompilationError,
+        match=r"get_drive_line\(\) fetches the drive line of this qudit again: the line was "
+        r"first fetched in an arm of an if",
+    ):
+        pulse.compile(ef_in_an_arm_then_again, quantum_system=QPU).lower(QPU.qudits[0])
+    pulse.compile(ef_before_the_if, quantum_system=QPU).lower(QPU.qudits[0])

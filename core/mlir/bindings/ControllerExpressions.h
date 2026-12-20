@@ -45,6 +45,56 @@ struct ControllerExpressions {
     return grid.plus(after, grid.times(grid.minus(after, before), times));
   }
 
+  /// Whether `op` is a pulse op that makes a waveform from operands, its
+  /// first one its duration or the waveform it follows.
+  static bool isWaveformOp(mlir::Operation *op) {
+    return op->getName().getDialectNamespace() == "pulse" &&
+           op->getNumOperands() > 0 && op->getNumResults() == 1 &&
+           mlir::isa<pulse::WaveformType>(op->getResult(0).getType());
+  }
+
+  /// The cycles from its probe's start to the start and to the end of the
+  /// window of `acquire`, as the program's numbers say once its values are
+  /// bound: the op's own constants, else the arithmetic on constants its
+  /// offset and its weights' length are computed from. None where they
+  /// depend on what the program computes when it runs. Both walks list a
+  /// window so, and the detector checks hold it so.
+  static std::pair<std::optional<int64_t>, std::optional<int64_t>>
+  windowCycles(pulse::AcquireOp acquire) {
+    auto whole = [](mlir::Value v) -> std::optional<int64_t> {
+      std::optional<double> x = pulse::boundNumber(v);
+      if (!x || !std::isfinite(*x) || *x != std::trunc(*x) ||
+          std::fabs(*x) > 9.0e15)
+        return std::nullopt;
+      return static_cast<int64_t>(*x);
+    };
+    std::optional<int64_t> from = acquire.getWindowStartCycles();
+    if (std::optional<int64_t> to = acquire.getWindowEndCycles(); from && to)
+      return {from, to};
+    if (!from)
+      from = whole(acquire.getOffset());
+    // The weights' length: samples' own, else a shape's duration as the
+    // program's values give it, through the waveform algebra; anything
+    // that is not a pulse waveform op says nothing.
+    std::optional<int64_t> length;
+    for (mlir::Operation *op = acquire.getWeights().getDefiningOp(); op;
+         op = op->getOperand(0).getDefiningOp()) {
+      if (auto samples = mlir::dyn_cast<pulse::CustomSamplesOp>(op)) {
+        length = samples.getDurationCycles();
+        break;
+      }
+      if (!isWaveformOp(op))
+        break;
+      if (!mlir::isa<pulse::WaveformType>(op->getOperand(0).getType())) {
+        length = whole(op->getOperand(0));
+        break;
+      }
+    }
+    if (!from || !length)
+      return {from, std::nullopt};
+    return {from, *from + *length};
+  }
+
   /// A number computed from constants alone, else NaN.
   static double numberOf(mlir::Value value) {
     if (auto constant = pulse::constantNumber(value))

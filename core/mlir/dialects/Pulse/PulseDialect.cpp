@@ -148,6 +148,12 @@ void PulseDialect::initialize() {
 // of its ops are made there, so that this file makes those of the other ops
 // as it did before they existed.
 
+bool isTimedValueType(mlir::Type type) {
+  return isa<DriveLineType, ReadoutLineType, MoveLineType, CouplingLineType,
+             ToneType, MeasurementType, ProbeType>(type) ||
+         type.getDialect().getNamespace() == "classical";
+}
+
 bool holdsCouplingLines(mlir::MLIRContext &context) {
   return context.isOperationRegistered(GetCouplingLineOp::getOperationName());
 }

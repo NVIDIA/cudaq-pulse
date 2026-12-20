@@ -251,8 +251,10 @@ def _call_then_drives(threshold):
     return call_then_drives
 
 
-# The d1 drive starts no earlier than its forward start: the program is
-# scheduled without the last end, as before it.
+# The d1 drive starts no earlier than its forward start (685): it starts at
+# 1069, ending with the program at 1165 cycles, as under alap and as long as
+# under rcp. (Before, ops took the lane freed first: the program was
+# scheduled without the last end, the drive at 725, and ran 1277 cycles.)
 for threshold in (0, 10**6):
     print(f"// CASE: forward start (threshold={threshold})")
     qpu = _blocking_controller()
@@ -564,14 +566,14 @@ for threshold in (0, 10**6):
 # CHECK:       [[Q1:%[0-9]+]] = pulse.qudit_alloc {qudit = 1 : i64}
 # CHECK:       [[D1:%[a-z0-9_]+]], {{%[a-z0-9_]+}} = pulse.get_drive_line [[Q1]]
 # CHECK-NOT:   pulse.drive [[D1]],
-# CHECK:       = pulse.drive [[D1]], {{.*}} start_cycles = 725 : i64}>
+# CHECK:       = pulse.drive [[D1]], {{.*}} start_cycles = 1069 : i64}>
 # CHECK-NOT:   pulse.drive [[D1]],
-# CHECK:       cycles: 1277
+# CHECK:       cycles: 1165
 
 # CHECK-LABEL: // CASE: forward start (threshold=1000000)
 # CHECK:       [[Q1:%[0-9]+]] = pulse.qudit_alloc {qudit = 1 : i64}
 # CHECK:       [[D1:%[a-z0-9_]+]], {{%[a-z0-9_]+}} = pulse.get_drive_line [[Q1]]
 # CHECK-NOT:   pulse.drive [[D1]],
-# CHECK:       = pulse.drive [[D1]], {{.*}} start_cycles = 725 : i64}>
+# CHECK:       = pulse.drive [[D1]], {{.*}} start_cycles = 1069 : i64}>
 # CHECK-NOT:   pulse.drive [[D1]],
-# CHECK:       cycles: 1277
+# CHECK:       cycles: 1165

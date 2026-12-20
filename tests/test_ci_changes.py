@@ -834,7 +834,7 @@ def test_the_nightly_hash_seeds_are_drawn_each_run_logged_and_counted():
     jobs = _jobs("property-nightly.yml")
     # Every job but the report-only coverage counts toward the issue.
     waited = set(re.findall(r"[\w-]+", jobs["nightly-issue"][0]))
-    assert waited == set(jobs) - {"nightly-issue", "coverage"}
+    assert waited == set(jobs) - {"nightly-issue", "coverage", "coverage-report"}
     assert {"seeds", "hash-seeds"} <= waited
     assert jobs["hash-seeds"][0] == "seeds" and jobs["seeds"][0] == ""
 

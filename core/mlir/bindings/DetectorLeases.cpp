@@ -301,12 +301,21 @@ apart(const std::pair<int64_t, int64_t> *arms, const DetectorReadout &a,
   return false;
 }
 
-std::string violation(int64_t detector, int64_t qudit, int64_t start,
-                      int64_t free, int64_t holder, int64_t began) {
-  return "detector " + std::to_string(detector) + ": the readout of qudit " +
-         std::to_string(qudit) + " at " + std::to_string(start) +
+/// What holds a detector, as a violation names it.
+const char *whatHolds(const DetectorReadout &r) {
+  if (!r.windows)
+    return "the readout of qudit ";
+  return r.windows > 1 ? "the acquisition windows of qudit "
+                       : "the acquisition window of qudit ";
+}
+
+std::string violation(int64_t detector, const DetectorReadout &event,
+                      int64_t start, int64_t free,
+                      const DetectorReadout &holder, int64_t began) {
+  return "detector " + std::to_string(detector) + ": " + whatHolds(event) +
+         std::to_string(event.qudit) + " at " + std::to_string(start) +
          " starts before the detector is free at " + std::to_string(free) +
-         " (the readout of qudit " + std::to_string(holder) + " at " +
+         " (" + whatHolds(holder) + std::to_string(holder.qudit) + " at " +
          std::to_string(began) + ")";
 }
 
@@ -376,11 +385,10 @@ void leftOut(SampledLoops &sampled, const std::pair<int64_t, int64_t> *arms,
       for (size_t i = 0; i < steps.size(); ++i)
         (i < mine ? first : then) +=
             sums.counts[i] * (i < mine ? -steps[i].size : steps[i].size);
-      found.push_back(then >= first
-                          ? violation(detector, later.qudit, then,
-                                      first + holds, earlier.qudit, first)
-                          : violation(detector, earlier.qudit, first,
-                                      then + held, later.qudit, then));
+      found.push_back(
+          then >= first
+              ? violation(detector, later, then, first + holds, earlier, first)
+              : violation(detector, earlier, first, then + held, later, then));
       return;
     }
     open.push_back(k);
@@ -452,8 +460,8 @@ void heldDetectors(const std::vector<DetectorReadout> &readouts,
           continue;
         // A record of a sampled loop's iteration 1 says how many
         // iterations it stands for.
-        found.push_back(violation(detector, event.qudit, event.start, free,
-                                  previous.qudit, previous.start) +
+        found.push_back(violation(detector, event, event.start, free, previous,
+                                  previous.start) +
                         (event.weight > 1
                              ? " (in each of " + std::to_string(event.weight) +
                                    " iterations of a loop)"

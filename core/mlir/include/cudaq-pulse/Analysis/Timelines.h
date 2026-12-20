@@ -68,6 +68,10 @@ struct Resources {
   llvm::ArrayRef<int64_t> driveLineDelays, readoutLineDelays;
   /// The longest of those delays; 0 without one.
   int64_t longestDelay = 0;
+  /// Whether a call's wrapper is held back whole (`pulse.hold_cycles`,
+  /// which spacing for an update bus sets): without one no wrapper is read
+  /// for its hold.
+  bool heldCalls = false;
 };
 
 // ── Timelines ────────────────────────────────────────────────────────────

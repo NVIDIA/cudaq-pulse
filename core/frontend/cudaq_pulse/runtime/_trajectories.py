@@ -533,7 +533,7 @@ def simulate_trajectories(
         if v.__class__ is not float and v.__class__ is not int or v - v != 0.0:
             arguments = compiled._checked_arguments()
             break
-    if compiled.waits is not None:
+    if compiled.waits:
         module = compiled._concrete()
     elif compiled.carriers:
         from .._programs import _placement

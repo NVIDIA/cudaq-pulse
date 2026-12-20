@@ -293,9 +293,11 @@ def test_a_waveform_value_takes_a_list_and_a_number_takes_a_number():
         )
 
 
-def test_detectors_are_not_counted_for_windows_yet():
-    with pytest.raises(pulse.UnsupportedError, match="states detectors"):
-        load(acquired(4), system(detectors={0: 0}))
+def test_a_controller_with_detectors_takes_a_window_and_names_its_detector():
+    # The window over cycles 4 to 12 holds detector 2 (tests/test_acquire_detector_leases.py).
+    (window,) = load(acquired(4), system(detectors={0: 2})).detail().acquisitions
+    assert (window.window_start_cycles, window.window_cycles, window.detector) == (4, 8, 2)
+    assert load(acquired(4)).detail().acquisitions[0].detector is None
 
 
 def test_a_window_may_start_off_the_readout_lines_grid():

@@ -522,6 +522,7 @@ def simulate_map(
     """
     from ..compiler import ScheduledKernel
     from .simulate import (
+        _FIXED_STEPS,
         _Batch,
         _batch_refused,
         _check_backend_options,
@@ -554,7 +555,12 @@ def simulate_map(
         }
 
         def run(state: Any) -> Any:
-            return simulate(lowered, initial_state=state, **options)
+            # Fixed steps for every state (``_FIXED_STEPS``).
+            token = _FIXED_STEPS.set(True)
+            try:
+                return simulate(lowered, initial_state=state, **options)
+            finally:
+                _FIXED_STEPS.reset(token)
 
         simulated = _simulated_system(lowered, quantum_system)
         from ._attributes import _check_levels, _level_attributes

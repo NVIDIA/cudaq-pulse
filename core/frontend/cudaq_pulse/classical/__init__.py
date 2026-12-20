@@ -754,6 +754,18 @@ class ClassicalFunction[**P, R]:
     # holds what it held before budgets (the kernel guard copies it).
     reaction_deadline_ns: float | None = None
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        # A subclass of one's own answers by its latency mode, as a
+        # ClassicalFunction does by its class (_TimedFunction), unless it has
+        # a submit() of its own, its parent's or a mixin's. A kernel takes
+        # the submit() a class reaches as a request if it is one of
+        # _REQUEST_SUBMITS, and refuses any other (kernel._classical).
+        super().__init_subclass__(**kwargs)
+        if cls.submit is ClassicalFunction.__dict__["submit"]:
+            from ._timed import _submit_by_mode
+
+            cls.submit = _submit_by_mode  # type: ignore[method-assign]
+
     def __init__(
         self,
         implementation: Callable[P, R] | None,
@@ -825,9 +837,6 @@ class ClassicalFunction[**P, R]:
         if timeout_ns is not None and not timeout_ns > 0:
             raise InvalidValueError(f"{name}: timeout_ns must be positive, got {timeout_ns!r}")
         self.latency_mode = latency_mode
-        # What submit() outside a kernel answers with, chosen here so that
-        # the call itself tests nothing.
-        self._answer: type[Answer] = _TimedAnswer if latency_mode == "timeout" else Answer
         self.timeout_ns = None if timeout_ns is None else float(timeout_ns)
         if submit not in _SUBMIT_POLICIES:
             raise InvalidValueError(f"{name}: submit must be 'eager' or 'lazy', got {submit!r}")
@@ -885,6 +894,17 @@ class ClassicalFunction[**P, R]:
         self.base_name = name
         # A template's list-result lengths per version (classical._infer).
         self._length_rules: Any = None
+        # One declared with a timeout answers as in a kernel, by its own
+        # submit(); the plain one tests nothing. The class is set only when it
+        # changes: setting it makes the instance's attributes a dict of their
+        # own, slower to read.
+        if latency_mode == "timeout":
+            if self.__class__ is ClassicalFunction:
+                from ._timed import _TimedFunction
+
+                self.__class__ = _TimedFunction
+        elif self.__class__ is _TIMED:
+            self.__class__ = ClassicalFunction
 
     # A function of one schema given as wire types, for the functions
     # cudaq-pulse declares itself.
@@ -932,7 +952,7 @@ class ClassicalFunction[**P, R]:
         """Call the function; outside a kernel this runs it at once."""
         if kwargs:
             self(*args, **kwargs)
-        return self._answer(self(*args))  # type: ignore[call-arg]
+        return Answer(self(*args))  # type: ignore[call-arg]
 
     def specialize(self, **lengths: int) -> ClassicalFunction[P, R]:
         """The version of this function for list parameters of *lengths*
@@ -1120,7 +1140,6 @@ _COPIED = (
     "nominal_latency_ns",
     "max_latency_ns",
     "latency_mode",
-    "_answer",
     "timeout_ns",
     "submit_policy",
     "deadline_ns",
@@ -1183,7 +1202,7 @@ def _make(template: ClassicalFunction[..., Any], key: Any) -> ClassicalFunction[
 
     shape = template._shape
     assert shape is not None
-    version: ClassicalFunction[..., Any] = object.__new__(ClassicalFunction)
+    version: ClassicalFunction[..., Any] = object.__new__(template.__class__)
     for attr in _COPIED:
         setattr(version, attr, getattr(template, attr))
     if "reaction_deadline_ns" in template.__dict__:
@@ -1329,18 +1348,18 @@ class Answer:
         return f"<Answer {self._value!r}>"
 
 
-class _TimedAnswer(Answer):
-    """The answer of a function declared with ``latency_mode="timeout"``
-    called outside a kernel: ``(in_time, *results)`` with or without
-    ``timeout``, as in a kernel; ``in_time`` is always true."""
-
-    __slots__ = ()
-
-    def result(self, timeout: float | Time | None = None) -> Any:
-        value = self._value
-        if isinstance(value, tuple):
-            return (True, *value)
-        return (True, value)
+# The library's classes of a classical function, by exact type: this one,
+# and classical._timed's once it is loaded. A subclass of one's own is not
+# held here (nor anywhere), so it can be freed.
+_CLASSES: set[type] = {ClassicalFunction}
+# The submit()s a kernel takes as a request: this class's, and the ones
+# classical._timed gives a timed function and a subclass of one's own.
+_REQUEST_SUBMITS: set[Any] = {ClassicalFunction.__dict__["submit"]}
+# classical._timed's class, once it is loaded.
+_TIMED: type | None = None
+# The classes whose attributes a trace does not keep: these and the ones
+# the tracer adds to this same set when it loads (kernel._emitter).
+_ATTRIBUTES_NOT_KEPT: set[type] = {ClassicalFunction}
 
 
 class _Options(TypedDict, total=False):

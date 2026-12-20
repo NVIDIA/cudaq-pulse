@@ -209,3 +209,52 @@ func.func @nested() {
   }
   return
 }
+
+// The bit read with pulse.is_set is carried instead of the measurement,
+// and a branch after the loop reads the last one. Before, asap put the
+// drive of round k at 40 * k, before the readout of the round before
+// ended at 64 * k, and the drive after the loop at 800; with a latency of
+// 400, alap_rcp put that drive at 8840, before the last bit at 9280.
+// CHECK-LABEL: func.func @carried_bit
+// EARLY: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
+// LATE: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 480 : i64}>
+// CHECK: pulse.readout {{.*}}<{duration_cycles = 64 : i64, period_cycles = array<i64: 64>, start_cycles = 0 : i64}>
+// CHECK: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 1280 : i64}>
+// LATENCY-LABEL: func.func @carried_bit
+// LATENCY: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 40>, start_cycles = 8480 : i64}>
+// LATENCY: pulse.readout {{.*}}<{duration_cycles = 64 : i64, period_cycles = array<i64: 464>, start_cycles = 0 : i64}>
+// LATENCY: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 9280 : i64}>
+func.func @carried_bit() {
+  %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %q1 = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit
+  %d0, %t0 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!d, !t)
+  %r0, %tr0 = pulse.get_readout_line %q0 : (!pulse.qudit) -> (!r, !t)
+  %amp = arith.constant 0.1 : f64
+  %zero = arith.constant 0.0 : f64
+  %c64 = arith.constant 64 : i64
+  %c40 = arith.constant 40 : i64
+  %false = arith.constant false
+  %lb = arith.constant 0 : index
+  %ub = arith.constant 20 : index
+  %step = arith.constant 1 : index
+  %ro = pulse.square %c64, %amp, %zero : i64, f64, f64 -> !w
+  %x = pulse.square %c40, %amp, %zero : i64, f64, f64 -> !w
+  %res:5 = scf.for %i = %lb to %ub step %step iter_args(%d = %d0, %t = %t0, %b = %false, %r = %r0, %tr = %tr0) -> (!d, !t, i1, !r, !t) {
+    %d2, %t2 = scf.if %b -> (!d, !t) {
+      %d3, %t3 = pulse.drive %d, %x, %t : !d, !w, !t -> !d, !t
+      scf.yield %d3, %t3 : !d, !t
+    } else {
+      scf.yield %d, %t : !d, !t
+    }
+    %r2, %tr2, %m = pulse.readout %r, %ro, %tr, discriminated : !r, !w, !t -> !r, !t, !m
+    %bit = pulse.is_set %m : !m -> i1
+    scf.yield %d2, %t2, %bit, %r2, %tr2 : !d, !t, i1, !r, !t
+  }
+  %e:2 = scf.if %res#2 -> (!d, !t) {
+    %d5, %t5 = pulse.drive %res#0, %x, %res#1 : !d, !w, !t -> !d, !t
+    scf.yield %d5, %t5 : !d, !t
+  } else {
+    scf.yield %res#0, %res#1 : !d, !t
+  }
+  return
+}

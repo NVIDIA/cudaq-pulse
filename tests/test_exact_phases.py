@@ -24,6 +24,8 @@ import pytest
 from cudaq_pulse.controller import unroll
 from cudaq_pulse.quantum_systems import PhysicalQudit
 
+from tests.test_split_loops import walks_split
+
 _PI = Fraction(
     "3.14159265358979323846264338327950288419716939937510"
     "58209749445923078164062862089986280348253421170679"
@@ -215,6 +217,10 @@ def _drives(program) -> list[tuple[int, int, float]]:
         for e in program["events"]
         if e["kind"] == "drive"
     ]
+
+
+def _by_qudit(drives: list[tuple[int, int, float]]) -> list[tuple[int, int, float]]:
+    return sorted(drives, key=lambda drive: drive[1])
 
 
 def _train(rounds: int, clock_ghz: str = "2.0"):
@@ -583,7 +589,14 @@ def _check(seed: int) -> int:
     listed = 0
     for lowered in (kept, flat):
         drives = _drives(lowered.export_to_controller(version=1))
-        assert drives == _reference(lowered.mlir(), ring), (seed, source)
+        reference = _reference(lowered.mlir(), ring)
+        if walks_split(lowered):
+            # Each qudit's drives in the order they run: an export lists the
+            # rounds of a loop whose lines repeat at different periods one
+            # group of lines at a time (tests/test_split_loops.py).
+            assert _by_qudit(drives) == _by_qudit(reference), (seed, source)
+        else:
+            assert drives == reference, (seed, source)
         assert all(-math.pi < phase <= math.pi for _, _, phase in drives), seed
         listed += len(drives)
     written = sorted(_drives(unroll(kept.export_to_controller(version=2))))
@@ -670,3 +683,29 @@ def test_arms_that_shift_alike_leave_the_phase_known():
         (drive,) = [e for e in events if e["kind"] in ("drive", "play")]
         phase = drive["tones"][0]["phase_rad"] if version == 2 else drive["phase_rad"]
         assert phase == want, version
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_quarter_turns_undone_one_by_one_come_back_to_zero(sign):
+    # Two quarter turns in a row fold into the next drive; in double they
+    # make a half turn exactly, but counted in 2**-128 turn a half turn is
+    # one count off two quarter turns. Undone one quarter at a time, the
+    # tone comes back to exactly 0, not +-2 pi * 2**-128.
+    quarter = repr(sign * math.pi / 2)
+    phases = _written(
+        [
+            f"shift_phase(d.tone, {quarter})",
+            "drive(d, square(16, 0.1))",
+            f"shift_phase(d.tone, {quarter})",
+            "drive(d, square(16, 0.1))",
+            f"shift_phase(d.tone, -({quarter}))",
+            f"shift_phase(d.tone, -({quarter}))",
+            "drive(d, square(16, 0.1))",
+            f"shift_phase(d.tone, {quarter})",
+            "drive(d, square(16, 0.1))",
+        ]
+    )
+    quarter_turn = sign * math.pi / 2
+    assert len(phases) == 4
+    assert phases[0] == phases[3] == quarter_turn
+    assert phases[2] == 0.0

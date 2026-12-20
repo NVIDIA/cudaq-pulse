@@ -36,7 +36,7 @@ CPU_S = 60
 RSS_MB = 600
 
 
-def _kernels(n: int) -> dict[str, Any]:
+def _kernels(n: int, held: int = 600) -> dict[str, Any]:
     @pulse.kernel
     def two_lines(q, r, t):
         a = get_drive_line(q)
@@ -242,7 +242,7 @@ def _kernels(n: int) -> dict[str, Any]:
     def drifts_then_locks(q, r, t):
         b = get_drive_line(r)
         p = get_readout_line(q)
-        wait(b, 600)
+        wait(b, held)
         for _ in range(n):
             m = readout(p, square(40, 0.05))
             if m:
@@ -478,12 +478,27 @@ def test_a_loop_irregular_at_its_ends_lowers_to_the_same_program_at_more_trips(s
     assert grow == []
 
 
-def test_a_loop_that_drifts_then_locks_peels_the_shorter_part():
+# The drive keeps its own 10 cycles a round until the readout's 40 a round
+# catch up with it, held/30 rounds in: steps of 5 cover each crossing within
+# the eight rounds, a few longer holds cover none.
+_HELD = [*range(0, 260, 5), 300, 450, 700]
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_a_loop_that_drifts_then_locks_schedules_as_unrolled_whatever_is_held_before_it(
+    schedule,
+):
+    # The readout's 40 cycles a round take over the drive's own 10 in any
+    # round, the first ones and the last ones included, or in none.
+    differ = [held for held in _HELD if _differs(_kernels(8, held)["drifts_then_locks"], schedule)]
+    assert differ == []
+
+
+def test_a_loop_that_drifts_then_locks_rolls_both_parts_at_any_trip_count():
     # Its drive moves by its own 10 cycles for 20 iterations, then by the
-    # readout's 40: of 30 iterations the last 10 are peeled and the drift
-    # rolled, of 100 the drift is peeled.
-    shorter = _size(_kernels(30)["drifts_then_locks"], "asap")
-    assert shorter < _size(_kernels(100)["drifts_then_locks"], "asap")
+    # readout's 40: each part is a loop of its own, whatever the count.
+    sizes = {_size(_kernels(trips)["drifts_then_locks"], "asap") for trips in (30, 100, 1000)}
+    assert len(sizes) == 1
 
 
 @functools.cache

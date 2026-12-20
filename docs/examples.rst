@@ -246,6 +246,12 @@ For people who tune up and characterize qubits. Run first:
 
       Source: :example:`25_precompiled_branches.py <25_precompiled_branches.py>`
 
+   .. grid-item-card:: ``transmon/transmon_surface17_flux_cz_call.py``
+
+      A flux CZ kept as Pulse MLIR in the calibrations of ``transmon_surface17``, run from a kernel with ``call``: the same schedule and state as the shot that calls it by hand, a kernel argument and a number the call names rebound by name, and a length rebound
+
+      Source: :example:`transmon/transmon_surface17_flux_cz_call.py <transmon/transmon_surface17_flux_cz_call.py>`
+
    .. grid-item-card:: ``26_drift_following.py``
 
       Following a drifting qudit: a background process recompiles when the quantum system fingerprint changes, and the host swaps programs in between batches

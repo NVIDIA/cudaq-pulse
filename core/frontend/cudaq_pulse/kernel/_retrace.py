@@ -15,10 +15,60 @@ from typing import Any
 from .._errors import _hide
 from . import _emitter
 from .bytecode_bridge import _trace_kernel_with_builder
-from .packed_ir_builder import _ACTING_BUILTINS, _Stop, _trusted
+from .packed_ir_builder import _Stop
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
+
+
+# Code from these directories is the compiler's own or the standard
+# library's, which the trace may run again; any other is the kernel's host
+# code, which it must not.
+_TRUSTED_DIRS: tuple[tuple[str, ...], tuple[str, ...]] | None = None
+# Builtins whose call from a kernel acts on the world outside the trace, by
+# id: next() advances an iterator the kernel may not own.
+_ACTING_BUILTINS = frozenset(
+    map(id, (print, input, open, breakpoint, exec, eval, setattr, delattr, __import__, next))
+)
+
+
+def _trusted_dirs() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    global _TRUSTED_DIRS
+    if _TRUSTED_DIRS is None:
+        import os
+        import sysconfig
+
+        def prefixes(paths: list[str]) -> tuple[str, ...]:
+            dirs = {f(d) for d in paths for f in (os.path.abspath, os.path.realpath)}
+            return tuple(os.path.join(d, "") for d in dirs)
+
+        paths = sysconfig.get_paths()
+        packages = [os.path.dirname(os.path.dirname(__file__))]
+        numpy = sys.modules.get("numpy")
+        if numpy is not None and numpy.__file__:
+            packages.append(os.path.dirname(numpy.__file__))
+        _TRUSTED_DIRS = prefixes(packages), prefixes([paths["stdlib"], paths["platstdlib"]])
+    return _TRUSTED_DIRS
+
+
+def _trusted(code: Any, seen: dict[Any, bool]) -> bool:
+    trusted = seen.get(code)
+    if trusted is None:
+        import os
+
+        name = code.co_filename
+        trusted = name.startswith(("<frozen ", "<string>"))
+        if not trusted:
+            packages, stdlib = _trusted_dirs()
+            path = os.path.abspath(name)
+            # A virtual environment can put installed packages under platstdlib.
+            trusted = path.startswith(packages) or (
+                path.startswith(stdlib)
+                and f"{os.sep}site-packages{os.sep}" not in path
+                and f"{os.sep}dist-packages{os.sep}" not in path
+            )
+        seen[code] = trusted
+    return trusted
 
 
 def locate(finder: Any, fn: Any, args: Any) -> bool:

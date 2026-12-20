@@ -98,9 +98,13 @@ public:
       return false;
     cut();
     module_->removeAttr(pulse::kCouplingLinesAttr);
-    module_.walk([](Operation *op) {
-      op->removeAttr(pulse::kFollowedAttr);
-      op->removeAttr(pulse::kUnplacedAttr);
+    // The names uniqued once, not once per op.
+    mlir::MLIRContext *context = module_.getContext();
+    auto followed = mlir::StringAttr::get(context, pulse::kFollowedAttr);
+    auto unplaced = mlir::StringAttr::get(context, pulse::kUnplacedAttr);
+    module_.walk([&](Operation *op) {
+      op->removeAttr(followed);
+      op->removeAttr(unplaced);
     });
     if (mlir::failed(mlir::verify(module_)))
       return refuse("the program without its coupling lines is not a valid "

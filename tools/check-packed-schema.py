@@ -85,6 +85,10 @@ DIALECT = "core/mlir/include/cudaq-pulse/Dialect/Pulse/PulseOps.td"
 
 # The line above the builder's opcodes.
 _MARKER = "# OpCodes"
+# Opcodes that work not yet on main writes, each kept for the record that
+# uses it there: no other record may take the number.
+# None now: 59 is CALL_DEFINITION's, which this change writes.
+_RESERVED: dict[int, str] = {}
 # The arith op the decoder builds for each binary operation, less its
 # I, SI or F.
 _BINARY_STEMS = {
@@ -1029,6 +1033,9 @@ def check(root: Path) -> tuple[list[str], list[str]]:
     for side, opcodes in ((BUILDER, sent.opcodes), (BINDINGS, found.opcodes)):
         seen: dict[int, str] = {}
         for name, value in opcodes.items():
+            kept = _RESERVED.get(value)
+            if kept is not None and kept != name:
+                out.append(f"opcode {name}: {side} gives it {value}, which is kept for {kept}")
             if value in seen:
                 out.append(f"opcode {name}: {side} gives it {value}, as {seen[value]}")
             seen[value] = name

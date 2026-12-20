@@ -601,7 +601,7 @@ def _float_wait(kernel: Kernel[...], entry: _Entry) -> CompilationError | None:
     float parameters set, or None: such a length, and with it every idle
     window near it, exists only once a call gives the values."""
     waits = entry.lowered.waits
-    if waits is None:
+    if not waits:
         return None
     names: list[str] = []
     for wait in waits.waits:

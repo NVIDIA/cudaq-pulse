@@ -248,6 +248,8 @@ The examples of ``examples/transmon/``, each run on ``transmon_surface17``:
 - :example:`transmon/transmon_surface17_flux_cz.py`: a flux CZ kept as
   Pulse MLIR in the system's calibrations, with net-zero flux pulses on the
   coupling lines and a phase correction of each drive tone.
+- :example:`transmon/transmon_surface17_flux_cz_call.py`: a flux CZ kept
+  as a calibration definition, run from a kernel with ``call``.
 
 The numbered examples of :doc:`../../examples` use ``transmon_surface17``
 too, where they need a device.

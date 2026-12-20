@@ -67,18 +67,16 @@ module @nested_loops attributes {pulse.control_system = #pulse.control_system<cl
 
 // -----
 
-// unrollBy and peelBack: rcp runs four of the 26 iterations in each trip
-// (iteration 4k + c in copy c) and peels the two left over off the back.
-// The readout's number, given (here 7), is kept by every copy.
+// Under rcp the loop of 26 iterations stays one rolled loop, as under asap:
+// each op takes the lane freed last of those free when it is ready, so the
+// iterations repeat from the first. The readout's number, given (here 7),
+// is kept. (Before, ops took the lane freed first, and rcp ran four of the
+// iterations in each trip and peeled the two left over off the back, every
+// copy keeping the number.)
 // RCP-LABEL: module @answered
-// RCP: scf.for %{{.*}} = %c0 to %c24 step %c4
-// RCP: pulse.readout {{.*}}{pulse.readout_iteration = array<i64: 0, 4, 0>, pulse.readout_number = 7 : i64}
-// RCP: pulse.readout {{.*}}{pulse.readout_iteration = array<i64: 0, 4, 1>, pulse.readout_number = 7 : i64}
-// RCP: pulse.readout {{.*}}{pulse.readout_iteration = array<i64: 0, 4, 2>, pulse.readout_number = 7 : i64}
-// RCP: pulse.readout {{.*}}{pulse.readout_iteration = array<i64: 0, 4, 3>, pulse.readout_number = 7 : i64}
+// RCP: scf.for %{{.*}} = %c0 to %c26 step %c1
+// RCP: pulse.readout {{.*}}period_cycles = array<i64: 40>, start_cycles = 0 : i64}> {pulse.readout_number = 7 : i64}
 // RCP: scf.yield
-// RCP: pulse.readout {{.*}}{pulse.readout_iteration = array<i64: -1, 0, 24>, pulse.readout_number = 7 : i64}
-// RCP: pulse.readout {{.*}}{pulse.readout_iteration = array<i64: -1, 0, 25>, pulse.readout_number = 7 : i64}
 // RCP-NOT: pulse.readout {{.*}}iq
 module @answered attributes {classical.links = {"0" = {bytes_per_ns = 0.000000e+00 : f64, feedback_ns = 0.000000e+00 : f64, fixed_ns = 0.000000e+00 : f64, slot_bytes = 1024 : i64, slots = 64 : i64}}, pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09, 5.100000e+09]>, pulse.qudit_count = 2 : i64} {
   classical.callable @decide__1 {args = ["bits:1"], device = 0 : i64, dispatch_key = 1522877098 : i64, latency_max_ns = 4.000000e+02 : f64, latency_min_ns = 0.000000e+00 : f64, latency_nominal_ns = 4.000000e+02 : f64, mode = "bounded", results = ["bits:1"], submit = "eager"}

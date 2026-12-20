@@ -2,24 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" --pulse-verify | FileCheck %s --implicit-check-not "start_cycles = -"
-// RUN: env CUDAQ_PULSE_TEST_FORGET_SKIPPED_STARTS=1 not cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" 2>&1 | FileCheck %s --check-prefix=FORGET
+// RUN: cudaq-pulse-opt %s --pulse-schedule-alap --pulse-verify | FileCheck %s --check-prefix=ALAP
 
 // Rounds of rounds without a call, under resource limits: each outer round
 // drives one line, runs 1000 rounds of a 40-cycle drive on another and 7
 // rounds of a 16-cycle drive on the first; two lines go through untouched.
-// Placed from the end, the 40-cycle drive of the first round would start at
-// -8. The inner loop tells the outer one where its drive starts in the
-// rounds it left out, the outer loop sees the start before time zero in the
-// rounds it leaves out itself, and the pass keeps the schedule placed from
-// the start. Without that (the test hook) the pass fails rather than write
-// the start.
+// Placed from the end, each drive takes the lane that frees soonest after
+// it of those free then, so the lines keep their lanes: the 40-cycle drive
+// of the first round starts at time zero, as under alap, its rounds 40000
+// cycles apart. (Before, ops took the lane that freed first; placed from
+// the end, that drive would have started at -8, and the pass kept the
+// schedule placed from the start. tests/test_calls_kept.py checks a program
+// that still would, with and without the test hook that hides the starts
+// of rounds an inner loop leaves out.)
 
 !d = !pulse.drive_line
 !t = !pulse.tone
 
 // CHECK-LABEL: func.func @kernel(
-// CHECK: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 40072, 40>, start_cycles = {{[0-9]+}} : i64}>
-// FORGET: error: the schedule pass placed this operation before time zero: start -8
+// CHECK: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 40000, 40>, start_cycles = 0 : i64}>
+// ALAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 40000, 40>, start_cycles = 0 : i64}>
 func.func @kernel(%q0: !pulse.qudit, %q1: !pulse.qudit, %q2: !pulse.qudit, %q3: !pulse.qudit) {
   %c1, %c2 = pulse.get_drive_line %q0 : (!pulse.qudit) -> (!d, !t)
   %c3, %c4 = pulse.get_drive_line %q1 : (!pulse.qudit) -> (!d, !t)

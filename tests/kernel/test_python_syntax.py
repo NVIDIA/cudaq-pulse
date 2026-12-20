@@ -559,6 +559,94 @@ def test_try_is_still_rejected_next_to_a_comprehension():
         python_ir(k, Q[0])
 
 
+# ── A with statement is refused before its expression runs ──────────
+
+
+class _Recorder:
+    """A context manager that records that its constructor ran."""
+
+    built: list[str] = []
+
+    def __init__(self, tag="recorder"):
+        _Recorder.built.append(tag)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.fixture
+def built():
+    _Recorder.built.clear()
+    return _Recorder.built
+
+
+def _kernel(body: str):
+    namespace: dict = {"_Recorder": _Recorder, "AMPS": AMPS}
+    source = f"def k(q):\n    d = get_drive_line(q)\n    {body}\n"
+    exec(source, namespace)
+    return pulse.kernel(namespace["k"])
+
+
+def test_with_open_is_refused_before_the_file_is_opened():
+    k = _kernel("with open('/no/such/dir/settings.txt') as f:\n        wait(d, 4)")
+    with pytest.raises(CompilationError, match="try and with statements") as e:
+        python_ir(k, Q[0])
+    assert e.value.code == "unsupported_construct"
+
+
+_WITH_BODIES = {
+    "a call": "with _Recorder('a'):\n        wait(d, 4)",
+    "several items": "with _Recorder('a'), _Recorder('b') as b:\n        wait(d, 4)",
+    "nested": "with _Recorder('a'):\n        with _Recorder('b'):\n            wait(d, 4)",
+    "a conditional expression": (
+        "flag = True\n    with (_Recorder('a') if flag else _Recorder('b')):\n        wait(d, 4)"
+    ),
+    "an expression over several lines": (
+        "with _Recorder(\n        'a',\n    ) as r:\n        wait(d, 4)"
+    ),
+    "a comprehension in the expression": (
+        "with _Recorder([_Recorder('b') for _ in range(2)]):\n        wait(d, 4)"
+    ),
+    "after a for loop": (
+        "for _ in range(2):\n        wait(d, 4)\n    with _Recorder('a'):\n        wait(d, 4)"
+    ),
+    "after a runtime if and else": (
+        "m = readout(get_readout_line(q), square(64, 0.05))\n"
+        "    if m:\n        wait(d, 4)\n    else:\n        wait(d, 8)\n"
+        "    with _Recorder('a'):\n        wait(d, 4)"
+    ),
+    "in an arm of a runtime if": (
+        "m = readout(get_readout_line(q), square(64, 0.05))\n"
+        "    if m:\n        with _Recorder('a'):\n            wait(d, 4)\n"
+        "    else:\n        wait(d, 8)"
+    ),
+    "in an arm the trace takes": (
+        "if len(AMPS) > 1:\n        with _Recorder('a'):\n            wait(d, 4)"
+    ),
+}
+
+
+@pytest.mark.parametrize("body", _WITH_BODIES.values(), ids=_WITH_BODIES)
+def test_with_is_refused_before_its_expression_runs(body, built):
+    with pytest.raises(CompilationError, match="try and with statements") as e:
+        python_ir(_kernel(body), Q[0])
+    assert e.value.code == "unsupported_construct"
+    assert built == []
+
+
+def test_with_in_an_arm_the_trace_does_not_take_is_still_not_an_error(built):
+    untaken = _kernel(
+        "if len(AMPS) > 5:\n        with _Recorder('a'):\n            wait(d, 4)\n    wait(d, 8)"
+    )
+    without = _kernel("wait(d, 8)")
+    # The same program as one without the arm, and nothing in it ran.
+    assert _kinds(untaken, Q[0]) == _kinds(without, Q[0])
+    assert built == []
+
+
 # ── Starred assignment ───────────────────────────────────────────────
 
 
@@ -588,6 +676,33 @@ def test_starred_assignment_of_lines_keeps_them_current():
         drive(d, square(8, 0.1))
 
     _compiles(k, Q[0:3])
+
+
+def test_unpacking_iterables_known_while_tracing():
+    @pulse.kernel
+    def k(qudits):
+        i, j = range(2)
+        lengths, amps = zip((8, 0.1), (16, 0.2), strict=True)
+        a, b = (get_drive_line(q) for q in qudits)
+        drive(a, square(lengths[i], amps[i]))
+        drive(b, square(lengths[j], amps[j]))
+
+    squares = [op.attrs for op in python_ir(k, Q[:2]).ops if op.kind == "pulse.square"]
+    assert [(s["duration"], s["amplitude"]) for s in squares] == [(8, 0.1), (16, 0.2)]
+    _compiles(k, Q[:2])
+
+
+def test_unpacking_an_iterator_checks_just_one_extra_value():
+    @pulse.kernel
+    def k(items):
+        a, b = items
+
+    items = iter(range(5))
+    with pytest.raises(CompilationError, match="too many values to unpack"):
+        python_ir(k, items)
+    assert next(items) == 3
+    with pytest.raises(CompilationError, match="expected 2, got 1"):
+        python_ir(k, iter([1]))
 
 
 def test_starred_assignment_errors():

@@ -59,17 +59,23 @@
 // ALAP: pulse.call @fits({{.*}}start_cycles = 48 : i64}>
 // ALAP: pulse.call @both.grid4.3({{.*}}start_cycles = 72 : i64}>
 // ALAP: pulse.call @fits({{.*}}start_cycles = 96 : i64}>
+// Under the limits each pulse of a call takes the lane its gate written out
+// takes (the lane freed last of those free when it is ready): the two lanes
+// hold the calls where asap and alap place them.
 // RCP: pulse.call @two.grid4.limit2.2({{.*}}start_cycles = 0 : i64}>
-// RCP: pulse.call @two.grid3.limit2.2({{.*}}start_cycles = 12 : i64}>
+// RCP: pulse.call @two.grid3.limit2.2({{.*}}start_cycles = 0 : i64}>
 // RCP: pulse.call @two.grid4.limit2.2({{.*}}start_cycles = 24 : i64}>
 // RCP: pulse.call @fits({{.*}}start_cycles = 48 : i64}>
-// RCP: pulse.call @fits({{.*}}start_cycles = 60 : i64}>
-// RCP: pulse.call @both.grid4.3.limit2.2({{.*}}start_cycles = 84 : i64}>
-// RCP: pulse.call @fits({{.*}}start_cycles = 108 : i64}>
+// RCP: pulse.call @fits({{.*}}start_cycles = 24 : i64}>
+// RCP: pulse.call @both.grid4.3.limit2.2({{.*}}start_cycles = 72 : i64}>
+// RCP: pulse.call @fits({{.*}}start_cycles = 96 : i64}>
 // ALAPRCP: pulse.call @two.grid4.limit2.2({{.*}}start_cycles = 0 : i64}>
-// ALAPRCP: pulse.call @two.grid3.limit2.2({{.*}}start_cycles = 12 : i64}>
-// ALAPRCP: pulse.call @both.grid4.3.limit2.2({{.*}}start_cycles = 84 : i64}>
-// ALAPRCP: pulse.call @fits({{.*}}start_cycles = 108 : i64}>
+// ALAPRCP: pulse.call @two.grid3.limit2.2({{.*}}start_cycles = 24 : i64}>
+// ALAPRCP: pulse.call @two.grid4.limit2.2({{.*}}start_cycles = 24 : i64}>
+// ALAPRCP: pulse.call @fits({{.*}}start_cycles = 48 : i64}>
+// ALAPRCP: pulse.call @fits({{.*}}start_cycles = 48 : i64}>
+// ALAPRCP: pulse.call @both.grid4.3.limit2.2({{.*}}start_cycles = 72 : i64}>
+// ALAPRCP: pulse.call @fits({{.*}}start_cycles = 96 : i64}>
 //
 // Written out, each drive starts on its line's grid.
 // WRITTEN-LABEL: func.func @kernel(

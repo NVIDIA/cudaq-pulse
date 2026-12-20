@@ -3,18 +3,22 @@
 
 // Rounds of four rounds under alap_rcp on two controllers whose starts are
 // known exactly: qudit 3's line moves 32 cycles an inner round and qudit 1's
-// 40, but each outer round places their inner rounds 40 apart. The backward
-// pass skips the first two inner rounds once the last two repeat; the loop
-// is written as when every round is simulated: the first two inner rounds
-// peeled, the last two a loop (rounds 2 to 4), in every outer round and in
-// the last, not every inner round written out.
+// 40. Two drive lanes serve the two lines: each drive takes the lane freed
+// last of those free when it is ready, so each line keeps a lane of its own
+// and plays at its own period, as under alap, both ending at 960; the pass
+// skips rounds and writes one loop of loops, as it does walking every round
+// (the test hook). Before, a drive took the lane freed first, the two lines
+// swapped lanes and qudit 3's line was held to 40 cycles a round.
 // RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" --pulse-verify | FileCheck %s
+// RUN: env CUDAQ_PULSE_TEST_WALK_LOOPS=1 cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" --pulse-verify | FileCheck %s
+// RUN: cudaq-pulse-opt %s --pulse-schedule-alap --pulse-verify | FileCheck %s
 
-// CHECK: scf.for %{{.*}} = %c0 to %c5 step
-// CHECK: scf.for %{{.*}} = %c2{{.*}} to %c4{{.*}} step
-// CHECK: period_cycles = array<i64: 160, 40>
-// CHECK: scf.for %{{.*}} = %c2{{.*}} to %c4{{.*}} step
-// CHECK: period_cycles = array<i64: 32>
+// CHECK: scf.for %{{.*}} = %c0 to %c6 step
+// CHECK: scf.for %{{.*}} = %c0 to %c4 step
+// CHECK: pulse.drive {{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 128, 32>, start_cycles = 192 : i64}>
+// CHECK: pulse.drive {{.*}}<{duration_cycles = 40 : i64, period_cycles = array<i64: 160, 40>, start_cycles = 0 : i64}>
+// CHECK: pulse.drive {{.*}}<{duration_cycles = 16 : i64, period_cycles = array<i64: 128, 32>, start_cycles = 208 : i64}>
+// CHECK-NOT: scf.for
 module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000, lines = [#pulse.line<drive, qudits = [1], controller = 1>, #pulse.line<drive, qudits = [3], controller = 1>], controllers = [#pulse.controller<grid_cycles = 3>, #pulse.controller<>]>} {
   func.func @kernel() {
     %q1 = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit

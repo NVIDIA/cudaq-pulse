@@ -12,6 +12,7 @@ import json
 import math
 import os
 import pickle
+import random
 import re
 import tomllib
 import types
@@ -890,15 +891,281 @@ def test_a_controller_lacking_only_one_capability_rejects_what_needs_it(capabili
         pulse.compile(kernel, quantum_system=qpu).lower(*qudits)
 
 
-def test_a_tone_an_outcome_chooses_needs_both_run_time_tone_capabilities():
-    # Two arms that leave a tone apart leave its frequency and phase unknown
-    # in the program's events, so a phase an outcome chooses needs both.
-    for kernel in (turns_by_an_outcome, retunes_by_an_outcome):
-        for lacking in (pulse.Capability.RUNTIME_FREQUENCY, pulse.Capability.RUNTIME_PHASE):
-            others = [c for c in pulse.Capability if c != lacking]
-            qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=others))
+@pulse.kernel
+def turns_in_an_arm(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        shift_phase(d.tone, 0.5)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def retunes_in_an_arm(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        shift_frequency(d.tone, 1.0e6)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def retunes_in_an_arm_then_sets_the_frequency(q, f: float):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        shift_frequency(d.tone, 1.0e6)
+    set_frequency(d.tone, f)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def retunes_in_an_arm_then_sets_both(q, f: float):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        shift_frequency(d.tone, 1.0e6)
+    set_frequency(d.tone, f)
+    set_phase(d.tone, 0.25)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def turns_and_retunes_in_an_arm(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        shift_phase(d.tone, 0.5)
+        shift_frequency(d.tone, 1.0e6)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def turns_in_nested_arms(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    sync(r, d)
+    drive(d, square(20, 0.1))
+    sync(d, r)
+    n = readout(r, square(100, 0.05))
+    if m:
+        if n:
+            shift_phase(d.tone, 0.5)
+        else:
+            shift_phase(d.tone, 0.25)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def retunes_in_nested_arms(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    sync(r, d)
+    drive(d, square(20, 0.1))
+    sync(d, r)
+    n = readout(r, square(100, 0.05))
+    if m:
+        if n:
+            shift_frequency(d.tone, 1.0e6)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel(unroll_threshold=0)
+def turns_in_an_arm_in_a_loop(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    for _ in range(4):
+        m = readout(r, square(100, 0.05))
+        sync(r, d)
+        if m:
+            shift_phase(d.tone, 0.5)
+        drive(d, square(20, 0.1))
+        sync(d, r)
+
+
+@pulse.kernel(unroll_threshold=0)
+def retunes_in_an_arm_in_a_loop(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    for _ in range(4):
+        m = readout(r, square(100, 0.05))
+        sync(r, d)
+        if m:
+            shift_frequency(d.tone, 1.0e3)
+        drive(d, square(20, 0.1))
+        sync(d, r)
+
+
+@pulse.kernel
+def turns_a_detuned_tone_in_an_arm(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    shift_frequency(d.tone, 1.0e6)
+    drive(d, square(20, 0.1))
+    sync(d, r)
+    m = readout(r, square(100, 0.05))
+    sync(r, d)
+    if m:
+        shift_phase(d.tone, 0.5)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def sets_one_frequency_and_two_phases(q, f: float):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        set_frequency(d.tone, f)
+        set_phase(d.tone, 0.5)
+    else:
+        set_frequency(d.tone, f)
+        set_phase(d.tone, 0.25)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel
+def retunes_in_an_arm_then_sets_the_phase(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    m = readout(r, square(100, 0.05))
+    if m:
+        shift_frequency(d.tone, 1.0e6)
+    set_phase(d.tone, 0.25)
+    drive(d, square(20, 0.1))
+
+
+@pulse.kernel(unroll_threshold=0)
+def turns_by_the_loop_index_in_an_arm(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    for i in range(4):
+        m = readout(r, square(100, 0.05))
+        sync(r, d)
+        if m:
+            shift_phase(d.tone, 0.1 * i)
+        drive(d, square(20, 0.1))
+        sync(d, r)
+
+
+_RUNTIME_FREQUENCY, _RUNTIME_PHASE = (
+    pulse.Capability.RUNTIME_FREQUENCY,
+    pulse.Capability.RUNTIME_PHASE,
+)
+# Each program whose tone an outcome chooses, its values after the qudit, and
+# what it needs of the two run-time tone capabilities. Arms that leave only
+# the phase apart need RUNTIME_PHASE. Arms that leave a frequency apart need
+# both at a later drive: the tone's phase turns at that frequency from the
+# branch on, so it is unknown too, and stays unknown when the frequency is
+# set again; setting the phase as well makes the tone known.
+_OUTCOME_TONES = {
+    "phase in an arm": (turns_in_an_arm, (), {_RUNTIME_PHASE}),
+    "phase an outcome computes": (turns_by_an_outcome, (), {_RUNTIME_PHASE}),
+    "frequency in an arm": (retunes_in_an_arm, (), {_RUNTIME_FREQUENCY, _RUNTIME_PHASE}),
+    "frequency an outcome computes": (
+        retunes_by_an_outcome,
+        (),
+        {_RUNTIME_FREQUENCY, _RUNTIME_PHASE},
+    ),
+    "frequency in an arm, then set": (
+        retunes_in_an_arm_then_sets_the_frequency,
+        (5.0e9,),
+        {_RUNTIME_PHASE},
+    ),
+    "frequency in an arm, then frequency and phase set": (
+        retunes_in_an_arm_then_sets_both,
+        (5.0e9,),
+        set(),
+    ),
+    "phase and frequency in an arm": (
+        turns_and_retunes_in_an_arm,
+        (),
+        {_RUNTIME_FREQUENCY, _RUNTIME_PHASE},
+    ),
+    "phase in nested arms": (turns_in_nested_arms, (), {_RUNTIME_PHASE}),
+    "frequency in nested arms": (
+        retunes_in_nested_arms,
+        (),
+        {_RUNTIME_FREQUENCY, _RUNTIME_PHASE},
+    ),
+    "phase in an arm in a kept loop": (turns_in_an_arm_in_a_loop, (), {_RUNTIME_PHASE}),
+    "phase by the loop index in an arm in a kept loop": (
+        turns_by_the_loop_index_in_an_arm,
+        (),
+        {_RUNTIME_PHASE},
+    ),
+    "phase in an arm, on a tone detuned before": (
+        turns_a_detuned_tone_in_an_arm,
+        (),
+        {_RUNTIME_PHASE},
+    ),
+    "one frequency and two phases set in the arms": (
+        sets_one_frequency_and_two_phases,
+        (5.0e9,),
+        {_RUNTIME_PHASE},
+    ),
+    "frequency in an arm, then the phase set": (
+        retunes_in_an_arm_then_sets_the_phase,
+        (),
+        {_RUNTIME_FREQUENCY, _RUNTIME_PHASE},
+    ),
+    "frequency in an arm in a kept loop": (
+        retunes_in_an_arm_in_a_loop,
+        (),
+        {_RUNTIME_FREQUENCY, _RUNTIME_PHASE},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(_OUTCOME_TONES))
+def test_a_tone_an_outcome_chooses_needs_the_run_time_tone_capabilities_it_changes(name):
+    kernel, values, needed = _OUTCOME_TONES[name]
+    for lacking in (_RUNTIME_FREQUENCY, _RUNTIME_PHASE):
+        others = [c for c in pulse.Capability if c != lacking]
+        qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=others))
+        compiled = pulse.compile(kernel, quantum_system=qpu)
+        if lacking in needed:
             with pytest.raises(ControllerLimitError, match=f"needs '{lacking}'"):
-                pulse.compile(kernel, quantum_system=qpu).lower(qpu.qudits[0])
+                compiled.lower(qpu.qudits[0], *values)
+        else:
+            compiled.lower(qpu.qudits[0], *values)
+
+
+@pytest.mark.parametrize("name", list(_OUTCOME_TONES))
+def test_the_check_walk_and_the_export_walk_agree_on_an_outcome_chosen_tone(name):
+    """The walk the check lists violations from and the walk of the export
+    leave the same of a drive's tone unknown, and the last drive's unknowns
+    are what the program needs."""
+    from cudaq_pulse.controller import _AMPLITUDES, _PARAMETERS
+
+    kernel, values, needed = _OUTCOME_TONES[name]
+    qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1]))
+    lowered = pulse.compile(kernel, quantum_system=qpu).lower(qpu.qudits[0], *values)
+    module = lowered._concrete()
+    _, checked = module.controller_events(_PARAMETERS, _AMPLITUDES, [], None)
+    _, exported, _ = module.controller_program(
+        _PARAMETERS, _AMPLITUDES, lowered.classical != (), slots=[], exportable=False
+    )
+
+    def unknowns(events):
+        return [
+            (e["frequency_hz"] is None, e["phase_rad"] is None)
+            for e in events
+            if e["kind"] == "drive"
+        ]
+
+    assert unknowns(checked) == unknowns(exported)
+    frequency, phase = unknowns(checked)[-1]
+    assert {
+        c for c, unknown in ((_RUNTIME_FREQUENCY, frequency), (_RUNTIME_PHASE, phase)) if unknown
+    } == needed
 
 
 def test_the_old_run_time_tone_capability_is_refused_naming_its_two_replacements():
@@ -932,6 +1199,1731 @@ def test_a_tone_a_parameter_sets_needs_no_runtime_frequency_or_phase():
     assert (
         compiled.lower(qpu.qudits[0], 0.3).export_to_controller()["events"][0]["phase_rad"] == 0.3
     )
+
+
+# A controller that plays, reads, waits, syncs, branches and keeps loops, and
+# changes no tone while the QPU runs.
+_NO_TONE_CHANGES = ["play", "readout", "wait", "sync", "branch", "loop"]
+
+
+def _flip_rounds(threshold):
+    # A tone detuned by a parameter, and rounds that read the qudit and, on
+    # a 1, drive its tone again: a conditional reset.
+    @pulse.kernel(unroll_threshold=threshold)
+    def rounds(q, f: float):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        shift_frequency(d.tone, f)
+        for _ in range(4):
+            drive(d, square(20, 0.1))
+            s = readout(r, square(20, 0.05))
+            sync(d, r)
+            if s:
+                drive(d, square(20, 0.1))
+
+    return rounds
+
+
+def test_a_drive_in_a_measured_if_changes_no_tone():
+    # A tone detuned by 100 kHz is at 2 pi x 100 kHz x t at every play. A
+    # measured if whose arm drives the tone only plays on it: whichever arm
+    # runs, each later play is on that same phase line, so its phase is
+    # known when the program is lowered.
+    @pulse.kernel
+    def flipped(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        shift_frequency(d.tone, 1e5)
+        m = readout(r, square(20, 0.05))
+        sync(d, r)
+        if m:
+            drive(d, square(40, 0.1))
+        drive(d, square(20, 0.1))
+        if m:
+            drive(d, square(60, 0.1))
+        drive(d, square(20, 0.1))
+
+    qs = pulse.quantum_system(TRANSMON_SURFACE17, layout=[0, 1])
+    events = pulse.compile(flipped, quantum_system=qs).lower(qs.qudits[0]).export_to_controller()
+    drives = [e for e in events["events"] if e["kind"] == "drive"]
+    assert [bool(e["conditions"]) for e in drives] == [True, False, True, False]
+    seconds_per_cycle = 1e-9 / qs.clock_ghz
+    for event in drives:
+        turned = 2 * math.pi * 1e5 * event["start_cycles"] * seconds_per_cycle
+        assert event["phase_rad"] == pytest.approx(math.remainder(turned, 2 * math.pi), abs=1e-12)
+
+
+@pytest.mark.parametrize("threshold", [0, 10**7], ids=["kept", "written_out"])
+def test_a_tone_a_parameter_detunes_needs_no_runtime_frequency_or_phase_through_a_measured_if(
+    threshold,
+):
+    # A drive in a measured if plays on its tone and changes nothing about
+    # it: both arms leave the tone on one phase line, known once the call's
+    # frequency is.
+    qpu = _qpu(
+        pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=_NO_TONE_CHANGES)
+    )
+    compiled = pulse.compile(_flip_rounds(threshold), quantum_system=qpu)
+    lowered = compiled.lower(qpu.qudits[0], 1e5)
+    bound = compiled.lower(qpu.qudits[0], 0.0).generic.bind([1e5])
+    seconds_per_cycle = 1e-9 / qpu.clock_ghz
+    for program in (lowered, bound):
+        drives = [e for e in program.export_to_controller()["events"] if e["kind"] == "drive"]
+        assert [bool(e["conditions"]) for e in drives] == [False, True] * 4
+        for e in drives:
+            turned = 2 * math.pi * 1e5 * e["start_cycles"] * seconds_per_cycle
+            assert e["phase_rad"] == pytest.approx(math.remainder(turned, 2 * math.pi), abs=1e-12)
+
+
+def test_a_kept_loop_with_a_measured_if_on_a_detuned_tone_stays_one_loop():
+    qpu = _qpu(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1]))
+    exported = (
+        pulse.compile(_flip_rounds(0), quantum_system=qpu)
+        .lower(qpu.qudits[0], 1e5)
+        .export_to_controller(version=2)
+    )
+    (loop,) = exported["events"]
+    assert (loop["kind"], loop["trips"], loop["start_cycles"]) == ("loop", 4, 0)
+    plays = [e for e in loop["body"] if e["kind"] == "play"]
+    assert [bool(e.get("conditions")) for e in plays] == [False, True]
+    # One round turns the tone by 2 pi (100 kHz) (one period), for the
+    # conditional drive as for the other.
+    step = 2 * math.pi * 1e5 * loop["period_cycles"] * 1e-9 / qpu.clock_ghz
+    for play in plays:
+        (tone,) = play["tones"]
+        assert tone["phase_step_rad"] == [pytest.approx(step, abs=1e-12)]
+
+
+@pulse.kernel(unroll_threshold=0)
+def checked_rounds(qs, rounds: int, f0: float, f1: float, f2: float, f3: float, f4: float):
+    # A repetition code's rounds: data on qudits 0, 2, 4, checkers on 1, 3,
+    # every drive tone tracked by a frequency offset; each checker is read
+    # and reset by a measured flip.
+    d = [get_drive_line(qs[i]) for i in range(5)]
+    r1 = get_readout_line(qs[1])
+    r3 = get_readout_line(qs[3])
+    half = square(16, 0.2)
+    flip = square(32, 0.4)
+    shift_frequency(d[0].tone, f0)
+    shift_frequency(d[1].tone, f1)
+    shift_frequency(d[2].tone, f2)
+    shift_frequency(d[3].tone, f3)
+    shift_frequency(d[4].tone, f4)
+    for _ in range(rounds):
+        for i in range(5):
+            drive(d[i], half)
+        sync(d[0], d[1], d[2], d[3], d[4], r1, r3)
+        s1 = readout(r1, square(40, 0.05))
+        s3 = readout(r3, square(40, 0.05))
+        sync(d[1], r1)
+        if s1:
+            drive(d[1], flip)
+        sync(d[3], r3)
+        if s3:
+            drive(d[3], flip)
+        sync(d[0], d[1], d[2], d[3], d[4], r1, r3)
+
+
+def test_checker_frequencies_bind_on_a_controller_that_changes_no_tone_while_running():
+    # The checkers' drive frequencies are tracked as the data's are: bound
+    # per call, with the measured flips in the kept loop.
+    qpu = _qpu(
+        pulse.Controller(
+            drive_lines=list(range(5)), readout_lines=list(range(5)), supports=_NO_TONE_CHANGES
+        ),
+        layout=(0, 1, 2, 3, 4),
+    )
+    qs = qpu.qudits[0:5]
+    generic = pulse.compile(checked_rounds, quantum_system=qpu).lower(qs, 12, *[0.0] * 5).generic
+    offsets = {"f0": 3.7e4, "f1": 1.2e4, "f2": -5.2e4, "f3": -9.5e4, "f4": 8.1e4}
+    exported = generic.bind([offsets[name] for name in generic.parameters]).export_to_controller(
+        version=2
+    )
+    (loop,) = [e for e in exported["events"] if e["kind"] == "loop"]
+    assert loop["trips"] == 12
+    lines = {line["line"]: line["qudits"][0] for line in exported["lines"]}
+    seconds = loop["period_cycles"] * 1e-9 / qpu.clock_ghz
+    flips = 0
+    for play in (e for e in loop["body"] if e["kind"] == "play"):
+        (tone,) = play["tones"]
+        assert tone["phase_rad"] is not None
+        offset = offsets[f"f{lines[play['line']]}"]
+        assert tone["phase_step_rad"] == [
+            pytest.approx(math.remainder(2 * math.pi * offset * seconds, 2 * math.pi), abs=1e-9)
+        ]
+        flips += bool(play.get("conditions"))
+    assert flips == 2
+
+
+def _changed_in_a_driving_arm(threshold):
+    # The change on v in round 0 of the kept loop starts while the if's arm
+    # may still be driving v: it takes effect when that drive ends where
+    # the readout gave a 1, and at its own start where it gave a 0.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        rb = get_readout_line(b)
+        v = da.tones[(0, 2)]
+        w = db.tones[(1, 2)]
+        shift_frequency(v, f)
+        m = readout(rb, square(10, 0.05))
+        sync(rb, da)
+        if m:
+            drive(da, gaussian(12, 0.125, 3.0), tone=v)
+        for _ in range(4):
+            drive(db, gaussian(8, 0.048, 2.0), tone=w)
+            shift_frequency(v, 50000.0)
+            drive(db, square(5, 0.133))
+            drive(da, square(4, 0.046), tone=w)
+        drive(da, square(4, 0.1), tone=v)
+
+    return pulse.kernel(k, unroll_threshold=threshold)
+
+
+def test_a_change_whose_cycle_depends_on_the_arm_leaves_its_tone_unknown():
+    from cudaq_pulse.compiler import DEFAULT_PASSES
+
+    from tests._handles import ladder_target
+
+    target = ladder_target(2, clock_ghz=1.0)
+    passes = [p for p in DEFAULT_PASSES if p is not pulse.Pass.FUSE_PULSES]
+    full = pulse.ControlSystem(
+        controllers=[pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1])]
+    )
+    lacking = pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=_NO_TONE_CHANGES)
+        ]
+    )
+    qudits = target.qudits[:2]
+
+    def last_on_v(threshold, control):
+        compiled = pulse.compile(
+            _changed_in_a_driving_arm(threshold),
+            control_system=control,
+            quantum_system=target,
+            passes=passes,
+        )
+        events = compiled.lower(*qudits, 1e5).export_to_controller()["events"]
+        return [e for e in events if e["kind"] == "drive"][-1]["phase_rad"]
+
+    # Kept, the phase is 0.076969 after a 1 and 0.079796 after a 0.
+    assert last_on_v(0, full) is None
+    kept = pulse.compile(
+        _changed_in_a_driving_arm(0), control_system=lacking, quantum_system=target, passes=passes
+    )
+    with pytest.raises(ControllerLimitError, match="needs 'runtime_phase'"):
+        kept.lower(*qudits, 1e5)
+    with pytest.raises(ControllerLimitError, match="needs 'runtime_phase'"):
+        kept.lower(*qudits, 0.0).generic.bind([1e5])
+    # Written out, the change follows the if, in both arms.
+    assert last_on_v(10**7, lacking) == pytest.approx(0.076969, abs=1e-6)
+
+
+def test_a_change_whose_cycle_depends_on_the_arm_needs_runtime_phase_alone():
+    # The kept loop leaves v's phase unknown and its frequency known: a
+    # controller with runtime_phase alone lowers it, one with
+    # runtime_frequency alone is refused for runtime_phase.
+    from cudaq_pulse.compiler import DEFAULT_PASSES
+
+    from tests._handles import ladder_target
+
+    target = ladder_target(2, clock_ghz=1.0)
+    passes = [p for p in DEFAULT_PASSES if p is not pulse.Pass.FUSE_PULSES]
+    qudits = target.qudits[:2]
+
+    def compiled(capability):
+        control = pulse.ControlSystem(
+            controllers=[
+                pulse.Controller(
+                    drive_lines=[0, 1],
+                    readout_lines=[0, 1],
+                    supports=[*_NO_TONE_CHANGES, capability],
+                )
+            ]
+        )
+        return pulse.compile(
+            _changed_in_a_driving_arm(0),
+            control_system=control,
+            quantum_system=target,
+            passes=passes,
+        )
+
+    compiled("runtime_phase").lower(*qudits, 1e5)
+    with pytest.raises(ControllerLimitError) as refused:
+        compiled("runtime_frequency").lower(*qudits, 1e5)
+    assert "needs 'runtime_phase'" in str(refused.value)
+    assert "needs 'runtime_frequency'" not in str(refused.value)
+
+
+def _kept_program(kernel, clock_ghz=1.0, supports=None, values=(1e5,)):
+    from cudaq_pulse.compiler import DEFAULT_PASSES
+
+    from tests._handles import ladder_target
+
+    target = ladder_target(2, clock_ghz=clock_ghz)
+    compiled = pulse.compile(
+        pulse.kernel(kernel, unroll_threshold=0),
+        control_system=pulse.ControlSystem(
+            controllers=[
+                pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=supports)
+            ]
+        ),
+        quantum_system=target,
+        passes=[p for p in DEFAULT_PASSES if p is not pulse.Pass.FUSE_PULSES],
+    )
+    return compiled.lower(*target.qudits[:2], *values)
+
+
+def _last_drive_phases(lowered):
+    """The phase of the last drive of *lowered* in format /1, and of the
+    latest play on its line in format /2 written out."""
+    one = [e for e in lowered.export_to_controller()["events"] if e["kind"] == "drive"]
+    plays = []
+
+    def walk(events, offset, steps):
+        for e in events:
+            if e["kind"] == "loop":
+                for k in range(e["trips"]):
+                    walk(e["body"], offset + k * e["period_cycles"], (*steps, k))
+            elif e["kind"] == "play":
+                (tone,) = e["tones"]
+                phase = tone["phase_rad"]
+                for k, step in zip(steps, tone.get("phase_step_rad") or (), strict=False):
+                    phase = None if phase is None or step is None else phase + k * step
+                if e["line"] == one[-1]["line"]:
+                    plays.append((e["start_cycles"] + offset, phase))
+
+    walk(lowered.export_to_controller(version=2)["events"], 0, ())
+    return one[-1]["phase_rad"], max(plays, key=lambda p: p[0])[1]
+
+
+def test_arms_that_leave_one_frequency_at_different_phases_keep_the_frequency():
+    # The arms leave tb at one frequency but at different phases. The
+    # set_frequency and set_phase after the if start after both arms' reach,
+    # so the drive reads 2.357 for either outcome, also on a controller that
+    # cannot change a tone while it runs.
+    def k(a, b, f: float, g: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        rb = get_readout_line(b)
+        tb = db.tone
+        shift_frequency(tb, g)
+        m = readout(rb, square(10, 0.05))
+        if m:
+            set_phase(tb, 0.868)
+            drive(da, square(20, 0.05))
+        set_frequency(tb, 5.05e9)
+        wait(db, 40)
+        set_phase(tb, 2.357)
+        drive(db, square(10, 0.05))
+
+    for supports in (None, _NO_TONE_CHANGES):
+        lowered = _kept_program(k, supports=supports, values=(1e5, -3.7e4))
+        assert _last_drive_phases(lowered) == (pytest.approx(2.357), pytest.approx(2.357))
+
+
+def test_a_loop_whose_every_round_was_walked_keeps_its_tone_known():
+    # Every round of these loops is walked: the version=2 loop moves no round
+    # on that the walk did not see, held back or not.
+    def retuned(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        v = da.tones[(0, 2)]
+        shift_frequency(v, f)
+        drive(da, square(300, 0.05), tone=v)
+        for _ in range(3):
+            wait(db, 10)
+            set_frequency(v, 9.7001e9)
+            drive(db, square(4, 0.05))
+        drive(da, square(10, 0.05), tone=v)
+
+    def set_twice(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        v = da.tones[(0, 2)]
+        shift_frequency(v, f)
+        drive(da, square(300, 0.05), tone=v)
+        for _ in range(2):
+            wait(db, 10)
+            set_phase(v, 0.4)
+            drive(db, square(4, 0.05))
+        drive(da, square(10, 0.05), tone=v)
+
+    assert _last_drive_phases(_kept_program(retuned)) == (
+        pytest.approx(0.188496, abs=1e-6),
+        pytest.approx(0.188496, abs=1e-6),
+    )
+    assert _last_drive_phases(_kept_program(set_twice)) == (pytest.approx(0.4), pytest.approx(0.4))
+
+
+def test_rounds_held_back_alike_keep_their_tone_known():
+    # The 400-cycle drive holds back the phase set of every round to its end:
+    # each round sets 0.3 at cycle 400, so the loop moves on as its rounds do.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        v = da.tones[(0, 2)]
+        shift_frequency(v, f)
+        drive(da, square(400, 0.05), tone=v)
+        for _ in range(4):
+            wait(db, 10)
+            set_phase(v, 0.3)
+            drive(db, square(4, 0.05))
+        drive(da, square(10, 0.05), tone=v)
+
+    assert _last_drive_phases(_kept_program(k)) == (pytest.approx(0.3), pytest.approx(0.3))
+
+
+def test_a_retune_held_back_in_every_round_exports_in_version_2():
+    # Every round's set_frequency of v starts inside the reach the arms
+    # leave it at, so each makes only the phase unknown. The walk counts
+    # phases from the first such change on, as from any other.
+    def k(a, b, f: float, g: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        get_readout_line(a)  # allocated, as in the program this was found in
+        rb = get_readout_line(b)
+        ta = da.tone
+        v = da.tones[(0, 2)]
+        m = readout(rb, square(10, 0.05))
+        if m:
+            drive(da, square(10, 0.038), tone=v)
+        drive(db, square(12, 0.073))
+        for _ in range(3):
+            set_frequency(v, 4.9e9)
+            wait(db, 1)
+        shift_phase(v, -0.358)
+        drive(db, square(6, 0.101), tone=ta)
+        drive(db, square(4, 0.083))
+        drive(da, square(4, 0.093), tone=v)
+
+    lowered = _kept_program(k, values=(1e5, -3.7e4))
+    one, two = _last_drive_phases(lowered)
+    assert one is None and two is None
+
+
+def _held_back_in_round_one(a, b, f: float, g: float):
+    # Round 0's phase set starts inside the 12-cycle drive; round 1's (at
+    # 13) just after it: version=2 walks round 0 apart and rolls the loop
+    # from round 1.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    ta = da.tone
+    tb = db.tone
+    v = da.tones[(0, 2)]
+    shift_frequency(ta, g)
+    shift_frequency(tb, f)
+    shift_frequency(v, g)
+    drive(da, square(12, 0.184))
+    for _ in range(65):
+        wait(db, 13)
+        set_phase(ta, 0.654)
+    shift_phase(ta, 2.377)
+    drive(da, square(4, 0.126))
+    drive(da, square(6, 0.094), tone=tb)
+    drive(da, square(20, 0.059), tone=v)
+
+
+def test_a_tone_held_back_in_round_one_is_known_on_a_controller_without_run_time_tones():
+    full = _kept_program(_held_back_in_round_one, values=(1e5, -3.7e4))
+    lacking = _kept_program(
+        _held_back_in_round_one, supports=_NO_TONE_CHANGES, values=(1e5, -3.7e4)
+    )
+    (on_ta,) = [e for e in lacking.export_to_controller()["events"] if e["start_cycles"] == 815]
+    assert on_ta["phase_rad"] == pytest.approx(3.034952, abs=1e-6)
+    for lowered in (full, lacking):
+        (play,) = [
+            e
+            for e in lowered.export_to_controller(version=2)["events"]
+            if e.get("start_cycles") == 815
+        ]
+        assert play["tones"][0]["phase_rad"] == pytest.approx(3.034952, abs=1e-6)
+
+
+def _held_back_until_round_4096(a, b, f: float, g: float):
+    # The 12-cycle drive is placed at the end of the 100,000,000 rounds of
+    # 13 cycles: every phase set before its end is held back to it, those
+    # after it are not.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    ta = da.tone
+    tb = db.tone
+    v = da.tones[(0, 2)]
+    shift_frequency(ta, g)
+    shift_frequency(tb, f)
+    shift_frequency(v, g)
+    drive(da, square(12, 0.184))
+    for _ in range(100_000_000):
+        wait(db, 13)
+        set_phase(ta, 0.654)
+    shift_phase(ta, 2.377)
+    drive(da, square(4, 0.126))
+    drive(da, square(6, 0.094), tone=tb)
+    drive(da, square(20, 0.059), tone=v)
+
+
+def test_a_loop_of_1e8_rounds_held_back_in_some_lowers_and_exports_at_once():
+    # The check walk and version=2 split the loop where its rounds stop being
+    # held back: neither walks its rounds out, and both know ta's phase, the
+    # one version=1 gives it at 4096 and at 4097 rounds.
+    for supports in (None, _NO_TONE_CHANGES):
+        lowered = _kept_program(
+            _held_back_until_round_4096, supports=supports, values=(1e5, -3.7e4)
+        )
+        events = lowered.export_to_controller(version=2)["events"]
+        assert len(events) < 50
+        (*_, on_ta, _on_tb, _on_v) = _plays(events, [])
+        assert on_ta["start_cycles"] == 1_299_999_970
+        assert on_ta["tones"][0]["phase_rad"] == pytest.approx(3.034952, abs=1e-6)
+
+
+def _held_back_one_by_one(tones, rounds, outer=None):
+    """A kept loop of *rounds* rounds of 13 cycles that sets the phase of
+    *tones* detuned tones, the i-th driven for 12 + 65 i cycles before it:
+    tone i is held back in its first 5 i rounds and not after, so the rounds
+    stop being held back *tones* times. Each tone then drives 5 + 3 i cycles
+    after the loop. With *outer*, the loop runs in a loop of *outer*
+    rounds."""
+    pad = "        " if outer else "    "
+    lines = [
+        "def k(qs):",
+        f"    d = [get_drive_line(qs[i]) for i in range({tones + 1})]",
+        *(f"    shift_frequency(d[{i}].tone, {1e5 + 1e3 * i})" for i in range(tones)),
+        *(f"    drive(d[{i}], square({12 + 65 * i}, 0.05))" for i in range(tones)),
+        *([f"    for _ in range({outer}):"] if outer else []),
+        f"{pad}for _ in range({rounds}):",
+        f"{pad}    wait(d[{tones}], 13)",
+        *(f"{pad}    set_phase(d[{i}].tone, 0.654)" for i in range(tones)),
+        *([f"{pad}drive(d[{tones}], square(4, 0.1))"] if outer else []),
+        "    sync(*d)",
+        *(
+            f"    wait(d[{i}], {5 + 3 * i})\n    drive(d[{i}], square(4, 0.1))"
+            for i in range(tones)
+        ),
+    ]
+    scope = {}
+    exec("\n".join(lines) + "\n", scope)  # noqa: S102
+    return scope["k"]
+
+
+def _held_back_inside(rounds, inner, tones=2, holds=None):
+    """A kept loop of *rounds* rounds, each a loop of 2 rounds (*inner*
+    deep, each in the one before; or a list of the rounds of each) that
+    waits 7 cycles and sets the phase of *tones* detuned tones, the i-th
+    driven for 12 + 65 i cycles (or *holds*) before it: the changes are held
+    back in the first rounds of the outer loop, inside its inner loops. Each
+    tone then drives 5 + 3 i cycles after the loop."""
+    inner = [2] * inner if isinstance(inner, int) else inner
+    holds = holds or [12 + 65 * i for i in range(tones)]
+    lines = [
+        "def k(qs):",
+        f"    d = [get_drive_line(qs[i]) for i in range({tones + 1})]",
+        *(f"    shift_frequency(d[{i}].tone, {1e5 + 1e3 * i})" for i in range(tones)),
+        *(f"    drive(d[{i}], square({holds[i]}, 0.05))" for i in range(tones)),
+        f"    for _ in range({rounds}):",
+    ]
+    pad = "        "
+    for trips in inner:
+        lines.append(f"{pad}for _ in range({trips}):")
+        pad += "    "
+    lines += [
+        f"{pad}wait(d[{tones}], 7)",
+        *(f"{pad}set_phase(d[{i}].tone, 0.654)" for i in range(tones)),
+        "    sync(*d)",
+        *(
+            f"    wait(d[{i}], {5 + 3 * i})\n    drive(d[{i}], square(4, 0.1))"
+            for i in range(tones)
+        ),
+    ]
+    scope = {}
+    exec("\n".join(lines) + "\n", scope)  # noqa: S102
+    return scope["k"]
+
+
+def _held_back_lowered(kernel, tones, supports=None, schedule="asap"):
+    from cudaq_pulse.compiler import DEFAULT_PASSES
+
+    from tests._handles import ladder_target
+
+    target = ladder_target(tones + 1, clock_ghz=1.0)
+    lines = list(range(tones + 1))
+    return pulse.compile(
+        pulse.kernel(kernel, unroll_threshold=0),
+        control_system=pulse.ControlSystem(
+            controllers=[pulse.Controller(drive_lines=lines, supports=supports)]
+        ),
+        quantum_system=target,
+        passes=[p for p in DEFAULT_PASSES if p is not pulse.Pass.FUSE_PULSES],
+        schedule=schedule,
+    ).lower(target.qudits[: tones + 1])
+
+
+def _last_phases(lowered, tones, version):
+    events = lowered.export_to_controller(version=version)["events"]
+    if version == 2:
+        return [e["tones"][0]["phase_rad"] for e in _plays(events, [])[-tones:]]
+    return [e["phase_rad"] for e in events if e["kind"] == "drive"][-tones:]
+
+
+@pytest.mark.parametrize("tones", [66, 300])
+@pytest.mark.parametrize("outer", [None, 3], ids=["flat", "nested"])
+def test_a_loop_of_1e8_rounds_that_stops_holding_back_many_changes_lowers_and_exports_alike(
+    tones, outer
+):
+    # The rounds stop being held back once per tone: lower() and version=2
+    # split the loop that many times, neither walks its 1e8 rounds out, and
+    # each final drive plays at the phase version=1 gives it once every
+    # change stopped being held back: from there on every round's last
+    # set_phase starts as far from the final drives.
+    walked = _held_back_lowered(_held_back_one_by_one(tones, 5 * tones + 3, outer), tones)
+    expected = _last_phases(walked, tones, 1)
+    assert None not in expected
+    kernel = _held_back_one_by_one(tones, 100_000_000, outer)
+    for supports in (None, _NO_TONE_CHANGES):
+        lowered = _held_back_lowered(kernel, tones, supports)
+        two = lowered.export_to_controller(version=2)["events"]
+        assert len(_plays(two, [])) < 20 * tones
+        assert _last_phases(lowered, tones, 2) == pytest.approx(expected, abs=1e-6)
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
+@pytest.mark.parametrize("inner", [1, 2], ids=["two_deep", "three_deep"])
+def test_changes_held_back_inside_an_inner_loop_split_the_outer_loop_at_any_depth(inner, schedule):
+    # The changes are held back in the first rounds of the outer loop, in
+    # every round of the loops inside it: the outer loop splits where they
+    # stop being held, at 4097 and 1e8 rounds as at 37, on a controller that
+    # changes tones while running and on one that does not, and lowers
+    # without walking its rounds out.
+    walked = _held_back_lowered(_held_back_inside(37, inner), 2, schedule=schedule)
+    expected = _last_phases(walked, 2, 1)
+    assert None not in expected
+    for rounds in (37, 4097, 100_000_000):
+        kernel = _held_back_inside(rounds, inner)
+        for supports in (None, _NO_TONE_CHANGES):
+            lowered = _held_back_lowered(kernel, 2, supports, schedule)
+            assert len(_plays(lowered.export_to_controller(version=2)["events"], [])) < 40
+            assert _last_phases(lowered, 2, 2) == pytest.approx(expected, abs=1e-6)
+            if rounds < 5000:
+                assert _last_phases(lowered, 2, 1) == pytest.approx(expected, abs=1e-6)
+
+
+def _all_phases(lowered, version):
+    """Each drive's (start, line, phase), every round of every loop written
+    out: version=2 loops rolled are walked here by their period and steps."""
+    events = lowered.export_to_controller(version=version)["events"]
+    if version == 1:
+        return sorted(
+            (e["start_cycles"], e["line"], e["phase_rad"]) for e in events if e["kind"] == "drive"
+        )
+    out = []
+
+    def walk(events, offset, rounds):
+        for e in events:
+            if e["kind"] == "loop":
+                for k in range(e["trips"]):
+                    walk(e["body"], offset + k * e["period_cycles"], (*rounds, k))
+            elif e["kind"] == "play":
+                tone = e["tones"][0]
+                phase = tone["phase_rad"]
+                for k, step in zip(rounds, tone.get("phase_step_rad") or (), strict=False):
+                    phase = None if phase is None or step is None else phase + k * step
+                out.append((e["start_cycles"] + offset, e["line"], phase))
+
+    walk(events, 0, ())
+    return sorted(out, key=lambda x: x[:2])
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
+@pytest.mark.parametrize(
+    "inner", [[3], [4], [70], [3, 4]], ids=["of_3", "of_4", "of_70", "of_3_of_4"]
+)
+def test_changes_held_back_for_several_outer_rounds_inside_a_rolled_loop_are_walked_until_they_stop(
+    inner, schedule
+):
+    # The inner loops are themselves exported rolled, and the changes in them
+    # are held back until well into the outer loop (the second tone's drive
+    # lasts 1500 cycles): the outer rounds until none is held back are
+    # walked, the rest rolled. Every drive plays at the phase version=1 gives
+    # it, on a controller that changes tones while running and on one that
+    # does not; at 1e8 rounds neither lower() nor version=2 walks the loop
+    # out, and the final drives play as they do after 4097 rounds.
+    holds = [200, 1500]
+    final = None
+    for rounds in (37, 4097, 100_000_000):
+        kernel = _held_back_inside(rounds, inner, holds=holds)
+        for supports in (None, _NO_TONE_CHANGES):
+            lowered = _held_back_lowered(kernel, 2, supports, schedule)
+            if rounds < 5000:
+                v2 = _all_phases(lowered, 2)
+                v1 = _all_phases(lowered, 1)
+                assert [x[:2] for x in v2] == [x[:2] for x in v1]
+                for (_, _, got), (_, _, want) in zip(v2, v1, strict=True):
+                    assert got is not None
+                    assert math.remainder(got - want, 2 * math.pi) == pytest.approx(0, abs=1e-6)
+            assert len(_plays(lowered.export_to_controller(version=2)["events"], [])) < 200
+            phases = _last_phases(lowered, 2, 2)
+            assert None not in phases
+            if rounds == 4097:
+                final = _last_phases(lowered, 2, 1)
+            if rounds > 5000:
+                assert phases == pytest.approx(final, abs=1e-6)
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
+@pytest.mark.parametrize(
+    ("inner", "holds"),
+    [
+        ([66], [1100, 2000]),
+        ([70], [1100, 2000]),
+        ([140], [1100, 2000]),
+        ([66], [200, 1100, 2000]),
+        ([66], [200, 800, 1400, 2000]),
+    ],
+    ids=["of_66", "of_70", "of_140", "three_tones", "four_tones"],
+)
+def test_changes_an_inner_loop_holds_back_only_in_later_rounds_are_walked_until_they_stop(
+    inner, holds, schedule
+):
+    # Every tone is held longer than one outer round, so the inner loop is
+    # split or walked out differently in the last outer rounds walked than in
+    # the ones before: a change is held back in an inner round the round
+    # before does not hold back. It moves on as the others do, and the outer
+    # rounds are walked out only until none is held back: at 1e8 rounds as
+    # many events as at 300, every drive at the phase version=1 gives it, on
+    # a controller that changes tones while running and on one that does not.
+    tones = len(holds)
+    plays = {}
+    final = None
+    for rounds in (37, 300, 100_000_000):
+        kernel = _held_back_inside(rounds, inner, tones=tones, holds=holds)
+        for supports in (None, _NO_TONE_CHANGES):
+            lowered = _held_back_lowered(kernel, tones, supports, schedule)
+            if rounds < 5000:
+                v2 = _all_phases(lowered, 2)
+                v1 = _all_phases(lowered, 1)
+                assert [x[:2] for x in v2] == [x[:2] for x in v1]
+                for (_, _, got), (_, _, want) in zip(v2, v1, strict=True):
+                    assert got is not None
+                    assert math.remainder(got - want, 2 * math.pi) == pytest.approx(0, abs=1e-6)
+            plays[rounds] = len(_plays(lowered.export_to_controller(version=2)["events"], []))
+            phases = _last_phases(lowered, tones, 2)
+            assert None not in phases
+            if rounds == 300:
+                final = _last_phases(lowered, tones, 1)
+            if rounds > 5000:
+                assert phases == pytest.approx(final, abs=1e-6)
+    assert plays[100_000_000] == plays[300]
+
+
+def _events(events):
+    """Every event, those in loop bodies too, each loop once."""
+    return sum(1 + (_events(e["body"]) if e["kind"] == "loop" else 0) for e in events)
+
+
+def _phase_changes_held_back(rounds, tail):
+    """A kept loop of *rounds* rounds, each an inner loop of 65 rounds that
+    waits 3 cycles and sets the phase of a tone at the frequency its phase
+    is counted from, then *tail* after 5 cycles; the tone is driven for 239
+    cycles before the loop, so the changes of its first rounds are held
+    back, in fewer inner rounds from one outer round to the next."""
+    tails = {
+        "shift": "        shift_phase(d[0].tone, 0.0371)\n",
+        "set": "        set_phase(d[0].tone, 0.0371)\n",
+        "none": "",
+    }
+    source = (
+        "def k(qs):\n"
+        "    d = [get_drive_line(qs[i]) for i in range(2)]\n"
+        "    drive(d[0], square(239, 0.05))\n"
+        f"    for _ in range({rounds}):\n"
+        "        for _ in range(65):\n"
+        "            wait(d[1], 3)\n"
+        "            set_phase(d[0].tone, 0.5024)\n"
+        "        wait(d[1], 5)\n" + tails[tail] + "    sync(*d)\n"
+        "    wait(d[0], 5)\n"
+        "    drive(d[0], square(4, 0.1))\n"
+    )
+    scope = {}
+    exec(source, scope)  # noqa: S102
+    return scope["k"]
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
+@pytest.mark.parametrize("tail", ["shift", "set", "none"])
+def test_phase_changes_held_back_otherwise_from_round_to_round_keep_the_loop_one_loop(
+    tail, schedule
+):
+    # A phase shift, or a phase set on a tone at the frequency its phase is
+    # counted from, sets the same phase whenever it takes effect: held back
+    # in fewer inner rounds from one outer round to the next, it neither
+    # splits the loop nor writes its rounds out. As many events at 1e8
+    # rounds as at 300, lower() too, every drive at the phase version=1
+    # gives it, on both controllers.
+    counts = {}
+    final = None
+    for rounds in (37, 300, 100_000_000):
+        kernel = _phase_changes_held_back(rounds, tail)
+        for supports in (None, _NO_TONE_CHANGES):
+            lowered = _held_back_lowered(kernel, 1, supports, schedule)
+            if rounds < 5000:
+                v2 = _all_phases(lowered, 2)
+                v1 = _all_phases(lowered, 1)
+                assert [x[:2] for x in v2] == [x[:2] for x in v1]
+                for (_, _, got), (_, _, want) in zip(v2, v1, strict=True):
+                    assert got is not None
+                    assert math.remainder(got - want, 2 * math.pi) == pytest.approx(0, abs=1e-6)
+            counts[rounds] = _events(lowered.export_to_controller(version=2)["events"])
+            phases = _last_phases(lowered, 1, 2)
+            assert None not in phases
+            if rounds == 300:
+                final = _last_phases(lowered, 1, 1)
+            if rounds > 5000:
+                assert phases == pytest.approx(final, abs=1e-6)
+    assert counts[100_000_000] == counts[300]
+
+
+def test_the_unknown_tone_version_2_refuses_is_the_one_the_native_walk_reports():
+    from cudaq_pulse.controller import _export_structured, _refuse_unknown_tones
+
+    # v's phase is changed in an arm of a measured if: unknown until it runs.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        ra = get_readout_line(a)
+        v = da.tones[(0, 2)]
+        shift_frequency(v, f)
+        m = readout(ra, square(10, 0.05))
+        if m:
+            shift_phase(v, 0.5)
+        drive(da, square(10, 0.05), tone=v)
+        drive(da, square(10, 0.05), tone=v)
+
+    lowered = _kept_program(k)
+    from cudaq_pulse.classical.wire import _export as emulation
+
+    program, unknown = _export_structured(lowered, None, emulation, lowered._role)
+    (first, _) = _plays(program["events"], [])
+    assert first["tones"][0]["phase_rad"] is None
+    # For the frequency, then the phase: the capability and the first drive
+    # or readout that needs it.
+    by = {capability: rest for capability, *rest in unknown}
+    assert by["runtime_phase"] == ["drive", 0, first["start_cycles"]]
+    assert ("runtime_frequency" in by) == (first["tones"][0]["frequency_hz"] is None)
+    assert [capability for capability, *_ in unknown] == [
+        c for c in ("runtime_frequency", "runtime_phase") if c in by
+    ]
+    assert lowered._concrete().unknown_tone(False) == unknown
+    with pytest.raises(
+        ControllerLimitError,
+        match=rf"the drive on line 0 at cycle {first['start_cycles']} needs "
+        "'runtime_phase', which the controller does not support",
+    ):
+        _refuse_unknown_tones(
+            lowered, unknown, Controller(drive_lines=[0, 1], supports=_NO_TONE_CHANGES), False
+        )
+
+
+def _repro_nest(a, b, f: float):
+    # Each inner round retunes and shifts tb while tb's 40-cycle drive of the
+    # outer round before may still play.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    tb = db.tone
+    shift_frequency(tb, f)
+    for _ in range(3):
+        for _ in range(4):
+            set_frequency(tb, 9.7001e9)
+            drive(da, square(12, 0.022))
+            shift_phase(tb, 0.627)
+        drive(db, square(40, 0.09))
+    drive(db, square(4, 0.1))
+
+
+def test_a_nest_held_back_in_its_first_rounds_keeps_every_phase_known():
+    # Version=2 blanks no tone the loops move correctly: each drive on tb
+    # plays at the phase version=1 gives it, and a controller without
+    # runtime_frequency and runtime_phase is accepted by lower() and the
+    # export alike.
+    lowered = _kept_program(_repro_nest, values=(1e5,))
+    one = [e["phase_rad"] for e in lowered.export_to_controller()["events"] if e["kind"] == "drive"]
+    two = _plays(lowered.export_to_controller(version=2)["events"], [])
+    assert all(e["tones"][0]["phase_rad"] is not None for e in two)
+    assert two[-1]["tones"][0]["phase_rad"] == pytest.approx(one[-1], abs=1e-9)
+    lacking = _kept_program(_repro_nest, supports=_NO_TONE_CHANGES, values=(1e5,))
+    assert _plays(lacking.export_to_controller(version=2)["events"], [])[-1]["tones"][0][
+        "phase_rad"
+    ] == pytest.approx(one[-1], abs=1e-9)
+
+
+def _plays(events, out):
+    for e in events:
+        if e["kind"] == "loop":
+            _plays(e["body"], out)
+        elif e["kind"] == "play":
+            out.append(e)
+    return out
+
+
+def test_a_change_after_the_arms_leaves_its_tone_known():
+    # After the if, the arms leave ta at different reaches. The kept loop
+    # changes ta at 0 + 160 i + 40 j: its last set_phase and shift_frequency,
+    # at 600, start after the reach of either arm, so the drive at 665 is
+    # known: set at -1.229, then 65 cycles at 720 kHz.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        ra = get_readout_line(a)
+        ta = da.tone
+        tb = db.tone
+        v = da.tones[(0, 2)]
+        shift_frequency(tb, f)
+        shift_frequency(v, f)
+        m = readout(ra, square(20, 0.05))
+        if m:
+            drive(da, square(40, 0.039))
+            wait(da, 3)
+        else:
+            drive(da, square(6, 0.139), tone=v)
+            wait(da, 3)
+        for _ in range(4):
+            shift_frequency(ta, -20000.0)
+            for _ in range(4):
+                wait(db, 40)
+                shift_frequency(tb, 300000.0)
+                set_phase(ta, -1.229)
+                shift_frequency(ta, 50000.0)
+            wait(da, 1)
+            wait(da, 40)
+        wait(db, 5)
+        wait(da, 40)
+        drive(da, square(6, 0.189))
+        drive(db, square(6, 0.08))
+        drive(db, square(20, 0.159), tone=v)
+
+    events = _kept_program(k, clock_ghz=2.0).export_to_controller()["events"]
+    (last,) = [e for e in events if e["kind"] == "drive" and e["line"] == 0][-1:]
+    assert last["start_cycles"] == 665
+    assert last["frequency_hz"] == pytest.approx(5.00072e9)
+    turned = -1.229 + 2 * math.pi * 720e3 * 65 * 0.5e-9
+    assert last["phase_rad"] == pytest.approx(turned, abs=1e-9)
+
+
+def _round_zero_held_back(rounds):
+    # Round 0 of the kept shift_phase(v, ...) starts at 52, inside v's drive
+    # (41..53), so it takes effect at 53; later rounds take effect at their
+    # start. Version=2 walks round 0 apart and rolls the loop from round 1.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        ra = get_readout_line(a)
+        rb = get_readout_line(b)
+        ta = da.tone
+        tb = db.tone
+        v = da.tones[(0, 2)]
+        shift_frequency(ta, -70000.0)
+        shift_frequency(tb, f)
+        shift_frequency(v, f)
+        m = readout(ra, square(20, 0.05))
+        if m:
+            wait(da, 4)
+        shift_frequency(tb, 150000.0)
+        set_phase(tb, 2.145)
+        drive(da, square(12, 0.042), tone=v)
+        drive(db, square(12, 0.157))
+        for _ in range(2):
+            wait(db, 40)
+            for _ in range(rounds):
+                wait(db, 1)
+                shift_phase(v, -0.478)
+                sync(da, db, ra, rb)
+            shift_frequency(v, -20000.0)
+        drive(da, square(6, 0.162))
+        drive(db, square(4, 0.098))
+        drive(da, square(12, 0.039), tone=v)
+
+    return k
+
+
+def test_a_kept_change_held_back_in_round_zero_keeps_its_tone_known_in_version_2():
+    lowered = _kept_program(_round_zero_held_back(4))
+    one = [e for e in lowered.export_to_controller()["events"] if e["kind"] == "drive"]
+    assert one[-1]["phase_rad"] == pytest.approx(2.518499, abs=1e-6)
+    (*_, last) = _plays(lowered.export_to_controller(version=2)["events"], [])
+    (tone,) = last["tones"]
+    assert last["start_cycles"] == 106
+    assert tone["phase_rad"] == pytest.approx(2.518499, abs=1e-6)
+    assert tone["frequency_hz"] == pytest.approx(9.70006e9)
+
+
+def test_a_change_held_back_in_round_zero_of_many_rounds_is_known_to_lower_and_export_alike():
+    # Past the 4096 rounds a loop is walked out to, version=2 still knows the
+    # tone; lower() and the export accept a controller without
+    # runtime_frequency and runtime_phase alike.
+    kernel = _round_zero_held_back(5000)
+    one = [
+        e for e in _kept_program(kernel).export_to_controller()["events"] if e["kind"] == "drive"
+    ]
+    lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES)
+    (*_, last) = _plays(lacking.export_to_controller(version=2)["events"], [])
+    assert last["tones"][0]["phase_rad"] == pytest.approx(one[-1]["phase_rad"], abs=1e-9)
+
+
+def _phase_shift_held_back_in_early_rounds(a, b, f: float):
+    # da's long drive holds back the phase shift of its detuned tone in the
+    # first rounds only: the shift turns the tone by the same amount
+    # whenever it takes effect.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(da.tone, f)
+    drive(da, square(88, 0.1))
+    for _ in range(100):
+        shift_phase(da.tone, 0.1)
+        drive(db, square(16, 0.1))
+    drive(da, square(16, 0.1))
+
+
+def test_a_summarized_loop_leaves_a_detuned_tone_held_back_in_its_first_rounds_at_its_phase():
+    from cudaq_pulse.controller import _walk
+
+    lowered = _kept_program(_phase_shift_held_back_in_early_rounds, values=(1e6,))
+    repeats, periods = [], []
+    _, summarized, *_ = _walk(lowered, True, None, True, summary=(repeats, periods))
+    _, every, *_ = _walk(lowered, True, None, True)
+    assert len(repeats) == 1
+    want = [e for e in every if e["kind"] == "drive" and e["line"] == 0]
+    got = [e for e in summarized if e["kind"] == "drive" and e["line"] == 0]
+    assert got[-1]["start_cycles"] == want[-1]["start_cycles"]
+    assert got[-1]["phase_rad"] is not None
+    assert math.remainder(got[-1]["phase_rad"] - want[-1]["phase_rad"], 2 * math.pi) == (
+        pytest.approx(0, abs=1e-9)
+    )
+
+
+def _phase_shift_held_back_then_retuned(hold):
+    # da's drive of *hold* cycles is scheduled to end with the loop, at
+    # 1584, where the last round starts: every round's phase shift of its
+    # tone takes effect at 1584, the last one at its start. The retune after
+    # the loop starts there too.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        drive(da, square(hold, 0.1))
+        for _ in range(100):
+            shift_phase(da.tone, 0.1)
+            drive(db, square(16, 0.1))
+        shift_frequency(da.tone, f)
+        drive(da, square(16, 0.1))
+
+    return k
+
+
+@pytest.mark.parametrize("hold", [8, 88])
+def test_rounds_held_to_one_reach_their_last_round_starts_at_keep_the_tone_known(hold):
+    # lower() and version=2 accept a controller without runtime_frequency
+    # and runtime_phase alike, the last drive at the phase version=1 gives it.
+    kernel = _phase_shift_held_back_then_retuned(hold)
+    one = [
+        e
+        for e in _kept_program(kernel).export_to_controller()["events"]
+        if e["kind"] == "drive" and e["line"] == 0
+    ]
+    lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES)
+    (*_, last) = [
+        e for e in _plays(lacking.export_to_controller(version=2)["events"], []) if e["line"] == 0
+    ]
+    assert last["start_cycles"] == one[-1]["start_cycles"] == 1584
+    assert math.remainder(last["tones"][0]["phase_rad"] - one[-1]["phase_rad"], 2 * math.pi) == (
+        pytest.approx(0, abs=1e-9)
+    )
+
+
+def _tone_unknown_anywhere(lowered):
+    """Whether version=2 of *lowered* has a drive or readout at an unknown
+    frequency or phase."""
+    return any(
+        tone["phase_rad"] is None or tone["frequency_hz"] is None
+        for e in _plays(lowered.export_to_controller(version=2)["events"], [])
+        for tone in e["tones"]
+    )
+
+
+def _accepted_iff_known(kernel, values=(1e5,)):
+    """lower() refuses a controller without runtime_frequency and
+    runtime_phase exactly where version=2 for a full one writes a tone null; where it accepts,
+    version=2 for it knows every phase too, the last drive on each line at
+    the phase version=1 gives it. Returns whether it accepted."""
+    full = _kept_program(kernel, values=values)
+    # The drive or readout the export refuses is the first the native walk
+    # leaves unknown, as lower() reads it.
+    from cudaq_pulse.classical.wire import _export as emulation
+    from cudaq_pulse.controller import _export_structured
+
+    _, unknown = _export_structured(full, None, emulation, full._role)
+    assert full._concrete().unknown_tone(False) == (unknown or [])
+    try:
+        lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES, values=values)
+    except ControllerLimitError:
+        assert _tone_unknown_anywhere(full)
+        return False
+    assert not _tone_unknown_anywhere(full)
+    assert not _tone_unknown_anywhere(lacking)
+    one = {
+        e["line"]: e
+        for e in full.export_to_controller()["events"]
+        if e["kind"] == "drive" and e["phase_rad"] is not None
+    }
+    two = {e["line"]: e for e in _plays(lacking.export_to_controller(version=2)["events"], [])}
+    for line, want in one.items():
+        assert two[line]["start_cycles"] == want["start_cycles"]
+        got = two[line]["tones"][0]["phase_rad"]
+        assert math.remainder(got - want["phase_rad"], 2 * math.pi) == pytest.approx(0, abs=1e-6)
+    return True
+
+
+def _last_drives_as_version_1(kernel):
+    """lower() accepts a controller without runtime_frequency and
+    runtime_phase, and
+    version=2 for it gives the drives after the loop the phases version=1
+    gives them."""
+    assert _accepted_iff_known(kernel)
+    one = [
+        e for e in _kept_program(kernel).export_to_controller()["events"] if e["kind"] == "drive"
+    ]
+    lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES)
+    two = _plays(lacking.export_to_controller(version=2)["events"], [])
+    for got, want in zip(two[-3:], one[-3:], strict=True):
+        assert (got["line"], got["start_cycles"]) == (want["line"], want["start_cycles"])
+        assert math.remainder(got["tones"][0]["phase_rad"] - want["phase_rad"], 2 * math.pi) == (
+            pytest.approx(0, abs=1e-9)
+        )
+
+
+def _held_back_in_round_zero_of_few_rounds(a, b, f: float):
+    # da's drive on db's tone holds back round 0's phase shift of db's tone
+    # alone; the loop's 7 rounds are few enough for lower() to walk out.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(da.tone, f)
+    drive(db, square(4, 0.1))
+    drive(db, square(12, 0.1), tone=da.tone)
+    for _ in range(7):
+        wait(da, 3)
+        shift_phase(db.tone, 0.3)
+    shift_frequency(db.tone, f)
+    drive(da, square(16, 0.1))
+    drive(db, square(16, 0.1))
+    drive(da, square(4, 0.1), tone=db.tone)
+
+
+def _held_back_in_the_first_rounds_of_a_nest(a, b, f: float):
+    # A drive on da at db's tone holds back the phase shifts of da's tone in
+    # the first rounds of a nest of 64 rounds of 2.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(db.tone, f)
+    drive(da, square(12, 0.1))
+    drive(da, square(20, 0.1), tone=db.tone)
+    for _ in range(64):
+        shift_phase(da.tone, 0.3)
+        for _ in range(2):
+            shift_phase(da.tone, 0.1)
+            wait(db, 8)
+    shift_frequency(da.tone, f)
+    drive(da, square(16, 0.1))
+    drive(db, square(16, 0.1))
+    drive(da, square(4, 0.1), tone=db.tone)
+
+
+@pytest.mark.parametrize(
+    "kernel", [_held_back_in_round_zero_of_few_rounds, _held_back_in_the_first_rounds_of_a_nest]
+)
+def test_rounds_lower_walks_out_leave_version_2_knowing_the_tone(kernel):
+    # lower() walks these loops out and knows the tone after them; version=2
+    # left its phase null and so refused the controller lower() accepted.
+    _last_drives_as_version_1(kernel)
+
+
+def _phase_set_rounds_held_to_one_reach(a, b, f: float):
+    # Every round's changes of db's tone are held back to the end of db's
+    # drive, scheduled to end with the loop; the body sets a phase, so the
+    # export walks its rounds 0 to 2 before rolling it from round 0.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(da.tone, f)
+    drive(db, square(200, 0.1))
+    for _ in range(300):
+        shift_phase(db.tone, 0.3)
+        wait(da, 8)
+        shift_phase(db.tone, 0.3)
+        set_phase(db.tone, -1.1)
+    set_frequency(db.tone, 5.05e9)
+    drive(da, square(16, 0.1))
+    drive(db, square(16, 0.1))
+    drive(da, square(4, 0.1), tone=db.tone)
+
+
+def _phase_set_rounds_around_a_loop_held_in_its_first_rounds(a, b, f: float):
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(db.tone, f)
+    drive(da, square(24, 0.1), tone=db.tone)
+    drive(db, square(16, 0.1), tone=da.tone)
+    for _ in range(100):
+        for _ in range(65):
+            shift_phase(da.tone, -0.7)
+        wait(da, 8)
+        set_phase(db.tone, -1.1)
+    shift_frequency(da.tone, f)
+    drive(da, square(16, 0.1))
+    drive(db, square(16, 0.1))
+    drive(da, square(4, 0.1), tone=db.tone)
+
+
+@pytest.mark.parametrize(
+    "kernel",
+    [_phase_set_rounds_held_to_one_reach, _phase_set_rounds_around_a_loop_held_in_its_first_rounds],
+)
+def test_rounds_rolled_from_round_one_or_back_from_it_keep_the_tone_known(kernel):
+    # A loop the export first rolls from round 1, then from round 0: the
+    # rounds it walked past round 1 count once, as lower()'s summary counts
+    # them, and the tone stays known.
+    _last_drives_as_version_1(kernel)
+
+
+def _held_back_loop_source(seed):
+    """A seeded kernel: drives that may hold back a loop's tone changes (on
+    their own line or another), a loop of few or many rounds of drives,
+    waits, changes and loops, then a change and a drive of each tone."""
+    r = random.Random(seed)
+    tones = ("da.tone", "db.tone")
+
+    def drive_line():
+        tone = r.choice(tones)
+        line = r.choice(["da", "db"])
+        on = "" if tone == f"{line}.tone" else f", tone={tone}"
+        return f"drive({line}, square({r.choice([4, 12, 16, 20, 24, 40, 88, 200])}, 0.1){on})"
+
+    def change():
+        tone = r.choice(tones)
+        return r.choice(
+            [
+                f"shift_phase({tone}, {r.choice([0.1, -0.7, 1.3])})",
+                f"shift_phase({tone}, 0.3)",
+                f"set_phase({tone}, {r.choice([0.2, -1.1])})",
+                f"shift_frequency({tone}, {r.choice([5e4, -2e4])!r})",
+                f"set_frequency({tone}, 5.05e9)",
+            ]
+        )
+
+    def body(depth):
+        out = []
+        for _ in range(r.randrange(1, 5)):
+            k = r.random()
+            if k < 0.35:
+                out.append(drive_line())
+            elif k < 0.75:
+                out.append(change())
+            elif k < 0.85 or depth >= 2:
+                out.append(f"wait({r.choice(['da', 'db'])}, {r.choice([3, 8, 13])})")
+            else:
+                out.append(f"for _ in range({r.choice([2, 3, 65, 70])}):")
+                out += ["    " + s for s in body(depth + 1)]
+        return out
+
+    after = [
+        "shift_frequency(da.tone, f)",
+        "set_phase(da.tone, 0.4)",
+        "shift_frequency(db.tone, f)",
+        "set_frequency(db.tone, 5.05e9)",
+    ]
+    lines = [
+        "def k(a, b, f: float):",
+        "    da = get_drive_line(a)",
+        "    db = get_drive_line(b)",
+        f"    shift_frequency({r.choice(tones)}, f)",
+    ]
+    lines += ["    " + drive_line() for _ in range(r.randrange(0, 3))]
+    lines.append(f"    for _ in range({r.choice([3, 7, 64, 65, 66, 100, 300])}):")
+    lines += ["        " + s for s in body(1)]
+    lines += [
+        "    " + r.choice(after),
+        "    drive(da, square(16, 0.1))",
+        "    drive(db, square(16, 0.1))",
+        "    drive(da, square(4, 0.1), tone=db.tone)",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize("part", range(24))
+def test_lower_refuses_a_loop_exactly_where_version_2_writes_a_phase_null(part):
+    # 6000 seeded programs, 250 per part (about 2 s each).
+    for seed in range(part * 250, part * 250 + 250):
+        scope = {}
+        exec(compile(_held_back_loop_source(seed), f"<seed {seed}>", "exec"), scope)
+        _accepted_iff_known(scope["k"])
+
+
+@pytest.mark.parametrize("seed", [1775, 5769])
+def test_phase_changes_held_back_otherwise_in_rounds_1_and_2_split_the_loop(seed):
+    # lower() walks every round of these and knows the tone after the loop:
+    # rounds 1 and 2 hold back a phase change of it otherwise. version=2
+    # splits the loop there as it does for a timed change, and knows the
+    # tone too.
+    scope = {}
+    exec(compile(_held_back_loop_source(seed), f"<seed {seed}>", "exec"), scope)
+    _last_drives_as_version_1(scope["k"])
+
+
+def _with_outer_rounds(seed, rounds):
+    """The kernel of *seed* (``_held_back_loop_source``) with its outer
+    loop raised to *rounds* rounds."""
+    lines = _held_back_loop_source(seed).split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith("    for _ in range("))
+    lines[at] = f"    for _ in range({rounds}):"
+    scope = {}
+    exec(compile("\n".join(lines), f"<seed {seed}, {rounds} rounds>", "exec"), scope)  # noqa: S102
+    return scope["k"]
+
+
+def _export_refusal(lowered):
+    """What export_to_controller(version=2) of *lowered* says to a
+    controller without runtime_frequency and runtime_phase: None where it
+    knows every tone."""
+    from cudaq_pulse.classical.wire import _export as emulation
+    from cudaq_pulse.controller import _export_structured, _unknown_tone_texts
+
+    _, unknown = _export_structured(lowered, None, emulation, lowered._role)
+    return None if unknown is None else _unknown_tone_texts(unknown, (), False)
+
+
+def _lowered_as_version_2_knows(kernel):
+    """A controller with runtime_frequency and runtime_phase lowers
+    *kernel*; lower() refuses one without them exactly where version=2
+    writes a tone null, with what the export says. Returns whether it
+    accepted."""
+    full = _kept_program(kernel)
+    said = _export_refusal(full)
+    assert (said is not None) == _tone_unknown_anywhere(full)
+    if said is None:
+        lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES)
+        assert not _tone_unknown_anywhere(lacking)
+        assert _export_refusal(lacking) is None
+        return True
+    with pytest.raises(ControllerLimitError) as refused:
+        _kept_program(kernel, supports=_NO_TONE_CHANGES)
+    assert said
+    for text in said:
+        assert text in str(refused.value)
+    return False
+
+
+@pytest.mark.parametrize("rounds", [5000, 10**5])
+@pytest.mark.parametrize("seed", [1775, 5769])
+def test_lower_refuses_where_version_2_writes_a_null_past_the_rounds_it_walks_out(seed, rounds):
+    # More rounds than the export walks out (4096) of a loop that holds back
+    # phase changes otherwise from round to round: lower() takes the
+    # export's verdict.
+    _lowered_as_version_2_knows(_with_outer_rounds(seed, rounds))
+
+
+def _held_back_by_a_long_drive(a, b, f: float):
+    # db's drive on da's tone holds back every phase shift of the loop.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    drive(db, square(200000, 0.1), tone=da.tone)
+    for _ in range(5000):
+        for _ in range(2):
+            shift_phase(da.tone, 0.3)
+            wait(da, 13)
+    shift_frequency(da.tone, f)
+    drive(da, square(16, 0.1))
+
+
+def test_lower_refuses_as_the_export_does_a_nest_held_back_by_a_long_drive():
+    _lowered_as_version_2_knows(_held_back_by_a_long_drive)
+
+
+def test_a_controller_with_run_time_tones_lowers_1e8_rounds_held_back_otherwise():
+    # Seed 1775 at 10**8 rounds is refused by the check on any controller
+    # ("plays more than 4194304 events"): its rounds differ from one to the
+    # next.
+    lowered = _kept_program(_with_outer_rounds(5769, 10**8))
+    events = lowered.export_to_controller(version=2)["events"]
+    assert len(events) < 1000
+
+
+def _split_once(a, b, f: float):
+    # Seed 5769: rounds 1 and 2 hold back db's phase shifts otherwise; the
+    # shift of db's frequency after the loop reads the tone the loop left.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    shift_frequency(da.tone, f)
+    drive(da, square(4, 0.1), tone=db.tone)
+    drive(da, square(24, 0.1))
+    for _ in range(65):
+        shift_phase(db.tone, 0.3)
+        shift_phase(da.tone, 0.1)
+        wait(db, 13)
+    shift_frequency(db.tone, f)
+    drive(da, square(16, 0.1))
+    drive(db, square(16, 0.1))
+    drive(da, square(4, 0.1), tone=db.tone)
+
+
+def _loops(events):
+    return [e for e in events if e["kind"] == "loop"]
+
+
+def _walks_to_choose(module):
+    """How many rolled walks *module* makes to choose how the export walks,
+    what it kept dropped first."""
+    module.rolled_record_limit(module.rolled_record_limit())
+    before = module.rolled_walks()
+    module.unknown_tone(False)
+    return module.rolled_walks() - before
+
+
+def test_the_export_walks_again_once_and_keeps_what_it_chose():
+    lowered = _kept_program(_split_once)
+    module = lowered._concrete()
+    assert _walks_to_choose(module) == 2
+    assert module.rolled_again(False)
+    # Each export from here on walks once.
+    for _ in range(3):
+        before = module.rolled_walks()
+        lowered.export_to_controller(version=2)
+        assert module.rolled_walks() - before == 1
+    before = module.rolled_walks()
+    assert module.unknown_tone(False) == []
+    assert module.rolled_walks() == before
+    # lower() for a controller without runtime_frequency and runtime_phase
+    # chose as the export does; the export then walks once.
+    lacking = _kept_program(_split_once, supports=_NO_TONE_CHANGES)
+    module = lacking._concrete()
+    before = module.rolled_walks()
+    assert module.rolled_again(False)
+    lacking.export_to_controller(version=2)
+    assert module.rolled_walks() - before == 1
+
+
+def test_a_walk_again_past_the_record_limit_leaves_the_first_walk():
+    lowered = _kept_program(_split_once)
+    module = lowered._concrete()
+    limit = module.rolled_record_limit()
+    try:
+        module.rolled_record_limit(0)
+        assert not module.rolled_again(False)
+        assert module.unknown_tone(False) != []
+        assert _tone_unknown_anywhere(lowered)
+    finally:
+        module.rolled_record_limit(limit)
+    assert module.rolled_again(False)
+    assert module.unknown_tone(False) == []
+    assert not _tone_unknown_anywhere(lowered)
+
+
+def _unknown_pulses(events):
+    return sum(
+        tone["phase_rad"] is None or tone["frequency_hz"] is None
+        for e in _plays(events, [])
+        for tone in e["tones"]
+    )
+
+
+@pytest.mark.parametrize("rounds", [65, 5000, 10**5])
+@pytest.mark.parametrize("seed", [1775, 5769])
+def test_a_walk_again_is_kept_only_where_it_leaves_fewer_tones_unknown(seed, rounds):
+    # The first walk alone, at a record limit no walk again keeps to, and
+    # the walk again where it leaves fewer drives at an unknown tone.
+    lowered = _kept_program(_with_outer_rounds(seed, rounds))
+    module = lowered._concrete()
+    limit = module.rolled_record_limit()
+    try:
+        module.rolled_record_limit(0)
+        first = _unknown_pulses(lowered.export_to_controller(version=2)["events"])
+    finally:
+        module.rolled_record_limit(limit)
+    walks = _walks_to_choose(module)
+    chosen = _unknown_pulses(lowered.export_to_controller(version=2)["events"])
+    if module.rolled_again(False):
+        assert walks == 2
+        assert chosen < first
+    else:
+        assert chosen == first
+
+
+@pytest.fixture
+def first_limit():
+    """Sets the records a first rolled walk holds before it is too long to
+    tell, for every module, restored afterwards."""
+    module = _kept_program(_split_once)._concrete()
+    kept = module.rolled_first_limit()
+    yield module.rolled_first_limit
+    module.rolled_first_limit(kept)
+
+
+@pytest.fixture
+def write_out_limit():
+    """Sets the most records a loop written out for the export holds, for
+    every module, restored afterwards."""
+    module = _kept_program(_split_once)._concrete()
+    kept = module.rolled_write_out_limit()
+    yield module.rolled_write_out_limit
+    module.rolled_write_out_limit(kept)
+
+
+def _exported_after(lowered, check_first):
+    """export_to_controller(version=2) of *lowered*, what the module kept
+    dropped first, with the check's walk (unknown_tone) before it where
+    *check_first*: its events or its refusal, and whether it walked again."""
+    module = lowered._concrete()
+    module.rolled_record_limit(module.rolled_record_limit())
+    if check_first:
+        module.unknown_tone(False)
+    try:
+        events = lowered.export_to_controller(version=2)["events"]
+    except ValueError as refused:
+        return str(refused), module.rolled_again(False)
+    return events, module.rolled_again(False)
+
+
+def test_the_export_walks_alike_whether_or_not_a_check_walked_first(write_out_limit):
+    # A walk again that writes a loop out past the export's bound leaves the
+    # first walk, whichever of the export and the check's walk
+    # (unknown_tone) comes first: the export then exports what it would
+    # alone. At 5000 rounds the walk again writes the outer loop out.
+    default = write_out_limit()
+    turned_away = 0
+    for seed in (1775, 5769):
+        write_out_limit(default)
+        lowered = _kept_program(_with_outer_rounds(seed, 5000))
+        walked_again = lowered._concrete().rolled_again(False)
+        write_out_limit(100)
+        alone = _exported_after(lowered, False)
+        assert _exported_after(lowered, True) == alone
+        turned_away += walked_again and not alone[1]
+    assert turned_away
+
+
+def _changed_in_a_measured_if(a, b, f: float):
+    # A tone's phase shifted in an arm of a measured if (computed at run
+    # time), then set: every drive's tone is known.
+    da = get_drive_line(a)
+    ra = get_readout_line(a)
+    v = da.tones[(0, 2)]
+    shift_frequency(da.tone, f)
+    m = readout(ra, square(10, 0.05))
+    if m:
+        shift_phase(v, 0.5)
+    set_phase(v, 0.25)
+    drive(da, square(10, 0.05), tone=v)
+    for _ in range(300):
+        drive(da, square(10, 0.05))
+        wait(da, 3)
+
+
+def test_lower_refuses_a_program_computed_at_run_time_too_long_to_tell(first_limit):
+    _kept_program(_changed_in_a_measured_if, supports=_NO_TONE_CHANGES)
+    first_limit(0)
+    full = _kept_program(_changed_in_a_measured_if)
+    # Too long to tell, neither a tone's frequency nor its phase is known.
+    assert full._concrete().unknown_tone(False) == [
+        ("runtime_frequency", "", -1, None),
+        ("runtime_phase", "", -1, None),
+    ]
+    # The check plays such a program out without its length limit: too long
+    # for the walk to tell its tones, it is refused without both.
+    with pytest.raises(ControllerLimitError) as refused:
+        _kept_program(_changed_in_a_measured_if, supports=_NO_TONE_CHANGES)
+    assert (
+        "too many records to tell which tones it knows before it runs, so it is refused "
+        "unless the controller supports both 'runtime_frequency' and 'runtime_phase'; the "
+        "controller does not support 'runtime_frequency' and 'runtime_phase'"
+    ) in str(refused.value)
+    # A controller that lacks one of them is told so.
+    for lacking, other in (
+        ("runtime_frequency", "runtime_phase"),
+        ("runtime_phase", "runtime_frequency"),
+    ):
+        with pytest.raises(ControllerLimitError) as refused:
+            _kept_program(_changed_in_a_measured_if, supports=[*_NO_TONE_CHANGES, other])
+        assert (
+            "unless the controller supports both 'runtime_frequency' and 'runtime_phase'; the "
+            f"controller does not support '{lacking}'; give its loops fewer rounds"
+        ) in str(refused.value)
+
+
+def test_lower_leaves_a_program_too_long_to_tell_to_the_check(first_limit):
+    first_limit(5)
+    lacking = _kept_program(_split_once, supports=_NO_TONE_CHANGES)
+    with pytest.raises(OverflowError):
+        lacking._concrete().unknown_tone(False)
+
+
+@pytest.mark.parametrize("export_first", [True, False])
+def test_a_walk_too_long_to_tell_is_so_whichever_walk_comes_first(first_limit, export_first):
+    lowered = _kept_program(_split_once)
+    module = lowered._concrete()
+    first_limit(5)
+    if export_first:
+        lowered.export_to_controller(version=2)
+    for _ in range(2):
+        with pytest.raises(OverflowError):
+            module.unknown_tone(False)
+        lowered.export_to_controller(version=2)
+    first_limit(10**9)
+    assert module.unknown_tone(False) == []
+
+
+def _pinned_before_the_if(a, b, f: float):
+    # As _split_once, but a drive on db pins db's tone after the loop; a
+    # measured if then drives da on db's tone in one arm, which leaves the
+    # tone at a reach that depends on the arm, before db's frequency shift.
+    da = get_drive_line(a)
+    db = get_drive_line(b)
+    ra = get_readout_line(a)
+    shift_frequency(da.tone, f)
+    drive(da, square(4, 0.1), tone=db.tone)
+    drive(da, square(24, 0.1))
+    for _ in range(65):
+        shift_phase(db.tone, 0.3)
+        shift_phase(da.tone, 0.1)
+        wait(db, 13)
+    drive(db, square(8, 0.1))
+    m = readout(ra, square(20, 0.05))
+    if m:
+        drive(da, square(400, 0.1), tone=db.tone)
+    shift_frequency(db.tone, f)
+    drive(da, square(16, 0.1))
+    drive(db, square(16, 0.1))
+    drive(da, square(4, 0.1), tone=db.tone)
+
+
+def test_a_tone_known_again_after_a_loose_loop_does_not_walk_it_again():
+    # The drive on db leaves db's tone at a known reach: whatever the if
+    # leaves unknown, the loop is not walked again and stays one loop.
+    lowered = _kept_program(_pinned_before_the_if)
+    module = lowered._concrete()
+    assert _walks_to_choose(module) == 1
+    assert len(_loops(lowered.export_to_controller(version=2)["events"])) == 1
+
+
+def _two_loose_loops(read):
+    # Two loops as _split_once's, db's tone pinned by a drive between them;
+    # with *read*, db's frequency shift after the second reads the tone it
+    # left.
+    def k(a, b, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        shift_frequency(da.tone, f)
+        drive(da, square(4, 0.1), tone=db.tone)
+        drive(da, square(24, 0.1))
+        for _ in range(65):
+            shift_phase(db.tone, 0.3)
+            shift_phase(da.tone, 0.1)
+            wait(db, 13)
+        drive(db, square(8, 0.1))
+        drive(da, square(4, 0.1), tone=db.tone)
+        drive(da, square(24, 0.1))
+        for _ in range(65):
+            shift_phase(db.tone, 0.3)
+            shift_phase(da.tone, 0.1)
+            wait(db, 13)
+        if read:
+            shift_frequency(db.tone, f)
+        drive(da, square(16, 0.1))
+        drive(db, square(16, 0.1))
+        drive(da, square(4, 0.1), tone=db.tone)
+
+    return k
+
+
+def test_a_walk_again_splits_only_the_loop_that_left_the_tone_loose():
+    # The drive on db between the loops leaves db's tone known after the
+    # first: the walk again leaves the first as it was.
+    lowered = _kept_program(_two_loose_loops(True))
+    assert lowered._concrete().rolled_again(False)
+    read = lowered.export_to_controller(version=2)["events"]
+    unread = _kept_program(_two_loose_loops(False)).export_to_controller(version=2)["events"]
+    assert _loops(read)[0] == _loops(unread)[0]
+
+
+def test_format_2_names_the_symbols_of_a_loop_split_by_a_walk_again():
+    def k(a: pulse.Qudit, b: pulse.Qudit, f: float):
+        da = get_drive_line(a)
+        db = get_drive_line(b)
+        shift_frequency(da.tone, f)
+        drive(da, square(4, 0.1), tone=db.tone)
+        drive(da, square(24, 0.1))
+        for _ in range(65):
+            shift_phase(db.tone, 0.3)
+            shift_phase(da.tone, 0.1)
+            wait(db, 13)
+        shift_frequency(db.tone, f)
+        drive(da, square(16, 0.1))
+        drive(db, square(16, 0.1))
+        drive(da, square(4, 0.1), tone=db.tone)
+
+    lowered = _kept_program(k)
+    assert lowered._role is not None
+    assert lowered._concrete().rolled_again(False)
+    # The module the role compiled walks with the call's pairs.
+    assert lowered._concrete().rolled_promoted(False)
+    program = lowered.export_to_controller(version=2)
+    assert any("symbols" in e for e in _plays(program["events"], []))
+    assert not _tone_unknown_anywhere(lowered)
+    # As the same kernel without runtime qudits.
+    static = _kept_program(_split_once).export_to_controller(version=2)["events"]
+    assert [e.get("trips") for e in _loops(program["events"])] == [
+        e.get("trips") for e in _loops(static)
+    ]
+
+
+def test_a_kept_loop_that_sets_a_phase_then_retunes_starts_from_round_2():
+    # Round 1's drive reads the phase set in round 0 at round 0's starting
+    # frequency; from round 2 on every drive reads 0.5.
+    def k(a, b, f: float):
+        d = get_drive_line(a)
+        shift_frequency(d.tone, f)
+        for _ in range(4):
+            drive(d, square(10, 0.1))
+            set_phase(d.tone, 0.5)
+            wait(d, 8)
+            set_frequency(d.tone, 5.05e9)
+            wait(d, 12)
+        drive(d, square(10, 0.1))
+
+    lowered = _kept_program(k)
+    one = [e["phase_rad"] for e in lowered.export_to_controller()["events"] if e["kind"] == "drive"]
+    assert one[2:] == [pytest.approx(0.5)] * 3
+    events = lowered.export_to_controller(version=2)["events"]
+    (loop,) = [e for e in events if e["kind"] == "loop"]
+    assert (loop["first_iteration"], loop["trips"]) == (2, 2)
+    (play,) = _plays(loop["body"], [])
+    assert play["tones"][0]["phase_rad"] == pytest.approx(0.5)
+    assert play["tones"][0]["phase_step_rad"] == [pytest.approx(0.0, abs=1e-12)]
+
+
+@pulse.kernel(unroll_threshold=0)
+def turned_on_a_one(q, theta: float):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    for _ in range(4):
+        s = readout(r, square(20, 0.05))
+        sync(d, r)
+        if s:
+            shift_phase(d.tone, theta)
+        drive(d, square(20, 0.1))
+
+
+def test_a_tone_change_in_a_measured_if_still_needs_runtime_phase():
+    # After k rounds the phase is theta times the number of 1s read: known
+    # only while the QPU runs.
+    qpu = _qpu(
+        pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], supports=_NO_TONE_CHANGES)
+    )
+    with pytest.raises(ControllerLimitError, match="at cycle 20 needs 'runtime_phase'"):
+        pulse.compile(turned_on_a_one, quantum_system=qpu).lower(qpu.qudits[0], 0.5)
 
 
 # The capabilities in the order the frozen controller exports listed them,

@@ -71,6 +71,11 @@ def rebind_definitions(program: ScheduledKernel, definitions: Any) -> ScheduledK
     if read is None:
         read = getattr(generic, "_loaded_from", None)
     if read is None and hasattr(generic, "_fixed"):
+        if getattr(type(generic), "_definition_calls", False):
+            # A compiled kernel's calls are written out: none to swap.
+            from .kernel._definition_calls import refused_swap
+
+            raise refused_swap()
         # A function loaded with values and without schedule= keeps a record
         # only where it holds a call (a rebind of a length loads it again).
         raise _no_call(next(iter(definitions)))

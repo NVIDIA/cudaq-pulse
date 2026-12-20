@@ -7,7 +7,8 @@
 # the custom or the generic form, as text or as bytecode (which
 # cudaq-pulse-opt writes with the sync kept), a loaded program schedules and
 # exports as the one without it, and parse_to_module gives a module without
-# it. tests/test_load_schedule.py loads the same from a traced kernel.
+# it; so does one after a mention of a sync of two lines, which the scan for
+# it passes over. tests/test_load_schedule.py loads the same from a traced kernel.
 
 import os
 import subprocess
@@ -45,6 +46,23 @@ def module(sync: str) -> str:
 
 CUSTOM = module("%one = pulse.sync %d1 : !pulse.drive_line -> !pulse.drive_line")
 GENERIC = module('%one = "pulse.sync"(%d1) : (!pulse.drive_line) -> !pulse.drive_line')
+# The scan for a sync of one line passes over a mention of a sync of two
+# lines and many a 'y' (frequency, delay) before it finds the one that is.
+AFTER_OTHERS = module(
+    "// pulse.sync %d1, %d1 : not a sync of one line; frequency, delay, phase only\n"
+    "    %one = pulse.sync %d1 : !pulse.drive_line -> !pulse.drive_line"
+)
+# A mention of a sync of two lines with no ':' between it and the sync of
+# one line, in a comment or in a string (a location's name): the scan reads
+# the sync of one line too, though it comes before the mention's ':'.
+COMMENT_NO_COLON = module(
+    "// pulse.sync %d1, %d1 then frequency, delay\n"
+    "    %one = pulse.sync %d1 : !pulse.drive_line -> !pulse.drive_line"
+)
+LOC_STRING = module(
+    '%c = arith.constant 0 : i64 loc("pulse.sync %a, %b")\n'
+    "    %one = pulse.sync %d1 : !pulse.drive_line -> !pulse.drive_line"
+)
 
 
 def bytecode(text: str) -> bytes:
@@ -72,21 +90,36 @@ print("// CASE: loaded")
 for name, form in (
     ("custom", CUSTOM),
     ("generic", GENERIC),
+    ("after_others", AFTER_OTHERS),
+    ("comment_no_colon", COMMENT_NO_COLON),
+    ("loc_string", LOC_STRING),
     ("custom_bytecode", bytecode(CUSTOM)),
     ("generic_bytecode", bytecode(GENERIC)),
 ):
     seen(name, form)
 # CHECK-LABEL: // CASE: loaded
-# CHECK-COUNT-16: : starts [0, 8], syncs 0
+# CHECK-COUNT-28: : starts [0, 8], syncs 0
 
 print("// CASE: parse_to_module")
-for name, text in (("custom", CUSTOM), ("generic", GENERIC)):
+for name, text in (
+    ("custom", CUSTOM),
+    ("generic", GENERIC),
+    ("after_others", AFTER_OTHERS),
+    ("comment_no_colon", COMMENT_NO_COLON),
+    ("loc_string", LOC_STRING),
+):
     print(f"// {name}")
     print(native.MLIRPipeline().parse_to_module(text).print())
 # CHECK-LABEL: // CASE: parse_to_module
 # CHECK:       // custom
 # CHECK-NOT:   pulse.sync
 # CHECK:       // generic
+# CHECK-NOT:   pulse.sync
+# CHECK:       // after_others
+# CHECK-NOT:   pulse.sync
+# CHECK:       // comment_no_colon
+# CHECK-NOT:   pulse.sync
+# CHECK:       // loc_string
 # CHECK-NOT:   pulse.sync
 print("// END")
 # CHECK:       // END

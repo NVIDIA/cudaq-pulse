@@ -91,22 +91,30 @@ class ToneChange:
 class Acquisition:
     """A window of the signal the readout line of ``probe`` receives: from
     ``window_start_cycles`` (``offset_cycles`` after the probe starts) for
-    ``window_cycles``, integrated against ``weights`` (a waveform tree) at
+    ``window_cycles`` (each ``None`` where the program knows it only when it
+    runs), integrated against ``weights`` (a waveform tree) at
     the probe's tone, and discriminated by ``levels``: one row ``(a, b, c)``
     per level, the level being the row with the largest ``a I + b Q + c``
     for the integral ``I + i Q``. ``index`` is the kernel's number of the
     measurement, as ``SimulationResult.measurements`` names it: its place
     among the kernel's readouts and acquisitions, in program order. With the
-    probe's ``iteration`` it names one outcome. A probe's acquisitions are
-    listed by ``index``."""
+    probe's ``iteration`` it names one outcome. ``detector`` is the
+    controller's detector that records it (``Controller.detectors`` of the
+    probe's qudit; of the qudit a call binds in a program whose qudits are
+    bound per call), ``None`` when the controller states none for it. The
+    windows of one probe are one acquisition: they hold their detector from
+    the first one's start to the last one's end, and
+    ``Controller.detector_recovery_cycles`` follows the last. A probe's
+    acquisitions are listed by ``index``."""
 
     probe: Pulse
     index: int
-    offset_cycles: int
-    window_start_cycles: int
-    window_cycles: int
+    offset_cycles: int | None
+    window_start_cycles: int | None
+    window_cycles: int | None
     weights: Mapping[str, Any]
     levels: tuple[tuple[float, float, float], ...]
+    detector: int | None
 
 
 @dataclass(frozen=True)
@@ -134,6 +142,7 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
     _native_frequencies(program, lowered.quantum_system)
     events: list[Pulse | Wait | ToneChange] = []
     acquisitions: list[Acquisition] = []
+    detectors: Mapping[int, int] | None = None
     for event in program["events"]:
         kind = event["kind"]
         conditions = tuple(event.get("conditions") or ())
@@ -182,18 +191,37 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
         )
         events.append(pulse)
         for found in event.get("acquisitions", ()):
+            if detectors is None:
+                detectors = _detectors(lowered, program)
             offset = found["offset_cycles"]
             acquisitions.append(
                 Acquisition(
                     pulse,
                     found["index"],
                     offset,
-                    pulse.start_cycles + offset,
+                    None if offset is None else pulse.start_cycles + offset,
                     found["window_cycles"],
                     found["weights"],
                     tuple(tuple(row) for row in found["levels"]),
+                    detectors.get(pulse.qudit),
                 )
             )
     return Detail(
         float(program["clock_ghz"]), tuple(program["lines"]), tuple(events), tuple(acquisitions)
     )
+
+
+def _detectors(lowered: ScheduledKernel, program: Mapping[str, Any]) -> Mapping[int, int]:
+    """The detectors of the controller whose program *program* is, by qudit
+    (``Controller.detectors``). In a program whose qudits are bound per
+    call, a record names the qudit this call binds, so its detector is that
+    qudit's."""
+    machine = lowered.options.machine
+    if machine.controller is not None:
+        return machine.controller.detectors
+    system = machine._system
+    if system is None:
+        return {}
+    index: int = program.get("controller", 0)
+    found: Mapping[int, int] = system.controllers[index].detectors
+    return found

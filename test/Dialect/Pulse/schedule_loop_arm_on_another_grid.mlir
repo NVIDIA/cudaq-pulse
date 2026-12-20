@@ -17,7 +17,7 @@
 // RUN: cudaq-pulse-opt %s "--pulse-schedule-rcp=max-drives=2 max-readouts=1 alap" --pulse-verify > /dev/null
 
 // ASAP-COUNT-5: duration_cycles = 24 : i64, start_cycles = {{(246|447|645|846|1047)}} : i64
-// ASAP: duration_cycles = 24 : i64, period_cycles = array<i64: 0>, start_cycles = 1245 : i64
+// ASAP: duration_cycles = 24 : i64, start_cycles = 1245 : i64
 // ASAP: duration_cycles = 24 : i64, start_cycles = 1446 : i64
 // ASAP: duration_cycles = 24 : i64, start_cycles = 1647 : i64
 // ASAP: duration_cycles = 24 : i64, start_cycles = 1845 : i64

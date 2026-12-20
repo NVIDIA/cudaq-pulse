@@ -807,3 +807,162 @@ def test_a_loop_whose_arm_waits_for_an_outcome_on_another_grid_is_scheduled_as_w
     if policy == "asap":
         arm = [e[2] for e in rolled if e[0] == "drive" and e[3] == 24]
         assert arm[:7] == [246, 447, 645, 846, 1047, 1245, 1446]
+
+
+def _drive(line: str, tone: str, out: str, start: int, cycles: int = 8, extra: str = "") -> str:
+    return (
+        f"    %{out}, %{out}t = pulse.drive %{line}, %w, %{tone}"
+        f" <{{duration_cycles = {cycles} : i64,{extra} start_cycles = {start} : i64}}>\n"
+        f"        : {DRIVE}\n"
+    )
+
+
+def _wait(line: str, out: str, start: int, cycles: int) -> str:
+    return (
+        f"    %{out}n = arith.constant {cycles} : i64\n"
+        f"    %{out}l = pulse.duration_from_int %{out}n : (i64) -> !pulse.duration\n"
+        f"    %{out} = pulse.wait %{line}, %{out}l"
+        f" <{{duration_cycles = {cycles} : i64, start_cycles = {start} : i64}}>"
+        f" : ({D}, !pulse.duration) -> {D}\n"
+    )
+
+
+def _gate(length: int, second_line: str, returned: str, first_start: int = 0) -> str:
+    """@g on two drive lines: an 8-cycle drive at *first_start* on the first, then
+    *second_line* (the ops of the second line, ending in the line *returned*
+    and its tone), called at cycle 8 in the shot after a drive on the
+    first."""
+    first = _drive("d0", "t0", "a1", first_start)
+    return f"""
+module {{
+  func.func private @g(%d0: {D}, %t0: {T}, %d1: {D}, %t1: {T}) -> ({D}, {T}, {D}, {T})
+      attributes {{pulse.length_cycles = {length} : i64, {TIMED}}} {{
+    %n = arith.constant 8 : i64
+    %amp = arith.constant 0.2 : f64
+    %zero = arith.constant 0.0 : f64
+    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+{first}{second_line}    return %a1, %a1t, {returned} : {D}, {T}, {D}, {T}
+  }}
+  func.func @shot(%qa: !pulse.qudit, %qb: !pulse.qudit) {{
+    %a, %at = pulse.get_drive_line %qa : (!pulse.qudit) -> ({D}, {T})
+    %b, %bt = pulse.get_drive_line %qb : (!pulse.qudit) -> ({D}, {T})
+    %n = arith.constant 8 : i64
+    %amp = arith.constant 0.1 : f64
+    %zero = arith.constant 0.0 : f64
+    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+    %a0, %at0 = pulse.drive %a, %w, %at : {DRIVE}
+    %a2, %at2, %b2, %bt2 = pulse.call @g(%a0, %at0, %b, %bt)
+        : ({D}, {T}, {D}, {T}) -> ({D}, {T}, {D}, {T})
+    return
+  }}
+}}
+"""
+
+
+# The second line's first drive 4 cycles in: with nothing before it and
+# after a wait of 4.
+OFFSET_GATE = _gate(12, _drive("d1", "t1", "b1", 4), "%b1, %b1t")
+WAITED_GATE = _gate(12, _wait("d1", "v", 0, 4) + _drive("v", "t1", "b1", 4), "%b1, %b1t")
+# The first line's first drive 3 cycles in, the second's 4 cycles in.
+BOTH_OFFSET_GATE = _gate(12, _drive("d1", "t1", "b1", 4), "%b1, %b1t", first_start=3)
+# A first drive 1 cycle in on the second line, unstated and after a wait of 1.
+GAP_GATE = _gate(9, _drive("d1", "t1", "b1", 1), "%b1, %b1t")
+WAIT_ONE_GATE = _gate(9, _wait("d1", "v", 0, 1) + _drive("v", "t1", "b1", 1), "%b1, %b1t")
+
+
+def _in_place(waited: int) -> str:
+    """The second line's ops written in place, untimed: a wait of *waited*
+    cycles, then a drive."""
+    return f"""
+module {{
+  func.func @shot(%qa: !pulse.qudit, %qb: !pulse.qudit) {{
+    %b, %bt = pulse.get_drive_line %qb : (!pulse.qudit) -> ({D}, {T})
+    %n = arith.constant 8 : i64
+    %amp = arith.constant 0.1 : f64
+    %zero = arith.constant 0.0 : f64
+    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+    %c = arith.constant {waited} : i64
+    %l = pulse.duration_from_int %c : (i64) -> !pulse.duration
+    %v = pulse.wait %b, %l : ({D}, !pulse.duration) -> {D}
+    %b1, %bt1 = pulse.drive %v, %w, %bt : {DRIVE}
+    return
+  }}
+}}
+"""
+
+
+def _offset_machine(step: int) -> pulse.ControlSystem:
+    return pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(
+                drive_lines=[controller.DriveLine(0)], readout_lines=[controller.ReadoutLine(0)]
+            ),
+            pulse.Controller(
+                drive_lines=[controller.DriveLine(1)],
+                readout_lines=[controller.ReadoutLine(1)],
+                cycles_per_timestep=step,
+            ),
+        ]
+    )
+
+
+def _drives_of(text: str, step: int, policy: str) -> list[tuple[int, int]]:
+    system = pulse.quantum_system("transmon_surface17")
+    program = pulse.load(
+        text,
+        entry="shot",
+        qudits=system.qudits[:2],
+        control_system=_offset_machine(step),
+        schedule=policy,
+    )
+    return sorted((e.qudit, e.start_cycles) for e in program.schedule if e.kind == "drive")
+
+
+@pytest.mark.parametrize("policy", ("asap", "alap"))
+@pytest.mark.parametrize(("step", "start"), [(1, 12), (2, 12), (4, 12), (8, 16)])
+@pytest.mark.parametrize("gate", ["offset", "waited"])
+def test_a_copy_for_a_coarser_grid_keeps_a_first_pulse_offset(gate, step, start, policy):
+    """@g's first pulse on its second line starts 4 cycles in, with nothing
+    before it or after a wait; the call starts at 8. On a grid of 8 the
+    definition is scheduled again, and the copy starts that line no earlier
+    than its first operation is written, rounded up to the grid: at 16, not
+    at the call's start."""
+    text = {"offset": OFFSET_GATE, "waited": WAITED_GATE}[gate]
+    drives = _drives_of(text, step, policy)
+    assert drives[:2] == [(0, 0), (0, 8)]
+    assert drives[2] == (1, start)
+
+
+@pytest.mark.parametrize("policy", ("asap", "alap"))
+@pytest.mark.parametrize("step", [1, 2, 4, 8])
+def test_a_first_gap_left_unstated_and_one_waited_give_the_same_drives(step, policy):
+    """A first drive 1 cycle into a line, left unstated or after a wait of
+    1, starts at the same cycle in a copy for a coarser grid: the wait lasts
+    a whole timestep, the unstated gap rounds up to one."""
+    drives = _drives_of(GAP_GATE, step, policy)
+    assert drives == _drives_of(WAIT_ONE_GATE, step, policy)
+    (second,) = [start for qudit, start in drives if qudit == 1]
+    assert second >= 9
+    assert second % step == 0
+
+
+@pytest.mark.parametrize("policy", ("asap", "alap"))
+def test_a_wait_of_one_cycle_on_a_grid_of_two_loads_in_place(policy):
+    """A wait of 1 written in place on a line whose controller starts
+    operations every 2 cycles lasts 2, as in a copy of a definition: the
+    drive after it starts at 2. A wait of 9 lasts 10, where the copy of @g
+    called at 8 starts its first drive 1 cycle in."""
+    assert _drives_of(_in_place(1), 2, policy) == [(1, 2)]
+    assert _drives_of(_in_place(2), 2, policy) == [(1, 2)]
+    assert _drives_of(_in_place(9), 2, "asap") == [(1, 10)]
+    copied = [d for d in _drives_of(WAIT_ONE_GATE, 2, "asap") if d[0] == 1]
+    assert copied == [(1, 10)]
+
+
+def test_a_line_on_the_finer_grid_keeps_its_own_first_offset():
+    """@g's first line (grid 1) first drives 3 cycles in, its second (grid
+    8) 4 cycles in; the call starts at 8. The copy holds each line on its
+    own grid: the first line's drive at 8 + 3 = 11, as a wait of 3 written
+    out puts it, the second's at 16."""
+    drives = _drives_of(BOTH_OFFSET_GATE, 8, "asap")
+    assert drives == [(0, 0), (0, 11), (1, 16)]

@@ -135,6 +135,15 @@ class Cycles(float):
     def __abs__(self) -> Cycles:
         return Cycles(abs(float(self)))
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Pickled by its number: the class is named float (below).
+        return (_cycles, (float(self),))
+
+
+def _cycles(value: float) -> Cycles:
+    """A pickled ``Cycles``."""
+    return Cycles(value)
+
 
 # Errors name a value's type; this is the float the user passed.
 Cycles.__name__ = Cycles.__qualname__ = "float"

@@ -297,6 +297,32 @@ def _mode(model, anharmonicity_hz):
     )
 
 
+@pytest.mark.parametrize("alpha", [-200e6, None])
+def test_a_drive_at_the_models_transition_excites_the_simulated_level(alpha):
+    class Spread(TransmonModel):
+        def energies_hz(self, qudit, levels):
+            return [k * qudit.frequency_hz - k * (k - 1) * 200e6 for k in range(levels)]
+
+    @pulse.kernel
+    def excite(q):
+        d = get_drive_line(q)
+        drive(d, square(40 * pulse.ns, math.pi / 40 / math.sqrt(2)), tone=d.tones[(1, 2)])
+
+    qs = _mode(Spread(), alpha)
+    result = pulse.simulate(excite, qs.qudits[0], initial_state=np.diag([0.0, 1.0, 0.0]))
+    assert result.level_population(2) > 0.99
+
+
+def test_a_model_whose_levels_need_more_than_one_anharmonicity_is_refused():
+    class Uneven(TransmonModel):
+        def energies_hz(self, qudit, levels):
+            return [0.0, 5e9, 9.8e9, 14e9][:levels]
+
+    qs = _mode(Uneven(), -200e6)
+    with pytest.raises(pulse.UnsupportedError, match="Uneven.*qudit 0"):
+        pulse.simulate(_displace, qs.qudits[0], levels=4)
+
+
 def test_a_linear_mode_is_displaced_into_a_coherent_state():
     # A resonant drive of amplitude A rad/ns for T ns displaces a linear mode
     # by |alpha| = A T / 2, so P(n) is Poisson of mean |alpha|^2.

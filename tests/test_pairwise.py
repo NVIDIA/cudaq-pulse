@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import _pairwise
 from tests._pairwise import cover_pairs, cover_values, each_value, select
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -85,12 +86,16 @@ def test_each_value_starts_from_its_seeds():
     assert cover_values(rows, seeds=[1, 3]) == [1, 3, 4]
 
 
-def test_each_value_keeps_its_kept_cases_beside_the_cover_in_order():
+def test_each_value_keeps_its_kept_cases_beside_the_cover_in_order(monkeypatch):
+    # The cut itself, whether or not this run gives --full-products.
+    monkeypatch.setattr(_pairwise, "FULL", False)
     cases = [f"{a}{b}" for a, b in itertools.product("abcd", "xyz")]
     assert each_value(cases, tuple) == ["ax", "by", "cz", "dx"]
     assert each_value(cases, tuple, keep=["dz", "ay"]) == ["ax", "ay", "by", "cz", "dx", "dz"]
     with pytest.raises(ValueError, match="not among the cases"):
         each_value(cases, tuple, keep=["ew"])
+    monkeypatch.setattr(_pairwise, "FULL", True)
+    assert each_value(cases, tuple) == cases
 
 
 # A project of its own, which marks its tests as this suite does.

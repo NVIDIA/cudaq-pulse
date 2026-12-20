@@ -141,3 +141,15 @@ func.func @negative_length(%d0: !d, %t0: !t) {
   %a:2 = pulse.call @negative(%d0, %t0) : (!d, !t) -> (!d, !t)
   return
 }
+
+// -----
+
+func.func private @takes_a_probe(%p: !pulse.probe) -> !pulse.probe attributes {pulse.length_cycles = 0 : i64} {
+  return %p : !pulse.probe
+}
+
+func.func @probe_argument(%p: !pulse.probe) {
+  // expected-error @+1 {{argument 0 is a '!pulse.probe'; a call takes lines, tones, measurements, links, f64, i64 and waveforms}}
+  %a = pulse.call @takes_a_probe(%p) : (!pulse.probe) -> !pulse.probe
+  return
+}

@@ -335,7 +335,7 @@ def report(program: Any, module: Any = None) -> Exposure:
         raise UnsupportedError(
             "exposure: the program is not scheduled without its arguments' values"
         ) from None
-    if program.waits is not None and program.parameters:
+    if program.waits and program.parameters:
         # A module that still waits for its float values has the times of
         # its lowest wait lengths.
         found = [replace(row, exact=False) for row in found]

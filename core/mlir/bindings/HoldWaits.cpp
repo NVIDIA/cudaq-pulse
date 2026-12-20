@@ -58,6 +58,36 @@ bool cudaq_pulse::waitAfterHeld(mlir::ModuleOp module,
   return !ahead.empty();
 }
 
+bool cudaq_pulse::waitAfterCall(mlir::Operation *call,
+                                mlir::func::FuncOp callee, int64_t cycles) {
+  if (cycles <= 0 || callee.isExternal())
+    return false;
+  auto returned = callee.getBody().front().getTerminator()->getOperands();
+  bool inserted = false;
+  mlir::OpBuilder builder(call->getContext());
+  builder.setInsertionPointAfter(call);
+  for (auto [result, given] : llvm::zip(call->getResults(), returned)) {
+    // The scheduler's lines (isLineType): a coupling line is one only in a
+    // coupled build, which alone gives a program one.
+    if (!mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType,
+                   pulse::MoveLineType, pulse::CouplingLineType>(
+            result.getType()) ||
+        mlir::isa<mlir::BlockArgument>(given))
+      continue;
+    mlir::Value count =
+        mlir::arith::ConstantIntOp::create(builder, call->getLoc(), cycles, 64);
+    mlir::Value span = pulse::DurationFromIntOp::create(
+        builder, call->getLoc(), pulse::DurationType::get(call->getContext()),
+        count);
+    auto wait = pulse::WaitOp::create(builder, call->getLoc(), result.getType(),
+                                      result, span);
+    wait->setAttr(kSpacingWait, builder.getUnitAttr());
+    result.replaceAllUsesExcept(wait->getResult(0), wait);
+    inserted = true;
+  }
+  return inserted;
+}
+
 void cudaq_pulse::dropSpacingWaits(mlir::ModuleOp module) {
   llvm::SmallVector<pulse::WaitOp, 4> waits;
   module->walk([&](pulse::WaitOp wait) {

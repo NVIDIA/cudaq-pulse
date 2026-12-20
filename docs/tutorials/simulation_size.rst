@@ -337,7 +337,11 @@ How many steps
 
 ``simulate`` integrates the state in steps of 0.05 ns, or shorter when the
 simulation holds a faster frequency (its ``dt_ns`` says when). So a
-program of length ``T`` takes at least ``T / 0.05 ns`` steps:
+program of length ``T`` takes at least ``T / 0.05 ns`` steps where the
+steps are fixed: given a ``dt_ns``, or on a register of at most 4 levels in
+all. On a larger register, without a ``dt_ns``, the CPU backend takes
+longer steps where an error estimate allows them and they cost less (its
+``dt_ns`` says how):
 
 .. tab-set::
    :sync-group: target

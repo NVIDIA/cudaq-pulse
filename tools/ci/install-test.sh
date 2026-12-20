@@ -126,12 +126,16 @@ drop_venv() {
 }
 
 run_pytest() {
-  local markers="$1" dir parallel=() selected=()
+  local markers="$1" dir parallel=() selected=() threads=()
   # The CPU suite runs in one worker process per CPU, an idle worker taking
   # tests from a busy one (pytest-xdist); in one process it outlasts the
-  # job. The GPU tests share one device and stay in one process.
+  # job. The GPU tests share one device and stay in one process. One BLAS
+  # and OpenMP thread per worker, as in ci.yml's test job: a worker per CPU
+  # already fills the machine, and a BLAS thread per CPU in each worker as
+  # well makes the numerical tests many times slower on Linux.
   if [[ "$markers" == "not gpu" ]]; then
     parallel=(-n auto --dist worksteal)
+    threads=(OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1)
     # --level and --shard: which of the CPU tests run.
     selected=(${pytest_args[@]+"${pytest_args[@]}"})
   fi
@@ -144,7 +148,7 @@ run_pytest() {
   (cd "$dir" && "${venv}/bin/python" tests/_sources.py check)
   # A user's environment: no type checkers or matplotlib, and the slim images
   # have no C compiler. Without these, their tests skip here instead of failing.
-  (cd "$dir" && PATH="${venv}/bin:${PATH}" VIRTUAL_ENV="$venv" \
+  (cd "$dir" && env ${threads[@]+"${threads[@]}"} PATH="${venv}/bin:${PATH}" VIRTUAL_ENV="$venv" \
     CUDAQ_PULSE_OPTIONAL_TOOLS="pyright,mypy,matplotlib,cc" \
     python tests/_run.py ${parallel[@]+"${parallel[@]}"} ${selected[@]+"${selected[@]}"} \
       -m "$markers")

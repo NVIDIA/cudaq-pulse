@@ -455,13 +455,14 @@ def test_a_length_off_its_controllers_grid_fails_to_compile_naming_the_line_and_
     qpu = _mixed()
     with pytest.raises(ControllerLimitError) as caught:
         pulse.compile(off_grid, quantum_system=qpu).lower(qpu.qudits[0])
-    drive, wait = caught.value.violations
+    # The wait of 5 lasts the 3 timesteps that cover it; the drive's
+    # length is refused.
+    (drive,) = caught.value.violations
     assert drive == (
         "line d0 moves in timesteps of 2 cycles; 41 cycles isn't a whole number of "
         "timesteps (the drive at cycle 0; pulse.round_duration(line, 41) gives 42, or "
         "40 rounding down)"
     )
-    assert wait.startswith("line d0 moves in timesteps of 2 cycles; 5 cycles isn't")
     with pytest.raises(ControllerLimitError, match="line d2 moves in timesteps of 4 cycles"):
         pulse.compile(off_grid, quantum_system=qpu).lower(qpu.qudits[2])
 
@@ -1113,19 +1114,26 @@ def test_exports_on_spaced_update_buses_walk_and_check_once(clocks, monkeypatch)
     )
 
 
+def _parts(lowered):
+    """The walk *lowered* keeps for its exports (``controller._Parts``), if any."""
+    held = getattr(lowered, "_export_parts", None)
+    return None if held is None else held[0]
+
+
 def test_a_program_keeps_its_walk_until_every_controller_is_exported():
     lowered = _rounds((1.0, 0.5))
     assert not hasattr(lowered, "_export_parts")
     first = lowered.export_to_controller(controller=1)
-    kept = lowered._export_parts
+    kept = _parts(lowered)
+    assert kept is not None
     # Again, or changed by its caller: the next export shares nothing with it.
     first["events"][0]["start_cycles"] = -1
     first["lines"][0]["qudit"] = -1
     again = lowered.export_to_controller(controller=1)
     assert again["events"][0]["start_cycles"] >= 0 and again["lines"][0]["qudit"] == 2
-    assert lowered._export_parts is kept
+    assert _parts(lowered) is kept
     lowered.export_to_controller(controller=0)
-    assert not hasattr(lowered, "_export_parts")
+    assert _parts(lowered) is None
     # A pickled program leaves it behind.
     lowered.export_to_controller(controller=0)
     assert not hasattr(pickle.loads(pickle.dumps(lowered)), "_export_parts")
@@ -1171,7 +1179,7 @@ def test_every_controllers_export_raises_the_systems_violations(monkeypatch):
         raised.append(caught.value.violations)
         if k == 0:
             # A failed check keeps its violations and not the program.
-            assert lowered._export_parts.events == []
+            assert _parts(lowered).events == []
             # A part chosen wrongly is named so first, as before.
             with pytest.raises(pulse.InvalidValueError, match="2 controllers"):
                 lowered.export_to_controller(controller=2)
@@ -1180,8 +1188,8 @@ def test_every_controllers_export_raises_the_systems_violations(monkeypatch):
     assert list(raised[0]) == ["controllers[1]: too much"]
     assert raised[0] == raised[1] == raised[2]
     assert counts == {"walks": 1, "checks": 1}
-    # Once every part has been asked for, the program keeps nothing.
-    assert not hasattr(lowered, "_export_parts")
+    # Once every part has been asked for, the program keeps no walk.
+    assert _parts(lowered) is None
 
 
 def test_the_amplitude_check_samples_each_envelope_once_and_reports_every_pulse(monkeypatch):

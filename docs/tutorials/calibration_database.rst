@@ -212,7 +212,8 @@ Give a gate a new shape
 A new pulse for a gate is a new definition. Here the X gate becomes 80
 cycles long: a new kernel, given under the same name. The device with the
 new gate is another quantum system: it is not equal to the first. Its
-``fingerprint`` is the same, as no compiled kernel reads a definition. The
+``fingerprint`` is the same, and a kernel that calls the gate is compiled
+again for it (:doc:`../user_guide/calibrations`). The
 same shot, loaded on the new device, runs the new gate, and its readout
 moves with it:
 

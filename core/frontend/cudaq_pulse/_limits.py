@@ -187,8 +187,8 @@ _FORMS: list[tuple[_Form, Callable[[re.Match[str]], Record]]] = [
         # When it starts, against when the detector is free.
         _Form(
             (" starts before the detector is free at ",),
-            r"detector .+?: the readout of qudit .+? at (-?\d+) starts before the detector is "
-            r"free at (-?\d+) \(",
+            r"detector .+?: the (?:readout|acquisition windows?) of qudit .+? at (-?\d+) starts "
+            r"before the detector is free at (-?\d+) \(",
         ),
         lambda m: (
             None,

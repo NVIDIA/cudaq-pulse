@@ -47,6 +47,7 @@ from tests import test_coupling_lines_fuzz as fuzz
 from tests import test_coupling_pulses_view as view
 from tests import test_load_coupling_definitions as cz
 from tests.test_load_schedule import POLICIES
+from tests.test_split_loops import by_line, walks_split
 
 
 class FluxBackend:
@@ -163,8 +164,17 @@ def checked(program):
     assert text.count("scf.for") == program.mlir().count("scf.for")
     assert text.count("scf.if") == program.mlir().count("scf.if")
     # Format /1 lists the walk's events, each line's fine delay the program's.
+    exported = [
+        {k: v for k, v in e.items() if k != "index"} for e in twin.export_to_controller()["events"]
+    ]
+    if walks_split(twin):
+        # The export's walk lists a loop the twin's lines no longer tie (the
+        # program's coupling line tied them) one group of lines at a time:
+        # each line's events are the program's.
+        assert by_line(exported) == by_line(found)
+    else:
+        assert exported == found
     exported = twin.export_to_controller()
-    assert [{k: v for k, v in e.items() if k != "index"} for e in exported["events"]] == found
     assert [(line["role"], line["qudit"]) for line in exported["lines"]] == [
         (line.role, line.qudits[0]) for line in kept
     ]

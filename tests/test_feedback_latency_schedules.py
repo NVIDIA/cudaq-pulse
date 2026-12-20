@@ -297,13 +297,22 @@ def _blocks_on_two(callee):
         readout_and_phase(qs[0], qs[1])
         drive(get_drive_line(qs[1]), square(40, 0.3))
 
-    return [bit_into_a_branch, bit_into_a_phase, phase_out_of_a_block]
+    @pulse.kernel(schedule=callee)
+    def flip(q):
+        drive(get_drive_line(q), square(40, 0.3))
+
+    @pulse.kernel
+    def block_in_an_arm(qs):
+        if readout(get_readout_line(qs[0]), square(400, 0.05)):
+            flip(qs[1])
+
+    return [bit_into_a_branch, bit_into_a_phase, phase_out_of_a_block, block_in_an_arm]
 
 
 @pytest.mark.pairwise
 @pytest.mark.parametrize("caller", ["asap", "alap", None])
 @pytest.mark.parametrize("callee", ["asap", "alap"])
-@pytest.mark.parametrize("shape", [0, 1, 2])
+@pytest.mark.parametrize("shape", [0, 1, 2, 3])
 def test_a_block_on_two_controllers_waits_for_the_outcome_to_reach_the_other(shape, callee, caller):
     # The readout on controllers[0] ends at 400; its outcome is usable on
     # controllers[1] 1100 later, as the flat schedule waits. Before, the
@@ -996,19 +1005,19 @@ def _two_with_lanes():
     )
 
 
-@pytest.mark.parametrize(("threshold", "cycles"), [(0, 4958), (10**6, 4558)])
-def test_a_round_that_cannot_be_written_under_the_last_end_is_scheduled_without_it(
-    threshold, cycles
-):
-    # Rolled, the lanes handed out under the last end take the eager call's
-    # answer before it is due: the round is scheduled without the last end,
-    # as on main (4958 cycles), not by the forward schedule. Unrolled, the
-    # last end holds and the program ends at its last operation.
+@pytest.mark.parametrize("threshold", [0, 10**6])
+def test_a_round_rolled_or_unrolled_ends_at_its_last_operation_under_the_last_end(threshold):
+    # The lanes handed out under the last end are those an op is ready for
+    # (the lane freed last of those free when it is ready), so the eager
+    # call's answer is due before they take it: rolled as unrolled, the
+    # last end holds and the program ends at its last operation, 4558
+    # cycles. (Before, rolled, the round was scheduled without the last
+    # end, at 4958 cycles.)
     qpu = _two_with_lanes()
     lowered = pulse.compile(
         _answer_in_two_loops(threshold), quantum_system=qpu, schedule="alap_rcp"
     ).lower(qpu.qudits[0:4])
-    assert round(float(lowered.duration) * 2) == cycles
+    assert round(float(lowered.duration) * 2) == 4558
     assert pulse.controller.check(lowered) == []
 
 

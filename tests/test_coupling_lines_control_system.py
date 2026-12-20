@@ -547,8 +547,9 @@ def test_a_program_of_more_executions_than_the_check_walks_is_refused_by_name():
 
 
 def test_a_refusal_names_the_check_of_other_limits_that_walks_every_execution():
-    """A drive line's slew check walks every execution of a loop that
-    changes a tone; the refusal says that this check walks it."""
+    """A controller that blocks on calls is checked from a walk of every
+    execution; the refusal says that this check walks it. A drive line's
+    slew check reads a loop that turns a tone from a few of its rounds."""
     from cudaq_pulse.ops import shift_phase
 
     def turning(rounds):
@@ -564,13 +565,14 @@ def test_a_refusal_names_the_check_of_other_limits_that_walks_every_execution():
         return turns
 
     with pytest.raises(pulse.UnsupportedError) as raised:
-        _lower(turning(1_000_000), _box(CouplingLine(0), max_slew_per_ns=1.0), unroll_threshold=0)
+        _lower(turning(1_000_000), _box(CouplingLine(0), blocks_on_calls=True), unroll_threshold=0)
     message = str(raised.value)
     assert "where the check of its other limits walks every execution" in message, message
     assert "this one has 3,000,000;" in message, message
-    # Without the slew limit, the loop is read from a few of its rounds.
-    lowered = _lower(turning(1_000_000), _box(CouplingLine(0)), unroll_threshold=0)
-    assert pulse.controller.check(lowered) == []
+    # With a slew limit, or none, the loop is read from a few of its rounds.
+    for limits in ({"max_slew_per_ns": 1.0}, {}):
+        lowered = _lower(turning(1_000_000), _box(CouplingLine(0), **limits), unroll_threshold=0)
+        assert pulse.controller.check(lowered) == []
 
 
 def test_a_readout_of_the_round_before_sends_the_check_to_every_execution():

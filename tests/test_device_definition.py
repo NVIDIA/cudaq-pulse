@@ -28,6 +28,42 @@ def _pair(**parts):
     return pulse.quantum_system(name="pair", qudits=qudits, **parts)
 
 
+@pytest.mark.parametrize("number", ["float32", "float64", "int64", "int"])
+def test_system_numbers_round_trip_through_json(number):
+    import numpy as np
+    from cudaq_pulse.quantum_systems import (
+        DispersiveReadout,
+        DragPulse,
+        MicrowaveDrive,
+        ResidualZZ,
+    )
+
+    def system(value):
+        return pulse.quantum_system(
+            name="lab",
+            qudits={
+                i: PhysicalQudit(
+                    i,
+                    value(5e9 + i * 1e9),
+                    value(50),
+                    value(30),
+                    anharmonicity_hz=value(-2e8),
+                    drive=MicrowaveDrive(amplitude_scale_rad_per_ns=value(1)),
+                    readout=DispersiveReadout(frequency_hz=value(7e9)),
+                    calibrations={"x": DragPulse(duration_ns=value(40), sigma_ns=value(10))},
+                )
+                for i in range(2)
+            },
+            couplings=[Coupling((0, 1), value(3e6))],
+            residual_zz=[ResidualZZ((0, 1), value(500))],
+        )
+
+    fitted = system(int if number == "int" else getattr(np, number))
+    loaded = pulse.QuantumSystem.from_dict(json.loads(json.dumps(fitted.as_dict())))
+    assert fitted == loaded == system(float)
+    assert fitted.fingerprint == loaded.fingerprint
+
+
 def _problems(given):
     """The error of the system file *given* (a path) or of its data."""
     with pytest.raises(pulse.QuantumSystemDefinitionError) as info:

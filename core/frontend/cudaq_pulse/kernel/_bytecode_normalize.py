@@ -21,8 +21,9 @@ supported interpreter (3.12 through 3.15):
   ``RETURN``
 
 Constructs the tracer does not support decode to ``UNSUPPORTED`` and raise
-only when executed, so the error is the same on every version. What each
-one stood for is kept in ``DecodedCode.notes``, for readers that follow
+only when executed, so the error is the same on every version. A ``with``
+statement is refused where its expression starts, so the expression does not
+run first. What each one stood for is kept in ``DecodedCode.notes``, for readers that follow
 more of Python than the tracer (``classical._infer``).
 
 Other interpreters fail fast with ``UnsupportedInterpreterError``. Adding a
@@ -566,7 +567,8 @@ class DecodedCode:
 
     ``notes`` is None, or says what each ``UNSUPPORTED`` index stood for:
     ``("while", head)`` for a while loop's jump back to *head*, ``("try",)``
-    for the start of a ``try`` or ``with`` body, else ``(opname, oparg)``
+    for the start of a ``try`` or ``with`` body or of a ``with``
+    statement's expression, else ``(opname, oparg)``
     of the raw instruction. Under the key ``"handlers"`` it lists
     ``(start, end, handler, depth, lasti)`` per instruction range a
     ``try`` or ``with`` handler catches, as in ``dis``'s exception table
@@ -603,6 +605,48 @@ class DecodedCode:
                 arg = getattr(arg, "__name__", arg)
             lines.append(f"{i:4d} {OP_NAMES[op]} {arg!r}")
         return "\n".join(lines)
+
+
+# The opcode that enters a context manager: BEFORE_WITH, or on 3.14+ the
+# LOAD_SPECIAL that looks up ``__exit__``. It comes after the ``with``
+# statement's expression has run.
+_WITH_ENTER = frozenset({"BEFORE_WITH", "LOAD_SPECIAL"})
+
+
+# Whether source span *p* lies within *outer* (``dis.Positions``, no field None).
+def _inside(p: Position, outer: Position) -> bool:
+    return (outer.lineno, outer.col_offset) <= (p.lineno, p.col_offset) and (
+        p.end_lineno,
+        p.end_col_offset,
+    ) <= (outer.end_lineno, outer.end_col_offset)
+
+
+# Byte offset of the first instruction of each ``with`` item's expression,
+# with the expression's span.
+#
+# The enter opcode carries the span of the expression, and every instruction
+# that evaluates it lies inside that span; the one before the first belongs to
+# the statement before, which ends where this one begins. Walking back from
+# the enter opcode over instructions inside the span therefore ends at the
+# first one, whatever the expression is (a call, a conditional, a comprehension).
+# An instruction with no span (a synthetic one) is looked past, not counted.
+def _with_starts(raw: list[_Instr]) -> dict[int, Position]:
+    starts: dict[int, Position] = {}
+    for k, ins in enumerate(raw):
+        span = ins.positions
+        if ins.opname not in _WITH_ENTER or None in span:
+            continue
+        first = None
+        for j in range(k - 1, -1, -1):
+            p = raw[j].positions
+            if None in p:
+                continue
+            if not _inside(p, span):
+                break
+            first = j
+        if first is not None:
+            starts[raw[first].offset] = span
+    return starts
 
 
 # Byte offsets where a ``try`` or ``with`` block's exception-table range
@@ -645,6 +689,8 @@ def _decode(code: CodeType) -> DecodedCode:
 
     exit_offsets = {ins.argval for ins in raw if ins.opname == "FOR_ITER"}
     protected, handled = _protected(code, raw)
+    # A with statement has an exception-table range, so a code object without one has none.
+    with_starts = _with_starts(raw) if code.co_exceptiontable else {}
     notes: dict[Any, Any] = {}
     # Variables a comprehension saves and restores; restoring stores the
     # saved value, or unbinds the name if it had none.
@@ -662,6 +708,10 @@ def _decode(code: CodeType) -> DecodedCode:
     in_genexpr = code.co_name == "<genexpr>" and bool(code.co_flags & _CO_GENERATOR)
     drop_pop = False
     next_protected = 0
+    # Where a try body or a with statement starts, in order: each
+    # instruction tests only the next of them.
+    marks = sorted({*protected, *with_starts})
+    next_mark = 0
 
     out: list[list[Any]] = []
     positions: list[Position | None] = []
@@ -693,10 +743,25 @@ def _decode(code: CodeType) -> DecodedCode:
                 continue
             cleanup = 0
 
-        while next_protected < len(protected) and protected[next_protected] <= off:
-            next_protected += 1
-            notes[len(out)] = ("try",)
-            out.append([UNSUPPORTED, _TRY_MESSAGE])
+        if next_mark < len(marks) and marks[next_mark] <= off:
+            while next_mark < len(marks) and marks[next_mark] <= off:
+                next_mark += 1
+            marked = len(out)
+            while next_protected < len(protected) and protected[next_protected] <= off:
+                next_protected += 1
+                notes[len(out)] = ("try",)
+                out.append([UNSUPPORTED, _TRY_MESSAGE])
+
+            if off in with_starts and len(out) == marked:
+                # Refuse a with statement where its expression starts, not at the
+                # opcode that enters the manager: the expression's side effects
+                # would run first, and its errors would be the ones the user sees.
+                # (The body's own marker, above, is the one when a try body begins
+                # with the statement.) A jump to the statement lands on the marker,
+                # for index_at was set before it.
+                notes[len(out)] = ("try",)
+                out.append([UNSUPPORTED, _TRY_MESSAGE])
+                positions.append(with_starts[off])
 
         if name == "PUSH_NULL" and off in iterator_slots:
             # 3.15 runs list(genexpr) inline: a FOR_ITER over the generator,

@@ -1235,3 +1235,23 @@ def test_a_carried_qudit_idles_on_the_line_that_reaches_it_alone(policy):
 
     assert filled(reaching_box(DriveLine(0), DriveLine(0, name="raman", reaches_moving=True))) == []
     assert filled(reaching_box(DriveLine(0, reaches_moving=True), DriveLine(0, name="raman")))
+
+
+@pulse.kernel
+def move_line_first_fetched_in_an_arm(a, b, c, d):
+    m = readout(get_readout_line(c), square(400, 0.1))
+    if m:
+        move(get_move_line(), a, to=(16,))
+    move(get_move_line(), a, to=(20,))
+
+
+def test_a_move_line_fetched_again_after_the_if_that_first_fetched_it_is_refused():
+    """A move line first fetched in an arm of an if is that arm's own, as a
+    qudit's line is (tests/test_lines_fetched_in_arms.py); fetched before
+    the if, the program compiles (refill)."""
+    with pytest.raises(
+        pulse.CompilationError,
+        match=r"get_move_line\(\) fetches the move line again: the line was first fetched in "
+        r"an arm of an if",
+    ):
+        lowered(move_line_first_fetched_in_an_arm)

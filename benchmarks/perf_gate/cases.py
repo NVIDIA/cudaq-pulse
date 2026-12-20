@@ -284,6 +284,25 @@ def _tone_list(iteration_count: int) -> Any:
     return listed
 
 
+def _drifting_nest(outer: int, inner: int) -> Any:
+    # A loop of loops whose drive keeps its own 10 cycles a round, held
+    # 600 cycles first, until a readout's 40 a round, whose bit it waits
+    # for, catch up with it: rounds that move their values apart, jumped
+    # over to where they lock.
+    @pulse.kernel
+    def nest(q, r):
+        b = get_drive_line(r)
+        p = get_readout_line(q)
+        for _ in range(outer):
+            wait(b, 600)
+            for _ in range(inner):
+                m = readout(p, square(40, 0.05))
+                if m:
+                    drive(b, square(10, 0.1))
+
+    return nest
+
+
 def _surface(d: int) -> tuple[Any, int]:
     # tests/kernel/ir_corpus.py: surface_syndrome.
     data_count = d * d
@@ -922,6 +941,13 @@ CASES: tuple[Case, ...] = (
         "compile_tone_list",
         "compile a kernel over a list of qudits, tones kept in a list (loop of 64)",
         _compile(_tone_list(64), (Q[0:2],)),
+        5,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_drifting_nest",
+        "compile a loop of 10 loops of 1000 rounds whose drive drifts, then locks to a readout",
+        _compile(_drifting_nest(10, 1000), (Q[0], Q[1]), schedule="asap"),
         5,
         sizes=_op_count,
     ),

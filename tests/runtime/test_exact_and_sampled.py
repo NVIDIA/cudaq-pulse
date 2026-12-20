@@ -75,11 +75,13 @@ def _simulated(lowered, monkeypatch, *, maps=True, exact=True, **kwargs):
 @pytest.mark.parametrize("levels", [2, 3])
 def test_kept_rk4_maps_give_what_stepping_gives(levels, monkeypatch):
     lowered = on(_target(), _mixed_pulses, Q[0])
-    stepped = _simulated(lowered, monkeypatch, maps=False, exact=False, levels=levels)
+    # The step pinned: without dt_ns, a register stepped without kept maps
+    # takes adaptive steps.
+    stepped = _simulated(lowered, monkeypatch, maps=False, exact=False, levels=levels, dt_ns=0.05)
     for _ in range(2):  # built, then kept
         with monkeypatch.context() as m:
             m.setattr(simulate_module._Stepper, "_exact_pays", lambda self, n, h: False)
-            rho = pulse.simulate(lowered, levels=levels).density_matrix
+            rho = pulse.simulate(lowered, levels=levels, dt_ns=0.05).density_matrix
         np.testing.assert_allclose(rho, stepped, atol=1e-10)
 
 
@@ -116,11 +118,36 @@ def test_a_long_idle_decays_exactly_and_quickly():
     assert _tools.under_sanitizers() or elapsed < 2.0
 
 
+def test_a_given_step_stays_fixed_after_a_default_one_whatever_steps_are_kept(monkeypatch):
+    """A step given, the default step, then the step given again: each call
+    takes fixed steps exactly when it is given one, though the third finds
+    its step kept from the first and does not work it out again."""
+    from cudaq_pulse.runtime import _adaptive
+
+    lowered = on(_target(), _mixed_pulses, Q[0])
+    calls = []
+    real = _adaptive.evolve
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(_adaptive, "evolve", counted)
+    for dt_ns in (0.02, None, 0.02, None):
+        calls.clear()
+        given = {} if dt_ns is None else {"dt_ns": dt_ns}
+        pulse.simulate(lowered, levels=5, **given)
+        assert bool(calls) == (dt_ns is None), dt_ns
+
+
 def test_a_detuned_system_is_propagated_like_stepping(monkeypatch):
     lowered = on(_target(), _mixed_pulses, Q[0])
     detuned = _target(offset_hz=250e3)
-    stepped = _simulated(lowered, monkeypatch, maps=False, exact=False, quantum_system=detuned)
-    rho = _simulated(lowered, monkeypatch, quantum_system=detuned)
+    # The step pinned, as above.
+    stepped = _simulated(
+        lowered, monkeypatch, maps=False, exact=False, quantum_system=detuned, dt_ns=0.05
+    )
+    rho = _simulated(lowered, monkeypatch, quantum_system=detuned, dt_ns=0.05)
     np.testing.assert_allclose(rho, stepped, atol=1e-7)
 
 

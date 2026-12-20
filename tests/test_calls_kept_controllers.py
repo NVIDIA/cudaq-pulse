@@ -338,7 +338,9 @@ def test_under_limits_a_call_keeps_each_controllers_lane_gap(policy):
     of a call takes a lane another controller held last only as long after
     as the two starts may be apart, as one written in place does: the
     programs schedule as their gates written out, exactly where each gate's
-    lines share a grid. The gaps move calls in many of them."""
+    lines share a grid. The gaps move calls in many of them (fewer than
+    before ops took the lane freed last of those free: an op that follows
+    one of its own controller keeps that controller's lane)."""
     moved = 0
     for index in range(len(PROGRAMS)):
         outcome = compare(index, policy, uncertain(index))
@@ -349,7 +351,22 @@ def test_under_limits_a_call_keeps_each_controllers_lane_gap(policy):
         moved += seen(written_out(scheduled(text, policy))) != seen(
             written_out(scheduled(known, policy))
         )
-    assert moved > 40, moved
+    # The programs and machines are fixed, so the counts are too: those of
+    # the schedules today. Before ops took the lane freed last of those free
+    # they were over 40; an op that follows one of its own controller now
+    # keeps that controller's lane, and waits for no gap.
+    assert moved >= {"rcp": 31, "alap_rcp": 36}[policy], moved
+
+
+def test_a_call_takes_the_lane_its_gate_written_out_takes_where_it_must_wait():
+    """Program 34 under rcp, two drive lanes: x on qudit 1 (controller 1) and
+    h on qudit 3 (controller 2) hold both lanes to 40; cx's drive on qudit 2
+    (controller 0, grid 5) is ready at 0, so written out it takes the lane
+    free first, qudit 3's (free for controller 0 at 43), and starts at 45.
+    The call must pick by that same ready time: picked again at 45, both
+    lanes are free and it took qudit 1's, so that the next gate on qudit 1
+    waited for qudit 3's lane to 44 instead of keeping its own at 40."""
+    assert compare(34, "rcp", uncertain(34)) == "equal"
 
 
 def _two_readouts(form: str, grids: tuple[int, int], uncertainty: tuple[int, int]) -> str:

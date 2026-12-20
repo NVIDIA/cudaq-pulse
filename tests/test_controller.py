@@ -195,8 +195,11 @@ def test_a_frame_only_one_arm_touches_is_unchanged_in_the_other():
     last = _program(tone_in_one_arm)["events"][-1]
     assert last["frequency_hz"] == pytest.approx(5.0e9)
     assert last["phase_rad"] == 0.0
+    # A phase only one arm changes is unknown after the branch; the
+    # frequency, which neither arm changes, stays known.
     last = _program(phase_in_one_arm)["events"][-1]
-    assert last["frequency_hz"] is None and last["phase_rad"] is None
+    assert last["frequency_hz"] == pytest.approx(5.0e9)
+    assert last["phase_rad"] is None
 
 
 @pulse.kernel
@@ -834,6 +837,51 @@ def test_check_and_usage_refuse_what_is_not_a_scheduled_kernel():
     assert check(lowered, Controller()) == []
 
 
+@pytest.mark.parametrize(
+    ("call", "fragment"),
+    [
+        (
+            lambda program: program.export_to_controller(version=True),
+            "version= is 1 or 2 (an int), got bool True",
+        ),
+        (
+            lambda program: program.export_to_controller(version=2.0),
+            "version= is 1 or 2 (an int), got float 2.0",
+        ),
+        (
+            lambda program: program.export_to_controller(version="2"),
+            "version= is 1 or 2 (an int), got str '2'",
+        ),
+        (
+            lambda program: program.export_to_controller(controller="0"),
+            "controller= is the index of a controller of the control system, got '0'",
+        ),
+        (
+            lambda program: controller_module.export(program.export_to_controller()),
+            "export() takes a scheduled kernel, as kernel.lower(...) returns; "
+            "got dict (already an exported program)",
+        ),
+        (
+            lambda program: controller_module.export(None),
+            "export() takes a scheduled kernel, as kernel.lower(...) returns; got NoneType",
+        ),
+    ],
+    ids=[
+        "bool-version",
+        "float-version",
+        "string-version",
+        "string-controller",
+        "exported-program",
+        "none",
+    ],
+)
+def test_export_refuses_wrong_argument_types(call, fragment):
+    program = pulse.compile(drive_and_branch, schedule="asap").lower(Q[0], Q[1])
+    with pytest.raises(pulse.InvalidTypeError) as info:
+        call(program)
+    assert fragment in str(info.value)
+
+
 def _reset_each(n):
     @pulse.kernel
     def reset_each(qudits):
@@ -867,7 +915,9 @@ def test_a_branch_on_each_of_many_qudits_is_walked_in_linear_time():
 
         runs[n] = run
     timings = native_seconds_each(
-        runs, methods=("controller_events", "controller_program"), repeats=3
+        runs,
+        methods=("controller_events", "controller_program", "controller_program_split"),
+        repeats=3,
     )
     # 8x the branches: 8x the time when linear, 64x when quadratic.
     assert timings[512] < 24 * timings[64], timings

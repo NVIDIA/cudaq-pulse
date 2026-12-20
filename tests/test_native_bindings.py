@@ -21,6 +21,8 @@ def _public(cls):
 
 def test_module_builder_exposes_only_the_packed_decoder_and_the_loaders():
     assert _public(native.PulseModuleBuilder) == {
+        # Lets build_from_packed take a kernel's calls of definitions by name.
+        "allow_definition_calls",
         "build_from_packed",
         # The functions the calls of a module read_module read run.
         "held_calls",

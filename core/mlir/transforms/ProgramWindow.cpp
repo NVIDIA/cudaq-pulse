@@ -156,6 +156,7 @@ bool isReadout(mlir::Operation *op) { return mlir::isa<ReadoutOp>(op); }
 /// (`peeled`: the round is written out, and that loop is no longer around
 /// them).
 void moveRounds(mlir::Operation *scope, int64_t rounds, bool peeled) {
+  mlir::StringAttr iterationName;
   scope->walk([&](mlir::Operation *op) {
     llvm::ArrayRef<int64_t> periods = periodCycles(op);
     std::optional<int64_t> start = startCycles(op);
@@ -173,7 +174,10 @@ void moveRounds(mlir::Operation *scope, int64_t rounds, bool peeled) {
             --map[i];
           }
         }
-        op->setAttr(kReadoutIterationAttr,
+        if (!iterationName)
+          iterationName =
+              mlir::StringAttr::get(op->getContext(), kReadoutIterationAttr);
+        op->setAttr(iterationName,
                     mlir::DenseI64ArrayAttr::get(op->getContext(), map));
       }
       int64_t moved = *start + rounds * periods.front();
@@ -666,10 +670,11 @@ mlir::OwningOpRef<mlir::ModuleOp> prepared(mlir::ModuleOp module,
   }
   numberReadouts(main);
   auto i64 = mlir::IntegerType::get(whole->getContext(), 64);
+  auto root = mlir::StringAttr::get(whole->getContext(), kWindowRootAttr);
   int64_t next = 0;
   main.walk([&](mlir::Operation *op) {
     if (mlir::isa<GetDriveLineOp, GetReadoutLineOp, ToneOp>(op))
-      op->setAttr(kWindowRootAttr, mlir::IntegerAttr::get(i64, next++));
+      op->setAttr(root, mlir::IntegerAttr::get(i64, next++));
   });
   return whole;
 }
@@ -912,11 +917,13 @@ programWindow(mlir::ModuleOp module, int64_t start, int64_t end,
   llvm::DenseMap<mlir::Operation *, double> turns;
   llvm::DenseMap<mlir::Operation *, double> lags;
   bool unknown = false;
+  auto root = mlir::StringAttr::get(main.getContext(), kWindowRootAttr);
+  mlir::StringAttr toneName;
   main.walk([&](mlir::Operation *op) {
-    auto id = op->getAttrOfType<mlir::IntegerAttr>(kWindowRootAttr);
+    auto id = op->getAttrOfType<mlir::IntegerAttr>(root);
     if (!id)
       return;
-    op->removeAttr(kWindowRootAttr);
+    op->removeAttr(root);
     auto [resetFrequency, resetPhase] = resetOf(op);
     double frequency = resetFrequency, phase = resetPhase;
     double turned = lag(resetFrequency);
@@ -942,9 +949,10 @@ programWindow(mlir::ModuleOp module, int64_t start, int64_t end,
                           : std::numeric_limits<double>::quiet_NaN();
     if (std::isnan(setFrequency) && std::isnan(setPhase))
       return;
-    op->setAttr(kWindowToneAttr,
-                mlir::DenseF64ArrayAttr::get(op->getContext(),
-                                             {setFrequency, setPhase}));
+    if (!toneName)
+      toneName = mlir::StringAttr::get(op->getContext(), kWindowToneAttr);
+    op->setAttr(toneName, mlir::DenseF64ArrayAttr::get(
+                              op->getContext(), {setFrequency, setPhase}));
   });
   if (restarts) {
     // Each set_phase of the program, on its tone's restarted oscillator.
