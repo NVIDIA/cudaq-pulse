@@ -1866,7 +1866,7 @@ class PulseIREmitter:
         prog = decode(code)
         return self._loop(prog, 0, -1, len(prog.instrs), -1)
 
-    def _raise_collected_errors(self) -> None:
+    def _raise_collected_errors(self, kernel_name: str) -> None:
         """Raise collected errors together, preserving the original exception
         when only one error was collected."""
         if len(self._errors) <= 0:
@@ -1884,7 +1884,9 @@ class PulseIREmitter:
                 problem = Problem(error.args[0])
             problems.append(problem)
         first_error = self._errors[0]
-        raise CompilationError(first_error.args[0], code = first_error.code, problems = problems)
+        aggregated_error = CompilationError(first_error.args[0], code = first_error.code, problems = problems)
+        aggregated_error.trace_kernel_name=kernel_name
+        raise aggregated_error
 
 
     def trace(self, prog: bc.DecodedCode) -> StackVal:
@@ -1894,7 +1896,7 @@ class PulseIREmitter:
         try:
             result = self._loop(prog, 0, -1, len(prog.instrs), -1)
             if self._errors:
-                self._raise_collected_errors()
+                self._raise_collected_errors(prog.code.co_name)
 
             return result
         except _UndefinedLocalError as e:
@@ -2010,10 +2012,12 @@ class PulseIREmitter:
                             if not self._is_recovery_candidate(fn[1],error):
                                 raise
 
+                            if not (pc < len(instrs) and instrs[pc][0] == _pop_top):
+                                raise
+
                             _note_source(error,prog,pc-1)
                             self._errors.append(error)
                             self.stack.append(None)
-                            raise
                     else:
                         self._dispatch_call(fn, call_args, None)
 
@@ -4297,7 +4301,7 @@ class PulseIREmitter:
                                error:CompilationError,
                                ) -> bool:
         """Identify argument errors that may allow tracing to continue."""
-        if fname == "wait" and error.code == "invalid_duration":
+        if fname == "wait" and error.code == "invalid_duration" and error.pulse_rolled_back == True:
             return True
         else:
             return False

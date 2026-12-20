@@ -757,9 +757,10 @@ class PackedIRBuilder:
             if "duration" in a:
                 try:
                     self._times("wait", a)
-                except CompilationError:
+                except CompilationError as error:
                     self._next_id = vid
                     self._op_count -= 1
+                    error.pulse_rolled_back = True
                     raise
                 dur_raw = a["duration"]
                 bounds = a.get("bounds")
