@@ -857,7 +857,8 @@ class _Unrolled:
         # such as sum(), as well as by loops that the tracer runs.
         return self.it
 
-
+# Marks a value unavailable because an earlier operation failed.
+_FAILED_OPERATION = object()
 _MISSING = object()
 # What a comprehension saves for an iteration variable that was unbound.
 _UNBOUND = object()
@@ -1984,6 +1985,22 @@ class PulseIREmitter:
                         and not (fn[1] in _PLAYS and arg > 2)
                         and fn[1] in KERNEL_OPS
                     ):
+                        # TODO 4.2.3.3 — Check for a failed waveform
+                        #   Only check if self._errors has entries.
+                        #   Pass fn[1] and call_args to _has_failed_waveform.
+                        if self._errors:
+                            if self._has_failed_waveform(fn[1], call_args):
+                                # TODO 4.2.3.4 — Check the next instruction
+                                #   First check that pc is in bounds.
+                                #   Then check that the next opcode is POP_TOP.
+                                if(pc < len(instrs))and instrs[pc][0] == POP_TOP:
+                                    # TODO 4.2.3.5 — Skip this drive call
+                                    #   Push one None for POP_TOP to remove.
+                                    #   Continue the interpreter loop.
+                                    #   Leave pc and self._errors unchanged.
+                                    push(None)
+                                    continue
+
                         try:
                             self._push_pulse_results(fn[1], call_args)
                         except CompilationError as error:
@@ -4274,6 +4291,24 @@ class PulseIREmitter:
                     first, second = keys(caller, original, original)
 
         self.stack.append(result)
+
+    # Recognize a drive whose waveform already failed so we can avoid a second diagnostic.
+    def _has_failed_waveform(self, fname: str, call_args: list[StackVal]) -> bool:
+        # START HERE — TODO 4.2.3.1 — Check the call
+        #   Reject operations other than drive.
+        #   Require exactly two arguments before indexing.
+        if  fname != "drive" or len(call_args) != 2:
+            return False
+
+
+        # TODO 4.2.3.2 — Check the marker by identity
+        #   The waveform must be _FAILED_OPERATION.
+        #   The line must not be _FAILED_OPERATION.
+        #   A real None does not count as the marker.
+
+
+        return  call_args[1] is _FAILED_OPERATION and call_args[0] is not _FAILED_OPERATION
+        # Placeholder until the checks above are implemented.
 
     def _is_recovery_candidate(self,
                                fname:str,
