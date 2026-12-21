@@ -115,6 +115,25 @@ def test_wrong_waveform_arguments_name_the_parameters(body, message):
     assert caught.value.code == "wrong_argument"
 
 
+# A failed square should let tracing reach wait without a second error from drive.
+def test_failed_square_reports_later_wait_without_drive_error():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        drive(dl, square(20, 0.1, 3))
+        wait(dl, 1.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    problems = caught.value.problems
+    assert len(problems) == 2
+    assert "square(duration, amplitude) takes 2 arguments, got 3" in problems[0].message
+    assert "wait(): duration is a float" in problems[1].message
+    assert problems[0].source == "drive(dl, square(20, 0.1, 3))"
+    assert problems[1].source == "wait(dl, 1.5)"
+
+
 @pytest.mark.parametrize(
     ("name", "form", "missing"),
     [
