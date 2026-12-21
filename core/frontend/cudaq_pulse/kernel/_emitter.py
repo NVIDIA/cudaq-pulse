@@ -1985,34 +1985,35 @@ class PulseIREmitter:
                         and not (fn[1] in _PLAYS and arg > 2)
                         and fn[1] in KERNEL_OPS
                     ):
-                        # TODO 4.2.3.3 — Check for a failed waveform
-                        #   Only check if self._errors has entries.
-                        #   Pass fn[1] and call_args to _has_failed_waveform.
                         if self._errors:
                             if self._has_failed_waveform(fn[1], call_args):
-                                # TODO 4.2.3.4 — Check the next instruction
-                                #   First check that pc is in bounds.
-                                #   Then check that the next opcode is POP_TOP.
-                                if(pc < len(instrs))and instrs[pc][0] == POP_TOP:
-                                    # TODO 4.2.3.5 — Skip this drive call
-                                    #   Push one None for POP_TOP to remove.
-                                    #   Continue the interpreter loop.
-                                    #   Leave pc and self._errors unchanged.
+                                if (pc < len(instrs)) and instrs[pc][0] == POP_TOP:
                                     push(None)
                                     continue
 
                         try:
                             self._push_pulse_results(fn[1], call_args)
                         except CompilationError as error:
-                            if not self._is_recovery_candidate(fn[1],error):
+                            if not self._is_recovery_candidate(fn[1], error):
                                 raise
 
-                            if not (pc < len(instrs) and instrs[pc][0] == _pop_top):
+                            skip_drive = (
+                                True
+                                if fn[1] == "square" and self._can_skip_pending_drive(instrs, pc)
+                                else False
+                            )
+
+                            if not skip_drive and not (
+                                pc < len(instrs) and instrs[pc][0] == _pop_top
+                            ):
                                 raise
 
-                            _note_source(error,prog,pc-1)
+                            _note_source(error, prog, pc - 1)
                             self._errors.append(error)
-                            self.stack.append(None)
+                            if skip_drive == True:
+                                self.stack.append(_FAILED_OPERATION)
+                            else:
+                                self.stack.append(None)
                     else:
                         self._dispatch_call(fn, call_args, None)
 
@@ -4294,31 +4295,55 @@ class PulseIREmitter:
 
     # Recognize a drive whose waveform already failed so we can avoid a second diagnostic.
     def _has_failed_waveform(self, fname: str, call_args: list[StackVal]) -> bool:
-        # START HERE — TODO 4.2.3.1 — Check the call
-        #   Reject operations other than drive.
-        #   Require exactly two arguments before indexing.
-        if  fname != "drive" or len(call_args) != 2:
+        if fname != "drive" or len(call_args) != 2:
             return False
 
+        return call_args[1] is _FAILED_OPERATION and call_args[0] is not _FAILED_OPERATION
 
-        # TODO 4.2.3.2 — Check the marker by identity
-        #   The waveform must be _FAILED_OPERATION.
-        #   The line must not be _FAILED_OPERATION.
-        #   A real None does not count as the marker.
+    # After square fails, check whether drive would consume the missing
+    # waveform and discard its own result. Leave the stack untouched.
+    def _can_skip_pending_drive(
+        self,
+        instrs: tuple[bc.Instr, ...],
+        pc: int,
+    ) -> bool:
+        if pc + 1 >= len(instrs):
+            return False
 
+        if instrs[pc][0] != CALL or instrs[pc][1] != 2 or instrs[pc + 1][0] != POP_TOP:
+            return False
 
-        return  call_args[1] is _FAILED_OPERATION and call_args[0] is not _FAILED_OPERATION
-        # Placeholder until the checks above are implemented.
+        if len(self.stack) < 2:
+            return False
+        pending_fn = self.stack[-2]
 
-    def _is_recovery_candidate(self,
-                               fname:str,
-                               error:CompilationError,
-                               ) -> bool:
+        if (
+            pending_fn.__class__ is tuple
+            and len(pending_fn) == 2
+            and pending_fn[0] is _UNRESOLVED
+            and pending_fn[1] == "drive"
+        ):
+            return True
+
+        return False
+
+    def _is_recovery_candidate(
+        self,
+        fname: str,
+        error: CompilationError,
+    ) -> bool:
         """Identify argument errors that may allow tracing to continue."""
         if fname == "wait" and error.code == "invalid_duration" and error.pulse_rolled_back == True:
             return True
-        else:
-            return False
+
+        if (
+            fname == "square"
+            and error.code == "wrong_argument"
+            and error.is_waveform_arity_error == True
+        ):
+            return True
+
+        return False
 
     def _push_pulse_results(
         self,

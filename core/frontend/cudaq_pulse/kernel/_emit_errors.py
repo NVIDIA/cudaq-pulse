@@ -285,7 +285,9 @@ def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> Com
     if missing:
         names = " and ".join((", ".join(missing[:-1]), missing[-1])) if missing[1:] else missing[0]
         message += f": {names} {'are' if missing[1:] else 'is'} missing"
-    return CompilationError(message, code="wrong_argument")
+    error = CompilationError(message, code="wrong_argument")
+    error.is_waveform_arity_error = True
+    return error
 
 
 def unexpected_keyword(
