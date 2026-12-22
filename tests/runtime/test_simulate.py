@@ -526,12 +526,12 @@ def test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored():
     assert pulse.simulate(lowered, levels={2: 4}).dims == (3, 3)
 
 
-def test_simulate_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit():
+def test_the_process_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit():
     lowered = on(_target(1), measure, Q[0])
     q0 = lowered.quantum_system.qudits[0]
-    assert pulse.simulate_map(lowered, levels={q0: 2}).levels == (2,)
+    assert pulse.simulate(lowered, levels={q0: 2})._process_map().levels == (2,)
     with pytest.raises(pulse.InvalidValueError, match="^levels names qudit 99, "):
-        pulse.simulate_map(lowered, levels={99: 2})
+        pulse.simulate(lowered, levels={99: 2})
 
 
 def test_levels_below_two_are_still_refused_as_values():

@@ -328,6 +328,7 @@ def _plan(
     if samples is not None:
         grid = math.lcm(grid, _sample_step(samples, program_ghz))
     controller = ControllerClock("controller", clock, ratio, grid)
+    _check_common_timestep((controller,))
     return ClockPlan(program_ghz, (controller,), reference)
 
 
@@ -353,7 +354,29 @@ def controllers_plan(
         else dataclasses.replace(p.controllers[0], name=name)
         for name, p in zip(names, plans, strict=True)
     )
+    _check_common_timestep(clocks)
     return ClockPlan(program_ghz, clocks, reference_clock_ghz, MappingProxyType(dict(owners)))
+
+
+# The longest timestep every controller shares, in program cycles, that the
+# schedule takes (ClockAttributes::kMostGrid): a request starts on it.
+_MOST_COMMON_TIMESTEP = 2**40
+
+
+def _check_common_timestep(clocks: Sequence[ControllerClock]) -> None:
+    """Refuse controllers whose timesteps meet only past
+    ``_MOST_COMMON_TIMESTEP`` program cycles."""
+    common = 1
+    for clock in clocks:
+        common = math.lcm(common, clock.grid)
+    if common > _MOST_COMMON_TIMESTEP:
+        steps = ", ".join(f"{c.name} {c.grid}" for c in clocks)
+        raise _definition_error(
+            f"the controllers' timesteps ({steps} program cycles) meet only every {common} "
+            f"program cycles, more than the {_MOST_COMMON_TIMESTEP} a schedule takes; a request "
+            "starts on a timestep of every controller, so give the controllers timesteps with a "
+            "smaller common multiple"
+        )
 
 
 def sample_rate(limits: Controller, program_ghz: float) -> tuple[int, int] | None:
@@ -407,15 +430,18 @@ def line_delays(
     *controllers*, each line's limits are those of the one *owners*
     ((role, qudit) -> index) names."""
     fine_max = 0.0 if limits is None else limits.max_fine_delay_ns
+    fine_step = 0.0 if limits is None else limits.fine_delay_step_ns
     tolerance = 0.0 if limits is None else limits.alignment_tolerance_cycles
     shifts: dict[tuple[str, int], int] = {}
     fine: dict[tuple[str, int], float] = {}
+    held = limits
     for (role, qudit), ns in delays.items():
         if controllers is not None and owners is not None:
             owner = owners.get((role, qudit))
-            own = None if owner is None else controllers[owner]
-            fine_max = 0.0 if own is None else own.max_fine_delay_ns
-            tolerance = 0.0 if own is None else own.alignment_tolerance_cycles
+            held = None if owner is None else controllers[owner]
+            fine_max = 0.0 if held is None else held.max_fine_delay_ns
+            fine_step = 0.0 if held is None else held.fine_delay_step_ns
+            tolerance = 0.0 if held is None else held.alignment_tolerance_cycles
         controller = None if plan is None else plan.controller_of(role, qudit)
         grid = 1 if controller is None else controller.grid
         own_ghz = program_ghz if controller is None else controller.clock_ghz
@@ -425,13 +451,30 @@ def line_delays(
         rest = ns - whole * step_ns
         if abs(rest) < _TOLERANCE:
             rest = 0.0
-        if fine_max > 0 and rest > fine_max + _TOLERANCE:
+        if fine_max > 0 and fine_step and rest:
+            # The fine delay comes in steps: the nearest it can add.
+            from ._system import _fine_step
+
+            added = _fine_step(rest, fine_step, fine_max)
+            if added is None:
+                top = math.floor(fine_max / fine_step + _TOLERANCE) * fine_step
+                raise InvalidValueError(
+                    f"the {role} line of qudit {qudit} is delayed {ns:g} ns (its delay_ns), "
+                    f"{rest:g} ns past a whole number of its {step_ns:g} ns timesteps, more "
+                    f"than half a step from the fine delay the controller adds, up to "
+                    f"{top:g} ns in steps of {fine_step:g} ns; calibrate the delay to "
+                    f"{whole * step_ns + top:g} or {(whole + 1) * step_ns:g} ns"
+                    + _coarser_timestep(held, grid, program_ghz)
+                )
+            rest = added
+        elif fine_max > 0 and rest > fine_max + _TOLERANCE:
             raise InvalidValueError(
                 f"the {role} line of qudit {qudit} is delayed {ns:g} ns (its delay_ns), "
                 f"{rest:g} ns past a whole number of its {step_ns:g} ns timesteps, "
                 f"and the controller adds at most {fine_max:g} ns of fine delay; raise its "
                 f"max_fine_delay_ns to {rest:g}, or calibrate the delay to "
                 f"{whole * step_ns:g} or {(whole + 1) * step_ns:g} ns"
+                + _coarser_timestep(held, grid, program_ghz)
             )
         if fine_max == 0 and abs(rest) * own_ghz > tolerance + _TOLERANCE:
             low = math.floor(steps + _TOLERANCE) * step_ns
@@ -441,7 +484,7 @@ def line_delays(
                 f"a whole number of its {step_ns:g} ns timesteps, and the controller has no fine "
                 f"delay; give it max_fine_delay_ns, raise its alignment_tolerance_cycles to "
                 f"{abs(rest) * own_ghz:g}, or calibrate the delay to {low:g} or "
-                f"{low + step_ns:g} ns"
+                f"{low + step_ns:g} ns" + _coarser_timestep(held, grid, program_ghz)
             )
         if abs(whole * grid) > 2**60:
             raise InvalidValueError(
@@ -452,6 +495,25 @@ def line_delays(
         if whole:
             shifts[(role, qudit)] = whole * grid
     return shifts, fine
+
+
+def _coarser_timestep(controller: Controller | None, grid: int, program_ghz: float) -> str:
+    """Where a controller's timestep is longer in program cycles than its
+    own (2 cycles at 0.3 GHz are 20 program cycles at 1 GHz), what that is
+    and which program clocks keep the timestep its own, as text."""
+    if controller is None:
+        return ""
+    own_ghz = program_ghz if controller.clock_ghz is None else controller.clock_ghz
+    own_ns = controller.cycles_per_timestep / own_ghz
+    if abs(grid / program_ghz - own_ns) <= _TOLERANCE * own_ns:
+        return ""
+    return (
+        f" (its controller's timestep of {controller.cycles_per_timestep} cycles at "
+        f"{own_ghz:g} GHz, {own_ns:g} ns, is {grid} program cycles at the "
+        f"{program_ghz:g} GHz program clock, {grid / program_ghz:g} ns; a program clock that "
+        f"is a whole multiple of {own_ghz / controller.cycles_per_timestep:g} GHz "
+        "keeps it its own)"
+    )
 
 
 def off_grid(
@@ -479,7 +541,8 @@ def off_grid(
         # A submit's or an answer's "line" is its link.
         line = event["line"] if event["kind"] in _GRIDDED else None
         if single is None:
-            on = event["line"] if event["kind"] == "frame_update" else line
+            # A probe is timed on its line as well, by the line's controller.
+            on = event["line"] if event["kind"] in ("frame_update", "probe") else line
             controller = (
                 plan.controllers[0]
                 if on is None
@@ -489,14 +552,17 @@ def off_grid(
             grid = controller.grid
         start = event["start_cycles"]
         duration = event["duration_cycles"]
+        # A probe starts and lasts whole timesteps of its line too, as the
+        # native walk checks it (ownCycles): its windows' places count on it.
+        timed = event["line"] if event["kind"] == "probe" else line
         if (
             grid > 1
-            and line is not None
+            and timed is not None
             and start is not None
             and duration is not None
             and (start % grid or duration % grid)
         ):
-            found.append(_off_grid(controller, lines[line], event["kind"], start, duration))
+            found.append(_off_grid(controller, lines[timed], event["kind"], start, duration))
         if convert and run_time and line is not None and (a != b or grid > 1):
             found.extend(own_run_time(controller, lines[line], event, waveforms))
         if convert and a != b:
@@ -514,7 +580,32 @@ def off_grid(
             tree = event.get("waveform") if waveforms else None
             if tree is not None:
                 _scale(tree, a / b, scaled)
+            if event["kind"] == "probe":
+                own_windows(event, a, b, scaled if waveforms else None)
     return found
+
+
+def own_windows(event: Mapping[str, Any], a: int, b: int, scaled: set[int] | None = None) -> None:
+    """Convert the acquisition windows of probe *event* to the cycles of a
+    controller counting *a* of its cycles every *b* program cycles, in
+    place, by the rule ``ownCycles`` converts a pulse's start and duration
+    by: each window's offset and its length each rounded up to whole cycles
+    of the controller, so that a window of any length lasts at least one.
+    The probe starts on a cycle of the controller (a probe that does not
+    is refused as off its line's timesteps), so the window's start is its
+    probe's start plus its offset rounded up as a whole. An offset or a
+    length known only when the program runs stays ``None``; the other is
+    converted. With *scaled*, the time parameters of the windows' weights
+    are scaled too, as ``_scale`` does with it."""
+    for window in event.get("acquisitions", ()):
+        offset = window["offset_cycles"]
+        if offset is not None:
+            window["offset_cycles"] = -((-offset * a) // b)
+        length = window["window_cycles"]
+        if length is not None:
+            window["window_cycles"] = -((-length * a) // b)
+        if scaled is not None:
+            _scale(window["weights"], a / b, scaled)
 
 
 _GRIDDED = frozenset({"drive", "readout", "wait"})

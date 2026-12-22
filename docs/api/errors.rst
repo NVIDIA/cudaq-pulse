@@ -28,9 +28,9 @@ Tracebacks
 An error that is not a ``PulseError`` keeps its whole traceback, and so
 does an ``InternalError``, a bug in cudaq-pulse, whose report needs it. A
 ``PulseError`` keeps your lines: when it leaves a public call (calling a
-kernel, ``lower``, ``compile``, ``simulate``, ``simulate_map``,
-``emulate``, ``load``, ``quantum_system``, ``export_to_controller``,
-``export_to_emulator``), cudaq-pulse's own lines are left out of its
+kernel, ``lower``, ``compile``, ``simulate`` and its result's
+``gate_error``, ``leakage`` and ``pauli_error``, ``emulate``, ``load``,
+``quantum_system``, ``export_to_controller``, ``export_to_emulator``), cudaq-pulse's own lines are left out of its
 traceback, and so is the ``PulseError`` of cudaq-pulse that caused it when
 its message begins or ends with that one's. A kernel's error still names
 the kernel line under ``while tracing the kernel:``, and a last line says

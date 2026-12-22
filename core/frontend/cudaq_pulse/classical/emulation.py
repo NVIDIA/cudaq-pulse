@@ -15,7 +15,8 @@ comes back after the modelled transport delay plus the service's measured
 time. Its budget is what the compiled program allows: it is in time if it
 arrives the link's feedback time before it is due. A late answer, or a
 decoder's NOT_READY, takes the timeout arm of a wait with a timeout; a late
-answer is recorded as late otherwise. Answers are bound to the shot as in
+answer is recorded as late otherwise, and a blocking wait holds its lines
+until it arrives. Answers are bound to the shot as in
 simulation, so variable waits get their real lengths and later segments shift
 accordingly.
 """
@@ -529,6 +530,9 @@ def emulate(
     (``IQModel``). The answer's latency is the request's
     transport delay, plus the service's time (``"measured"`` wall-clock, or
     ``"none"``), plus the answer's transport delay. *shots_count* is a positive int.
+    A late answer to a ``latency_mode="blocking"`` call holds back the lines
+    that wait for it: what follows on them, with later calls' ``submit_ns``
+    and the shot's ``ends_ns``, moves as much later as the answer came.
     """
     # An error leaves with the caller's own lines.
     try:
@@ -702,7 +706,10 @@ def emulate(
                         values = _answer_values(fn, answer)
                         if has_timeout:
                             values = [1.0, *values] if in_time else [0.0] * (1 + len(values))
-                    module = module.bind_call(index, values, *schedule_args, entries)
+                    # A blocking wait holds its lines until a late answer arrives.
+                    module = module.bind_call(
+                        index, values, *schedule_args, entries, late_ns=latency - budget
+                    )
                     continue
                 if found is None:
                     break

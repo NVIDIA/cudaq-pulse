@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Single-qubit Rabi oscillation.
 
-Drives a qubit with a square pulse of varying amplitude and simulates each
-amplitude on the CPU to trace out the Rabi oscillation. The simplest
+Drives a qubit with a square pulse of varying amplitude and simulates every
+amplitude on the CPU, in one call with an array of amplitudes, to trace out
+the Rabi oscillation. The simplest
 end-to-end example: qudit handles from a quantum system, a float parameter that stays
 symbolic across a sweep, durations as times with units, and the same kernel
 compiled for a pinned quantum system and for a quantum system with another clock.
 """
 
 import cudaq_pulse as pulse
+import numpy as np
 
 
 @pulse.kernel
@@ -46,11 +48,12 @@ if __name__ == "__main__":
     print("\n=== Amplitude sweep (Rabi oscillation, CPU simulation) ===")
     # Pinning the quantum system compiles for it ahead of the call.
     sweep = pulse.compile(rabi, quantum_system=qs)
-    populations = {}
-    for amplitude in [0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12]:
-        scheduled = sweep.lower(qudit, duration, amplitude)
-        p1 = pulse.simulate(scheduled).level_population(1)
-        populations[amplitude] = p1
+    amplitudes = np.array([0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12])
+    # An array for a float parameter sweeps it: one call, one result per
+    # amplitude, and level_population reads them all as an array.
+    p1s = pulse.simulate(sweep, qudit, duration, amplitudes).level_population(1)
+    populations = dict(zip(amplitudes.tolist(), p1s.tolist(), strict=True))
+    for amplitude, p1 in populations.items():
         print(f"  amplitude={amplitude:.2f}: P(1) = {p1:.3f}")
     print(f"  compiled {sweep.cache_info().compiled} time(s) for the whole sweep")
 

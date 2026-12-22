@@ -31,6 +31,13 @@ struct ClockAttributes {
   ControlSystemAttr system;
   /// The least common multiple of the controllers' grids.
   int64_t grid = 1;
+  /// Whether that least common multiple passes kMostGrid, where a start
+  /// rounded to it could pass what an int64_t holds: `grid` is then 1, and
+  /// the schedule passes refuse the module.
+  bool gridTooLarge = false;
+  /// The largest least common multiple of the controllers' grids, in
+  /// program cycles, the schedule passes take.
+  static constexpr int64_t kMostGrid = int64_t(1) << 40;
   /// By qudit, the grid of its drive and readout line (0: `grid`), only
   /// when the lines are on several controllers' grids.
   llvm::SmallVector<int64_t> driveGrid, readoutGrid;
@@ -70,8 +77,26 @@ struct ClockAttributes {
     if (!system)
       return;
     llvm::ArrayRef<ControllerAttr> controllers = system.getControllers();
-    for (ControllerAttr controller : controllers)
-      grid = std::lcm(grid, controller.getGridCycles());
+    for (ControllerAttr controller : controllers) {
+      int64_t own = controller.getGridCycles();
+      if (own <= 0 || own > kMostGrid) {
+        gridTooLarge = true;
+        break;
+      }
+      // Both at most kMostGrid: grid / gcd * own fits an unsigned 128-bit
+      // product, and the check keeps the result at most kMostGrid.
+      unsigned __int128 both =
+          static_cast<unsigned __int128>(grid / std::gcd(grid, own)) * own;
+      if (both > static_cast<unsigned __int128>(kMostGrid)) {
+        gridTooLarge = true;
+        break;
+      }
+      grid = static_cast<int64_t>(both);
+    }
+    if (gridTooLarge) {
+      grid = 1;
+      return;
+    }
     bool several = controllers.size() > 1;
     bool gridded = several && grid > 1;
 #if PULSE_COUPLED
@@ -140,6 +165,11 @@ public:
 
   /// The least common multiple of every line's grid: where all can meet.
   int64_t lcm() const { return common; }
+
+  /// The least common multiple of the controllers' grids: a request starts
+  /// there, on a timestep of every controller that issues it, so that each
+  /// controller's export starts it at the same instant.
+  int64_t requests() const { return fallback; }
 
 #if PULSE_COUPLED
   /// Whether some coupling line states a timestep of its own.

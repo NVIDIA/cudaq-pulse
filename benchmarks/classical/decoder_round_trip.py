@@ -20,7 +20,8 @@ from before the request is sent until the answer is read. One shot is one
 round: an enqueue of the syndrome and a get of the corrections with
 ``--decoder qec``, one call with ``--decoder table``.
 
-- ``--decoder qec`` (needs ``pip install cudaq-qec``, Linux and an NVIDIA
+- ``--decoder qec`` (needs ``pip install cudaq-qec-cu12``, or
+  ``cudaq-qec-cu13`` next to ``cudaq-pulse[cu13]``; Linux and an NVIDIA
   GPU): CUDA-Q QEC's ``nv-qldpc-decoder`` (BP+OSD), configured as in
   example 27, called through ``cudaq_qec.qec.enqueue_syndromes`` and
   ``get_corrections``.

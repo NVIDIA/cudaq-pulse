@@ -28,7 +28,6 @@ from ._emitter import (
     _ChosenOperandError,
     _describe,
     _find_choice,
-    _made_in_if,
     _NotMeasurement,
 )
 from .ir_builder import (
@@ -58,6 +57,28 @@ if TYPE_CHECKING:
     from ._emitter import PulseIREmitter
 
     _BOOL_OR_CHOICE: frozenset[Any]
+
+
+# Whether the number or waveform *value* holds a value made inside a
+# measurement-conditioned if, which does not exist after it. *first* is
+# the first id made inside the if, *scope* the regions open around it.
+def _made_in_if(value: Any, first: int, scope: tuple[int, ...]) -> bool:
+    cls = value.__class__
+    if cls is _Choice:
+        return (
+            value.cond.vid >= first
+            or _made_in_if(value.then, first, scope)
+            or _made_in_if(value.other, first, scope)
+        )
+    if cls is IRValue:
+        return bool(value.vid >= first)
+    if cls is AnswerValue:
+        return bool(scope[: len(value.scope)] != value.scope)
+    if cls is ParameterExpression:
+        from .ir_builder import ARITHMETIC, expression_leaves
+
+        return any(_made_in_if(leaf, first, scope) for leaf in expression_leaves(value, ARITHMETIC))
+    return False
 
 
 # Make *builder* raise ``_ChosenOperandError`` for an op given a choice,

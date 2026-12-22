@@ -146,10 +146,20 @@ _FORMS: list[tuple[_Form, Callable[[re.Match[str]], Record]]] = [
     (
         _Form(
             (" cycles after the ",),
-            r"line (\d+): .+? at (\d+) starts (-?\d+) cycles after the .+? at -?\d+; "
+            r"line (\d+): .+? at (\d+) starts (-?\d+) cycles after the .+? at -?\d+"
+            r"(?: with the waits of run-time length at their lowest lengths, and (\d+)\b.+?)?; "
             r"the controller needs exactly \d+ or at least (\d+)",
         ),
-        lambda m: (None, "min_idle_cycles", int(m[3]), int(m[4]), "cycles", int(m[1]), int(m[2])),
+        # Across a wait of run-time length: the first distance that breaks it.
+        lambda m: (
+            None,
+            "min_idle_cycles",
+            int(m[4] or m[3]),
+            int(m[5]),
+            "cycles",
+            int(m[1]),
+            int(m[2]),
+        ),
     ),
     (
         _Form(

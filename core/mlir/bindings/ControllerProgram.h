@@ -423,6 +423,10 @@ struct ControllerWalk : ControllerExpressions {
     bool retuned = false;
   };
   std::map<mlir::Operation *, FrameDependencies> frameDependencies;
+  /// With `track`, the arguments of `main` the length of any of its waits is
+  /// computed from, found once: they move the times of its events, over
+  /// which a retuned tone gains phase.
+  std::optional<std::vector<int64_t>> waitLengths;
 
   /// The arguments of `main` *value* is computed from.
   static void argumentsOf(mlir::Value value, std::vector<int64_t> &out) {
@@ -473,6 +477,18 @@ struct ControllerWalk : ControllerExpressions {
     return it->second;
   }
 
+  const std::vector<int64_t> &waitLengthsOf(mlir::Operation *op) {
+    if (!waitLengths) {
+      waitLengths.emplace();
+      if (auto main = op->getParentOfType<mlir::func::FuncOp>())
+        main->walk([&](pulse::WaitOp wait) {
+          argumentsOf(wait->getOperand(1), *waitLengths);
+        });
+      merge(*waitLengths, {});
+    }
+    return *waitLengths;
+  }
+
   /// The dependencies and native tone of drive or readout `op`.
   LLVM_ATTRIBUTE_NOINLINE void trackPlayed(mlir::Operation *op) {
     Dependencies &found = dependencies.back();
@@ -493,6 +509,7 @@ struct ControllerWalk : ControllerExpressions {
     if (frame.retuned) {
       merge(found[1], frame.frequency);
       merge(found[1], frame.frame);
+      merge(found[1], waitLengthsOf(op));
     }
     argumentsOf(op->getOperand(1), found[2]);
     merge(found[2], {});
@@ -1834,6 +1851,7 @@ struct ControllerWalk : ControllerExpressions {
       if (depends.retuned) {
         merge(c.phaseDependencies, depends.frequency);
         merge(c.phaseDependencies, depends.frame);
+        merge(c.phaseDependencies, waitLengthsOf(op));
       }
     }
     return c;
@@ -4027,6 +4045,10 @@ struct ControllerLimitSpec {
   int64_t maxFrequenciesPerLine = -1;
   int64_t maxEvents = -1;
   std::map<int64_t, int64_t> detectors;
+  /// By qudit, the cycles after their offsets that its windows open at the
+  /// input (its readout line's fine and return delays, rounded up), so
+  /// hold its detector (cudaq_pulse/_acquire_offsets.py).
+  std::map<int64_t, int64_t> detectorLate;
   int64_t detectorRecovery = 0;
   int64_t feedbackLatency = 0;
   bool answerTimeouts = true;
@@ -4215,6 +4237,15 @@ earlyWindows(const std::vector<ControllerRecord> &records,
   }
 }
 
+/// The cycles after their offsets that the windows of qudit `qudit` open
+/// at the input (ControllerLimitSpec::detectorLate), 0 for none.
+inline int64_t lateOf(const ControllerLimitSpec &limits, int64_t qudit) {
+  if (limits.detectorLate.empty()) [[likely]]
+    return 0;
+  auto found = limits.detectorLate.find(qudit);
+  return found == limits.detectorLate.end() ? 0 : found->second;
+}
+
 /// The readouts and acquisition windows of `timed` among `records` that
 /// start while an earlier one holds their detector, appended to `found`
 /// (DetectorLeases.h, which is given what it reads of them). The windows
@@ -4251,13 +4282,14 @@ heldDetectors(const std::vector<ControllerRecord> &records,
       continue;
     }
     anySampled |= !r.samples.empty();
+    int64_t late = span ? lateOf(limits, r.qudit) : 0;
     cudaq_pulse::DetectorReadout &seen = readouts.emplace_back();
     seen.index = i;
     seen.qudit = r.qudit;
     seen.detector = detector->second;
     seen.windows = span ? span->windows : 0;
-    seen.start = span ? *r.start + span->from : *r.start;
-    seen.stop = span ? *r.start + span->to : *r.stop();
+    seen.start = span ? *r.start + span->from + late : *r.start;
+    seen.stop = span ? *r.start + span->to + late : *r.stop();
     seen.weight = r.weight;
     seen.depth = static_cast<uint32_t>(r.iteration.size());
     seen.arms = static_cast<uint32_t>(arms.size());
@@ -4276,7 +4308,7 @@ heldDetectors(const std::vector<ControllerRecord> &records,
     // loop's period is told from two of them.
     if (seen.timed && isKind(r.kind, "probe")) [[unlikely]]
       if (auto span = windowSpan(r); span && span->known)
-        seen.start += span->from;
+        seen.start += span->from + lateOf(limits, r.qudit);
     seen.weight = r.weight;
     seen.samples = &r.samples;
     return seen;

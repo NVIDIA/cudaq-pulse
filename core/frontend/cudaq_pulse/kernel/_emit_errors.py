@@ -246,6 +246,30 @@ def bind_error(fn: Any, kwargs: dict[str, Any], error: TypeError) -> Compilation
     return CompilationError(f"{name}: {error}", code="wrong_argument")
 
 
+def symbolic_call_error(
+    fname: str, call_args: list[Any], kwargs: dict[str, Any] | None
+) -> SymbolicValueError:
+    """The error for a Python call given values of kernel parameters."""
+    names = [n for a in [*call_args, *(kwargs or {}).values()] for n in _parameter_names(a)]
+    return SymbolicValueError(
+        f"Cannot call {fname}() with symbolic parameter "
+        "expressions. Only int(), float(), arithmetic, and pulse "
+        "numeric arguments are supported.",
+        tuple(dict.fromkeys(names)),
+        f"{fname}()",
+    )
+
+
+def pulse_op_in_host_call(fname: str, op: str | None) -> CompilationError:
+    """The error for a Python call that ran a pulse op as plain Python."""
+    return CompilationError(
+        f"{fname}() calls the pulse op {op}() but ran as plain Python: "
+        "only functions, methods and kernels are inlined into a kernel; "
+        f"call {op}() from a module-level function instead",
+        code="unsupported_construct",
+    )
+
+
 def kernel_arity_error(fn: Any, expected: int, got: int) -> CompilationError:
     # A kernel traced with a count of arguments its parameters do not take.
     return CompilationError(
@@ -296,11 +320,34 @@ def line_op_arity_error(fname: str, count: int) -> CompilationError:
     return CompilationError(message, code="wrong_argument")
 
 
+# *value*, what a ``custom()`` envelope returned at *t* without
+# ``__float__``, as complex() reads it; a string, which complex() would
+# parse, is an error.
+def envelope_number(value: Any, t: float) -> complex:
+    if not isinstance(value, (str, bytes, bytearray)):
+        try:
+            return complex(value)
+        except (TypeError, ValueError):
+            pass
+    raise CompilationError(
+        f"custom(): the envelope returned {_describe(value)} at t={t}, not a number",
+        code="invalid_waveform",
+    )
+
+
 def host_call(function: Any) -> CompilationError:
     """A classical function called in a kernel, not submitted."""
+    from ._classical import overrides_submit
+
+    name = function.name
+    send = (
+        f"ClassicalFunction.submit({name}, ...)"
+        if overrides_submit(type(function)) or "submit" in vars(function)
+        else f"{name}.submit(...)"
+    )
     return CompilationError(
-        f"in a kernel, call {function.name}.submit(...) and take the answer "
-        f"with .result(); calling {function.name}(...) runs it on the host",
+        f"in a kernel, call {send} and take the answer "
+        f"with .result(); calling {name}(...) runs it on the host",
         code="unsupported_construct",
     )
 

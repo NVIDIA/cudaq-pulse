@@ -53,6 +53,13 @@ What the compiler needs to know before it can check a program: the chip and the 
 
       State each controller's clock, timestep, line delays, shared lines, waveform memory and limits, with every field in a table, so that a program your electronics cannot run fails when it compiles.
 
+   .. grid-item-card:: Compose Control Hardware from Parts
+      :link: hardware_composition
+      :link-type: doc
+      :link-alt: Compose Control Hardware from Parts
+
+      Declare instruments as components of sequencers, converters and tone banks, wire them to qudits and to each other, and derive the control system with where each number comes from.
+
 Write kernels
 -------------
 

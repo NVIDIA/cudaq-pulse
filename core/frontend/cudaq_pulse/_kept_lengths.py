@@ -307,6 +307,7 @@ _VALUE_FREE = frozenset(
         "feedback_latency_cycles",
         "acquisition_stop_dead_cycles",
         "max_fine_delay_ns",
+        "fine_delay_step_ns",
         "alignment_tolerance_cycles",
         "supports_timeouts",
         "max_program_duration",

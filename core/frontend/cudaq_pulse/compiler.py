@@ -834,8 +834,9 @@ class CompileOptions:
                 f"Unknown schedule policy {schedule!r}.{hint} "
                 f"Choose from: {', '.join(sorted(_VALID_SCHEDULES))}"
             )
-        # One test of both on each compile; the loop names the one refused.
-        if not (isinstance(flatten_schedules, bool) and isinstance(unit_warnings, bool)):
+        # Both are False on most compiles, which two identity tests tell; the
+        # loop names the one refused.
+        if flatten_schedules is not False or unit_warnings is not False:
             for option, flag in (
                 ("flatten_schedules", flatten_schedules),
                 ("unit_warnings", unit_warnings),
@@ -1958,7 +1959,22 @@ def _rejected_literal(
         located = _different_lines(message, None)
     else:
         located = CompilationError(message, code="wrong_argument")
-    finder = traced.finder(word)
+    from .kernel.packed_ir_builder import _MAX_CYCLES, _header
+
+    # The compile writes the record of a controller's longest program
+    # (limit_cycles) before the trace, and the second trace does not: it
+    # writes the program that far before.
+    program = traced.get_buffer()
+    skip = 2 if program and program[0] == _header(_MAX_CYCLES, 1) else 0
+    # A trace that moved a line's fetch before an if (kernel/_arm_lines.py)
+    # wrote the record elsewhere: the finder looks where it wrote it, and
+    # the two traces are compared as they wrote.
+    moved = "_splices" in vars(traced)
+    if moved:
+        from .kernel._arm_lines import traced_word
+
+        word = traced_word(traced, word)
+    finder = traced.finder(word - skip)
     try:
         if not finder.locate(fn, trace_args):
             return located
@@ -1968,9 +1984,14 @@ def _rejected_literal(
         # the trace), the two are one trace if they wrote the same.
         if finder.frames is None:
             return located
-    written = finder.get_buffer()
-    if traced.get_buffer()[: len(written)] != written:
-        return located
+    if moved:
+        written = finder._buf[: finder._cur]
+        if traced._buf[skip : skip + len(written)] != written:
+            return located
+    else:
+        written = finder.get_buffer()
+        if traced.get_buffer()[skip : skip + len(written)] != written:
+            return located
     if arms:
         located = _different_lines(message, finder.labels)
     elif finder.written is not None:
@@ -3405,8 +3426,12 @@ def compile[**P](
     with the kernel's arguments runs the kernel on the quantum system of the qudit
     handles passed and returns what the kernel returns. Float parameters
     stay symbolic: the module takes them as function arguments, so calls
-    with new values never recompile. Parameters of any other type (qudits,
-    ints) shape the program; each distinct value, on each quantum system, is
+    with new values never recompile.
+    The module also takes parameters annotated ``list[float]``, ``Qudit`` or
+    ``Register``, and ``*qudits: Qudit``, as arguments,
+    and each length of a list or register is compiled once.
+    Every other parameter (an ``int``, an unannotated qudit) shapes the program;
+    each distinct value, on each quantum system, is
     compiled on first use and kept for the life of the compiled object.
 
     Example::

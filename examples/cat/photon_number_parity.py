@@ -154,10 +154,9 @@ def there_and_back(mode, turn: float):
 
 
 number = np.diag(np.arange(40, dtype=float))
-for turn in (0.0, math.pi):
-    rho = pulse.simulate(
-        there_and_back, storage, turn, levels={0: 40}
-    ).density_matrix
+turns = np.array([0.0, math.pi])  # an array sweeps turn: one call
+pushed = pulse.simulate(there_and_back, storage, turns, levels={0: 40})
+for turn, rho in zip(turns, pushed.density_matrix, strict=True):
     photons = abs(np.real(np.trace(rho @ number)))
     print(
         f"tone turned by {turn:.4f} rad: mean photon number {photons:.6f}"

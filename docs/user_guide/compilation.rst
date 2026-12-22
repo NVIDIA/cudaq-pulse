@@ -79,9 +79,10 @@ Return values
 A call returns what the kernel returns: ``None`` without a ``return``, a
 measurement's outcome (0, 1, ...) for a measurement made at the top level of
 the kernel, a number such measurements chose (``ones = (1 if first else 0)
-+ (1 if second else 0)``), values known at compile time, or tuples, lists
-and dicts of these. Returning a value computed from a ``float`` parameter,
-or a measurement made inside a loop or branch, is an error.
++ (1 if second else 0)``, ``not first``), values known at compile time, or
+tuples, NamedTuples, lists and dicts of these. Returning a value computed
+from a ``float`` parameter, a measurement made inside a loop or branch, or
+another object that holds measurements (a dataclass, a set) is an error.
 
 Which arm of an ``if`` on a measurement runs is known only when the program
 runs, so arms that each end the kernel with a ``return`` give one value: the
@@ -757,9 +758,11 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
 
 .. code-block:: python
 
+   import numpy as np
+
    program = rabi.lower(q, 0.3, duration, sigma).generic
-   for amplitude in (0.1, 0.2, 0.3):
-       result = pulse.simulate(program, amplitude, t_end=20 * pulse.ns)
+   amplitudes = np.array([0.1, 0.2, 0.3])  # an array sweeps the value
+   results = pulse.simulate(program, amplitudes, t_end=20 * pulse.ns)
 
 ``.rebind(values)``
    The program with new numbers for some of its float values, by name

@@ -548,6 +548,43 @@ def test_deadline_slack_is_reported():
     assert call.deadline_slack_cycles == math.ceil(1500 * CLOCK) - (1 + BUDGET)
 
 
+@pytest.mark.parametrize("option", ["deadline_ns", "reaction_deadline_ns"])
+def test_a_deadline_past_the_cycles_int64_counts_is_met(option):
+    @pulse.classical(max_latency_ns=1000, **{option: 1e30})
+    def far(b: pulse.Bits) -> pulse.Bits:
+        return b
+
+    @pulse.kernel
+    def k(q):
+        r = get_readout_line(q)
+        far.submit([readout(r, square(READOUT, 0.05))]).result()
+
+    (call,) = pulse.compile(k).lower(Q[0]).classical_report()
+    assert call.due_cycles == READOUT + 1 + BUDGET
+    if option == "deadline_ns":
+        assert call.deadline_cycles == 2**63 - 1
+
+
+def test_an_answer_due_later_than_a_program_lasts_is_refused():
+    @pulse.classical(max_latency_ns=1e30)
+    def slow(b: pulse.Bits) -> pulse.Bits:
+        return b
+
+    @pulse.kernel
+    def bounded(q):
+        r = get_readout_line(q)
+        slow.submit([readout(r, square(READOUT, 0.05))]).result()
+
+    @pulse.kernel
+    def timed(q):
+        r = get_readout_line(q)
+        ok, fix = decode.submit([readout(r, square(READOUT, 0.05))]).result(timeout=10**25)
+
+    for kernel in (bounded, timed):
+        with pytest.raises(RuntimeError, match=r"takes more than 2\*\*60 cycles to answer"):
+            pulse.compile(kernel).lower(Q[0])
+
+
 def test_a_deadline_counts_the_wait_for_other_lines_on_a_shared_link():
     machine = ControlSystem(links={"host": Link(fixed_ns=500)})
 

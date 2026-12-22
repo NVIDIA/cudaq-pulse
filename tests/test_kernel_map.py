@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""The map of a kernel, seen from the program's tones: its figures against
-closed forms (a detuned wait is a Z rotation, a decaying one amplitude
-damping), the tone reference against simulate's own, composition, the
-labels of the Pauli errors, and what it refuses."""
+"""The map of a kernel that a result's process readers (``gate_error``,
+``leakage``, ``pauli_error``) read, seen from the program's tones: its
+figures against closed forms (a detuned wait is a Z rotation, a decaying one
+amplitude damping), the tone reference against simulate's own, composition,
+the labels of the Pauli errors, and what it refuses."""
 
 from __future__ import annotations
 
@@ -20,6 +21,12 @@ from cudaq_pulse.quantum_systems.drift import Drift
 
 PI_AMP = math.pi / 20
 I2 = np.eye(2)
+
+
+def _map_of(program, *args, **options):
+    """The map of one run of *program* that the process readers of
+    ``simulate``'s result read (``SimulationResult._process_map``)."""
+    return pulse.simulate(program, *args, **options)._process_map()
 
 
 def _target(t1_us=0.0, qudit_count=1, offset_hz=0.0, couplings=()):
@@ -74,17 +81,17 @@ def test_a_detuned_wait_is_a_z_rotation_seen_from_the_tone():
     calibrated = _target()
     program = idle.lower(calibrated.qudits[0], 1000.0)
     theta = 2 * math.pi * 100e3 * 1e-6
-    m = pulse.simulate_map(program, levels=2, quantum_system=_target(offset_hz=100e3))
+    m = _map_of(program, levels=2, quantum_system=_target(offset_hz=100e3))
     assert m.qudits == (0,) and m.levels == (2,)
     assert m.leakage() == pytest.approx(0.0, abs=1e-12)
-    assert m.error(I2) == pytest.approx(2 * math.sin(theta / 2) ** 2 / 3, rel=1e-6)
+    assert m.gate_error(I2) == pytest.approx(2 * math.sin(theta / 2) ** 2 / 3, rel=1e-6)
     p = m.pauli_error(I2)
     assert list(p) == ["X", "Y", "Z"]
     assert p["Z"] == pytest.approx(math.sin(theta / 2) ** 2, rel=1e-6)
     assert p["X"] == pytest.approx(0.0, abs=1e-12) and p["Y"] == pytest.approx(0.0, abs=1e-12)
     # The rotation itself is the ideal: error 0 against it.
     rz = np.diag([1, np.exp(1j * theta)])
-    assert min(m.error(rz), m.error(rz.conj())) == pytest.approx(0.0, abs=1e-9)
+    assert min(m.gate_error(rz), m.gate_error(rz.conj())) == pytest.approx(0.0, abs=1e-9)
     # simulate reports no phase at all from the move; the map shows the tone's.
     plus = np.array([1, 1]) / math.sqrt(2)
     reported = pulse.simulate(
@@ -97,14 +104,14 @@ def test_a_detuned_wait_is_a_z_rotation_seen_from_the_tone():
 def test_a_decaying_wait_is_amplitude_damping():
     t1_us, wait_ns = 20.0, 5000.0
     qs = _target(t1_us=t1_us)
-    m = pulse.simulate_map(idle, qs.qudits[0], wait_ns, levels=2)
+    m = _map_of(idle, qs.qudits[0], wait_ns, levels=2)
     gamma = 1 - math.exp(-wait_ns / 1e3 / t1_us)
     p = m.pauli_error(I2)
     assert p["X"] == pytest.approx(gamma / 4, rel=1e-4)
     assert p["Y"] == pytest.approx(gamma / 4, rel=1e-4)
     assert p["Z"] == pytest.approx((2 - gamma - 2 * math.sqrt(1 - gamma)) / 4, rel=1e-3)
     # Of a channel that keeps the subspace: error = (2 / 3) (1 - p_I).
-    assert m.error(I2) == pytest.approx(2 / 3 * sum(p.values()), rel=1e-9)
+    assert m.gate_error(I2) == pytest.approx(2 / 3 * sum(p.values()), rel=1e-9)
 
 
 def test_figures_add_up_with_leakage_counted():
@@ -115,17 +122,17 @@ def test_figures_add_up_with_leakage_counted():
         d = get_drive_line(q)
         drive(d, d.get_calibration(pulse.gates.X))
 
-    m = pulse.simulate_map(x_gate, qs.qudits[4], levels=3)
+    m = _map_of(x_gate, qs.qudits[4], levels=3)
     assert m.levels == (3,) and m.superoperator.shape == (9, 9)
     leak, p = m.leakage(), m.pauli_error(pulse.gates.X)
     assert 1e-5 < leak < 1e-3
     d = 2
     p_identity = 1 - leak - sum(p.values())
-    assert m.error(pulse.gates.X) == pytest.approx(
+    assert m.gate_error(pulse.gates.X) == pytest.approx(
         (d * (1 - p_identity) + leak) / (d + 1), rel=1e-9
     )
     # A gate of pulse.gates and its matrix give the same figure.
-    assert m.error(pulse.gates.X) == m.error(np.array([[0, 1], [1, 0]]))
+    assert m.gate_error(pulse.gates.X) == m.gate_error(np.array([[0, 1], [1, 0]]))
     with pytest.raises(ValueError, match="read-only"):
         m.superoperator[0, 0] = 1.0
 
@@ -134,27 +141,27 @@ def test_maps_compose_to_the_whole_kernel():
     calibrated = _target(t1_us=30.0)
     moved = _target(t1_us=30.0, offset_hz=200e3)
     q = calibrated.qudits[0]
-    whole = pulse.simulate_map(half_wait_half, q, 400.0, levels=3, quantum_system=moved)
-    first = pulse.simulate_map(half, q, levels=3, quantum_system=moved)
-    gap = pulse.simulate_map(idle, q, 400.0, levels=3, quantum_system=moved)
+    whole = _map_of(half_wait_half, q, 400.0, levels=3, quantum_system=moved)
+    first = _map_of(half, q, levels=3, quantum_system=moved)
+    gap = _map_of(idle, q, 400.0, levels=3, quantum_system=moved)
     composed = first @ gap @ first
     np.testing.assert_allclose(composed.superoperator, whole.superoperator, atol=1e-9)
     ground = np.array([1, 0, 0])
     assert composed(ground)[1, 1].real == pytest.approx(whole(ground)[1, 1].real, abs=1e-9)
     with pytest.raises(ValueError, match="same qudits with the same levels"):
-        pulse.simulate_map(half, q, levels=2) @ first
+        _map_of(half, q, levels=2) @ first
 
 
 def test_the_tones_phase_changes_are_part_of_the_reference():
     qs = _target()
     q = qs.qudits[0]
-    plain = pulse.simulate_map(phase_after_half, q, 0.0, levels=2)
-    shifted = pulse.simulate_map(phase_after_half, q, math.pi / 2, levels=2)
+    plain = _map_of(phase_after_half, q, 0.0, levels=2)
+    shifted = _map_of(phase_after_half, q, math.pi / 2, levels=2)
     rx = np.array([[1, -1j], [-1j, 1]]) / math.sqrt(2)
     s = np.diag([1, 1j])
     # shift_phase(pi / 2) after a pi / 2 pulse is the S gate after it.
-    assert shifted.error(s @ rx) == pytest.approx(plain.error(rx), abs=1e-9)
-    assert shifted.error(s.conj().T @ rx) > 0.5
+    assert shifted.gate_error(s @ rx) == pytest.approx(plain.gate_error(rx), abs=1e-9)
+    assert shifted.gate_error(s.conj().T @ rx) > 0.5
 
 
 @pulse.kernel
@@ -185,7 +192,7 @@ _CASES = {
 def test_the_tone_is_the_one_at_the_end_after_frequency_changes(case):
     shifts, gaps = _CASES[case]
     qs = _target()
-    m = pulse.simulate_map(shifted_tone, qs.qudits[0], *shifts, *gaps, levels=2)
+    m = _map_of(shifted_tone, qs.qudits[0], *shifts, *gaps, levels=2)
     # After a pi / 2 pulse rho01 is at pi / 2; while the tone runs `offset`
     # above the qubit, the qubit falls behind it at -2 pi offset per second.
     offset, angle = 0.0, math.pi / 2
@@ -199,10 +206,8 @@ def test_the_tone_is_the_one_at_the_end_after_frequency_changes(case):
 
 def test_a_closing_change_back_to_the_native_tone_changes_no_map():
     qs = _target(t1_us=30.0)
-    late = pulse.simulate_map(
-        shifted_tone, qs.qudits[0], 0.0, 1e6, 0.0, 0.0, 400.0, 400.0, 4.0, 4.0, levels=2
-    )
-    back = pulse.simulate_map(
+    late = _map_of(shifted_tone, qs.qudits[0], 0.0, 1e6, 0.0, 0.0, 400.0, 400.0, 4.0, 4.0, levels=2)
+    back = _map_of(
         shifted_tone, qs.qudits[0], 0.0, 1e6, -1e6, 0.0, 400.0, 400.0, 4.0, 4.0, levels=2
     )
     # The closing change keeps the tone's phase: only the last 8 ns differ,
@@ -215,9 +220,7 @@ def test_a_closing_change_back_to_the_native_tone_changes_no_map():
 def test_two_qudits_label_the_first_qudit_first():
     qs = _target(qudit_count=2)
     moved = _target(qudit_count=2, offset_hz=200e3)  # only qudit 0 moves
-    m = pulse.simulate_map(
-        idle_pair, qs.qudits[0], qs.qudits[1], 1000.0, levels=2, quantum_system=moved
-    )
+    m = _map_of(idle_pair, qs.qudits[0], qs.qudits[1], 1000.0, levels=2, quantum_system=moved)
     p = m.pauli_error(np.eye(4))
     assert list(p) == [
         "IX", "IY", "IZ", "XI", "XX", "XY", "XZ", "YI", "YX", "YY", "YZ", "ZI", "ZX", "ZY", "ZZ"
@@ -232,8 +235,8 @@ def test_a_map_reads_the_system_at_a_drift_age():
     drift = Drift({0: {"frequency_hz": lambda v, s, w: v + 1e5 * s}}, seed=0)
     aged = drift(qs, 1 * pulse.s)  # 100 kHz above
     program = idle.lower(qs.qudits[0], 1000.0)
-    from_age = pulse.simulate_map(program, levels=2, quantum_system=aged)
-    by_hand = pulse.simulate_map(program, levels=2, quantum_system=_target(offset_hz=100e3))
+    from_age = _map_of(program, levels=2, quantum_system=aged)
+    by_hand = _map_of(program, levels=2, quantum_system=_target(offset_hz=100e3))
     np.testing.assert_allclose(from_age.superoperator, by_hand.superoperator, atol=1e-12)
 
 
@@ -259,12 +262,12 @@ def test_a_measured_branch_is_averaged_and_a_branch_that_turns_the_tone_is_refus
             shift_phase(d.tone, 1.0)
 
     qs = _target()
-    m = pulse.simulate_map(reset, qs.qudits[0], levels=2)
+    m = _map_of(reset, qs.qudits[0], levels=2)
     # Whatever it starts in, the qubit ends in |0> when its pi / 2 is
     # undone by the outcome: here the map of a measure-and-flip.
     assert np.trace(m(np.array([1, 0]))).real == pytest.approx(1.0, abs=1e-9)
     with pytest.raises(pulse.UnsupportedError, match="on a branch of a measurement"):
-        pulse.simulate_map(turned, qs.qudits[0], levels=2)
+        _map_of(turned, qs.qudits[0], levels=2)
 
 
 @pulse.classical(max_latency_ns=200)
@@ -284,28 +287,28 @@ def test_a_tone_set_by_a_value_known_at_run_time_is_refused():
         drive(d, square(40, PI_AMP / 2))
 
     with pytest.raises(pulse.UnsupportedError, match="known only at run time"):
-        pulse.simulate_map(answered, _target().qudits[0], levels=2)
+        _map_of(answered, _target().qudits[0], levels=2)
 
 
 def test_a_map_says_what_it_cannot_take():
     qs = _target()
-    m = pulse.simulate_map(half, qs.qudits[0], levels=2)
+    m = _map_of(half, qs.qudits[0], levels=2)
     with pytest.raises(InvalidValueError, match="its ideal gate is 2 x 2"):
-        m.error(np.eye(4))
+        m.gate_error(np.eye(4))
     with pytest.raises(InvalidValueError, match="not unitary"):
-        m.error(np.ones((2, 2)))
+        m.gate_error(np.ones((2, 2)))
     with pytest.raises(InvalidValueError, match="no ideal unitary"):
-        m.error(pulse.gates.READOUT)
+        m.gate_error(pulse.gates.READOUT)
     with pytest.raises(InvalidTypeError, match="a unitary matrix or a gate of pulse.gates"):
-        m.error("x")
+        m.gate_error("x")
     with pytest.raises(InvalidTypeError, match="expects a kernel and its arguments"):
-        pulse.simulate_map("half")
+        _map_of("half")
     with pytest.raises(InvalidValueError, match="acts on states of dimension 2"):
         m(np.eye(3))
     assert repr(m) == "<KernelMap of qudits (0,) at levels (2,)>"
 
 
-# An option simulate_map shares with simulate, checked as simulate checks it,
+# An option the map is simulated with, checked as simulate checks it,
 # before the kernel is lowered and simulated: the class and a fragment.
 _WRONG_OPTIONS = {
     "integrator-on-cpu": (
@@ -331,15 +334,15 @@ _WRONG_OPTIONS = {
 
 
 @pytest.mark.parametrize("option", list(_WRONG_OPTIONS))
-def test_simulate_map_checks_each_option_before_lowering(option, monkeypatch):
+def test_the_map_options_are_checked_before_lowering(option, monkeypatch):
     options, error, message = _WRONG_OPTIONS[option]
 
     def unexpected_lower(*args, **kwargs):
-        pytest.fail(f"simulate_map lowered the kernel before checking {option}")
+        pytest.fail(f"simulate lowered the kernel before checking {option}")
 
     monkeypatch.setattr(type(half), "lower", unexpected_lower)
     with pytest.raises(error, match=re.escape(message)):
-        pulse.simulate_map(half, _target().qudits[0], levels=2, **options)
+        _map_of(half, _target().qudits[0], levels=2, **options)
 
 
 # ── The tone at the end, as the next pulse sees it ───────────────────────────
@@ -405,9 +408,7 @@ def test_the_map_is_seen_from_the_tone_of_the_next_pulse(kernel, levels):
         pytest.skip("the 1-2 tone needs a third level")
     ground = np.zeros(levels)
     ground[0] = 1
-    composed = pulse.simulate_map(probe, q, levels=levels) @ pulse.simulate_map(
-        kernel, q, False, levels=levels
-    )
+    composed = _map_of(probe, q, levels=levels) @ _map_of(kernel, q, False, levels=levels)
     whole = pulse.simulate(kernel, q, True, levels=levels, initial_state=ground)
     np.testing.assert_allclose(
         np.diag(composed(ground)).real, np.diag(whole.density_matrix).real, atol=1e-6
@@ -423,8 +424,8 @@ def _probe_check(kernel, qs, *qudits, levels=2, control_system=None, args=()):
         compiled = pulse.compile(k, quantum_system=qs, control_system=control_system)
         return compiled.lower(*[qs.qudits[q] for q in qudits], *more)
 
-    first = pulse.simulate_map(lowered(kernel, *args, False), levels=levels, quantum_system=qs)
-    then = pulse.simulate_map(lowered(probe_all), levels=levels, quantum_system=qs)
+    first = _map_of(lowered(kernel, *args, False), levels=levels, quantum_system=qs)
+    then = _map_of(lowered(probe_all), levels=levels, quantum_system=qs)
     worst = 0.0
     single = [np.array([1, 0, 0][:levels], complex)]
     single.append(np.array([1, 1, 0][:levels], complex) / math.sqrt(2))
@@ -480,7 +481,7 @@ def measured_xor(q, frequency: bool, with_probe: bool):
 def test_a_tone_changed_on_the_parity_of_two_outcomes_is_refused(frequency):
     qs = _target(t1_us=30.0)
     with pytest.raises(pulse.UnsupportedError, match="on a branch of a measurement"):
-        pulse.simulate_map(measured_xor, qs.qudits[0], frequency, False, levels=2)
+        _map_of(measured_xor, qs.qudits[0], frequency, False, levels=2)
 
 
 @pulse.kernel
@@ -516,9 +517,17 @@ def many_outcomes(q):
             shift_phase(d.tone, 0.1)
 
 
+def _sampled(program, *args, **options):
+    """A result of *program* whose own simulation follows one shot's
+    branches, for a program of many outcome paths: its map is read as any
+    result's (the map takes no shots or branches)."""
+    return pulse.simulate(program, *args, shots_count=1, seed=0, branches="sampled", **options)
+
+
 def test_past_1024_outcome_paths_a_tone_changed_on_a_branch_is_refused():
+    result = _sampled(many_outcomes, _target().qudits[0], levels=2)
     with pytest.raises(pulse.UnsupportedError, match="more than 1024"):
-        pulse.simulate_map(many_outcomes, _target().qudits[0], levels=2)
+        result.gate_error(pulse.gates.X)
 
 
 @pulse.kernel
@@ -615,8 +624,8 @@ def answer_then_set(q, with_probe: bool):
 
 def test_a_value_known_at_run_time_is_refused_only_where_the_end_tone_needs_it():
     qs = _target(t1_us=30.0)
-    pulse.simulate_map(other_tone_from_an_answer, qs.qudits[0], False, levels=3)
-    pulse.simulate_map(answer_then_set, qs.qudits[0], False, levels=2)
+    _map_of(other_tone_from_an_answer, qs.qudits[0], False, levels=3)
+    _map_of(answer_then_set, qs.qudits[0], False, levels=2)
     assert _probe_check(answer_then_set, qs, 0) < 1e-9
 
 
@@ -633,7 +642,7 @@ def test_a_change_on_a_branch_that_a_later_drive_takes_gets_the_branch_message()
         drive(d, square(40, PI_AMP / 2))
 
     with pytest.raises(pulse.UnsupportedError, match="on a branch of a measurement"):
-        pulse.simulate_map(branch_then_drive, _target().qudits[0], levels=2)
+        _map_of(branch_then_drive, _target().qudits[0], levels=2)
 
 
 @pulse.classical(max_latency_ns=200)
@@ -660,7 +669,7 @@ def answer_on_both_tones(q, with_probe: bool):
 
 def test_an_answer_that_is_the_last_change_of_the_lines_own_tone_is_refused():
     with pytest.raises(pulse.UnsupportedError, match="known only at run time"):
-        pulse.simulate_map(answer_on_both_tones, _target(t1_us=30.0).qudits[0], False, levels=3)
+        _map_of(answer_on_both_tones, _target(t1_us=30.0).qudits[0], False, levels=3)
 
 
 @pulse.kernel
@@ -689,9 +698,10 @@ def test_a_measured_reset_in_every_round_keeps_one_tone():
 def test_a_refusal_comes_before_the_simulations():
     import time
 
+    result = _sampled(many_outcomes, _target().qudits[0], levels=2)
     started = time.perf_counter()
     with pytest.raises(pulse.UnsupportedError, match="more than 1024 paths"):
-        pulse.simulate_map(many_outcomes, _target().qudits[0], levels=2)
+        result.leakage()
     assert time.perf_counter() - started < 2.0
 
 
@@ -775,7 +785,7 @@ def known_change_on_an_answer(q, with_probe: bool):
 )
 def test_a_tone_a_value_known_at_run_time_changes_is_refused(kernel):
     with pytest.raises(pulse.UnsupportedError, match="known only at run time"):
-        pulse.simulate_map(kernel, _target(t1_us=30.0).qudits[0], False, levels=3)
+        _map_of(kernel, _target(t1_us=30.0).qudits[0], False, levels=3)
 
 
 def test_a_value_known_at_run_time_on_the_other_tone_at_the_own_frequency_is_accepted():
@@ -829,7 +839,7 @@ def taken(q):
 
 
 def _batches(monkeypatch):
-    """The sizes of the batches ``simulate_map`` tries (``made``) and of
+    """The sizes of the batches the map tries (``made``) and of
     those the stepper runs (``run``), as they come."""
     from cudaq_pulse.runtime import simulate as simulate_module
 
@@ -855,7 +865,7 @@ def _batches(monkeypatch):
 
 
 def _one_at_a_time(*args, **options):
-    """``simulate_map`` with every batch refused: its states run one by one."""
+    """The map with every batch refused: its states run one by one."""
     from cudaq_pulse.runtime import simulate as simulate_module
 
     def refused(*_, **__):
@@ -863,13 +873,13 @@ def _one_at_a_time(*args, **options):
 
     with pytest.MonkeyPatch.context() as m:
         m.setattr(simulate_module, "_batched", refused)
-        return pulse.simulate_map(*args, **options)
+        return _map_of(*args, **options)
 
 
 def _state_by_state(lowered, levels):
-    """The superoperator of *lowered* as ``simulate_map`` defines it, from
+    """The superoperator of *lowered* as the map defines it, from
     one ``simulate`` of each state, written out here, each on the fixed
-    default step as ``simulate_map`` runs them (``_FIXED_STEPS``)."""
+    default step as the map runs them (``_FIXED_STEPS``)."""
     from cudaq_pulse.runtime import simulate as simulate_module
     from cudaq_pulse.runtime._map import _reference_turns
 
@@ -915,7 +925,7 @@ def test_a_map_evolves_its_states_together_as_it_would_one_at_a_time(levels, mon
     program = drive_pair.lower(qs.qudits[0], qs.qudits[1])
     with monkeypatch.context() as m:
         made, run = _batches(m)
-        together = pulse.simulate_map(program, levels=levels)
+        together = _map_of(program, levels=levels)
     assert made == run == [levels**4]
     alone = _one_at_a_time(program, levels=levels)
     np.testing.assert_allclose(together.superoperator, alone.superoperator, rtol=0, atol=1e-12)
@@ -934,7 +944,7 @@ def test_a_map_of_more_states_than_a_batch_takes_runs_them_in_batches(monkeypatc
     with monkeypatch.context() as m:
         m.setattr(_map, "_MAP_BATCH_BYTES", 5 * _map._COPIES * 16 * 4 * 4)
         made, run = _batches(m)
-        together = pulse.simulate_map(program, levels=2)
+        together = _map_of(program, levels=2)
     assert run == [5, 5, 5, 1]
     alone = _one_at_a_time(program, levels=2)
     np.testing.assert_allclose(together.superoperator, alone.superoperator, rtol=0, atol=1e-12)
@@ -959,7 +969,7 @@ def test_coupled_qudits_idle_as_a_batch_as_they_would_one_at_a_time(monkeypatch)
     with monkeypatch.context() as m:
         m.setattr(_idle.Idle, "advance", counted)
         made, run = _batches(m)
-        together = pulse.simulate_map(program, levels=3)
+        together = _map_of(program, levels=3)
     assert run == [81] and 3 in advanced
     alone = _one_at_a_time(program, levels=3)
     np.testing.assert_allclose(together.superoperator, alone.superoperator, rtol=0, atol=1e-12)
@@ -980,7 +990,7 @@ def test_a_program_the_batch_does_not_take_runs_its_states_one_at_a_time(kernel,
     program = kernel.lower(qs.qudits[0], *args)
     with monkeypatch.context() as m:
         made, run = _batches(m)
-        found = pulse.simulate_map(program, levels=2)
+        found = _map_of(program, levels=2)
     assert made == run == []
     np.testing.assert_allclose(found.superoperator, _state_by_state(program, 2), rtol=0, atol=1e-12)
     batch = simulate_module._Batch(np.eye(2, dtype=complex)[None])
@@ -1000,7 +1010,7 @@ def test_a_batch_its_simulation_refuses_runs_its_states_one_at_a_time(monkeypatc
     with monkeypatch.context() as m:
         m.setattr(simulate_module, "_batch_refused", lambda lowered, backend: False)
         made, run = _batches(m)
-        found = pulse.simulate_map(program, levels=2)
+        found = _map_of(program, levels=2)
     assert run == [] and len(made) == 1
     np.testing.assert_allclose(found.superoperator, _state_by_state(program, 2), rtol=0, atol=1e-12)
 
@@ -1015,14 +1025,14 @@ def test_16_levels_in_all_run_in_batches_and_25_one_at_a_time(monkeypatch):
     size = _map._MAP_BATCH_BYTES // (_map._COPIES * 16 * 16 * 16)
     with monkeypatch.context() as m:
         made, run = _batches(m)
-        together = pulse.simulate_map(program, levels=4)
+        together = _map_of(program, levels=4)
     assert run == [size] * (256 // size) + ([256 % size] if 256 % size else [])
     alone = _one_at_a_time(program, levels=4)
     np.testing.assert_allclose(together.superoperator, alone.superoperator, rtol=0, atol=1e-12)
     short = idle_pair.lower(qs.qudits[0], qs.qudits[1], 4.0)
     with monkeypatch.context() as m:
         made, run = _batches(m)
-        pulse.simulate_map(short, levels=5)
+        _map_of(short, levels=5)
     assert made == run == []
 
 
@@ -1128,7 +1138,7 @@ def _measured_against_one_at_a_time(name, levels, t1_us):
     kernel, args = _MEASURING[name]
     qs = _target(t1_us=t1_us)
     program = kernel.lower(qs.qudits[0], *args)
-    together = pulse.simulate_map(program, levels=levels, quantum_system=qs)
+    together = _map_of(program, levels=levels, quantum_system=qs)
     alone = _one_at_a_time(program, levels=levels, quantum_system=qs)
     np.testing.assert_allclose(together.superoperator, alone.superoperator, rtol=0, atol=1e-9)
     return together
@@ -1153,8 +1163,8 @@ def test_rounds_driven_differently_are_not_one_round_repeated():
     channel repeated (the two maps differ by far more than rounding)."""
     qs = _target(t1_us=30.0)
     q = qs.qudits[0]
-    varied = pulse.simulate_map(unread_rounds_each_driven_differently, q, 4, levels=2)
-    repeated = pulse.simulate_map(unread_rounds, q, 4, levels=2)
+    varied = _map_of(unread_rounds_each_driven_differently, q, 4, levels=2)
+    repeated = _map_of(unread_rounds, q, 4, levels=2)
     assert np.abs(varied.superoperator - repeated.superoperator).max() > 1e-2
     alone = _one_at_a_time(unread_rounds_each_driven_differently, q, 4, levels=2)
     np.testing.assert_allclose(varied.superoperator, alone.superoperator, rtol=0, atol=1e-9)
@@ -1168,10 +1178,11 @@ def test_a_first_outcome_read_after_a_second_readout_keeps_its_arms_apart_until_
     issue)."""
     qs = _target(t1_us=30.0)
     program = first_outcome_read_after_the_second_readout.lower(qs.qudits[0])
+    result = pulse.simulate(program, levels=2)
     with monkeypatch.context() as m:
         made, run = _batches(m)
         sizes = _evolves(m)
-        found = pulse.simulate_map(program, levels=2)
+        found = result._process_map()
     assert made == run == [4]
     # To the first readout; each arm to the second; each arm through its end.
     assert sizes == [4] * 5
@@ -1185,10 +1196,11 @@ def test_unread_outcomes_are_summed_where_they_are_measured(monkeypatch):
     qs = _target(t1_us=30.0)
     for rounds in (1, 6):
         program = unread_rounds.lower(qs.qudits[0], rounds)
+        result = pulse.simulate(program, levels=2)
         with monkeypatch.context() as m:
             made, run = _batches(m)
             sizes = _evolves(m)
-            pulse.simulate_map(program, levels=2)
+            result._process_map()
         assert made == run == [4]
         assert sizes == [4] * rounds
 
@@ -1198,9 +1210,10 @@ def test_a_measured_if_is_summed_once_its_arms_have_ended(monkeypatch):
     qs = _target(t1_us=30.0)
     for rounds in (1, 5):
         program = reset_rounds.lower(qs.qudits[0], rounds, False)
+        result = pulse.simulate(program, levels=2)
         with monkeypatch.context() as m:
             sizes = _evolves(m)
-            pulse.simulate_map(program, levels=2)
+            result._process_map()
         assert sizes == [4] * (2 * rounds + 1)
 
 
@@ -1210,9 +1223,10 @@ def test_arms_that_a_later_read_may_tell_apart_stay_apart_to_the_end(monkeypatch
     as the map of one state at a time sums its branches."""
     qs = _target(t1_us=30.0)
     program = a_drive_on_both_outcomes.lower(qs.qudits[0])
+    result = pulse.simulate(program, levels=2)
     with monkeypatch.context() as m:
         sizes = _evolves(m)
-        found = pulse.simulate_map(program, levels=2)
+        found = result._process_map()
     assert sizes == [4] * 6
     alone = _one_at_a_time(program, levels=2)
     np.testing.assert_allclose(found.superoperator, alone.superoperator, rtol=0, atol=1e-9)
@@ -1224,10 +1238,47 @@ def test_arms_that_change_a_tone_are_not_summed_before_the_end(monkeypatch):
     the arms run apart to the end."""
     qs = _target(t1_us=30.0)
     program = the_same_phase_change_on_both_arms.lower(qs.qudits[0])
+    result = pulse.simulate(program, levels=2)
     with monkeypatch.context() as m:
         sizes = _evolves(m)
-        pulse.simulate_map(program, levels=2)
+        result._process_map()
     assert sizes == [4] * 3
+
+
+@pulse.kernel
+def swept_reset_round(q, amp: float):
+    d, r = get_drive_line(q), get_readout_line(q)
+    drive(d, square(40, amp))
+    sync(d, r)
+    m = readout(r, square(40, 0.05))
+    sync(d, r)
+    if m:
+        drive(d, square(40, PI_AMP))
+
+
+def test_sweep_of_a_measuring_program_reads_process_figures_as_channels(monkeypatch):
+    """A parameter sweep of a measuring kernel reads gate_error, leakage and
+    pauli_error through batched channel simulation, matching each member's
+    single-state process map."""
+    qs = _target(t1_us=30.0)
+    q = qs.qudits[0]
+    amps = [PI_AMP / 3, PI_AMP / 2, PI_AMP]
+    sweep = pulse.simulate(swept_reset_round, q, amps, levels=2)
+    with monkeypatch.context() as m:
+        made, run = _batches(m)
+        sizes = _evolves(m)
+        errors = sweep.gate_error(I2)
+        leaks = sweep.leakage()
+        paulis = sweep.pauli_error(I2)
+    assert made == run == [4] * len(amps)
+    assert sizes == [4] * (3 * len(amps))
+    for i, amp in enumerate(amps):
+        alone = _one_at_a_time(swept_reset_round, q, amp, levels=2)
+        assert errors[i] == pytest.approx(alone.gate_error(I2), abs=1e-9)
+        assert leaks[i] == pytest.approx(alone.leakage(), abs=1e-9)
+        alone_p = alone.pauli_error(I2)
+        for label in ("X", "Y", "Z"):
+            assert paulis[label][i] == pytest.approx(alone_p[label], abs=1e-9)
 
 
 @pytest.mark.level2
@@ -1245,8 +1296,11 @@ def test_a_loop_of_measured_rounds_builds_in_time_linear_in_its_rounds(kernel):
         program = kernel.lower(qs.qudits[0], *args)
         best = math.inf
         for _ in range(3):
+            result = pulse.simulate(
+                program, levels=3, quantum_system=qs, branches="sampled", shots_count=1
+            )
             started = time.perf_counter()
-            pulse.simulate_map(program, levels=3, quantum_system=qs)
+            result._process_map()
             best = min(best, time.perf_counter() - started)
         return best
 

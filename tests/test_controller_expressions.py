@@ -443,7 +443,7 @@ def test_a_controller_clock_converts_a_length_that_names_terms():
         assert evaluate_expression(expression, answers={answer: [0.0, n]}) == cycles
 
 
-def test_a_length_on_a_controller_clock_nests_three_terms_more_at_most():
+def test_a_length_on_a_controller_clock_nests_six_terms_more_at_most():
     machine = ControlSystem(controllers=[Controller(clock_ghz=2.0, cycles_per_timestep=4)])
     deepest = 0
     for depth in (10, *range(56, 68), 300):
@@ -453,9 +453,12 @@ def test_a_length_on_a_controller_clock_nests_three_terms_more_at_most():
         expression = _value(lowered.export_to_controller())
         assert expression["op"] == "controller_cycles"
         assert _nesting(plain) <= _NESTED
-        # Its bounds and the conversion are terms over the length.
-        assert _nesting(plain) <= _nesting(expression) <= _nesting(plain) + 3
+        # Its rounding up to a whole timestep (add, floor_div, mul), its
+        # bounds and the conversion are terms over the length.
+        assert _nesting(plain) <= _nesting(expression) <= _nesting(plain) + 6
         deepest = max(deepest, _nesting(expression))
+    # The deepest expression stays three over the limit, as before the
+    # rounding.
     assert deepest == _NESTED + 3
 
 

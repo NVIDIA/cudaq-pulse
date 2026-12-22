@@ -236,8 +236,8 @@ detuning (0.024 ns for a pair 2.1 GHz apart, where 0.05 ns drifts by about
 in its frame (0.015 ns for a transmon with 6 levels and a 330 MHz
 anharmonicity, whose levels spread over 3.3 GHz). Without a ``dt_ns``, the
 CPU backend steps a register of more than 4 levels in all adaptively where
-that costs less, from that step up; the GPU backend and ``simulate_map``
-keep it. Adaptive steps follow the state, so a small change of a parameter
+that costs less, from that step up; the GPU backend and the
+result's ``gate_error``, ``leakage`` and ``pauli_error`` keep it. Adaptive steps follow the state, so a small change of a parameter
 may move a result by about 1e-10 on top of its effect: pass ``dt_ns`` for
 finite differences. A
 ``dt_ns`` you pass that takes fewer than 20 steps per period of the fastest

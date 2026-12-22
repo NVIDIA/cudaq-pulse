@@ -31,6 +31,7 @@ from .controller import (
     _native_clock,
     _peak_amplitude,
     _pulse_length,
+    _returns_on,
     _sample_rates,
     _samples_per_own_cycle,
     _windows_known,
@@ -717,6 +718,19 @@ _Item = tuple[Any, int, tuple[Any, ...], int, int, tuple[int, ...]]
 _EARLIER, _BEFORE = -(1 << 60), -(1 << 40)
 
 
+class _Walk(_Pairs):
+    """``_Pairs`` that notes the two events it pairs next (``at``),
+    which ``_run_time_spacing.rolled``'s spacing reads."""
+
+    at: tuple[Any, Any] = ((), ())
+
+    def apart(self, a: _At, b: _At) -> bool:
+        if super().apart(a, b):
+            return True
+        self.at = (a, b)
+        return False
+
+
 class _Group:
     """Loops of one period that run beside each other, in step: copy c of
     the group is copy ``base`` + c of each of ``members``, which are (loop,
@@ -1377,6 +1391,14 @@ def parts(
             f"; the controller needs exactly {issue} or at least {gap}",
         )
 
+    if lowered.classical and limits.min_idle_cycles > 1:
+        # A wait whose length a run gives can start two operations of a
+        # line further apart than the lowest lengths do.
+        from ._run_time_spacing import rolled
+
+        found.extend(
+            rolled(lowered, events, chains, timed, on_lines, lines, own, budget, issue, gap)
+        )
     for line in on_lines:
         items = _keep(timed, lambda i: events[i]["line"] == line)  # noqa: B023
         found.extend(
@@ -1485,7 +1507,19 @@ def parts(
             # probe with windows has their cycles in its place; one whose
             # windows are not known waits for the call's values, or is
             # refused.
-            held_by = [(_lease(e) or e) if e["kind"] == "probe" else e for e in events]
+            late = None
+            if _returns_on(limits):
+                from ._acquire_offsets import lease_cycles
+
+                ghz = lowered.quantum_system.clock_ghz if own is None else own.clock_ghz
+                late = lease_cycles(limits, None, ghz, lowered)
+            if late:
+                held_by = [
+                    (_lease(e, late.get(e["qudit"], 0)) or e) if e["kind"] == "probe" else e
+                    for e in events
+                ]
+            else:
+                held_by = [(_lease(e) or e) if e["kind"] == "probe" else e for e in events]
 
             def placed_at_run_time(i: int) -> _Text | None:
                 e = events[i]

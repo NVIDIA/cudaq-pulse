@@ -885,10 +885,12 @@ _OTHER_FILES = (
 #: The tests of those files in two parts, each a case of its own, so that
 #: CI's shards run them side by side. Each part is pytest's arguments and
 #: what it finds at least: programs with a tree of their own in a whole tree
-#: (252 and 199 when written), programs made by the tests that run no
-#: example script (43 and 199, in a whole tree and in a wheel's copy of the
-#: tests alike), and node kinds; together at least 300 programs and every
-#: kind of node a tree has. A wheel's copy holds only the examples
+#: (252 and 199 when written; 182 for the first once the examples swept
+#: their waits and durations as float values, one program for every value),
+#: programs made by the tests that run no example script (43 and 199, in a
+#: whole tree and in a wheel's copy of the tests alike), and node kinds;
+#: together at least 300 programs and every kind of node a tree has. A
+#: wheel's copy holds only the examples
 #: test-sources lists, so it is held to the second count alone. The structured export of the
 #: flux CZ example is left out: its programs all hold a coupling line, which
 #: the Recorder passes over, and it took 500 to 860 s of the 600 to 960.
@@ -900,7 +902,7 @@ _FLUX_CZ = (
 _PARTS = {
     "structured": (
         (_OTHER_FILES[0], f"--deselect={_FLUX_CZ}"),
-        250,
+        175,
         40,
         {"for", "if", "sync", "submit", "answer", "wait", "shift_phase"},
     ),

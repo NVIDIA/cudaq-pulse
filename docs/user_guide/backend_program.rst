@@ -58,6 +58,8 @@ program whose qudits are bound per call), or ``None`` when the controller
 states none for that qudit. The windows of one probe are one acquisition on that detector: it is
 held from the first window's start to the last window's end, gaps between
 windows included, and ``detector_recovery_cycles`` follows the last window.
+A window starts where ``window_start_cycles`` says: its readout line's
+``return_delay_ns`` for its qudit after its offset.
 The controller check refuses a readout or acquisition that starts while
 another holds the same detector.
 
@@ -71,7 +73,8 @@ another holds the same detector.
        weights sampled at sample midpoints."""
        for window in program.detail().acquisitions:
            weights = sample_waveform(window.weights, window.window_cycles, at=0.5)
-           # The start is the probe's start plus the offset.
+           # The start is the probe's start plus the offset, plus the
+           # return delay of the probe's qudit on its readout line.
            yield (
                window.probe.line,
                window.window_start_cycles,
@@ -158,8 +161,8 @@ another, lists each group's rounds in turn (see ``loop`` events below).
 A kernel with list or qudit parameters compiles once for every call, and
 its export says what each call binds: ``program_id`` is the same for every
 call of that compile, and ``symbols`` lists the call's values, each with
-its ``symbol``, ``kind`` and ``value``: a float parameter or element
-(``"float"``), a runtime qudit's slot (``"slot"``, ``s0``, the carrier
+its ``symbol``, ``kind`` and ``value``: a float parameter (``"float"``) or
+list element (``"vector"``), a runtime qudit's slot (``"slot"``, ``s0``, the carrier
 bound), and the native frequencies of the slot's lines (``"frequency"``):
 ``s0.f01``, the frequency its 0-1 drive tone plays at (its
 ``dressed_frequency_hz``, as above), for a drive line, and ``s0.f_ro``, the
@@ -167,7 +170,9 @@ bound), and the native frequencies of the slot's lines (``"frequency"``):
 line. Each event names in its ``symbols`` the slot of its line
 (``qudit``) and, by field (``frequency_hz``, ``phase_rad``,
 ``waveform``), the symbols its value depends on; a tone on a slot's line
-depends on that line's native frequency. Each event has:
+depends on that line's native frequency, and a detuned tone's phase on
+every float that sets the length of a wait, which can move the
+``start_cycles`` of any event. Each event has:
 
 ``index``, ``kind``
     Its position in ``events`` and one of ``"drive"``, ``"readout"``,
@@ -478,8 +483,11 @@ complement and floats IEEE 754 binary64, rounded to nearest, ties to even.
 ``controller_cycles``
     A length of ``a`` program cycles in the controller's cycles, ``a *
     num / den``, with ``num``, ``den`` and ``timestep`` beside ``of`` (see
-    :ref:`Clocks <control-systems-clocks>`); the controller fails the run when ``a`` is
-    not a whole number of timesteps.
+    :ref:`Clocks <control-systems-clocks>`); the controller fails the run
+    when ``a`` is not a whole number of timesteps. A length from an answer
+    always is: the frontend writes its rounding up to a whole timestep of
+    the program, ``T`` cycles (a multiple of every line's timestep), into
+    ``a`` as ``mul(floor_div(add(n, T - 1), T), T)``.
 
 A frontend computes an integer answer used as a time in floats, so
 ``wait(d, n + 4)`` is ``to_int(add(add(to_float(n), 4), 0.5))``. Whether

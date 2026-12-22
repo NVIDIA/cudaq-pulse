@@ -53,6 +53,8 @@ _WORDS = {
     "parameter_drift_seed": "Drift(laws, seed=...)",
     "parameter_drift_time": "the age passed to drift(qs, age)",
     "RUNTIME_FRAME_UPDATE": "RUNTIME_FREQUENCY and RUNTIME_PHASE",
+    "simulate_map": "simulate(...).gate_error(gate), .leakage() and .pauli_error(gate)",
+    "KernelMap": "simulate(...).gate_error(gate), .leakage() and .pauli_error(gate)",
 }
 _PATTERNS = [
     (re.compile(rf"(?<![\w-]){re.escape(old)}(?![\w-])"), old, new) for old, new in _WORDS.items()

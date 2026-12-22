@@ -756,8 +756,10 @@ class ClassicalFunction[**P, R]:
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         # A subclass of one's own answers by its latency mode, as a
-        # ClassicalFunction does by its class (_TimedFunction), unless it
-        # has a submit() of its own, its parent's or a mixin's.
+        # ClassicalFunction does by its class (_TimedFunction), unless it has
+        # a submit() of its own, its parent's or a mixin's. A kernel takes
+        # the submit() a class reaches as a request if it is one of
+        # _REQUEST_SUBMITS, and refuses any other (kernel._classical).
         super().__init_subclass__(**kwargs)
         if cls.submit is ClassicalFunction.__dict__["submit"]:
             from ._timed import _submit_by_mode
@@ -832,15 +834,19 @@ class ClassicalFunction[**P, R]:
                 f"{name}: timeout_ns goes with latency_mode='timeout' (or pass "
                 "timeout to result() at the call)"
             )
-        if timeout_ns is not None and not timeout_ns > 0:
-            raise InvalidValueError(f"{name}: timeout_ns must be positive, got {timeout_ns!r}")
+        if timeout_ns is not None and not (timeout_ns > 0 and math.isfinite(timeout_ns)):
+            raise InvalidValueError(
+                f"{name}: timeout_ns must be positive and finite, got {timeout_ns!r}"
+            )
         self.latency_mode = latency_mode
         self.timeout_ns = None if timeout_ns is None else float(timeout_ns)
         if submit not in _SUBMIT_POLICIES:
             raise InvalidValueError(f"{name}: submit must be 'eager' or 'lazy', got {submit!r}")
         self.submit_policy = submit
-        if deadline_ns is not None and not deadline_ns > 0:
-            raise InvalidValueError(f"{name}: deadline_ns must be positive, got {deadline_ns!r}")
+        if deadline_ns is not None and not (deadline_ns > 0 and math.isfinite(deadline_ns)):
+            raise InvalidValueError(
+                f"{name}: deadline_ns must be positive and finite, got {deadline_ns!r}"
+            )
         self.deadline_ns = None if deadline_ns is None else float(deadline_ns)
         if reaction_deadline_ns is not None and not (
             isinstance(reaction_deadline_ns, (int, float))
@@ -901,7 +907,7 @@ class ClassicalFunction[**P, R]:
                 from ._timed import _TimedFunction
 
                 self.__class__ = _TimedFunction
-        elif self.__class__ is not ClassicalFunction and self.__class__ in _CLASSES:
+        elif self.__class__ is _TIMED:
             self.__class__ = ClassicalFunction
 
     # A function of one schema given as wire types, for the functions
@@ -951,10 +957,6 @@ class ClassicalFunction[**P, R]:
         if kwargs:
             self(*args, **kwargs)
         return Answer(self(*args))  # type: ignore[call-arg]
-
-    # The submit() a kernel takes as a request, asked of a method's class by
-    # the tracer (kernel._emitter) for the classes in _CLASSES.
-    _kernel_submit = submit
 
     def specialize(self, **lengths: int) -> ClassicalFunction[P, R]:
         """The version of this function for list parameters of *lengths*
@@ -1350,9 +1352,15 @@ class Answer:
         return f"<Answer {self._value!r}>"
 
 
-# The classes of a classical function, by exact type: this one, and
-# classical._timed's once it is loaded.
+# The library's classes of a classical function, by exact type: this one,
+# and classical._timed's once it is loaded. A subclass of one's own is not
+# held here (nor anywhere), so it can be freed.
 _CLASSES: set[type] = {ClassicalFunction}
+# The submit()s a kernel takes as a request: this class's, and the ones
+# classical._timed gives a timed function and a subclass of one's own.
+_REQUEST_SUBMITS: set[Any] = {ClassicalFunction.__dict__["submit"]}
+# classical._timed's class, once it is loaded.
+_TIMED: type | None = None
 # The classes whose attributes a trace does not keep: these and the ones
 # the tracer adds to this same set when it loads (kernel._emitter).
 _ATTRIBUTES_NOT_KEPT: set[type] = {ClassicalFunction}

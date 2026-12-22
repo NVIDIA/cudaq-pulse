@@ -249,7 +249,7 @@ and phase correction of it is a named value of the pair:
    ['cz']
 
 :doc:`tutorials/flux_cz` loads it on X2 and D4, sets its phase
-corrections, and reads its error as a ``CZ`` from ``pulse.simulate_map``,
+corrections, and reads its error as a ``CZ`` from the simulation's ``gate_error``,
 with the qudits' decay and without it.
 
 One check of the surface code

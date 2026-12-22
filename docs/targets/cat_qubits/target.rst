@@ -394,8 +394,9 @@ or, after the tone has turned by pi, brings the storage back to empty:
 
 
    number = np.diag(np.arange(40.0))
-   for turn in (0.0, math.pi):
-       rho = pulse.simulate(there_and_back, storage, turn, levels={0: 40}).density_matrix
+   turns = np.array([0.0, math.pi])  # an array sweeps turn: one call
+   pushed = pulse.simulate(there_and_back, storage, turns, levels={0: 40})
+   for turn, rho in zip(turns, pushed.density_matrix):
        photons = abs(np.real(np.trace(rho @ number)))
        print(f"turned by {turn:.3f}: {photons:.4f} photons")
 

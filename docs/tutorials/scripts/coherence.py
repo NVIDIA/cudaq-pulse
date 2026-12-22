@@ -51,12 +51,10 @@ def t1(qudit, wait_ns: float):
 
 
 waits = np.linspace(0, 60_000, 7)
-populations = []
+populations = pulse.simulate(t1, qubit, waits).level_population(1)
 
 print("wait (µs)  excited")
-for wait_ns in waits:
-    excited = pulse.simulate(t1, qubit, wait_ns).level_population(1)
-    populations.append(excited)
+for wait_ns, excited in zip(waits, populations):
     print(f"{wait_ns / 1000:9.0f}  {excited:.3f}")
 print("compilations:", t1.cache_info().compiled)
 
@@ -73,7 +71,7 @@ print("compilations:", t1.cache_info().compiled)
 
 
 # %% Fit T1
-excess = np.array(populations) - d1.thermal_population
+excess = populations - d1.thermal_population
 slope, intercept = np.polyfit(waits, np.log(excess), 1)
 fitted_t1_us = -1 / slope / 1000
 print(f"fitted T1: {fitted_t1_us:.1f} µs")
@@ -85,11 +83,8 @@ print(f"fitted T1: {fitted_t1_us:.1f} µs")
 leaked = pulse.simulate(t1, qubit, 20_000.0).level_population(2)
 print(f"level 2 after 20 µs:   {leaked:.3f}")
 
-two_level = []
-for wait_ns in waits:
-    result = pulse.simulate(t1, qubit, wait_ns, levels=2)
-    two_level.append(result.level_population(1))
-excess = np.array(two_level) - d1.thermal_population
+two_level = pulse.simulate(t1, qubit, waits, levels=2).level_population(1)
+excess = two_level - d1.thermal_population
 slope, intercept = np.polyfit(waits, np.log(excess), 1)
 print(f"fitted T1, two levels: {-1 / slope / 1000:.1f} µs")
 
@@ -115,10 +110,7 @@ def ramsey(qudit, tau_ns: float):
 
 
 taus = np.linspace(0, 4_000, 41)
-fringes = []
-for tau_ns in taus:
-    result = pulse.simulate(ramsey, qubit, tau_ns)
-    fringes.append(result.level_population(1))
+fringes = pulse.simulate(ramsey, qubit, taus).level_population(1)
 
 # The first revival lies between the 5th and the 15th wait.
 first_peak = 5 + int(np.argmax(fringes[5:15]))
@@ -147,10 +139,9 @@ def echo(qudit, tau_ns: float):
     return readout(readout_line, measurement)
 
 
+echoed = pulse.simulate(echo, qubit, taus[::5]).level_population(1)
 print("wait (ns)  excited")
-for tau_ns in taus[::5]:
-    result = pulse.simulate(echo, qubit, tau_ns)
-    excited = result.level_population(1)
+for tau_ns, excited in zip(taus[::5], echoed):
     print(f"{tau_ns:9.0f}  {excited:.3f}")
 
 # Prints:
@@ -194,15 +185,15 @@ def detuned(
     return readout(readout_line, measurement)
 
 
+detunings = np.array([0.0, 100e3, 250e3, 400e3, 1e6])
+plain, refocused = (
+    pulse.simulate(detuned, qubit, 2000.0, detunings, refocus, 1)
+    .level_population(1)
+    for refocus in (0, 1)
+)
 print("detuning (kHz)  no echo   echo")
-for detuning_hz in (0.0, 100e3, 250e3, 400e3, 1e6):
-    excited = []
-    for refocus in (0, 1):
-        result = pulse.simulate(
-            detuned, qubit, 2000.0, detuning_hz, refocus, 1
-        )
-        excited.append(result.level_population(1))
-    print(f"{detuning_hz / 1e3:14.0f}  {excited[0]:7.3f}  {excited[1]:.3f}")
+for detuning_hz, a, b in zip(detunings, plain, refocused):
+    print(f"{detuning_hz / 1e3:14.0f}  {a:7.3f}  {b:.3f}")
 
 # Prints:
 #   detuning (kHz)  no echo   echo
@@ -215,15 +206,12 @@ for detuning_hz in (0.0, 100e3, 250e3, 400e3, 1e6):
 
 # %% Fit the echo's T2
 def echo_t2_us(**options):
-    contrast = []
-    for tau_ns in waits:
-        ends = []
-        for last in (-1, 1):
-            result = pulse.simulate(
-                detuned, qubit, tau_ns, 0.0, 1, last, **options
-            )
-            ends.append(result.level_population(1))
-        contrast.append(ends[0] - ends[1])
+    minus, plus = (
+        pulse.simulate(detuned, qubit, waits, 0.0, 1, last, **options)
+        .level_population(1)
+        for last in (-1, 1)
+    )
+    contrast = minus - plus
     slope, intercept = np.polyfit(waits, np.log(contrast), 1)
     return -1 / slope / 1000
 
@@ -246,11 +234,12 @@ def x_gate(qubit):
     drive(drive_line, drive_line.get_calibration(pulse.gates.X))
 
 
-x_map = pulse.simulate_map(x_gate, qubit)
+x_result = pulse.simulate(x_gate, qubit)
 print(
-    f"error {x_map.error(pulse.gates.X):.2e}, leakage {x_map.leakage():.2e}"
+    f"error {x_result.gate_error(pulse.gates.X):.2e}, "
+    f"leakage {x_result.leakage():.2e}"
 )
-for label, p in x_map.pauli_error(pulse.gates.X).items():
+for label, p in x_result.pauli_error(pulse.gates.X).items():
     print(f"{label}: {p:.2e}")
 
 # Prints:
@@ -273,16 +262,14 @@ plus = np.array([1, 1, 0]) / np.sqrt(2)
 reported = pulse.simulate(
     idle, qubit, initial_state=plus, quantum_system=moved
 )
-seen = pulse.simulate_map(idle, qubit, quantum_system=moved)(plus)
-for name, rho in (
-    ("as simulate reports it", reported.density_matrix),
-    ("seen from the tone", seen),
-):
-    print(f"{name}: {round(np.angle(rho[0, 1]), 3) + 0.0:+.3f} rad")
-x_moved = pulse.simulate_map(x_gate, qubit, quantum_system=moved)
-print(f"X at +100 kHz: error {x_moved.error(pulse.gates.X):.2e}")
+phase = np.angle(reported.density_matrix[0, 1])
+print(f"as simulate reports it: {round(phase, 3) + 0.0:+.3f} rad")
+waited = pulse.simulate(idle, qubit, quantum_system=moved)
+print(f"the wait against the identity: error {waited.gate_error(np.eye(2)):.2e}")
+x_moved = pulse.simulate(x_gate, qubit, quantum_system=moved)
+print(f"X at +100 kHz: error {x_moved.gate_error(pulse.gates.X):.2e}")
 
 # Prints:
 #   as simulate reports it: +0.000 rad
-#   seen from the tone: +0.628 rad
+#   the wait against the identity: error 7.75e-02
 #   X at +100 kHz: error 7.79e-04

@@ -9,8 +9,7 @@
 #   test_a_test_whose_value_is_used_stays_an_if_in_a_last_statement
 #   test_a_helper_s_returned_conditional_expression_stays_an_if_and_its_statement_is_settled
 #   test_a_name_the_loop_s_body_rebinds_is_tested_in_every_round
-#   test_no_fact_crosses_into_a_loop_kept_as_one_body
-#   test_no_fact_crosses_into_a_kept_loop_for_a_number_either
+#   test_an_arm_settles_a_test_in_a_kept_loop_whose_body_does_not_bind_it
 #   test_a_test_in_a_kept_loop_s_body_settles_the_tests_inside_its_arms
 #   test_what_was_made_before_a_loop_is_what_it_was_in_every_round
 #   test_two_names_of_a_result_that_a_loop_s_body_rebinds_are_two_values
@@ -19,7 +18,7 @@
 #   test_simulation_of_a_kept_loop_is_that_of_the_loop_written_out
 #   test_a_loop_after_a_settled_test_is_checked_in_a_kernel_without_a_readout
 #   test_the_python_object_builder_traces_the_same_ifs
-#   test_the_python_object_builder_knows_each_arm_s_truth_and_no_loop_s
+#   test_the_python_object_builder_knows_each_arm_s_truth_in_loops_too
 # A list of op kinds is printed one kind a line.
 
 import math
@@ -572,7 +571,8 @@ for name, source in _REBOUND_IN_A_LOOP.items():
     case(f"rebound_{slug(name)}", _compile(source).mlir())
     case(f"rebound_{slug(name)}_written_out", _compile(source, unroll_threshold=10**6).mlir())
 
-# test_no_fact_crosses_into_a_loop_kept_as_one_body
+# test_an_arm_settles_a_test_in_a_kept_loop_whose_body_does_not_bind_it
+# (not rebound: the arm settles the test in the body)
 text = _compile(
     _HEAD
     + "    if m0:\n        for i in range(3):\n"
@@ -584,7 +584,8 @@ text = _compile(
 case("one_body", text)
 case("one_body_ifs", text)
 
-# test_no_fact_crosses_into_a_kept_loop_for_a_number_either
+# test_an_arm_settles_a_test_in_a_kept_loop_whose_body_does_not_bind_it
+# (a number: the arm settles m0, the test is of m1 alone)
 text = _compile(
     _HEAD
     + "    lo = 1 if m0 else 0\n    hi = 2 if m1 else 0\n"
@@ -595,6 +596,41 @@ text = _compile(
     + _again("m2", _P3)
 ).mlir()
 case("a_number", text)
+
+# test_an_arm_settles_a_test_in_a_kept_loop_whose_body_does_not_bind_it
+# (an else arm, loops of loops, and a body that binds the name on every
+# path or on some: kept, then written out)
+_IN_ARM = "    if m0:\n        for i in range(3):\n"
+_ACROSS = {
+    "else_arm": _HEAD
+    + "    if m0:\n        pass\n    else:\n        for i in range(3):\n"
+    + _P3
+    + "if m0:\n"
+    + _drive(1, _P4)
+    + _P3
+    + "else:\n"
+    + _drive(2, _P4)
+    + _again("m1", _P3),
+    "nested": _HEAD
+    + "    if m0:\n        for i in range(2):\n            for j in range(2):\n"
+    + _P4
+    + "if m0:\n"
+    + _drive(1, _P5)
+    + _again("m1", _P4),
+    "rebound": _HEAD + _IN_ARM + _P3 + "if m0:\n" + _drive(1, _P4) + _again("m0", _P3),
+    "rebound_on_some_paths": _HEAD
+    + _IN_ARM
+    + _P3
+    + "if m0:\n"
+    + _drive(1, _P4)
+    + _P3
+    + "if m1:\n"
+    + _again("m0", _P4)
+    + _again("m2", _P3),
+}
+for name, source in _ACROSS.items():
+    case(f"across_{name}", _compile(source).mlir())
+    case(f"across_{name}_written_out", _compile(source, unroll_threshold=10**6).mlir())
 
 # test_a_test_in_a_kept_loop_s_body_settles_the_tests_inside_its_arms
 text = _compile(
@@ -703,7 +739,9 @@ case("same_ifs", kinds)
 case("same_ifs_drives", kinds)
 
 
-# test_the_python_object_builder_knows_each_arm_s_truth_and_no_loop_s
+# test_the_python_object_builder_knows_each_arm_s_truth_in_loops_too
+# (the first loop rebinds m0 and tests it; the second does not, and
+# the else arm settles its test)
 def k(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -854,12 +892,52 @@ case("each_arm_drives", kinds)
 # CHECK: scf.for
 
 # CHECK-LABEL: // CASE: one_body_ifs{{$}}
-# CHECK-COUNT-2: scf.if
+# CHECK-COUNT-1: scf.if
 # CHECK-NOT: scf.if
 
 # CHECK-LABEL: // CASE: a_number{{$}}
 # CHECK: scf.for
+# CHECK-COUNT-1: scf.if
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_else_arm{{$}}
+# CHECK-COUNT-1: scf.if
+# CHECK-NOT: scf.if
+# CHECK: scf.for
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_else_arm_written_out{{$}}
+# CHECK-COUNT-1: scf.if
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_nested{{$}}
+# CHECK-COUNT-1: scf.if
+# CHECK-NOT: scf.if
+# CHECK: scf.for
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_nested_written_out{{$}}
+# CHECK-COUNT-1: scf.if
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_rebound{{$}}
+# CHECK: scf.if
+# CHECK: scf.for
+# CHECK-COUNT-1: scf.if
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_rebound_written_out{{$}}
+# CHECK-COUNT-3: scf.if
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_rebound_on_some_paths{{$}}
+# CHECK: scf.if
+# CHECK: scf.for
 # CHECK-COUNT-2: scf.if
+# CHECK-NOT: scf.if
+
+# CHECK-LABEL: // CASE: across_rebound_on_some_paths_written_out{{$}}
+# CHECK-COUNT-6: scf.if
 # CHECK-NOT: scf.if
 
 # CHECK-LABEL: // CASE: inside_its_arms{{$}}
@@ -1045,9 +1123,9 @@ case("each_arm_drives", kinds)
 # CHECK-NOT: {{^}}scf.for{{$}}
 
 # CHECK-LABEL: // CASE: each_arm_ifs{{$}}
-# CHECK-COUNT-3: {{^}}scf.if{{$}}
+# CHECK-COUNT-2: {{^}}scf.if{{$}}
 # CHECK-NOT: {{^}}scf.if{{$}}
 
 # CHECK-LABEL: // CASE: each_arm_drives{{$}}
-# CHECK-COUNT-7: {{^}}pulse.drive{{$}}
+# CHECK-COUNT-6: {{^}}pulse.drive{{$}}
 # CHECK-NOT: {{^}}pulse.drive{{$}}

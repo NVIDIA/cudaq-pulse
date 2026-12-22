@@ -157,8 +157,8 @@ def pair(distance_um: float):
 
 
 @pulse.kernel
-def global_laser(atoms, duration):
-    drive(get_drive_line(*atoms), square(duration, 1.0))
+def global_laser(atoms, duration_ns: float):
+    drive(get_drive_line(*atoms), square(duration_ns * pulse.ns, 1.0))
 
 
 print(
@@ -191,7 +191,7 @@ collective_pi_ns = round(math.pi / (math.sqrt(2) * SCALE))
 for distance in (5.0, 20.0):
     system = pair(distance)
     result = pulse.simulate(
-        global_laser, system.qudits[0:2], collective_pi_ns * pulse.ns
+        global_laser, system.qudits[0:2], float(collective_pi_ns)
     )
     simulated = np.real(np.diag(result.density_matrix))
     assert np.allclose(
@@ -212,13 +212,12 @@ for distance in (5.0, 20.0):
 # %% A Ramsey sequence sees it
 # The blockaded pair oscillates sqrt(2) faster than one atom
 system = pair(5.0)
-durations = np.arange(20, 1201, 20)
-one = []
-for t in durations:
-    rho = pulse.simulate(
-        global_laser, system.qudits[0:2], int(t) * pulse.ns
-    ).density_matrix
-    one.append(rho[1, 1].real + rho[2, 2].real)
+durations = np.arange(20.0, 1201.0, 20.0)
+# An array of durations sweeps duration_ns: one call, 60 simulations.
+rho = pulse.simulate(
+    global_laser, system.qudits[0:2], durations
+).density_matrix
+one = rho[:, 1, 1].real + rho[:, 2, 2].real
 rates = np.linspace(1.2, 1.6, 4001) * SCALE
 misfit = [
     np.sum((np.sin(r * durations / 2) ** 2 - one) ** 2) for r in rates

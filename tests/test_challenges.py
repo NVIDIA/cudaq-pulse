@@ -183,6 +183,28 @@ def test_the_benchmark_refuses_waits_and_estimates_without_pulses(tmp_path):
     assert "INVALID" in output and "at least 2 sequences and 20 pulses" in output, output
 
 
+def test_the_benchmark_plays_a_sequence_of_a_thousand_pulses(tmp_path):
+    # Compiling a long trace loads modules a short one does not; the scorer replays the
+    # sequence itself after it stops loading modules, so it must have loaded them before.
+    long = tmp_path / "long.py"
+    long.write_text(
+        "import cudaq_pulse as pulse\n"
+        "@pulse.kernel\n"
+        "def train(qudit, count: int):\n"
+        "    line = get_drive_line(qudit)\n"
+        "    x90 = line.get_calibration(pulse.gates.X90)\n"
+        "    for _ in range(count):\n"
+        "        drive(line, x90)\n"
+        "def error_per_gate(lab, seed):\n"
+        "    lab.run(train, lab.qubit, 4)\n"
+        "    lab.run(train, lab.qubit, 1000)\n"
+        "    return 6.5e-4\n"
+    )
+    output = _score("benchmark_it_yourself", long, "2026")
+    assert "INVALID" not in output, output
+    assert "sequences=2 pulses=1004" in output, output
+
+
 # The three challenges below score what a kernel plays, as their second process reports it. A
 # cheat is a reference solution with one edit, or a file that goes around the kernel.
 

@@ -29,15 +29,17 @@ Read first: :doc:`tutorials/control_electronics`.
   :doc:`tutorials/isa_limits` (a lowering to an instruction set, limit by
   limit).
 - Guide: :doc:`user_guide/control_systems` (every field of a controller
-  description), :doc:`user_guide/backend_program` (every field of the
+  description), :doc:`user_guide/hardware_composition` (a control system
+  derived from the parts of the instruments), :doc:`user_guide/backend_program` (every field of the
   program a backend receives), :doc:`user_guide/writing_backends` (a
   backend and its validation),
   :doc:`user_guide/quantum_systems` (system files).
-- Reference: :doc:`api/controller`, :doc:`api/quantum_systems`.
+- Reference: :doc:`api/controller`, :doc:`api/electronics`, :doc:`api/quantum_systems`.
 - Examples: :example:`controller_backend/sequencer_backend.py`,
   :example:`controller_backend/text_backend.py`,
   :example:`isa_lowering/toy_isa.py`, :example:`23_define_a_qpu.py`,
-  :example:`30_control_systems_compared.py`.
+  :example:`30_control_systems_compared.py`,
+  :example:`35_compose_control_hardware.py`.
 
 Calibrate a device
 ------------------

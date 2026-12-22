@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+// kept_requests_in_an_arm at 100 rounds on 3 slots, so the rounds left out
+// reuse the link's slots: a kept loop of requests in an arm of a branch whose
+// other arm takes lanes too.
+module @k attributes {classical.links = {"0" = {bytes_per_ns = 0.000000e+00 : f64, feedback_ns = 0.000000e+00 : f64, fixed_ns = 4.000000e+00 : f64, slot_bytes = 1024 : i64, slots = 3 : i64}}, pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {
+  classical.callable @ask_brief__1 {args = ["bits:1"], device = 0 : i64, dispatch_key = 931416938 : i64, latency_max_ns = 1.000000e+01 : f64, latency_min_ns = 0.000000e+00 : f64, latency_nominal_ns = 1.000000e+01 : f64, mode = "bounded", results = ["bits:1"], submit = "eager"}
+  func.func @main() {
+    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+    %line, %tone = pulse.get_drive_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    %line_0, %tone_1 = pulse.get_readout_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+    %c48_i64 = arith.constant 48 : i64
+    %cst = arith.constant 5.000000e-02 : f64
+    %cst_2 = arith.constant 0.000000e+00 : f64
+    %1 = pulse.square %c48_i64, %cst, %cst_2 : i64, f64, f64 -> !pulse.waveform
+    %updated_line, %updated_tone, %result = pulse.readout %line_0, %1, %tone_1, iq {pulse.readout_number = 0 : i64} : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+    %2 = classical.get_link {device = 0 : i64} : !classical.link
+    %3 = pulse.is_set %result : !pulse.measurement -> i1
+    %4:5 = scf.if %3 -> (!pulse.drive_line, !pulse.tone, !pulse.readout_line, !pulse.tone, !classical.link) {
+      %5 = ub.poison : !pulse.measurement
+      %c0 = arith.constant 0 : index
+      %cn = arith.constant 100 : index
+      %c1 = arith.constant 1 : index
+      %6:6 = scf.for %arg0 = %c0 to %cn step %c1 iter_args(%arg1 = %line, %arg2 = %tone, %arg3 = %5, %arg4 = %updated_line, %arg5 = %updated_tone, %arg6 = %2) -> (!pulse.drive_line, !pulse.tone, !pulse.measurement, !pulse.readout_line, !pulse.tone, !classical.link) {
+        %c16_i64 = arith.constant 16 : i64
+        %cst_3 = arith.constant 5.000000e-02 : f64
+        %cst_4 = arith.constant 0.000000e+00 : f64
+        %7 = pulse.square %c16_i64, %cst_3, %cst_4 : i64, f64, f64 -> !pulse.waveform
+        %updated_line_5, %updated_tone_6, %result_7 = pulse.readout %arg4, %7, %arg5, iq {pulse.readout_number = 1 : i64} : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+        %updated_link, %future = classical.submit %arg6, @ask_brief__1(%result_7) : (!pulse.measurement) -> (!classical.link, !classical.future)
+        %8 = classical.wait %future, @ask_brief__1 : i1
+        %9:2 = scf.if %8 -> (!pulse.drive_line, !pulse.tone) {
+          %c12_i64 = arith.constant 12 : i64
+          %cst_8 = arith.constant 1.000000e-01 : f64
+          %cst_9 = arith.constant 0.000000e+00 : f64
+          %10 = pulse.square %c12_i64, %cst_8, %cst_9 : i64, f64, f64 -> !pulse.waveform
+          %updated_line_10, %updated_tone_11 = pulse.drive %arg1, %10, %arg2 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+          scf.yield %updated_line_10, %updated_tone_11 : !pulse.drive_line, !pulse.tone
+        } else {
+          scf.yield %arg1, %arg2 : !pulse.drive_line, !pulse.tone
+        }
+        scf.yield %9#0, %9#1, %result_7, %updated_line_5, %updated_tone_6, %updated_link : !pulse.drive_line, !pulse.tone, !pulse.measurement, !pulse.readout_line, !pulse.tone, !classical.link
+      }
+      scf.yield %6#0, %6#1, %6#3, %6#4, %6#5 : !pulse.drive_line, !pulse.tone, !pulse.readout_line, !pulse.tone, !classical.link
+    } else {
+      %c16_i64 = arith.constant 16 : i64
+      %cst_3 = arith.constant 5.000000e-02 : f64
+      %cst_4 = arith.constant 0.000000e+00 : f64
+      %5 = pulse.square %c16_i64, %cst_3, %cst_4 : i64, f64, f64 -> !pulse.waveform
+      %updated_line_5, %updated_tone_6, %result_7 = pulse.readout %updated_line, %5, %updated_tone, iq {pulse.readout_number = 2 : i64} : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+      %updated_link, %future = classical.submit %2, @ask_brief__1(%result_7) : (!pulse.measurement) -> (!classical.link, !classical.future)
+      %6 = classical.wait %future, @ask_brief__1 : i1
+      %7:2 = scf.if %6 -> (!pulse.drive_line, !pulse.tone) {
+        %c4_i64 = arith.constant 4 : i64
+        %cst_8 = arith.constant 2.000000e-01 : f64
+        %cst_9 = arith.constant 0.000000e+00 : f64
+        %8 = pulse.square %c4_i64, %cst_8, %cst_9 : i64, f64, f64 -> !pulse.waveform
+        %updated_line_10, %updated_tone_11 = pulse.drive %line, %8, %tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+        scf.yield %updated_line_10, %updated_tone_11 : !pulse.drive_line, !pulse.tone
+      } else {
+        scf.yield %line, %tone : !pulse.drive_line, !pulse.tone
+      }
+      scf.yield %7#0, %7#1, %updated_line_5, %updated_tone_6, %updated_link : !pulse.drive_line, !pulse.tone, !pulse.readout_line, !pulse.tone, !classical.link
+    }
+    return
+  }
+}

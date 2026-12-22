@@ -12,7 +12,7 @@ from collections.abc import Generator
 from typing import Any
 
 from .ir_builder import CompilationError, ParameterExpression
-from .packed_ir_builder import _header
+from .packed_ir_builder import _BINARY_OP, _NUM_BINARY, _NUMERIC_TYPE, _header
 
 # OpCodes
 # 59 is kept for kernel calls' definitions.
@@ -46,3 +46,23 @@ def rounding_steps(b: Any, value: ParameterExpression) -> Generator[Any, int, in
     else:
         b._put((_header(_NUM_MAX, 3), result, lhs, rhs))
     return result
+
+
+def whole_timesteps(b: Any, cycles: int, grid: int) -> int:
+    """The id of *cycles* rounded up to a whole number of timesteps of
+    *grid* cycles, ``(cycles + grid - 1) // grid * grid``. Together the
+    lines move in whole timesteps, so an answer between two of them waits
+    until the next one (the controller is given the length so rounded), and
+    the spacing check counts on it. Written on the length's value, so that
+    what the length is computed from is not specialized for it."""
+    i64 = _NUMERIC_TYPE["i64"]
+
+    def binary(op: str, lhs: int, rhs: int) -> int:
+        result: int = b._next_id
+        b._next_id += 1
+        b._put((_header(_NUM_BINARY, 5), result, i64, _BINARY_OP[op], lhs, rhs))
+        return result
+
+    step = b._get_numeric_vid(grid, "i64")
+    later = binary("add", cycles, b._get_numeric_vid(grid - 1, "i64"))
+    return binary("mul", binary("floordiv", later, step), step)

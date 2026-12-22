@@ -509,7 +509,10 @@ def wait(
         bounds: ``(lowest, highest)``, each in clock cycles or a time;
             ``highest`` may be ``None``. A call whose parameter-derived
             length falls outside them raises ``ValueError``; a length from
-            an answer is rounded and clamped to them. Without bounds the
+            an answer is rounded and clamped to them, and where the lines
+            move in timesteps of several cycles (controllers with clocks or
+            timesteps of their own) rounded up to a whole timestep, as the
+            program states it for the controller that runs it. Without bounds the
             length must not be negative. Scheduling without the length puts
             the wait at ``lowest``.
     """

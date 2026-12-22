@@ -514,10 +514,16 @@ def _timing(events):
     return timed
 
 
+# A change by an answer holds its line until the answer is in, so a wait
+# written after it starts later than without the change: runtime_frequency
+# retunes by an answer, then waits, and is longer with the change.
+_HOLDS_ITS_LINE = {"runtime_frequency"}
+
 _TIMING_CORPUS = [
     *(
         (kind, kernel, _validation._device(ControlSystem()))
         for kind, kernel in _validation._corpus().items()
+        if kind not in _HOLDS_ITS_LINE
     ),
     *(
         (kernel.__wrapped__.__name__, kernel, _DEV)

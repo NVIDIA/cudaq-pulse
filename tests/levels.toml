@@ -68,6 +68,10 @@
 "tests/test_transmon_model.py::test_golden[X2@0.5 f01]" = "a qubit frequency at the lower sweet spot"
 "tests/test_transmon_model.py::test_golden[D4-X2@(0.5000,0.0000) zz]" = "the ZZ of a coupled pair"
 "tests/test_transmon_model.py::test_golden[gate X2_f01_at_half_vs_hellings_hz]" = "the model against a published value of the device"
+# A loop of one round written out in place compiles (a crash before).
+"tests/test_one_round_loop_written_out.py::test_kept_gives_the_events_written_out[2-alap]" = "a one-round loop around a kept loop compiles and keeps its events"
+"tests/test_one_round_loop_written_out.py::test_kept_gives_the_events_written_out[4-asap]" = "the same loop under asap"
+"tests/test_one_round_loop_written_out.py::test_rounds_left_out_give_the_events_walked" = "the same loops skipped and walked"
 # The right export.
 "tests/test_controller.py::test_export_lists_every_timed_operation_with_its_waveform_and_tone" = "the export's events: each timed operation with its waveform and tone"
 "tests/test_controller.py::test_export_marks_the_branch_and_the_measurement_it_depends_on" = "the export's branches and the measurement each depends on"
@@ -130,6 +134,9 @@
 "tests/physics/test_transition_carriers.py::test_a_qudit_with_a_ladder_is_as_before" = "a qudit with a frequency or an anharmonicity, and an oscillator, keep their ladder"
 "tests/physics/test_transition_carriers.py::test_the_export_refuses_a_transition_tone_and_takes_the_line_tone" = "a tone of a transition with its own carrier is not exported as a bare frequency"
 "tests/runtime/test_trajectories.py::test_the_model_chooses_the_stepper_by_the_register_size" = "the model picks trajectories above its bound"
+"tests/runtime/test_sweeps.py::test_an_amplitude_sweep_is_a_loop_of_simulations" = "a sweep's members are the simulations of their values, stacked"
+"tests/runtime/test_sweeps.py::test_a_grid_of_two_parameters_broadcasts_as_numpy_does" = "swept arguments broadcast as NumPy's do"
+"tests/runtime/test_sweeps.py::test_a_call_without_a_sweep_loads_nothing_of_it" = "a call without a sweep is the call it was"
 
 [level1.tests]
 "tests/runtime/test_simulate.py::test_levels_that_are_not_ints_are_refused" = "the other refused kinds of levels"
@@ -137,7 +144,7 @@
 "tests/runtime/test_simulate.py::test_a_levels_key_that_names_no_qudit_of_the_system_is_refused" = "which keys of levels are refused"
 "tests/runtime/test_simulate.py::test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored" = "a key of an unused qudit is allowed"
 "tests/runtime/test_simulate.py::test_a_qudit_handle_as_a_levels_key_sets_that_qudit_s_levels" = "a handle as a key of levels"
-"tests/runtime/test_simulate.py::test_simulate_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit" = "simulate_map takes keys of levels as simulate does"
+"tests/runtime/test_simulate.py::test_the_process_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit" = "the map of the process readers takes keys of levels as simulate does"
 "tests/test_workloads.py::test_correct_corpus_compiles" = "the rest of the correct corpus"
 "tests/test_workloads.py::test_workload_compiles_and_schedules" = "the other workloads"
 "tests/kernel/test_packed_parity.py::test_compile_builds_the_kernel_ir" = "the rest of the corpus; test_ir_golden traces all of it at level 0"

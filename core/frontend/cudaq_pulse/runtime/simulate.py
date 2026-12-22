@@ -27,7 +27,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, overload
 
 import numpy as np
 
@@ -46,7 +46,7 @@ from .._errors import (
 )
 from .._native._cudaq_pulse_native import evaluate_callback
 from .._units import Time, as_nanoseconds
-from ..compiler import _LISTED_EVENTS, ScheduledEvent
+from ..compiler import _LISTED_EVENTS, ScheduledEvent, ScheduledKernel
 from . import _propagate
 from ._attributes import (
     _VALID_INTEGRATORS,
@@ -71,10 +71,10 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from .._device import Qudit
-    from ..compiler import ScheduledKernel
     from ..kernel._kernel import CompiledKernel, Kernel
     from ..quantum_systems.models import SimulationModel
     from ._expectations import CodeState
+    from ._map import KernelMap
 
 __all__ = ["Branch", "BranchCoverage", "CallRecord", "Measurement", "SimulationResult", "simulate"]
 
@@ -177,13 +177,14 @@ class SimulationResult:
     turns at the qudit's frequency in the simulated system, not in the
     reference of the program's tones: a qudit the simulated system moves
     away from its tone shows no phase from that move (an idle shows none),
-    while the next pulse on the tone would see it. ``pulse.simulate_map``
-    gives the map seen from the tones. Qudits the program does not use are
-    left out, with their couplings, as classical spectators in their ground
-    state. ``measurements`` lists every measurement any path made, in the order of
-    their end times; ``branches`` holds one ``Branch`` per path, with its
-    measured levels (one per entry of ``measurements``, -1 where that path
-    did not measure), its probability and its classical calls.
+    while the next pulse on the tone would see it. ``gate_error``,
+    ``leakage`` and ``pauli_error`` read the map seen from the tones.
+    Qudits the program does not use are left out, with their couplings, as
+    classical spectators in their ground state. ``measurements`` lists
+    every measurement any path made, in the order of their end times;
+    ``branches`` holds one ``Branch`` per path, with its measured levels
+    (one per entry of ``measurements``, -1 where that path did not
+    measure), its probability and its classical calls.
     ``records`` holds one row of levels per shot, -1 where the shot did not
     take the measurement, and ``returned`` what the kernel returned, for all
     shots. The levels are those reported: with a readout model
@@ -211,6 +212,10 @@ class SimulationResult:
     #: where every level is reported as it is.
     true_records: npt.NDArray[np.int64] | None = None
     _states: list[Any] = field(default_factory=list, repr=False)
+    #: What the process readers (gate_error, leakage, pauli_error) read: an
+    #: ``_Origin`` that ``simulate`` sets, then the map they read from it;
+    #: None for a result made otherwise.
+    _origin: Any = field(default=None, repr=False, compare=False)
     # Not a field: ``vars(result)["_iq_source"]``, an ``_IQSource`` of what
     # ``iq`` and ``iq_trace`` draw from (``runtime._iq``), is set only by a
     # simulation with ``iq=True``, so a result without it holds nothing for
@@ -344,6 +349,104 @@ class SimulationResult:
         @property
         def iq(self) -> npt.NDArray[np.complex128]: ...
         def iq_trace(self, measurement: int | Measurement) -> npt.NDArray[np.complex64]: ...
+
+    def gate_error(self, gate: Any) -> float:
+        """1 - the average gate fidelity of one run of the program against
+        *gate* on the computational subspace (levels 0 and 1 of each
+        qudit), with the population that leaves it counted:
+        ``1 - (d F_pro + 1 - L) / (d + 1)``, ``F_pro`` the process fidelity,
+        ``L`` the leakage and d 2 for one qudit, 4 for two. *gate* is a gate
+        of ``pulse.gates`` (``X``, ``X90``, ``Y``, ``Y90``, ``Z``, ``S``,
+        ``T`` on one qudit, ``CZ`` on two) or a unitary on that subspace.
+
+        The run is seen from the program's tones (see ``leakage``). The
+        first of ``gate_error``, ``leakage`` and ``pauli_error`` read on a
+        result simulates the program from L**2 states, L the levels of its
+        qudits multiplied together (9 for one transmon at three levels, 81
+        for two), with the options of the simulation that made the result,
+        stacked in one simulation where the program allows; the result
+        keeps what they give, and the other readers read it.
+
+        Example::
+
+            @pulse.kernel
+            def x_gate(qubit):
+                drive_line = get_drive_line(qubit)
+                drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+            system = pulse.quantum_system("transmon_surface17")
+            result = pulse.simulate(x_gate, system.qudits[0])
+            print(f"{result.gate_error(pulse.gates.X):.2e}")  # 7.57e-04"""
+        return self._process_map().gate_error(gate)
+
+    def leakage(self) -> float:
+        """The mean population that leaves the computational subspace
+        (levels 0 and 1 of each qudit) in one run of the program, from its
+        maximally mixed state.
+
+        ``gate_error``, ``leakage`` and ``pauli_error`` read what one run
+        does to any state of the program's qudits, seen from its tones: each
+        qudit's output from the tone of the drive line that reaches it as
+        that tone is at the end of the program, the phase the next pulse on
+        it sees, where ``density_matrix`` is in each qudit's own reference.
+        A measurement inside the program is kept unread: they read the run
+        averaged over its outcomes. A program whose tone changes on a
+        branch of a measurement so that it ends differently on different
+        paths of outcomes, or is set from a value known only at run time,
+        or that changes it on a branch when its measurements have more than
+        1024 paths of outcomes, is refused with ``UnsupportedError``; so is
+        a result simulated with ``t_end``, a post-selected result and an
+        unpickled one, which hold no program to read.
+
+        Example::
+
+            @pulse.kernel
+            def x_gate(qubit):
+                drive_line = get_drive_line(qubit)
+                drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+            system = pulse.quantum_system("transmon_surface17")
+            result = pulse.simulate(x_gate, system.qudits[0])
+            print(f"{result.leakage():.2e}")  # 1.45e-04"""
+        return self._process_map().leakage()
+
+    def pauli_error(self, gate: Any) -> dict[str, float]:
+        """The probabilities of the Pauli errors that follow *gate* in one
+        run of the program (the Pauli twirl of the run with *gate* undone,
+        on the computational subspace), by label: ``"X"``, ``"Y"``, ``"Z"``
+        for one qudit, ``"IX"`` to ``"ZZ"`` for two, the first letter the
+        program's first qudit, in the order ``cudaq.Pauli1`` and
+        ``cudaq.Pauli2`` take them. With the identity's share they sum to
+        ``1 - leakage()``. *gate* is as for ``gate_error``.
+
+        Example::
+
+            @pulse.kernel
+            def x_gate(qubit):
+                drive_line = get_drive_line(qubit)
+                drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+
+            system = pulse.quantum_system("transmon_surface17")
+            result = pulse.simulate(x_gate, system.qudits[0])
+            for label, p in result.pauli_error(pulse.gates.X).items():
+                print(f"{label}: {p:.2e}")  # X: 3.45e-04, Y: 3.05e-04, Z: 2.68e-04"""
+        return self._process_map().pauli_error(gate)
+
+    def _process_map(self) -> KernelMap:
+        """The map of one run that the process readers read, simulated when
+        first asked for and kept in the result's ``_origin`` (_ORIGIN_OPTIONS)."""
+        from ._map import KernelMap, result_map
+
+        found = self._origin
+        if not isinstance(found, KernelMap):
+            # An error leaves with the caller's own lines.
+            try:
+                found = result_map(self)
+            except PulseError as error:
+                _short_traceback(error)
+                raise
+            self._origin = found
+        return found
 
     def level_populations(self, qudit: int | Qudit | None = None) -> list[float]:
         """The probability of each level of *qudit*, from level 0 up: the
@@ -479,7 +582,7 @@ def _check_seed(seed: Any) -> None:
         raise InvalidValueError(f"seed must be a non-negative int, got {seed!r}")
 
 
-# Refuse an option *name* of ``simulate`` or ``simulate_map`` whose *value*
+# Refuse an option *name* of ``simulate`` whose *value*
 # is not a string: it takes one of *choices*.
 def _check_string(name: str, value: Any, choices: Sequence[str]) -> None:
     if not isinstance(value, str):
@@ -487,8 +590,8 @@ def _check_string(name: str, value: Any, choices: Sequence[str]) -> None:
         raise InvalidTypeError(f"{name} must be {named}, got {value!r}")
 
 
-# Refuse a *backend*, *integrator* or *dephasing* that ``simulate`` and
-# ``simulate_map`` do not take, before anything is lowered or simulated.
+# Refuse a *backend*, *integrator* or *dephasing* that ``simulate`` does
+# not take, before anything is lowered or simulated.
 def _check_backend_options(backend: Any, integrator: Any, dephasing: Any) -> None:
     if backend.__class__ is not str or backend not in ("cpu", "gpu"):
         _check_string("backend", backend, ("cpu", "gpu"))
@@ -606,6 +709,825 @@ def _readout_matrices(readout: Any, lowered: ScheduledKernel) -> dict[int, Any]:
     return matrices
 
 
+if TYPE_CHECKING:
+    from ._sweep import SweepResult
+
+    # An argument that sweeps a parameter: an array, or a list or tuple of
+    # numbers (runtime._sweep).
+    type _Swept = npt.NDArray[Any] | Sequence[float]
+
+
+# The overloads say what a call returns from the types of its arguments: a
+# SimulationResult where each argument has the type of its parameter, a
+# SweepResult where some argument is an array, or a list or tuple of numbers,
+# given for a parameter of another type (a float's, or a list[float]'s with
+# an array of lists). Kernels of up to 12 parameters are told apart; a longer
+# one types as a SimulationResult. A module of one call (ScheduledKernel)
+# takes its float values.
+
+
+@overload
+def simulate(
+    program: Kernel[[]] | CompiledKernel[[]],
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A](
+    program: Kernel[[A]] | CompiledKernel[[A]],
+    a: A,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A](  # type: ignore[overload-overlap]
+    program: Kernel[[A]] | CompiledKernel[[A]],
+    a: A | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B](
+    program: Kernel[[A, B]] | CompiledKernel[[A, B]],
+    a: A,
+    b: B,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B]] | CompiledKernel[[A, B]],
+    a: A | _Swept,
+    b: B | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C](
+    program: Kernel[[A, B, C]] | CompiledKernel[[A, B, C]],
+    a: A,
+    b: B,
+    c: C,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C]] | CompiledKernel[[A, B, C]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D](
+    program: Kernel[[A, B, C, D]] | CompiledKernel[[A, B, C, D]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D]] | CompiledKernel[[A, B, C, D]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E](
+    program: Kernel[[A, B, C, D, E]] | CompiledKernel[[A, B, C, D, E]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E]] | CompiledKernel[[A, B, C, D, E]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F](
+    program: Kernel[[A, B, C, D, E, F]] | CompiledKernel[[A, B, C, D, E, F]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F]] | CompiledKernel[[A, B, C, D, E, F]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G](
+    program: Kernel[[A, B, C, D, E, F, G]] | CompiledKernel[[A, B, C, D, E, F, G]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F, G]] | CompiledKernel[[A, B, C, D, E, F, G]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    g: G | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H](
+    program: Kernel[[A, B, C, D, E, F, G, H]] | CompiledKernel[[A, B, C, D, E, F, G, H]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    h: H,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F, G, H]] | CompiledKernel[[A, B, C, D, E, F, G, H]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    g: G | _Swept,
+    h: H | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I](
+    program: Kernel[[A, B, C, D, E, F, G, H, I]] | CompiledKernel[[A, B, C, D, E, F, G, H, I]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    h: H,
+    i: I,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F, G, H, I]] | CompiledKernel[[A, B, C, D, E, F, G, H, I]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    g: G | _Swept,
+    h: H | _Swept,
+    i: I | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I, J](
+    program: Kernel[[A, B, C, D, E, F, G, H, I, J]]
+    | CompiledKernel[[A, B, C, D, E, F, G, H, I, J]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    h: H,
+    i: I,
+    j: J,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I, J](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F, G, H, I, J]]
+    | CompiledKernel[[A, B, C, D, E, F, G, H, I, J]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    g: G | _Swept,
+    h: H | _Swept,
+    i: I | _Swept,
+    j: J | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I, J, K](
+    program: Kernel[[A, B, C, D, E, F, G, H, I, J, K]]
+    | CompiledKernel[[A, B, C, D, E, F, G, H, I, J, K]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    h: H,
+    i: I,
+    j: J,
+    k: K,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I, J, K](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F, G, H, I, J, K]]
+    | CompiledKernel[[A, B, C, D, E, F, G, H, I, J, K]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    g: G | _Swept,
+    h: H | _Swept,
+    i: I | _Swept,
+    j: J | _Swept,
+    k: K | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I, J, K, M](
+    program: Kernel[[A, B, C, D, E, F, G, H, I, J, K, M]]
+    | CompiledKernel[[A, B, C, D, E, F, G, H, I, J, K, M]],
+    a: A,
+    b: B,
+    c: C,
+    d: D,
+    e: E,
+    f: F,
+    g: G,
+    h: H,
+    i: I,
+    j: J,
+    k: K,
+    m: M,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
+@overload
+def simulate[A, B, C, D, E, F, G, H, I, J, K, M](  # type: ignore[overload-overlap]
+    program: Kernel[[A, B, C, D, E, F, G, H, I, J, K, M]]
+    | CompiledKernel[[A, B, C, D, E, F, G, H, I, J, K, M]],
+    a: A | _Swept,
+    b: B | _Swept,
+    c: C | _Swept,
+    d: D | _Swept,
+    e: E | _Swept,
+    f: F | _Swept,
+    g: G | _Swept,
+    h: H | _Swept,
+    i: I | _Swept,
+    j: J | _Swept,
+    k: K | _Swept,
+    m: M | _Swept,
+    /,
+    *,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+
+
+@overload
+def simulate(  # type: ignore[overload-overlap]
+    program: ScheduledKernel,
+    /,
+    *values: float,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+@overload
+def simulate(
+    program: ScheduledKernel,
+    /,
+    *values: float | _Swept,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SweepResult: ...
+@overload
+def simulate(
+    program: Kernel[...] | CompiledKernel[...] | ScheduledKernel,
+    /,
+    *args: Any,
+    levels: int | dict[int, int] | None = ...,
+    initial_state: npt.ArrayLike | None = ...,
+    shots_count: int | None = ...,
+    seed: int | None = ...,
+    backend: str = ...,
+    t_end: float | Time | None = ...,
+    dt_ns: float | Time | None = ...,
+    integrator: str = ...,
+    dephasing: str = ...,
+    handlers: Mapping[str, Callable[..., Any]] | None = ...,
+    readout: str | Mapping[Any, Any] = ...,
+    latency_branching: bool = ...,
+    quantum_system: Any = ...,
+    branches: BranchCoverage | str = ...,
+    iq: bool = ...,
+) -> SimulationResult: ...
+
+
 def simulate(
     program: Kernel[...] | CompiledKernel[...] | ScheduledKernel,
     /,
@@ -625,7 +1547,7 @@ def simulate(
     quantum_system: Any = None,
     branches: BranchCoverage | str = BranchCoverage.ALL,
     iq: bool = False,
-) -> SimulationResult:
+) -> SimulationResult | SweepResult:
     """Simulate one kernel call on the quantum system it is compiled for.
 
     ``simulate(kernel, *args)`` compiles the call as ``kernel.lower(*args)``
@@ -634,6 +1556,24 @@ def simulate(
     compiling it again, such as one a worker process receives pickled:
     ``simulate(program, *values)`` binds the values of its run-time float
     parameters as ``program.bind(values)`` does.
+
+    An array (or a list or tuple of numbers) given for a ``float``
+    parameter sweeps it: the program compiles once and is simulated once
+    per value, and the call returns a ``SweepResult`` whose readers give
+    arrays over the sweep. Several swept arguments broadcast together as a
+    NumPy ufunc's do (``np.meshgrid`` makes a grid); a ``list[float]``
+    parameter sweeps over an array whose last axis is each member's list.
+    On the CPU backend the members are evolved stacked; see "Sweeps" in the
+    simulation guide for what runs together and what runs one by one. A
+    call with no swept argument returns a ``SimulationResult``. Type
+    checkers see the same: a ``SimulationResult`` where every argument has
+    its parameter's type, and a ``SweepResult`` where an array, or a list or
+    tuple of numbers, stands for a ``float`` (for a kernel of up to 12
+    parameters; a longer one is typed as a ``SimulationResult``). A type
+    does not say how many dimensions an array has: an array of no
+    dimensions for a ``float``, and a tuple or a 1-D array for a
+    ``list[float]``, are one value, a ``SimulationResult``, that types as a
+    ``SweepResult``; give a ``float`` or a list there for the two to agree.
 
     Example::
 
@@ -656,7 +1596,8 @@ def simulate(
     args:
         For a kernel, its arguments by position: the qudit handles, then its
         other parameters. For a module with run-time parameters, their
-        values, in the order of ``program.parameters``.
+        values, in the order of ``program.parameters``. An array for a
+        ``float`` parameter (any of a module's) sweeps it.
     levels:
         Levels per qudit. By default each qudit has the levels its quantum system's
         simulation model declares for it (``QuantumSystem.model``; 3 for
@@ -701,7 +1642,7 @@ def simulate(
         held to an error of at most 1e-12 plus 1e-10 times the state's
         largest entry, from the default step up, ending on the edges of
         pulses and of the clock cycles they play in. Its steps follow the
-        state: ``simulate_map`` runs its states, in batches or one at a
+        state: the process readers (``gate_error``) run their states, in batches or one at a
         time, on the fixed default step, so a state's column of a map may
         differ from ``simulate`` of that state alone by about that error;
         and results that differ by a small change of a parameter may
@@ -807,8 +1748,6 @@ def simulate(
         size), a cat model whose buffer is eliminated, a program that takes
         expectations, and a program that holds a coupling line.
     """
-    from ..compiler import ScheduledKernel
-
     # An error leaves with the caller's own lines.
     try:
         shots_count = _checked_options(
@@ -816,6 +1755,34 @@ def simulate(
         )
         if iq is not False:
             _check_iq(iq, shots_count)
+        for value in args:
+            # A list, a tuple or an array may sweep a float parameter
+            # (runtime._sweep); any other argument is one value.
+            if isinstance(value, (list, tuple, np.ndarray)) and _may_sweep(program, args):
+                from . import _sweep
+
+                sweep = _sweep.swept(program, args)
+                if sweep is not None:
+                    return _sweep.simulated(
+                        program,
+                        sweep,
+                        levels=levels,
+                        initial_state=initial_state,
+                        shots_count=shots_count,
+                        seed=seed,
+                        backend=backend,
+                        t_end=t_end,
+                        dt_ns=dt_ns,
+                        integrator=integrator,
+                        dephasing=dephasing,
+                        handlers=handlers,
+                        readout=readout,
+                        latency_branching=latency_branching,
+                        quantum_system=quantum_system,
+                        branches=branches,
+                        iq=iq,
+                    )
+                break
 
         if isinstance(program, ScheduledKernel):
             if not args:
@@ -841,7 +1808,7 @@ def simulate(
                     f"got {type(program).__name__}"
                 )
             lowered = program.lower(*args)
-        return _simulate_lowered(
+        result = _simulate_lowered(
             lowered,
             levels=levels,
             initial_state=initial_state,
@@ -859,9 +1826,100 @@ def simulate(
             branches=branches,
             iq=iq,
         )
+        # What the process readers (gate_error, leakage, pauli_error)
+        # simulate the program again with, if one is read (_ORIGIN_OPTIONS).
+        generic = lowered._generic
+        result._origin = _Origin(
+            (
+                lowered if generic is None else generic,
+                None if generic is None else lowered.arguments,
+                t_end,
+                levels,
+                quantum_system,
+                backend,
+                dt_ns,
+                integrator,
+                dephasing,
+                handlers,
+                readout,
+                latency_branching,
+            )
+        )
+        return result
     except PulseError as error:
         _short_traceback(error)
         raise
+
+
+# What a result's ``_origin`` holds after ``simulate``, for the process
+# readers (gate_error, leakage, pauli_error): an _Origin, a tuple of the program
+# (the module without values that the call shares, or the call itself where
+# it holds no values), the call's values (None for the call itself), t_end,
+# then these options (``runtime._map.result_map``). Only what a call shares
+# with every other call of its program is kept: never a module made for one
+# call, so that keeping results keeps no module per result. Once a reader
+# has read the map, ``_origin`` holds the map instead; a pickled or
+# deep-copied result keeps the map, not the program.
+_ORIGIN_OPTIONS = (
+    "levels",
+    "quantum_system",
+    "backend",
+    "dt_ns",
+    "integrator",
+    "dephasing",
+    "handlers",
+    "readout",
+    "latency_branching",
+)
+
+
+# The kind a kernel gives a list[float] parameter (kernel._kernel._VECTOR),
+# named here so that a call does not import it.
+_LIST_KIND = 1
+
+
+def _may_sweep(program: Any, args: tuple[Any, ...]) -> bool:
+    """Whether ``simulate(program, *args)``, given a list, a tuple or an
+    array, may sweep (``runtime._sweep``): not where each of them goes to
+    a ``list[float]`` parameter as its one value (a list of numbers, not of
+    lists, which runtime._sweep refuses by name), so that such a call does
+    no work for a sweep."""
+    kinds = getattr(program, "_kinds", None)
+    if kinds is None:
+        # A CompiledKernel's kernel holds them; a module or anything else
+        # is left to runtime._sweep.
+        kinds = getattr(getattr(program, "kernel", None), "_kinds", None)
+        if kinds is None:
+            return True
+    for i, value in enumerate(args):
+        if isinstance(value, (list, tuple, np.ndarray)) and (
+            kinds.get(i) != _LIST_KIND
+            or (
+                value.ndim > 1
+                if isinstance(value, np.ndarray)
+                else len(value) > 0 and _nested(value[0])
+            )
+        ):
+            return True
+    return False
+
+
+def _nested(value: Any) -> bool:
+    return isinstance(value, (list, tuple, np.ndarray))
+
+
+class _Origin(tuple[Any, ...]):
+    """A result's program and options (_ORIGIN_OPTIONS). A deep copy and a
+    pickle of it are empty: they keep no program (a shallow copy of the
+    result shares it)."""
+
+    __slots__ = ()
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _Origin, ((),)
+
+    def __deepcopy__(self, memo: Any) -> _Origin:
+        return _Origin(())
 
 
 def _simulate_lowered(
@@ -1158,7 +2216,7 @@ _MAX_STEPS = 256
 # dt_ns was given (dt_given), which a model that shortens the default step
 # reads (NeutralAtomModel, whose steps are never kept in _STEPS).
 _FOUND = threading.local()
-# Set while simulate_map runs its states: a map is linear in the state only
+# Set while a process map (runtime._map) runs its states: a map is linear in the state only
 # if every state takes the same steps, which steps adapted to each state's
 # error do not, so its states take the fixed default step (as a batch of
 # them does).
@@ -1394,7 +2452,7 @@ def _warn_coarse_step(
 
 class _Batch:
     """Initial density matrices stacked (batch x dim x dim), which
-    ``simulate_map`` passes as ``initial_state`` so that one run of the
+    a process map (``runtime._map``) passes as ``initial_state`` so that one run of the
     stepper evolves them all: only a program without calls or expectations,
     with the ideal readout, on the CPU backend is run so
     (``_simulate_compiled``); any other refuses it with ``_UnbatchedError``,
@@ -1407,12 +2465,30 @@ class _Batch:
         self.states = states
 
 
+class _Members(_Batch):
+    """The members of a sweep (``runtime._sweep``), which ``_simulate_members``
+    simulates together: each member's program (a call of one compiled
+    program with its own values), and the initial state every member starts
+    from (``initial_state`` of ``simulate``), in ``states``. Passed as
+    ``initial_state`` to the simulation of the first member; where that
+    simulation is one ``_simulate_members`` runs, it fills ``results`` with
+    every member's. Any other simulation refuses it with ``_UnbatchedError``
+    (as it does a ``_Batch``), and the members are simulated one by one."""
+
+    __slots__ = ("lowered", "results")
+
+    def __init__(self, states: Any, lowered: list[Any]) -> None:
+        super().__init__(states)
+        self.lowered = lowered
+        self.results: list[SimulationResult] | None = None
+
+
 class _UnbatchedError(Exception):
     """A simulation that does not run a ``_Batch`` of states at once."""
 
 
 def _batch_refused(lowered: Any, backend: str) -> bool:
-    """Whether ``simulate_map`` runs the states of *lowered* one at a time
+    """Whether a process map (``runtime._map``) runs the states of *lowered* one at a time
     without trying a batch: on the GPU, and for a program that calls
     functions, selects values by outcomes or takes expectations (what
     ``_simulate_compiled`` refuses a ``_Batch`` for), found from its module
@@ -1702,6 +2778,82 @@ def _with_values(compiled: Any, arguments: Sequence[Any]) -> Any:
     return made
 
 
+def _module_for(
+    compiled: Any,
+    arguments: list[Any],
+    functions: tuple[Any, ...],
+    backend: str,
+    values_put_in: bool,
+) -> tuple[Any, list[Any], Any]:
+    """The module *compiled* is simulated with, the arguments its lowering
+    takes and the lock its intervals take."""
+    lock = compiled._lock
+    if functions:
+        # Calls are bound one execution at a time, on the concrete module
+        # with loops that hold calls unrolled.
+        from .._programs import _schedule_args
+
+        module = compiled._concrete().simulation_module(
+            *_schedule_args(compiled.options, compiled.clocks)
+        )
+        arguments = []
+        lock = threading.RLock()
+    elif (values_put_in and not compiled.waits and arguments) or (
+        _named_values._SAMPLES_GIVEN and tuple in map(type, arguments)
+    ):
+        # A waveform value's samples are put in: the simulator reads a
+        # waveform from its ops, not from an argument.
+        module = _with_values(compiled, arguments)
+        arguments = []
+    elif backend == "gpu" or compiled.waits:
+        module = compiled._concrete()
+    elif compiled.carriers:
+        from .._programs import _placement
+
+        # With float values, the placement's module evaluated at them: no
+        # copy of the module per value.
+        module = _placement(compiled) if compiled.arguments else compiled._concrete()
+    else:
+        module = compiled._module
+    if compiled.runtime_selects:
+        # A path takes the values its measurements select: on a copy, each op
+        # that reads a run-time value runs in both arms of an if on the
+        # measurement, at the time the schedule gave it.
+        module = module.resolve_selects()
+        lock = threading.RLock()
+    return module, arguments, lock
+
+
+def _program_end(module: Any, clock_ghz: float) -> float:
+    """When the program of *module* ends, in ns."""
+    # The latest end of the events that have a start and a length. Past
+    # _LISTED_EVENTS of them a loop kept as a loop comes as a loop, whose
+    # latest end is that of its last iteration: its events are not listed
+    # once per iteration.
+    events = module.event_tree(_LISTED_EVENTS)
+    if events.__class__ is list:
+        ends = [
+            start + length
+            for _, _, _, start, length in events
+            if start is not None and length is not None
+        ]
+        latest = max(ends, default=0)
+    else:
+        from .._loops import Schedule
+
+        end = Schedule(events[0], ScheduledEvent).latest_end(timed_only=True)
+        assert end is not None
+        latest = end
+    if module.moves:
+        # The moves and the waits on move lines, which no event lists: a
+        # program that ends with a move ends when that move does.
+        from .._move_lines import latest_end
+
+        latest = max(latest, latest_end(module))
+    end_ns: float = latest / clock_ghz
+    return end_ns
+
+
 def _simulate_compiled(
     compiled: Any,
     target: Any,
@@ -1747,8 +2899,33 @@ def _simulate_compiled(
     functions = tuple(getattr(compiled, "classical", ()))
     tree = bool(functions) or readout != "ideal"
     batch = isinstance(initial_state, _Batch)
+    if batch and isinstance(initial_state, _Members):
+        # The members of a sweep (runtime._sweep), simulated together.
+        return _simulate_members(
+            initial_state,
+            compiled,
+            target,
+            levels=levels,
+            shots_count=shots_count,
+            seed=seed,
+            backend=backend,
+            t_start=t_start,
+            t_end=t_end,
+            dt_ns=dt_ns,
+            integrator=integrator,
+            clock_ghz=clock_ghz,
+            dephasing=dephasing,
+            handlers=handlers,
+            readout=readout,
+            latency_branching=latency_branching,
+            sampled=sampled,
+            cpu_backend=cpu_backend,
+            values_put_in=values_put_in,
+            iq=iq,
+            tree=tree,
+        )
     if batch and (tree or backend != "cpu" or compiled.runtime_selects):
-        # simulate_map's states run one at a time: refused before any module
+        # A process map's states run one at a time: refused before any module
         # is made for them.
         raise _UnbatchedError
     if functions:
@@ -1779,13 +2956,13 @@ def _simulate_compiled(
     else:
         module = compiled._module
     if compiled.runtime_selects:
-        # A path plays the values its measurements select: on a copy, each op
+        # A path takes the values its measurements select: on a copy, each op
         # that reads a run-time value runs in both arms of an if on the
         # measurement, at the time the schedule gave it.
         module = module.resolve_selects()
         lock = threading.RLock()
     if batch:
-        # A program that takes expectations runs simulate_map's states one at
+        # A program that takes expectations runs a process map's states one at
         # a time: refused as soon as its module is chosen.
         try:
             module.next_measurement([])
@@ -2120,6 +3297,436 @@ def _through_measurements(
     for stack in done[1:]:
         total = total + stack
     return total  # type: ignore[no-any-return]
+
+
+def _simulate_members(
+    members: _Members,
+    compiled: Any,
+    target: Any,
+    *,
+    levels: int | dict[int, int] | None,
+    shots_count: int | None,
+    seed: int | None,
+    backend: str,
+    t_start: float,
+    t_end: float | None,
+    dt_ns: float,
+    integrator: str,
+    clock_ghz: float,
+    dephasing: str,
+    handlers: Mapping[str, Callable[..., Any]] | None,
+    readout: str | Mapping[Any, Any],
+    latency_branching: bool,
+    sampled: bool,
+    cpu_backend: Callable[..., _Backend],
+    values_put_in: bool,
+    iq: bool,
+    tree: bool,
+) -> SimulationResult:
+    """The members of a sweep simulated together; their results go to
+    ``members.results``, and the first member's is returned.
+
+    Members whose programs share a module (calls of one compiled program
+    with their own values) evolve together, their states stacked, from the
+    start to the program's first measurement or its end
+    (``_evolve_members``); each member then goes on alone from its own
+    state there, as ``simulate`` of it alone does: it measures, branches and
+    draws its shots from its own seed. A member whose module is its own (a
+    call whose values are put into a copy of the module, or set lengths) is
+    simulated alone. The GPU backend, a program that calls functions or
+    takes expectations, a readout model and a backend of its own (a coupled
+    program's) refuse the members with ``_UnbatchedError``: each is then
+    simulated alone by ``simulate``."""
+    lowered = members.lowered
+    if (
+        tree
+        or backend != "cpu"
+        or cpu_backend is not _CpuBackend
+        or compiled is not lowered[0]
+        or members.results is not None
+        or any(getattr(c, "classical", ()) for c in lowered)
+    ):
+        raise _UnbatchedError
+    options: dict[str, Any] = {
+        "levels": levels,
+        "shots_count": shots_count,
+        "seed": seed,
+        "backend": backend,
+        "t_end": t_end,
+        "dt_ns": dt_ns,
+        "integrator": integrator,
+        "clock_ghz": clock_ghz,
+        "dephasing": dephasing,
+        "handlers": handlers,
+        "readout": readout,
+        "latency_branching": latency_branching,
+        "sampled": sampled,
+        "values_put_in": values_put_in,
+        "iq": iq,
+    }
+
+    def alone(member: Any, state: Any, start: float) -> SimulationResult:
+        return _simulate_compiled(member, target, initial_state=state, t_start=start, **options)
+
+    # The members by the module each is simulated with.
+    chosen = []
+    groups: dict[int, list[int]] = {}
+    for k, member in enumerate(lowered):
+        arguments = list(member.arguments)
+        for v in arguments:
+            if v.__class__ is not float and v.__class__ is not int or v - v != 0.0:
+                arguments = member._checked_arguments()
+                break
+        found = _module_for(member, arguments, (), backend, values_put_in)
+        chosen.append(found)
+        groups.setdefault(id(found[0]), []).append(k)
+    results: list[Any] = [None] * len(lowered)
+    for group in groups.values():
+        first = lowered[group[0]]
+        module, _, lock = chosen[group[0]]
+        qudits = first.qudits
+        if len(group) == 1 or not qudits or first.runtime_selects:
+            for k in group:
+                results[k] = alone(lowered[k], members.states, t_start)
+            continue
+        dims, level_fields = _level_attributes(target, qudits, levels)
+        if (
+            math.prod(dims) > _propagate.MAX_MAPPED_DIM
+            and not getattr(_FOUND, "dt_given", True)
+            and not _FIXED_STEPS.get()
+        ):
+            # Alone, a register of more than 4 levels without a dt_ns takes
+            # steps adapted to its own state; stacked members would take the
+            # fixed step, and differ from it by that step's error.
+            for k in group:
+                results[k] = alone(lowered[k], members.states, t_start)
+            continue
+        base = target._simulation_attributes(
+            qudits,
+            integrator=integrator,
+            dephasing=dephasing,
+            levels=level_fields,
+            module=module,
+        )
+        try:
+            found = module.next_measurement([])
+        except _ExpectationsHeldError:
+            raise _UnbatchedError from None
+        end = _program_end(module, clock_ghz) if t_end is None else t_end
+        if end < t_start:
+            raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
+        # Together up to the first measurement, or to the end.
+        boundary = end if found is None or found[4] > end else max(found[4], t_start)
+        dim = math.prod(dims)
+        state = _initial_state(members.states, dim)
+        if members.states is None:
+            state = _thermal_state(target, qudits, dims, state)
+        stack = np.array(np.broadcast_to(_Backend.density(state), (len(group), dim, dim)))
+        if boundary > t_start:
+            stack = _evolve_members(
+                module,
+                dims,
+                dt_ns,
+                base,
+                lock,
+                [chosen[k][1] for k in group],
+                stack,
+                t_start,
+                boundary,
+            )
+        for k, rho in zip(group, stack, strict=True):
+            result = alone(lowered[k], rho, boundary)
+            result.times_ns = (t_start, result.times_ns[1])
+            results[k] = result
+    members.results = results
+    first_result: SimulationResult = results[0]
+    return first_result
+
+
+def _evolve_members(
+    module: Any,
+    dims: tuple[int, ...],
+    dt_ns: float,
+    base: str,
+    lock: Any,
+    arguments: list[list[float]],
+    states: npt.NDArray[np.complex128],
+    t0: float,
+    t1: float,
+) -> npt.NDArray[np.complex128]:
+    """*states* (members x dim x dim), each member's evolved by the CPU
+    backend from *t0* to *t1* with its own *arguments*, as
+    ``_CpuBackend.evolve`` evolves one, on the fixed step.
+
+    Members whose Hamiltonians and jumps have the same operators (their
+    values differ only in the drive terms' coefficients) step together:
+    idle stretches by one propagator for all, a stretch of constant
+    coefficients by each member's exact propagator (the same for members of
+    the same values), and the other drive stretches by one RK4 step of all
+    of them at a time, each with its own coefficients. A program whose
+    couplings act throughout (``_idle.step_through``) steps each member as
+    ``_CpuBackend.evolve`` does."""
+    engine = _Backend(module, dims, dt_ns, base, lock)
+    steps = engine.steps(t0, t1)
+    with lock:
+        module.set_attributes(engine.base, _interval_attributes([], t0, t1, steps))
+        programs = [module.operator_program(a) for a in arguments]
+    if t1 <= t0:
+        return states
+    # The members by their operators: what a program holds but its drive
+    # terms' parameters.
+    shapes: list[tuple[Any, list[int]]] = []
+    for k, program in enumerate(programs):
+        hamiltonian, collapse = program[1], program[2]
+        shape = (
+            [(re, im, kind, factors) for re, im, kind, _, factors in hamiltonian if not kind],
+            [(kind, factors) for _, _, kind, _, factors in hamiltonian if kind],
+            [(re, im, factors) for re, im, _, _, factors in collapse],
+        )
+        for held, group in shapes:
+            try:
+                same = bool(held == shape)
+            except ValueError:
+                same = False
+            if same:
+                group.append(k)
+                break
+        else:
+            shapes.append((shape, [k]))
+    h = (t1 - t0) / steps
+    out = np.array(states)
+    # Whether the members start Hermitian, as density matrices are: RK4
+    # then keeps them so, and a step may take a r + (a r)^+ for a r + r b
+    # (_rk4_members). An initial_state is checked for its trace only.
+    hermitian = bool(np.array_equal(out, out.conj().transpose(0, 2, 1)))
+    for _, group in shapes:
+        hamiltonian, collapse = programs[group[0]][1], programs[group[0]][2]
+        static = np.zeros((engine.dim, engine.dim), dtype=np.complex128)
+        driven = []
+        for re, im, kind, params, factors in hamiltonian:
+            if kind:
+                driven.append((kind, params, _full_operator(factors, dims)))
+            else:
+                static += (re + 1j * im) * _full_operator(factors, dims)
+        jumps = [(re + 1j * im) * _full_operator(f, dims) for re, im, _, _, f in collapse]
+        decay = sum((c.conj().T @ c for c in jumps), np.zeros_like(static))
+        # Each member's drive terms' parameters, in the operators' order,
+        # and the ranges of steps where they act.
+        params = [[p for _, _, kind, p, _ in programs[k][1] if kind] for k in group]
+        supports = [[_propagate.support(p) for p in member] for member in params]
+        # As in _CpuBackend.evolve, only the drive terms that overlap the
+        # interval act in it (for some member).
+        keep = [
+            i
+            for i in range(len(driven))
+            if any(not (spans[i][1] <= t0 or spans[i][0] >= t1) for spans in supports)
+        ]
+        if len(keep) < len(driven):
+            driven = [driven[i] for i in keep]
+            params = [[member[i] for i in keep] for member in params]
+            supports = [[spans[i] for i in keep] for spans in supports]
+        throughout = any(
+            kind == 1 and p[1] >= 1e300 and not (end <= t0 or start >= t1)
+            for member, spans in zip(params, supports, strict=True)
+            for (kind, _, _), p, (start, end) in zip(driven, member, spans, strict=True)
+        )
+        if dims[1:] and throughout:
+            for k in group:
+                alone = _CpuBackend(module, dims, dt_ns, base, lock, arguments[k])
+                out[k] = alone.evolve(out[k], [], t0, t1)
+            continue
+        stepper = _Stepper(dims, static, driven, jumps, decay, h)
+        by_ranges: dict[tuple[tuple[int, int], ...], list[int]] = {}
+        for position in range(len(group)):
+            stepper.supports = supports[position]
+            by_ranges.setdefault(tuple(stepper.ranges(t0, steps)), []).append(position)
+        for ranges, positions in by_ranges.items():
+            rows = [group[p] for p in positions]
+            rho = out[rows]
+            stepper.done = 0
+            for lo, hi in ranges:
+                rho = stepper.idle(rho, lo - stepper.done)
+                values = np.zeros((len(rows), len(stepper.operators), hi - lo, 3))
+                for m, position in enumerate(positions):
+                    for (kind, _, _), row, p, support in zip(
+                        driven, stepper.row_of, params[position], supports[position], strict=True
+                    ):
+                        a, b = _step_range(support, t0, h, hi)
+                        a = max(a, lo)
+                        if b <= a:
+                            continue
+                        times = _step_times(t0, h, a, b).tolist()
+                        values[m, row, a - lo : b - lo, :] += np.asarray(
+                            evaluate_callback(kind, p, times), dtype=float
+                        ).reshape(b - a, 3)
+                rho = _play_members(stepper, rho, values, hermitian)
+                stepper.done = hi
+            rho = stepper.idle(rho, steps - stepper.done)
+            out[rows] = rho
+    return out
+
+
+def _segments(flat: Any, same: Any) -> tuple[tuple[int, int, bool], ...]:
+    """The stretches ``_Stepper.play`` steps a range in, from its steps'
+    *flat* and *same* (as ``play`` finds them): (first, past the last,
+    whether its coefficients are constant)."""
+    count = len(flat)
+    starts = flat.nonzero()[0].tolist()
+    if not starts:
+        return ((0, count, False),)
+    # Only the flat steps can start a constant stretch: the others are
+    # passed over in one move, not one Python step at a time.
+    following = same.tolist()
+    found = []
+    j = 0
+    pending = 0
+    for start in starts:
+        if start < j:
+            continue
+        k = start + 1
+        while k < count and following[k]:
+            k += 1
+        if k - start >= 2:
+            if pending < start:
+                found.append((pending, start, False))
+            found.append((start, k, True))
+            pending = k
+        j = k
+    if pending < count:
+        found.append((pending, count, False))
+    return tuple(found)
+
+
+def _play_members(stepper: _Stepper, rho: Any, values: Any, hermitian: bool) -> Any:
+    """``_Stepper.play`` of each member of *rho* (members x dim x dim) over
+    one range of steps, its coefficients *values* (members x terms x steps
+    x 3): its stretches of constant coefficients by its exact propagator,
+    and the others by RK4 for every member whose stretches are the same at
+    once (``_rk4_members``, told whether the members started *hermitian*)."""
+    flat = np.all(values[:, :, :, 0] == values[:, :, :, 1], axis=1) & np.all(
+        values[:, :, :, 1] == values[:, :, :, 2], axis=1
+    )
+    same = np.zeros(flat.shape, dtype=bool)
+    same[:, 1:] = (
+        flat[:, 1:] & flat[:, :-1] & np.all(values[:, :, 1:, 0] == values[:, :, :-1, 0], axis=1)
+    )
+    by_segments: dict[tuple[tuple[int, int, bool], ...], list[int]] = {}
+    for m in range(len(rho)):
+        by_segments.setdefault(_segments(flat[m], same[m]), []).append(m)
+    out = np.array(rho)
+    done = stepper.done
+    for segments, members in by_segments.items():
+        part = out[members]
+        for j, k, constant in segments:
+            if constant:
+                for i, m in enumerate(members):
+                    stepper.done = done
+                    part[i] = stepper.constant(
+                        part[i], k - j, np.ascontiguousarray(values[m, :, j, 0])
+                    )
+            else:
+                part = _rk4_members(stepper, part, values[members][:, :, j:k, :], hermitian)
+        out[members] = part
+    return out
+
+
+def _rk4_members(stepper: _Stepper, rho: Any, values: Any, hermitian: bool) -> Any:
+    """RK4 steps of each member of *rho* (members x dim x dim) under its own
+    coefficients *values* (members x terms x steps x 3), every member one
+    step at a time.
+
+    A member's Lindbladian at a time is the static part plus each drive
+    term's part times the member's coefficient. On a register small enough
+    for kept maps, each stage applies the static part and every term's
+    superoperator (those ``_propagate.rk4_map`` builds its maps from) to
+    all members' flattened states at once, and adds the term's parts with
+    each member's coefficients. Otherwise each stage forms each member's
+    Hamiltonian and applies its Lindbladian to the member's matrix, as
+    ``_Stepper._rk4`` does, all members at once; where the members started
+    *hermitian*, a r + r a^+ is taken as (a r) + (a r)^+."""
+    count, terms, n = values.shape[0], values.shape[1], values.shape[2]
+    h = stepper.h
+    dim = stepper.dim
+    start = rho
+    with np.errstate(over="ignore", invalid="ignore"):
+        if dim <= _propagate.MAX_MAPPED_DIM:
+            # Each member's coefficients at the start, middle and end of each
+            # step, the static part's (1) first: samples x members x (1 + terms).
+            weights = np.ones((n * 3, count, 1 + terms))
+            weights[:, :, 1:] = values.transpose(2, 3, 0, 1).reshape(n * 3, count, terms)
+            weights = weights[:, :, None, :]
+            if stepper._dissipator is None:
+                stepper._dissipator = _propagate.dissipator(stepper.jumps, dim, stepper.key[3])
+            if stepper._terms is None:
+                stepper._terms = _propagate.commutators(stepper.operators)
+            size = dim * dim
+            static = _propagate.liouvillian(stepper.static, stepper._dissipator)
+            # Every part's superoperator, transposed and side by side: a
+            # state's row times it is every part applied to the state.
+            parts = np.ascontiguousarray(
+                np.concatenate([static[None], stepper._terms]).transpose(2, 0, 1)
+            ).reshape(size, (1 + terms) * size)
+
+            def apply(v: Any, w: Any) -> Any:
+                applied = (v @ parts).reshape(count, 1 + terms, size)
+                return (w @ applied)[:, 0, :]
+
+            v = rho.reshape(count, size)
+            for i in range(0, 3 * n, 3):
+                k1 = apply(v, weights[i])
+                k2 = apply(v + (0.5 * h) * k1, weights[i + 1])
+                k3 = apply(v + (0.5 * h) * k2, weights[i + 1])
+                k4 = apply(v + h * k3, weights[i + 2])
+                v = v + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            rho = v.reshape(count, dim, dim)
+        else:
+            # As _Stepper._rk4 does, on every member at once: each member's
+            # Hamiltonian at a sample, its summed terms, then one
+            # commutator of it per member, not one per term.
+            operators, static = stepper.operators, stepper.static
+            jumps = len(stepper.jumps)
+            half_decay = 0.5 * stepper.decay if jumps else None
+            if jumps:
+                # The jumps side by side: r c^+ for every jump and member is
+                # one product, and the sum of c (r c^+) over the jumps one
+                # product per member.
+                lefts = np.concatenate(stepper.jumps, axis=1)
+                rights = np.concatenate([c.conj().T for c in stepper.jumps], axis=1)
+            # Each step's coefficients: steps x 3 x members x terms.
+            coefficients = values.transpose(2, 3, 0, 1)
+
+            def side(w: Any) -> Any:
+                # a = -iH - decay/2 of each member's Hamiltonian H.
+                a = np.tensordot(w, operators, axes=1)
+                a += static
+                a *= -1j
+                if half_decay is not None:
+                    a -= half_decay
+                return a
+
+            def lindblad(r: Any, a: Any) -> Any:
+                # a r + r a^+, as (a r) + (a r)^+ where the members are
+                # Hermitian, and the jumps' sum.
+                out = a @ r
+                if hermitian:
+                    out += out.conj().transpose(0, 2, 1)
+                else:
+                    out += r @ a.conj().transpose(0, 2, 1)
+                if jumps:
+                    applied = (r.reshape(count * dim, dim) @ rights).reshape(count, dim, jumps, dim)
+                    out += lefts @ applied.transpose(0, 2, 1, 3).reshape(count, jumps * dim, dim)
+                return out
+
+            for step in coefficients:
+                a0, a1, a2 = side(step[0]), side(step[1]), side(step[2])
+                k1 = lindblad(rho, a0)
+                k2 = lindblad(rho + 0.5 * h * k1, a1)
+                k3 = lindblad(rho + 0.5 * h * k2, a1)
+                k4 = lindblad(rho + h * k3, a2)
+                rho = rho + (h / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+    if not _bounded(rho, start):
+        raise _DivergedError(h)
+    return rho
 
 
 def _kernel_numbered(
@@ -2775,22 +4382,18 @@ class _Stepper:
         )
         same = np.zeros(hi - lo, dtype=bool)
         same[1:] = flat[1:] & flat[:-1] & np.all(values[:, 1:, 0] == values[:, :-1, 0], axis=0)
-        j = 0
-        pending = 0
-        count = hi - lo
-        while j < count:
-            k = j + 1
-            if flat[j]:
-                while k < count and same[k]:
-                    k += 1
-            if flat[j] and k - j >= 2:
-                if pending < j:
-                    rho = self._stretch(rho, values[:, pending:j, :])
-                rho = self.constant(rho, k - j, np.ascontiguousarray(values[:, j, 0]))
-                pending = k
-            j = k
-        if pending < count:
-            rho = self._stretch(rho, values[:, pending:, :])
+        flags = flat.tolist()
+        if True not in flags:
+            # No step is flat: one stretch of RK4 steps.
+            return self._stretch(rho, values)
+        if hi - lo > 1 and False not in flags and False not in same[1:].tolist():
+            # Every step flat at one value (a square pulse): one propagator.
+            return self.constant(rho, hi - lo, np.ascontiguousarray(values[:, 0, 0]))
+        for first, past, constant in _segments(flat, same):
+            if constant:
+                rho = self.constant(rho, past - first, np.ascontiguousarray(values[:, first, 0]))
+            else:
+                rho = self._stretch(rho, values[:, first:past, :])
         return rho
 
     def ranges(self, t0: float, steps: int) -> list[tuple[int, int]]:
@@ -2895,7 +4498,7 @@ class _Stepper:
 
         # The Lindbladian chosen once, before the steps: without jumps; with
         # them on one state, as one stack; on a batch of states
-        # (simulate_map), one jump at a time, so that no stack of a jump per
+        # (a process map), one jump at a time, so that no stack of a jump per
         # state is formed.
         if jumps is None or adjoints is None:
 

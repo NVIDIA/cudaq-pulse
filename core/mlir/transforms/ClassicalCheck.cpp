@@ -1074,7 +1074,8 @@ static bool checkReaction(classical::SubmitOp submit,
   if (!pulse::hasStart(submit))
     return true;
   double reactionNs = callable.getReactionDeadlineNs()->convertToDouble();
-  int64_t limit = static_cast<int64_t>(std::floor(reactionNs * clock + 1e-9));
+  double whole = std::floor(reactionNs * clock + 1e-9);
+  int64_t limit = whole < 0x1p63 ? static_cast<int64_t>(whole) : INT64_MAX;
   llvm::SetVector<mlir::Operation *> readouts;
   if (!carriedReadouts(submit.getArgs(), readouts)) {
     submit.emitError("'")
@@ -1156,17 +1157,35 @@ static bool checkReaction(classical::SubmitOp submit,
     llvm::interleaveComma(worstAt, diagnostic);
     diagnostic << ") ";
   }
+  // The cycles the request waited, placed forward, for the timestep every
+  // controller shares (classical::kGridWaitAttr), in the first round of the
+  // loops around it: named where that round is the one found.
+  int64_t gridWait = 0;
+  if (llvm::all_of(worstAt, [](int64_t round) { return round == 0; }))
+    gridWait = classical::intAttr(submit, classical::kGridWaitAttr, 0);
+  // Before the request left: the cycles after the readouts end, less those
+  // it waited for the grid.
+  Wide left = wideAdd(wideAdd(*bound, -wideAdd(Wide(duration), Wide(budget))),
+                      Wide(-gridWait));
   // The request left as soon as the outcomes it carries were usable.
-  bool waited =
-      !readouts.empty() && latency > 0 &&
-      wideAdd(*bound, -wideAdd(Wide(duration), Wide(budget))) <= latency;
+  bool waited = !readouts.empty() && latency > 0 && left <= latency;
   diagnostic << "its answer is due " << wideText(*bound) << " cycles after "
              << (readouts.empty() ? "the submission starts"
                                   : "the readouts it carries end");
-  if (waited)
-    diagnostic << " (" << latency
-               << " of them the feedback latency before the request can "
-                  "leave)";
+  if (waited || gridWait > 0) {
+    diagnostic << " (";
+    if (waited)
+      diagnostic << wideText(std::min(left, Wide(latency)))
+                 << " of them the feedback latency before the request can "
+                    "leave";
+    if (waited && gridWait > 0)
+      diagnostic << ", ";
+    if (gridWait > 0)
+      diagnostic << gridWait
+                 << " of them waiting for the timestep all controllers "
+                    "share, where a request starts";
+    diagnostic << ")";
+  }
   diagnostic << ", but reaction_deadline_ns allows " << limit << " (slack "
              << wideText(wideAdd(Wide(limit), -*bound)) << "); "
              << (waited ? "" : "submit it sooner, ")

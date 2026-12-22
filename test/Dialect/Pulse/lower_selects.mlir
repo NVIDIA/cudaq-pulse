@@ -119,6 +119,78 @@ func.func @duration() {
   return
 }
 
+// Two values one if chose, each select on its own pulse.is_set of the
+// measurement as a kernel makes them, read by one op: the op is copied once
+// into each arm, with both of that arm's values.
+// CHECK-LABEL: func.func @one_condition
+// CHECK: %[[LOW:.*]] = arith.constant 1.000000e-01 : f64
+// CHECK: %[[HIGH:.*]] = arith.constant 3.000000e-01 : f64
+// CHECK-NOT: arith.select
+// CHECK: scf.if
+// CHECK-NOT: scf.if
+// CHECK: pulse.square %c80{{.*}}, %[[HIGH]]
+// CHECK-NEXT: pulse.drive %
+// CHECK: } else {
+// CHECK-NEXT: pulse.square %c40{{.*}}, %[[LOW]]
+// CHECK-NEXT: pulse.drive %
+// CHECK-NOT: pulse.drive %
+func.func @one_condition() {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+  %c40 = arith.constant 40 : i64
+  %c80 = arith.constant 80 : i64
+  %c100 = arith.constant 100 : i64
+  %zero = arith.constant 0.0 : f64
+  %low = arith.constant 0.1 : f64
+  %high = arith.constant 0.3 : f64
+  %probe = pulse.square %c100, %low, %zero : i64, f64, f64 -> !pulse.waveform
+  %r1, %rt1, %m = pulse.readout %r, %probe, %rt, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+  %bit = pulse.is_set %m : !pulse.measurement -> i1
+  %n = arith.select %bit, %c80, %c40 : i64
+  %again = pulse.is_set %m : !pulse.measurement -> i1
+  %amp = arith.select %again, %high, %low : f64
+  %wf = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+  %d1, %t1 = pulse.drive %d, %wf, %t : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  return
+}
+
+// A value a second if on the measurement computes from the first one's:
+// each arm reads its own values, and only the arm that reads it computes.
+// CHECK-LABEL: func.func @one_condition_nested
+// CHECK-NOT: arith.select
+// CHECK: scf.if
+// CHECK-NOT: scf.if
+// CHECK: arith.addi %c80
+// CHECK-NEXT: pulse.square
+// CHECK-NEXT: pulse.drive %
+// CHECK: } else {
+// CHECK-NEXT: pulse.square %c16
+// CHECK-NEXT: pulse.drive %
+// CHECK-NOT: pulse.drive %
+func.func @one_condition_nested() {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
+  %c8 = arith.constant 8 : i64
+  %c16 = arith.constant 16 : i64
+  %c40 = arith.constant 40 : i64
+  %c80 = arith.constant 80 : i64
+  %c100 = arith.constant 100 : i64
+  %zero = arith.constant 0.0 : f64
+  %amp = arith.constant 0.1 : f64
+  %probe = pulse.square %c100, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+  %r1, %rt1, %m = pulse.readout %r, %probe, %rt, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement
+  %bit = pulse.is_set %m : !pulse.measurement -> i1
+  %first = arith.select %bit, %c80, %c40 : i64
+  %len = arith.addi %first, %c8 : i64
+  %again = pulse.is_set %m : !pulse.measurement -> i1
+  %n = arith.select %again, %len, %c16 : i64
+  %wf = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
+  %d1, %t1 = pulse.drive %d, %wf, %t : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  return
+}
+
 // An elif: the outer select's op is copied first, the inner one only into
 // the arm that reads it, three drives in all.
 // CHECK-LABEL: func.func @elif

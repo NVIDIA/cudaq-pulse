@@ -1130,7 +1130,7 @@ Versions have no local segment (`+g<commit>`), which package indexes reject.
   `cudaq_pulse.compiler`, `cudaq_pulse.systems`, `cudaq_pulse.quantum_systems`,
   `cudaq_pulse.quantum_systems.transmon_model`, `cudaq_pulse.runtime`,
   `cudaq_pulse.runtime.simulate`, `cudaq_pulse.viz`, `cudaq_pulse.controller`,
-  `cudaq_pulse.backends`, `cudaq_pulse.classical`,
+  `cudaq_pulse.electronics`, `cudaq_pulse.backends`, `cudaq_pulse.classical`,
   `cudaq_pulse.classical.wire`, `cudaq_pulse.classical.emulation`,
   `cudaq_pulse.classical.calibration`, `cudaq_pulse.classical.loop`,
   `cudaq_pulse.quantum_systems.drift`, `cudaq_pulse.quantum_systems.cat`,

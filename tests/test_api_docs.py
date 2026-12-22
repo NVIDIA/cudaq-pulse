@@ -55,6 +55,7 @@ PUBLIC_MODULES = [
     "cudaq_pulse.runtime.simulate",
     "cudaq_pulse.viz",
     "cudaq_pulse.controller",
+    "cudaq_pulse.electronics",
     "cudaq_pulse.backends",
     "cudaq_pulse.classical",
     "cudaq_pulse.classical.wire",

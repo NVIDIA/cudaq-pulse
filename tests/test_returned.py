@@ -10,8 +10,10 @@ shot, with the levels the shot recorded as the readouts' results.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 import pickle
+from typing import NamedTuple
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -62,6 +64,7 @@ RETURNS = {
     "a choice in a choice": "n = 2 if a else (3 if b else 5)\n    return {'n': n}",
     "a float the results chose": "x = 0.5 if a else 1.5\n    return [x, b]",
     "a number chosen where a result is not set": "n = 5 if not a else 6\n    return n, a",
+    "not of a result": "return not a, b",
     "arithmetic on chosen numbers": "n = 2 * (1 if a else 0) - (3 if b else 1)\n    return n",
     "a number chosen in the arms of an if": (
         "if a:\n        n = 1\n    else:\n        n = 4\n    return n, a"
@@ -203,6 +206,33 @@ def test_a_dict_of_measurements_is_returned_as_levels():
     returned = pulse.simulate(program, levels=2, shots_count=SHOTS, seed=7).returned
     assert list(returned) == ["first", "second"]
     assert returned["first"].shape == returned["second"].shape == (SHOTS,)
+
+
+class _Levels(NamedTuple):
+    first: int
+    second: int
+
+
+@dataclasses.dataclass
+class _Shot:
+    level: int
+
+
+def test_a_namedtuple_of_measurements_is_returned_as_levels():
+    def k(qudit):
+        r = get_readout_line(qudit)
+        return _Levels(readout(r, square(64, 0.05)), readout(r, square(64, 0.05)))
+
+    kernel = pulse.kernel(k)
+    called = kernel(Q0)
+    assert type(called) is _Levels and all(type(v) is int for v in called)
+    program = pulse.compile(kernel, control_system=CS).lower(Q0)
+    result = pulse.simulate(program, levels=2, shots_count=SHOTS, seed=7)
+    returned = result.returned
+    assert type(returned) is _Levels
+    np.testing.assert_array_equal(returned.first, result.records[:, 0])
+    np.testing.assert_array_equal(returned.second, result.records[:, 1])
+    _same(returned, pickle.loads(pickle.dumps(result)).returned)
 
 
 @pytest.mark.level0
@@ -417,6 +447,12 @@ def test_what_stays_refused_is_refused_by_name():
 
     with pytest.raises(pulse.CompilationError, match="computed from a float parameter"):
         pulse.kernel(scaled)(Q0, 0.1)
+
+    def in_a_dataclass(qudit):
+        return _Shot(readout(get_readout_line(qudit), square(64, 0.05)))
+
+    with pytest.raises(pulse.CompilationError, match="returns a _Shot that holds measurements"):
+        pulse.kernel(in_a_dataclass)(Q0)
 
     chosen_inside = (
         "n = 0\n    if a:\n        again = readout(r, square(64, 0.05))\n"

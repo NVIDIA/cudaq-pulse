@@ -36,6 +36,9 @@ _GRID_COLOR = "#e8e8e8"
 # A thin edge of the background's color keeps back-to-back bars apart.
 _BAR_EDGE: dict[str, Any] = {"edgecolor": "white", "linewidth": 0.8}
 _CLASSICAL_KINDS = ("submit", "answer")
+_MATPLOTLIB_REQUIRED = (
+    'plotting a schedule needs matplotlib; install it with pip install "cudaq-pulse[viz]"'
+)
 
 
 def _rgb(color: str) -> tuple[float, float, float]:
@@ -131,9 +134,7 @@ def plot_schedule(
         import matplotlib.patches as mpatches
         import matplotlib.pyplot as plt
     except ImportError as error:
-        raise ImportError(
-            'plotting a schedule needs matplotlib; install it with pip install "cudaq-pulse[viz]"'
-        ) from error
+        raise ImportError(_MATPLOTLIB_REQUIRED) from error
 
     line_ids: list[tuple[bool, int]] = []
     for _, line, _, _ in spans:
@@ -236,7 +237,8 @@ def save_schedule(
 
     The extension of *path* picks the format (``.png``, ``.svg``, ``.pdf``
     and the others matplotlib writes). The file is written at 150 dpi, and
-    the figure is closed afterwards.
+    the figure is closed afterwards. A path without an extension, including
+    one ending in a period, uses matplotlib's default format.
 
     Args:
         schedule: A compiled kernel call (``kernel.lower(...)``) or its ``schedule``.
@@ -254,6 +256,21 @@ def save_schedule(
         raise InvalidTypeError(
             f"save_schedule(): path is a str or a path-like object, got {type(path).__name__}"
         )
+
+    path_text = os.fsdecode(path)
+    extension = os.path.splitext(path_text)[1].lower()
+    if extension not in ("", "."):
+        try:
+            from matplotlib.backend_bases import FigureCanvasBase
+        except ImportError as error:
+            raise ImportError(_MATPLOTLIB_REQUIRED) from error
+        supported_formats = FigureCanvasBase.get_supported_filetypes()
+        if extension[1:] not in supported_formats:
+            formats = ", ".join(sorted(supported_formats))
+            raise InvalidValueError(
+                f"save_schedule(): {path_text!r} has the extension {extension}, "
+                f"which is no format matplotlib writes; use one of {formats}"
+            )
 
     fig = plot_schedule(schedule, figsize=figsize, title=title)
     import matplotlib.pyplot as plt

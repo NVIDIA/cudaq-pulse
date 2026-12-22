@@ -35,6 +35,35 @@ func.func @longer(%q: !pulse.qudit) {
 
 !d = !pulse.drive_line
 !t = !pulse.tone
+
+// An inner loop's round of 2^53 cycles under a period of 2^52, in an outer
+// loop of period 2^53 that two inner rounds overrun at any inner period
+// that fits a round: no copy keeps it, and
+// doubling 2^53 twelve times would pass 2^63 (signed overflow, which the
+// sanitizer build stops on). Periods this long are not searched, and the
+// error names what one round needs.
+func.func @longest(%q: !pulse.qudit) {
+  %a, %at = pulse.get_drive_line %q : (!pulse.qudit) -> (!d, !t)
+  %cycles = arith.constant 9007199254740992 : i64
+  %length = pulse.duration_from_int %cycles : (i64) -> !pulse.duration
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c2 = arith.constant 2 : index
+  %o:2 = scf.for %i = %c0 to %c2 step %c1 iter_args(%a0 = %a, %at0 = %at) -> (!d, !t) {
+    // expected-error @+1 {{this loop states a period of 4503599627370496 cycles, and one round of it needs 9007199254740992 (4503599627370496 more); raise pulse.period_cycles or shorten the round}}
+    %p:2 = scf.for %j = %c0 to %c2 step %c1 iter_args(%a1 = %a0, %at1 = %at0) -> (!d, !t) {
+      %a2 = pulse.wait %a1, %length : (!d, !pulse.duration) -> !d
+      scf.yield %a2, %at1 : !d, !t
+    } {pulse.period_cycles = 4503599627370496 : i64}
+    scf.yield %p#0, %p#1 : !d, !t
+  } {pulse.period_cycles = 9007199254740992 : i64}
+  return
+}
+
+// -----
+
+!d = !pulse.drive_line
+!t = !pulse.tone
 !w = !pulse.waveform
 
 // A trip count known only while the program runs.

@@ -534,7 +534,8 @@ with a link and a latency budget.
 This section needs:
 
 - Linux, an NVIDIA GPU, and Python 3.12 or 3.13;
-- ``pip install cudaq-qec``.
+- ``pip install cudaq-qec-cu12``, or ``cudaq-qec-cu13`` next to
+  ``cudaq-pulse[cu13]``.
 
 The test suite runs it only there. The code comes from
 :example:`27_realtime_decoding.py`.

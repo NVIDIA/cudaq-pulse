@@ -142,6 +142,7 @@ void PulseDialect::initialize() {
   addOperations<CallOp>();
   addOperations<LeaveIfOp>();
   attachReadoutMeasurement(*getContext());
+  nameState = makeNameState();
 }
 
 // PulseDialect::addCouplingLines is in CouplingLinesDialect.cpp: the models

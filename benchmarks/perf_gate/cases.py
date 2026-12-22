@@ -371,6 +371,19 @@ def _feedback_program(n: int) -> Any:
     return compiled.lower(Q[0])
 
 
+def _arm_first_fetches() -> Any:
+    # Active reset of each qudit: its drive line is first fetched in the
+    # arm of the if on its readout and used there only, so the fetch stays
+    # in the arm, as the trace writes it (kernel/_arm_lines.py).
+    @pulse.kernel
+    def resets(qs):
+        for q in qs:
+            if readout(get_readout_line(q), square(64, 0.05)):
+                drive(get_drive_line(q), square(16, 0.1))
+
+    return resets
+
+
 @pulse.classical(max_latency_ns=50)
 def perf_gate_submit(
     bits: pulse.Length[pulse.Bits, 1], a: float, b: float, c: float, d: float, e: float
@@ -972,6 +985,13 @@ CASES: tuple[Case, ...] = (
         _compile(_calls.many_calls(256, 4), (Q[0],), schedule="asap"),
         1,
         1,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_arm_first_fetches",
+        "compile active reset of 64 qudits, each drive line first fetched in its if's arm",
+        _compile(_arm_first_fetches(), (Q[0:64],)),
+        5,
         sizes=_op_count,
     ),
     Case("bind_cached", "lower() of a cached call", _bind_cached, 200, sizes=_op_count),

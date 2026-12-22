@@ -86,10 +86,8 @@ for level, population in enumerate(levels):
 import numpy as np
 
 amplitudes = np.linspace(0, 2, 21)
-populations = []
-for amplitude in amplitudes:
-    result = pulse.simulate(rabi, atom, amplitude)
-    populations.append(result.level_population(1))
+sweep = pulse.simulate(rabi, atom, amplitudes)
+populations = sweep.level_population(1)
 
 print("compilations:", rabi.cache_info().compiled)
 for amplitude, population in zip(amplitudes[::5], populations[::5]):

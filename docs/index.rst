@@ -166,6 +166,7 @@ Project status
    :caption: Control electronics
 
    user_guide/control_systems
+   user_guide/hardware_composition
    user_guide/backend_program
    user_guide/writing_backends
 
@@ -185,6 +186,7 @@ Project status
    api/index
    architecture/index
    examples
+   challenge_results
    visuals
    Performance <performance>
    glossary

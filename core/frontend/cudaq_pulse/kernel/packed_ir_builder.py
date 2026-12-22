@@ -948,7 +948,9 @@ class PackedIRBuilder:
             ub = _as_i64(attrs.get("ub", 0), "loop upper bound")
             step = _as_i64(attrs.get("step", 1), "loop step")
             self._record(_FOR_BEGIN, [lb, ub, step])
-            self._regions.append({"cached": len(self._numeric_vids), "mark": object()})
+            # "mark": the region's own, an object a checkpoint's copy keeps
+            # (kernel/_arm_lines.py); an if's is a list.
+            self._regions.append({"cached": len(self._numeric_vids), "mark": {}})
             self._open_scope(loop=True)
         elif kind == "scf.for_end":
             self._close_scope()
@@ -963,10 +965,10 @@ class PackedIRBuilder:
             # "if": what the if tests, for a test inside its arms of the same
             # value (``_settled``); the arm is the else arm once the region
             # has an "else".
-            # "mark": the region's own, which a checkpoint's copy keeps
-            # (kernel/_arm_lines.py).
+            # "mark": the region's own, which a checkpoint's copy keeps,
+            # holding where its record ends (kernel/_arm_lines.py).
             self._regions.append(
-                {"cached": len(self._numeric_vids), "if": operands, "mark": object()}
+                {"cached": len(self._numeric_vids), "if": operands, "mark": [self._cur]}
             )
             self._arm_lines = self._arm_lines or {}
             self._open_scope(False)
@@ -1556,7 +1558,7 @@ class PackedIRBuilder:
             # the kernel line, for what is said about the wait later.
             from ._break_sites import put_wait
 
-            put_wait(self, line, result, cycles, lowest, highest)
+            put_wait(self, line, result, cycles, lowest, highest, grid)
             return
         else:
             cycles = self._get_numeric_vid(rounded, "i64", specializes=False)
@@ -1620,10 +1622,9 @@ class PackedIRBuilder:
     # *value*, a waveform's shape time (sigma or beta) in operand *slot*,
     # in program cycles.
     def _shape_time(self, wf_code: int, slot: int, value: Any) -> Any:
-        from ._durations import cycles
+        from ._durations import shape_time
 
-        what = ("duration", "amplitude", "sigma", "beta")[slot]
-        return cycles(_WF_NAMES[wf_code], what, value, False, "", self.clock_ghz)
+        return shape_time(self, wf_code, slot, value)
 
     # The decoder uses the parameter mask to tell value ids from literals.
     def _emit_wf(self, wf_code: int, rv: int, vals: list[Any], dtypes: list[str]) -> None:
@@ -1644,11 +1645,6 @@ class PackedIRBuilder:
                     if cls is not int:
                         v = self._shape_time(wf_code, i, v)
                     dtype = "f64"
-                    # A sigma floats set: tested here, not for every symbolic value.
-                    if i == 2 and is_symbolic(v):
-                        from .._waits import note_sigma
-
-                        note_sigma(self, _WF_NAMES[wf_code], v)
                 if is_symbolic(v):
                     pvid = self._get_numeric_vid(v, dtype)
                     encoded.append(pvid)

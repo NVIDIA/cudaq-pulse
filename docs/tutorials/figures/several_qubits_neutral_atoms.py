@@ -201,7 +201,7 @@ def atom_blockade_distance(page) -> None:
     one, both = [], []
     for d in distances:
         system = pair(float(d))
-        rho = pulse.simulate(laser, system.qudits[0:2], duration * pulse.ns).density_matrix
+        rho = pulse.simulate(laser, system.qudits[0:2], float(duration)).density_matrix
         populations = np.real(np.diag(rho))
         one.append(populations[1] + populations[2])
         both.append(populations[3])
@@ -243,7 +243,7 @@ def atom_blockade_distance(page) -> None:
 def atom_global_laser(page) -> None:
     system = page["pair"](5.0)
     timeline = Timeline.of(
-        page["global_laser"].lower(system.qudits[0:2], page["collective_pi_ns"] * pulse.ns)
+        page["global_laser"].lower(system.qudits[0:2], float(page["collective_pi_ns"]))
     )
     words = {(pl.lane, round(pl.start_ns, 3)): "global laser" for pl in timeline.pulses}
     pl = timeline.pulses[0]

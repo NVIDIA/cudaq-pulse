@@ -116,7 +116,31 @@ a control system of your own.
 
 The same program can be simulated: a call of the kernel,
 ``rabi(qubit, 0.16)``, compiles it and simulates one shot on the CPU.
-:ref:`simulation-first` continues from this kernel.
+``pulse.simulate`` gives the whole state instead, and given an array of
+amplitudes it sweeps them: the program compiles once and every amplitude is
+simulated, together, from it.
+
+.. code-block:: python
+
+   import numpy as np
+
+   amplitudes = np.linspace(0, 0.32, 5)
+   sweep = pulse.simulate(rabi, qubit, amplitudes)
+   for amplitude, p1 in zip(amplitudes, sweep.level_population(1)):
+       print(f"amplitude {amplitude:.2f}: P(1) = {p1:.3f}")
+
+.. code-block:: text
+   :class: output
+
+   amplitude 0.00: P(1) = 0.021
+   amplitude 0.08: P(1) = 0.475
+   amplitude 0.16: P(1) = 0.963
+   amplitude 0.24: P(1) = 0.552
+   amplitude 0.32: P(1) = 0.029
+
+At 0.16 the pulse is close to a π pulse, and at 0.32 close to a full turn.
+:ref:`simulation-first` continues from this kernel, and
+:ref:`simulation-sweeps` sweeps several parameters at once.
 
 The Compiler Pipeline
 ---------------------

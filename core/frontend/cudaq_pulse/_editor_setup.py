@@ -98,10 +98,12 @@ def _edit_toml(text: str, header: str | None, key: str, wanted: list[str]) -> st
         )
     start, end = span
     body = text[start:end]
+    # An array ends at the first ] outside its strings and comments.
     assignment = re.search(
-        rf'^{re.escape(key)}\s*=\s*(\[.*?\]|"[^"\n]*"|\'[^\'\n]*\')[^\n]*\n?',
+        rf'^{re.escape(key)}\s*=\s*(\[(?:"[^"\n]*"|\'[^\'\n]*\'|#[^\n]*\n|[^\]"\'#])*\]'
+        rf'|"[^"\n]*"|\'[^\'\n]*\')[^\n]*\n?',
         body,
-        re.MULTILINE | re.DOTALL,
+        re.MULTILINE,
     )
     if assignment is not None:
         body = body[: assignment.start()] + _toml_list(key, merged) + body[assignment.end() :]

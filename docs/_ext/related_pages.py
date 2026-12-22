@@ -62,7 +62,7 @@ RELATED: dict[str, Entry] = {
         "see": ["user_guide/operations", "api/kernel"],
     },
     "user_guide/operations": {
-        "start": None,
+        "start": "tutorials/measure_and_react",
         "see": ["user_guide/kernels", "api/ops", "architecture/dialects/pulse"],
     },
     "user_guide/conventions": {
@@ -79,7 +79,7 @@ RELATED: dict[str, Entry] = {
     },
     "user_guide/quantum_systems": {
         "start": "targets/transmons/tutorials/own_quantum_system",
-        "see": ["api/quantum_systems", "api/quantum_system_components"],
+        "see": ["tutorials/several_qubits", "api/quantum_systems", "api/quantum_system_components"],
     },
     "user_guide/custom_passes": {
         "start": None,
@@ -100,7 +100,12 @@ RELATED: dict[str, Entry] = {
     },
     "user_guide/classical_calls": {
         "start": "targets/transmons/tutorials/classical_calls",
-        "see": ["api/classical", "architecture/dialects/classical"],
+        "see": [
+            "targets/transmons/tutorials/adaptive_calibration",
+            "targets/transmons/tutorials/realtime_decoding",
+            "api/classical",
+            "architecture/dialects/classical",
+        ],
     },
     "user_guide/timing": {
         "start": None,
@@ -114,6 +119,10 @@ RELATED: dict[str, Entry] = {
             "api/controller",
             "api/quantum_systems",
         ],
+    },
+    "user_guide/hardware_composition": {
+        "start": "tutorials/control_electronics",
+        "see": ["user_guide/control_systems", "api/electronics", "api/quantum_systems"],
     },
     "user_guide/backend_program": {
         "start": "targets/transmons/tutorials/kernel_to_controller",
@@ -176,6 +185,10 @@ RELATED: dict[str, Entry] = {
     "api/controller": {
         "start": "targets/transmons/tutorials/kernel_to_controller",
         "see": ["user_guide/controller_backends", "user_guide/backend_program"],
+    },
+    "api/electronics": {
+        "start": None,
+        "see": ["user_guide/control_systems", "api/quantum_systems"],
     },
     "api/compile": {
         "start": None,

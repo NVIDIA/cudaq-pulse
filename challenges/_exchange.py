@@ -14,14 +14,18 @@ shown as it comes, and a message it sends is shown under the scorer's own words 
 line with MARK in front and short enough not to wrap.
 
 A scorer loads and runs everything it will need before it starts the second process (each has a
-``warm_up``); from then on it loads no module (``start_child`` sees to it), so a file that the
-submission writes while it runs is not executed by the scorer in that run.
+``warm_up``, and ``start_child`` first loads every module of cudaq_pulse, since the compiler loads
+some only for some programs: a long trace, an error message); from then on it loads no module
+(``start_child`` sees to it), so a file that the submission writes while it runs is not executed
+by the scorer in that run.
 """
 
+import importlib
 import importlib.util
 import json
 import math
 import os
+import pkgutil
 import re
 import signal
 import subprocess
@@ -114,6 +118,25 @@ class _NoLaterImports:
         )
 
 
+def load_package(name="cudaq_pulse"):
+    """Load every module of the package *name* that loads, before the scorer loads no more.
+
+    A warm-up plays one small program of each kind the scorer replays; the compiler loads some
+    modules only for other programs (a trace long enough to be watched, the message of an
+    error), and those would be refused once the second process runs. A module that cannot load
+    here (one for an optional dependency that is not installed) is left out: it could not load
+    later either. A ``__main__`` module is a command, not a part of the library, and is not run.
+    """
+    package = importlib.import_module(name)
+    for module in pkgutil.walk_packages(package.__path__, f"{name}.", onerror=lambda _: None):
+        if module.name.rsplit(".", 1)[-1] == "__main__":
+            continue
+        try:
+            importlib.import_module(module.name)
+        except Exception:  # noqa: BLE001  (an optional part that does not load here)
+            pass
+
+
 def start_child(child, arguments, text=False, time_limit_s=None):
     """The second process, started in a session of its own, with no terminal.
 
@@ -122,6 +145,7 @@ def start_child(child, arguments, text=False, time_limit_s=None):
     is ended when the limit is over, and ``read_message`` then says so.
     """
     if not any(isinstance(finder, _NoLaterImports) for finder in sys.meta_path):
+        load_package()
         sys.meta_path.insert(0, _NoLaterImports())
     process = subprocess.Popen(
         [sys.executable, str(child), *arguments],

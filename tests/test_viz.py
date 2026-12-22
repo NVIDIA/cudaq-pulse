@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import sys
+import sysconfig
 from types import SimpleNamespace
 
 import cudaq_pulse as pulse
@@ -192,8 +193,40 @@ def test_save_schedule_writes_the_image_and_closes_its_figure(lowered, tmp_path)
     svg = tmp_path / "schedule.svg"
     viz.save_schedule(lowered, str(svg))
     assert "<svg" in svg.read_text()
+    # PDF output imports fontTools, which can enable the GIL on free-threaded builds.
+    if not sysconfig.get_config_var("Py_GIL_DISABLED"):
+        pdf = tmp_path / "schedule.pdf"
+        viz.save_schedule(lowered, pdf)
+        assert pdf.read_bytes().startswith(b"%PDF-")
+    extensionless = tmp_path / "schedule"
+    viz.save_schedule(lowered, extensionless)
+    assert (tmp_path / "schedule.png").is_file()
+    trailing_dot = tmp_path / "trailing-dot."
+    viz.save_schedule(lowered, trailing_dot)
+    assert (tmp_path / "trailing-dot.png").is_file()
     with pytest.raises(TypeError):
         viz.save_schedule(lowered, path, dpi=300)  # type: ignore[call-arg]
+
+
+def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
+    lowered, tmp_path, monkeypatch
+):
+    path = tmp_path / "schedule.pgn"
+    before = plt.get_fignums()
+
+    def unexpected_draw(*args, **kwargs):
+        pytest.fail("save_schedule() drew the figure before checking the path extension")
+
+    monkeypatch.setattr(plt, "subplots", unexpected_draw)
+    with pytest.raises(
+        InvalidValueError,
+        match=r"save_schedule\(\):.*extension \.pgn, which is no format matplotlib writes",
+    ) as raised:
+        viz.save_schedule(lowered, path)
+
+    assert str(path) in str(raised.value)
+    assert not path.exists()
+    assert plt.get_fignums() == before
 
 
 def test_save_schedule_closes_its_figure_when_savefig_fails(lowered, tmp_path):

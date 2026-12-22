@@ -239,7 +239,7 @@ def _physics_faults(program, values):
         {f"{PAIR}.cz.phase_data": -math.radians(data), f"{PAIR}.cz.phase_aux": -math.radians(aux)}
     )
     # What a later pulse sees of each qubit: the phase it gathered, plus the
-    # phase its drive tone ends at (simulate_map's view, runtime._map).
+    # phase its drive tone ends at (the view of a result's gate_error, runtime._map).
     tones = _end_tones(corrected, float(corrected.duration))
     left = [
         math.degrees(math.remainder(math.radians(gathered) + tones[qudit][1], 2 * math.pi))
@@ -348,7 +348,7 @@ def test_without_decay_the_map_is_a_cz_to_1e_3(system, values):
     corrected = program.rebind(
         {f"{PAIR}.cz.phase_data": -math.radians(data), f"{PAIR}.cz.phase_aux": -math.radians(aux)}
     )
-    cz_map = pulse.simulate_map(corrected, levels=LEVELS)
-    assert cz_map.error(pulse.gates.CZ) < 1e-3
-    assert cz_map.error(np.eye(4)) > 0.3
-    assert cz_map.error(np.diag([1, 1, 1, 1j])) > 0.1  # a CPHASE of 90 degrees
+    cz = pulse.simulate(corrected, levels=LEVELS)
+    assert cz.gate_error(pulse.gates.CZ) < 1e-3
+    assert cz.gate_error(np.eye(4)) > 0.3
+    assert cz.gate_error(np.diag([1, 1, 1, 1j])) > 0.1  # a CPHASE of 90 degrees

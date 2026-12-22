@@ -143,6 +143,23 @@ def _finite(name: str) -> Callable[[Any], Any]:
     return check
 
 
+def _step_ns(value: Any) -> Any:
+    # 0, the default, is no step: any fine delay up to the range. A time
+    # (0.3 * pulse.ns) is converted before it is compared with anything.
+    if value.__class__ in (int, float, bool) and value == 0:
+        return value
+    return as_nanoseconds(value)
+
+
+def _step_within(step: float, most: float) -> float:
+    if step > most:
+        raise InvalidValueError(
+            f"Controller.fine_delay_step_ns ({step:g}) must be at most max_fine_delay_ns "
+            f"({most:g}): a fine delay adds whole steps up to its range, and a step needs a range"
+        )
+    return step
+
+
 def _positive(name: str) -> Callable[[Any], Any]:
     def check(value: Any) -> Any:
         if value is not None and (
@@ -316,6 +333,7 @@ CHECKS: tuple[_Check, ...] = (
     _Check("persistent_frames", _flag("persistent_frames")),
     _Check("blocks_on_calls", _flag("blocks_on_calls")),
     _Check("space_updates", _flag("space_updates")),
+    _Check("supports_timeouts", _flag("supports_timeouts")),
     _Check("clock_ghz", _clock),
     _Check("waveform_memory", _memory_scope),
     _Check("cycles_per_timestep", _timestep),
@@ -328,9 +346,12 @@ CHECKS: tuple[_Check, ...] = (
     _Check("min_pulse_cycles", _shortest),
     _Check("max_pulse_cycles", _longest, reads=("min_pulse_cycles",)),
     _Check("max_fine_delay_ns", as_nanoseconds),
+    _Check("fine_delay_step_ns", _step_ns),
     _Check("max_program_duration", _program),
     _Check("max_fine_delay_ns", _finite("max_fine_delay_ns")),
+    _Check("fine_delay_step_ns", _finite("fine_delay_step_ns")),
     _Check("alignment_tolerance_cycles", _finite("alignment_tolerance_cycles")),
+    _Check("fine_delay_step_ns", _step_within, reads=("max_fine_delay_ns",)),
     _Check("max_amplitude", _positive("max_amplitude")),
     _Check("sample_rate_ghz", _positive("sample_rate_ghz")),
     _Check("waveform_memory_samples", _count("waveform_memory_samples")),
@@ -357,7 +378,7 @@ CHECKS: tuple[_Check, ...] = (
 # The fields Controller.__post_init__ checks after the table.
 AFTER_TABLE = ("max_line_instructions", "max_condition_readouts")
 # The fields the constructor takes as they are given, unchecked.
-UNCHECKED = ("supports_timeouts",)
+UNCHECKED: tuple[str, ...] = ()
 
 
 # A value no field holds.

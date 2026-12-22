@@ -1820,12 +1820,14 @@ def test_values_from_answers_are_exported_as_expressions():
     [shift] = first["frame_updates"]
     [phase] = second["frame_updates"]
     wait = next(e for e in events if e["kind"] == "wait")
-    # Each change is where the program makes it on its tone's line: the
-    # shot's start, then the end of the wait before it.
+    # Each change is where the program makes it on its tone's line, once its
+    # value is in: where the answer is in, then the end of the wait before it.
+    answered_at = next(e for e in events if e["kind"] == "answer")["start_cycles"]
+    assert answered_at > 0
     assert shift == {
         "id": shift["id"],
         "op": "shift_frequency",
-        "start_cycles": 0,
+        "start_cycles": answered_at,
         "value": {"answer": answer, "result": 1},
         "conditions": [],
     }

@@ -106,6 +106,35 @@ def test_a_prior_value_and_one_arm_choose_too():
     assert _events(prior) == _events(in_arms)
 
 
+def test_values_one_if_chose_put_the_op_that_reads_them_once_in_each_arm():
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        m = readout(r, square(100, 0.05))
+        if m:
+            n, amp, sigma = 40, 0.3, 8
+        else:
+            n, amp, sigma = 20, 0.1, 4
+        drive(d, drag(n, amp, sigma, 0.5))
+        wait(d, 10)
+
+    @pulse.kernel
+    def reference(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        m = readout(r, square(100, 0.05))
+        if m:
+            drive(d, drag(40, 0.3, 8, 0.5))
+        else:
+            drive(d, drag(20, 0.1, 4, 0.5))
+        wait(d, 10)
+
+    assert _events(k) == _events(reference)
+    exported = _lower(k).export_to_controller()["events"]
+    assert exported == _lower(reference).export_to_controller()["events"]
+
+
 def test_a_wait_chosen_by_a_count():
     @pulse.kernel
     def k(q0):

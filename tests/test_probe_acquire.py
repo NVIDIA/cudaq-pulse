@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from cudaq_pulse import Controller, ControlSystem, _shot_time
 from cudaq_pulse.backends import _program_tree
-from cudaq_pulse.controller import Shot
+from cudaq_pulse.controller import ReadoutLine, Shot
 from cudaq_pulse.quantum_systems import PhysicalQudit
 
 D = "!pulse.drive_line, !pulse.tone"
@@ -509,3 +509,112 @@ def test_every_condition_of_a_probe_program_names_its_measurements():
     conditions = [e.conditions[0] for e in detail.events if getattr(e, "kind", None) == "drive"]
     assert [c["measurements"] for c in conditions] == [[0], [window.index]]
     assert window.index == 1
+
+
+def test_a_readout_lines_return_delay_opens_its_qudits_windows_later():
+    """``ReadoutLine(..., return_delay_ns=...)``: the time from each qudit
+    to the input that acquires what it sends back. ``detail()`` opens each
+    window its qudit's return delay later, rounded up to whole cycles, and
+    a shot lasts to the window so placed."""
+    import pickle
+
+    from cudaq_pulse.controller import DriveLine
+
+    line = ReadoutLine(0, delay_ns=4.0, return_delay_ns=30 * pulse.ns)
+    assert dict(line.return_delay_ns) == {0: 30.0} and line.delay_ns == 4.0
+    assert dict(ReadoutLine(0).return_delay_ns) == {0: 0.0}
+    assert ReadoutLine(0, return_delay_ns=0.0) == ReadoutLine(0)
+    assert repr(line) == "ReadoutLine(0, delay_ns=4.0, return_delay_ns=30.0)"
+    assert line == ReadoutLine(0, delay_ns=4.0, return_delay_ns={0: 30.0})
+    assert line != ReadoutLine(0, delay_ns=4.0, return_delay_ns=31.0)
+    assert line != ReadoutLine(0, delay_ns=4.0)
+    assert hash(line) == hash(ReadoutLine(0, delay_ns=4.0, return_delay_ns=30.0))
+    assert pickle.loads(pickle.dumps(line)) == line
+    assert line._undelayed() == ReadoutLine(0, return_delay_ns=30.0)
+    assert line._data() == ReadoutLine(0, delay_ns=4.0)._data()
+    # A shared feedline: each qudit its own; a qudit left out returns at once.
+    feed = ReadoutLine([0, 1, 2], max_concurrent_tones=3, return_delay_ns={0: 30.0, 1: 50.0})
+    assert dict(feed.return_delay_ns) == {0: 30.0, 1: 50.0, 2: 0.0}
+    assert "return_delay_ns={0: 30.0, 1: 50.0, 2: 0.0}" in repr(feed)
+    assert pickle.loads(pickle.dumps(feed)) == feed
+    named = ReadoutLine(0, name="feed", max_instructions=64, return_delay_ns=30.0)
+    assert (named.name, named.max_instructions) == ("feed", 64)
+    assert pickle.loads(pickle.dumps(named)) == named
+    with pytest.raises(pulse.InvalidValueError, match="DriveLine states no return_delay_ns"):
+        DriveLine(0, return_delay_ns=10.0)
+    with pytest.raises(pulse.InvalidValueError, match=r"keyed by the qudits the line reaches"):
+        ReadoutLine([0, 1], max_concurrent_tones=2, return_delay_ns={3: 10.0})
+    for bad in (-1.0, float("inf"), float("nan")):
+        with pytest.raises(pulse.InvalidValueError, match="finite time, 0 or more"):
+            ReadoutLine(0, return_delay_ns=bad)
+    with pytest.raises(pulse.InvalidTypeError, match="a time or a number of ns"):
+        ReadoutLine(0, return_delay_ns="30")
+
+    clock = system().clock_ghz
+    text = acquired(20, tail=2)  # the window ends at 28, the line at 18
+    late = _returning(10.5 / clock)  # 10.5 cycles: opens 11 cycles late
+    program = load(text, late)
+    (window,) = program.detail().acquisitions
+    assert (window.offset_cycles, window.window_start_cycles) == (20, 31)
+    assert float(program.shot_duration()) == pytest.approx(39 / clock)
+    (plain,) = load(text).detail().acquisitions
+    assert plain.window_start_cycles == 20
+
+
+def _returning(ns, **controller):
+    ctrl = Controller(
+        drive_lines=[0],
+        readout_lines=[ReadoutLine(0, return_delay_ns=ns)],
+        **controller,
+    )
+    return pulse.quantum_system(
+        name="acquire",
+        qudits={0: PhysicalQudit(0, 4.6e9, 40.0, 20.0, anharmonicity_hz=-2e8)},
+        control_system=ControlSystem(controllers=[ctrl]),
+    )
+
+
+def test_return_delays_and_the_fine_delay_step_are_in_the_system_file():
+    """A system file holds a readout line's return delays and a
+    controller's ``fine_delay_step_ns`` and reads them back, and
+    ``Controller(**as_dict())`` is the controller again; the export is
+    unchanged."""
+    import json
+
+    ctrl = Controller(
+        drive_lines=[0],
+        readout_lines=[ReadoutLine(0, delay_ns=4.0, return_delay_ns=12.5)],
+        max_fine_delay_ns=1.0,
+        fine_delay_step_ns=0.25,
+    )
+    data = ctrl.as_dict()
+    assert data["fine_delay_step_ns"] == 0.25
+    assert data["readout_lines"] == [{"qudit": 0, "delay_ns": 4.0, "return_delay_ns": 12.5}]
+    assert Controller(**data) == ctrl
+    feed = Controller(
+        readout_lines=[
+            ReadoutLine([0, 1], max_concurrent_tones=2, return_delay_ns={0: 30.0, 1: 50.0})
+        ]
+    )
+    assert feed.as_dict()["readout_lines"][0]["return_delay_ns"] == {"0": 30.0, "1": 50.0}
+    assert Controller(**json.loads(json.dumps(feed.as_dict()))) == feed
+
+    qs = _returning(12.5, max_fine_delay_ns=1.0, fine_delay_step_ns=0.25)
+    again = pulse.QuantumSystem.from_dict(json.loads(json.dumps(qs.as_dict())))
+    assert again.control_system.controllers == qs.control_system.controllers
+    text = acquired(20, tail=2)
+    first, second = load(text, qs), load(text, again)
+    assert first.detail().acquisitions == second.detail().acquisitions
+    assert first.shot_duration() == second.shot_duration()
+    # The export of a program without windows, alike for both.
+    exported = [
+        pulse.compile(_drive_once, schedule="asap").lower(s.qudits[0]).export_to_controller()
+        for s in (qs, again)
+    ]
+    assert exported[0] == exported[1]
+    assert "return_delay_ns" not in json.dumps(exported[0])
+
+
+@pulse.kernel
+def _drive_once(q):
+    drive(get_drive_line(q), square(16, 0.1))  # noqa: F821

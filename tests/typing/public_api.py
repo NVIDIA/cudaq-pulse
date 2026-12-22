@@ -119,6 +119,26 @@ def rabi(q: pulse.Qudit, amp: float) -> None:
     pass
 
 
+@pulse.kernel
+def chevron(q: pulse.Qudit, amplitude: float, detuning_hz: float) -> None:
+    pass
+
+
+@pulse.kernel
+def pulse_pair(q: pulse.Qudit, amplitudes: list[float]) -> None:
+    pass
+
+
+@pulse.kernel
+def partly(q: pulse.Qudit, samples) -> None:  # type: ignore[no-untyped-def]
+    pass
+
+
+@pulse.kernel
+def untyped(q, amplitude):  # type: ignore[no-untyped-def]
+    pass
+
+
 @pulse.kernel(cache_size=4)
 def idle(q: pulse.Qudit) -> None:
     pass
@@ -214,6 +234,44 @@ assert_type(pulse.simulate(lowered, t_end=40 * pulse.ns, dt_ns=0.5), pulse.Simul
 assert_type(pulse.simulate(rabi, dev.qudits[0], 0.5), pulse.SimulationResult)
 assert_type(pulse.simulate(compiled, dev.qudits[0], 0.5), pulse.SimulationResult)
 simulated = pulse.simulate(lowered, shots_count=10)
+# What one run does, seen from the tones: read from the result.
+assert_type(simulated.gate_error(pulse.gates.X), float)
+assert_type(simulated.gate_error(np.eye(2)), float)
+assert_type(simulated.leakage(), float)
+assert_type(simulated.pauli_error(pulse.gates.X), dict[str, float])
+# What simulate returns follows its arguments: a SimulationResult where each
+# has its parameter's type, a SweepResult where an array, or a list of
+# numbers, stands for a float (or an array of lists for a list[float]).
+qubit = dev.qudits[0]
+amplitudes = np.linspace(0.0, 0.4, 5)
+assert_type(pulse.simulate(rabi, qubit, 0.5), pulse.SimulationResult)
+assert_type(pulse.simulate(rabi, qubit, amplitudes), pulse.SweepResult)
+assert_type(pulse.simulate(rabi, qubit, [0.1, 0.2]), pulse.SweepResult)
+assert_type(pulse.simulate(compiled, qubit, amplitudes, seed=3), pulse.SweepResult)
+assert_type(pulse.simulate(chevron, qubit, 0.1, 2e6), pulse.SimulationResult)
+assert_type(pulse.simulate(chevron, qubit, 0.1, amplitudes), pulse.SweepResult)
+assert_type(pulse.simulate(chevron, qubit, amplitudes[:, None], amplitudes), pulse.SweepResult)
+assert_type(pulse.simulate(pulse_pair, qubit, [0.1, 0.2]), pulse.SimulationResult)
+assert_type(pulse.simulate(pulse_pair, qubit, np.ones((3, 2))), pulse.SweepResult)
+assert_type(pulse.simulate(spread, 40.0, qubit, qubit), pulse.SimulationResult)
+assert_type(pulse.simulate(spread, amplitudes, qubit, qubit), pulse.SweepResult)
+assert_type(pulse.simulate(lowered.generic, 0.7), pulse.SimulationResult)
+assert_type(pulse.simulate(lowered.generic, amplitudes), pulse.SweepResult)
+# A parameter without an annotation takes any value as one value, an array
+# included: the call is one simulation. Its type is Any, which both
+# overloads accept, so mypy answers Any (pyright takes the first overload,
+# SimulationResult).
+assert_type(pulse.simulate(partly, qubit, amplitudes), Any)
+# A kernel with no annotation at all is untyped to mypy: Any.
+assert_type(pulse.simulate(untyped, qubit, 0.5), Any)
+sweep = pulse.simulate(rabi, qubit, amplitudes)
+assert_type(sweep.shape, tuple[int, ...])
+assert_type(sweep.level_population(1), npt.NDArray[np.float64])
+assert_type(sweep.level_populations(), npt.NDArray[np.float64])
+assert_type(sweep.gate_error(pulse.gates.X), npt.NDArray[np.float64])
+assert_type(sweep.pauli_error(pulse.gates.X), dict[str, npt.NDArray[np.float64]])
+assert_type(sweep.density_matrix, npt.NDArray[np.complex128])
+assert_type(sweep[0], Any)
 kept = simulated.postselect(lambda branch: branch.levels[0] == 0)
 assert_type(kept, pulse.SimulationResult)
 assert_type(kept.acceptance, float)
@@ -544,3 +602,42 @@ assert_type(Table((0.0, 1.0), (1e6, 2e6))(0.5), Any)
 assert_type(flux.frequency_at(0.1), Any)
 PhysicalQudit(0, 5.0e9, 50.0, 30.0, tuning=3)  # type: ignore[arg-type]
 pulse.quantum_system("transmon_lattice:3", tunings={0: flux})  # type: ignore[call-arg]
+
+
+# Control hardware composed from parts (pulse.electronics).
+class TypedCore(pulse.electronics.Component):
+    sequencer = pulse.electronics.Sequencer(0.3, reference=pulse.electronics.Reference(0.1))
+    tones = pulse.electronics.Tones(4)
+    out = pulse.electronics.Output(
+        sequencer,
+        (pulse.electronics.DAC(2.4, grid_samples=16),),
+        tones,
+        pulse.electronics.Memory(64),
+    )
+
+
+typed_core = TypedCore(tones=pulse.electronics.Tones(8))
+assert_type(typed_core.tones[1], pulse.electronics.Port)
+assert_type(
+    pulse.electronics.replace(typed_core, lambda c: c.tones, pulse.electronics.Tones(16)), TypedCore
+)
+typed_line = pulse.electronics.Line(
+    typed_core.out,
+    pulse.electronics.Cable(20.0, loss_db=2),
+    pulse.electronics.QuantumElement(0).drive,
+)
+assert_type(typed_line.delay_ns, float)
+assert_type(typed_line.element, int)
+typed_fine = pulse.electronics.Output(
+    TypedCore.sequencer,
+    (pulse.electronics.DAC(2.4),),
+    TypedCore.tones,
+    pulse.electronics.Memory(64),
+    pulse.electronics.FineDelay(0.5, 4.0),
+)
+assert_type(typed_fine.fine_delay, pulse.electronics.FineDelay | None)
+typed_electronics = pulse.electronics.System(parts={"core": typed_core}, lines=[typed_line])
+assert_type(typed_electronics.control_system, pulse.ControlSystem)
+assert_type(typed_electronics.explain(), str)
+pulse.electronics.Tones("4")  # type: ignore[arg-type]
+pulse.electronics.Line(typed_core.out, typed_core.tones, pulse.electronics.QuantumElement(0).drive)  # type: ignore[arg-type]

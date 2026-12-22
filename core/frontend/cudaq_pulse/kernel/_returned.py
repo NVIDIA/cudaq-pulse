@@ -23,6 +23,7 @@ anything more.
 
 from __future__ import annotations
 
+import dataclasses
 import pickle
 from typing import Any
 
@@ -33,6 +34,7 @@ from .ir_builder import (
     CompilationError,
     IRValue,
     Selection,
+    _UndecidableComparisons,
     contains_answer,
     is_symbolic,
 )
@@ -106,13 +108,14 @@ def described(value: Any, readouts: dict[int, int], name: str) -> Any:
             code="runtime_value",
         )
     kind = type(value)
-    if kind in (tuple, list):
+    if kind in (tuple, list) or isinstance(value, tuple) and hasattr(kind, "_make"):
         items = tuple(described(v, readouts, name) for v in value)
         for item in items:
             if isinstance(item, CompilationError):
                 return item
         if any(isinstance(i, (_Measured, _Sequence)) for i in items):
-            return _Sequence(kind, items)
+            # A NamedTuple is made again from its items by its _make.
+            return _Sequence(kind if kind in (tuple, list) else kind._make, items)
     elif kind is dict:
         items = tuple(described(v, readouts, name) for v in value.values())
         for item in items:
@@ -127,7 +130,40 @@ def described(value: Any, readouts: dict[int, int], name: str) -> Any:
         return _TAKEN(
             None if returned is None else described(returned, readouts, name), value.operators
         )
+    elif isinstance(value, _UndecidableComparisons):
+        from ._emitter import _NotMeasurement
+
+        if isinstance(value, _NotMeasurement):
+            test = value.value
+            if test.vtype != "measurement" and value.operand is not None:
+                # ``not`` of a condition on answers: what it was taken of.
+                return described(value.operand, readouts, name)
+            # ``not m``: True where the measurement read 0.
+            return _Sequence(chosen, (described(test, readouts, name), False, True))  # type: ignore[arg-type]
+    elif _holding(value):
+        raise CompilationError(
+            f"{name}() returns a {kind.__name__} that holds measurements or values only known "
+            "when the kernel runs; return them alone or in tuples, lists and dicts",
+            code="unsupported_construct",
+        )
     return value
+
+
+def _holding(value: Any, depth: int = 0) -> bool:
+    """Whether the items of *value*, a container, or the fields of a
+    dataclass hold a value the trace made, a few levels down."""
+    if isinstance(value, dict):
+        items: Any = value.values()
+    elif dataclasses.is_dataclass(value):
+        items = [getattr(value, field.name, None) for field in dataclasses.fields(value)]
+    elif isinstance(value, (tuple, list, set, frozenset)):
+        items = value
+    else:
+        return False
+    return depth < 4 and any(
+        isinstance(item, (IRValue, _UndecidableComparisons)) or _holding(item, depth + 1)
+        for item in items
+    )
 
 
 # kernel._expectation.Taken, set when that module is first loaded (by a

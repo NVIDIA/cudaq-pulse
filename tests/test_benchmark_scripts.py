@@ -67,6 +67,8 @@ def test_unknown_option_exits_two(script):
         ("benchmarks/classical/classical_calls.py", "--repeats", "0"),
         ("benchmarks/classical/classical_calls.py", "--max-calls", "0"),
         ("benchmarks/simulation/qec_scaling.py", "--repeats", "0"),
+        ("benchmarks/simulation/sweep_batching.py", "--repeats", "0"),
+        ("benchmarks/simulation/sweep_batching.py", "--members", "0"),
         ("benchmarks/classical/adaptive_t1_estimates.py", "--trajectories", "0"),
         ("benchmarks/classical/decoder_round_trip.py", "--rounds", "0"),
         ("benchmarks/classical/decoder_round_trip.py", "--warmup", "-1"),
@@ -102,6 +104,7 @@ _HELP_SCRIPTS = [
     "benchmarks/compiler/specialize_bench.py",
     "benchmarks/compiler/wait_sweep.py",
     "benchmarks/simulation/qec_scaling.py",
+    "benchmarks/simulation/sweep_batching.py",
 ]
 
 
