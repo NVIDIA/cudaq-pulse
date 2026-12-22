@@ -351,7 +351,14 @@ class SweepResult:
         if name.startswith("_"):
             raise AttributeError(name)
         members = self._members.reshape(-1)
-        first = getattr(members[0], name)
+        try:
+            first = getattr(members[0], name)
+        except AttributeError as error:
+            if error.obj is not members[0] or error.name != name:
+                raise
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {name!r}", name=name, obj=self
+            ) from None
         if callable(first):
 
             def each(*args: Any, **kwargs: Any) -> Any:

@@ -3633,6 +3633,9 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- A misspelled reader on a `SweepResult` now raises an `AttributeError`
+  that names the sweep and points Python's spelling suggestions at its
+  readers. Previously the error named the first member's `SimulationResult`.
 - **A loop around a kept loop of requests leaves its rounds out under
   every policy.** Where a round's requests outnumber the link's slots,
   as 7 requests a round on 3 slots do, the requests wait for the slots in

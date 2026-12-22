@@ -131,6 +131,18 @@ def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
     assert repr(sweep) == "<SweepResult of 41 members, shape (41,), qudits (0,), dims (3,)>"
 
 
+@pytest.mark.level0
+def test_a_missing_reader_names_the_sweep():
+    sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.16], shots_count=10, seed=11)
+    with pytest.raises(AttributeError, match="SweepResult") as caught:
+        sweep.level_populaton(1)
+    assert caught.value.name == "level_populaton"
+    assert caught.value.obj is sweep
+    assert not hasattr(sweep, "nope")
+    assert isinstance(sweep.counts, np.ndarray)
+    assert sweep.returned.shape == (2, 10)
+
+
 def test_shots_are_drawn_from_each_member_s_own_seed():
     q = _qubit()
     amplitudes = [0.05, 0.16, 0.3]
