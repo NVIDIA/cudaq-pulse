@@ -157,6 +157,23 @@ def _readout_content(readout: Any) -> tuple[Any, ...]:
     return values
 
 
+# What the fingerprint adds for *model*, of a class made outside cudaq_pulse:
+# the values it holds, by name, which its repr need not show. NumPy prints an
+# array in full, each number exactly.
+def _model_state(model: Any) -> str:
+    import sys
+
+    import numpy as np
+
+    state: Any = object.__getstate__(model)
+    values: dict[str, Any] = {}
+    for part in state if isinstance(state, tuple) else (state,):
+        values.update(part or {})
+    shown = [(name, _as_float(values[name])) for name in sorted(values)]
+    with np.printoptions(threshold=sys.maxsize, floatmode="unique", formatter=None, legacy=False):
+        return repr(shown)
+
+
 # Content hash of everything a compiled kernel depends on, and of the
 # calibration the quantum system holds: quantum systems of one fingerprint are one quantum
 # system.
@@ -202,6 +219,10 @@ def _fingerprint(target: _Description, layout: tuple[int, ...], calibration: Any
     # Uncalibrated quantum systems keep their fingerprints.
     if calibration is not None:
         content += (calibration._identity,)
+    # A cudaq_pulse model's repr is all it holds.
+    model = target.model
+    if model is not None and not type(model).__module__.startswith("cudaq_pulse."):
+        content += (_model_state(model),)
     return _blake2b(repr(content).encode(), digest_size=16).hexdigest()
 
 

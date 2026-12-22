@@ -4354,6 +4354,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   longer it ran, and its cost grew with the square of its rounds. A call
   now costs the same at any number of rounds, and the calls, outcomes and
   ends are as before.
+- **Quantum systems whose own models hold other values are different
+  systems.** Two systems whose models are instances of one user-written
+  `SimulationModel` subclass, equal but for a parameter of that class,
+  compared equal, and a kernel compiled for the second gave the first's
+  program, with the first's tone frequencies. The fingerprint now takes every
+  value such a model holds; those of cudaq-pulse's own models are unchanged.
 - **Simulation takes a custom transmon model's anharmonicity from its levels.**
   A drive at the model's 1–2 frequency could miss that transition in
   simulation. Levels that a single anharmonicity cannot describe now
