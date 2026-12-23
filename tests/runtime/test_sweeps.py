@@ -131,7 +131,6 @@ def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
     assert repr(sweep) == "<SweepResult of 41 members, shape (41,), qudits (0,), dims (3,)>"
 
 
-@pytest.mark.level0
 def test_a_missing_reader_names_the_sweep():
     sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.16], shots_count=10, seed=11)
     with pytest.raises(AttributeError, match="SweepResult") as caught:
