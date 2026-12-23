@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run a script on a quantum system: ``python -m cudaq_pulse --quantum-system NAME script.py``.
 
+``NAME`` is a registered quantum system or the path of a system file, as
+``QuantumSystem.load`` reads one.
+
 Sets ``CUDAQ_PULSE_QUANTUM_SYSTEM`` for the script and runs it as ``__main__``. The
 script's own arguments follow its path and are passed through unparsed. With
 ``-m MODULE`` in place of the path, the launcher runs a module instead, as ``python -m``
@@ -18,8 +21,14 @@ import runpy
 import sys
 
 from . import __version__
-from ._errors import _hide
-from .quantum_systems._registry import ENV_VAR, available_quantum_systems, make_quantum_system
+from ._errors import PulseError, _hide
+from .quantum_systems._registry import (
+    ENV_VAR,
+    available_quantum_systems,
+    current_quantum_system,
+    make_quantum_system,
+    names_system_file,
+)
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -42,6 +51,10 @@ def _quantum_system_epilog() -> str:
         epilog += "\n\na name that takes an argument takes it after a colon:\n" + "\n".join(
             f"  --quantum-system {example}" for example in examples
         )
+    epilog += (
+        "\n\na system file, as QuantumSystem.load reads one, is given by its path:\n"
+        "  --quantum-system my_qpu.json"
+    )
     return epilog
 
 
@@ -60,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--quantum-system",
         required=True,
-        help="registered quantum system name, e.g. NAME or NAME:ARG",
+        help="registered quantum system name, e.g. NAME or NAME:ARG, or the path of a system file",
     )
     parser.add_argument(
         "--quiet", action="store_true", help="do not print the quantum system banner"
@@ -79,13 +92,28 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("argument -m: expected a module name")
     if ns.module is None and ns.script is None:
         parser.error("give either a script path or -m MODULE")
-    try:
-        make_quantum_system(ns.quantum_system)
-    except LookupError as e:
-        parser.error(Exception.__str__(e))
-    except ValueError as e:
-        parser.error(f"{e}\navailable quantum systems: {', '.join(available_quantum_systems())}")
-    os.environ[ENV_VAR] = ns.quantum_system
+    banner = ns.quantum_system
+    if names_system_file(ns.quantum_system):
+        # The whole path, so a process the script starts in another directory
+        # finds the file. The system read here is the one the script gets.
+        path = os.path.abspath(ns.quantum_system)
+        os.environ[ENV_VAR] = path
+        try:
+            banner = f"{current_quantum_system().name} from {path}"
+        except OSError as e:
+            parser.error(f"cannot read the system file {path}: {e.strerror or e}")
+        except (PulseError, ValueError) as e:
+            parser.error(str(e))
+    else:
+        try:
+            make_quantum_system(ns.quantum_system)
+        except LookupError as e:
+            parser.error(Exception.__str__(e))
+        except ValueError as e:
+            parser.error(
+                f"{e}\navailable quantum systems: {', '.join(available_quantum_systems())}"
+            )
+        os.environ[ENV_VAR] = ns.quantum_system
     if ns.module is not None:
         # -m stops the launcher's parsing: the rest is the module's. ("-mNAME arg" leaves
         # the first argument in ``script``, so it is put back in front of the others.)
@@ -115,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"cannot find the script {script}")
         argv_target = [script, *ns.args]
     if not ns.quiet:
-        print(f"cudaq-pulse: quantum system {ns.quantum_system} ({ENV_VAR})", file=sys.stderr)
+        print(f"cudaq-pulse: quantum system {banner} ({ENV_VAR})", file=sys.stderr)
     sys.argv = argv_target
     if ns.module is not None:
         runpy.run_module(argv_target[0], run_name="__main__", alter_sys=True)

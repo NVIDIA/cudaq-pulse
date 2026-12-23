@@ -148,6 +148,7 @@
 "tests/runtime/test_simulate.py::test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored" = "a key of an unused qudit is allowed"
 "tests/runtime/test_simulate.py::test_a_qudit_handle_as_a_levels_key_sets_that_qudit_s_levels" = "a handle as a key of levels"
 "tests/runtime/test_simulate.py::test_the_process_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit" = "the map of the process readers takes keys of levels as simulate does"
+"tests/runtime/test_simulate.py::test_simulate_suggests_the_close_name_of_an_unknown_option" = "the close name of an unknown option, for each option"
 "tests/test_workloads.py::test_correct_corpus_compiles" = "the rest of the correct corpus"
 "tests/test_workloads.py::test_workload_compiles_and_schedules" = "the other workloads"
 "tests/kernel/test_packed_parity.py::test_compile_builds_the_kernel_ir" = "the rest of the corpus; test_ir_golden traces all of it at level 0"

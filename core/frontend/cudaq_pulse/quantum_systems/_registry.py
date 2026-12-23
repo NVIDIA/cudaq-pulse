@@ -6,7 +6,8 @@
 the ``CUDAQ_PULSE_QUANTUM_SYSTEM`` environment variable, which
 ``python -m cudaq_pulse --quantum-system NAME script.py`` sets for the script it
 runs. A name is a registered quantum system, optionally with an argument after a
-colon (``transmon_lattice:4``). There is no default: ``quantum_system()`` without
+colon (``transmon_lattice:4``), or the path of a system file, which
+``QuantumSystem.load`` reads. There is no default: ``quantum_system()`` without
 one raises ``NoProcessQuantumSystemError``. Kernel calls never read the process quantum system;
 they run on the quantum system of their qudit handles.
 """
@@ -265,9 +266,18 @@ def make_quantum_system(spec: str) -> _Description:
     return target._description
 
 
+def names_system_file(spec: str) -> bool:
+    """Whether *spec*, a value of ``CUDAQ_PULSE_QUANTUM_SYSTEM``, is the path of a
+    system file: it ends in ``.json`` or names a file. A registered name is never one."""
+    if spec.partition(":")[0] in _registry():
+        return False
+    return spec.lower().endswith(".json") or os.path.isfile(spec)
+
+
 def current_quantum_system() -> QuantumSystem:
     """The process quantum system; ``NoProcessQuantumSystemError`` if none is
-    configured.
+    configured. A system file is read whole, with its layout, calibration and
+    control system.
 
     Resolved once per distinct ``CUDAQ_PULSE_QUANTUM_SYSTEM`` value.
     """
@@ -276,9 +286,14 @@ def current_quantum_system() -> QuantumSystem:
         raise NoProcessQuantumSystemError(_no_quantum_system_message())
     resolved = _resolved.get(spec)
     if resolved is None:
-        from .._device import _calibrated
+        from .._device import QuantumSystem, _calibrated
 
-        fresh = _calibrated(make_quantum_system(spec), spec, f"env {ENV_VAR}={spec}", None, None)
+        if names_system_file(spec):
+            fresh = QuantumSystem.load(spec)
+        else:
+            fresh = _calibrated(
+                make_quantum_system(spec), spec, f"env {ENV_VAR}={spec}", None, None
+            )
         with _lock:
             resolved = _resolved.setdefault(spec, fresh)
     return resolved

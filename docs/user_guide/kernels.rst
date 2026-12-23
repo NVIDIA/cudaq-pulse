@@ -997,8 +997,12 @@ and will raise ``CompilationError``:
 - ``try`` / ``except`` and ``with`` blocks
 - ``match`` with sequence, mapping or class patterns (literal and ``|``
   patterns work)
-- Assignments to globals and to attributes (``obj.x = ...``), class
+- Assignments to globals, to ``nonlocal`` variables
+  and to attributes (``obj.x = ...``), class
   definitions, ``async`` code and star imports
+- ``globals()``, ``locals()``, ``vars()`` and ``dir()`` without an argument,
+  and ``eval`` and ``exec`` without a namespace; read each name itself, or
+  pass the names the source reads, as in ``eval(source, {"x": x})``
 - Ordering comparisons (``<``, ``>``, ``<=``, ``>=``) of measurement
   results or boolean answers, which are known only when the program runs;
   combine them with ``and``, ``or`` and ``not``

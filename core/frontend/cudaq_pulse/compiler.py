@@ -30,6 +30,7 @@ from ._errors import (
     InvalidValueError,
     PulseError,
     _closest,
+    _count,
     _hide,
     _short_traceback,
 )
@@ -904,8 +905,11 @@ class CompileOptions:
         return self.schedule_args()
 
 
-# The error for ``bind(values)`` with the wrong number of *values*.
-def _bind_count_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeError:
+# The error for ``bind(values)`` with the wrong number of *values*; *caller*
+# names the call the user made (``simulate()`` binds a module's values too).
+def _bind_count_error(
+    parameters: tuple[str, ...], values: Any, caller: str = "bind()"
+) -> InvalidTypeError:
     try:
         count = len(values)
     except TypeError:
@@ -913,7 +917,7 @@ def _bind_count_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeEr
     got = f"{count} value" if count == 1 else f"{count} values"
     if not parameters:
         return InvalidTypeError(
-            f"bind() got {got} for a module with no float parameters; a module of one "
+            f"{caller} got {got} for a module with no float parameters; a module of one "
             "call has its values already"
         )
     names = ", ".join(parameters)
@@ -923,7 +927,7 @@ def _bind_count_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeEr
     else:
         detail = f"{count - len(parameters)} more than it has parameters"
     return InvalidTypeError(
-        f"bind() got {got} for {len(parameters)} float parameters ({names}); {detail}"
+        f"{caller} got {got} for {_count(len(parameters), 'float parameter')} ({names}); {detail}"
     )
 
 
@@ -1372,7 +1376,8 @@ class ScheduledKernel:
         if self.parameters:
             raise InvalidValueError(
                 "the module has float parameters "
-                f"({', '.join(self.parameters)}); lower it with their values first"
+                f"({', '.join(self.parameters)}); give their values first, as in "
+                "program.bind([0.5]), or lower the kernel with them"
             )
         if self._unbound():
             raise InvalidValueError("the module has runtime qudits; lower it with handles first")

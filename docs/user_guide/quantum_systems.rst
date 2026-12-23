@@ -562,6 +562,13 @@ quantum system*:
    CUDAQ_PULSE_QUANTUM_SYSTEM=transmon_surface17 python script.py
    python -m cudaq_pulse --quantum-system transmon_lattice:4 script.py --script-args
    python -m cudaq_pulse --quantum-system transmon_lattice:4 --quiet -m package.module --module-args
+   python -m cudaq_pulse --quantum-system my_qpu.json script.py
+
+The last line gives a system file by its path, as ``CUDAQ_PULSE_QUANTUM_SYSTEM`` also
+takes one: a value that ends in ``.json`` or names a file, and is no registered name,
+is read with ``QuantumSystem.load``, its layout, calibration and control system
+included. The launcher sets the variable to the file's absolute path, so a process the
+script starts gets the same system.
 
 The launcher sets ``CUDAQ_PULSE_QUANTUM_SYSTEM`` for the script and passes the
 script's own arguments through unparsed. With ``-m MODULE`` it runs a module instead,

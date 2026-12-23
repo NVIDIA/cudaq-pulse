@@ -490,3 +490,23 @@ def test_members_from_a_matrix_that_is_not_hermitian_are_their_simulations():
     amplitudes = [0.05, 0.1]
     sweep = pulse.simulate(chevron, q, amplitudes, 0.0, **options)
     _assert_members(sweep, [pulse.simulate(chevron, q, a, 0.0, **options) for a in amplitudes])
+
+
+def test_simulate_names_itself_when_a_module_gets_the_wrong_number_of_values():
+    generic = rabi.lower(_qubit(), 0.1).generic
+    a = np.linspace(0, 0.2, 3)
+    with pytest.raises(
+        pulse.InvalidTypeError,
+        match=r"^simulate\(\) got 2 values for 1 float parameter \(amplitude\); "
+        r"1 more than it has parameters$",
+    ):
+        pulse.simulate(generic, a, a)
+    with pytest.raises(
+        pulse.InvalidValueError, match=r"pass their values, as in simulate\(program, 0\.5\)"
+    ):
+        pulse.simulate(generic)
+    # bind() itself keeps its name, and counts one parameter in the singular.
+    with pytest.raises(
+        pulse.InvalidTypeError, match=r"^bind\(\) got 2 values for 1 float parameter "
+    ):
+        generic.bind([0.1, 0.2])

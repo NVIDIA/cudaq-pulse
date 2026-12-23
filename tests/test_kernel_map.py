@@ -316,7 +316,7 @@ _WRONG_OPTIONS = {
         InvalidValueError,
         "integrator='magnus' is for backend='gpu': the CPU backend integrates with RK4",
     ),
-    "integrator-unknown": ({"integrator": "rk3"}, InvalidValueError, "Unknown integrator 'rk3'"),
+    "integrator-unknown": ({"integrator": "rk3"}, InvalidValueError, "unknown integrator 'rk3'"),
     "integrator-not-a-string": (
         {"integrator": 4},
         InvalidTypeError,

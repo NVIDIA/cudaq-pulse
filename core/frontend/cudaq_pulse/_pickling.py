@@ -304,7 +304,15 @@ def classical_reduce(function: Any, protocol: int) -> Any:
                 found = None
             if found is function:
                 return (named, (module, qualname))
-    return object.__reduce_ex__(function, protocol)
+    # Without its versions (each pickles as this template and its lengths) and
+    # what it keeps to make them: they are made again where they are used. A
+    # template's _fast is its _made.
+    reduced: Any = object.__reduce_ex__(function, protocol)
+    versions: dict[Any, Any] = {}
+    state = {**reduced[2], "_fast": versions, "_length_rules": None}
+    if function._made is not None:
+        state["_made"] = versions
+    return (*reduced[:2], state)
 
 
 def rebuilt_compiled(kernel: Any, options: Any, quantum_system: Any, general: Any) -> Any:

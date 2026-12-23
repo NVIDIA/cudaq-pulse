@@ -401,6 +401,47 @@ def test_an_answer_of_the_wrong_length_is_an_error_every_run():
         pulse.simulate(low, handlers={"decode_surface": lambda s: [1, 0], "flip": lambda o: [0, 1]})
 
 
+def _picks(value, answered=True):
+    """A program whose ``-> int`` function returns *value*, taken where *answered*."""
+
+    @pulse.classical(max_latency_ns=0)
+    def pick(outcomes: pulse.Bits) -> int:
+        return value
+
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        m = readout(r, square(100, 0.05))
+        call = pick.submit([m])
+        if answered and call.result() == 1:
+            drive(d, square(40, PI_AMP))
+
+    dev = _device()
+    return pulse.compile(k, quantum_system=dev).lower(dev.qudits[0])
+
+
+@pytest.mark.parametrize("value", [1, 1.0, True, np.int64(1), np.float32(1.0), np.bool_(True)])
+def test_a_whole_number_answers_an_int_in_simulation_and_emulation(value):
+    low = _picks(value)
+    result = pulse.simulate(low, levels=2)
+    assert result.branches[0].calls[0].answer == 1
+    assert result.level_population(1) == pytest.approx(1.0, abs=1e-3)
+    answer = emulation.emulate(low, shots_count=1, seed=1).calls[0][0].answer
+    assert (type(answer), answer) == (int, 1)
+
+
+@pytest.mark.parametrize("answered", [True, False])
+@pytest.mark.parametrize("value", [0.7, math.nan, math.inf, None, "1"])
+def test_an_int_answer_that_is_no_whole_number_is_the_same_error_in_both(value, answered):
+    low = _picks(value, answered)
+    message = "^" + re.escape(f"pick__1 returned {value!r}; its result is an int") + "$"
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        pulse.simulate(low, levels=2)
+    with pytest.raises(pulse.InvalidTypeError, match=message):
+        emulation.emulate(low, shots_count=1, seed=1)
+
+
 def test_calls_in_a_rolled_loop_are_bound_per_iteration():
     @pulse.classical(max_latency_ns=0)
     def counter(x: float) -> float:

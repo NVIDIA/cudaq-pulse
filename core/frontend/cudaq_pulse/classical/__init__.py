@@ -54,6 +54,7 @@ import builtins
 import collections.abc
 import math
 import numbers
+import operator
 import sys
 import types
 import typing
@@ -628,6 +629,25 @@ def _wrong_length(function: ClassicalFunction[..., Any], position: int, got: int
         f"{function.name} returned {got} {unit}{'s' if got != 1 else ''}{which}; its result is"
         f" {spelled}"
     )
+
+
+# A value a handler or body gave for the integer result *spec*, as an int: a
+# whole float is one, as it is for an integer argument, and so is a bool.
+def _whole_answer(function: ClassicalFunction[..., Any], spec: ValueType, value: Any) -> int:
+    try:
+        return operator.index(value)
+    except TypeError:
+        if isinstance(value, numbers.Real) and float(value).is_integer():
+            return int(float(value))
+        if type(value).__name__ in ("bool", "bool_"):  # NumPy's has no __index__
+            return int(value)
+    if spec.is_scalar:
+        got, spelled = repr(value), "an int"
+    else:
+        got, spelled = f"a list with {value!r} in it", _spelled(spec)[0]
+    position = [s is spec for s in function.results].index(True)
+    which = f" as result {position}" if len(function.results) > 1 else ""
+    raise InvalidTypeError(f"{function.name} returned {got}{which}; its result is {spelled}")
 
 
 def _spell_length(kind: int, meta: tuple[Any, ...]) -> str:

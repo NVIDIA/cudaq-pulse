@@ -10908,6 +10908,33 @@ private:
       }
   }
 
+  /// Backward, in the steady test of `loop`: the tone it carries to or
+  /// from a change in it whose line a loop around the change does not carry
+  /// (heldAcrossLoops) is needed where each round's change is made
+  /// (heldLate), so it moves with the rounds, as a timed value does, as
+  /// forward (timeHeldTone); in each loop from the change out to the
+  /// outermost such loop. Kept as a tone, a round that left it where it was
+  /// while the rest moved would be taken as steady, and the rounds left out
+  /// would move the changes with the rest.
+  [[gnu::noinline]] void timeHeldTones(mlir::scf::ForOp loop,
+                                       llvm::MutableArrayRef<Carried> kinds) {
+    for (auto &[change, across] : heldAcrossLoops) {
+      if (!loop->isProperAncestor(change) ||
+          !across.first->isAncestor(loop.getOperation()))
+        continue;
+      mlir::Operation *root = rootOf(change->getOperand(0));
+      if (!root)
+        continue;
+      for (auto [at, result] : llvm::enumerate(loop.getResults()))
+        if (at < kinds.size() && kinds[at] == Carried::Tone &&
+            mlir::isa<pulse::ToneType>(result.getType()) &&
+            rootOf(result) == root) {
+          kinds[at] = Carried::Timed;
+          break;
+        }
+    }
+  }
+
   /// After `loop`: a line held at a change in it that the loop does not
   /// carry starts no earlier than the tone the loop hands on is ready, as
   /// after its rounds written out.
@@ -13994,6 +14021,8 @@ private:
     llvm::ArrayRef<mlir::Value> bodyValues = facts.bodyValues;
     bool readsOutside = facts.readsOutside;
     llvm::SmallVector<Carried> kinds(facts.kinds.begin(), facts.kinds.end());
+    if (!heldAcrossLoops.empty()) [[unlikely]]
+      timeHeldTones(loop, kinds);
     llvm::SmallVector<int64_t> carried;
     // The values carried from a measurement (backwardFactsOf).
     llvm::ArrayRef<unsigned> outcomes = facts.outcomes;

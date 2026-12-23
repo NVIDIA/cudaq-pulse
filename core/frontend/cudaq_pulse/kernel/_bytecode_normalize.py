@@ -192,7 +192,6 @@ _SIMPLE = {
     "LOAD_NAME": LOAD_GLOBAL,
     "LOAD_DEREF": LOAD_DEREF,
     "LOAD_CLOSURE": LOAD_DEREF,
-    "STORE_DEREF": STORE_DEREF,
     "LOAD_ATTR": LOAD_ATTR,
     "CALL": CALL,
     "CALL_KW": CALL_KW,
@@ -310,10 +309,9 @@ _MATCH = (
     _not_supported("match statements with sequence, mapping or class patterns")
     + "; match literals and | alternatives, or use if/elif with ==, len() and isinstance()"
 )
-_GLOBAL = (
-    _not_supported("assignments to globals")
-    + "; keep the value in a local, or compute it before calling the kernel"
-)
+_KEEP_IN_A_LOCAL = "; keep the value in a local, or compute it before calling the kernel"
+_GLOBAL = _not_supported("assignments to globals") + _KEEP_IN_A_LOCAL
+_NONLOCAL = _not_supported("assignments to nonlocal variables") + _KEEP_IN_A_LOCAL
 # What each opcode the tracer does not run stands for, with what to write instead.
 _UNSUPPORTED = {
     "BEFORE_WITH": _TRY_MESSAGE,
@@ -699,7 +697,7 @@ def _decode(code: CodeType) -> DecodedCode:
     calls_with_iterator = set(genexpr_calls.values())
     iterator_slots = {
         raw[i].offset
-        for i in range(1, len(raw) - 1)
+        for i in range(1, len(raw) - 1 if genexpr_calls else 1)
         if raw[i].opname == "PUSH_NULL"
         and raw[i - 1].offset in calls_with_iterator
         and raw[i + 1].opname == "FOR_ITER"
@@ -895,6 +893,18 @@ def _decode(code: CodeType) -> DecodedCode:
             message = _NESTED_MESSAGES.get(getattr(made, "co_name", ""), _NESTED_MESSAGE)
             notes[len(out)] = (name, iarg)
             out.append([UNSUPPORTED, message])
+        elif (
+            name in ("STORE_DEREF", "DELETE_DEREF")
+            and not in_genexpr
+            and ins.argval not in code.co_cellvars
+        ):
+            # A variable of the scope the function was defined in. The scope a
+            # generator expression is in is the kernel's own, and a list
+            # comprehension's variable that shares its name is a cell as well.
+            notes[len(out)] = (name, iarg)
+            out.append([UNSUPPORTED, _NONLOCAL])
+        elif name == "STORE_DEREF":
+            out.append([STORE_DEREF, ins.argval])
         elif name in _UNSUPPORTED:
             notes[len(out)] = (name, iarg)
             out.append([UNSUPPORTED, _UNSUPPORTED[name]])
@@ -948,6 +958,9 @@ def _decode(code: CodeType) -> DecodedCode:
             entry[1] = target
             if op != JUMP and i > 0:
                 positions[i] = positions[i - 1]
+
+    if genexpr_calls:
+        _drop_target_loads(out)
 
     if handled:
         notes["handlers"] = tuple(
@@ -1005,6 +1018,40 @@ def _genexpr_calls(raw: list[_Instr]) -> dict[int, int]:
             if depth < 1:
                 break
     return found
+
+
+# The names of the function around it that the generator expression *code*
+# assigns with ``:=``, itself or in one inside it.
+def genexpr_targets(code: CodeType) -> tuple[str, ...]:
+    if not code.co_freevars:
+        return ()
+    names = {arg for op, arg in decode(code).instrs if op == STORE_DEREF}
+    for const in code.co_consts:
+        if const.__class__ is CodeType:
+            names.update(genexpr_targets(const))
+    return tuple(n for n in code.co_freevars if n in names)
+
+
+# Take out the loads that put the names a generator expression assigns into
+# its closure: such a name may have no value yet, and the tracer passes
+# the values by name.
+def _drop_target_loads(out: list[list[Any]]) -> None:
+    for i, (op, _) in enumerate(out):
+        if op == MAKE_GENEXPR and (names := genexpr_targets(out[i - 1][1])):
+            # The loads, BUILD_TUPLE of them, LOAD_CONST of the code.
+            for load in out[i - 2 - out[i - 2][1] : i - 2]:
+                if load[1] in names:
+                    load[:] = [LOAD_CONST, None]
+
+
+# The names the generator expressions made in *instrs* assign.
+def targets_in(instrs: tuple[Instr, ...]) -> set[str]:
+    return {
+        name
+        for (_, code), (op, _) in zip(instrs, instrs[1:], strict=False)
+        if op == MAKE_GENEXPR
+        for name in genexpr_targets(code)
+    }
 
 
 def _condition_rank(p: Any) -> tuple[int, bool, int]:

@@ -1947,7 +1947,7 @@ class PulseIREmitter:
                     if value is _MISSING:
                         value = closures.get(arg, _MISSING)
                         if value is _MISSING:
-                            value = self._resolve_global(arg)
+                            raise self._undefined(arg)
                         elif value is _EMPTY_CELL:
                             raise CompilationError(
                                 f"closure variable {arg!r} is referenced before assignment",
@@ -3253,7 +3253,7 @@ class PulseIREmitter:
                 )
             if ok:
                 delta = self._ir_delta(snap)
-                stale, crossing = _stale_names(delta, saved_locals)
+                stale, crossing = _stale_names(delta, saved_locals, checkpoint[1])
                 fixed, moved = _qudit_names(delta, saved_locals)
                 assert rebound is not None
                 crossing += moved + rebound
@@ -3740,12 +3740,13 @@ class PulseIREmitter:
                 self._dict_items.setdefault(fn, fn)
             self._inline_helper(fn, [*callable_val.args, *call_args], merged or None)
             return
-
-        if callable_val.__class__ is _GenExpr:
-            self._run_genexpr(callable_val.code, call_args)
-            return
         # An object whose class defines __call__ in Python is a method call.
         if callable_val.__class__ not in _NATIVE_CALLABLES:
+            if callable_val.__class__ is _GenExpr:
+                from ._genexpr import run
+
+                run(self, callable_val.code, call_args)
+                return
             if isinstance(callable_val, ClassicalFunction):
                 # A subclass of one's own, called: refused as its parent is.
                 from ._emit_errors import host_call
@@ -3782,6 +3783,11 @@ class PulseIREmitter:
                 if callable_val is bool and call_args[0].__class__ is AnswerValue:
                     self.stack.append(UndecidableComparison(call_args[0], "!=", 0))
                     return
+            # Builtins that may read the names of the function calling them.
+            if fname in {"globals", "locals", "vars", "dir", "eval", "exec"}:
+                from ._emit_errors import check_scope_reader
+
+                check_scope_reader(callable_val, fname, call_args, kwargs)
             if any(is_symbolic(a) for a in call_args) or (
                 kwargs and any(is_symbolic(v) for v in kwargs.values())
             ):
@@ -3859,16 +3865,9 @@ class PulseIREmitter:
                 self._track_slots(owner, len(owner) - 1 if fname == "append" else 0)
             return
 
-        if callable_val.__class__ is IRValue or callable_val.__class__ is _NotMeasurement:
-            called = _describe(callable_val)
-        else:
-            called = f"an object of type {type(callable_val).__name__!r}"
-        raise CompilationError(
-            f"cannot call {called} in a kernel; "
-            "a kernel calls pulse ops, other kernels, Python functions and methods, "
-            "and classical functions' .submit()",
-            code="unsupported_construct",
-        )
+        from ._emit_errors import not_callable
+
+        raise not_callable(callable_val)
 
     # Call *fn* with arguments holding a choice: inline a Python helper,
     # or apply a pure function to each value the choice may take. False
@@ -4085,26 +4084,6 @@ class PulseIREmitter:
 
                 track_samples(self, fname, op_name, operands, out_types, attrs, results[0].vid)
         return results
-
-    # Run a generator expression to the end, and push an iterator over
-    # what it yields: it is consumed where it is made, so it is evaluated
-    # there, with its pulse ops in order.
-    def _run_genexpr(self, code: types.CodeType, call_args: list[StackVal]) -> None:
-        closures = {}
-        for name in code.co_freevars:
-            value = self.locals.get(name, _MISSING)
-            closures[name] = (
-                self._fn_closures.get(name, _EMPTY_CELL) if value is _MISSING else value
-            )
-        helper = self.__class__(
-            self.b, fn_globals=self._fn_globals, fn_closures=closures, caller=self
-        )
-        yielded: list[Any] = []
-        helper.locals[".0"] = call_args[0]
-        helper.locals[".yielded"] = yielded
-        helper.run(code)
-        self._refresh_lines()
-        self.stack.append(_Unrolled(iter(yielded)))
 
     def _push_range(self, call_args: list[StackVal]) -> None:
         if not 1 <= len(call_args) <= 3:
@@ -4619,11 +4598,14 @@ def _subclass_slot_changes(obj: list[Any], copy: list[Any], changes: list[Any]) 
 # not rebind; each use of it reads its channel's current value. It is not
 # carried when it entered on the same channel or the body bound it first,
 # so every iteration traces alike; after the loop it names the channel's
-# value, given as (name, channel). A name that entered on another channel
+# value, given as (name, channel). So is a name the body bound to a value
+# of a line made before the loop (*first* on are the body's), which the
+# body left as it was (fetched, never driven): carried, it would be a
+# second value of the line. A name that entered on another channel
 # is returned apart: the loop rolls only if the body does not read it
 # before rebinding it.
 def _stale_names(
-    delta: dict[str, IRValue], before: dict[str, StackVal]
+    delta: dict[str, IRValue], before: dict[str, StackVal], first: int
 ) -> tuple[list[tuple[str, _Chan]], list[str]]:
     stale: list[tuple[str, _Chan]] = []
     crossing: list[str] = []
@@ -4633,7 +4615,7 @@ def _stale_names(
             continue
         old = before.get(n, v)
         if old is v or (old.__class__ is IRValue and old.chan is chan):
-            if chan.value is not v:
+            if chan.value is not v or v.vid < first:
                 stale.append((n, chan))
         elif old.__class__ is IRValue and old.chan is not None:
             crossing.append(n)

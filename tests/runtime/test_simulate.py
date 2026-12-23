@@ -1047,3 +1047,50 @@ def test_simulation_result_and_branch_answers_docstring_examples():
 
     result = pulse.simulate(flip, qs.qudits[0])
     assert result.branches[1].answers("random_index") == [1]
+
+
+@pulse.kernel
+def _x_pulse(qudit):
+    drive(get_drive_line(qudit), gaussian(40 * pulse.ns, 0.1, 10 * pulse.ns))
+
+
+@pytest.mark.parametrize(
+    "option, close, meant, far, listed",
+    [
+        pytest.param("backend", "CPU", "cpu", "fpga", "'cpu' or 'gpu'", id="backend"),
+        pytest.param(
+            "integrator",
+            "RK4",
+            "rk4",
+            "euler",
+            "crank_nicolson, magnus, rk1, rk2 or rk4",
+            id="integrator",
+        ),
+        pytest.param(
+            "dephasing", "t2star", "t2_star", "t1", "'t2_star' or 't2_echo'", id="dephasing"
+        ),
+        pytest.param("branches", "sample", "sampled", "some", "'all' or 'sampled'", id="branches"),
+        pytest.param(
+            "readout",
+            "modell",  # codespell:ignore modell
+            "model",
+            "zzz",
+            "'ideal', 'model' or 'model_with_decay', or give",
+            id="readout",
+        ),
+    ],
+)
+def test_simulate_suggests_the_close_name_of_an_unknown_option(option, close, meant, far, listed):
+    """A name close to one simulate takes gets "did you mean", as compile(schedule=)
+    does; a name with nothing close keeps the list alone. Both stay InvalidValueError."""
+    qs = pulse.quantum_system("transmon_surface17")
+    extra = {"shots_count": 1} if option == "branches" else {}
+    with pytest.raises(
+        pulse.InvalidValueError,
+        match=rf"^unknown {option} {close!r}; did you mean {meant!r}\? choose {re.escape(listed)}",
+    ):
+        pulse.simulate(_x_pulse, qs.qudits[0], **{option: close}, **extra)
+    with pytest.raises(
+        pulse.InvalidValueError, match=rf"^unknown {option} {far!r}; choose {re.escape(listed)}"
+    ):
+        pulse.simulate(_x_pulse, qs.qudits[0], **{option: far}, **extra)

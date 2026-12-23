@@ -815,7 +815,13 @@ _FIRST_COMPILE = {
     # acquired through the tracer's channels (_branch_journal.JournalLines.
     # drop_acquired), which keeps those of lines first fetched in arms for a
     # fetch after the if (kernel/_arm_lines.py).
-    "cudaq_pulse.kernel._emitter": 31_102,
+    # And 15 nodes (31,102 -> 31,117): a name a kept loop's body binds to a
+    # value of a line made before the loop, which the body left as it was
+    # (fetched, never driven), is not carried through the loop
+    # (_stale_names): carried, it was a second value of the line, and the
+    # loops around used the one from before them. The test is one compare
+    # more for such a name only.
+    "cudaq_pulse.kernel._emitter": 31_117,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if

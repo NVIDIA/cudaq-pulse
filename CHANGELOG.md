@@ -13,6 +13,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **`python -m cudaq_pulse --quantum-system` takes a system file.** The path
+  of a file `QuantumSystem.load` reads, as in `--quantum-system my_qpu.json`,
+  runs the script on that system, its layout, calibration and control system
+  included. `CUDAQ_PULSE_QUANTUM_SYSTEM` takes the path too, so a process the
+  script starts gets the same system. A file that is missing or has problems
+  is a launcher error that says so (#1179).
 - **`pulse.simulate` sweeps: an array for a `float` parameter simulates the
   program once per value, in one call.** `pulse.simulate(rabi, qubit,
   np.linspace(0, 0.4, 41))` compiles the kernel once, binds each member's
@@ -2304,6 +2310,9 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **`qs.qudit()` suggests a label that differs only in case.** `qs.qudit("d1")`
+  now says "did you mean 'D1'?". Labels stay case-sensitive: the call still
+  raises.
 - **A driven range of a simulation finds its stretches of constant
   coefficients without a Python step per time step.** The CPU stepper
   looked at every step of a driven range in turn for the start of a
@@ -2728,6 +2737,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   qudit is not simulated" could not tell the two apart. A qudit or level of
   the right type that the result does not have stays an `InvalidValueError`,
   and every message still names the result's qudits or levels (#886).
+- **`simulate` suggests the name you likely meant for its string options.**
+  An unknown `backend`, `integrator`, `dephasing`, `readout` or `branches`
+  close to one it takes now says "did you mean 'rk4'?", as
+  `compile(schedule=)` does; the integrator's message is in the package's
+  lower-case style (#1175).
 - **`register_quantum_system` refuses a factory that cannot take the text
   after the colon, with `pulse.InvalidTypeError`.** A factory of no arguments
   was accepted and failed only when the system was first asked for, with
@@ -2915,6 +2929,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   (three rounds with a latency of 37 cycles: readouts at 40, 140 and 240,
   now 40, 177 and 314, as in place). Any other program that does not
   return a measurement from a call is scheduled as before.
+- **The float-parameter messages name the fix that works on the module.**
+  `export_to_controller()`, `detail()` and `mlir()` of a module whose float
+  parameters are open now say to give their values first, as in
+  `program.bind([0.5])`, or lower the kernel with them; `simulate()` with the
+  wrong number of values names `simulate()`, not `bind()`; and one parameter
+  is counted as "1 float parameter" (#1173).
 - **A shared line names its controller's model, as the controller's own
   violations do.** In a control system of several controllers, the texts
   that name a line several qudits share named its controller by its place
@@ -3260,6 +3280,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   most of its compile there. The `if` keeps one record of each list and
   puts it back once, and a further name of a list of lines costs it what a
   further name of any other list does. Programs and errors are as before.
+- **`QuantumSystem.replace(qudits=...)` with only some qudits names the
+  mistake.** When `qudits=` lists a strict subset of the system's qudits
+  without `couplings=`, the error now starts with "takes every qudit, and got
+  1 of 17 (4); to change some, pass qudits={**qs.physical_qudits, 4: ...}",
+  before the problem list (#1181).
 - **`alap` and `alap_rcp` end a program at its last operation.** They placed
   every line as late as the forward schedule's end, and that end could come
   after the last operation: under `rcp` a readout holds its line for the
@@ -3630,12 +3655,36 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   a shot from `detail()` alone. Each line now has the frequency of its tone, as
   the plain kernel on that qudit gives it. `export_to_controller()` is
   unchanged: it still names the frequency as a symbol (#959).
+- **`examples/24_pipelined_calibration.py` finds the best setting of its grid
+  with one sweep.** It simulated the 625 settings with one `pulse.simulate`
+  call each; it now gives one call the arrays of amplitudes and detunings. What
+  it prints is the same (#1167).
 
 ### Fixed
 
-- A misspelled reader on a `SweepResult` now raises an `AttributeError`
-  that names the sweep and points Python's spelling suggestions at its
-  readers. Previously the error named the first member's `SimulationResult`.
+- **A line a kept loop fetches and never drives no longer breaks the
+  loops around it.** Nested loops whose inner body fetched a line it did
+  not use (`d, o = get_drive_line(q), get_drive_line(other)`, then only
+  `drive(d, ...)`) failed with a bare `RuntimeError: MLIR pass pipeline
+  failed`, with kept loops and with the default `unroll_threshold`. The
+  loop carried the unused line under its name while the line itself
+  stayed as it entered, so the program held two values of one line: the
+  loop around then used the one from before it. A line driven after such
+  a loop, even a single one, by the name or fetched again, was refused
+  with "argument 3 must be a tone". A name the body binds to a line it
+  leaves as it was now keeps the line's value, and these kernels compile
+  to the written-out program's schedule.
+- **A kept loop whose answer changes a tone's phase lowers in about the
+  same time whatever its rounds under `alap` and `alap_rcp`.** A loop of requests
+  whose answer shifts the phase of a tone that no pulse in the loop plays
+  grew with the cube of its rounds: 800 rounds took 12.5 s, against
+  0.01 s under `asap`. Going backward, the scheduler took a round that
+  left the tone where it was while every other value moved as steady,
+  and moved each phase change in the rounds it left out with the rest; the
+  rounds those changes then differed in were peeled off one per pass. The
+  tone the loop hands on now moves with the rounds in that test, as it
+  does forward: 800 rounds, and 10,000, lower in under a millisecond, and
+  the loop stays one loop. Every operation starts where it did before.
 - **A kept loop whose rounds hand its lines to each other is scheduled as
   written.** A loop that carries lines, tones or links and yields them in
   other places than it took them (`a, b = b, a` on two lines, a rotation
@@ -3822,6 +3871,9 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   before it is scheduled. `@pulse.classical` refuses an infinite
   `timeout_ns` or `deadline_ns`, as it does an infinite latency (#1102).
 
+- A misspelled reader on a `SweepResult` now raises an `AttributeError`
+  that names the sweep and points Python's spelling suggestions at its
+  readers. Previously the error named the first member's `SimulationResult`.
 - **A kept loop after a run-time wait on two controllers skips its rounds
   under asap and alap.** Lines moving apart by periods of their own were
   left out only where no wait gave lines timelines of their own, so under
@@ -4209,6 +4261,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   failed to trace with "a measurement result is known only when the program
   runs", though the same test written with `^`, or with its operands swapped,
   compiled. They now compile to the condition Python gives.
+- **A program that calls a function declared as `pulse.classical(fn, ...)`
+  pickles.** Its pickle failed on dumping (`cannot pickle 'mappingproxy'
+  object`) or, for a function with a list parameter, on loading
+  (`'ClassicalFunction' object has no attribute 'args'`), as cloudpickle did
+  for any function with a list parameter that it sends by value. The
+  function now pickles without its versions by list length, which are made
+  again where it is unpickled (#1195).
 - **A classical function declared again reads the alias its string type hint
   names as it is bound then.** Under `from __future__ import annotations`, a
   hint's value was cached per module and annotation text for the life of the
@@ -4260,6 +4319,17 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   tracing, so its side effects ran and its own error (such as
   `FileNotFoundError`) was the one the user saw. They now raise the same
   `CompilationError` as `try`, and the expression does not run (#962).
+- **Assigning a `nonlocal` variable in a kernel, or in a helper it inlines, is
+  refused.** The assignment used to be dropped, and the enclosing variable kept
+  its old value. It now raises the same `CompilationError` as an assignment to
+  a global (#1200).
+
+- **`globals()`, `locals()`, `vars()`, `dir()`, `eval(source)` and
+  `exec(source)` in a kernel are refused.** They read the names of the
+  tracer, not the kernel's, so `globals().get("AMP", 0.1)` gave 0.1 with
+  `AMP` defined. They now raise a `CompilationError` at the kernel line.
+  `vars` and `dir` of an object, and `eval` and `exec` with a namespace,
+  work as before (#1198).
 
 - **`play`, `delay`, `barrier` and `measure` in a kernel name the kernel
   operation to use.** These names from other pulse-programming tools
@@ -4370,6 +4440,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `BAD_REQUEST`), which `emulate` reports as the call's failure, and serves
   on. A function without a handler is served by its body, as `emulate`
   does, and one with neither is refused when the server starts.
+- **`serve_udp` serves each CUDA-Q QEC request with its own version.** Two
+  versions of a decoder message for one decoder whose requests have as many
+  bytes, such as `enqueue_syndromes` of 2 and of 8 syndromes or any two
+  sizes of `get_corrections`, were both served by the first one given: 8
+  syndromes reached the handler as 2, and the corrections came back cut
+  short and filled with zeros. An `enqueue_syndromes_mapped` request could
+  be served by `enqueue_syndromes`, without its mapping id. A request that
+  no served version sends is answered with `BAD_REQUEST`.
 - **`controller.sample_waveform` raises `InvalidValueError`** (a `ValueError`
   and a `PulseError`) for a waveform whose parameters are not numbers, as for
   its other value errors; it raised a bare `ValueError`, which
@@ -4693,6 +4771,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   name the value, as `Controller.clock_ghz must be a positive number or None,
   got inf`. `None`, every positive finite number and NumPy numbers are still
   accepted.
+- **An `int` answer that is not a whole number is the same error in
+  simulation and emulation.** A classical function declared `-> int` (or
+  `list[int]`) whose body returned `2.7` simulated, a branch on it reading
+  3, and failed in `emulate()` with a bare `struct.error`, as `2.0` did too.
+  Both now raise `InvalidTypeError` naming the function, and take a whole
+  float such as `2.0` as the integer.
 - **`simulate(handlers=)` and `emulate(handlers=)` refuse a key the program does not
   call.** A misspelled handler name was kept and never read, so the function's
   body answered instead, or the later error said the function "has no handler".
@@ -4700,6 +4784,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   template name, now raises `NotFoundError` naming the key and the functions
   called, with the closest one as a hint, before anything is simulated. A
   program with no classical call still accepts any mapping.
+- **`emulate(service_time=)` refuses a value other than `"measured"` and
+  `"none"`.** Any other value, `"Measured"` among them, left the service's
+  time out of every latency, so late answers counted as in time. It now
+  raises `InvalidValueError` with the closest name as a hint, or
+  `InvalidTypeError` when it is not a string.
 - **First compiles of one kernel from several threads no longer fail with
   `AttributeError` on free-threaded CPython.** When the trace of a kernel
   first asked for the line of a runtime qudit, it added an attribute to the
@@ -4710,6 +4799,13 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   and its dispatchers now have from the start every attribute set on them
   later (lines asked, `loop_exit=` twins, pickling, line tables), so those
   writes only replace values. Calls are unchanged.
+- **`emulation.Transport` takes times, and refuses a delay that is not a finite
+  number of 0 or more.** `Transport(fixed_ns=200 * pulse.ns)` failed inside
+  `emulate` with a `UnitError`, a negative or NaN delay skewed `late_fraction`,
+  and a negative `bytes_per_ns` was ignored. `fixed_ns` and `jitter_ns` now take
+  a time or a number of ns, and all three fields are checked as those of
+  `Link` are: `InvalidValueError`, or `InvalidTypeError` when the value is not
+  a number.
 - **`export_to_controller()` (format `/1`) and `mlir("qop" | "cudm" | "llvm")` raise
   `InvalidValueError` for unresolved float parameters.** They raised a bare
   `ValueError`, while `export_to_controller(version=2)` and `simulate` already
@@ -6044,6 +6140,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 - **Plain assignment unpacks iterables known while tracing.**
   A kernel can split a range, a zip or a generator expression into
   individual names, as in `i, j = range(2)` (#1065).
+- **`:=` in a generator expression assigns the kernel's variable.** The kernel
+  kept the old value, as after `if any((hit := v) > 1 for v in values):`. The
+  name now has the value Python gives it, also where `any()` or `all()` stops
+  early, and a classical function whose result length depends on such a name
+  is refused instead of getting a wrong length (#1202).
 - **A `return` after a measurement-conditioned `if`/`else` traces.** Python
   compiles a short `return` that follows an `if`/`else` into each arm, so
   `if m: ... else: ...` followed by `return m` was refused with `a

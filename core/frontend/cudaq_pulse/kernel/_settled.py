@@ -547,6 +547,9 @@ def entering_names(
                 loaded.add(arg)
         elif op in _LOADS:
             loaded.add(arg)
+    assigned = bc.targets_in(prog.instrs[for_idx + 1 : exit_idx])
+    stored |= assigned
+    loaded |= assigned
     if not stored:
         return
     # id of a result -> the names of it that the body stores to.
