@@ -164,6 +164,32 @@ def test_other_waveform_arity_errors_reach_later_wait():
     assert "wait(): duration is a float" in problems[5].message
 
 
+def test_waveform_keyword_errors_preserve_suggestions():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        drive(dl, gaussian(20, 0.1, sgima=5))
+        drive(dl, gaussian(20, 0.1, xyz=5))
+        wait(dl, 1.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    problems = caught.value.problems
+    assert len(problems) == 3
+
+    assert "unexpected keyword argument 'sgima'" in problems[0].message
+    assert "unexpected keyword argument 'xyz'" in problems[1].message
+    assert "wait(): duration is a float" in problems[2].message
+
+    assert problems[0].fix == "did you mean 'sigma'?"
+    assert problems[1].fix == ""
+
+    assert problems[0].source == "drive(dl, gaussian(20, 0.1, sgima=5))"
+    assert problems[1].source == "drive(dl, gaussian(20, 0.1, xyz=5))"
+    assert problems[2].source == "wait(dl, 1.5)"
+
+
 # Storing a failed waveform would let later instructions reuse it.
 def _store_failed_square(q):
     dl = get_drive_line(q)
@@ -179,20 +205,50 @@ def _readout_failed_square(q):
     wait(dl, 1.5)
 
 
-# Both kernels should report only the original square error.
-@pytest.mark.parametrize(
-    "fn",
-    [_store_failed_square, _readout_failed_square],
-    ids=["stored-waveform", "readout"],
+def _store_failed_gaussian(q):
+    dl = get_drive_line(q)
+    _waveform = gaussian(20, 0.1, sgima=5)
+    wait(dl, 1.5)
+
+
+def _readout_failed_gaussian(q):
+    dl = get_drive_line(q)
+    ro = get_readout_line(q)
+    readout(ro, gaussian(20, 0.1, sgima=5))
+    wait(dl, 1.5)
+
+
+_SQUARE_ARITY_MESSAGE = "square(duration, amplitude) takes 2 arguments, got 3"
+_GAUSSIAN_KEYWORD_MESSAGE = (
+    "gaussian() got an unexpected keyword argument 'sgima'; did you mean 'sigma'?"
 )
-def test_failed_square_stops_before_invalid_wait(fn):
+
+
+@pytest.mark.parametrize(
+    ("fn", "expected_message"),
+    [
+        pytest.param(_store_failed_square, _SQUARE_ARITY_MESSAGE, id="stored-arity"),
+        pytest.param(_readout_failed_square, _SQUARE_ARITY_MESSAGE, id="readout-arity"),
+        pytest.param(
+            _store_failed_gaussian,
+            _GAUSSIAN_KEYWORD_MESSAGE,
+            id="stored-keyword",
+        ),
+        pytest.param(
+            _readout_failed_gaussian,
+            _GAUSSIAN_KEYWORD_MESSAGE,
+            id="readout-keyword",
+        ),
+    ],
+)
+def test_failed_waveform_stops_before_invalid_wait(fn, expected_message):
     with pytest.raises(CompilationError) as caught:
         pulse.compile(pulse.kernel(fn)).lower(Q[0])
 
     error = caught.value
 
     assert error.code == "wrong_argument"
-    assert str(error) == "square(duration, amplitude) takes 2 arguments, got 3"
+    assert str(error) == expected_message
     assert len(error.problems) == 0
 
 

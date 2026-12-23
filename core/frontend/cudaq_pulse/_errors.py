@@ -375,6 +375,7 @@ class CompilationError(PulseError, RuntimeError):
     raised it.
     """
     pulse_rolled_back: bool = False
+    is_unexpected_waveform_keyword: bool = False
     is_waveform_arity_error: bool = False
     trace_kernel_name: str | None = None
 

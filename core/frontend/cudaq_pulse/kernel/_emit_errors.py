@@ -300,14 +300,18 @@ def unexpected_keyword(
             message = f"{fname}() got an unexpected keyword argument {key!r}"
             close = _closest(key, list(params))
             if close is None:
-                return CompilationError(message, code="wrong_argument")
-            return CompilationError(
+                error = CompilationError(message, code="wrong_argument")
+                error.is_unexpected_waveform_keyword = True
+                return error
+            error = CompilationError(
                 message,
                 code="wrong_argument",
                 fix=f"did you mean {close!r}?",
                 did_you_mean=close,
                 misspelled=key,
             )
+            error.is_unexpected_waveform_keyword = True
+            return error
     return None
 
 

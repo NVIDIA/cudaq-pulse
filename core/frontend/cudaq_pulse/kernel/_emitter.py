@@ -1997,27 +1997,8 @@ class PulseIREmitter:
                         try:
                             self._push_pulse_results(fn[1], call_args)
                         except CompilationError as error:
-                            if not self._is_recovery_candidate(fn[1], error):
+                            if not self._try_recover(fn[1], error, prog, pc):
                                 raise
-
-                            skip_drive = (
-                                True
-                                if fn[1] in _RECOVERABLE_WAVEFORMS
-                                and self._can_skip_pending_drive(instrs, pc)
-                                else False
-                            )
-
-                            if not skip_drive and not (
-                                pc < len(instrs) and instrs[pc][0] == _pop_top
-                            ):
-                                raise
-
-                            _note_source(error, prog, pc - 1)
-                            self._errors.append(error)
-                            if skip_drive == True:
-                                self.stack.append(_FAILED_OPERATION)
-                            else:
-                                self.stack.append(None)
                     else:
                         self._dispatch_call(fn, call_args, None)
 
@@ -2108,7 +2089,22 @@ class PulseIREmitter:
                         del stack[-arg:]
                         positional_count = arg - len(names)
                         kwargs = dict(zip(names, values[positional_count:], strict=False))
-                        self._dispatch_call(pop(), values[:positional_count], kwargs)
+                        fn = pop()
+
+                        try:
+                            self._dispatch_call(fn, values[:positional_count], kwargs)
+                        except CompilationError as error:
+                            if not error.is_unexpected_waveform_keyword:
+                                raise
+                            if fn.__class__ is tuple and len(fn) == 2 and fn[0] is _UNRESOLVED:
+                                fname = fn[1]
+                            elif fn.__class__ is types.FunctionType:
+                                fname = _PULSE_FUNCTIONS.get(fn)
+                            else:
+                                raise
+
+                            if fname is None or not self._try_recover(fname, error, prog, pc):
+                                raise
 
                 elif op is _jif or op is _jit:
                     cond = pop()
@@ -4331,6 +4327,38 @@ class PulseIREmitter:
 
         return False
 
+    def _try_recover(
+        self,
+        fname: str,
+        error: CompilationError,
+        prog: bc.DecodedCode,
+        pc: int,
+    ) -> bool:
+        instrs = prog.instrs
+        if not self._is_recovery_candidate(fname, error):
+            return False
+
+        skip_drive = (
+            True
+            if fname in _RECOVERABLE_WAVEFORMS
+               and self._can_skip_pending_drive(instrs, pc)
+            else False
+        )
+
+        if not skip_drive and not (
+                pc < len(instrs) and instrs[pc][0] == POP_TOP
+        ):
+            return False
+
+        _note_source(error, prog, pc - 1)
+        self._errors.append(error)
+        if skip_drive == True:
+            self.stack.append(_FAILED_OPERATION)
+        else:
+            self.stack.append(None)
+
+        return True
+
     def _is_recovery_candidate(
         self,
         fname: str,
@@ -4343,7 +4371,7 @@ class PulseIREmitter:
         if (
             fname in _RECOVERABLE_WAVEFORMS
             and error.code == "wrong_argument"
-            and error.is_waveform_arity_error == True
+            and (error.is_waveform_arity_error == True or error.is_unexpected_waveform_keyword)
         ):
             return True
 
