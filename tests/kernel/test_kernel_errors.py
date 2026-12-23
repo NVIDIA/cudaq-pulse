@@ -154,7 +154,6 @@ def _readout_failed_square(q):
 
 
 # Both kernels should report only the original square error.
-# @pytest.mark.skip(reason="Remove once the three shared assertions are in place")
 @pytest.mark.parametrize(
     "fn",
     [_store_failed_square, _readout_failed_square],
@@ -169,6 +168,26 @@ def test_failed_square_stops_before_invalid_wait(fn):
     assert error.code == "wrong_argument"
     assert str(error) == "square(duration, amplitude) takes 2 arguments, got 3"
     assert len(error.problems) == 0
+
+
+# A single invalid wait should keep its original diagnostic and source line.
+def test_single_invalid_wait_preserves_original_error():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        wait(dl, 2.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    error = caught.value
+
+    assert error.code == "invalid_duration"
+    assert  "wait(): duration is a float (2.5)" in str(error)
+    assert not error.problems
+    assert error.location is not None
+    assert error.location.source == "wait(dl, 2.5)"
+
 
 
 @pytest.mark.parametrize(
