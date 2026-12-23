@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import abc
+import enum
 import numbers
 import operator
 import sys
@@ -362,6 +363,14 @@ class UnsupportedError(PulseError, NotImplementedError):
     ``RuntimeError``."""
 
 
+# Classify an argument error without changing its public error code.
+class _RecoveryKind(enum.Enum):
+    NONE = enum.auto()
+    WAVEFORM_ARITY = enum.auto()
+    UNEXPECTED_WAVEFORM_KEYWORD = enum.auto()
+
+
+
 class CompilationError(PulseError, RuntimeError):
     """A kernel cannot be traced or compiled: an unsupported construct, an
     operation given the wrong kind of argument, or invalid pulse IR. The
@@ -375,8 +384,7 @@ class CompilationError(PulseError, RuntimeError):
     raised it.
     """
     pulse_rolled_back: bool = False
-    is_unexpected_waveform_keyword: bool = False
-    is_waveform_arity_error: bool = False
+    _recovery_kind: _RecoveryKind = _RecoveryKind.NONE
     trace_kernel_name: str | None = None
 
 

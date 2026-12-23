@@ -10,7 +10,7 @@ import linecache
 import types
 from typing import Any
 
-from .._errors import _closest, _hide
+from .._errors import _closest, _hide, _RecoveryKind
 from ._emitter import (
     _LINE_TYPES,
     _OPERAND_TYPES,
@@ -286,7 +286,7 @@ def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> Com
         names = " and ".join((", ".join(missing[:-1]), missing[-1])) if missing[1:] else missing[0]
         message += f": {names} {'are' if missing[1:] else 'is'} missing"
     error = CompilationError(message, code="wrong_argument")
-    error.is_waveform_arity_error = True
+    error._recovery_kind = _RecoveryKind.WAVEFORM_ARITY
     return error
 
 
@@ -301,7 +301,7 @@ def unexpected_keyword(
             close = _closest(key, list(params))
             if close is None:
                 error = CompilationError(message, code="wrong_argument")
-                error.is_unexpected_waveform_keyword = True
+                error._recovery_kind = _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD
                 return error
             error = CompilationError(
                 message,
@@ -310,7 +310,7 @@ def unexpected_keyword(
                 did_you_mean=close,
                 misspelled=key,
             )
-            error.is_unexpected_waveform_keyword = True
+            error._recovery_kind = _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD
             return error
     return None
 

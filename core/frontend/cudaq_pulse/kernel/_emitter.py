@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import compress, count
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from .._errors import NotFoundError, Problem, PulseError, _hide
+from .._errors import NotFoundError, Problem, PulseError, _hide, _RecoveryKind
 from ..classical import _ATTRIBUTES_NOT_KEPT, _CLASSES, ClassicalFunction
 from . import _bytecode_normalize as bc
 from ._bytecode_normalize import (
@@ -111,6 +111,10 @@ _WAVEFORMS = frozenset(
 _RECOVERABLE_WAVEFORMS = frozenset(
     {"square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"}
 )
+_RECOVERABLE_OPERATIONS = {
+    _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD: _RECOVERABLE_WAVEFORMS,
+    _RecoveryKind.WAVEFORM_ARITY: _RECOVERABLE_WAVEFORMS
+}
 _WAVEFORM_ARITHMETIC = frozenset({"wf_add", "wf_sub", "wf_mul", "wf_scale", "wf_neg", "derivative"})
 _MAKES_WAVEFORM = _WAVEFORMS | _WAVEFORM_ARITHMETIC | {"custom_samples"}
 # The names of the kernel language: KERNEL_OPS's, and get_move_line and
@@ -2094,7 +2098,7 @@ class PulseIREmitter:
                         try:
                             self._dispatch_call(fn, values[:positional_count], kwargs)
                         except CompilationError as error:
-                            if not error.is_unexpected_waveform_keyword:
+                            if error._recovery_kind is not _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD:
                                 raise
                             if fn.__class__ is tuple and len(fn) == 2 and fn[0] is _UNRESOLVED:
                                 fname = fn[1]
@@ -4367,12 +4371,8 @@ class PulseIREmitter:
         """Identify argument errors that may allow tracing to continue."""
         if fname == "wait" and error.code == "invalid_duration" and error.pulse_rolled_back == True:
             return True
-
-        if (
-            fname in _RECOVERABLE_WAVEFORMS
-            and error.code == "wrong_argument"
-            and (error.is_waveform_arity_error == True or error.is_unexpected_waveform_keyword)
-        ):
+        allowed_ops = _RECOVERABLE_OPERATIONS.get(error._recovery_kind,())
+        if error.code == "wrong_argument" and fname in allowed_ops:
             return True
 
         return False
