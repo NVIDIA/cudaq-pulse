@@ -138,6 +138,32 @@ def test_failed_square_reports_later_wait_without_drive_error():
     assert problems[1].source == "drive(dl, square(20))"
 
 
+# Each failed waveform should produce one error and let tracing reach wait.
+def test_other_waveform_arity_errors_reach_later_wait():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        drive(dl, gaussian(20))
+        drive(dl, drag(20))
+        drive(dl, cosine(20))
+        drive(dl, tanh_ramp(20))
+        drive(dl, gaussian_square(20))
+        wait(dl, 1.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    problems = caught.value.problems
+
+    assert len(problems) == 6
+    expected_names = ["gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"]
+    for index, name in enumerate(expected_names):
+        assert problems[index].message.startswith(f"{name}(")
+        assert "missing" in problems[index].message
+
+    assert "wait(): duration is a float" in problems[5].message
+
+
 # Storing a failed waveform would let later instructions reuse it.
 def _store_failed_square(q):
     dl = get_drive_line(q)

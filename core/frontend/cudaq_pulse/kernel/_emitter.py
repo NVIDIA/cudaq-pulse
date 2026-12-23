@@ -108,6 +108,9 @@ if TYPE_CHECKING:
 _WAVEFORMS = frozenset(
     {"gaussian", "square", "drag", "cosine", "tanh_ramp", "gaussian_square", "custom"}
 )
+_RECOVERABLE_WAVEFORMS = frozenset(
+    {"square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"}
+)
 _WAVEFORM_ARITHMETIC = frozenset({"wf_add", "wf_sub", "wf_mul", "wf_scale", "wf_neg", "derivative"})
 _MAKES_WAVEFORM = _WAVEFORMS | _WAVEFORM_ARITHMETIC | {"custom_samples"}
 # The names of the kernel language: KERNEL_OPS's, and get_move_line and
@@ -1999,7 +2002,8 @@ class PulseIREmitter:
 
                             skip_drive = (
                                 True
-                                if fn[1] == "square" and self._can_skip_pending_drive(instrs, pc)
+                                if fn[1] in _RECOVERABLE_WAVEFORMS
+                                and self._can_skip_pending_drive(instrs, pc)
                                 else False
                             )
 
@@ -4337,7 +4341,7 @@ class PulseIREmitter:
             return True
 
         if (
-            fname == "square"
+            fname in _RECOVERABLE_WAVEFORMS
             and error.code == "wrong_argument"
             and error.is_waveform_arity_error == True
         ):
