@@ -138,6 +138,39 @@ def test_failed_square_reports_later_wait_without_drive_error():
     assert problems[1].source == "drive(dl, square(20))"
 
 
+# Storing a failed waveform would let later instructions reuse it.
+def _store_failed_square(q):
+    dl = get_drive_line(q)
+    _waveform = square(20, 0.1, 3)
+    wait(dl, 1.5)
+
+
+# The tracer only knows how to skip a dependent drive call.
+def _readout_failed_square(q):
+    dl = get_drive_line(q)
+    ro = get_readout_line(q)
+    readout(ro, square(20, 0.1, 3))
+    wait(dl, 1.5)
+
+
+# Both kernels should report only the original square error.
+# @pytest.mark.skip(reason="Remove once the three shared assertions are in place")
+@pytest.mark.parametrize(
+    "fn",
+    [_store_failed_square, _readout_failed_square],
+    ids=["stored-waveform", "readout"],
+)
+def test_failed_square_stops_before_invalid_wait(fn):
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(fn)).lower(Q[0])
+
+    error = caught.value
+
+    assert error.code == "wrong_argument"
+    assert str(error) == "square(duration, amplitude) takes 2 arguments, got 3"
+    assert len(error.problems) == 0
+
+
 @pytest.mark.parametrize(
     ("name", "form", "missing"),
     [
