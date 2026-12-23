@@ -114,6 +114,18 @@ using AnswerCrossing =
     std::tuple<mlir::Operation *, int64_t, int64_t, mlir::Operation *>;
 llvm::SmallVector<AnswerCrossing> loopsAnswersCross(mlir::Operation *function,
                                                     int64_t latency);
+/// Whether a round of the scf.for `op` hands a line, tone or link it
+/// carries on in another place than it took it (PermutedRounds.cpp).
+bool handsLinesOn(mlir::Operation *op);
+/// The rounds after which they are all back in their places; 1 where
+/// each stays, 0 where such a loop is refused (PermutedRounds.cpp).
+int64_t permutedRounds(mlir::scf::ForOp loop);
+/// Whether such a loop is written out whole rather than as runs of `order`
+/// rounds (PermutedRounds.cpp).
+bool writtenWhole(mlir::scf::ForOp loop, int64_t trips, int64_t order);
+/// Whether a schedule block in a loop holds a loop or branch that hands
+/// lines on in other places (PermutedRounds.cpp).
+bool blockHandsLinesOn(mlir::Operation *op, mlir::Operation *top);
 } // namespace pulse
 
 #if PULSE_COUPLED == 0
@@ -15869,7 +15881,15 @@ static void peelFront(mlir::scf::ForOp loop) {
   for (mlir::Value value : loop.getBody()->getTerminator()->getOperands())
     next.push_back(map.lookupOrDefault(value));
   loop.getInitArgsMutable().assign(next);
-  loop.setLowerBound(indexConstant(builder, loop.getLoc(), lb + step));
+  // The last round peeled, where the bound after it would not fit in 64
+  // bits: the loop goes, as one of no rounds left does.
+  int64_t after;
+  if (__builtin_add_overflow(lb, step, &after)) {
+    loop.replaceAllUsesWith(next);
+    eraseSpent(loop);
+    return;
+  }
+  loop.setLowerBound(indexConstant(builder, loop.getLoc(), after));
   if (pulse::constantTripCount(loop) == 0) {
     loop.replaceAllUsesWith(next);
     eraseSpent(loop);
@@ -16021,6 +16041,35 @@ static void unrollFully(mlir::scf::ForOp loop) {
   }
 }
 
+/// A loop each of whose rounds hands the lines (tones, links) it carries on
+/// in other places than it took them, `a, b = b, a` in a kernel: a round's
+/// ops play on other lines than the round before's. The schedule passes,
+/// and everything that reads a schedule, take a value a loop carries to be
+/// a version of the one it starts from (linearPredecessor): each such loop
+/// of `region` is written as the rounds after which every line is back in
+/// its place (pulse::permutedRounds), run as one round of a loop of that
+/// many fewer rounds, the rounds left over written out after it (unrollBy).
+/// Every line then stays in its place, and the program is the one written.
+/// The loops in a loop are written first: a loop's lines are then where the
+/// rounds of the loops in it leave them.
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+keepLinesInPlace(mlir::Region &region) {
+  llvm::SmallVector<mlir::scf::ForOp> loops;
+  region.walk([&](mlir::scf::ForOp loop) { loops.push_back(loop); });
+  for (mlir::scf::ForOp loop : loops) {
+    int64_t order = pulse::permutedRounds(loop);
+    if (order == 0)
+      return mlir::failure();
+    if (order == 1)
+      continue;
+    if (pulse::writtenWhole(loop, *pulse::constantTripCount(loop), order))
+      unrollFully(loop);
+    else
+      unrollBy(loop, order);
+  }
+  return mlir::success();
+}
+
 /// The loops in which two ops on one physical line move by different
 /// periods per iteration, but none inside another of them. Each op's timing
 /// is affine, but the line's timeline is not one pattern repeated, which
@@ -16159,7 +16208,7 @@ static bool walkPreOrder(mlir::Region &region, Fn &&fn) {
 [[gnu::always_inline]] static inline mlir::FailureOr<
     llvm::SmallVector<pulse::ScheduleBlockOp>>
 placeableBlocks(mlir::Region &region, bool &readsOutcomes, bool mayRead,
-                bool &changesWait) {
+                bool &changesWait, bool &permuted) {
   llvm::SmallVector<pulse::ScheduleBlockOp> blocks;
   changesWait = false;
   // A function's body reads nothing from outside it (readsReadout).
@@ -16180,8 +16229,14 @@ placeableBlocks(mlir::Region &region, bool &readsOutcomes, bool mayRead,
       readsOutcomes = settled = true;
     if (!changesWait && isToneChange(op)) [[unlikely]]
       changesWait = toneChangeMayWait(op);
+    // A loop whose rounds hand its lines on in other places
+    // (keepLinesInPlace).
+    if (!permuted && mlir::isa<mlir::scf::ForOp>(op)) [[unlikely]]
+      permuted = pulse::handsLinesOn(op);
     if (auto block = mlir::dyn_cast<pulse::ScheduleBlockOp>(op)) {
       blocks.push_back(block);
+      if (!permuted)
+        permuted = pulse::blockHandsLinesOn(op, region.getParentOp());
       if (!settled)
         block.getBody().walk([&](mlir::Operation *inner) {
           if (!settled && readsReadout(inner, region, outside))
@@ -18113,10 +18168,20 @@ scheduleRegionOf(mlir::Region &region, mlir::Operation *root,
                  Resources resources, bool isAlap, bool classical,
                  const Timelines &timelines, const pulse::LineGrid &grid,
                  const pulse::Controllers &controllers, bool mayRead) {
-  bool readsOutcomes = true, changesWait = true;
-  auto blocks = placeableBlocks(region, readsOutcomes, mayRead, changesWait);
+  bool readsOutcomes = true, changesWait = true, permuted = false;
+  auto blocks =
+      placeableBlocks(region, readsOutcomes, mayRead, changesWait, permuted);
   if (mlir::failed(blocks))
     return mlir::failure();
+  // Its blocks are copied with the loops written out.
+  if (permuted) [[unlikely]] {
+    if (mlir::failed(keepLinesInPlace(region)))
+      return mlir::failure();
+    blocks =
+        placeableBlocks(region, readsOutcomes, mayRead, changesWait, permuted);
+    if (mlir::failed(blocks))
+      return mlir::failure();
+  }
   for (pulse::ScheduleBlockOp block : *blocks) {
     // A call's wrapper states its definition's shape already.
     if (Calls && block->hasAttr(pulse::kCallProxyAttr)) [[unlikely]]

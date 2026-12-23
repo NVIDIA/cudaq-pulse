@@ -3636,6 +3636,36 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 - A misspelled reader on a `SweepResult` now raises an `AttributeError`
   that names the sweep and points Python's spelling suggestions at its
   readers. Previously the error named the first member's `SimulationResult`.
+- **A kept loop whose rounds hand its lines to each other is scheduled as
+  written.** A loop that carries lines, tones or links and yields them in
+  other places than it took them (`a, b = b, a` on two lines, a rotation
+  of three) plays each round on other lines than the round before. The
+  schedule passes, the checks after them and `events()` took each value a
+  loop carries to be the line it started from in every round: such loops
+  were refused for overlaps that the same rounds written out do not have,
+  listed later rounds' pulses on the first round's lines, and could give
+  one schedule where repeated rounds were left out and another where every
+  round was walked. A loop whose lines are back in their places after
+  some number of rounds (the order of the permutation) is now scheduled
+  as one round of that many rounds, in a loop of that many times fewer
+  rounds, the rounds left over written out after it: every line stays in
+  its place. Of 4,174 random programs of such loops, 1,834 were refused
+  that compile written out, 869 gave other events than written out, and
+  956 differed left out and walked; now none gives other events than
+  written out, and 53 refused and 177 that differ are left, all under rcp
+  or alap_rcp with fewer lanes than lines, where the same loops written
+  with their lines in place fail alike (as 60 of 5,350 loops that never
+  permuted their lines do). Loops of 10**9 rounds schedule in bounded time
+  and memory. A loop whose lines stay in their places is unchanged. Such
+  a loop whose trip count is not a constant (or whose rounds do not fit in
+  64 bits),
+  or that states its period, or whose rounds back in place would hold more
+  than 65,536 operations, is refused with an error that says so. Loops
+  inside a schedule block in a kept loop count too, at any depth, and a
+  kept loop with a branch whose arms bind a carried line differently is
+  refused, as the same kernel in Python is, instead of being scheduled as
+  its first arm. A loop whose constant bounds lie further apart than a
+  signed 64-bit number holds now counts its rounds right.
 - **A loop around a kept loop of requests leaves its rounds out under
   every policy.** Where a round's requests outnumber the link's slots,
   as 7 requests a round on 3 slots do, the requests wait for the slots in
