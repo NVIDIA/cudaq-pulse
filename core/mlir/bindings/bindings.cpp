@@ -2060,6 +2060,9 @@ constexpr char kSourceCalls[] = "pulse.source-calls";
 constexpr char kCallSource[] = "pulse.call-source";
 constexpr int kOpNumCeil = 60;
 constexpr int kOpNumMax = 61;
+// `pulse.is_set` of a measurement: [result, measurement]. A condition on two
+// measurement results compares two of these.
+constexpr int kOpIsSet = 62;
 // The attribute on an scf.for that states its period (StatedPeriods.cpp).
 constexpr llvm::StringLiteral kStatedPeriodAttr = "pulse.period_cycles";
 // The payload of a line acquisition that carries the line's own number,
@@ -15563,6 +15566,19 @@ public:
                                                  then, other));
         runTime = true;
         branched = true;
+        break;
+      }
+
+      case kOpIsSet: {
+        // [result id, measurement id]: the i1 a readout is set, which a
+        // condition on two measurement results compares with another's.
+        requirePayload(2);
+        mlir::Value measurement = look(p[1]);
+        if (!mlir::isa<pulse::MeasurementType>(measurement.getType()))
+          throw std::invalid_argument(
+              "packed: is_set of a value that is not a measurement");
+        bind(p[0], pulse::IsSetOp::create(*builder_, loc,
+                                          builder_->getI1Type(), measurement));
         break;
       }
 

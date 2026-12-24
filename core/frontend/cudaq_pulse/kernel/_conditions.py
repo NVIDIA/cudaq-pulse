@@ -239,6 +239,12 @@ def _unasked(value: Any) -> bool:
     return not hasattr(value, "measured")
 
 
+def is_result(value: Any) -> bool:
+    """Whether *value* is a measurement result: the ``!pulse.measurement``
+    a readout gives, whose bit is ``is_set`` of it."""
+    return value.__class__ is IRValue and value.vtype == "measurement"
+
+
 def is_condition(value: Any) -> bool:
     """Whether *value* is a bool known only when the program runs that is
     computed from answers or float arguments: a comparison, an answer bit,
@@ -294,6 +300,18 @@ def truth_value(value: Any, scope: tuple[int, ...], builder: Any = None) -> Any:
         if cls is _NotMeasurement:
             value = negated(value)
         return _leaf(condition(builder, value), True, scope)
+    if (
+        builder is not None
+        and cls is UndecidableComparison
+        and value.op in ("==", "!=")
+        and is_result(value.lhs)
+        and is_result(value.rhs)
+    ):
+        # Two measurement results compared: one i1 of their two is_set bits,
+        # tested once (``_classical.condition``).
+        from ._classical import condition
+
+        return _leaf(condition(builder, value), held, scope)
     return None
 
 
@@ -587,6 +605,21 @@ def _truth_logic(symbol: str, lhs: Any, rhs: Any) -> Any:
 
 _LOGIC = {"&": operator.and_, "|": operator.or_, "^": operator.ne}
 
+# ``^`` of two measurement results, and the comparison it is: the two are
+# one condition, each result's is_set bit compared with the other's. ``&``
+# and ``|`` are left out: the export's run-time expressions have neither
+# term, and the issue's condition needs no more than this.
+_RESULT_LOGIC = {"^": "!="}
+
+
+def _result_pair(symbol: str, lhs: Any, rhs: Any) -> Any:
+    """``lhs ^ rhs`` of two measurement results, as the condition it is;
+    None for anything else, which keeps the error it has."""
+    op = _RESULT_LOGIC.get(symbol)
+    if op is None or not (is_result(lhs) and is_result(rhs)):
+        return None
+    return UndecidableComparison(lhs, op, rhs)
+
 
 def measurement_error(lhs: Any, symbol: str, rhs: Any) -> CompilationError:
     """The error for ``lhs symbol rhs``, which a measurement result takes part
@@ -798,6 +831,9 @@ def bit_logic(symbol: str, lhs: Any, rhs: Any) -> Any:
         kept = _truth_logic(symbol, lhs, rhs)
         if kept is not None:
             return kept
+        pair = _result_pair(symbol, lhs, rhs)
+        if pair is not None:
+            return pair
         if measured(lhs) or measured(rhs):
             raise measurement_error(lhs, symbol, rhs)
         (left, right), shared = written_together((lhs, rhs), _text)

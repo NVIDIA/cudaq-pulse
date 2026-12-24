@@ -84,6 +84,9 @@ _CLASSICAL_DECLARE = 36
 _CLASSICAL_SUBMIT = 37
 _CLASSICAL_WAIT = 38
 _CLASSICAL_COMPARE = 39
+# pulse.is_set of a measurement: [result, measurement]. A condition on two
+# measurement results compares two of these (kernel/_classical.py).
+_IS_SET = 62
 _VARIABLE_WAIT = 40
 _SELECT = 41
 _MAX_CYCLES = 42
@@ -1248,6 +1251,13 @@ class PackedIRBuilder:
     def bit_constant(self, value: bool) -> int:
         """The id of an i1 that is *value*."""
         return self.classical_compare("==" if value else "!=", 0, 0)
+
+    def is_set(self, measurement: int) -> int:
+        """Record ``pulse.is_set`` of a measurement; returns the i1 id."""
+        result = self._next_id
+        self._next_id += 1
+        self._record(_IS_SET, [result, measurement])
+        return result
 
     def mark(self) -> int:
         return self._cur

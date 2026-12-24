@@ -19,6 +19,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   included. `CUDAQ_PULSE_QUANTUM_SYSTEM` takes the path too, so a process the
   script starts gets the same system. A file that is missing or has problems
   is a launcher error that says so (#1179).
+- **A kernel branches on the parity of two measurement results, `if m0 ^ m1:`.**
+  The two results are one condition on both readouts, and the drive under it
+  is placed once, after the later readout, instead of twice as the nested
+  `if`s that were the only way to write it placed it.
+
 - **`pulse.simulate` sweeps: an array for a `float` parameter simulates the
   program once per value, in one call.** `pulse.simulate(rabi, qubit,
   np.linspace(0, 0.4, 41))` compiles the kernel once, binds each member's
