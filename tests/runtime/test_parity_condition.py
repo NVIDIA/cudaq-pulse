@@ -69,7 +69,6 @@ def parity_rounds(a, b):
             drive(da, square(20 * pulse.ns, 0.1))
 
 
-@pytest.mark.level0
 def test_parity_is_one_drive_after_the_later_readout():
     qs = pulse.quantum_system("transmon_surface17")
     a, b = qs.qudit("X1"), qs.qudit("X2")
@@ -87,7 +86,6 @@ def test_parity_is_one_drive_after_the_later_readout():
     assert conditions[0]["test"] == "expression", "a parity is not one readout's is_set"
 
 
-@pytest.mark.level0
 def test_the_drive_runs_on_the_shots_whose_two_bits_differ():
     qs = pulse.quantum_system("transmon_surface17")
     a, b = qs.qudit("X1"), qs.qudit("X2")
