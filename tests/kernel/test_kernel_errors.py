@@ -190,6 +190,31 @@ def test_waveform_keyword_errors_preserve_suggestions():
     assert problems[2].source == "wait(dl, 1.5)"
 
 
+# An invalid waveform argument should not hide a later invalid wait.
+@pytest.mark.parametrize(
+    ("argument", "expected_type"),
+    [
+        pytest.param("dl", "a drive line", id="line"),
+        pytest.param("0.5", "float", id="float"),
+        pytest.param('"hello"', "str", id="string"),
+    ],
+)
+def test_invalid_drive_waveform_reports_later_wait(argument, expected_type):
+    namespace: dict = {}
+    exec(
+        f"def k(q):\n    dl = get_drive_line(q)\n    drive(dl, {argument})\n    wait(dl, 1.5)\n",
+        namespace,
+    )
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+
+    problems = caught.value.problems
+
+    assert len(problems) == 2
+    assert f"drive(): argument 2 must be a waveform, got {expected_type}" in problems[0].message
+    assert "wait(): duration is a float" in problems[1].message
+
+
 # Storing a failed waveform would let later instructions reuse it.
 def _store_failed_square(q):
     dl = get_drive_line(q)

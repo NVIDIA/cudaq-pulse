@@ -113,6 +113,7 @@ _RECOVERABLE_WAVEFORMS = frozenset(
 )
 _RECOVERABLE_OPERATIONS = {
     _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD: _RECOVERABLE_WAVEFORMS,
+    _RecoveryKind.INVALID_WAVEFORM_TYPE: frozenset({"drive"}),
     _RecoveryKind.WAVEFORM_ARITY: _RECOVERABLE_WAVEFORMS
 }
 _WAVEFORM_ARITHMETIC = frozenset({"wf_add", "wf_sub", "wf_mul", "wf_scale", "wf_neg", "derivative"})

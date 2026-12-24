@@ -368,6 +368,7 @@ class _RecoveryKind(enum.Enum):
     NONE = enum.auto()
     WAVEFORM_ARITY = enum.auto()
     UNEXPECTED_WAVEFORM_KEYWORD = enum.auto()
+    INVALID_WAVEFORM_TYPE = enum.auto()
 
 
 

@@ -207,7 +207,12 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
             )
         else:
             fix = "pass one of the kernel's qudit arguments"
-    return CompilationError(message, code="wrong_argument", fix=fix)
+
+    error = CompilationError(message, code="wrong_argument", fix=fix)
+    if fname == "drive" and index == 1:
+        error._recovery_kind = _RecoveryKind.INVALID_WAVEFORM_TYPE
+    return error
+
 
 
 # The waveform constructors whose wrong arguments name their parameters.
