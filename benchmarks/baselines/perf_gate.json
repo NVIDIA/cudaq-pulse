@@ -11,18 +11,18 @@
   },
   "source": {
     "repository": "NVIDIA/cudaq-pulse",
-    "run": 49060672236,
+    "run": 50947932044,
     "attempt": 1,
     "event": "workflow_dispatch",
-    "ref": "refs/heads/perf/settle-pymalloc",
-    "commit": "9aa61b63be81f1f028643ff8190c635951b6cbab",
+    "ref": "refs/heads/bench/gate-kept-requests-tone-chains",
+    "commit": "47cb51cbd3480cdf3073524548efbecd3e336f91",
     "processes": 11
   },
   "cases": {
     "bind_cached": {
       "op_count": 8,
-      "instructions": 19305,
-      "estimated_cycles": 29450,
+      "instructions": 19341,
+      "estimated_cycles": 29576,
       "python_work": {
         "bytecodes": 371.06,
         "python_calls": 15.0,
@@ -31,344 +31,412 @@
     },
     "bind_new_value": {
       "op_count": 8,
-      "instructions": 19869,
-      "estimated_cycles": 30404,
+      "instructions": 19905,
+      "estimated_cycles": 30498,
       "python_work": {
         "bytecodes": 377.06,
         "python_calls": 15.0,
         "c_calls": 10.01
       }
     },
-    "compile_bell": {
-      "op_count": 15,
-      "packed_bytes": 744,
-      "instructions": 1477956,
-      "estimated_cycles": 2381889,
+    "compile_arm_first_fetches": {
+      "op_count": 576,
+      "packed_bytes": 19456,
+      "instructions": 40250746,
+      "estimated_cycles": 62272588,
       "python_work": {
-        "bytecodes": 15888.2,
-        "python_calls": 248.0,
-        "c_calls": 665.2
+        "bytecodes": 480901.4,
+        "python_calls": 8638.0,
+        "c_calls": 19968.4
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          56.0,
-          9487.0
+          983.0,
+          161432.0
+        ]
+      }
+    },
+    "compile_bell": {
+      "op_count": 15,
+      "packed_bytes": 744,
+      "instructions": 1473807,
+      "estimated_cycles": 2377886,
+      "python_work": {
+        "bytecodes": 15912.2,
+        "python_calls": 248.0,
+        "c_calls": 662.2
+      },
+      "address_keyed": {
+        "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
+          50.0,
+          8130.0
         ]
       }
     },
     "compile_calls_large": {
       "op_count": 1025,
       "packed_bytes": 59872,
-      "instructions": 67635121,
-      "estimated_cycles": 104155072,
+      "instructions": 67670054,
+      "estimated_cycles": 104282692,
       "python_work": {
-        "bytecodes": 837450.0,
-        "python_calls": 14493.0,
-        "c_calls": 37030.0
+        "bytecodes": 837674.0,
+        "python_calls": 14488.0,
+        "c_calls": 36996.0
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          3176.0,
-          532426.0
+          3171.0,
+          535996.0
         ]
       }
     },
     "compile_calls_small": {
       "op_count": 12,
       "packed_bytes": 640,
-      "instructions": 1344552,
-      "estimated_cycles": 2272889,
+      "instructions": 1343894,
+      "estimated_cycles": 2276585,
       "python_work": {
-        "bytecodes": 13276.4,
+        "bytecodes": 13313.4,
         "python_calls": 249.0,
-        "c_calls": 626.4
+        "c_calls": 623.4
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          84.0,
-          14586.0
+          78.0,
+          14305.0
         ]
       }
     },
     "compile_cnot_cr": {
       "op_count": 12,
       "packed_bytes": 616,
-      "instructions": 1158148,
-      "estimated_cycles": 1896205,
+      "instructions": 1157278,
+      "estimated_cycles": 1897425,
       "python_work": {
-        "bytecodes": 12367.2,
+        "bytecodes": 12391.2,
         "python_calls": 203.0,
-        "c_calls": 506.2
+        "c_calls": 503.2
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          48.0,
-          8023.0
+          42.0,
+          6768.0
+        ]
+      }
+    },
+    "compile_constant_tone_chains": {
+      "op_count": 1001,
+      "packed_bytes": 36032,
+      "instructions": 73348888,
+      "estimated_cycles": 112013859,
+      "python_work": {
+        "bytecodes": 1132318.4,
+        "python_calls": 12779.0,
+        "c_calls": 38386.4
+      },
+      "address_keyed": {
+        "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
+          1725.0,
+          320472.0
         ]
       }
     },
     "compile_dd_cpmg8": {
       "op_count": 7,
       "packed_bytes": 296,
-      "instructions": 954956,
-      "estimated_cycles": 1613769,
+      "instructions": 955992,
+      "estimated_cycles": 1620073,
       "python_work": {
-        "bytecodes": 9195.2,
+        "bytecodes": 9214.2,
         "python_calls": 160.0,
-        "c_calls": 420.2
+        "c_calls": 417.2
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          38.0,
-          6427.0
+          33.0,
+          5604.0
+        ]
+      }
+    },
+    "compile_drifting_nest": {
+      "op_count": 14,
+      "packed_bytes": 720,
+      "instructions": 3462189,
+      "estimated_cycles": 5495241,
+      "python_work": {
+        "bytecodes": 19162.4,
+        "python_calls": 310.0,
+        "c_calls": 934.4
+      },
+      "address_keyed": {
+        "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
+          80.0,
+          13865.0
+        ]
+      }
+    },
+    "compile_kept_requests": {
+      "op_count": 29,
+      "packed_bytes": 1488,
+      "instructions": 87024783,
+      "estimated_cycles": 127810317,
+      "python_work": {
+        "bytecodes": 34398.0,
+        "python_calls": 597.0,
+        "c_calls": 1623.0
+      },
+      "address_keyed": {
+        "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
+          203.0,
+          40571.0
         ]
       }
     },
     "compile_qaoa4": {
       "op_count": 52,
       "packed_bytes": 2656,
-      "instructions": 4595715,
-      "estimated_cycles": 7101947,
+      "instructions": 4585010,
+      "estimated_cycles": 7090951,
       "python_work": {
-        "bytecodes": 57399.4,
+        "bytecodes": 57449.4,
         "python_calls": 704.0,
         "c_calls": 2265.4
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          133.0,
-          22123.0
+          119.0,
+          19355.0
         ]
       }
     },
     "compile_surface_d5": {
       "op_count": 295,
       "packed_bytes": 17248,
-      "instructions": 28685356,
-      "estimated_cycles": 43201715,
+      "instructions": 28683881,
+      "estimated_cycles": 43223669,
       "python_work": {
-        "bytecodes": 652442.0,
+        "bytecodes": 653478.0,
         "python_calls": 4752.0,
-        "c_calls": 24426.0
+        "c_calls": 24495.0
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          280.0,
-          48788.0
+          227.0,
+          37176.0
         ]
       }
     },
     "compile_syndrome": {
       "op_count": 53,
       "packed_bytes": 2736,
-      "instructions": 4698932,
-      "estimated_cycles": 7249038,
+      "instructions": 4690158,
+      "estimated_cycles": 7239437,
       "python_work": {
-        "bytecodes": 59472.4,
+        "bytecodes": 59526.4,
         "python_calls": 730.0,
         "c_calls": 2372.4
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          130.0,
-          21011.0
+          121.0,
+          19684.0
         ]
       }
     },
     "compile_tone_list": {
       "op_count": 9,
       "packed_bytes": 440,
-      "instructions": 1368505,
-      "estimated_cycles": 2279367,
+      "instructions": 1367479,
+      "estimated_cycles": 2284138,
       "python_work": {
-        "bytecodes": 17608.4,
+        "bytecodes": 17635.4,
         "python_calls": 241.0,
-        "c_calls": 766.4
+        "c_calls": 763.4
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          49.0,
-          8265.0
+          37.0,
+          6188.0
         ]
       }
     },
     "compile_vqe_hea": {
       "op_count": 58,
       "packed_bytes": 2872,
-      "instructions": 4947630,
-      "estimated_cycles": 7643712,
+      "instructions": 4938944,
+      "estimated_cycles": 7633425,
       "python_work": {
-        "bytecodes": 68845.4,
+        "bytecodes": 68889.4,
         "python_calls": 793.0,
-        "c_calls": 2675.4
+        "c_calls": 2674.4
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          148.0,
-          24177.0
+          140.0,
+          23456.0
         ]
       }
     },
     "export_to_controller": {
       "export_bytes": 87794,
-      "instructions": 4089866,
-      "estimated_cycles": 6356935,
+      "instructions": 4054829,
+      "estimated_cycles": 6313357,
       "python_work": {
-        "bytecodes": 1119.0,
-        "python_calls": 19.0,
-        "c_calls": 55.667
+        "bytecodes": 1183.0,
+        "python_calls": 20.0,
+        "c_calls": 56.667
       }
     },
     "export_to_controller_detuned": {
       "export_events": 1001,
-      "instructions": 11744603,
-      "estimated_cycles": 17934498,
+      "instructions": 11648486,
+      "estimated_cycles": 17763746,
       "python_work": {
-        "bytecodes": 592.0,
-        "python_calls": 16.0,
-        "c_calls": 19.667
+        "bytecodes": 659.0,
+        "python_calls": 17.0,
+        "c_calls": 20.667
       }
     },
     "export_to_controller_sampled": {
       "export_bytes": 49449,
-      "instructions": 1345748,
-      "estimated_cycles": 2132291,
+      "instructions": 1337300,
+      "estimated_cycles": 2124297,
       "python_work": {
-        "bytecodes": 5057.0,
-        "python_calls": 31.0,
-        "c_calls": 141.667
+        "bytecodes": 5121.0,
+        "python_calls": 32.0,
+        "c_calls": 142.667
       }
     },
     "export_to_emulator": {
       "export_bytes": 39736,
-      "instructions": 5294454,
-      "estimated_cycles": 7917589,
+      "instructions": 5312493,
+      "estimated_cycles": 7945871,
       "python_work": {
-        "bytecodes": 34626.0,
+        "bytecodes": 34627.0,
         "python_calls": 614.0,
-        "c_calls": 2361.667
+        "c_calls": 2364.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
           65.0,
-          11524.0
+          13906.0
         ]
       }
     },
     "first_compile": {
       "op_count": 15,
       "packed_bytes": 744,
-      "instructions": 9541392,
-      "estimated_cycles": 15231803,
+      "instructions": 9559688,
+      "estimated_cycles": 15267537,
       "python_work": {
-        "bytecodes": 53821.0,
-        "python_calls": 697.0,
-        "c_calls": 2587.0
+        "bytecodes": 53925.0,
+        "python_calls": 698.0,
+        "c_calls": 2591.0
       },
       "address_keyed": {
         "mlir::RegisteredOperationName::insert(std::unique_ptr<mlir::OperationName::Impl, std::default_delete<mlir::OperationName::Impl> >, llvm::ArrayRef<llvm::StringRef>)": [
           138.0,
-          90383.0
+          88281.0
         ],
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          292.0,
-          153699.0
+          293.0,
+          173912.0
         ],
         "mlir::detail::AttributeUniquer::initializeAttributeStorage(mlir::AttributeStorage*, mlir::MLIRContext*, mlir::TypeID)": [
-          227.0,
-          10636.0
+          229.0,
+          15634.0
         ]
       }
     },
     "first_idle_replacement": {
       "export_events": 21,
       "packed_bytes": 2400,
-      "instructions": 32900241,
-      "estimated_cycles": 51460268,
+      "instructions": 32950022,
+      "estimated_cycles": 51566757,
       "python_work": {
-        "bytecodes": 188939.0,
-        "python_calls": 3651.0,
-        "c_calls": 8957.0
+        "bytecodes": 189525.0,
+        "python_calls": 3684.0,
+        "c_calls": 8978.0
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          261.0,
-          54884.0
+          193.0,
+          46312.0
         ],
         "mlir::detail::AttributeUniquer::initializeAttributeStorage(mlir::AttributeStorage*, mlir::MLIRContext*, mlir::TypeID)": [
           15.0,
-          546.0
+          624.0
         ]
       }
     },
     "load_calls_asap": {
       "op_count": 44,
-      "instructions": 6074801,
-      "estimated_cycles": 9230169,
+      "instructions": 5612812,
+      "estimated_cycles": 8573203,
       "python_work": {
-        "bytecodes": 2365.0,
+        "bytecodes": 2370.0,
         "python_calls": 70.0,
         "c_calls": 161.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          1548.0,
-          269468.0
+          741.0,
+          135877.0
         ]
       }
     },
     "load_calls_delayed": {
       "op_count": 164,
-      "instructions": 22473905,
-      "estimated_cycles": 33735699,
+      "instructions": 21039545,
+      "estimated_cycles": 31662924,
       "python_work": {
-        "bytecodes": 19802.0,
-        "python_calls": 212.0,
-        "c_calls": 1080.667
+        "bytecodes": 19767.0,
+        "python_calls": 209.0,
+        "c_calls": 1074.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          4966.0,
-          845428.0
+          2236.0,
+          419145.0
         ]
       }
     },
     "load_calls_rcp": {
       "op_count": 44,
-      "instructions": 8367690,
-      "estimated_cycles": 12765180,
+      "instructions": 7879740,
+      "estimated_cycles": 12067376,
       "python_work": {
-        "bytecodes": 9827.0,
-        "python_calls": 193.0,
-        "c_calls": 552.667
+        "bytecodes": 9808.0,
+        "python_calls": 191.0,
+        "c_calls": 548.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          1621.0,
-          280782.0
+          804.0,
+          147300.0
         ]
       }
     },
     "load_kept_loop": {
       "op_count": 3000,
-      "instructions": 1187079,
-      "estimated_cycles": 1964404,
+      "instructions": 1188432,
+      "estimated_cycles": 1976336,
       "python_work": {
-        "bytecodes": 2135.0,
+        "bytecodes": 2140.0,
         "python_calls": 64.0,
         "c_calls": 147.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          171.0,
-          29634.0
+          154.0,
+          28697.0
         ]
       }
     },
     "rebind_amplitude": {
       "op_count": 44,
-      "instructions": 31942,
-      "estimated_cycles": 50642,
+      "instructions": 31941,
+      "estimated_cycles": 50654,
       "python_work": {
         "bytecodes": 367.06,
         "python_calls": 10.0,
@@ -377,66 +445,66 @@
     },
     "rebind_definitions_length": {
       "op_count": 44,
-      "instructions": 4559863,
-      "estimated_cycles": 6875444,
+      "instructions": 4157305,
+      "estimated_cycles": 6293568,
       "python_work": {
-        "bytecodes": 2633.0,
+        "bytecodes": 2640.0,
         "python_calls": 69.0,
         "c_calls": 188.2
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          1127.4,
-          198095.4
+          423.0,
+          84195.0
         ],
         "mlir::detail::AttributeUniquer::initializeAttributeStorage(mlir::AttributeStorage*, mlir::MLIRContext*, mlir::TypeID)": [
           4.0,
-          117.0
+          143.0
         ]
       }
     },
     "rebind_definitions_same_timing": {
       "op_count": 44,
-      "instructions": 2691193,
-      "estimated_cycles": 4051862,
+      "instructions": 2589146,
+      "estimated_cycles": 3895041,
       "python_work": {
-        "bytecodes": 2211.2,
+        "bytecodes": 2218.2,
         "python_calls": 53.0,
         "c_calls": 163.2
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          517.0,
-          93651.6
+          271.0,
+          53966.1
         ],
         "mlir::detail::AttributeUniquer::initializeAttributeStorage(mlir::AttributeStorage*, mlir::MLIRContext*, mlir::TypeID)": [
           6.0,
-          175.0
+          201.0
         ]
       }
     },
     "simulate_setup": {
       "density_matrix_entries": 4,
       "time_points": 2,
-      "instructions": 1175520,
-      "estimated_cycles": 2010398,
+      "instructions": 1178238,
+      "estimated_cycles": 2014161,
       "python_work": {
-        "bytecodes": 4962.0,
-        "python_calls": 119.0,
-        "c_calls": 358.667
+        "bytecodes": 5000.0,
+        "python_calls": 116.0,
+        "c_calls": 360.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
           4.0,
-          681.0
+          771.0
         ]
       },
       "tolerance": 0.0045
     },
     "specialize_amplitude": {
       "mlir_bytes": 1303,
-      "instructions": 284740,
-      "estimated_cycles": 454506,
+      "instructions": 284689,
+      "estimated_cycles": 454870,
       "python_work": {
         "bytecodes": 431.6,
         "python_calls": 15.0,
@@ -445,7 +513,7 @@
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
           37.0,
-          7070.4
+          7393.25
         ],
         "mlir::detail::AttributeUniquer::initializeAttributeStorage(mlir::AttributeStorage*, mlir::MLIRContext*, mlir::TypeID)": [
           1.85,
@@ -455,8 +523,8 @@
     },
     "specialize_length_and_amplitude": {
       "mlir_bytes": 1630,
-      "instructions": 337453,
-      "estimated_cycles": 535394,
+      "instructions": 338449,
+      "estimated_cycles": 537243,
       "python_work": {
         "bytecodes": 715.6,
         "python_calls": 18.0,
@@ -465,28 +533,28 @@
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
           41.0,
-          6428.3
+          7421.05
         ]
       }
     },
     "specialize_wait": {
       "schedule_cycles": 145,
       "schedule_events": 3,
-      "instructions": 313437,
-      "estimated_cycles": 494882,
+      "instructions": 311906,
+      "estimated_cycles": 494170,
       "python_work": {
-        "bytecodes": 617.6,
+        "bytecodes": 615.6,
         "python_calls": 21.0,
         "c_calls": 35.1
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          9.0,
-          2798.25
+          8.0,
+          2211.2
         ],
         "mlir::detail::AttributeUniquer::initializeAttributeStorage(mlir::AttributeStorage*, mlir::MLIRContext*, mlir::TypeID)": [
-          2.4,
-          94.4
+          2.25,
+          85.25
         ]
       }
     },
@@ -495,7 +563,7 @@
       "call_results": 1,
       "result_milli": 2500,
       "instructions": 6216,
-      "estimated_cycles": 9104,
+      "estimated_cycles": 9115,
       "python_work": {
         "bytecodes": 73.024,
         "python_calls": 6.0,
@@ -504,17 +572,17 @@
     },
     "walk_tree_tone_changes": {
       "tree_nodes": 10240,
-      "instructions": 186425214,
-      "estimated_cycles": 287973030,
+      "instructions": 186139435,
+      "estimated_cycles": 287666530,
       "python_work": {
         "bytecodes": 821.0,
         "python_calls": 5.0,
-        "c_calls": 4.667
+        "c_calls": 5.667
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
           327.0,
-          58454.0
+          57731.0
         ]
       }
     },
@@ -522,17 +590,17 @@
       "lines": 2,
       "schedule_cycles": 1296,
       "schedule_events": 128,
-      "instructions": 2924406,
-      "estimated_cycles": 4352477,
+      "instructions": 2644676,
+      "estimated_cycles": 3963194,
       "python_work": {
         "bytecodes": 790.6,
         "python_calls": 18.0,
-        "c_calls": 51.1
+        "c_calls": 52.1
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          610.0,
-          126831.0
+          10.0,
+          2096.0
         ]
       }
     },
@@ -540,17 +608,17 @@
       "lines": 2,
       "schedule_cycles": 1296,
       "schedule_events": 128,
-      "instructions": 421127,
-      "estimated_cycles": 647346,
+      "instructions": 386767,
+      "estimated_cycles": 599002,
       "python_work": {
         "bytecodes": 790.6,
         "python_calls": 18.0,
-        "c_calls": 51.1
+        "c_calls": 52.1
       },
       "address_keyed": {
         "mlir::StorageUniquer::getParametricStorageTypeImpl(mlir::TypeID, unsigned int, llvm::function_ref<bool (mlir::StorageUniquer::BaseStorage const*)>, llvm::function_ref<mlir::StorageUniquer::BaseStorage* (mlir::StorageUniquer::StorageAllocator&)>)": [
-          86.0,
-          17577.0
+          10.0,
+          2096.0
         ]
       }
     }

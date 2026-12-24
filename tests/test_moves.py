@@ -918,6 +918,11 @@ def carried_too_fast(a, b, c, d):
     move(get_move_line(), a, b, to=(16, 17), duration=39_999 * pulse.ns)
 
 
+@pulse.kernel
+def carried_with_too_few_sites(a, b, c, d):
+    move(get_move_line(), a, b, to=(16,))
+
+
 @pytest.mark.level0
 def test_the_refusals_of_a_move_name_its_qudits_and_its_line():
     with pytest.raises(
@@ -925,6 +930,11 @@ def test_the_refusals_of_a_move_name_its_qudits_and_its_line():
         match=r"move\(\) of qudit 0 on move line 'mover': to= holds .*a destination site must be",
     ):
         lowered(carried_to_a_measured_site)
+    with pytest.raises(
+        pulse.CompilationError,
+        match=r"move\(\) of qudits 0, 1 on move line 'mover' takes 2 sites in to=, got 1",
+    ):
+        lowered(carried_with_too_few_sites)
     with pytest.raises(
         ControllerLimitError,
         match=r"a move of qudits 0, 1 on mover lasts 39999 ns and the line needs at least",

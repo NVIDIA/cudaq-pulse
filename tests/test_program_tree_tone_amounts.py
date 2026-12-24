@@ -518,12 +518,13 @@ def shifted_after_a_sync_in_rounds(a, b, df: float):
     drive(d0, square(16, 0.1))
 
 
-# Those that agree already are tested as they are.
+# A change in a kept loop that plays nothing on its tone keeps the place the
+# loop written out gives it: these agree.
 @pytest.mark.parametrize(
     "kernel",
     (
-        pytest.param(shifted_after_waits, marks=_AFTER_A_WAIT_OR_SYNC),
-        pytest.param(set_after_a_wait_in_rounds, marks=_AFTER_A_WAIT_OR_SYNC),
+        shifted_after_waits,
+        set_after_a_wait_in_rounds,
         shifted_after_a_sync_in_rounds,
     ),
     ids=lambda kernel: kernel.__name__,
@@ -538,7 +539,7 @@ def test_a_change_after_a_wait_or_a_sync_gives_the_exports_phases(kernel):
         0,
         pytest.param(6, marks=_AFTER_A_WAIT_OR_SYNC),
         pytest.param(11, marks=_AFTER_A_WAIT_OR_SYNC),
-        pytest.param(23, marks=_AFTER_A_WAIT_OR_SYNC),
+        23,
     ),
 )
 def test_random_changes_after_waits_and_syncs_give_the_exports_phases(seed, tmp_path):

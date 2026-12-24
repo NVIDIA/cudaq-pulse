@@ -97,6 +97,41 @@ pulse-fuse-pulses
    drive of the summed duration. A wait for an answer or for a blocking
    classical call between them keeps them apart.
 
+pulse-fuse-rounds
+   ``pulse-fuse-pulses``, and also fuses the drives of an unscheduled
+   ``scf.for`` with constant bounds as its rounds written out fuse, where
+   two of them meet closer than a controller allows. Its option
+   ``spacing`` holds, per controller, the one distance in cycles it takes
+   below its least spacing (-1 for none) and that least spacing; without it
+   no loop changes. Compile runs this pass, after ``pulse-fuse-pulses``,
+   only for a program that keeps a loop and that the controller check
+   refuses for two operations of a line too close together, placed by the
+   limits or not; a program the controller takes keeps its loops as they
+   are.
+
+   Where the drive before the loop meets the first drive of the first
+   round, that round is written out before the loop; where the drive after
+   the loop meets the last drive of the last round, that round is written
+   out after it. Where the last drive of a round on a line meets the first
+   drive of the next round, the loop is turned: the first round up to that
+   first drive stands before the loop, each round in the loop runs from
+   after it to the same drive of the next round, where the two fuse, and
+   the rest of the last round stands after the loop. A round that drives a
+   line once and does nothing else on it or its tone gives, over all
+   rounds, one drive before the loop, which no longer carries the line,
+   where that drive lasts at most 2**20 cycles. The drive before the loop
+   also meets the first drive of a loop that starts the round on its line,
+   through that loop's first round. Each keeps the order of the
+   operations written out, and each level of loops grows the program by at
+   most two rounds. A loop whose counter sets an amplitude is not turned,
+   though its first or last round is still written out. A loop is left as
+   it is when it runs once, when it states its period, or when a round
+   holds an operation that cannot be copied into another round: a readout,
+   an acquisition, a request or a wait for an answer, a call, an ``if``,
+   or a wait whose length a parameter sets. Rounds whose drives meet only
+   through a loop nested in them are not turned, and a drive after the
+   loop does not meet a nested loop's last drive.
+
 pulse-hoist-loop-invariants
    Moves waveform construction and other operations that compute the same
    value in every iteration out of ``scf.for`` bodies (MLIR's loop-invariant

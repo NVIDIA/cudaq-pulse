@@ -475,8 +475,8 @@ def z_during_pump(s, b):
 def test_a_change_made_while_the_pump_plays_is_refused_by_name(rwa):
     with pytest.raises(
         pulse.CompilationError,
-        match=r"drive tone of qudit 0 is made at 20 ns, while the drive at 0-200 ns at the "
-        r"tone of the coupling line of qudits 0 and 1",
+        match=r"drive tone of qudit 0 is made at cycle 40, while the drive at cycles 0-400 at "
+        r"the tone of the coupling line of qudits 0 and 1",
     ):
         _run(z_during_pump, _system(), psi0=_fock(2, 0), schedule="asap")
 
@@ -494,8 +494,9 @@ def waited_during_pump(s, b):
 
 
 def test_the_refusal_names_the_time_the_change_is_placed_at(rwa):
-    # Placed after the wait, at 30 ns, not where the storage is free (20 ns).
-    with pytest.raises(pulse.CompilationError, match=r"qudit 0 is made at 30 ns"):
+    # Placed after the wait, at cycle 60 (30 ns), not where the storage is free
+    # (cycle 40).
+    with pytest.raises(pulse.CompilationError, match=r"qudit 0 is made at cycle 60"):
         _run(waited_during_pump, _system(), psi0=_fock(2, 0), schedule="asap")
 
 

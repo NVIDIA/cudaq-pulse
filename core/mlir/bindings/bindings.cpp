@@ -3326,7 +3326,21 @@ const mlir::PassInfo *lookupPass(llvm::StringRef name) {
     return true;
   }();
   (void)registered;
-  return mlir::PassInfo::lookup(name);
+  if (const mlir::PassInfo *info = mlir::PassInfo::lookup(name))
+    return info;
+  // Outside the registry, made once a compile asks for it (_fuse_rounds.py):
+  // a compile that never does keeps the registry and the heap it has without
+  // it, and no thread's lookup meets a registration.
+  if (name == "pulse-fuse-rounds") {
+    static const mlir::PassInfo fuseRounds(
+        "pulse-fuse-rounds",
+        "Merge back-to-back square-pulse drives of the same amplitude into "
+        "one, also across the rounds of a loop where they meet closer than "
+        "`spacing` allows",
+        pulse::createPulseFuseRoundsPass);
+    return &fuseRounds;
+  }
+  return nullptr;
 }
 
 /// The passes of `entry`, split at the commas outside option braces.

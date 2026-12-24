@@ -833,20 +833,26 @@ def test_a_tone_ties_the_lines_that_share_hardware_with_a_line_it_plays_on():
     assert walks_split(apart)
 
 
-@pytest.mark.parametrize("splits", [True, False])
-def test_a_check_and_an_export_choose_alike_in_either_order(splits):
-    # A loop whose tones the export's rolled walk walks again with. Split
-    # by the export (line 2 in the loop, on its own), the check's walk,
-    # which splits nothing, and the export's each keep their own choice,
-    # whichever is made first; not split (line 2 not in the loop), the two
-    # walks are one walk, and the second takes the first's choice.
+@pytest.mark.parametrize("loop", ["walked_again", "line_2", "split"])
+def test_a_check_and_an_export_choose_alike_in_either_order(loop):
+    # A loop whose tones the export's rolled walk walks again with (line 2
+    # not in the loop): the two walks are one walk, and the second takes
+    # the first's choice. With line 2 in the loop, no change of the loop is
+    # held back (each is made where its tone and line are free, as written
+    # out): neither walks again, and the check after the export takes its
+    # choice. Without a frequency change, each phase shift is made at the
+    # start of its round, line 2 moves by a period of its own, and the
+    # export splits the loop: the check's walk, which splits nothing, and
+    # the export's each keep their own choice, whichever is made first.
     from cudaq_pulse import controller
 
+    line_2 = loop != "walked_again"
+    retunes = loop != "split"
     source = "\n".join(
         [
             "def k(qs):",
             "    d = [get_drive_line(qs[i]) for i in range(3)]",
-            "    shift_frequency(d[0].tone, 1e5)",
+            *(["    shift_frequency(d[0].tone, 1e5)"] if retunes else []),
             "    drive(d[0], square(4, 0.1), tone=d[1].tone)",
             "    drive(d[0], square(24, 0.1))",
             "    for _ in range(65):",
@@ -855,10 +861,10 @@ def test_a_check_and_an_export_choose_alike_in_either_order(splits):
             "        wait(d[1], 13)",
             *(
                 ["        drive(d[2], square(7, 0.1))", "        shift_phase(d[2].tone, 0.2)"]
-                if splits
+                if line_2
                 else []
             ),
-            "    shift_frequency(d[1].tone, 1e5)",
+            *(["    shift_frequency(d[1].tone, 1e5)"] if retunes else []),
             "    drive(d[0], square(16, 0.1))",
             "    drive(d[1], square(16, 0.1))",
             "    drive(d[2], square(16, 0.1))",
@@ -910,10 +916,16 @@ def test_a_check_and_an_export_choose_alike_in_either_order(splits):
                 list(controller.check(lowered, lacking)),
             )
         )
-        if splits:
+        if not retunes:
             # Each walks for itself: the export, after the check, stops
-            # where it finds the loop to split, then walks and walks again.
-            assert walks["export"] >= 2 and walks["check"] >= 1
+            # where it finds the loop to split, then walks it split.
+            assert walks == (
+                {"export": 1, "check": 1} if export_first else {"check": 1, "export": 2}
+            )
+        elif line_2:
+            assert walks == (
+                {"export": 1, "check": 0} if export_first else {"check": 1, "export": 1}
+            )
         elif export_first:
             # The check takes the export's choice.
             assert walks == {"export": 2, "check": 0}
@@ -921,11 +933,11 @@ def test_a_check_and_an_export_choose_alike_in_either_order(splits):
             # The export walks once, with the check's choice.
             assert walks == {"check": 2, "export": 1}
     assert found[0] == found[1]
-    assert walks_split(lowered) == splits
-    # The export's walk walks again; the check's walk does so only where
-    # it is the export's.
-    assert module.rolled_promoted(False, controller._walk_key(lowered, True))
-    assert found[0][3] == (not splits)
+    assert walks_split(lowered) == (not retunes)
+    # The export's walk walks again where it must; the check's walk does so
+    # only where it is the export's.
+    assert bool(module.rolled_promoted(False, controller._walk_key(lowered, True))) == (not line_2)
+    assert found[0][3] == (not line_2)
 
 
 def test_a_tone_change_on_no_line_keeps_the_symbols():

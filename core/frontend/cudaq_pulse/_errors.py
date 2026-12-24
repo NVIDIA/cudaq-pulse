@@ -653,3 +653,17 @@ def _ranges(numbers: Iterable[int]) -> str:
     if run:
         parts.append(str(run[0]) if len(run) == 1 else f"{run[0]}..{run[-1]}")
     return ", ".join(parts)
+
+
+def pump_refusal(text: str) -> CompilationError | None:
+    """The error for *text*, what the passes failed with, when a pass refused a
+    change of a drive tone that a coupling line's tone follows, made while its
+    pump plays (FrameChanges.cpp); ``None`` for any other failure."""
+    import re
+
+    found = re.search(
+        r"loc\(unknown\): (a phase or frequency change of the drive tone of qudit "
+        r"[^\n]*; make it before or after that drive)",
+        text,
+    )
+    return CompilationError(found[1]) if found else None

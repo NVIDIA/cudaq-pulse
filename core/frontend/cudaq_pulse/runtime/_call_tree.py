@@ -188,7 +188,10 @@ def simulate_tree(
     in and a call its shots' IQ points, which ``result.iq`` reads; without it
     they keep none."""
     by_name = {f.name: f for f in functions}
-    with_lists = {f.name for f in functions if not all(s.is_scalar for s in f.results)}
+    # The functions whose answers are checked also where nothing takes them.
+    checked = {
+        f.name for f in functions if any(not s.is_scalar or s.answer == "i64" for s in f.results)
+    }
     seen: dict[tuple[int, tuple[int, ...]], Any] = {}
     leaves: list[_Leaf] = []
     # With keep_iq, each call's window by id(record), the record held with it.
@@ -257,7 +260,7 @@ def simulate_tree(
         name = function.base_name
         window = (current, entries, points) if keep_iq else None
         if not answered:
-            if callee in with_lists:
+            if callee in checked:
                 _answer_values(function, answer)
             calls_here = [
                 *calls,

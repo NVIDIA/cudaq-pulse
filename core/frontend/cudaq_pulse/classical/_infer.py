@@ -2094,7 +2094,7 @@ class _Run:
             if recv.__class__ is Map:
                 self.changed.add(recv.name)
         elif c is Fn and f.gen and len(args) == 1:
-            return self.genexpr(st, f, args[0])
+            return self.genexpr(st, f, args[0], _line(dec, i))
         # A call the analysis can't see into: any list it can reach may change.
         line = _line(dec, i)
         for k, a in enumerate(args):
@@ -2348,7 +2348,7 @@ class _Run:
         self.lose_escaped(st, why)
         return Opq(why)
 
-    def genexpr(self, st: _State, fn: Fn, iterable: Any) -> Any:
+    def genexpr(self, st: _State, fn: Fn, iterable: Any, line: int) -> Any:
         """Run a generator expression's code: as many items as it yields."""
         dec = _bc.decode(fn.code)
         env = {name: st.env[name] for name in fn.code.co_freevars if name in st.env}
@@ -2361,6 +2361,10 @@ class _Run:
             self.sweep(dec, _State([], env, ()), 0, len(dec.instrs), -1, None, found)
         finally:
             self.gen_span = saved
+        for name in _bc.genexpr_targets(fn.code):
+            # How far it runs is up to what consumes it.
+            why = _why(line, "`{}` is assigned in a generator expression at line {}", name, line)
+            st.env[name] = Opq(why)
         sizes = [s.env.get(".yielded") for *_, s in found if s is not None]
         if not sizes:
             return Seq(0)

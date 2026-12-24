@@ -72,6 +72,9 @@
 "tests/test_one_round_loop_written_out.py::test_kept_gives_the_events_written_out[2-alap]" = "a one-round loop around a kept loop compiles and keeps its events"
 "tests/test_one_round_loop_written_out.py::test_kept_gives_the_events_written_out[4-asap]" = "the same loop under asap"
 "tests/test_one_round_loop_written_out.py::test_rounds_left_out_give_the_events_walked" = "the same loops skipped and walked"
+# A kept loop whose rounds hand its lines to each other is the loop written out.
+"tests/test_kept_loops_permuting_lines.py::test_kept_gives_the_events_written_out[alap-limits1-swap_of_two]" = "a loop that swaps two lines keeps the events written out"
+"tests/test_kept_loops_permuting_lines.py::test_kept_gives_the_events_written_out[rcp-limits3-rotation_of_three_with_waits]" = "a rotation of three lines under rcp"
 # The right export.
 "tests/test_controller.py::test_export_lists_every_timed_operation_with_its_waveform_and_tone" = "the export's events: each timed operation with its waveform and tone"
 "tests/test_controller.py::test_export_marks_the_branch_and_the_measurement_it_depends_on" = "the export's branches and the measurement each depends on"
@@ -145,6 +148,7 @@
 "tests/runtime/test_simulate.py::test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored" = "a key of an unused qudit is allowed"
 "tests/runtime/test_simulate.py::test_a_qudit_handle_as_a_levels_key_sets_that_qudit_s_levels" = "a handle as a key of levels"
 "tests/runtime/test_simulate.py::test_the_process_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit" = "the map of the process readers takes keys of levels as simulate does"
+"tests/runtime/test_simulate.py::test_simulate_suggests_the_close_name_of_an_unknown_option" = "the close name of an unknown option, for each option"
 "tests/test_workloads.py::test_correct_corpus_compiles" = "the rest of the correct corpus"
 "tests/test_workloads.py::test_workload_compiles_and_schedules" = "the other workloads"
 "tests/kernel/test_packed_parity.py::test_compile_builds_the_kernel_ir" = "the rest of the corpus; test_ir_golden traces all of it at level 0"
@@ -189,6 +193,7 @@
 "tests/classical/test_wire_format.py::test_a_native_handler_*" = "builds a handler with a C compiler and loads it"
 "tests/test_namespace.py::test_viz_loads_on_first_use" = "an import-cost promise, checked in a child process"
 "tests/test_api_docs.py::test_every_public_name_is_documented" = "a new public name without a reference entry is found before merge"
+"tests/test_api_docs.py::test_every_named_member_has_a_docstring" = "a member an API page names without a docstring is found before merge"
 "tests/classical/test_calibration_protocol.py::test_the_example_compiles_for_a_controller_of_coarser_timesteps" = "the calibration example compiles for coarser timesteps; nothing is simulated"
 "tests/classical/test_calibration_protocol.py::test_the_*_says_so" = "what the examples' kernels wait and hand back, from the export; nothing is simulated"
 "tests/classical/test_calibration_protocol.py::test_the_chains_decay_estimator_is_given_the_spacing_driven" = "what the example's kernel waits and hands back, from the export; nothing is simulated"

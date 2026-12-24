@@ -158,6 +158,7 @@ int main(int argc, char **argv) {
   pulse::addCouplingLinesExtension(registry);
 
   pulse::registerPulsePasses();
+  mlir::registerPass(pulse::createPulseFuseRoundsPass);
 
   auto [input, output] = mlir::registerAndParseCLIOptions(
       argc, argv, "cudaq-pulse MLIR optimizer\n", registry);

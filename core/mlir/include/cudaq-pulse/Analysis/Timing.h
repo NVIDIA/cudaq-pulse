@@ -34,6 +34,8 @@
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/Operation.h"
 
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -92,14 +94,24 @@ inline std::optional<int64_t> constantInteger(mlir::Value value) {
   return foldedInteger(value);
 }
 
-/// The number of iterations of `loop`, if its bounds are constants.
+/// The number of iterations of `loop`, if its bounds are constants and the
+/// number fits in 64 bits. The distance between the bounds is taken
+/// unsigned: it fits there whatever the bounds.
 inline std::optional<int64_t> constantTripCount(mlir::scf::ForOp loop) {
   auto lb = constantIndex(loop.getLowerBound());
   auto ub = constantIndex(loop.getUpperBound());
   auto step = constantIndex(loop.getStep());
   if (!lb || !ub || !step || *step <= 0)
     return std::nullopt;
-  return *ub > *lb ? (*ub - *lb + *step - 1) / *step : 0;
+  if (*ub <= *lb)
+    return 0;
+  uint64_t trips =
+      (static_cast<uint64_t>(*ub) - static_cast<uint64_t>(*lb) - 1) /
+          static_cast<uint64_t>(*step) +
+      1;
+  if (trips > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+    return std::nullopt;
+  return static_cast<int64_t>(trips);
 }
 
 /// The `scf.for` ops enclosing `op`, outermost first; with `root`, only

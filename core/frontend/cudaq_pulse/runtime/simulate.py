@@ -39,6 +39,7 @@ from .._errors import (
     NotFoundError,
     PulseError,
     UnsupportedError,
+    _closest,
     _count,
     _hide,
     _positive_int,
@@ -46,7 +47,7 @@ from .._errors import (
 )
 from .._native._cudaq_pulse_native import evaluate_callback
 from .._units import Time, as_nanoseconds
-from ..compiler import _LISTED_EVENTS, ScheduledEvent, ScheduledKernel
+from ..compiler import _LISTED_EVENTS, ScheduledEvent, ScheduledKernel, _bind_count_error
 from . import _propagate
 from ._attributes import (
     _VALID_INTEGRATORS,
@@ -55,6 +56,7 @@ from ._attributes import (
     _level_attributes,
 )
 from ._calls import CallRecord
+from ._state import _checked_state, _SharedStart
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -590,20 +592,29 @@ def _check_string(name: str, value: Any, choices: Sequence[str]) -> None:
         raise InvalidTypeError(f"{name} must be {named}, got {value!r}")
 
 
+# The error for a *value* of the option *name* of ``simulate`` that is none
+# of *choices*: it says which one was likely meant, found as ``compile`` finds
+# a schedule policy (``_closest`` of the lowered name), then *listed*, what
+# the option takes.
+def _unknown(name: str, value: str, choices: Sequence[str], listed: str) -> InvalidValueError:
+    close = _closest(value.lower(), choices)
+    hint = f"; did you mean {close!r}? " if close else "; "
+    return InvalidValueError(f"unknown {name} {value!r}{hint}choose {listed}")
+
+
 # Refuse a *backend*, *integrator* or *dephasing* that ``simulate`` does
 # not take, before anything is lowered or simulated.
 def _check_backend_options(backend: Any, integrator: Any, dephasing: Any) -> None:
     if backend.__class__ is not str or backend not in ("cpu", "gpu"):
         _check_string("backend", backend, ("cpu", "gpu"))
         if backend not in ("cpu", "gpu"):
-            raise InvalidValueError(f"unknown backend {backend!r}; choose 'cpu' or 'gpu'")
+            raise _unknown("backend", backend, ("cpu", "gpu"), "'cpu' or 'gpu'")
     if integrator.__class__ is not str or integrator not in _VALID_INTEGRATORS:
         _check_string("integrator", integrator, sorted(_VALID_INTEGRATORS))
         if integrator not in _VALID_INTEGRATORS:
-            raise InvalidValueError(
-                f"Unknown integrator {integrator!r}. "
-                f"Choose from: {', '.join(sorted(_VALID_INTEGRATORS))}"
-            )
+            names = sorted(_VALID_INTEGRATORS)
+            listed = f"{', '.join(names[:-1])} or {names[-1]}"
+            raise _unknown("integrator", integrator, names, listed)
     if integrator != "rk4" and backend == "cpu":
         raise InvalidValueError(
             f"integrator={integrator!r} is for backend='gpu': the CPU backend integrates "
@@ -612,9 +623,7 @@ def _check_backend_options(backend: Any, integrator: Any, dephasing: Any) -> Non
     if dephasing.__class__ is not str or dephasing not in ("t2_star", "t2_echo"):
         _check_string("dephasing", dephasing, ("t2_star", "t2_echo"))
         if dephasing not in ("t2_star", "t2_echo"):
-            raise InvalidValueError(
-                f"unknown dephasing {dephasing!r}; choose 't2_star' or 't2_echo'"
-            )
+            raise _unknown("dephasing", dephasing, ("t2_star", "t2_echo"), "'t2_star' or 't2_echo'")
 
 
 # Check the options of ``simulate`` that do not depend on the program, before
@@ -636,7 +645,7 @@ def _checked_options(
         shots_count = _positive_int("shots_count", shots_count)
     if branches not in ("all", "sampled"):
         _check_string("branches", branches, ("all", "sampled"))
-        raise InvalidValueError(f"unknown branches {branches!r}; choose 'all' or 'sampled'")
+        raise _unknown("branches", branches, ("all", "sampled"), "'all' or 'sampled'")
     if branches == "sampled" and not shots_count:
         raise InvalidValueError(
             "branches='sampled' follows the branches of the shots; pass shots_count >= 1"
@@ -676,9 +685,12 @@ def _readout_matrices(readout: Any, lowered: ScheduledKernel) -> dict[int, Any]:
     from ..quantum_systems.base import _confusion_problem, _matrix
 
     if isinstance(readout, str):
-        raise InvalidValueError(
-            f"unknown readout {readout!r}; choose 'ideal', 'model' or 'model_with_decay', or "
-            "give a confusion matrix by qudit, as readout={q: [[0.98, 0.02], [0.1, 0.9]]}"
+        raise _unknown(
+            "readout",
+            readout,
+            ("ideal", "model", "model_with_decay"),
+            "'ideal', 'model' or 'model_with_decay', or give a confusion matrix by qudit, "
+            "as readout={q: [[0.98, 0.02], [0.1, 0.9]]}",
         )
     if not isinstance(readout, Mapping):
         raise InvalidTypeError(
@@ -1607,7 +1619,10 @@ def simulate(
     initial_state:
         A state vector or density matrix over ``lowered.qudits``, the
         qudits the program uses, with the first the least significant
-        digit (the layout of ``SimulationResult.density_matrix``). By default each qudit starts in
+        digit (the layout of ``SimulationResult.density_matrix``). A state
+        vector has norm 1; a density matrix has trace 1, is Hermitian and has
+        no eigenvalue below -1e-3 (a simulation's own result, slightly
+        negative ones included, is taken as it is). By default each qudit starts in
         its thermal mixture: its excited level holds the quantum system's
         ``thermal_population`` p, and higher levels follow the same
         Boltzmann ratio p / (1 - p) per level (``|0...0>`` when every p is
@@ -1755,6 +1770,15 @@ def simulate(
         )
         if iq is not False:
             _check_iq(iq, shots_count)
+        if (
+            args
+            and isinstance(program, ScheduledKernel)
+            and program.parameters
+            and len(args) != len(program.parameters)
+        ):
+            # Named for simulate(), which the user called, not the bind()
+            # it calls (a sweep's members bind too).
+            raise _bind_count_error(program.parameters, args, caller="simulate()")
         for value in args:
             # A list, a tuple or an array may sweep a float parameter
             # (runtime._sweep); any other argument is one value.
@@ -3334,9 +3358,9 @@ def _simulate_members(
     draws its shots from its own seed. A member whose module is its own (a
     call whose values are put into a copy of the module, or set lengths) is
     simulated alone. The GPU backend, a program that calls functions or
-    takes expectations, a readout model and a backend of its own (a coupled
-    program's) refuse the members with ``_UnbatchedError``: each is then
-    simulated alone by ``simulate``."""
+    takes expectations, a readout model, a backend of its own (a coupled
+    program's) and programs on different qudits refuse the members with
+    ``_UnbatchedError``: each is then simulated alone by ``simulate``."""
     lowered = members.lowered
     if (
         tree
@@ -3344,7 +3368,8 @@ def _simulate_members(
         or cpu_backend is not _CpuBackend
         or compiled is not lowered[0]
         or members.results is not None
-        or any(getattr(c, "classical", ()) for c in lowered)
+        # *target* and *dt_ns* are those of the first member's qudits.
+        or any(c.qudits != compiled.qudits or getattr(c, "classical", ()) for c in lowered)
     ):
         raise _UnbatchedError
     options: dict[str, Any] = {
@@ -3435,7 +3460,7 @@ def _simulate_members(
                 boundary,
             )
         for k, rho in zip(group, stack, strict=True):
-            result = alone(lowered[k], rho, boundary)
+            result = alone(lowered[k], _SharedStart.made(rho), boundary)
             result.times_ns = (t_start, result.times_ns[1])
             results[k] = result
     members.results = results
@@ -3497,7 +3522,8 @@ def _evolve_members(
     out = np.array(states)
     # Whether the members start Hermitian, as density matrices are: RK4
     # then keeps them so, and a step may take a r + (a r)^+ for a r + r b
-    # (_rk4_members). An initial_state is checked for its trace only.
+    # (_rk4_members). An initial_state is Hermitian only to 1e-9
+    # (_checked_state), so this compares exactly.
     hermitian = bool(np.array_equal(out, out.conj().transpose(0, 2, 1)))
     for _, group in shapes:
         hamiltonian, collapse = programs[group[0]][1], programs[group[0]][2]
@@ -4050,37 +4076,17 @@ def _simulate_tree(
     return result
 
 
-def _initial_state(state: npt.ArrayLike | None, dim: int) -> npt.NDArray[np.complex128]:
+def _initial_state(
+    state: npt.ArrayLike | _SharedStart | None,
+    dim: int,
+    eigh: list[tuple[npt.NDArray[np.float64], npt.NDArray[np.complex128]]] | None = None,
+) -> npt.NDArray[np.complex128]:
+    """The state a simulation of *dim* levels starts from (``_checked_state``,
+    which appends to *eigh* the decomposition it makes); a ``_Batch`` of
+    states is refused with ``_UnbatchedError``."""
     if isinstance(state, _Batch):
         raise _UnbatchedError
-    if state is None:
-        psi = np.zeros(dim, dtype=np.complex128)
-        psi[0] = 1.0
-        return psi
-    try:
-        array = np.asarray(state, dtype=np.complex128)
-    except (OverflowError, TypeError, ValueError):
-        raise InvalidTypeError(
-            "initial_state must contain values convertible to complex numbers"
-        ) from None
-    if array.shape not in ((dim,), (dim, dim)):
-        raise InvalidValueError(f"initial_state must have shape ({dim},) or ({dim}, {dim})")
-    if not np.isfinite(array).all():
-        raise InvalidValueError("initial_state must contain only finite values")
-    with np.errstate(over="ignore", invalid="ignore"):
-        if array.ndim == 1:
-            norm = float(np.linalg.norm(array))
-            if abs(norm - 1.0) > 1e-9:
-                raise InvalidValueError(
-                    f"initial_state is a state vector with norm {norm:.17g}; it must be 1"
-                )
-        else:
-            trace = np.trace(array)
-            if abs(trace - 1.0) > 1e-9:
-                raise InvalidValueError(
-                    f"initial_state is a density matrix with trace {trace}; it must be 1"
-                )
-    return array
+    return _checked_state(state, dim, eigh=eigh)
 
 
 def _thermal_state(

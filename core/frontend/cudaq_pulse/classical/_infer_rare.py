@@ -98,6 +98,8 @@ def raw(self: _Run, st: _State, name: str, arg: int, dec: Any, i: int) -> _State
         self.lose_escaped(st, _why(line, "`{}` could change it", ("x", dec, i)))
     elif name == "DELETE_ATTR":
         stack.pop()
+    elif name == "STORE_DEREF":
+        st.env[dec.code._varname_from_oparg(arg)] = stack.pop()
     elif name == "DELETE_DEREF":
         st.env.pop(dec.code._varname_from_oparg(arg), None)
     else:
@@ -145,11 +147,9 @@ def _make_function(self: _Run, st: _State, fn: Any, dec: Any, i: int) -> None:
 
 def _cell_stores(code: Any) -> set[str]:
     """Names a nested function (or one nested in it) rebinds as nonlocal."""
-    out: set[str] = set()
-    dec = _bc.decode(code)
-    for op, arg in dec.instrs:
-        if op == _bc.STORE_DEREF:
-            out.add(arg)
+    import dis
+
+    out = {ins.argval for ins in dis.get_instructions(code) if ins.opname == "STORE_DEREF"}
     for c in code.co_consts:
         if c.__class__ is code.__class__:
             out |= _cell_stores(c)

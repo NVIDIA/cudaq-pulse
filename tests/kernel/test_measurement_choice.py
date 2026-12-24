@@ -1034,7 +1034,7 @@ def test_a_name_assigned_in_one_arm_of_an_elif_is_rejected():
         ("0.3", "'x'", "str 'x'"),
     ],
 )
-def test_values_an_if_cannot_choose_are_rejected(then, other, what):
+def test_values_an_if_cannot_choose_are_refused_where_the_name_is_read(then, other, what):
     source = (
         "def k(q):\n"
         "    d = get_drive_line(q)\n"
@@ -1046,11 +1046,16 @@ def test_values_an_if_cannot_choose_are_rejected(then, other, what):
         f"        x = {other}\n"
         "    wait(d, 10)\n"
     )
+    # The if leaves x with no value; nothing reads it, so nothing is refused.
     namespace: dict = {}
     exec(compile(source, "<choice>", "exec"), namespace)
+    _lower(pulse.kernel(namespace["k"]))
+    # A read of x is refused, naming the if and what its arms left.
+    exec(compile(source + "    y = x\n", "<choice>", "exec"), namespace)
     with pytest.raises(CompilationError, match="'x' would depend on a measurement result") as e:
         _lower(pulse.kernel(namespace["k"]))
-    assert what in str(e.value) and "line 5" in str(e.value)
+    assert what in str(e.value) and "if at line 5" in str(e.value)
+    assert e.value.location.line == 10
 
 
 @pytest.mark.parametrize(

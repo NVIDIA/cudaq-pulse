@@ -22,6 +22,7 @@ its module has changed.
 """
 
 import dataclasses
+import functools
 import importlib
 import importlib.util
 import inspect
@@ -187,6 +188,60 @@ def test_every_public_name_is_documented():
                 found = id(value) in ids
             if not found:
                 missing.append(f"{module}.{name}")
+    assert missing == []
+
+
+def _autoclass_members():
+    """(class path, member names) of each ``.. autoclass::`` whose
+    ``:members:`` names its members on the API pages. A named member is
+    documented whether or not it has a docstring, so one without shows as
+    a bare signature. A bare ``:members:`` documents only the members that
+    have a docstring, so it cannot show that."""
+    found = []
+    for page in sorted(_API.glob("*.rst")):
+        lines = page.read_text().splitlines()
+        for i, line in enumerate(lines):
+            match = re.match(r"\.\. autoclass:: ([^\s(]+)", line)
+            if match is None:
+                continue
+            options = []
+            for option in lines[i + 1 :]:
+                if option.startswith("   :") or (options and option.startswith("      ")):
+                    options.append(option.strip())
+                else:
+                    break
+            members = [o for o in options if o.startswith(":members:")]
+            if not members:
+                continue
+            names = " ".join(
+                [members[0].removeprefix(":members:")]
+                + [o for o in options[options.index(members[0]) + 1 :] if not o.startswith(":")]
+            )
+            names = [n.strip() for n in names.split(",") if n.strip()]
+            if names:
+                found.append((match.group(1), names))
+    return found
+
+
+def test_every_named_member_has_a_docstring():
+    named = _autoclass_members()
+    # The case this was added for is among them.
+    assert ("cudaq_pulse.classical.Pending", ["result"]) in named
+    missing = []
+    for path, names in named:
+        cls = _resolve(path)
+        for name in names:
+            member = inspect.getattr_static(cls, name, None)
+            if isinstance(member, (property, functools.cached_property)):
+                doc = member.__doc__
+            elif isinstance(member, (classmethod, staticmethod)):
+                doc = member.__func__.__doc__
+            elif inspect.isfunction(member):
+                doc = member.__doc__
+            else:
+                continue
+            if not doc:
+                missing.append(f"{path}.{name}")
     assert missing == []
 
 

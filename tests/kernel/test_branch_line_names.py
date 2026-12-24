@@ -450,13 +450,6 @@ def test_a_name_no_longer_one_line_stays_so_through_a_later_if():
 
 
 _ROUND = "m2 = readout(r, square(40, 0.05))"
-_CARRIED = (
-    "holds one line when the measurement is set and another when it is not (its arms bind it "
-    "differently, as a, b = b, a in one arm does), so the loop cannot carry it from one "
-    "iteration to the next; do in each arm what follows on that arm's line, or bind it to the "
-    "same line in both arms; when no iteration reads it before binding it, a larger "
-    "unroll_threshold= compiles the loop one iteration at a time"
-)
 
 
 @pytest.mark.parametrize(
@@ -493,30 +486,26 @@ def test_a_name_of_a_loops_body_bound_differently_by_its_arms_compiles(body):
 
 
 @pytest.mark.parametrize(
-    ("body", "held", "line"),
+    "body",
     [
         # Swapped in one arm; no iteration operates on the names.
-        (("for i in range(12):", f"    {_ROUND}", "    if m2:", "        a, b = b, a"), "a", 12),
+        ("for i in range(12):", f"    {_ROUND}", "    if m2:", "        a, b = b, a"),
         # No one line before the loop, bound in the body before it is read.
-        (
-            (*_SWAP, "for i in range(12):", "    a = lines[0]", "    drive(a, square(8, 0.5))"),
-            "a",
-            10,
-        ),
+        (*_SWAP, "for i in range(12):", "    a = lines[0]", "    drive(a, square(8, 0.5))"),
     ],
 )
-def test_a_name_from_before_a_loop_is_not_carried_as_different_lines(body, held, line):
-    # Which iterations read the name is not known when the loop is compiled
-    # as one loop: it is refused there, and compiles one iteration at a time.
-    with pytest.raises(pulse.CompilationError) as raised:
-        _events(_kernel(*body))
-    assert str(raised.value).startswith(f"after this if, {held} {_CARRIED}")
-    assert raised.value.location.line == line
+def test_a_name_from_before_a_loop_bound_differently_compiles_kept(body):
+    # No operation is written on the name while it holds no one line: kept
+    # (written out where the next iteration reads it before binding it), at
+    # the default threshold and written out, the program compiles.
+    kept = _events(_kernel(*body), unroll_threshold=0)
+    assert _events(_kernel(*body)) == kept
+    assert len(kept) > 1
     assert len(_events(_kernel(*body), unroll_threshold=10_000)) > 1
 
 
 @pytest.mark.parametrize(
-    ("body", "so", "line"),
+    ("body", "line"),
     [
         # Read at the top of the next iteration.
         (
@@ -527,7 +516,6 @@ def test_a_name_from_before_a_loop_is_not_carried_as_different_lines(body, held,
                 "    if m2:",
                 "        a, b = b, a",
             ),
-            "so the loop cannot carry it from one iteration to the next",
             13,
         ),
         # Read after the if, in the body.
@@ -539,7 +527,6 @@ def test_a_name_from_before_a_loop_is_not_carried_as_different_lines(body, held,
                 "        a, b = b, a",
                 "    drive(a, square(8, 0.5))",
             ),
-            "so no operation after the if can be written on it",
             12,
         ),
         # Read after the loop.
@@ -551,21 +538,23 @@ def test_a_name_from_before_a_loop_is_not_carried_as_different_lines(body, held,
                 "        a, b = b, a",
                 "wait(a, 8)",
             ),
-            "so the loop cannot carry it from one iteration to the next",
             12,
         ),
     ],
 )
-def test_a_name_bound_differently_in_a_loop_and_read_is_an_error_either_way(body, so, line):
-    for options in ({}, {"unroll_threshold": 10_000}):
+def test_a_name_bound_differently_in_a_loop_and_read_is_an_error_either_way(body, line):
+    # Kept, at the default threshold and written out: the same error, at the if.
+    texts = set()
+    for options in ({"unroll_threshold": 0}, {}, {"unroll_threshold": 10_000}):
         with pytest.raises(pulse.CompilationError) as raised:
             _events(_kernel(*body), **options)
         text = str(raised.value)
         assert text.startswith("after this if, ")
         assert "holds one line when the measurement is set and another when it is not" in text
+        assert "so no operation after the if can be written on it" in text
         assert raised.value.location.line == line
-        if not options:
-            assert so in text
+        texts.add(text)
+    assert len(texts) == 1
 
 
 @pytest.mark.parametrize(
@@ -573,7 +562,13 @@ def test_a_name_bound_differently_in_a_loop_and_read_is_an_error_either_way(body
     [
         (["assert False, a"], "assertion failed in kernel"),
         (
-            ["m2 = readout(r, square(40, 0.05))", "pair = (a, r)", "if m2:", "    pair = (r, a)"],
+            [
+                "m2 = readout(r, square(40, 0.05))",
+                "pair = (a, r)",
+                "if m2:",
+                "    pair = (r, a)",
+                "x = pair",
+            ],
             "'pair' would depend on a measurement result",
         ),
         (["drive(a)"], "drive()"),

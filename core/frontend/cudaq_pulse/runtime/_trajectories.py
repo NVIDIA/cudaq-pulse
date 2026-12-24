@@ -592,7 +592,10 @@ def simulate_trajectories(
     if initial_state is None:
         start = _thermal_start(target, qudits, dims, dim)
     else:
-        start = _Start.of(_initial_state(initial_state, dim))
+        # One decomposition of a density matrix checks it and gives its
+        # eigenvectors.
+        decomposed: list[tuple[npt.NDArray[np.float64], npt.NDArray[np.complex128]]] = []
+        start = _Start.of(_initial_state(initial_state, dim, decomposed), *decomposed)
 
     steps = max(1, math.ceil((t_end - t_start) / dt_ns - 1e-9))
     with compiled._lock:
@@ -817,10 +820,14 @@ class _Start:
             self.draws = len(factors)
 
     @classmethod
-    def of(cls, state: npt.NDArray[np.complex128]) -> _Start:
+    def of(
+        cls,
+        state: npt.NDArray[np.complex128],
+        decomposed: tuple[npt.NDArray[np.float64], npt.NDArray[np.complex128]] | None = None,
+    ) -> _Start:
         """The start of a state vector, a column of level populations or a
         density matrix (its levels if it is diagonal, else its
-        eigenvectors)."""
+        eigenvectors: *decomposed*, its ``np.linalg.eigh``, if given)."""
         if state.ndim == 1:
             return cls(vector=np.ascontiguousarray(state, dtype=np.complex128))
         if state.shape[1] > 1 and not np.any(state - np.diag(np.diagonal(state))):
@@ -830,7 +837,7 @@ class _Start:
         if state.shape[1] == 1:
             populations = np.maximum(state[:, 0].real, 0.0)
             return cls(factors=[populations / populations.sum()])
-        weights, vectors = np.linalg.eigh(state)
+        weights, vectors = np.linalg.eigh(state) if decomposed is None else decomposed
         weights = np.maximum(weights, 0.0)
         return cls(
             vectors=np.ascontiguousarray(vectors, dtype=np.complex128),
