@@ -13,7 +13,7 @@ An ``Undefined`` is the same tuple, so the tracer calls it and reads its
 attributes as before: a call of it is refused as a call of an unknown pulse
 op is, and an attribute of it is ``("__unresolved__", attribute)``. Any
 other use is refused as Python refuses the name: a truth test, a
-conversion, an operator or a comparison on it, or an op given it, raises
+number conversion, an operator or a comparison on it, or an op given it, raises
 ``CompilationError: name '...' is not defined``, with the closest name in
 scope when one is close. Its length, items and iteration stay a tuple's,
 which the tracer reads.
@@ -62,7 +62,7 @@ class Undefined(tuple[str, str]):
         known = [*emitter.locals, *emitter._fn_globals, *emitter._fn_closures, *_BUILTINS]
         return unknown(f"name {self.name!r} is not defined", "unknown_name", self.name, known)
 
-    # A truth test, a conversion, an operator or a comparison. A tuple's
+    # A truth test, a number conversion, an operator or a comparison. A tuple's
     # length, items and iteration stay, for the tracer's own reading.
     __bool__ = __index__ = __int__ = __float__ = __complex__ = __format__ = _refuse
     __contains__ = __neg__ = __pos__ = __abs__ = __invert__ = _refuse
