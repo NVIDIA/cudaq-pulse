@@ -66,6 +66,20 @@ All of this use case: :doc:`../../tutorials/by_use_case/control_electronics`.
 .. grid:: 1 1 2 3
    :gutter: 3
 
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: ../../tutorials/compose_control_hardware.html?target=transmons
+      :link-type: url
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare the rack that drives Z2 and D5 from parts, derive its control system and compile a feedback round against it
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: ../../tutorials/coupling_lines.html?target=transmons
+      :link-type: url
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
    .. grid-item-card:: One QPU, Several Control Systems
       :link: tutorials/control_systems
       :link-type: doc
@@ -130,6 +144,13 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
       :link-alt: Measure and React
 
       Build an active reset: read a qubit out and flip it back only if it read 1
+
+   .. grid-item-card:: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+      :link: ../../tutorials/many_rounds.html?target=transmons
+      :link-type: url
+      :link-alt: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
    .. grid-item-card:: Calling Classical Code During Quantum Runtime
       :link: tutorials/classical_calls
@@ -226,8 +247,8 @@ All of this use case: :doc:`../../tutorials/by_use_case/simulate`.
       Run a coupled pair on the CPU and then on a GPU (research preview)
 
    .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
-      :link: tutorials/rabi_chevron
-      :link-type: doc
+      :link: ../../tutorials/rabi_chevron.html?target=transmons
+      :link-type: url
       :link-alt: A Rabi Chevron: Sweeping Two Values
 
       Sweep a drive's amplitude against its detuning in one call, read the grid and one member of it

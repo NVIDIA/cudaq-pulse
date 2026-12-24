@@ -60,6 +60,28 @@ All of this use case: :doc:`../../tutorials/by_use_case/start`.
 
       Drive a register of storage modes, line pulses up with sync, compare two schedules, see an ancilla's dispersive shift
 
+Bring up control electronics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+All of this use case: :doc:`../../tutorials/by_use_case/control_electronics`.
+
+.. grid:: 1 1 2 3
+   :gutter: 3
+
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: ../../tutorials/compose_control_hardware.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare the rack that drives a storage mode and its ancilla from parts, derive its control system and compile a parity round against it
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: ../../tutorials/coupling_lines.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
 Run feedback and error correction
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -74,6 +96,13 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
       :link-alt: Measure and React
 
       Read a storage mode's parity through its ancilla, and reset the ancilla only if it read 1
+
+   .. grid-item-card:: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+      :link: ../../tutorials/many_rounds.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
 Estimate resources
 ~~~~~~~~~~~~~~~~~~
@@ -118,6 +147,13 @@ All of this use case: :doc:`../../tutorials/by_use_case/simulate`.
       :link-alt: A Storage Mode and Its Ancilla
 
       Drive and count a storage mode, lose its photons, measure an ancilla's dispersive shift and read a cat's parity (the cat-qubit target, in development)
+
+   .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
+      :link: ../../tutorials/rabi_chevron.html?target=cat-qubits
+      :link-type: url
+      :link-alt: A Rabi Chevron: Sweeping Two Values
+
+      Sweep the drive of a cat chain's transmon ancilla in amplitude against detuning in one call, read the grid and one member of it
 
 Examples
 --------

@@ -18,6 +18,28 @@ it. Read first: :doc:`../control_electronics`.
 
       Describe a control system, compile for it and lower a program to per-channel sequencer instructions
 
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: ../compose_control_hardware
+      :link-type: doc
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare sequencers, converters, tone banks and cables once, derive the control system, and see a measured link latency in the schedule
+
+      .. card-footer::
+
+         Transmons · Cat Qubits
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: ../coupling_lines
+      :link-type: doc
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
+      .. card-footer::
+
+         Transmons · Cat Qubits
+
    .. grid-item-card:: One QPU, Several Control Systems
       :link: ../../targets/transmons/tutorials/control_systems
       :link-type: doc
@@ -86,6 +108,8 @@ All the groups are on :doc:`../index`.
    :hidden:
 
    ../control_electronics
+   ../compose_control_hardware
+   ../coupling_lines
    ../../targets/transmons/tutorials/control_systems
    ../../targets/transmons/tutorials/kernel_to_controller
    ../isa_lowering

@@ -34,7 +34,7 @@ For people who run programs without control electronics; see also
          Transmons
 
    .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
-      :link: ../../targets/transmons/tutorials/rabi_chevron
+      :link: ../rabi_chevron
       :link-type: doc
       :link-alt: A Rabi Chevron: Sweeping Two Values
 
@@ -42,7 +42,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: A Storage Mode and Its Ancilla
       :link: ../../targets/cat_qubits/tutorials/storage_mode
@@ -76,5 +76,5 @@ All the groups are on :doc:`../index`.
    :hidden:
 
    ../../targets/transmons/tutorials/gpu_simulation
-   ../../targets/transmons/tutorials/rabi_chevron
+   ../rabi_chevron
    ../../targets/cat_qubits/tutorials/storage_mode

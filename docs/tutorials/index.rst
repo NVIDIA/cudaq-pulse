@@ -79,6 +79,28 @@ it. Read first: :doc:`control_electronics`.
 
       Describe a control system, compile for it and lower a program to per-channel sequencer instructions
 
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: compose_control_hardware
+      :link-type: doc
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare sequencers, converters, tone banks and cables once, derive the control system, and see a measured link latency in the schedule
+
+      .. card-footer::
+
+         Transmons · Cat Qubits
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: coupling_lines
+      :link-type: doc
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
+      .. card-footer::
+
+         Transmons · Cat Qubits
+
    .. grid-item-card:: One QPU, Several Control Systems
       :link: ../targets/transmons/tutorials/control_systems
       :link-type: doc
@@ -205,6 +227,17 @@ decoders and estimators. Read first: :doc:`measure_and_react`.
       :link-alt: Measure and React
 
       Branch on a readout during a shot: read a qudit out and flip it back only if it read 1
+
+      .. card-footer::
+
+         Transmons · Cat Qubits · Neutral Atoms
+
+   .. grid-item-card:: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+      :link: many_rounds
+      :link-type: doc
+      :link-alt: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
       .. card-footer::
 
@@ -388,7 +421,7 @@ For people who run programs without control electronics; see also
          Transmons
 
    .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
-      :link: ../targets/transmons/tutorials/rabi_chevron
+      :link: rabi_chevron
       :link-type: doc
       :link-alt: A Rabi Chevron: Sweeping Two Values
 
@@ -396,7 +429,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: A Storage Mode and Its Ancilla
       :link: ../targets/cat_qubits/tutorials/storage_mode

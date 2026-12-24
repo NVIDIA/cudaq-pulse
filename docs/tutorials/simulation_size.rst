@@ -341,7 +341,9 @@ program of length ``T`` takes at least ``T / 0.05 ns`` steps where the
 steps are fixed: given a ``dt_ns``, or on a register of at most 4 levels in
 all. On a larger register, without a ``dt_ns``, the CPU backend takes
 longer steps where an error estimate allows them and they cost less (its
-``dt_ns`` says how):
+``dt_ns`` says how). Given an ``accuracy``, a register of at most 4 levels
+in all may also take longer steps on its shaped stretches (its
+``accuracy`` says how); the counts below are then an upper bound:
 
 .. tab-set::
    :sync-group: target

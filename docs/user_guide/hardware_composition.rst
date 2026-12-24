@@ -237,6 +237,19 @@ Its latency is per wire, not per controller:
    )
    print(system.graph())
 
+.. code-block:: text
+   :class: output
+
+   shared (one object, used by several):
+     qa.sequencer: qa.probe, qa.read
+     qa.tones: qa.probe, qa.read
+   wires:
+     qa.read -> awg.cores[0].sequencer via link 100 ns
+   lines:
+     awg.cores[0].out -> element 0 drive via Attenuator 0, Cable 20: 20 ns, -23 dB
+     qa.probe -> element 0 readout via Cable 12: 12 ns, +0 dB
+     element 0 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB
+
 ``graph()`` lists the parts that several others share, the wires and the
 lines in one listing. Errors and listings name each part by where it is
 reached first from ``parts`` through the parts that own it:
@@ -254,26 +267,46 @@ Where each number comes from
    print(system.explain())
 
 .. code-block:: text
+   :class: output abridged
 
-   line delays: each controller adds to a line the longest line's 20 ns (drive line of
-   element 0) minus its own, so that every line reaches its element at once
+   line delays: each controller adds to a line the longest line's 20 ns (drive line
+     of element 0) minus its own, so that every line reaches its element at once
+   qa.tones: one bank of 8 tones shared by qa.probe, qa.read; each line is held to
+     8 (max_frequencies_per_line); the check of the tones they use at once comes in
+     a later release
    awg.cores[0].sequencer -> controllers[0] at 0.3 GHz
      sample rate 2.4 GHz <- awg.cores[0].i, awg.cores[0].q
-     timestep 2 cycles <- lcm of 16-sample grid of awg.cores[0].i at 8 samples per cycle = 2; ...
-     line delays on timesteps of 6.66667 ns at a program clock that is a whole multiple of
-     0.15 GHz; at another, the program compiles them on the fewest whole program cycles that
-     are whole timesteps
+     timestep 2 cycles <- lcm of 16-sample grid of awg.cores[0].i at 8 samples per
+       cycle = 2; 16-sample grid of awg.cores[0].q at 8 samples per cycle = 2;
+       issue every 1
+     line delays on timesteps of 6.66667 ns at a program clock that is a whole
+       multiple of 0.15 GHz; at another, the program compiles them on the fewest
+       whole program cycles that are whole timesteps
      shortest pulse 4 cycles <- 32 samples of awg.cores[0].i at 8 samples per cycle
-     ...
-     drive line of element 0: 20 ns <- Attenuator 0 + Cable 20; delay 0 ns = 20 ns - 20 ns
+     waveform memory per line, 64000000 samples <- awg.cores[0].memory
+     tones per line 4 <- awg.cores[0].tones (4)
+     drive line of element 0: 20 ns <- Attenuator 0 + Cable 20; delay 0 ns = 20 ns
+       - 20 ns
    qa.sequencer -> controllers[1] at 0.5 GHz
-     ...
-     probe line of element 0: 12 ns <- Cable 12; delay 8 ns = 20 ns - 12 ns = 1 timesteps of 8 ns
-       round trip of element 0: 28 ns = probe 12 ns derived + return 16 ns derived; return delay 28 ns
-     feedback 228 ns = 114 cycles <- round trip 28 + ADC 60 + discriminator 140 (qa.read)
-     wire qa.read -> awg.cores[0].sequencer via link 100 ns: measured 330 ns, 2 ns above the
-     328 ns derived (probe line 12 + return line 16 + ADC 60 + discriminator 140 + link 100);
-     using 330 ns = 165 cycles
+     sample rate 2 GHz <- qa.probe.dacs[0], qa.read.adc
+     timestep 4 cycles <- lcm of 1-sample grid of qa.probe.dacs[0] at 4 samples per
+       cycle = 1; issue every 4
+     line delays on timesteps of 8 ns at a program clock that is a whole multiple
+       of 0.125 GHz; at another, the program compiles them on the fewest whole
+       program cycles that are whole timesteps
+     waveform memory per line, 1048576 samples <- qa.probe.memory
+     tones per line 8 <- qa.tones (8)
+     probe line of element 0: 12 ns <- Cable 12; delay 8 ns = 20 ns - 12 ns = 1
+       timesteps of 8 ns
+       round trip of element 0: 28 ns = probe 12 ns derived + return 16 ns derived;
+         return delay 28 ns
+     feedback 228 ns = 114 cycles <- round trip 28 + ADC 60 + discriminator 140
+       (qa.read)
+     wire qa.read -> awg.cores[0].sequencer via link 100 ns: measured 330 ns, 2 ns
+       above the 328 ns derived (probe line 12 + return line 16 + ADC 60 +
+       discriminator 140 + link 100); using 330 ns = 165 cycles
+     peer latency, cycles after the feedback latency <- controllers[0] 51
+   reference clock 0.1 GHz <- lab_clock, shared by every sequencer
 
 The compiler moves a line by whole program cycles, so the split of a
 line's delay on its sequencer's timestep holds at a program clock on which
@@ -344,12 +377,14 @@ bound, and ``explain()`` says which halves were measured and which derived:
    assert tuple(halves.control_system.controllers[1].readout_lines) == (
        ReadoutLine(0, return_delay_ns=44.0),
    )
+   print(next(line.strip() for line in halves.explain().splitlines() if "round trip" in line))
 
 .. code-block:: text
+   :class: output abridged
 
-   round trip of element 0: 44 ns = probe 20 ns measured, 8 ns above the 12 ns derived
-   + return 24 ns of the measured round trip 44 ns, 8 ns above the 16 ns derived;
-   return delay 44 ns
+   round trip of element 0: 44 ns = probe 20 ns measured, 8 ns above the 12 ns
+     derived + return 24 ns of the measured round trip 44 ns, 8 ns above the 16 ns
+     derived; return delay 44 ns
 
 The probe now takes as long as the drive line, so neither is delayed. The
 round trip, measured or derived, is the element's ``return_delay_ns`` on
@@ -387,12 +422,13 @@ another instrument, a 10 ns line is delayed 21.5 ns:
        ],
    )
    assert fine.control_system.controllers[0].max_fine_delay_ns == 4.0
-   print(fine.explain())
+   print(next(line.strip() for line in fine.explain().splitlines() if "element 0" in line))
 
 .. code-block:: text
+   :class: output abridged
 
-   drive line of element 0: 10 ns <- Cable 10; delay 21.5 ns = 31.5 ns - 10 ns = 3 timesteps
-   of 6.66667 ns + 1.5 ns fine delay (tuned.fine_delay)
+   drive line of element 0: 10 ns <- Cable 10; delay 21.5 ns = 31.5 ns - 10 ns = 3
+     timesteps of 6.66667 ns + 1.5 ns fine delay (tuned.fine_delay)
 
 The fine delay is the whole number of steps nearest the rest, up to the
 range in whole steps, and ``explain()`` shows what is left over. A rest

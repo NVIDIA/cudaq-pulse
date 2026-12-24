@@ -3520,3 +3520,34 @@ def test_a_loop_left_at_run_time_is_refused_at_load(system):
     )
     program = pulse.load(whole, entry="reset", qudits=system.qudits[:1])
     assert [e[2] for e in events(program)] == [0, 64, 128, 192]
+
+
+def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
+    """A call module that allocates its own qudits names pulse.qudit_alloc and
+    points to program.generic.mlir(); a count mismatch singularizes nouns and verbs."""
+
+    @pulse.kernel
+    def pair(a: pulse.Qudit, b: pulse.Qudit):
+        drive(get_drive_line(a), square(40 * pulse.ns, 0.3))
+        drive(get_drive_line(b), square(40 * pulse.ns, 0.3))
+
+    program = pair.lower(system.qudits[0], system.qudits[1])
+
+    with pytest.raises(
+        pulse.CompilationError,
+        match=(
+            r"load: main takes no qudits: it allocates its own \(pulse\.qudit_alloc\), "
+            r"as the module of one call does; load program\.generic\.mlir\(\), "
+            r"whose function takes them as arguments"
+        ),
+    ):
+        pulse.load(program.mlir(), entry="main", qudits=system.qudits[:2])
+
+    with pytest.raises(
+        pulse.CompilationError,
+        match=r"load: main takes 2 qudits, and 1 was given",
+    ):
+        pulse.load(program.generic.mlir(), entry="main", qudits=system.qudits[:1])
+
+    loaded = pulse.load(program.generic.mlir(), entry="main", qudits=system.qudits[:2])
+    assert len(events(loaded)) == 2

@@ -858,10 +858,19 @@ public:
       else
         refuseArgument(entry, type);
     }
-    if (taken != qudits)
+    if (taken != qudits) {
+      if (taken == 0 && !found.getOps<pulse::QuditAllocOp>().empty())
+        throw std::invalid_argument(
+            "load: " + entry +
+            " takes no qudits: it allocates its own (pulse.qudit_alloc), as "
+            "the module of one call does; load program.generic.mlir(), whose "
+            "function takes them as arguments");
+      const std::string takenNoun = taken == 1 ? " qudit" : " qudits";
+      const std::string givenVerb = qudits == 1 ? " was given" : " were given";
       throw std::invalid_argument("load: " + entry + " takes " +
-                                  std::to_string(taken) + " qudit(s), and " +
-                                  std::to_string(qudits) + " were given");
+                                  std::to_string(taken) + takenNoun + ", and " +
+                                  std::to_string(qudits) + givenVerb);
+    }
     std::vector<std::string> names;
     if (!valued.empty() || !given.empty())
       names = valueNames(*source, found, entry, valued, given);

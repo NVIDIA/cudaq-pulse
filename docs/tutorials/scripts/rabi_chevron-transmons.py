@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""A Rabi Chevron: Sweeping Two Values: the code of the tutorial, as one script.
+"""A Rabi Chevron: Sweeping Two Values (Transmons): the code of the tutorial, as one script.
 
-https://nvidia.github.io/cudaq-pulse/targets/transmons/tutorials/rabi_chevron.html
+https://nvidia.github.io/cudaq-pulse/tutorials/rabi_chevron.html?target=transmons
 
-Generated from docs/targets/transmons/tutorials/rabi_chevron.rst by tools/tutorial-scripts.py: edit
+Generated from docs/tutorials/rabi_chevron.rst by tools/tutorial-scripts.py: edit
 the page, not this file.
 """
 

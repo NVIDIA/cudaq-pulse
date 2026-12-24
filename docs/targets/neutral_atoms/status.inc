@@ -63,6 +63,8 @@ Coming next, with no date given:
 
 - ``NeutralAtomModel`` with three levels per atom, a qubit and its Rydberg
   level (today an atom of three levels is simulated under ``TransmonModel``);
+- simulating the moves of a program: today ``pulse.simulate`` keeps each
+  atom at the site it starts at;
 - drive and readout lines that reach a zone, a deflector line that
   several atoms share beside the global laser, and an export of moves;
 - a detuning that changes during a drive, and one that differs from atom

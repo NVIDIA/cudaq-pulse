@@ -382,7 +382,15 @@ move is not an event of any atom's line. It is the time before the
 first drive, which the move line's speed sets for the distance to the
 parking sites. The global
 laser's drive is one event of its one line, listed under the first atom it
-reaches. The compiler holds each line to what its part can do. A square
+reaches.
+
+The pair rates above come from the model's interaction law at the sites,
+``model.interaction_hz``: the simulator does not carry atoms yet.
+``pulse.simulate`` of this program runs, but keeps each atom at the site it
+starts at, so it gives the same outcomes as the same program without the
+move.
+
+The compiler holds each line to what its part can do. A square
 pulse is faster than the modulator rises, so the compiler refuses it and
 names the line:
 

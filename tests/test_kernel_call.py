@@ -1046,6 +1046,17 @@ def test_the_launcher_sets_the_process_target(tmp_path: Path):
     assert bad.returncode != 0 and "no registered quantum system 'nope'" in bad.stderr
 
 
+def _launcher_env() -> dict[str, str]:
+    """The environment without a chosen quantum system, importing what this process imports.
+
+    The import path is absolute: CI may set a relative ``PYTHONPATH`` that does
+    not resolve from the directory a launched script runs in.
+    """
+    env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
+    env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
+    return env
+
+
 def _launch_module(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     """Run ``python -m cudaq_pulse *argv`` with a probe module ``launcher_probe`` importable."""
     (tmp_path / "launcher_probe.py").write_text(
@@ -1057,10 +1068,8 @@ def _launch_module(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[st
             """
         )
     )
-    env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
-    env["PYTHONPATH"] = os.pathsep.join(
-        p for p in (str(tmp_path), os.environ.get("PYTHONPATH", "")) if p
-    )
+    env = _launcher_env()
+    env["PYTHONPATH"] = os.pathsep.join((str(tmp_path), env["PYTHONPATH"]))
     return subprocess.run(
         [sys.executable, "-m", "cudaq_pulse", *argv],
         capture_output=True,
@@ -1176,12 +1185,11 @@ def test_the_launcher_runs_a_script_on_a_system_file(tmp_path: Path):
             """
         )
     )
-    env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
     run = subprocess.run(
         [sys.executable, "-m", "cudaq_pulse", "--quantum-system", path.name, script.name],
         capture_output=True,
         text=True,
-        env=env,
+        env=_launcher_env(),
         cwd=tmp_path,
         check=False,
     )
