@@ -1586,8 +1586,10 @@ def test_a_list_both_arms_make_is_refused_where_it_is_read_after_the_if(name):
 
 
 @pytest.mark.parametrize("made", ["[m1]", "(m1, m2)"])
-def test_values_two_arms_make_are_refused_at_the_if_where_no_arm_was_left_untraced(made):
-    # As on main: nothing says that one statement made both.
+def test_values_two_arms_make_are_refused_where_read_where_no_arm_was_left_untraced(made):
+    # As where an arm was left untraced: nothing says that one statement
+    # made both, and the name has no value after the if; a read of it is
+    # refused.
     source = (
         _HEAD
         + f"    if m0:\n        t = {made}\n    else:\n        t = {made}\n"
@@ -1595,8 +1597,9 @@ def test_values_two_arms_make_are_refused_at_the_if_where_no_arm_was_left_untrac
         + "    if m1:\n"
         + _drive(2)
     )
+    _compile(source)
     with pytest.raises(CompilationError, match="'t' would depend on a measurement result"):
-        _compile(source)
+        _compile(source + "    u = t\n")
 
 
 def test_tuples_of_the_same_items_are_one_value_and_nothing_else_is():

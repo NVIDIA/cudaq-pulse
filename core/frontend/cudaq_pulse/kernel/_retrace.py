@@ -75,6 +75,11 @@ def locate(finder: Any, fn: Any, args: Any) -> bool:
     """Trace *fn* again on *args* with *finder* until the record at its
     ``word``; False if the trace could not be watched for host code, and did
     not run."""
+    # What the finder imports where it finds the record, imported before the
+    # trace is watched: an import hook of the environment (a virtual
+    # environment's) is host code, which would stop the trace there.
+    from . import _shape_errors  # noqa: F401
+
     mon = sys.monitoring
     for tool in (3, 4):
         try:

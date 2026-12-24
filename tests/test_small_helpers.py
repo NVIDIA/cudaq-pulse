@@ -28,6 +28,14 @@ def test_a_qudit_by_its_label():
         generic.qudit("D1")
 
 
+def test_a_label_in_the_wrong_case_is_suggested():
+    dev = pulse.quantum_system(TRANSMON_SURFACE17)
+    for typed, label in (("d1", "D1"), ("x2", "X2")):
+        hint = rf"no qudit labelled '{typed}'; did you mean '{label}'\?"
+        with pytest.raises(pulse.NotFoundError, match=hint):
+            dev.qudit(typed)
+
+
 def test_an_empty_label_matches_no_qudit():
     mine = pulse.quantum_system(
         name="mine",

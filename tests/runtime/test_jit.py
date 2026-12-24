@@ -59,7 +59,7 @@ def _qudit_target(t1_us=50.0, t2_us=30.0):
 
 def test_simulate_rejects_an_unknown_integrator():
     lowered = on(_qudit_target(), _jit_test_kernel, Q[0])
-    with pytest.raises(ValueError, match="Unknown integrator"):
+    with pytest.raises(ValueError, match="unknown integrator"):
         pulse.simulate(lowered, integrator="magnus_cf4")
 
 

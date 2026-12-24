@@ -855,9 +855,10 @@ results, where a simulation already runs its own way: the GPU backend
 coefficients differ), a program that calls classical functions, a readout
 model, a program that takes expectations or holds a coupling line, a model
 simulated by trajectories, members whose values set a length, which
-schedules each member's program on its own, and a register of more than 4
-levels simulated without ``dt_ns``, whose steps adapt to each member's own
-state (with ``dt_ns`` such members run together, as above).
+schedules each member's program on its own, members whose programs hold
+different qudits, and a register of more than 4 levels simulated without
+``dt_ns``, whose steps adapt to each member's own state (with ``dt_ns``
+such members run together, as above).
 
 How simulation lowers a program
 -------------------------------

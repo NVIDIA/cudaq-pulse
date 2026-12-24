@@ -18,9 +18,35 @@ from cudaq_pulse._errors import InvalidTypeError, InvalidValueError
 from cudaq_pulse.ops import expectation
 from cudaq_pulse.quantum_systems import PhysicalQudit
 from cudaq_pulse.quantum_systems.drift import Drift
+from cudaq_pulse.runtime._map import KernelMap
 
 PI_AMP = math.pi / 20
 I2 = np.eye(2)
+
+
+def test_a_map_validates_its_input_state():
+    identity = KernelMap(np.eye(4), (0,), (2,))
+    for state, error, message in [
+        ([2, 0], InvalidValueError, "norm"),
+        ([[0.5, 0.2], [0.0, 0.5]], InvalidValueError, "Hermitian"),
+        ([[1.1, 0.0], [0.0, -0.1]], InvalidValueError, "eigenvalue -0.1;"),
+        ([["bad", 0], [0, 1]], InvalidTypeError, "convertible"),
+    ]:
+        with pytest.raises(error, match=message):
+            identity(state)
+
+    mixed = np.diag([0.25, 0.75])
+    np.testing.assert_allclose(identity(mixed), mixed)
+    np.testing.assert_allclose(identity([1, 0]), np.diag([1, 0]))
+
+
+def test_a_map_counts_qudits_in_ideal_gate_errors():
+    one = KernelMap(np.eye(4), (0,), (2,))
+    two = KernelMap(np.eye(16), (0, 1), (2, 2))
+    with pytest.raises(InvalidValueError, match="map is on 1 qudit:"):
+        one.gate_error(np.eye(4))
+    with pytest.raises(InvalidValueError, match="map is on 2 qudits:"):
+        two.gate_error(np.eye(8))
 
 
 def _map_of(program, *args, **options):
@@ -303,7 +329,7 @@ def test_a_map_says_what_it_cannot_take():
         m.gate_error("x")
     with pytest.raises(InvalidTypeError, match="expects a kernel and its arguments"):
         _map_of("half")
-    with pytest.raises(InvalidValueError, match="acts on states of dimension 2"):
+    with pytest.raises(InvalidValueError, match=r"acts on must have shape \(2,\) or \(2, 2\)"):
         m(np.eye(3))
     assert repr(m) == "<KernelMap of qudits (0,) at levels (2,)>"
 
@@ -316,7 +342,7 @@ _WRONG_OPTIONS = {
         InvalidValueError,
         "integrator='magnus' is for backend='gpu': the CPU backend integrates with RK4",
     ),
-    "integrator-unknown": ({"integrator": "rk3"}, InvalidValueError, "Unknown integrator 'rk3'"),
+    "integrator-unknown": ({"integrator": "rk3"}, InvalidValueError, "unknown integrator 'rk3'"),
     "integrator-not-a-string": (
         {"integrator": 4},
         InvalidTypeError,

@@ -1179,7 +1179,8 @@ def _walk(
         if lowered.parameters:
             raise InvalidValueError(
                 "the module has float parameters "
-                f"({', '.join(lowered.parameters)}); lower it with their values first"
+                f"({', '.join(lowered.parameters)}); give their values first, as in "
+                "program.bind([0.5]), or lower the kernel with them"
             )
         if lowered._role is not None and lowered._unbound():
             raise InvalidValueError("the module has runtime qudits; lower it with handles first")
@@ -1329,7 +1330,8 @@ def _walk_structured(
     if lowered.parameters:
         raise InvalidValueError(
             "the module has float parameters "
-            f"({', '.join(lowered.parameters)}); lower it with their values first"
+            f"({', '.join(lowered.parameters)}); give their values first, as in "
+            "program.bind([0.5]), or lower the kernel with them"
         )
     if lowered._role is not None and lowered._unbound():
         raise InvalidValueError("the module has runtime qudits; lower it with handles first")

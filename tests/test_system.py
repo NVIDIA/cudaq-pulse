@@ -1575,10 +1575,10 @@ def test_rounds_held_back_alike_keep_their_tone_known():
     assert _last_drive_phases(_kept_program(k)) == (pytest.approx(0.3), pytest.approx(0.3))
 
 
-def test_a_retune_held_back_in_every_round_exports_in_version_2():
-    # Every round's set_frequency of v starts inside the reach the arms
-    # leave it at, so each makes only the phase unknown. The walk counts
-    # phases from the first such change on, as from any other.
+def test_a_retune_after_the_arms_exports_its_phase_in_version_2():
+    # Every round's set_frequency of v is made where the arms leave v free,
+    # at cycle 21 (after the arm's drive, whichever ran), as written out:
+    # the phase is known in both formats, -0.358 from the shift after them.
     def k(a, b, f: float, g: float):
         da = get_drive_line(a)
         db = get_drive_line(b)
@@ -1600,13 +1600,12 @@ def test_a_retune_held_back_in_every_round_exports_in_version_2():
 
     lowered = _kept_program(k, values=(1e5, -3.7e4))
     one, two = _last_drive_phases(lowered)
-    assert one is None and two is None
+    assert one == pytest.approx(-0.358) and two == pytest.approx(-0.358)
 
 
-def _held_back_in_round_one(a, b, f: float, g: float):
-    # Round 0's phase set starts inside the 12-cycle drive; round 1's (at
-    # 13) just after it: version=2 walks round 0 apart and rolls the loop
-    # from round 1.
+def _phase_set_after_a_drive(a, b, f: float, g: float):
+    # Every round's phase set is made where ta is free, at the end of the
+    # 12-cycle drive, as with the loop written out: no round holds it back.
     da = get_drive_line(a)
     db = get_drive_line(b)
     ta = da.tone
@@ -1625,26 +1624,26 @@ def _held_back_in_round_one(a, b, f: float, g: float):
     drive(da, square(20, 0.059), tone=v)
 
 
-def test_a_tone_held_back_in_round_one_is_known_on_a_controller_without_run_time_tones():
-    full = _kept_program(_held_back_in_round_one, values=(1e5, -3.7e4))
+def test_a_phase_set_in_a_kept_loop_after_a_drive_is_known_on_a_controller_without_run_time_tones():
+    # ta's phase at 815 is the one the loop written out gives it.
+    full = _kept_program(_phase_set_after_a_drive, values=(1e5, -3.7e4))
     lacking = _kept_program(
-        _held_back_in_round_one, supports=_NO_TONE_CHANGES, values=(1e5, -3.7e4)
+        _phase_set_after_a_drive, supports=_NO_TONE_CHANGES, values=(1e5, -3.7e4)
     )
     (on_ta,) = [e for e in lacking.export_to_controller()["events"] if e["start_cycles"] == 815]
-    assert on_ta["phase_rad"] == pytest.approx(3.034952, abs=1e-6)
+    assert on_ta["phase_rad"] == pytest.approx(3.031, abs=1e-6)
     for lowered in (full, lacking):
         (play,) = [
             e
             for e in lowered.export_to_controller(version=2)["events"]
             if e.get("start_cycles") == 815
         ]
-        assert play["tones"][0]["phase_rad"] == pytest.approx(3.034952, abs=1e-6)
+        assert play["tones"][0]["phase_rad"] == pytest.approx(3.031, abs=1e-6)
 
 
-def _held_back_until_round_4096(a, b, f: float, g: float):
-    # The 12-cycle drive is placed at the end of the 100,000,000 rounds of
-    # 13 cycles: every phase set before its end is held back to it, those
-    # after it are not.
+def _phase_sets_in_1e8_rounds(a, b, f: float, g: float):
+    # 100,000,000 rounds of 13 cycles, each setting ta's phase where ta is
+    # free, at the end of the 12-cycle drive, as written out.
     da = get_drive_line(a)
     db = get_drive_line(b)
     ta = da.tone
@@ -1663,19 +1662,16 @@ def _held_back_until_round_4096(a, b, f: float, g: float):
     drive(da, square(20, 0.059), tone=v)
 
 
-def test_a_loop_of_1e8_rounds_held_back_in_some_lowers_and_exports_at_once():
-    # The check walk and version=2 split the loop where its rounds stop being
-    # held back: neither walks its rounds out, and both know ta's phase, the
-    # one version=1 gives it at 4096 and at 4097 rounds.
+def test_a_loop_of_1e8_rounds_of_phase_sets_lowers_and_exports_at_once():
+    # Neither the check walk nor version=2 walks the rounds out, and both
+    # know ta's phase, the one the loop of 65 rounds written out gives it.
     for supports in (None, _NO_TONE_CHANGES):
-        lowered = _kept_program(
-            _held_back_until_round_4096, supports=supports, values=(1e5, -3.7e4)
-        )
+        lowered = _kept_program(_phase_sets_in_1e8_rounds, supports=supports, values=(1e5, -3.7e4))
         events = lowered.export_to_controller(version=2)["events"]
         assert len(events) < 50
         (*_, on_ta, _on_tb, _on_v) = _plays(events, [])
         assert on_ta["start_cycles"] == 1_299_999_970
-        assert on_ta["tones"][0]["phase_rad"] == pytest.approx(3.034952, abs=1e-6)
+        assert on_ta["tones"][0]["phase_rad"] == pytest.approx(3.031, abs=1e-6)
 
 
 def _held_back_one_by_one(tones, rounds, outer=None):
@@ -1766,46 +1762,92 @@ def _last_phases(lowered, tones, version):
     return [e["phase_rad"] for e in events if e["kind"] == "drive"][-tones:]
 
 
+def _last_starts(lowered, tones, version):
+    events = lowered.export_to_controller(version=version)["events"]
+    if version == 2:
+        return [e["start_cycles"] for e in _plays(events, [])[-tones:]]
+    return [e["start_cycles"] for e in events if e["kind"] == "drive"][-tones:]
+
+
+def _moved_on(at, after, later, tones):
+    """The final drives' phases in *later* (version=2), as *at* and *after*,
+    the program with one round more, give them (version=1). An added round
+    moves a tone's phase on by nothing where its last change moves with the
+    rounds, else, where it stays where its tone is free before the loop (as
+    written out), by its detuning (100 kHz + i kHz) over the time the round
+    adds."""
+    from fractions import Fraction
+
+    out = []
+    first, second = _last_phases(at, tones, 1), _last_phases(after, tones, 1)
+    begin, then = _last_starts(at, tones, 1), _last_starts(after, tones, 1)
+    end = _last_starts(later, tones, 2)
+    for i in range(tones):
+        offset = Fraction(100_000 + 1_000 * i)
+
+        def turn(cycles, offset=offset):
+            return float(2 * math.pi * (offset * cycles / 10**9 % 1))
+
+        step = math.remainder(second[i] - first[i], 2 * math.pi)
+        if abs(step) < 1e-9:
+            out.append(first[i])
+            continue
+        assert abs(math.remainder(step - turn(then[i] - begin[i]), 2 * math.pi)) < 1e-9
+        out.append(first[i] + turn(end[i] - begin[i]))
+    return out
+
+
+def _same_phases(found, expected):
+    return [math.remainder(a - b, 2 * math.pi) for a, b in zip(found, expected, strict=True)] == (
+        pytest.approx([0.0] * len(expected), abs=1e-6)
+    )
+
+
 @pytest.mark.parametrize("tones", [66, 300])
 @pytest.mark.parametrize("outer", [None, 3], ids=["flat", "nested"])
-def test_a_loop_of_1e8_rounds_that_stops_holding_back_many_changes_lowers_and_exports_alike(
-    tones, outer
-):
-    # The rounds stop being held back once per tone: lower() and version=2
-    # split the loop that many times, neither walks its 1e8 rounds out, and
-    # each final drive plays at the phase version=1 gives it once every
-    # change stopped being held back: from there on every round's last
-    # set_phase starts as far from the final drives.
-    walked = _held_back_lowered(_held_back_one_by_one(tones, 5 * tones + 3, outer), tones)
-    expected = _last_phases(walked, tones, 1)
-    assert None not in expected
+def test_a_loop_of_1e8_rounds_of_many_phase_sets_lowers_and_exports_alike(tones, outer):
+    # lower() and version=2 do not walk the 1e8 rounds out, and each final
+    # drive plays at the phase version=1 gives it with fewer rounds, moved
+    # on by the time the added rounds take: the loop plays nothing on the
+    # set tones, so every set_phase is made where its tone is free, at the
+    # end of the drive before the loop, as written out.
+    rounds = 5 * tones + 3
+    walked = [
+        _held_back_lowered(_held_back_one_by_one(tones, n, outer), tones)
+        for n in (rounds, rounds + 1)
+    ]
+    assert None not in _last_phases(walked[0], tones, 1)
     kernel = _held_back_one_by_one(tones, 100_000_000, outer)
     for supports in (None, _NO_TONE_CHANGES):
         lowered = _held_back_lowered(kernel, tones, supports)
         two = lowered.export_to_controller(version=2)["events"]
         assert len(_plays(two, [])) < 20 * tones
-        assert _last_phases(lowered, tones, 2) == pytest.approx(expected, abs=1e-6)
+        expected = _moved_on(*walked, lowered, tones)
+        assert _same_phases(_last_phases(lowered, tones, 2), expected)
 
 
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
 @pytest.mark.parametrize("inner", [1, 2], ids=["two_deep", "three_deep"])
-def test_changes_held_back_inside_an_inner_loop_split_the_outer_loop_at_any_depth(inner, schedule):
-    # The changes are held back in the first rounds of the outer loop, in
-    # every round of the loops inside it: the outer loop splits where they
-    # stop being held, at 4097 and 1e8 rounds as at 37, on a controller that
-    # changes tones while running and on one that does not, and lowers
-    # without walking its rounds out.
-    walked = _held_back_lowered(_held_back_inside(37, inner), 2, schedule=schedule)
-    expected = _last_phases(walked, 2, 1)
-    assert None not in expected
+def test_changes_inside_an_inner_loop_lower_and_export_at_any_depth(inner, schedule):
+    # The changes in the loops inside the outer loop are made where their
+    # tones are free, at the end of the drives before it, as written out:
+    # at 4097 and 1e8 rounds as at 37, on a controller that changes tones
+    # while running and on one that does not, the loop lowers without
+    # walking its rounds out and the final drives play at the phase of 37
+    # rounds, moved on by the time the added rounds take.
+    walked = [
+        _held_back_lowered(_held_back_inside(n, inner), 2, schedule=schedule) for n in (37, 38)
+    ]
+    assert None not in _last_phases(walked[0], 2, 1)
     for rounds in (37, 4097, 100_000_000):
         kernel = _held_back_inside(rounds, inner)
         for supports in (None, _NO_TONE_CHANGES):
             lowered = _held_back_lowered(kernel, 2, supports, schedule)
             assert len(_plays(lowered.export_to_controller(version=2)["events"], [])) < 40
-            assert _last_phases(lowered, 2, 2) == pytest.approx(expected, abs=1e-6)
+            expected = _moved_on(*walked, lowered, 2)
+            assert _same_phases(_last_phases(lowered, 2, 2), expected)
             if rounds < 5000:
-                assert _last_phases(lowered, 2, 1) == pytest.approx(expected, abs=1e-6)
+                assert _same_phases(_last_phases(lowered, 2, 1), expected)
 
 
 def _all_phases(lowered, version):
@@ -1838,18 +1880,20 @@ def _all_phases(lowered, version):
 @pytest.mark.parametrize(
     "inner", [[3], [4], [70], [3, 4]], ids=["of_3", "of_4", "of_70", "of_3_of_4"]
 )
-def test_changes_held_back_for_several_outer_rounds_inside_a_rolled_loop_are_walked_until_they_stop(
-    inner, schedule
-):
+def test_changes_inside_a_rolled_loop_after_long_drives_export_alike(inner, schedule):
     # The inner loops are themselves exported rolled, and the changes in them
-    # are held back until well into the outer loop (the second tone's drive
-    # lasts 1500 cycles): the outer rounds until none is held back are
-    # walked, the rest rolled. Every drive plays at the phase version=1 gives
-    # it, on a controller that changes tones while running and on one that
-    # does not; at 1e8 rounds neither lower() nor version=2 walks the loop
-    # out, and the final drives play as they do after 4097 rounds.
+    # are made where their tones are free, after drives of 200 and 1500
+    # cycles before the loop, as written out. Every drive plays at the phase
+    # version=1 gives it, on a controller that changes tones while running
+    # and on one that does not; at 1e8 rounds neither lower() nor version=2
+    # walks the loop out, and the final drives play as they do after 4097
+    # rounds, moved on by the time the added rounds take.
     holds = [200, 1500]
-    final = None
+    # Past the 1500 cycles of the second drive, as at 1e8 rounds.
+    walked = [
+        _held_back_lowered(_held_back_inside(n, inner, holds=holds), 2, schedule=schedule)
+        for n in (4097, 4098)
+    ]
     for rounds in (37, 4097, 100_000_000):
         kernel = _held_back_inside(rounds, inner, holds=holds)
         for supports in (None, _NO_TONE_CHANGES):
@@ -1864,10 +1908,7 @@ def test_changes_held_back_for_several_outer_rounds_inside_a_rolled_loop_are_wal
             assert len(_plays(lowered.export_to_controller(version=2)["events"], [])) < 200
             phases = _last_phases(lowered, 2, 2)
             assert None not in phases
-            if rounds == 4097:
-                final = _last_phases(lowered, 2, 1)
-            if rounds > 5000:
-                assert phases == pytest.approx(final, abs=1e-6)
+            assert _same_phases(phases, _moved_on(*walked, lowered, 2))
 
 
 @pytest.mark.parametrize("schedule", ["asap", "alap", "rcp", "alap_rcp"])
@@ -1882,19 +1923,24 @@ def test_changes_held_back_for_several_outer_rounds_inside_a_rolled_loop_are_wal
     ],
     ids=["of_66", "of_70", "of_140", "three_tones", "four_tones"],
 )
-def test_changes_an_inner_loop_holds_back_only_in_later_rounds_are_walked_until_they_stop(
+def test_changes_in_an_inner_loop_after_drives_longer_than_a_round_export_alike(
     inner, holds, schedule
 ):
-    # Every tone is held longer than one outer round, so the inner loop is
-    # split or walked out differently in the last outer rounds walked than in
-    # the ones before: a change is held back in an inner round the round
-    # before does not hold back. It moves on as the others do, and the outer
-    # rounds are walked out only until none is held back: at 1e8 rounds as
-    # many events as at 300, every drive at the phase version=1 gives it, on
-    # a controller that changes tones while running and on one that does not.
+    # Every tone is driven longer than one outer round before the loop; the
+    # changes in the inner loop are made where their tones are free, at the
+    # ends of those drives, as written out. At 1e8 rounds as many events as
+    # at 300, every drive at the phase version=1 gives it, on a controller
+    # that changes tones while running and on one that does not, and the
+    # final drives at the phase of 300 rounds moved on by the time the added
+    # rounds take.
     tones = len(holds)
     plays = {}
-    final = None
+    walked = [
+        _held_back_lowered(
+            _held_back_inside(n, inner, tones=tones, holds=holds), tones, schedule=schedule
+        )
+        for n in (300, 301)
+    ]
     for rounds in (37, 300, 100_000_000):
         kernel = _held_back_inside(rounds, inner, tones=tones, holds=holds)
         for supports in (None, _NO_TONE_CHANGES):
@@ -1909,10 +1955,7 @@ def test_changes_an_inner_loop_holds_back_only_in_later_rounds_are_walked_until_
             plays[rounds] = len(_plays(lowered.export_to_controller(version=2)["events"], []))
             phases = _last_phases(lowered, tones, 2)
             assert None not in phases
-            if rounds == 300:
-                final = _last_phases(lowered, tones, 1)
-            if rounds > 5000:
-                assert phases == pytest.approx(final, abs=1e-6)
+            assert _same_phases(phases, _moved_on(*walked, lowered, tones))
     assert plays[100_000_000] == plays[300]
 
 

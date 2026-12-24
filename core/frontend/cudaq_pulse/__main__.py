@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run a script on a quantum system: ``python -m cudaq_pulse --quantum-system NAME script.py``.
 
+``NAME`` is a registered quantum system or the path of a system file, as
+``QuantumSystem.load`` reads one.
+
 Sets ``CUDAQ_PULSE_QUANTUM_SYSTEM`` for the script and runs it as ``__main__``. The
-script's own arguments follow its path and are passed through unparsed. With
+script's own arguments follow its path and are passed through unparsed. The path
+may also be a zip file or a directory with a ``__main__.py``, as for ``python``. With
 ``-m MODULE`` in place of the path, the launcher runs a module instead, as ``python -m``
 does: everything after the module name, dashes included, is the module's own arguments,
 so the launcher's options (``--quantum-system``, ``--quiet``) come before ``-m``.
@@ -18,8 +22,14 @@ import runpy
 import sys
 
 from . import __version__
-from ._errors import _hide
-from .quantum_systems._registry import ENV_VAR, available_quantum_systems, make_quantum_system
+from ._errors import PulseError, _hide
+from .quantum_systems._registry import (
+    ENV_VAR,
+    available_quantum_systems,
+    current_quantum_system,
+    make_quantum_system,
+    names_system_file,
+)
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -42,6 +52,10 @@ def _quantum_system_epilog() -> str:
         epilog += "\n\na name that takes an argument takes it after a colon:\n" + "\n".join(
             f"  --quantum-system {example}" for example in examples
         )
+    epilog += (
+        "\n\na system file, as QuantumSystem.load reads one, is given by its path:\n"
+        "  --quantum-system my_qpu.json"
+    )
     return epilog
 
 
@@ -60,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--quantum-system",
         required=True,
-        help="registered quantum system name, e.g. NAME or NAME:ARG",
+        help="registered quantum system name, e.g. NAME or NAME:ARG, or the path of a system file",
     )
     parser.add_argument(
         "--quiet", action="store_true", help="do not print the quantum system banner"
@@ -79,13 +93,28 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("argument -m: expected a module name")
     if ns.module is None and ns.script is None:
         parser.error("give either a script path or -m MODULE")
-    try:
-        make_quantum_system(ns.quantum_system)
-    except LookupError as e:
-        parser.error(Exception.__str__(e))
-    except ValueError as e:
-        parser.error(f"{e}\navailable quantum systems: {', '.join(available_quantum_systems())}")
-    os.environ[ENV_VAR] = ns.quantum_system
+    banner = ns.quantum_system
+    if names_system_file(ns.quantum_system):
+        # The whole path, so a process the script starts in another directory
+        # finds the file. The system read here is the one the script gets.
+        path = os.path.abspath(ns.quantum_system)
+        os.environ[ENV_VAR] = path
+        try:
+            banner = f"{current_quantum_system().name} from {path}"
+        except OSError as e:
+            parser.error(f"cannot read the system file {path}: {e.strerror or e}")
+        except (PulseError, ValueError) as e:
+            parser.error(str(e))
+    else:
+        try:
+            make_quantum_system(ns.quantum_system)
+        except LookupError as e:
+            parser.error(Exception.__str__(e))
+        except ValueError as e:
+            parser.error(
+                f"{e}\navailable quantum systems: {', '.join(available_quantum_systems())}"
+            )
+        os.environ[ENV_VAR] = ns.quantum_system
     if ns.module is not None:
         # -m stops the launcher's parsing: the rest is the module's. ("-mNAME arg" leaves
         # the first argument in ``script``, so it is put back in front of the others.)
@@ -111,20 +140,32 @@ def main(argv: list[str] | None = None) -> int:
         argv_target = [module, *module_args]
     else:
         script = ns.script
-        if script is None or not os.path.isfile(script):
+        if script is None or not (os.path.isfile(script) or os.path.isdir(script)):
             parser.error(f"cannot find the script {script}")
+        is_directory = os.path.isdir(script)
+        if is_directory and not os.path.isfile(os.path.join(script, "__main__.py")):
+            parser.error(f"the directory {script} has no __main__.py to run")
         argv_target = [script, *ns.args]
     if not ns.quiet:
-        print(f"cudaq-pulse: quantum system {ns.quantum_system} ({ENV_VAR})", file=sys.stderr)
+        print(f"cudaq-pulse: quantum system {banner} ({ENV_VAR})", file=sys.stderr)
     sys.argv = argv_target
     if ns.module is not None:
         runpy.run_module(argv_target[0], run_name="__main__", alter_sys=True)
     else:
         # For a file, run_path leaves the working directory from python -m
-        # first. Match python script.py, including its -P option.
+        # first. Match python script.py, including its -P option. A directory
+        # run_path puts first itself, so only the working directory is dropped.
         if not sys.flags.safe_path:
-            sys.path[0] = os.path.dirname(os.path.realpath(argv_target[0]))
-        runpy.run_path(argv_target[0], run_name="__main__")
+            if is_directory:
+                del sys.path[0]
+            else:
+                sys.path[0] = os.path.dirname(os.path.realpath(argv_target[0]))
+        # run_path puts a directory on sys.path as it is given, python in full, so that
+        # the directory's modules still import after the script changes directory.
+        path = argv_target[0]
+        if is_directory:
+            path = os.path.abspath(path)
+        runpy.run_path(path, run_name="__main__")
     return 0
 
 

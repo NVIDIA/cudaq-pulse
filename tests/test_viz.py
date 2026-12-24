@@ -273,6 +273,24 @@ def test_timeline_takes_the_keywords_of_plot_schedule(lowered):
         compiled.timeline(dpi=100)  # type: ignore[call-arg]
 
 
+def test_the_public_names_of_viz_are_its_two_functions(lowered, tmp_path):
+    public = ["plot_schedule", "save_schedule"]
+    assert [name for name in dir(viz) if not name.startswith("_")] == public
+    assert viz.__all__ == public
+    assert _bars(viz.plot_schedule(lowered).axes[0]) == _bars(lowered.timeline().axes[0])
+    viz.save_schedule(lowered, tmp_path / "schedule.png")
+    assert (tmp_path / "schedule.png").is_file()
+
+
+def test_viz_timeline_names_what_draws_a_program():
+    with pytest.raises(AttributeError, match="has no attribute 'timeline'") as raised:
+        viz.timeline  # noqa: B018
+    assert "program.timeline()" in str(raised.value)
+    assert "viz.plot_schedule(program)" in str(raised.value)
+    with pytest.raises(AttributeError, match="has no attribute 'no_such_name'$"):
+        viz.no_such_name  # noqa: B018
+
+
 @pytest.mark.parametrize("missing", ["matplotlib.patches", "matplotlib.pyplot"])
 def test_plotting_without_matplotlib_names_the_viz_extra(lowered, monkeypatch, missing):
     monkeypatch.setitem(sys.modules, missing, None)

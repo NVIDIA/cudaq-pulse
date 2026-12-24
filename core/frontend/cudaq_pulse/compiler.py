@@ -30,8 +30,10 @@ from ._errors import (
     InvalidValueError,
     PulseError,
     _closest,
+    _count,
     _hide,
     _short_traceback,
+    pump_refusal,
 )
 from ._native import PackedValueError, PulseModuleBuilder
 from ._units import Time, _time
@@ -616,6 +618,14 @@ class _MachineModel:
                         code="control_system",
                     )
                 known = ", ".join(repr(n) for n in self.link_names) or "none"
+                close = _closest(link, self.link_names)
+                if close:
+                    raise CompilationError(
+                        f"no link named {link!r} in the control system; did you mean {close!r}? "
+                        f"Its links: {known}. Add a link to ControlSystem(links={{...}}) or name "
+                        "one of these.",
+                        code="control_system",
+                    )
                 raise CompilationError(
                     f"no link named {link!r} in the control system (its links: {known}); "
                     "add it to ControlSystem(links={...})",
@@ -904,8 +914,11 @@ class CompileOptions:
         return self.schedule_args()
 
 
-# The error for ``bind(values)`` with the wrong number of *values*.
-def _bind_count_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeError:
+# The error for ``bind(values)`` with the wrong number of *values*; *caller*
+# names the call the user made (``simulate()`` binds a module's values too).
+def _bind_count_error(
+    parameters: tuple[str, ...], values: Any, caller: str = "bind()"
+) -> InvalidTypeError:
     try:
         count = len(values)
     except TypeError:
@@ -913,7 +926,7 @@ def _bind_count_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeEr
     got = f"{count} value" if count == 1 else f"{count} values"
     if not parameters:
         return InvalidTypeError(
-            f"bind() got {got} for a module with no float parameters; a module of one "
+            f"{caller} got {got} for a module with no float parameters; a module of one "
             "call has its values already"
         )
     names = ", ".join(parameters)
@@ -923,7 +936,7 @@ def _bind_count_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeEr
     else:
         detail = f"{count - len(parameters)} more than it has parameters"
     return InvalidTypeError(
-        f"bind() got {got} for {len(parameters)} float parameters ({names}); {detail}"
+        f"{caller} got {got} for {_count(len(parameters), 'float parameter')} ({names}); {detail}"
     )
 
 
@@ -1336,7 +1349,13 @@ class ScheduledKernel:
             if clocks is not None and clocks.readout_latency_cycles is not None:
                 args = (*args[:3], clocks.readout_latency_cycles, args[4])
             with self._lock:
-                module = self._module.specialize(list(arguments), [], *args)
+                try:
+                    module = self._module.specialize(list(arguments), [], *args)
+                except RuntimeError as error:
+                    refused = pump_refusal(str(error))
+                    if refused is None:
+                        raise
+                    raise refused from None
             self._concrete_module = module
         return self._concrete_module
 
@@ -1372,7 +1391,8 @@ class ScheduledKernel:
         if self.parameters:
             raise InvalidValueError(
                 "the module has float parameters "
-                f"({', '.join(self.parameters)}); lower it with their values first"
+                f"({', '.join(self.parameters)}); give their values first, as in "
+                "program.bind([0.5]), or lower the kernel with them"
             )
         if self._unbound():
             raise InvalidValueError("the module has runtime qudits; lower it with handles first")
@@ -1778,7 +1798,7 @@ class ScheduledKernel:
         (waits drawn on their line's row), each row labelled with its
         line's role and qudits, in line order, in a figure of *figsize*
         inches with *title* (needs matplotlib); see ``viz.plot_schedule``."""
-        from .viz.timeline import plot_schedule
+        from .viz._timeline import plot_schedule
 
         return plot_schedule(self, figsize=figsize, title=title)
 
@@ -2400,6 +2420,11 @@ def _build(
     try:
         module.schedule(*schedule_args)
     except Exception as e:
+        # A followed change made while a pump that follows it plays, refused
+        # by name, with any values.
+        pumped = pump_refusal(str(e))
+        if pumped is not None:
+            raise pumped from None
         # A module with a waveform length a float sets is scheduled only with
         # each call's values: what its schedule without them says is not read.
         text = "" if vars(builder).get("waveform_lengths") else str(e)
@@ -2580,8 +2605,9 @@ def _build(
             lowered = _check_controller(lowered)
         except CompilationError as error:
             # A try statement costs a bytecode where the check passes.
-            return _placed_by_limits(
+            return _placed_or_fused(
                 error,
+                lowered,
                 fn,
                 trace_args,
                 own if builder.definition_calls else parameters,
@@ -2590,6 +2616,7 @@ def _build(
                 slots,
                 role,
                 max_duration_cycles,
+                clocks,
             )
         except NotImplementedError as refused:
             # The walks of the check refuse a program that holds a coupling
@@ -2602,8 +2629,9 @@ def _build(
             try:
                 lowered = checked(lowered)
             except CompilationError as error:
-                return _placed_by_limits(
+                return _placed_or_fused(
                     error,
+                    lowered,
                     fn,
                     trace_args,
                     own if builder.definition_calls else parameters,
@@ -2612,6 +2640,7 @@ def _build(
                     slots,
                     role,
                     max_duration_cycles,
+                    clocks,
                 )
         if scheduled and module is not unspaced and fine_delays is not None and role is None:
             # Kept for a compile with only other line delays.
@@ -2640,6 +2669,7 @@ def _least_periods(
     slots: int,
     max_duration_cycles: int | None,
 ) -> CompilationError:
+    from ._fuse_rounds import PLACING
     from ._schedule_errors import with_least_periods
     from .kernel import _round_period
 
@@ -2653,11 +2683,15 @@ def _least_periods(
         # thread's trace of the same kernel line keeps its own. *seen* counts
         # the loops each line states.
         token = _round_period._PERIODS.set({**periods, _round_period.SEEN: seen})
+        # A period tried builds as compile does, fused where it must be
+        # (_fuse_rounds), also when a build placed by the limits asks.
+        placing = PLACING.set(False)
         try:
             build(fn, trace_args, parameters, target, options, slots, None, max_duration_cycles)
         except Exception as refused:  # noqa: BLE001 - any failure refuses the period
             return refused
         finally:
+            PLACING.reset(placing)
             _round_period._PERIODS.reset(token)
         return None
 
@@ -2690,6 +2724,52 @@ def _limits_policy(error: CompilationError, options: CompileOptions) -> str:
     return placed
 
 
+# A program the controller check refuses (*error*), as compile gives it:
+# placed by the limits where that keeps to them (_placed_by_limits); else,
+# where two operations of a line in a kept loop's rounds are too close, built
+# again with those loops' drives fused as written out (_fuse_rounds); else
+# the error _placed_by_limits raises. A build placed by the limits and one
+# fused already are not built again fused (_fuse_rounds.rebuilt), so the
+# order is: the schedule asked for, it placed by the limits, that schedule
+# fused, then it placed by the limits fused.
+def _placed_or_fused(
+    error: CompilationError,
+    lowered: ScheduledKernel,
+    fn: Any,
+    trace_args: Sequence[Any],
+    parameters: tuple[str, ...],
+    target: QuantumSystem,
+    options: CompileOptions,
+    slots: int,
+    role: _Role | None,
+    max_duration_cycles: int | None,
+    clocks: Any,
+) -> tuple[ScheduledKernel, Any]:
+    try:
+        return _placed_by_limits(
+            error, fn, trace_args, parameters, target, options, slots, role, max_duration_cycles
+        )
+    except CompilationError:
+        from ._fuse_rounds import rebuilt
+
+        fused = rebuilt(
+            error,
+            lowered,
+            fn,
+            trace_args,
+            parameters,
+            target,
+            options,
+            slots,
+            role,
+            max_duration_cycles,
+            clocks,
+        )
+        if fused is not None:
+            return fused
+        raise
+
+
 # A program asap or alap places past a limit of its control system, built
 # again as the policy ``_limits_policy`` names places it, when that keeps to
 # every limit; else *error*, the limits the program is over. Only a program
@@ -2706,17 +2786,25 @@ def _placed_by_limits(
     max_duration_cycles: int | None,
 ) -> tuple[ScheduledKernel, Any]:
     placed = _limits_policy(error, options)
+    # Placed by the limits, a program refused is not built again fused here:
+    # the caller tries the schedule asked for fused first (_fuse_rounds).
+    from ._fuse_rounds import PLACING
+
+    token = PLACING.set(True)
     try:
-        return build(
-            fn,
-            trace_args,
-            parameters,
-            target,
-            dataclasses.replace(options, schedule=placed),
-            slots,
-            role,
-            max_duration_cycles,
-        )
+        try:
+            return build(
+                fn,
+                trace_args,
+                parameters,
+                target,
+                dataclasses.replace(options, schedule=placed),
+                slots,
+                role,
+                max_duration_cycles,
+            )
+        finally:
+            PLACING.reset(token)
     except CompilationError as refused:
         # Placed by the limits, a loop cannot keep the period it states: the
         # error names the least period the program compiles with under
@@ -2729,6 +2817,9 @@ def _placed_by_limits(
         # over is the error to give.
         raise error from None
     except Exception:
+        # Any other failure of the build placed by the limits gives the
+        # limits the program is over, as it always has. (_fuse_rounds.rebuilt
+        # catches only CompilationError, so a fault there surfaces.)
         raise error from None
 
 

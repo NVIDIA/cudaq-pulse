@@ -6,6 +6,7 @@ of kernel source lines an error carries, loaded only when one is raised.
 
 from __future__ import annotations
 
+import builtins
 import linecache
 import types
 from typing import Any
@@ -22,6 +23,7 @@ from ._emitter import (
     _describe,
     _find_choice,
     _Loop,
+    _NotMeasurement,
     _parameter_names,
     _unrolled_loops,
     _widest,
@@ -363,6 +365,20 @@ def compiled_kernel_call(compiled: Any) -> CompilationError:
     )
 
 
+def not_callable(value: Any) -> CompilationError:
+    """The error for calling *value*, which Python does not call either."""
+    if value.__class__ is IRValue or value.__class__ is _NotMeasurement:
+        called = _describe(value)
+    else:
+        called = f"an object of type {type(value).__name__!r}"
+    return CompilationError(
+        f"cannot call {called} in a kernel; "
+        "a kernel calls pulse ops, other kernels, Python functions and methods, "
+        "and classical functions' .submit()",
+        code="unsupported_construct",
+    )
+
+
 def no_broadcast_line(count: int) -> CompilationError:
     """The error for ``get_drive_line`` given *count* qudits when the control
     system has no broadcast drive line."""
@@ -537,6 +553,30 @@ def call_error(
             said = said.replace(repr(a), quoted(a))
     return CompilationError(
         f"failed to evaluate {fname}({quoted(args)}): {said}", code="python_error"
+    )
+
+
+def check_scope_reader(fn: Any, fname: str, args: list[Any], kwargs: dict[str, Any] | None) -> None:
+    """Refuse the builtin *fn* where it would read the names of the function
+    calling it: here that is the tracer, not the kernel. Given an object or
+    a namespace, it reads that instead."""
+    if fn is not getattr(builtins, fname):
+        return
+    if fname in ("eval", "exec"):
+        namespace = args[1] if len(args) > 1 else (kwargs or {}).get("globals")
+        if not args or namespace is not None:
+            return
+        raise CompilationError(
+            f"{fname}() without a namespace cannot read the names of a kernel",
+            code="unsupported_construct",
+            fix=f"pass the names the source reads, as in {fname}(source, {{'x': x}})",
+        )
+    if args or kwargs:
+        return
+    raise CompilationError(
+        f"{fname}() cannot read the names of a kernel",
+        code="unsupported_construct",
+        fix="read each global, argument or variable by its name",
     )
 
 

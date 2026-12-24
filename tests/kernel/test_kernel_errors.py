@@ -612,6 +612,54 @@ def test_unsupported_constructs_say_what_they_are(body, message):
     assert "bytecode" not in str(e.value)
 
 
+def _enclosed(body, call="k"):
+    """A kernel over a function ``k(q)`` of *body*, defined where ``n`` is 3."""
+    namespace: dict = {}
+    exec(
+        f"def make():\n    n = 3\n    def k(q):\n        {body}\n    return k, lambda: n\n"
+        "k, n = make()\ndef calls_k(q):\n    k(q)\n",
+        namespace,
+    )
+    return pulse.kernel(namespace[call]), namespace["n"]
+
+
+@pytest.mark.parametrize("call", ["k", "calls_k"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "nonlocal n; n = 1",
+        "nonlocal n; n += 1",
+        "nonlocal n; del n",
+        "nonlocal n; xs = [(n := x) for x in (1, 2)]",
+    ],
+)
+def test_an_assignment_to_a_nonlocal_variable_is_refused(body, call):
+    k, n = _enclosed(f"{body}; wait(get_drive_line(q), 8)", call)
+    with pytest.raises(
+        CompilationError, match=r"assignments to nonlocal variables are not supported.*keep the"
+    ) as e:
+        k.lower(Q[0])
+    assert e.value.code == "unsupported_construct"
+    assert "line 4, in k" in _note(e)
+    assert n() == 3
+
+
+@pytest.mark.parametrize(
+    ("body", "cycles"),
+    [
+        # A comprehension's own variable, which a generator expression closes
+        # over, with the name of a variable read from the enclosing scope.
+        ("t = n + sum([sum(n * x for x in (1, 2)) for n in (1, 2)])", 12),
+        # A name a generator expression binds in the kernel, for itself.
+        ("t = sum(y for x in (1, 2, 3) if (y := x * x) > 1)", 13),
+        ("t = 1; t += 1; u = sum(t * x for x in (1, 2)); t = u", 6),
+    ],
+)
+def test_a_kernels_own_closed_over_names_may_be_assigned(body, cycles):
+    k, _ = _enclosed(f"{body}; drive(get_drive_line(q), square(t, 0.1))")
+    assert [e.duration_cycles for e in k.lower(Q[0]).schedule] == [cycles]
+
+
 # ── A pulse value in a message is named by what it is ────────────────
 
 _INTERNAL_NAME = re.compile(r"%v\d|IRValue|_NotMeasurement|UndecidableComparison|_Choice")

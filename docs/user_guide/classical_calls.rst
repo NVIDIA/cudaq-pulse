@@ -388,6 +388,8 @@ it.
   (compiled controller code is not checked):
   ``decode_surface returned 3 bits; its result is pulse.Length[pulse.Bits,
   2]``.
+  So are the values of an ``int`` or ``list[int]`` result: a whole float such
+  as ``2.0`` is taken as the integer, and any other float is an error.
 - ``latency_branching=True`` branches a timeout on whether the answer came
   in time, with the probability of the latency model; with ``shots_count`` that
   outcome is sampled.

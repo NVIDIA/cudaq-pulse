@@ -351,7 +351,14 @@ class SweepResult:
         if name.startswith("_"):
             raise AttributeError(name)
         members = self._members.reshape(-1)
-        first = getattr(members[0], name)
+        try:
+            first = getattr(members[0], name)
+        except AttributeError as error:
+            if error.obj is not members[0] or error.name != name:
+                raise
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {name!r}", name=name, obj=self
+            ) from None
         if callable(first):
 
             def each(*args: Any, **kwargs: Any) -> Any:
@@ -392,9 +399,13 @@ def simulated(program: Any, sweep: _Sweep, **options: Any) -> SweepResult:
     """``simulate(program, *args, **options)`` of a call whose arguments
     sweep: every member's result, simulated together where ``simulate``
     can (``simulate._simulate_members``), else one by one."""
+    from ._state import _SharedStart
     from .simulate import _ORIGIN_OPTIONS, _Members, _Origin, _simulate_lowered, _UnbatchedError
 
     lowered = lowered_members(program, sweep)
+    # The start every member takes, checked once for all of them.
+    if options["initial_state"] is not None:
+        options = {**options, "initial_state": _SharedStart(options["initial_state"])}
     members = _Members(options["initial_state"], lowered)
     together = {**options, "initial_state": members}
     try:

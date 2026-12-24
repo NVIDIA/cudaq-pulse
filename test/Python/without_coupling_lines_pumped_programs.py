@@ -49,9 +49,11 @@ for seed in range(PUMP_SWEEP):
         lowered = pulse.compile(
             kernel, quantum_system=system, schedule=policy, unroll_threshold=threshold
         ).lower(system.qudits[0], system.qudits[1], rng.choice([0.0, 0.4]))
+        # The module with the call's values: a followed change made while a
+        # pump that follows it plays (seed 80) is refused when it is made.
+        text = lowered.mlir()
     except (pulse.CompilationError, pulse.UnsupportedError):
         continue
-    text = lowered.mlir()
     for fact in FACTS:
         found[fact].append(f"{fact}: {'yes' if fact in text else 'no'}")
 

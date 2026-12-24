@@ -277,6 +277,15 @@ def test_a_condition_on_the_values_is_rejected_with_the_comprehension():
     _rejected(_filter, r"`filter\(None, x\)` keeps only some items", x=4)
 
 
+def test_a_number_a_generator_expression_assigns_is_not_followed():
+    def f(x: pulse.Bits) -> pulse.Bits:
+        n = 5
+        sum((n := i) for i in range(1, 3))
+        return [0] * n
+
+    _rejected(f, "`n` is assigned in a generator expression", x=3)
+
+
 # ── Counting set bits ───────────────────────────────────────────────────────
 
 
@@ -351,6 +360,17 @@ def _nonlocal(x: pulse.Bits) -> pulse.Bits:
     return [0] * n
 
 
+def _assigns_nonlocal():
+    m = 1
+
+    def f(x: pulse.Bits) -> pulse.Bits:
+        nonlocal m
+        m = len(x) + 1
+        return [0] * m
+
+    return f
+
+
 def _shared(x: pulse.Bits) -> pulse.Bits:
     SHARED.append(1)
     return list(SHARED)
@@ -372,6 +392,10 @@ def test_a_list_something_unseen_could_change_has_no_length():
     _rejected(_nonlocal, "`n` is used by a nested function", x=2)
     _rejected(_shared, "`SHARED` is a module-level variable the function changes", x=2)
     assert _lengths(_aliased, x=3) == (4,)
+
+
+def test_a_nonlocal_number_the_function_assigns_is_followed():
+    assert _lengths(_assigns_nonlocal(), x=3) == (4,)
 
 
 # ── Plain Python helpers ────────────────────────────────────────────────────
