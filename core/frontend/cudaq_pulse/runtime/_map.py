@@ -514,8 +514,8 @@ def kernel_map(
     stretch of the run, not a branch. A measurement whose outcome a later
     branch or feedback reads is followed on each outcome until nothing reads
     it again, and the arms then join; so a loop of measured rounds, each
-    resetting its qudit, costs a stretch for each round, and twenty rounds
-    take about four times as long as five. Where the arms cannot be shown to
+    resetting its qudit, costs a fixed number of stretches per round instead
+    of doubling with each round. Where the arms cannot be shown to
     join (they are at different times, a later stretch lowers to different
     operators for them, or the outcome is read again), each path of outcomes
     is followed, and the cost doubles with each such round. Each qudit's

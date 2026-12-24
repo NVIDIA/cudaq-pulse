@@ -302,8 +302,8 @@ public:
 
   /// What a walk with `reads` set learns of how a program uses its
   /// outcomes (`outcome_reads`): for each measurement that a branch which ran
-  /// tests, the latest end (in cycles) of the arms that ran, or of the
-  /// measurement itself where no arm plays anything; `open` holds the
+  /// tests, the latest end (in cycles) of both arms of the branch, or of the
+  /// measurement itself where neither arm plays anything; `open` holds the
   /// measurements that a branch the walk could not run tests, or that sits in
   /// the arms of one that ran; `opaque` says that the walk could not name
   /// everything a branch tests (a bit that a loop or a branch hands on, a
@@ -887,18 +887,99 @@ private:
       reads->opaque = true;
   }
 
-  /// For `reads`: a branch that ran tests `tested`, and its arm ended at
-  /// `armEnd` (cycles).
+  /// For `reads`: the latest end (in cycles) of any scheduled op inside an
+  /// untaken arm of a branch, or `std::nullopt` if an op in that arm has no
+  /// known end (in which case the tested measurements stay open).
+  [[gnu::noinline]] std::optional<int64_t> armMaxEnd(mlir::Block &body) {
+    int64_t end = std::numeric_limits<int64_t>::min();
+    for (mlir::Operation &op : body.without_terminator()) {
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(&op)) {
+        auto trips = constantTripCount(loop);
+        if (!trips)
+          return std::nullopt;
+        iteration.push_back(0);
+        for (int64_t k = 0; k < *trips; ++k) {
+          iteration.back() = k;
+          auto inner = armMaxEnd(*loop.getBody());
+          if (!inner) {
+            iteration.pop_back();
+            return std::nullopt;
+          }
+          end = std::max(end, *inner);
+        }
+        iteration.pop_back();
+        continue;
+      }
+      if (auto inner = mlir::dyn_cast<mlir::scf::IfOp>(&op)) {
+        auto thenEnd = armMaxEnd(*inner.thenBlock());
+        if (!thenEnd)
+          return std::nullopt;
+        end = std::max(end, *thenEnd);
+        if (!inner.getElseRegion().empty()) {
+          auto elseEnd = armMaxEnd(*inner.elseBlock());
+          if (!elseEnd)
+            return std::nullopt;
+          end = std::max(end, *elseEnd);
+        }
+        continue;
+      }
+      if (isOneOf<AcquireOp>(&op)) [[unlikely]] {
+        auto acquire = mlir::cast<AcquireOp>(&op);
+        std::optional<int64_t> start;
+        if (auto found = probes.find(acquire.getAnchor());
+            found != probes.end())
+          start = found->second.startCycles;
+        else if (mlir::Operation *anchor = acquire.getAnchor())
+          start = scheduledStart(anchor, iteration);
+        auto to = acquire.getWindowEndCycles();
+        if (!start || !to)
+          return std::nullopt;
+        end = std::max(end, *start + *to);
+        continue;
+      }
+      llvm::StringRef name = op.getName().getStringRef();
+      if (mlir::isa<DriveOp, ReadoutOp, WaitOp>(&op) || isOneOf<ProbeOp>(&op) ||
+          name == "classical.submit"
+#if PULSE_COUPLED
+          || mlir::isa<DriveBasebandOp>(&op)
+#endif
+      ) {
+        auto start = scheduledStart(&op, iteration);
+        auto duration = scheduledDuration(&op);
+        if (!start || !duration)
+          return std::nullopt;
+        end = std::max(end, *start + *duration);
+        continue;
+      }
+      if (name == "pulse.shift_phase" || name == "pulse.set_phase" ||
+          name == "pulse.shift_frequency" || name == "pulse.set_frequency") {
+        if (auto start = scheduledStart(&op, iteration))
+          end = std::max(end, *start);
+      }
+    }
+    return end;
+  }
+
+  /// For `reads`: a branch that ran tests `tested`, and its arms ended by
+  /// `branchEnd` (cycles).
   [[gnu::noinline]] void ranReads(const std::vector<MeasurementKey> &tested,
-                                  int64_t armEnd) {
+                                  int64_t branchEnd) {
     for (const MeasurementKey &key : tested) {
       auto at = readoutEnd.find(key);
       int64_t end =
-          std::max(armEnd, at == readoutEnd.end() ? armEnd : at->second);
+          std::max(branchEnd, at == readoutEnd.end() ? branchEnd : at->second);
       auto [it, inserted] = reads->ended.try_emplace(key, end);
       if (!inserted)
         it->second = std::max(it->second, end);
     }
+  }
+
+  /// For `reads`: mark `tested` and every enclosing branch's tested
+  /// measurements open when an arm's end cannot be bounded.
+  [[gnu::noinline]] void openReads(const std::vector<MeasurementKey> &tested) {
+    reads->open.insert(tested.begin(), tested.end());
+    for (const auto &outer : armKeys)
+      reads->open.insert(outer.begin(), outer.end());
   }
 
   bool ifOp(mlir::scf::IfOp branch) {
@@ -928,23 +1009,52 @@ private:
       return true;
     }
     if (*taken == 0.0 && branch.getElseRegion().empty()) {
-      if (reads) [[unlikely]]
-        ranReads(tested, std::numeric_limits<int64_t>::min());
+      if (reads) [[unlikely]] {
+        auto otherEnd = armMaxEnd(*branch.thenBlock());
+        if (!otherEnd) {
+          openReads(tested);
+        } else {
+          latestEnd = std::max(latestEnd, *otherEnd);
+          ranReads(tested, *otherEnd);
+        }
+      }
       return true;
     }
     mlir::Block &arm =
         *taken != 0.0 ? *branch.thenBlock() : *branch.elseBlock();
+    mlir::Block *other =
+        *taken != 0.0
+            ? (branch.getElseRegion().empty() ? nullptr : branch.elseBlock())
+            : branch.thenBlock();
     if (reads) [[unlikely]] {
       armKeys.push_back(tested);
       int64_t outer = latestEnd;
       latestEnd = std::numeric_limits<int64_t>::min();
       bool ran = block(arm);
       int64_t armEnd = latestEnd;
-      latestEnd = std::max(outer, armEnd);
       armKeys.pop_back();
-      if (!ran)
+      if (!ran) {
+        latestEnd = std::max(outer, armEnd);
         return false;
-      ranReads(tested, armEnd);
+      }
+      std::optional<int64_t> otherEnd =
+          other ? armMaxEnd(*other)
+                : std::optional<int64_t>(std::numeric_limits<int64_t>::min());
+      bool yieldsMeasurement =
+          llvm::any_of(branch.getResults(), [](mlir::Value r) {
+            return mlir::isa<MeasurementType>(r.getType());
+          });
+      if (!otherEnd) {
+        latestEnd = std::max(outer, armEnd);
+        openReads(tested);
+      } else {
+        int64_t branchEnd = std::max(armEnd, *otherEnd);
+        latestEnd = std::max(outer, branchEnd);
+        if (yieldsMeasurement)
+          openReads(tested);
+        else
+          ranReads(tested, branchEnd);
+      }
     } else if (!block(arm)) {
       return false;
     }

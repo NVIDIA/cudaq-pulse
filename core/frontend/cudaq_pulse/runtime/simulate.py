@@ -3256,7 +3256,7 @@ def _through_measurements(
     def retire(path: _PathKey, t: float) -> _PathKey:
         """*path*, with outcome 0 put for each measurement that nothing reads
         from *t* on, which every path of the other outcomes of it shares."""
-        if not path:
+        if not any(entry[-1] != 0 for entry in path):
             return path
         ended, unrun, unnamed = module.outcome_reads(listed(path))
         if unnamed:

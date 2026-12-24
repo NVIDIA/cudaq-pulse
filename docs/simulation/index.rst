@@ -141,7 +141,7 @@ What the readers cost, and what they refuse:
   acts as a channel (the sum of its projections) in one stretch, and one
   whose outcome a branch or feedback reads is followed on each outcome
   until nothing reads it again and the arms join; so a loop of measured
-  reset rounds scales linearly with its rounds. Where the arms cannot be
+  reset rounds avoids doubling with each round. Where the arms cannot be
   shown to join, each path of outcomes is followed as before.
 - Each qudit's output is seen from the tone of the drive line that reaches
   it, as that tone is at the end of the program: the phase the next pulse

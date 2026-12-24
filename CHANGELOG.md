@@ -2317,8 +2317,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   of its projections, and costs one more stretch of the run; a measurement
   whose outcome a branch or feedback reads is followed on each outcome until
   nothing reads it again, and the arms then join. A loop of measured rounds
-  that reset their qudit takes time in step with its rounds, where it took
-  twice as long for each round. These programs also run in batches of states.
+  that reset their qudit no longer doubles in cost with each round. These programs also run in batches of states.
   The map is the same to 1e-9 as the one made one state at a time; where the
   arms cannot be shown to join, each path is followed as before. (#874)
 - **A measured if is no longer refused for values its arms leave apart;

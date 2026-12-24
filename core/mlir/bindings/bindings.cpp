@@ -10650,12 +10650,12 @@ public:
   /// How the program uses the outcomes of its measurements, walked along
   /// `path` (entries [readout index, iteration..., outcome]): per measurement
   /// that a branch which ran on the path tests, as (readout index, iteration,
-  /// ns at which the last arm that ran ends, or the measurement ends where an
-  /// arm plays nothing); then the measurements that a branch the walk could
-  /// not run tests, or that sits in the arms of one that ran (an arm plays
-  /// when that outcome is known); then whether the walk could not name all
-  /// that a branch tests, in which case any outcome may be read at any time.
-  /// A measurement in none of these is read by nothing on the path.
+  /// ns at which every arm of that branch has ended, or the measurement ends
+  /// where neither arm plays anything); then the measurements that a branch the
+  /// walk could not run tests, or that sits in the arms of one that ran (an arm
+  /// plays when that outcome is known); then whether the walk could not name
+  /// all that a branch tests, in which case any outcome may be read at any
+  /// time. A measurement in none of these is read by nothing on the path.
   OutcomeReads outcome_reads(const std::vector<std::vector<int64_t>> &path) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     auto readouts = readoutOps();
