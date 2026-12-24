@@ -3765,6 +3765,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **A kernel that reads a name nothing defines fails at that name.** The
+  tracer went on with a placeholder for it, so `if use_echo:` compiled its
+  branch in, `pad_cycles + 4` failed with a message about tuples, and an op
+  given the name printed the placeholder. Reading such a name now raises
+  `CompilationError: name 'use_echo' is not defined`, as Python does, with
+  the closest defined name when one is close (`did you mean 'use_echoes'?`)
+  and the kernel line that read it (#1286). A pulse op called by its bare
+  name, and an attribute chain that ends in a call, compile as before.
 - **`pulse.simulate` refuses a program that moves qudits.** The simulator
   keeps each atom at the site it starts at, so a program with `move()` was
   simulated as if nothing moved, with no word of it. Every simulation of

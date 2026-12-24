@@ -161,6 +161,11 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
         if v.__class__ is not IRValue or v.vtype not in want:
             break
     value = call_args[index]
+    from ._undefined import Undefined
+
+    if value.__class__ is Undefined:
+        # A name nothing defines, given as the operand: Python's NameError.
+        return value.error()
     # Once a kernel of the process has fetched a coupling line or a move
     # line, a wait takes one too; its message stays the one of the lines
     # every kernel has.

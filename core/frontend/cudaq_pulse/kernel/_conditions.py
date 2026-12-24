@@ -741,6 +741,11 @@ def got(value: Any) -> str:
     cls = value.__class__
     if cls is IRValue or cls is _NotMeasurement:
         return _describe(value)
+    from ._undefined import Undefined
+
+    if cls is Undefined:
+        # A name nothing defines, given as the value: Python's NameError.
+        raise value.error()
     return quoted(value)
 
 

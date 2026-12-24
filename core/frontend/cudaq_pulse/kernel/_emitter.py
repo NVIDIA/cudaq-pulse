@@ -3623,7 +3623,11 @@ class PulseIREmitter:
             return value
         if name in _BUILTINS:
             return _BUILTINS[name]
-        return (_UNRESOLVED, name)
+        if name in _PULSE_OP_NAMES:
+            return (_UNRESOLVED, name)
+        from ._undefined import Undefined
+
+        return Undefined(self, name)
 
     # The error for calling *name*, which nothing in scope defines.
     def _unknown_name(self, name: str) -> CompilationError:

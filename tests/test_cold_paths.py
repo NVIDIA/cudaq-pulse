@@ -825,7 +825,11 @@ _FIRST_COMPILE = {
     # the loop carries the line once (kernel/_line_names.py, loaded there):
     # carried for each name, the line had two values in the loop. The test
     # is one compare of two lengths a kept loop, after the names.
-    "cudaq_pulse.kernel._emitter": 31_142,
+    # And 11 nodes (31,142 -> 31,153): _resolve_global keeps the placeholder
+    # for a pulse op's name it does not find (one compare more on each bare
+    # op name) and gives any other name to kernel/_undefined.py (loaded
+    # there), which refuses its use as Python's NameError (#1286).
+    "cudaq_pulse.kernel._emitter": 31_153,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if
