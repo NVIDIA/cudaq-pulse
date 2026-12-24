@@ -2304,6 +2304,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **A refused `Link(slots=...)` says what `slots` is, not that it is
+  "at least 1".** The one sentence for every refused value was false for
+  1.5 and 2.0. It now reads "Link.slots is how many requests the link holds
+  at once, an int of 1 or more; got 1.5". A bool, a str or a float raises
+  `InvalidTypeError`, and an int below 1 raises `InvalidValueError`; `2.0`
+  stays refused, now as a type error.
 - **A driven range of a simulation finds its stretches of constant
   coefficients without a Python step per time step.** The CPU stepper
   looked at every step of a driven range in turn for the start of a
