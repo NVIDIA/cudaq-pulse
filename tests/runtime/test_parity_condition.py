@@ -99,8 +99,11 @@ def test_the_drive_runs_on_the_shots_whose_two_bits_differ():
         )
         # The flip under the arm turns the first qudit over where the two bits
         # differ, and the arm does not run where they agree.
+        # The arm's X is good to about a percent, not exact: on the published
+        # device X1 has T1 12.4 us and T2* 5.6 us, which costs about 0.5% over
+        # the arm's 20 ns pulse.
         expected = float(not read0) if read0 ^ read1 else float(read0)
-        assert kept.level_population(1, qudit=a) == pytest.approx(expected, abs=1e-3), (
+        assert kept.level_population(1, qudit=a) == pytest.approx(expected, abs=0.02), (
             read0,
             read1,
         )
@@ -112,7 +115,7 @@ def test_a_kept_loop_of_parity_rounds_exports_as_written_out():
     qs = pulse.quantum_system("transmon_surface17")
     a, b = qs.qudit("X1"), qs.qudit("X2")
 
-    lowered = pulse.compile(parity_rounds, unroll_threshold=0).lower(a, b)
+    lowered = pulse.kernel(parity_rounds, unroll_threshold=0).lower(a, b)
     rolled = lowered.export_to_controller(version=2)
     assert any(event["kind"] == "loop" for event in rolled["events"]), "the loop is kept"
 

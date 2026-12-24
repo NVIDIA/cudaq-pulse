@@ -15577,8 +15577,8 @@ public:
         if (!mlir::isa<pulse::MeasurementType>(measurement.getType()))
           throw std::invalid_argument(
               "packed: is_set of a value that is not a measurement");
-        bind(p[0], pulse::IsSetOp::create(*builder_, loc,
-                                          builder_->getI1Type(), measurement));
+        bind(p[0], pulse::IsSetOp::create(*builder_, loc, builder_->getI1Type(),
+                                          measurement));
         break;
       }
 
