@@ -136,6 +136,12 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`23_define_a_qpu.py <23_define_a_qpu.py>`
 
+   .. grid-item-card:: ``35_compose_control_hardware.py``
+
+      Control hardware composed from parts with ``pulse.electronics``: a four-core AWG declared once as a component, a readout unit, and a tile whose two outputs share one tone bank and one memory; drive lines, readout probe and return lines, wires and a measured latency; the control system they derive, where each number comes from, and an active reset across instruments compiled against it; the guide :doc:`user_guide/hardware_composition` explains each part
+
+      Source: :example:`35_compose_control_hardware.py <35_compose_control_hardware.py>`
+
    .. grid-item-card:: ``30_control_systems_compared.py``
 
       One QPU under five control systems, each defined in the file: the length of an active reset and of one surface-code round, the reset's ground-state population and a data qubit's idle error, side by side; the tutorial :doc:`targets/transmons/tutorials/control_systems` builds it step by step
@@ -518,3 +524,5 @@ has starter problems you can solve and score locally:
 - **Schedule golf:** Make a five-qubit program finish sooner without changing what it does.
 - **Fix the kernel:** Find the five mistakes in a kernel, by what it plays.
 - **Reset one qubit:** Bring a qubit in an unknown state to its ground state, in time.
+
+Every verified entry is listed on :doc:`challenge_results`.

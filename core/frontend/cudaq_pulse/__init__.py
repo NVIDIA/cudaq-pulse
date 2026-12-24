@@ -34,8 +34,9 @@ classical functions a kernel calls while the QPU runs; ``pulse.Bits`` and
 parameters and results. ``pulse.gates`` names the gates a quantum system is
 calibrated for, whose pulses ``get_calibration`` gives. ``pulse.controller``
 exports a compiled kernel to a controller and states a controller's limits,
-and ``pulse.backends`` finds the controller backends installed beside
-cudaq-pulse.
+``pulse.backends`` finds the controller backends installed beside
+cudaq-pulse, and ``pulse.electronics`` composes control hardware from parts
+(sequencers, converters, tone banks, lines, wires) into a ``ControlSystem``.
 """
 
 from __future__ import annotations
@@ -106,6 +107,7 @@ __version__: str = _build_config.PACKAGE_VERSION
 # use.
 if TYPE_CHECKING:
     from . import backends as backends
+    from . import electronics as electronics
     from . import gates as gates
     from . import systems as systems
     from . import viz as viz
@@ -125,8 +127,7 @@ if TYPE_CHECKING:
     from .classical import Link as Link
     from .controller import Event as Event
     from .kernel._unit_warnings import UnitWarning as UnitWarning
-    from .runtime._map import KernelMap as KernelMap
-    from .runtime._map import simulate_map as simulate_map
+    from .runtime._sweep import SweepResult as SweepResult
     from .runtime.gpu import GpuRuntimeError as GpuRuntimeError
     from .runtime.simulate import BranchCoverage as BranchCoverage
     from .runtime.simulate import SimulationResult as SimulationResult
@@ -136,8 +137,7 @@ _LAZY_EXPORTS = {
     "SimulationResult": ".runtime.simulate",
     "BranchCoverage": ".runtime.simulate",
     "simulate": ".runtime.simulate",
-    "simulate_map": ".runtime._map",
-    "KernelMap": ".runtime._map",
+    "SweepResult": ".runtime._sweep",
     "GpuRuntimeError": ".runtime.gpu",
     "Event": ".controller",
     # Times with units load exact arithmetic (fractions), which a program in
@@ -168,6 +168,8 @@ _LAZY_MODULES = {
     "controller": ".controller",
     "gates": ".gates",
     "systems": ".systems",
+    # Composing control hardware from parts is not what compiling needs.
+    "electronics": ".electronics",
 }
 
 __all__ = [
@@ -179,9 +181,8 @@ __all__ = [
     "ScheduledKernel",
     "Pass",
     "simulate",
-    "simulate_map",
-    "KernelMap",
     "SimulationResult",
+    "SweepResult",
     "BranchCoverage",
     "quantum_system",
     "QuantumSystem",
@@ -229,6 +230,7 @@ __all__ = [
     "controller",
     "backends",
     "gates",
+    "electronics",
     "Event",
 ]
 

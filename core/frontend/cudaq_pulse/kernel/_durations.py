@@ -34,7 +34,7 @@ from .ir_builder import (
     expression_nodes,
     is_symbolic,
 )
-from .packed_ir_builder import MAX_CUSTOM_SAMPLES
+from .packed_ir_builder import _WF_NAMES, MAX_CUSTOM_SAMPLES
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -232,6 +232,21 @@ def cycles(fname: str, what: str, value: Any, whole: bool, call: str, clock_ghz:
                 code="invalid_duration",
             )
         return _replaced(value, clock_ghz)
+    return value
+
+
+def shape_time(builder: Any, wf_code: int, slot: int, value: Any) -> Any:
+    """*value*, a shape time of a waveform's record (PackedIRBuilder._emit_wf)
+    that is not a float or a whole number, in program cycles. A sigma that
+    float arguments set is noted here (_waits.note_sigma), where only such
+    values come, so that the record's loop runs no test for it."""
+    name = _WF_NAMES[wf_code]
+    what = ("duration", "amplitude", "sigma", "beta")[slot]
+    value = cycles(name, what, value, False, "", builder.clock_ghz)
+    if slot == 2 and is_symbolic(value):
+        from .._waits import note_sigma
+
+        note_sigma(builder, name, value)
     return value
 
 

@@ -20,8 +20,8 @@ What you'll learn:
 - how one definition drives the coupling line of each qudit, with every
   number of the gate a named value;
 - how a shot calls the gate by name, and what the simulator says of it;
-- how the phase corrections are set, and how ``pulse.simulate_map`` gives
-  the gate's error;
+- how the phase corrections are set, and how the simulation's
+  ``gate_error`` gives the gate's error;
 - how ``rebind`` gives the gate new numbers, and new lengths.
 
 All the code on this page is also one Python script,
@@ -327,9 +327,10 @@ The phases each qubit gathers alone are what ``%phase_data`` and
 ``%phase_aux`` correct: each drive tone turns by **minus** the phase its
 qubit gathered, so that the gates that follow drive in the qubit's new
 phase. On the chip they are measured with a Ramsey sequence on each qubit
-around the CZ. ``pulse.simulate_map`` then gives the map of the whole gate,
-from 81 states, and its error against a CZ: one less the average gate
-fidelity, leakage counted:
+around the CZ. The simulation of the whole gate then gives its error
+against a CZ, ``gate_error``: one less the average gate fidelity, leakage
+counted, which it reads from the gate simulated again from 81 states (its
+``leakage`` and ``pauli_error`` read the same simulations):
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python

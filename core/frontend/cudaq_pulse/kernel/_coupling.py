@@ -88,9 +88,26 @@ def _extend_tracer() -> None:
 _extend_tracer()
 
 
+class _Acquired(tuple):  # type: ignore[type-arg]
+    """A coupling line first fetched in an arm of an if, or fetched again
+    after one, in the tracer's log of acquisitions (``_Lines.log``): a loop
+    around the if that is kept fetches it before the loop, as a qudit's
+    line. Its qudits; its ``vid`` is the newest one's, which a loop
+    fetches before it only if the qudit is made before it."""
+
+    __slots__ = ()
+
+    @property
+    def vid(self) -> int:
+        return int(max(q.vid for q in self))
+
+
 def get_coupling_line(emitter: PulseIREmitter, call_args: list[Any]) -> tuple[Any, ...]:
     """``get_coupling_line(*qudits)``: the line of the control of *qudits*,
     fetched once for the whole program, as the other lines are."""
+    if len(call_args) == 1 and call_args[0].__class__ is _Acquired:
+        # Fetched before a kept loop (``_emitter._roll``).
+        call_args = list(call_args[0])
     if not call_args:
         raise CompilationError(
             "get_coupling_line() takes the qudits the line reaches (one qudit: its own "
@@ -136,15 +153,25 @@ def get_coupling_line(emitter: PulseIREmitter, call_args: list[Any]) -> tuple[An
         lines.share(held)
         _taken(emitter, key, held)
         return (held.cells[0].value,)
-    if getattr(b, "_arm_lines", None) is not None:
-        from ._arm_lines import first_fetch
+    kept = getattr(b, "_arm_lines", None)
+    if kept is not None:
+        from ._arm_lines import first_fetch, kept_entry
 
-        first_fetch(emitter, key, _FETCH)
+        # Listed among the acquisitions a kept loop fetches before it where
+        # fetched in an arm or again after one, as a drive line is, so that
+        # a loop around stays kept; elsewhere a loop whose body first
+        # fetches a coupling line is written out.
+        regions = b._regions
+        logged = (bool(regions) and "if" in regions[-1]) or kept_entry(emitter, key) is not None
+        if logged:
+            log: list[Any] = lines.log
+            log.append((_FETCH, _Acquired(qudits)))
+        first_fetch(emitter, key, _FETCH, qudits, logged)
     reached = [indices.get(q.vid) for q in qudits]
     _require_declared(b, reached)
     owner, delay, grid = _scheduled_on(b, reached)
-    # Counted as an acquisition and not listed among those a rolled loop
-    # lifts out: a loop whose body first fetches a coupling line is unrolled.
+    # Counted as an acquisition, and listed among those a rolled loop lifts
+    # out only where fetched in an arm (above).
     emitter._acquired[0] += 1
     results: tuple[IRValue, ...]
     if isinstance(b, PackedIRBuilder):
@@ -527,6 +554,8 @@ class _MadeByFills:
                     key, held = taken.pop()
                     self.held[key] = held
 
+            # What it is put over (``_arm_lines._hook``).
+            rolled_back.wraps = rollback  # type: ignore[attr-defined]
             self.rollback = b.rollback = rolled_back
         if self.checkpoint is None or b.__dict__.get("checkpoint") is not self.checkpoint:
             checkpoint = b.checkpoint

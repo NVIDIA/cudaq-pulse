@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 import subprocess
 import sys
 import textwrap
@@ -917,6 +918,11 @@ def carried_too_fast(a, b, c, d):
     move(get_move_line(), a, b, to=(16, 17), duration=39_999 * pulse.ns)
 
 
+@pulse.kernel
+def carried_with_too_few_sites(a, b, c, d):
+    move(get_move_line(), a, b, to=(16,))
+
+
 @pytest.mark.level0
 def test_the_refusals_of_a_move_name_its_qudits_and_its_line():
     with pytest.raises(
@@ -924,6 +930,11 @@ def test_the_refusals_of_a_move_name_its_qudits_and_its_line():
         match=r"move\(\) of qudit 0 on move line 'mover': to= holds .*a destination site must be",
     ):
         lowered(carried_to_a_measured_site)
+    with pytest.raises(
+        pulse.CompilationError,
+        match=r"move\(\) of qudits 0, 1 on move line 'mover' takes 2 sites in to=, got 1",
+    ):
+        lowered(carried_with_too_few_sites)
     with pytest.raises(
         ControllerLimitError,
         match=r"a move of qudits 0, 1 on mover lasts 39999 ns and the line needs at least",
@@ -1245,13 +1256,25 @@ def move_line_first_fetched_in_an_arm(a, b, c, d):
     move(get_move_line(), a, to=(20,))
 
 
-def test_a_move_line_fetched_again_after_the_if_that_first_fetched_it_is_refused():
-    """A move line first fetched in an arm of an if is that arm's own, as a
-    qudit's line is (tests/test_lines_fetched_in_arms.py); fetched before
-    the if, the program compiles (refill)."""
-    with pytest.raises(
-        pulse.CompilationError,
-        match=r"get_move_line\(\) fetches the move line again: the line was first fetched in "
-        r"an arm of an if",
-    ):
-        lowered(move_line_first_fetched_in_an_arm)
+@pulse.kernel
+def move_line_fetched_before_the_if(a, b, c, d):
+    m = readout(get_readout_line(c), square(400, 0.1))
+    get_move_line()
+    if m:
+        move(get_move_line(), a, to=(16,))
+    move(get_move_line(), a, to=(20,))
+
+
+def test_a_move_line_first_fetched_in_an_arm_is_fetched_before_the_if():
+    """As a qudit's line is (tests/test_lines_fetched_in_arms.py): the
+    program is the one that fetches the move line before the if."""
+
+    def program(kernel):
+        return re.sub(r"^module @\w+", "module", lowered(kernel).mlir(), count=1)
+
+    assert program(move_line_first_fetched_in_an_arm) == program(move_line_fetched_before_the_if)
+    counts = [
+        lowered(k).metrics.op_count
+        for k in (move_line_first_fetched_in_an_arm, move_line_fetched_before_the_if)
+    ]
+    assert counts[0] == counts[1]

@@ -17,9 +17,8 @@ TOP_LEVEL = {
     "ScheduledKernel",
     "Pass",
     "simulate",
-    "simulate_map",
-    "KernelMap",
     "SimulationResult",
+    "SweepResult",
     "BranchCoverage",
     "quantum_system",
     "QuantumSystem",
@@ -67,6 +66,7 @@ TOP_LEVEL = {
     "controller",
     "backends",
     "gates",
+    "electronics",
     "Event",
     "__version__",
 }

@@ -1287,8 +1287,10 @@ def moves_a_bound_qudit(q: pulse.Qudit, mover_q: pulse.Qudit):
 
 def test_a_move_refuses_two_qudits_to_one_site_and_sites_or_durations_that_are_no_numbers():
     assert "takes qudits 0, 1 to site 16; a site holds one qudit" in refused(two_to_one_site)[0]
-    assert "a destination site is the index of a site" in refused(to_a_bool)[0]
-    assert "a destination site is the index of a site" in refused(to_a_string)[0]
+    for kernel in (to_a_bool, to_a_string):
+        msg = refused(kernel)[0]
+        assert "move() of qudit 0 on " in msg
+        assert "a destination site is the index of a site" in msg
     lowered(to_a_numpy_int)
     assert SEEN == [(at((0, 16)),)]
     assert MOVED == [(0,)]

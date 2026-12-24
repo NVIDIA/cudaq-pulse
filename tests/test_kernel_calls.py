@@ -1243,6 +1243,15 @@ def x_in_an_arm_then_rz(qa, qc):
 
 
 @pulse.kernel
+def x_in_an_arm_then_rz_fetched_before(qa, qc):
+    m = call("mr", qc, amp=0.1)
+    get_drive_line(qa)
+    if m:
+        call("x", qa, amp=0.2)
+    call("rz", qa, phi=0.3)
+
+
+@pulse.kernel
 def x_in_an_arm_then_rz_of(qa, qc, f: float):
     m = call("mr", qc, amp=0.1)
     if m:
@@ -1250,19 +1259,30 @@ def x_in_an_arm_then_rz_of(qa, qc, f: float):
     call("rz", qa, phi=f)
 
 
+@pulse.kernel
+def x_in_an_arm_then_rz_of_fetched_before(qa, qc, f: float):
+    m = call("mr", qc, amp=0.1)
+    get_drive_line(qa)
+    if m:
+        call("x", qa, amp=0.2)
+    call("rz", qa, phi=f)
+
+
 @pytest.mark.parametrize("policy", POLICIES)
-def test_a_line_a_call_first_fetched_in_an_arm_is_refused_after_the_if(lengths, policy):
+def test_a_line_a_call_first_fetched_in_an_arm_is_fetched_before_the_if(lengths, policy):
     """A call in an arm of an if that is the first to fetch its qudit's line
-    fetches it for that arm alone: a call after the if that takes the same
-    line is refused as the kernel is traced, with or without values of the
-    kernel's own, saying to fetch the line before the if
+    has the line fetched before the if, with or without values of the
+    kernel's own: the program is the one that fetches it there
     (tests/test_lines_fetched_in_arms.py)."""
     qa, qc = lengths.qudits[2], lengths.qudits[3]
-    before = r"rz takes the drive line of its qudit 1: .* fetch it before the if"
-    with pytest.raises(CompilationError, match=before):
-        pulse.compile(x_in_an_arm_then_rz, schedule=policy).lower(qa, qc)
-    with pytest.raises(CompilationError, match=before):
-        pulse.compile(x_in_an_arm_then_rz_of, schedule=policy).lower(qa, qc, 0.3)
+    for kernel, fetched_before, args in (
+        (x_in_an_arm_then_rz, x_in_an_arm_then_rz_fetched_before, ()),
+        (x_in_an_arm_then_rz_of, x_in_an_arm_then_rz_of_fetched_before, (0.3,)),
+    ):
+        low = pulse.compile(kernel, schedule=policy).lower(qa, qc, *args)
+        expected = pulse.compile(fetched_before, schedule=policy).lower(qa, qc, *args)
+        assert events(low) == events(expected)
+        assert low.metrics.op_count == expected.metrics.op_count
 
 
 def test_a_kernel_that_calls_nothing_is_not_compiled_again_for_other_definitions(plain, lengths):

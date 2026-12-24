@@ -874,6 +874,8 @@ class PythonIRBuilder:
     # PackedIRBuilder counts the readouts made; here a loop is always
     # looked at as one entered after a readout.
     _n_readouts = 1
+    # No line is fetched before an if here (PackedIRBuilder, kernel/_arm_lines.py).
+    _arm_lines: Any = None
     # The samples every line plays per program cycle; see PackedIRBuilder.
     sample_rate: tuple[int, int] | None = None
     # Each line's sample rate, when they differ; see PackedIRBuilder.

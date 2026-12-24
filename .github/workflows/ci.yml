@@ -297,6 +297,9 @@ jobs:
           uv run --no-sync python benchmarks/simulation/qec_scaling.py --distances 3 5 --repeats 1
           uv run --no-sync python benchmarks/simulation/simulate_scaling.py \
             --repeats 1 --qudits 1 --levels 2 --rounds 2 --shots 1
+          uv run --no-sync python benchmarks/simulation/sweep_batching.py --members 41 401
+          uv run --no-sync python benchmarks/simulation/sweep_batching.py --members 20 \
+            --registers 2q-2l 2q 3q-2l 3q
           uv run --no-sync python benchmarks/compiler/controller_export.py --small
 
       # Scaling guards compare two sizes in one process, so a shared

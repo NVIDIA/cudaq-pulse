@@ -118,7 +118,7 @@ def storage_loss(page) -> None:
     photons, amplitudes, purities = [], [], []
     for wait_ns in waits:
         rho = pulse.simulate(
-            page["idle_for"](float(wait_ns)), page["storage"], initial_state=start, dt_ns=1.0
+            page["idle_mode"], page["storage"], float(wait_ns), initial_state=start, dt_ns=1.0
         ).density_matrix
         photons.append(np.real(np.trace(rho @ number)))
         amplitudes.append(np.real(np.trace(rho @ lowering)))

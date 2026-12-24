@@ -40,6 +40,7 @@ def put_wait(
     cycles: int,
     lowest: int,
     highest: int,
+    grid: int | None,
     loop: CodeType = _LOOP,
 ) -> None:
     """Write the record of a wait whose length is an answer for *builder*'s
@@ -47,7 +48,12 @@ def put_wait(
     2 + the index of its kernel line in ``builder.break_sites`` ((file,
     line) to index, made at the first such line), or 1 outside a trace. A
     line traced again, as an unrolled loop's is, has one index: the wait's
-    op carries it as ``pulse.break_line``."""
+    op carries it as ``pulse.break_line``. Where the lines move in
+    timesteps of *grid* cycles, the length is rounded up to a whole one."""
+    if grid is not None and grid > 1:
+        from ._rounding import whole_timesteps
+
+        cycles = whole_timesteps(builder, cycles, grid)
     # The innermost kernel frame, which tracing_frames() names first: the
     # frames above it are not walked, and the locals of one frame are read,
     # once. This function and _variable_wait are not it, so the walk starts

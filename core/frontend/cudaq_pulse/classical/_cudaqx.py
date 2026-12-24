@@ -139,7 +139,8 @@ _MESSAGES = {
 # What a submission of each message sends before its measurements, word by
 # word: the decoder id or the length its version is named after ("id",
 # "length"), a constant, or a value of the caller's (None). ``_Calls._wire``
-# sends these, and a module loaded from another compiler is held to them.
+# sends these, a module loaded from another compiler is held to them, and
+# ``serve_udp`` finds the version a request is for by them.
 _WORDS: dict[str, tuple[tuple[str, Any], ...]] = {
     "enqueue_syndromes": (
         ("decoder_id", "id"),
@@ -184,6 +185,23 @@ def _message_version(name: str) -> tuple[Any, tuple[int, ...]] | None:
     ):
         return None
     return message, numbers
+
+
+def _sends(version: str, payload: bytes) -> bool:
+    """Whether *payload*, as long as the message version named *version*
+    sends, has the numbers that version always sends: the decoder id, the
+    length, a constant."""
+    found = _message_version(version)
+    assert found is not None
+    message, numbers = found
+    stated = dict(zip(("id", "length"), numbers, strict=False))
+    for at, (_, rule) in enumerate(_WORDS[message.name]):
+        if rule is None:
+            continue
+        needed = stated[rule] if isinstance(rule, str) else rule
+        if int.from_bytes(payload[8 * at : 8 * at + 8], "little") != needed:
+            return False
+    return True
 
 
 _RELEASED = ", ".join(f"cudaq_qec.qec.{m.name}" for m in _MESSAGES.values() if m.released)
@@ -560,8 +578,9 @@ class _SimulationLibrary:
             cudaq_qec = importlib.import_module("cudaq_qec")
         except ImportError as error:
             raise ExecutionError(
-                f"{what}, and cudaq_qec does not import ({error}): pip install cudaq-qec"
-                " (Linux, Python 3.11-3.13), or give the call a handler"
+                f"{what}, and cudaq_qec does not import ({error}): pip install cudaq-qec-cu12"
+                " (cudaq-qec-cu13 next to cudaq-pulse[cu13]; Linux, Python 3.11-3.13), or give"
+                " the call a handler"
             ) from error
         package_file = cudaq_qec.__file__
         if package_file is None:

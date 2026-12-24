@@ -317,7 +317,11 @@ same way:
   requests at once: one more waits until a slot is free, so a program never
   fails for having too many requests in flight. A request holds its slot
   from its submission until its answer is due, whenever the kernel takes
-  the answer.
+  the answer. Where a controller starts operations only every few program
+  cycles (a clock slower than the program's, or ``cycles_per_timestep``),
+  a request starts on a timestep of every controller: the least common
+  multiple of their timesteps, so each controller's export starts it at the
+  same instant.
 - Its answer is due after the budget: the maximum latency (or the timeout),
   plus the link's feedback time.
 - An operation whose amplitude, phase, frequency, duration or branch
@@ -384,6 +388,8 @@ it.
   (compiled controller code is not checked):
   ``decode_surface returned 3 bits; its result is pulse.Length[pulse.Bits,
   2]``.
+  So are the values of an ``int`` or ``list[int]`` result: a whole float such
+  as ``2.0`` is taken as the integer, and any other float is an error.
 - ``latency_branching=True`` branches a timeout on whether the answer came
   in time, with the probability of the latency model; with ``shots_count`` that
   outcome is sampled.
@@ -531,10 +537,17 @@ syndromes)``, ``(decoder_id, return_size, reset)``, ``(decoder_id, first,
 return_size, reset)`` or ``(decoder_id,)``.
 
 CUDA-Q QEC installs on Linux (x86_64 and aarch64) with Python 3.11 to 3.13;
-``nv-qldpc-decoder`` also needs an NVIDIA GPU. Installed next to
-``cudaq-pulse[cu12]``, pip settles on cudaq-qec 0.6.0, the release whose
+``nv-qldpc-decoder`` also needs an NVIDIA GPU. Install the cudaq-qec wheel
+of the GPU extra's CUDA major, ``cudaq-qec-cu12`` next to
+``cudaq-pulse[cu12]`` and ``cudaq-qec-cu13`` next to ``cudaq-pulse[cu13]``:
+pip then takes the latest cudaq-qec whose
 CUDA-Q brings the cuDensityMat the GPU extra pins; next to plain
 ``cudaq-pulse`` it takes the latest.
+The ``cudaq-qec`` package alone is a meta-package that does not follow the
+extra. With pip it pulls the wheel of the CUDA major it detects on the
+machine, so next to ``[cu12]`` on a CUDA 13 driver it adds the CUDA 13
+cuDensityMat, and GPU simulation refuses to run with both; with uv it
+installs alone, without ``cudaq_qec``.
 
 Emulation
 ---------
@@ -553,6 +566,8 @@ by the time the compiled program allows: the link's feedback time before it
 is due (``classical_report()``'s ``due_cycles``). A late answer takes the
 timeout arm, as does a decoder's ``NOT_READY`` (status 4, corrections not
 decoded yet); a call without a timeout that gets ``NOT_READY`` is an error.
+A late answer to a blocking call holds back the lines that wait for it:
+what follows on them starts as much later as the answer came.
 ``late_fraction`` is the fraction of the answers the program waits on that
 came late; calls it only sends, such as enqueues of syndromes, do not count.
 ``transport`` is one ``Transport`` for every link, or one per link by name

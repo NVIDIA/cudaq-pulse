@@ -54,6 +54,7 @@ import builtins
 import collections.abc
 import math
 import numbers
+import operator
 import sys
 import types
 import typing
@@ -630,6 +631,25 @@ def _wrong_length(function: ClassicalFunction[..., Any], position: int, got: int
     )
 
 
+# A value a handler or body gave for the integer result *spec*, as an int: a
+# whole float is one, as it is for an integer argument, and so is a bool.
+def _whole_answer(function: ClassicalFunction[..., Any], spec: ValueType, value: Any) -> int:
+    try:
+        return operator.index(value)
+    except TypeError:
+        if isinstance(value, numbers.Real) and float(value).is_integer():
+            return int(float(value))
+        if type(value).__name__ in ("bool", "bool_"):  # NumPy's has no __index__
+            return int(value)
+    if spec.is_scalar:
+        got, spelled = repr(value), "an int"
+    else:
+        got, spelled = f"a list with {value!r} in it", _spelled(spec)[0]
+    position = [s is spec for s in function.results].index(True)
+    which = f" as result {position}" if len(function.results) > 1 else ""
+    raise InvalidTypeError(f"{function.name} returned {got}{which}; its result is {spelled}")
+
+
 def _spell_length(kind: int, meta: tuple[Any, ...]) -> str:
     items = ", ".join(f'"{m}"' if m.__class__ is str else repr(m) for m in meta)
     return f"pulse.Length[{_LIST_NAME[kind]}, {items}]"
@@ -834,15 +854,19 @@ class ClassicalFunction[**P, R]:
                 f"{name}: timeout_ns goes with latency_mode='timeout' (or pass "
                 "timeout to result() at the call)"
             )
-        if timeout_ns is not None and not timeout_ns > 0:
-            raise InvalidValueError(f"{name}: timeout_ns must be positive, got {timeout_ns!r}")
+        if timeout_ns is not None and not (timeout_ns > 0 and math.isfinite(timeout_ns)):
+            raise InvalidValueError(
+                f"{name}: timeout_ns must be positive and finite, got {timeout_ns!r}"
+            )
         self.latency_mode = latency_mode
         self.timeout_ns = None if timeout_ns is None else float(timeout_ns)
         if submit not in _SUBMIT_POLICIES:
             raise InvalidValueError(f"{name}: submit must be 'eager' or 'lazy', got {submit!r}")
         self.submit_policy = submit
-        if deadline_ns is not None and not deadline_ns > 0:
-            raise InvalidValueError(f"{name}: deadline_ns must be positive, got {deadline_ns!r}")
+        if deadline_ns is not None and not (deadline_ns > 0 and math.isfinite(deadline_ns)):
+            raise InvalidValueError(
+                f"{name}: deadline_ns must be positive and finite, got {deadline_ns!r}"
+            )
         self.deadline_ns = None if deadline_ns is None else float(deadline_ns)
         if reaction_deadline_ns is not None and not (
             isinstance(reaction_deadline_ns, (int, float))
@@ -1303,14 +1327,7 @@ def _handlers_for(
 
 class Pending[R](Protocol):
     """What ``fn.submit(...)`` returns: a future while a kernel is traced, an
-    answer already taken when called outside a kernel.
-
-    ``.result()`` gives the declared results; with ``timeout`` (a time, or a
-    number of nanoseconds, of whole program cycles) it gives
-    ``(in_time, *results)``.
-    A function declared with ``latency_mode="timeout"`` gives
-    ``(in_time, *results)`` without one too.
-    """
+    answer already taken when called outside a kernel."""
 
     @overload
     def result(self, timeout: None = None) -> R: ...
@@ -1318,7 +1335,12 @@ class Pending[R](Protocol):
     def result[*Ts](self: Pending[tuple[*Ts]], timeout: float | Time) -> tuple[bool, *Ts]: ...
     @overload
     def result(self, timeout: float | Time) -> tuple[bool, R]: ...
-    def result(self, timeout: float | Time | None = None) -> Any: ...
+    def result(self, timeout: float | Time | None = None) -> Any:
+        """The declared results; with ``timeout`` (a time, or a number of
+        nanoseconds, of whole program cycles) ``(in_time, *results)``. A
+        function declared with ``latency_mode="timeout"`` gives
+        ``(in_time, *results)`` without one too."""
+        ...
 
 
 class Answer:

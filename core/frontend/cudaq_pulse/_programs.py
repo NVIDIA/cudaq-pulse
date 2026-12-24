@@ -13,7 +13,7 @@ import dataclasses
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
-from ._errors import _hide
+from ._errors import _hide, pump_refusal
 from .compiler import (
     _VALUES_TYPES,
     ScheduledKernel,
@@ -81,7 +81,13 @@ def _concrete_general(self: ScheduledKernel) -> Any:
                     readouts,
                 )
             else:
-                module = self._module.specialize(list(arguments), [], *args)
+                try:
+                    module = self._module.specialize(list(arguments), [], *args)
+                except RuntimeError as error:
+                    refused = pump_refusal(str(error))
+                    if refused is None:
+                        raise
+                    raise refused from None
         self._concrete_module = module
     return self._concrete_module
 

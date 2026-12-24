@@ -66,15 +66,20 @@ for level, population in enumerate(levels):
 import numpy as np
 
 amplitudes = np.linspace(0, 0.4, 41)
-populations = []
-for amplitude in amplitudes:
-    result = pulse.simulate(rabi, qubit, amplitude)
-    populations.append(result.level_population(1))
+sweep = pulse.simulate(rabi, qubit, amplitudes)
+populations = sweep.level_population(1)
 
+print("members:", sweep.shape, "populations:", populations.shape)
 print("compilations:", rabi.cache_info().compiled)
+best = np.argmax(populations)
+print(f"largest: {populations[best]:.3f} at {amplitudes[best]:.2f}")
+print(sweep[best])
 
 # Prints:
+#   members: (41,) populations: (41,)
 #   compilations: 1
+#   largest: 0.963 at 0.16
+#   <SimulationResult qudits (0,), dims (3,), 1 measurement, 3 branches, no records, 0.0 to 332.0 ns>
 
 
 # %% Take shots

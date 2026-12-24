@@ -39,6 +39,12 @@ from cudaq_pulse.quantum_systems import Coupling, OscillatorModel, PhysicalQudit
 from tests.test_load_schedule import POLICIES, module_of, unscheduled
 
 
+def _map_of(program, *args, **options):
+    """The map of one run of *program* that the process readers of
+    ``simulate``'s result read (``SimulationResult._process_map``)."""
+    return pulse.simulate(program, *args, **options)._process_map()
+
+
 def _two_photon(a, b):
     return a @ a @ b.conj().T
 
@@ -475,7 +481,7 @@ def test_a_schedule_block_beside_a_coupling_line_is_refused_by_name():
 
 @pytest.mark.parametrize(("kernel", "turned"), (("in_place", 0.3), ("measured_if", 0.0)))
 def test_the_map_of_a_program_that_holds_a_coupling_line_is_its_simulation(kernel, turned):
-    """``simulate_map`` of a program that holds a coupling line, loaded or
+    """The map a result's process readers read, of a program that holds a coupling line, loaded or
     compiled: the simulation of each state, seen from the tone of the drive
     line of each qudit as it ends (qudit 0's turned by its virtual Z); the
     pump's tone is no qudit's reference."""
@@ -486,12 +492,9 @@ def test_the_map_of_a_program_that_holds_a_coupling_line_is_its_simulation(kerne
         unscheduled(text), entry="main", qudits=qudits, control_system=control, schedule="asap"
     )
     levels = {0: 3, 1: 2}
-    mapped = pulse.simulate_map(loaded, levels=levels)
+    mapped = _map_of(loaded, levels=levels)
     assert (
-        np.abs(
-            mapped.superoperator - pulse.simulate_map(compiled, levels=levels).superoperator
-        ).max()
-        <= 1e-12
+        np.abs(mapped.superoperator - _map_of(compiled, levels=levels).superoperator).max() <= 1e-12
     )
     rng = np.random.default_rng(7)
     psi = rng.normal(size=6) + 1j * rng.normal(size=6)
@@ -527,14 +530,14 @@ def test_the_map_of_a_program_that_holds_a_coupling_line_evolves_its_states_toge
 
     with monkeypatch.context() as m:
         m.setattr(simulate_module, "_batched", counted)
-        together = pulse.simulate_map(compiled, levels=levels)
+        together = _map_of(compiled, levels=levels)
     # The lowering every other program takes refuses it first, before its
     # backend evolves anything; the coupling line's backend then runs it.
     assert {size for size, _ in backends} == {36}
     assert backends[-1][1] is not simulate_module._CpuBackend
     with monkeypatch.context() as m:
         m.setattr(simulate_module, "_batched", refused)
-        alone = pulse.simulate_map(compiled, levels=levels)
+        alone = _map_of(compiled, levels=levels)
     assert np.abs(together.superoperator - alone.superoperator).max() <= 1e-12
 
 
@@ -565,7 +568,7 @@ def test_a_tuning_pulse_at_baseband_loads_and_maps_as_compiled():
     assert list(loaded.lines) == list(compiled.lines)
     rho = [np.asarray(pulse.simulate(p, levels=2).density_matrix) for p in (loaded, compiled)]
     assert np.abs(rho[0] - rho[1]).max() <= 1e-12
-    maps = [pulse.simulate_map(p, levels=2).superoperator for p in (loaded, compiled)]
+    maps = [_map_of(p, levels=2).superoperator for p in (loaded, compiled)]
     assert np.abs(maps[0] - maps[1]).max() <= 1e-12
 
 
@@ -724,7 +727,7 @@ LINE_KINDS = {
 
 @pytest.mark.parametrize("kind", LINE_KINDS)
 def test_the_drive_lines_a_map_reads_without_the_export_are_the_exports(kind):
-    """On a program the export takes, the drive lines ``simulate_map`` reads
+    """On a program the export takes, the drive lines the process readers read
     from the program for one that holds a coupling line are the export's:
     each line's qudit, the qudits it reaches and its tone's frequency, the
     one the line states (a broadcast line's, a transition's) found by the
@@ -826,7 +829,7 @@ def test_a_map_beside_a_coupling_line_is_seen_from_each_lines_own_tone(kind):
     )
     system = _system(box)
     maps = [
-        pulse.simulate_map(
+        _map_of(
             pulse.compile(kernel, quantum_system=system).lower(*system.qudits), levels=3
         ).superoperator
         for kernel in (tuned, alone)

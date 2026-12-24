@@ -132,6 +132,9 @@ def test_simulate_takes_the_kernel_and_its_arguments():
         ([0, 0], pulse.InvalidValueError, r"norm 0"),
         ([[2, 0], [0, 0]], pulse.InvalidValueError, r"trace.*2"),
         ([[0, 0], [0, 0]], pulse.InvalidValueError, r"trace.*0"),
+        ([[0.5, 0.2], [0.0, 0.5]], pulse.InvalidValueError, "Hermitian"),
+        ([[1.01, 0.0], [0.0, -0.01]], pulse.InvalidValueError, r"eigenvalue -0\.01;"),
+        ([[0.5, 0.51], [0.51, 0.5]], pulse.InvalidValueError, r"eigenvalue -0\.01;"),
     ],
 )
 def test_simulate_rejects_an_invalid_initial_state(initial_state, error, message):
@@ -144,11 +147,16 @@ def test_simulate_rejects_an_invalid_initial_state(initial_state, error, message
     [
         np.array([1.0, 1j]) / math.sqrt(2.0),
         np.outer(np.array([1.0, 1j]) / math.sqrt(2.0), np.array([1.0, -1j]) / math.sqrt(2.0)),
+        np.diag([0.5, 0.5]),
+        # An eigenvalue above -1e-3, as a simulation's own result can have.
+        np.diag([1.0005, -0.0005]),
     ],
 )
 def test_simulate_preserves_a_normalized_initial_state(initial_state):
     result = _run(_rabi(0.0), levels=2, initial_state=initial_state)
-    expected = np.outer(np.array([1.0, 1j]) / math.sqrt(2.0), np.array([1.0, -1j]) / math.sqrt(2.0))
+    expected = (
+        initial_state if initial_state.ndim == 2 else np.outer(initial_state, initial_state.conj())
+    )
     np.testing.assert_allclose(result.density_matrix, expected, atol=1e-12)
 
 
@@ -526,12 +534,12 @@ def test_a_levels_key_of_a_qudit_the_program_does_not_use_is_ignored():
     assert pulse.simulate(lowered, levels={2: 4}).dims == (3, 3)
 
 
-def test_simulate_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit():
+def test_the_process_map_takes_a_qudit_handle_and_refuses_an_unknown_qudit():
     lowered = on(_target(1), measure, Q[0])
     q0 = lowered.quantum_system.qudits[0]
-    assert pulse.simulate_map(lowered, levels={q0: 2}).levels == (2,)
+    assert pulse.simulate(lowered, levels={q0: 2})._process_map().levels == (2,)
     with pytest.raises(pulse.InvalidValueError, match="^levels names qudit 99, "):
-        pulse.simulate_map(lowered, levels={99: 2})
+        pulse.simulate(lowered, levels={99: 2})
 
 
 def test_levels_below_two_are_still_refused_as_values():
@@ -1047,3 +1055,50 @@ def test_simulation_result_and_branch_answers_docstring_examples():
 
     result = pulse.simulate(flip, qs.qudits[0])
     assert result.branches[1].answers("random_index") == [1]
+
+
+@pulse.kernel
+def _x_pulse(qudit):
+    drive(get_drive_line(qudit), gaussian(40 * pulse.ns, 0.1, 10 * pulse.ns))
+
+
+@pytest.mark.parametrize(
+    "option, close, meant, far, listed",
+    [
+        pytest.param("backend", "CPU", "cpu", "fpga", "'cpu' or 'gpu'", id="backend"),
+        pytest.param(
+            "integrator",
+            "RK4",
+            "rk4",
+            "euler",
+            "crank_nicolson, magnus, rk1, rk2 or rk4",
+            id="integrator",
+        ),
+        pytest.param(
+            "dephasing", "t2star", "t2_star", "t1", "'t2_star' or 't2_echo'", id="dephasing"
+        ),
+        pytest.param("branches", "sample", "sampled", "some", "'all' or 'sampled'", id="branches"),
+        pytest.param(
+            "readout",
+            "modell",  # codespell:ignore modell
+            "model",
+            "zzz",
+            "'ideal', 'model' or 'model_with_decay', or give",
+            id="readout",
+        ),
+    ],
+)
+def test_simulate_suggests_the_close_name_of_an_unknown_option(option, close, meant, far, listed):
+    """A name close to one simulate takes gets "did you mean", as compile(schedule=)
+    does; a name with nothing close keeps the list alone. Both stay InvalidValueError."""
+    qs = pulse.quantum_system("transmon_surface17")
+    extra = {"shots_count": 1} if option == "branches" else {}
+    with pytest.raises(
+        pulse.InvalidValueError,
+        match=rf"^unknown {option} {close!r}; did you mean {meant!r}\? choose {re.escape(listed)}",
+    ):
+        pulse.simulate(_x_pulse, qs.qudits[0], **{option: close}, **extra)
+    with pytest.raises(
+        pulse.InvalidValueError, match=rf"^unknown {option} {far!r}; choose {re.escape(listed)}"
+    ):
+        pulse.simulate(_x_pulse, qs.qudits[0], **{option: far}, **extra)

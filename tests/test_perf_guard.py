@@ -1082,6 +1082,31 @@ def test_the_uses_of_a_line_in_the_arms_of_nested_ifs_are_checked_in_linear_time
 
 
 @pytest.mark.scaling
+def test_the_values_measured_ifs_choose_are_lowered_in_linear_time():
+    # Each step drives at the amplitude an if on a readout chose: a select,
+    # whose drive is copied into the arms of an if on the readout.
+    def program(steps: int):
+        source = ["def kernel(q):", "    d = get_drive_line(q)", "    r = get_readout_line(q)"]
+        source += [
+            "    if readout(r, square(100, 0.05)):",
+            "        amp = 0.3",
+            "    else:",
+            "        amp = 0.1",
+            "    sync(d, r)",
+            "    drive(d, square(40, amp))",
+        ] * steps
+        namespace: dict[str, object] = {}
+        exec("\n".join(source) + "\n", namespace)
+        kernel = pulse.kernel(namespace["kernel"])
+        return lambda: pulse.compile(kernel).lower(Q[0])
+
+    # Eight times the steps: about 8x the time when linear, 64x when each
+    # select lowered looks over all those lowered before it.
+    seconds = native_seconds_each({n: program(n) for n in (500, 4000)}, ("lower_selects",))
+    assert seconds[4000] < seconds[500] * 8 * TOLERANCE, seconds
+
+
+@pytest.mark.scaling
 def test_rcp_takes_a_lane_in_logarithmic_time():
     def program(lanes: int):
         machine = ControlSystem(max_concurrent_drives=lanes)

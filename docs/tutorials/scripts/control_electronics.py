@@ -718,7 +718,7 @@ print(report)
 #   REFUSED answer_timeout: event 3 tests more than one measurement register
 #   REFUSED timeout_function: event 3 tests more than one measurement register
 #   REFUSED runtime: event 3 changes a tone at run time
-#   SKIP runtime_frequency: exceeds the controller's limits: line 0 (drive of qudit -1): the drive at 0 peaks at amplitude 2; the controller plays at most 1 (Controller.max_amplitude)
+#   SKIP runtime_frequency: exceeds the controller's limits: line 0 (drive of qudit -1): the drive at 172 peaks at amplitude 2; the controller plays at most 1 (Controller.max_amplitude)
 #   PASS shared_line
 #   PASS shared_drive_line_two_tones
 #   PASS shared_drive_line_one_tone

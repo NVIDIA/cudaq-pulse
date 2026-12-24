@@ -77,8 +77,9 @@ def in_an_arm(q0, q1, q2):
     m = readout(r, square(100, 0.05))
     if m:
         for _ in range(TRIPS):
-            drive(a, square(7, 0.1))
-            drive(b, square(11, 0.1))
+            # Gaussian: rounds of square drives this close would fuse.
+            drive(a, gaussian(7, 0.1, 2.0))
+            drive(b, gaussian(11, 0.1, 3.0))
     else:
         drive(get_drive_line(q2), square(200, 0.1))
 

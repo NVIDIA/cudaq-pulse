@@ -162,6 +162,25 @@ def test_an_idle_replacement_with_no_control_system_loads_no_control_systems(tmp
     assert _loaded(code, tmp_path, ("cudaq_pulse._system", "cudaq_pulse.classical._link")) == []
 
 
+def test_detail_and_shot_duration_of_a_plain_program_load_no_control_systems(tmp_path):
+    # Return delays (_acquire_offsets) are looked for only where a control
+    # system has been made: a plain program's detail() and shot_duration()
+    # import neither.
+    code = (
+        "import sys\nimport cudaq_pulse as p\n"
+        "@p.kernel\n"
+        "def k(q):\n"
+        "    r = get_readout_line(q)\n"
+        "    held = probe(r, square(100, 0.05))\n"
+        "    acquire(held, 10, (square(30, 1.0), square(30, 0.0)), "
+        "((0.0, 0.0, 0.002), (1.0, 0.0, 0.0)))\n"
+        "dev = p.quantum_system('transmon_surface17')\n"
+        "low = p.compile(k).lower(dev.qudits[0])\n"
+        "low.detail()\nlow.shot_duration()\n"
+    )
+    assert _loaded(code, tmp_path, ("cudaq_pulse._system", "cudaq_pulse._acquire_offsets")) == []
+
+
 def test_the_classical_call_helpers_load_neither_numpy_nor_ctypes(tmp_path):
     code = "import sys\nimport cudaq_pulse.runtime._calls\nimport cudaq_pulse.classical.wire\n"
     assert _loaded(code, tmp_path, ("numpy", "ctypes")) == []
@@ -790,7 +809,23 @@ _FIRST_COMPILE = {
     # (kernel/_classical.py, loaded there); a subclass's direct call is
     # refused in the branch for objects called; a custom() envelope's value
     # that is not a float is read in kernel/_emit_errors.py, loaded there.
-    "cudaq_pulse.kernel._emitter": 31_264,
+    # Less 153 nodes (31,264 -> 31,111): _made_in_if, which only
+    # kernel/_conditions.py and kernel/_kept.py call, is in _conditions.
+    # Less 9 nodes (31,111 -> 31,102): an if drops the channels its arms
+    # acquired through the tracer's channels (_branch_journal.JournalLines.
+    # drop_acquired), which keeps those of lines first fetched in arms for a
+    # fetch after the if (kernel/_arm_lines.py).
+    # And 15 nodes (31,102 -> 31,117): a name a kept loop's body binds to a
+    # value of a line made before the loop, which the body left as it was
+    # (fetched, never driven), is not carried through the loop
+    # (_stale_names): carried, it was a second value of the line, and the
+    # loops around used the one from before them. The test is one compare
+    # more for such a name only. And 25 nodes (31,117 -> 31,142): where two
+    # names a kept loop's body left hold one value of a line (``p = d``),
+    # the loop carries the line once (kernel/_line_names.py, loaded there):
+    # carried for each name, the line had two values in the loop. The test
+    # is one compare of two lengths a kept loop, after the names.
+    "cudaq_pulse.kernel._emitter": 31_142,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if
@@ -831,7 +866,10 @@ _FIRST_COMPILE = {
     # an if makes a dict, which tells the tracer to hand a line's first
     # fetch to kernel/_arm_lines.py from the first if on.
     # And 8 nodes (12,022 -> 12,030): the "mark" each if and loop region
-    # gets as it opens, an object a checkpoint's copy of the region keeps.
+    # gets as it opens, an object a checkpoint's copy of the region keeps;
+    # an if's is a list of where its record ends, for a line's fetch moved
+    # before it (kernel/_arm_lines.py), and a loop's an empty dict, within
+    # the same ceiling.
     "cudaq_pulse.kernel.packed_ir_builder": 12_030,
 }
 # The standard library's modules packed_ir_builder imports with it.

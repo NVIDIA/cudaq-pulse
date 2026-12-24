@@ -154,6 +154,50 @@ def test_late_answer_skips_the_second_readout():
     assert seen == [0]
 
 
+def test_a_late_blocking_answer_holds_back_the_lines_that_wait_for_it():
+    @pulse.classical(max_latency_ns=200, latency_mode="blocking", link="slow")
+    def decide(bits: pulse.Bits) -> bool:
+        return bool(bits[0])
+
+    @pulse.classical(max_latency_ns=200, link="fast")
+    def log(bits: pulse.Bits) -> bool:
+        return bool(bits[0])
+
+    @pulse.kernel
+    def blocking(q, other):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        flip = decide.submit([readout(r, square(300, 0.05))]).result()
+        sync(d, r)
+        if flip:
+            drive(d, square(40, 0.1))
+        sync(d, r)
+        log.submit([readout(r, square(300, 0.05))]).result()
+        log.submit([readout(get_readout_line(other), square(300, 0.05))]).result()
+
+    machine = ControlSystem(links={"slow": Link(), "fast": Link()})
+    low = pulse.compile(blocking, control_system=machine).lower(Q[0], Q[3])
+    clock = low.quantum_system.clock_ghz
+    static = sorted(c.submit_cycles / clock for c in low.classical_report())
+    in_time, late = (
+        emulation.emulate(
+            low,
+            transport={"slow": emulation.Transport(fixed_ns=delay_ns)},
+            outcomes=lambda q, _, rng: 1,
+            service_time="none",
+        )
+        for delay_ns in (0, 5000)
+    )
+    assert [c.submit_ns for c in in_time.calls[0]] == static
+    decided = late.calls[0][0]
+    excess = decided.latency_ns - decided.budget_ns
+    assert decided.function == "decide__1" and excess > 9000
+    # Only the lines that wait for the answer move, by how late it came.
+    shifted = [static[0], static[1], pytest.approx(static[2] + excess)]
+    assert [c.submit_ns for c in late.calls[0]] == shifted
+    assert late.ends_ns[0] == pytest.approx(in_time.ends_ns[0] + excess)
+
+
 def test_latency_includes_both_transfers_and_the_measured_service_time():
     class Timed(emulation.InProcess):
         def call(self, function, request):
@@ -170,6 +214,60 @@ def test_latency_includes_both_transfers_and_the_measured_service_time():
     assert measured.calls[0][0].latency_ns == transfer + 400
     assert skipped.calls[0][0].latency_ns == transfer
     assert measured.late_fraction == 1.0 and skipped.late_fraction == 0.0
+
+
+@pytest.mark.parametrize(
+    ("service_time", "error", "message"),
+    [
+        (
+            "Measured",
+            pulse.InvalidValueError,
+            "unknown service_time 'Measured'; did you mean 'measured'? choose 'measured' or 'none'",
+        ),
+        (
+            "wall",
+            pulse.InvalidValueError,
+            "unknown service_time 'wall'; choose 'measured' or 'none'",
+        ),
+        (
+            None,
+            pulse.InvalidTypeError,
+            "service_time must be 'measured' or 'none', got None",
+        ),
+    ],
+)
+def test_an_unknown_service_time_is_refused(service_time, error, message):
+    low = pulse.compile(feedback).lower(Q[0])
+    with pytest.raises(error) as raised:
+        emulation.emulate(low, service_time=service_time)
+    assert str(raised.value) == message
+
+
+def test_a_transport_takes_times():
+    transport = emulation.Transport(fixed_ns=1.5 * pulse.us, jitter_ns=300 * pulse.ns)
+    assert transport == emulation.Transport(fixed_ns=1500.0, jitter_ns=300.0)
+    low = pulse.compile(feedback).lower(Q[0])
+    timed = emulation.Transport(fixed_ns=200 * pulse.ns)
+    result = emulation.emulate(low, transport=timed, service_time="none", seed=1)
+    assert result.calls[0][0].latency_ns == 400
+
+
+@pytest.mark.parametrize("name", ["fixed_ns", "bytes_per_ns", "jitter_ns"])
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        (-1, pulse.InvalidValueError),
+        (math.nan, pulse.InvalidValueError),
+        (math.inf, pulse.InvalidValueError),
+        (True, pulse.InvalidTypeError),
+        ("5", pulse.InvalidTypeError),
+        (None, pulse.InvalidTypeError),
+    ],
+)
+def test_a_transport_refuses_what_is_not_a_finite_number(name, value, error):
+    with pytest.raises(error) as raised:
+        emulation.Transport(**{name: value})
+    assert str(raised.value) == f"Transport.{name} must be a finite number >= 0, got {value!r}"
 
 
 def test_a_transport_for_a_link_the_control_system_lacks_is_refused():
@@ -507,6 +605,20 @@ def test_an_answer_of_the_wrong_length_is_an_error():
     channel = emulation.InProcess([version], {"flip": lambda o: [0]})
     with pytest.raises(ValueError, match="flip__2 returned 1 bit; its result"):
         channel.call(version, wire.encode_request(version, [[1, 0]]))
+
+
+def test_a_list_int_answer_holds_whole_numbers():
+    @pulse.classical(max_latency_ns=0)
+    def pair(x: float) -> tuple[float, pulse.Length[list[int], 2]]:
+        return x, [1, 2]
+
+    answer = wire.encode_answer(pair, (0.5, [1.0, True]))
+    assert answer == wire.encode_answer(pair, (0.5, [1, 1]))
+    message = (
+        "pair returned a list with 2.5 in it as result 1; its result is pulse.Length[list[int], 2]"
+    )
+    with pytest.raises(pulse.InvalidTypeError, match=re.escape(message)):
+        wire.encode_answer(pair, (0.5, [1, 2.5]))
 
 
 class _Replayed:

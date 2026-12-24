@@ -1696,6 +1696,6 @@ def test_the_map_of_a_kernel_with_an_expectation_is_the_map_without_it():
         return n
 
     q = QUBIT.qudits[0]
-    with_it = pulse.simulate_map(taken, q, levels=2)
-    without = pulse.simulate_map(plain, q, levels=2)
+    with_it = pulse.simulate(taken, q, levels=2)._process_map()
+    without = pulse.simulate(plain, q, levels=2)._process_map()
     assert np.allclose(with_it.superoperator, without.superoperator, atol=1e-9)

@@ -567,7 +567,10 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
 Sweep the amplitude
 -------------------
 
-An experiment repeats the program over a range of amplitudes:
+An experiment repeats the program over a range of amplitudes. Give
+``pulse.simulate`` an array of amplitudes in place of one, and it simulates
+the program once per value, a sweep, and its result reads every value at
+once:
 
 .. tab-set::
    :sync-group: target
@@ -583,17 +586,22 @@ An experiment repeats the program over a range of amplitudes:
          import numpy as np
 
          amplitudes = np.linspace(0, 0.4, 41)
-         populations = []
-         for amplitude in amplitudes:
-             result = pulse.simulate(rabi, qubit, amplitude)
-             populations.append(result.level_population(1))
+         sweep = pulse.simulate(rabi, qubit, amplitudes)
+         populations = sweep.level_population(1)
 
+         print("members:", sweep.shape, "populations:", populations.shape)
          print("compilations:", rabi.cache_info().compiled)
+         best = np.argmax(populations)
+         print(f"largest: {populations[best]:.3f} at {amplitudes[best]:.2f}")
+         print(sweep[best])
 
       .. code-block:: text
          :class: output
 
+         members: (41,) populations: (41,)
          compilations: 1
+         largest: 0.963 at 0.16
+         <SimulationResult qudits (0,), dims (3,), 1 measurement, 3 branches, no records, 0.0 to 332.0 ns>
 
       .. themed-figure:: figures/rabi_sweep.svg
          :alt: Simulated excited-state population after the 32 ns Gaussian pulse, for drive amplitudes from 0 to 0.4, with a cosine fit. The population rises from 0.02 to 0.96; the fit puts the pi pulse at amplitude 0.165, and the population falls back near 0.33, a full turn.
@@ -614,12 +622,9 @@ An experiment repeats the program over a range of amplitudes:
       .. code-block:: python
 
          amplitudes = np.linspace(0, 1.5, 16) * amplitude
-         photons = []
-         for each in amplitudes:
-             levels = pulse.simulate(displace, storage, each).level_populations(
-                 storage
-             )
-             photons.append(np.dot(np.arange(len(levels)), levels))
+         sweep = pulse.simulate(displace, storage, amplitudes)
+         levels = sweep.level_populations(storage)  # one row per amplitude
+         photons = levels @ np.arange(levels.shape[1])
 
          print("compilations:", displace.cache_info().compiled)
          for each, mean in zip(amplitudes[::5], photons[::5]):
@@ -657,10 +662,8 @@ An experiment repeats the program over a range of amplitudes:
          import numpy as np
 
          amplitudes = np.linspace(0, 2, 21)
-         populations = []
-         for amplitude in amplitudes:
-             result = pulse.simulate(rabi, atom, amplitude)
-             populations.append(result.level_population(1))
+         sweep = pulse.simulate(rabi, atom, amplitudes)
+         populations = sweep.level_population(1)
 
          print("compilations:", rabi.cache_info().compiled)
          for amplitude, population in zip(amplitudes[::5], populations[::5]):
@@ -690,8 +693,14 @@ An experiment repeats the program over a range of amplitudes:
       π pulse at 1 and a full turn at 2.
 
 Because ``amplitude`` is annotated ``float``, it stays a parameter of the
-compiled program instead of being fixed into it. So all the simulations of
-a sweep share one compilation.
+compiled program instead of being fixed into it. So a sweep compiles the
+program once, binds each amplitude to it, and on the CPU evolves every
+member's state together, one integration step for all of them: each
+member's result is the one ``pulse.simulate(rabi, qubit, amplitude)``
+gives alone, in a fraction of the time a loop of those calls takes.
+``sweep[i]`` is member ``i``'s result, and two arrays sweep together, as
+NumPy broadcasts them: :ref:`simulation-sweeps` has the rules, a grid and
+what runs together.
 
 Take shots
 ----------

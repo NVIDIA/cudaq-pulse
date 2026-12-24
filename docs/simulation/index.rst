@@ -34,16 +34,16 @@ services (``classical.emulation.emulate``). Both take the program that a
 controller backend takes; see :doc:`../tutorials/control_electronics` for
 that path.
 
-Maps of a program
------------------
+Gate error, leakage and Pauli errors
+------------------------------------
 
-``pulse.simulate`` follows a program from one initial state.
-``pulse.simulate_map`` gives what one run of the program does to any state
-of its qudits: a ``KernelMap``. Reach for a map when the question is about
-the operation rather than one state: a gate's error against its ideal from
-one call, the population it leaks, the Pauli errors that follow it, two
-programs run one after the other, or the state after a run from any input.
-The kernel here is the calibrated X of ``transmon_surface17``:
+``pulse.simulate`` follows a program from one initial state. Its result
+also reads what one run of the program does to any state of its qudits:
+``gate_error(gate)``, ``leakage()`` and ``pauli_error(gate)``. Reach for
+them when the question is about the operation rather than one state: a
+gate's error against its ideal, the population it leaks, the Pauli errors
+that follow it. The kernel here is the calibrated X of
+``transmon_surface17``:
 
 .. code-block:: python
 
@@ -60,36 +60,34 @@ The kernel here is the calibrated X of ``transmon_surface17``:
 
    system = pulse.quantum_system("transmon_surface17")
    qubit = system.qudits[0]
-   x_map = pulse.simulate_map(x_gate, qubit)
-   print(x_map)
-   print(f"error {x_map.error(pulse.gates.X):.2e}, leakage {x_map.leakage():.2e}")
-   pauli = x_map.pauli_error(pulse.gates.X)
+   result = pulse.simulate(x_gate, qubit)
+   print(f"error {result.gate_error(pulse.gates.X):.2e}, leakage {result.leakage():.2e}")
+   pauli = result.pauli_error(pulse.gates.X)
    for label, p in pauli.items():
        print(f"{label}: {p:.2e}")
 
 .. code-block:: text
    :class: output
 
-   <KernelMap of qudits (0,) at levels (3,)>
    error 7.57e-04, leakage 1.45e-04
    X: 3.45e-04
    Y: 3.05e-04
    Z: 2.68e-04
 
-The map's figures read the computational subspace, levels 0 and 1 of each
-qudit; ``error`` and ``pauli_error`` take the ideal, a gate of
+They read the computational subspace, levels 0 and 1 of each qudit;
+``gate_error`` and ``pauli_error`` take the ideal, a gate of
 ``pulse.gates`` or a unitary on that subspace. ``leakage()`` is the mean
 population that leaves the subspace in one run, from its maximally mixed
-state. ``pauli_error(ideal)`` gives the probabilities of the Pauli errors
+state. ``pauli_error(gate)`` gives the probabilities of the Pauli errors
 that follow the ideal gate; with the identity's share, which is the process
-fidelity F_pro, they sum to 1 - L, L the leakage. ``error(ideal)`` is one
-minus the average gate fidelity F, with the leakage counted:
+fidelity F_pro, they sum to 1 - L, L the leakage. ``gate_error(gate)`` is
+one minus the average gate fidelity F, with the leakage counted:
 ``F = (d F_pro + 1 - L) / (d + 1)``, d = 2 for one qudit and 4 for two:
 
 .. code-block:: python
 
    d = 2
-   leakage = x_map.leakage()
+   leakage = result.leakage()
    process = 1 - leakage - sum(pauli.values())
    print(f"F_pro {process:.6f}, 1 - F {1 - (d * process + 1 - leakage) / (d + 1):.2e}")
 
@@ -98,76 +96,66 @@ minus the average gate fidelity F, with the leakage counted:
 
    F_pro 0.998937, 1 - F 7.57e-04
 
-``second @ first`` is the map of *first* then *second*, on the same qudits
-at the same levels. A map is seen from the program's tones, so the maps of
-kernels run one after the other compose to the map of the whole program:
-two X gates composed are the map of a kernel that drives both pulses, close
-to the identity.
+Over a sweep each reader gives an array, one entry per member: here the
+error of a Gaussian pulse against an X, for amplitudes around the π pulse
+of the kernel of :doc:`../getting_started`:
 
 .. code-block:: python
 
    @pulse.kernel
-   def two_x(qubit):
+   def flip(qubit, amplitude: float):
        drive_line = get_drive_line(qubit)
-       drive(drive_line, drive_line.get_calibration(pulse.gates.X))
-       drive(drive_line, drive_line.get_calibration(pulse.gates.X))
+       drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
 
 
-   composed = x_map @ x_map
-   whole = pulse.simulate_map(two_x, qubit)
-   print(f"composed {composed.error(np.eye(2)):.2e}, whole {whole.error(np.eye(2)):.2e}")
-
-.. code-block:: text
-   :class: output
-
-   composed 1.41e-03, whole 1.41e-03
-
-A map called on a state, a vector or a density matrix over every simulated
-level, gives the density matrix after the run. Its populations are those
-``simulate`` gives from the same state; its phases are seen from the tones,
-where ``simulate`` reports each qudit in its own reference:
-
-.. code-block:: python
-
-   ground = [1, 0, 0]
-   by_map = np.diag(x_map(ground)).real
-   by_simulate = pulse.simulate(x_gate, qubit, initial_state=ground).level_populations()
-   for name, populations in (("map", by_map), ("simulate", by_simulate)):
-       print(f"{name}: " + ", ".join(f"{p:.4f}" for p in populations))
+   amplitudes = np.linspace(0.15, 0.18, 7)
+   errors = pulse.simulate(flip, qubit, amplitudes).gate_error(pulse.gates.X)
+   best = np.argmin(errors)
+   print(f"lowest error {errors[best]:.2e} at amplitude {amplitudes[best]:.3f}")
+   assert errors.shape == amplitudes.shape
 
 .. code-block:: text
    :class: output
 
-   map: 0.0007, 0.9992, 0.0001
-   simulate: 0.0007, 0.9992, 0.0001
+   lowest error 3.20e-03 at amplitude 0.165
 
-What a map costs, and what it refuses:
+What the readers cost, and what they refuse:
 
-- ``simulate_map`` builds the map from ``simulate`` of the program from
-  L**2 states, L the levels of its qudits multiplied together: 9 states
-  for one transmon at three levels, 81 for two. On the CPU backend they
-  run together, stacked, in one ``simulate``: the program is lowered once
-  and each step acts on all of them. A program that measures, calls
-  functions or takes expectations, a model simulated by trajectories, and
-  the GPU backend run one ``simulate`` per state. ``levels``,
-  ``quantum_system``, ``backend``, ``dt_ns``, ``integrator`` and
-  ``dephasing`` mean what they mean for ``simulate``. Without ``dt_ns``,
-  each state takes the fixed default step, where ``simulate`` of a register
-  of more than 4 levels in all adapts it to the state's error: a column of
-  the map may differ from ``simulate`` of its state by about 1e-10.
-- A measurement inside the program is kept unread: the map is that of the
-  run averaged over its outcomes. Each state's simulation follows every
-  path of outcomes, so the cost doubles with each measured round of a loop.
+- ``simulate`` itself does no extra work for them. The first of the three
+  read on a result simulates the program again from L**2 states, L the
+  levels of its qudits multiplied together: 9 states for one transmon at
+  three levels, 81 for two. The result keeps what they give, so the other
+  readers, and the same one again, read it at no cost. The states run with
+  the options of the simulation that made the result (``levels``,
+  ``quantum_system``, ``backend``, ``dt_ns``, ``integrator``,
+  ``dephasing``, ``handlers``, ``readout``, ``latency_branching``). On the
+  CPU backend they run together, stacked, in one simulation: the program is
+  lowered once and each step acts on all of them. A program that measures,
+  calls functions or takes expectations, a model simulated by trajectories,
+  and the GPU backend run one simulation per state. Without ``dt_ns``, each
+  state takes the fixed default step, where ``simulate`` of a register of
+  more than 4 levels in all adapts it to the state's error: the readers may
+  differ from what states simulated one at a time give by about 1e-10.
+- A measurement inside the program is kept unread: they read the run
+  averaged over its outcomes. Each state's simulation follows every path
+  of outcomes, so the cost doubles with each measured round of a loop.
 - Each qudit's output is seen from the tone of the drive line that reaches
-  it, as that tone is at the end of the program. A program that changes the
-  tone on a branch of a measurement so that it ends differently on
-  different paths of outcomes, or sets it from a value known only at run
-  time, is refused with ``UnsupportedError`` before any simulation.
+  it, as that tone is at the end of the program: the phase the next pulse
+  on the tone sees, where ``density_matrix`` is in each qudit's own
+  reference. A program that changes the tone on a branch of a measurement
+  so that it ends differently on different paths of outcomes, or sets it
+  from a value known only at run time, is refused with ``UnsupportedError``
+  before any of the states is simulated, as is a result simulated with
+  ``t_end`` (the readers read a whole run), a post-selected result, and a
+  deep-copied or unpickled one, which hold no program to simulate. A result
+  that read them before it was copied or pickled keeps what they gave. A result
+  keeps only what it needs to simulate the call again (the program the
+  call shares with every other call, and the call's values), so results
+  kept in numbers keep no module each.
 
 :doc:`../targets/transmons/tutorials/coherence` reads the error of a gate
-from its map and shows a map's phases beside those ``simulate`` reports;
-:doc:`../api/simulation` is the reference of ``simulate_map`` and
-``KernelMap``.
+on a qubit whose frequency moved; :doc:`../api/simulation` is the reference
+of the readers.
 
 What is modeled
 ---------------
@@ -361,9 +349,8 @@ simulated system moves away from the frequency the program was compiled
 for, as a ``Drift`` does: an idle on a qudit 100 kHz away shows no phase in
 ``density_matrix``, while its tone has turned 0.628 rad against it in 1 µs.
 To measure a phase as the tone sees it, turn it onto a population with a
-pulse and read that, or take the program's map, ``pulse.simulate_map``:
-what one run does to any state, seen from the program's tones, with a
-gate's ``error``, ``leakage`` and ``pauli_error`` as its methods
+pulse and read that, or read the result's ``gate_error``, ``leakage``
+and ``pauli_error``, which see one run from the program's tones
 (:doc:`../targets/transmons/tutorials/coherence` shows both).
 
 ``result.postselect(keep)`` is the result over the branches the test
@@ -700,6 +687,178 @@ kernel and the same arguments and returns the result:
 
 :doc:`../tutorials/first_pulse_program` goes on from here: a sweep of the
 amplitude, shots, and the schedule drawn.
+
+.. _simulation-sweeps:
+
+Sweeps
+------
+
+An experiment repeats a program over a range of values. Give
+``pulse.simulate`` an array where the kernel takes a ``float``, and it
+simulates the program once per value: a sweep. The program compiles once,
+each member binds its own value, and the result reads every member at
+once:
+
+.. code-block:: python
+
+   import numpy as np
+
+   amplitudes = np.linspace(0, 0.4, 41)
+   sweep = pulse.simulate(rabi, qubit, amplitudes)
+   print(sweep)
+   print(sweep.level_population(1)[::8].round(3))
+   print(sweep[16])
+
+.. code-block:: text
+   :class: output
+
+   <SweepResult of 41 members, shape (41,), qudits (0,), dims (3,)>
+   [0.021 0.475 0.963 0.552 0.029 0.375]
+   <SimulationResult qudits (0,), dims (3,), 1 measurement, 3 branches, no records, 0.0 to 332.0 ns>
+
+What sweeps, and what stays fixed:
+
+- An argument sweeps when the kernel's parameter is annotated ``float``
+  and the argument is an array of one or more dimensions, or a list or a
+  tuple of numbers: a Python list given for a ``float`` parameter is a
+  sweep. A NumPy scalar or an array of no dimensions is one value. A
+  bool, ``None`` and a masked array are refused, as a bool is for a
+  ``float`` argument.
+- Every other argument is the same for every member: qudits, ints, other
+  scalars, and anything given to a parameter not annotated ``float`` or
+  ``list[float]``. The kernel is specialized on such a value, as without a
+  sweep, so an array given to an unannotated parameter is one value (a
+  waveform's samples, say), not a sweep: annotate the parameter ``float``
+  to sweep it.
+- To sweep a wait or a duration, take it as a ``float`` in nanoseconds
+  and multiply in the kernel: ``wait(line, wait_ns * pulse.ns)`` with
+  ``np.array([0.0, 2000.0, 5000.0])`` for ``wait_ns``. A list or an array
+  of times sweeps such a parameter too, each member taking its time in
+  nanoseconds: ``[1 * pulse.us, 2 * pulse.us]`` is the sweep of 1000.0
+  and 2000.0. A single time given for a ``float`` parameter is refused,
+  as without a sweep.
+- A ``list[float]`` parameter takes a list, a tuple or a 1-D array as one
+  value. To sweep it, give an array of two or more dimensions: its last
+  axis is each member's list, and its leading axes are the sweep's. A list
+  of lists is refused, with the error naming the parameter: give
+  ``np.array`` of it.
+- A module with run-time float parameters (``lowered.generic``) sweeps the
+  same way: ``pulse.simulate(lowered.generic, amplitudes)``.
+- Type checkers see the same from the argument types: ``pulse.simulate``
+  is overloaded on the kernel's parameters, so a call whose arguments
+  have their parameters' types is a ``SimulationResult``, and one that
+  gives an array, or a list or tuple of numbers, for a parameter of
+  another type is a ``SweepResult``. A type does not say how many
+  dimensions an array has, so two calls type as a ``SweepResult`` and
+  return a ``SimulationResult``: an array of no dimensions for a
+  ``float``, and a tuple or a 1-D array for a ``list[float]``. Give a
+  ``float`` (``float(x)``) or a list there, and the two agree.
+
+Several swept arguments broadcast together as NumPy broadcasts the
+arguments of a ufunc: arrays of one shape pair up member for member, and
+``np.meshgrid`` (or ``a[:, None]`` against ``b``) makes a grid. The sweep's
+shape is the shape they broadcast to, and every reader keeps it. A Rabi
+chevron sweeps the amplitude against the detuning of the drive's tone:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def chevron(qudit, amplitude: float, detuning_hz: float):
+       drive_line = get_drive_line(qudit)
+       shift_frequency(drive_line.tone, detuning_hz)
+       drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+
+   grid_amplitudes, grid_detunings = np.meshgrid(
+       np.linspace(0, 0.32, 5), np.linspace(-20e6, 20e6, 3), indexing="ij"
+   )
+   grid = pulse.simulate(chevron, qubit, grid_amplitudes, grid_detunings)
+   print(grid.shape)
+   print(grid.level_population(1).round(2))
+
+.. code-block:: text
+   :class: output
+
+   (5, 3)
+   [[0.02 0.02 0.02]
+    [0.21 0.48 0.22]
+    [0.34 0.97 0.43]
+    [0.09 0.56 0.23]
+    [0.08 0.03 0.02]]
+
+A row is an amplitude and a column a detuning: on resonance (the middle
+column) the amplitude of 0.16 is a π pulse, while 20 MHz away the same
+pulse moves less than half of the population.
+
+An array of lists sweeps a ``list[float]`` parameter, a row per member:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def pulse_pair(qudit, amplitudes: list[float]):
+       drive_line = get_drive_line(qudit)
+       for amplitude in amplitudes:
+           drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+
+   pairs = np.array([[0.08, 0.08], [0.16, 0.0], [0.16, 0.16]])
+   print(pulse.simulate(pulse_pair, qubit, pairs).level_population(1).round(3))
+
+.. code-block:: text
+   :class: output
+
+   [0.975 0.972 0.029]
+
+Two half pulses make one π pulse, and two π pulses a full turn.
+
+Shapes that do not broadcast raise ``InvalidValueError`` naming each swept
+parameter and its shape; an empty sweep, and values that are not real
+numbers, raise too.
+
+Reading a sweep. ``pulse.simulate`` returns a ``SweepResult``, whose
+``shape`` is the sweep's:
+
+- ``level_population(level, qudit)``, ``gate_error(gate)`` and
+  ``leakage()`` give an array of the sweep's shape;
+  ``level_populations(qudit)`` and ``density_matrix`` add their own axes
+  after it; ``pauli_error(gate)`` gives a dict of such arrays by label.
+- ``sweep[i]`` (``sweep[i, j]`` on a grid) is member ``i``'s
+  ``SimulationResult``, the one ``pulse.simulate`` gives for its values
+  alone; a slice is a sweep of the members it takes, and iterating goes
+  along the first axis.
+- Every other attribute or method of ``SimulationResult`` read on a sweep
+  gives the members' values over its shape: ``records`` with shots is an
+  array of the sweep's shape then each member's records. Each member draws
+  its shots from the ``seed`` as its simulation alone does.
+
+What runs together. On the CPU backend the members' states are stacked and
+evolve as one: each step of the integrator acts on every member at once,
+each with its own coefficients, stretches where no pulse is driven take one
+propagator for all of them, and members whose coefficients are equal share
+their work. The members go together up to the program's first measurement
+and then each goes on alone from its own state there, so it branches and
+draws its shots as its own simulation does. Each member's result is its
+simulation alone, to rounding.
+
+On a Linux x86-64 CI runner, a sweep of the kernel above took about a
+third of the time of a loop of ``pulse.simulate`` calls over 41
+amplitudes, and about a sixth of it over 401; 20 members of a Rabi pulse
+on two or three transmons with ``dt_ns=0.05`` took between a third and
+a half of the loop's time at dimensions 4 to 9, and 0.6 of it on three
+qutrits, dimension 27 (``benchmarks/simulation/sweep_batching.py
+--registers``). The ratio depends on the machine: on a macOS CI runner
+the registers past 4 levels took about as long as the loop.
+
+The members are simulated one by one, with the same
+results, where a simulation already runs its own way: the GPU backend
+(cuDensityMat evolves a batch of states under one operator, and the members'
+coefficients differ), a program that calls classical functions, a readout
+model, a program that takes expectations or holds a coupling line, a model
+simulated by trajectories, members whose values set a length, which
+schedules each member's program on its own, members whose programs hold
+different qudits, and a register of more than 4 levels simulated without
+``dt_ns``, whose steps adapt to each member's own state (with ``dt_ns``
+such members run together, as above).
 
 How simulation lowers a program
 -------------------------------

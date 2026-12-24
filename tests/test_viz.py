@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import sys
+import sysconfig
 from types import SimpleNamespace
 
 import cudaq_pulse as pulse
@@ -192,8 +193,40 @@ def test_save_schedule_writes_the_image_and_closes_its_figure(lowered, tmp_path)
     svg = tmp_path / "schedule.svg"
     viz.save_schedule(lowered, str(svg))
     assert "<svg" in svg.read_text()
+    # PDF output imports fontTools, which can enable the GIL on free-threaded builds.
+    if not sysconfig.get_config_var("Py_GIL_DISABLED"):
+        pdf = tmp_path / "schedule.pdf"
+        viz.save_schedule(lowered, pdf)
+        assert pdf.read_bytes().startswith(b"%PDF-")
+    extensionless = tmp_path / "schedule"
+    viz.save_schedule(lowered, extensionless)
+    assert (tmp_path / "schedule.png").is_file()
+    trailing_dot = tmp_path / "trailing-dot."
+    viz.save_schedule(lowered, trailing_dot)
+    assert (tmp_path / "trailing-dot.png").is_file()
     with pytest.raises(TypeError):
         viz.save_schedule(lowered, path, dpi=300)  # type: ignore[call-arg]
+
+
+def test_save_schedule_refuses_an_unsupported_extension_before_drawing(
+    lowered, tmp_path, monkeypatch
+):
+    path = tmp_path / "schedule.pgn"
+    before = plt.get_fignums()
+
+    def unexpected_draw(*args, **kwargs):
+        pytest.fail("save_schedule() drew the figure before checking the path extension")
+
+    monkeypatch.setattr(plt, "subplots", unexpected_draw)
+    with pytest.raises(
+        InvalidValueError,
+        match=r"save_schedule\(\):.*extension \.pgn, which is no format matplotlib writes",
+    ) as raised:
+        viz.save_schedule(lowered, path)
+
+    assert str(path) in str(raised.value)
+    assert not path.exists()
+    assert plt.get_fignums() == before
 
 
 def test_save_schedule_closes_its_figure_when_savefig_fails(lowered, tmp_path):
@@ -238,6 +271,24 @@ def test_timeline_takes_the_keywords_of_plot_schedule(lowered):
         lowered.timeline(dpi=100)  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         compiled.timeline(dpi=100)  # type: ignore[call-arg]
+
+
+def test_the_public_names_of_viz_are_its_two_functions(lowered, tmp_path):
+    public = ["plot_schedule", "save_schedule"]
+    assert [name for name in dir(viz) if not name.startswith("_")] == public
+    assert viz.__all__ == public
+    assert _bars(viz.plot_schedule(lowered).axes[0]) == _bars(lowered.timeline().axes[0])
+    viz.save_schedule(lowered, tmp_path / "schedule.png")
+    assert (tmp_path / "schedule.png").is_file()
+
+
+def test_viz_timeline_names_what_draws_a_program():
+    with pytest.raises(AttributeError, match="has no attribute 'timeline'") as raised:
+        viz.timeline  # noqa: B018
+    assert "program.timeline()" in str(raised.value)
+    assert "viz.plot_schedule(program)" in str(raised.value)
+    with pytest.raises(AttributeError, match="has no attribute 'no_such_name'$"):
+        viz.no_such_name  # noqa: B018
 
 
 @pytest.mark.parametrize("missing", ["matplotlib.patches", "matplotlib.pyplot"])

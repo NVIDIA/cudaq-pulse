@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import pickle
+import re
 
 import cudaq_pulse as pulse
 import pytest
@@ -1208,13 +1209,27 @@ def ef_before_the_if(q):
     drive(ef, square(16, 0.1))
 
 
-def test_a_named_line_fetched_again_after_the_if_that_first_fetched_it_is_refused():
-    """A named line first fetched in an arm of an if is that arm's own, as a
-    plain line is (tests/test_lines_fetched_in_arms.py)."""
-    with pytest.raises(
-        pulse.CompilationError,
-        match=r"get_drive_line\(\) fetches the drive line of this qudit again: the line was "
-        r"first fetched in an arm of an if",
-    ):
-        pulse.compile(ef_in_an_arm_then_again, quantum_system=QPU).lower(QPU.qudits[0])
+@pulse.kernel
+def ef_fetched_before_the_if(q):
+    m = readout(get_readout_line(q), square(64, 0.1))
+    get_drive_line(q, line="ef")
+    if m:
+        drive(get_drive_line(q, line="ef"), square(16, 0.1))
+    drive(get_drive_line(q, line="ef"), square(16, 0.1))
+
+
+def test_a_named_line_first_fetched_in_an_arm_is_fetched_before_the_if():
+    """As a plain line is (tests/test_lines_fetched_in_arms.py): the program
+    is the one that fetches the named line before the if."""
+
+    def program(kernel):
+        low = pulse.compile(kernel, quantum_system=QPU).lower(QPU.qudits[0])
+        return re.sub(r"^module @\w+", "module", low.mlir(), count=1)
+
+    assert program(ef_in_an_arm_then_again) == program(ef_fetched_before_the_if)
+    counts = [
+        pulse.compile(k, quantum_system=QPU).lower(QPU.qudits[0]).metrics.op_count
+        for k in (ef_in_an_arm_then_again, ef_fetched_before_the_if)
+    ]
+    assert counts[0] == counts[1]
     pulse.compile(ef_before_the_if, quantum_system=QPU).lower(QPU.qudits[0])

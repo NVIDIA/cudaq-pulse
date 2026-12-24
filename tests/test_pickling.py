@@ -527,6 +527,38 @@ def test_a_classical_function_pickles_by_the_name_it_was_declared_with():
     assert _round_trip(flip) is flip
 
 
+def _first(bits: pulse.Bits) -> pulse.Bits:
+    return [bits[0]]
+
+
+def _in_order(bits: pulse.Bits) -> pulse.Bits:
+    return sorted(bits)  # its result's length is read by running it
+
+
+def _any_set(bits: pulse.Length[pulse.Bits, 1]) -> pulse.Length[pulse.Bits, 1]:
+    return [int(any(bits))]
+
+
+@pytest.mark.parametrize("implementation", [_first, _in_order, _any_set])
+def test_a_program_unpickles_with_a_function_declared_in_the_call_form(implementation):
+    fix = pulse.classical(implementation, max_latency_ns=400)
+
+    @pulse.kernel
+    def corrected(q):
+        d = get_drive_line(q)
+        ro = get_readout_line(q)
+        m = readout(ro, square(100, 0.05))
+        sync(d, ro)
+        if fix.submit([m]).result()[0]:
+            drive(d, square(20, 0.3))
+
+    program = corrected.lower(Q[0])
+    back = _round_trip(program)
+    assert back.classical_report() == program.classical_report()
+    branches = pulse.simulate(back, initial_state=_PLUS, levels=2).branches
+    assert [b.answers(implementation.__name__) for b in branches] == [[[0]], [[1]]]
+
+
 # ── Programs ─────────────────────────────────────────────────────────────────
 
 

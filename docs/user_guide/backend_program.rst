@@ -58,6 +58,8 @@ program whose qudits are bound per call), or ``None`` when the controller
 states none for that qudit. The windows of one probe are one acquisition on that detector: it is
 held from the first window's start to the last window's end, gaps between
 windows included, and ``detector_recovery_cycles`` follows the last window.
+A window starts where ``window_start_cycles`` says: its readout line's
+``return_delay_ns`` for its qudit after its offset.
 The controller check refuses a readout or acquisition that starts while
 another holds the same detector.
 
@@ -71,7 +73,8 @@ another holds the same detector.
        weights sampled at sample midpoints."""
        for window in program.detail().acquisitions:
            weights = sample_waveform(window.weights, window.window_cycles, at=0.5)
-           # The start is the probe's start plus the offset.
+           # The start is the probe's start plus the offset, plus the
+           # return delay of the probe's qudit on its readout line.
            yield (
                window.probe.line,
                window.window_start_cycles,
@@ -158,8 +161,8 @@ another, lists each group's rounds in turn (see ``loop`` events below).
 A kernel with list or qudit parameters compiles once for every call, and
 its export says what each call binds: ``program_id`` is the same for every
 call of that compile, and ``symbols`` lists the call's values, each with
-its ``symbol``, ``kind`` and ``value``: a float parameter or element
-(``"float"``), a runtime qudit's slot (``"slot"``, ``s0``, the carrier
+its ``symbol``, ``kind`` and ``value``: a float parameter (``"float"``) or
+list element (``"vector"``), a runtime qudit's slot (``"slot"``, ``s0``, the carrier
 bound), and the native frequencies of the slot's lines (``"frequency"``):
 ``s0.f01``, the frequency its 0-1 drive tone plays at (its
 ``dressed_frequency_hz``, as above), for a drive line, and ``s0.f_ro``, the
@@ -167,7 +170,9 @@ bound), and the native frequencies of the slot's lines (``"frequency"``):
 line. Each event names in its ``symbols`` the slot of its line
 (``qudit``) and, by field (``frequency_hz``, ``phase_rad``,
 ``waveform``), the symbols its value depends on; a tone on a slot's line
-depends on that line's native frequency. Each event has:
+depends on that line's native frequency, and a detuned tone's phase on
+every float that sets the length of a wait, which can move the
+``start_cycles`` of any event. Each event has:
 
 ``index``, ``kind``
     Its position in ``events`` and one of ``"drive"``, ``"readout"``,
@@ -280,9 +285,19 @@ plays on another line earlier, where its previous drive or readout ends. A frequ
 after it so runs shifted through the wait, and the drives after it have
 the phase gained. The next drive or readout on
 its tone takes it in its ``frequency_hz`` and ``phase_rad``; in a loop, the
-next iteration's do. In a loop whose iterations do not play its tone, a
-change is at the start of each iteration, or, where it depends on
-readouts, once they complete. A change written after a wait whose length
+next iteration's do. A change in a kept loop has the place it has in the
+loop written out: where its tone and line are free or its readouts
+complete, at one time in every iteration where the loop plays nothing on
+its tone or line (``period_cycles`` 0 for that loop). So a tone whose
+frequency such a loop shifts gains the same phase by its next drive or
+readout, the loop kept or written out. In a program that changes no
+frequency and sets no phase, a phase shift in a loop whose iterations do
+not play its tone is at the start of each iteration instead, or, where it
+depends on readouts, once they complete: it does the same whenever it is
+made. So is a change whose line the loop moves without a pulse on its tone
+(a sync, or a branch that waits on it), one in a loop whose iterations
+each open a segment, and one held back to space an update bus. A
+change written after a wait whose length
 is an answer, or after an answer waited for as long as it takes, is no
 earlier than the segment that point opens starts, however early its tone
 and its line are free: the controller reaches it only then. So the time
@@ -478,8 +493,11 @@ complement and floats IEEE 754 binary64, rounded to nearest, ties to even.
 ``controller_cycles``
     A length of ``a`` program cycles in the controller's cycles, ``a *
     num / den``, with ``num``, ``den`` and ``timestep`` beside ``of`` (see
-    :ref:`Clocks <control-systems-clocks>`); the controller fails the run when ``a`` is
-    not a whole number of timesteps.
+    :ref:`Clocks <control-systems-clocks>`); the controller fails the run
+    when ``a`` is not a whole number of timesteps. A length from an answer
+    always is: the frontend writes its rounding up to a whole timestep of
+    the program, ``T`` cycles (a multiple of every line's timestep), into
+    ``a`` as ``mul(floor_div(add(n, T - 1), T), T)``.
 
 A frontend computes an integer answer used as a time in floats, so
 ``wait(d, n + 4)`` is ``to_int(add(add(to_float(n), 4), 0.5))``. Whether

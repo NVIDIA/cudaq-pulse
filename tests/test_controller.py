@@ -1240,7 +1240,9 @@ def test_float_arguments_are_exported_at_their_values():
 def test_mlir_past_the_pulse_level_needs_the_float_parameters_values(level):
     generic = pulse.compile(ramsey).lower(Q[0], 0.75).generic
     assert generic.parameters == ("phase",)
-    with pytest.raises(pulse.InvalidValueError, match="lower it with their values first"):
+    with pytest.raises(
+        pulse.InvalidValueError, match=r"give their values first, as in program\.bind"
+    ):
         generic.mlir(level)
 
 
@@ -1820,12 +1822,14 @@ def test_values_from_answers_are_exported_as_expressions():
     [shift] = first["frame_updates"]
     [phase] = second["frame_updates"]
     wait = next(e for e in events if e["kind"] == "wait")
-    # Each change is where the program makes it on its tone's line: the
-    # shot's start, then the end of the wait before it.
+    # Each change is where the program makes it on its tone's line, once its
+    # value is in: where the answer is in, then the end of the wait before it.
+    answered_at = next(e for e in events if e["kind"] == "answer")["start_cycles"]
+    assert answered_at > 0
     assert shift == {
         "id": shift["id"],
         "op": "shift_frequency",
-        "start_cycles": 0,
+        "start_cycles": answered_at,
         "value": {"answer": answer, "result": 1},
         "conditions": [],
     }
@@ -2163,3 +2167,17 @@ def test_the_detail_records_are_importable_from_compiler():
         _detail.Acquisition,
     )
     assert inspect.signature(pulse.ScheduledKernel.detail).return_annotation == "Detail"
+
+
+def test_a_module_with_float_parameters_names_bind_where_it_cannot_go_on():
+    # The export, detail and mlir of the module with its float parameters
+    # open name the fix that works on the module itself: bind its values.
+    generic = pulse.compile(ramsey).lower(Q[0], 0.75).generic
+    expected = (
+        r"^the module has float parameters \(phase\); give their values first, as in "
+        r"program\.bind\(\[0\.5\]\), or lower the kernel with them$"
+    )
+    for call in (generic.export_to_controller, generic.detail, lambda: generic.mlir("qop")):
+        with pytest.raises(pulse.InvalidValueError, match=expected):
+            call()
+    assert generic.bind([0.75]).export_to_controller()["events"]

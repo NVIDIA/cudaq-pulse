@@ -90,6 +90,17 @@ def test_header_with_a_comment_ends_the_table_before_it(tmp_path):
 
 
 @pytest.mark.parametrize("tool,key", [("mypy", "plugins"), ("ruff", "builtins")])
+def test_pyproject_list_with_a_bracket_in_a_string_or_comment(tmp_path, tool, key):
+    path = tmp_path / "pyproject.toml"
+    path.write_text(f'[tool.{tool}]\n{key} = [\n    "a]",  # see [docs]\n]\nline-length = 100\n')
+    code, out = setup(tmp_path, "--yes")
+    assert code == 0, out
+    data = tomllib.loads(path.read_text())
+    assert data["tool"][tool][key] == ["a]", *([PLUGIN] if tool == "mypy" else OPS)]
+    assert data["tool"][tool]["line-length"] == 100
+
+
+@pytest.mark.parametrize("tool,key", [("mypy", "plugins"), ("ruff", "builtins")])
 def test_pyproject_table_without_a_header_is_reported(tmp_path, tool, key):
     text = f'tool.{tool}.{key} = ["mine"]\n'
     (tmp_path / "pyproject.toml").write_text(text)

@@ -7,19 +7,22 @@ compiled experiment with the Lindblad dissipators of the quantum system's T1 and
 and the qubit's thermal population, on the CPU. The T1 sweep is simulated
 and compared with the exponential decay T1 predicts; the Ramsey and echo
 experiments are simulated over a sweep of waits, with the qubit's T2* and
-T2 echo in their headings.
+T2 echo in their headings. Each sweep is one call: the wait is a ``float``
+parameter in nanoseconds, and an array of waits simulates one member per
+wait.
 """
 
 import math
 
 import cudaq_pulse as pulse
+import numpy as np
 
 
 @pulse.kernel
-def t1_experiment(qudit, wait_time, x_duration, x_sigma, drag_beta, pi_amp, readout_duration):
+def t1_experiment(qudit, wait_ns: float, x_duration, x_sigma, drag_beta, pi_amp, readout_duration):
     """T1 measurement: X pulse -> wait -> readout.
 
-    The wait duration is parameterized to sweep T1 decay.
+    The wait, in nanoseconds, is a float parameter to sweep T1 decay.
     """
     drive_line = get_drive_line(qudit)
     readout_line = get_readout_line(qudit)
@@ -27,14 +30,14 @@ def t1_experiment(qudit, wait_time, x_duration, x_sigma, drag_beta, pi_amp, read
     x_pulse = drag(x_duration, pi_amp, x_sigma, drag_beta)
     drive(drive_line, x_pulse)
 
-    wait(drive_line, wait_time)
+    wait(drive_line, wait_ns * pulse.ns)
 
     sync(drive_line, readout_line)
     readout(readout_line, square(readout_duration, 0.05))
 
 
 @pulse.kernel
-def t2_ramsey(qudit, tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_duration):
+def t2_ramsey(qudit, tau_ns: float, x_duration, x_sigma, drag_beta, half_pi_amp, readout_duration):
     """T2* (Ramsey) measurement: pi/2 -> tau -> pi/2 -> readout."""
     drive_line = get_drive_line(qudit)
     readout_line = get_readout_line(qudit)
@@ -42,7 +45,7 @@ def t2_ramsey(qudit, tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_d
     half_pi = drag(x_duration, half_pi_amp, x_sigma, drag_beta)
 
     drive(drive_line, half_pi)
-    wait(drive_line, tau)
+    wait(drive_line, tau_ns * pulse.ns)
     drive(drive_line, half_pi)
 
     sync(drive_line, readout_line)
@@ -50,14 +53,16 @@ def t2_ramsey(qudit, tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_d
 
 
 @pulse.kernel
-def t2_echo(qudit, tau, x_duration, x_sigma, drag_beta, pi_amp, half_pi_amp, readout_duration):
+def t2_echo(
+    qudit, tau_ns: float, x_duration, x_sigma, drag_beta, pi_amp, half_pi_amp, readout_duration
+):
     """T2 (Hahn echo) measurement: pi/2 -> tau/2 -> pi -> tau/2 -> pi/2 -> readout."""
     drive_line = get_drive_line(qudit)
     readout_line = get_readout_line(qudit)
 
     half_pi = drag(x_duration, half_pi_amp, x_sigma, drag_beta)
     pi_pulse = drag(x_duration, pi_amp, x_sigma, drag_beta)
-    half_tau = tau / 2
+    half_tau = tau_ns / 2 * pulse.ns
 
     drive(drive_line, half_pi)
     wait(drive_line, half_tau)
@@ -85,22 +90,21 @@ if __name__ == "__main__":
 
     print(f"=== T1 experiment on {spec.label} (T1 = {spec.t1_us:.1f} us), CPU simulation ===")
     t1 = pulse.compile(t1_experiment, quantum_system=qs)
+    waits_ns = np.array([0.0, 2000.0, 5000.0, 10000.0])
+    # A 0.25 ns step (two per clock cycle) resolves these pulses and the
+    # third level's anharmonicity, and keeps the long waits fast.
+    decays = pulse.simulate(
+        t1, qudit, waits_ns, x_duration, x_sigma, drag_beta, pi_amp, readout_duration, dt_ns=0.25
+    )
     first = None
-    for wait_time in [0 * pulse.ns, 2 * pulse.us, 5 * pulse.us, 10 * pulse.us]:
-        # A 0.25 ns step (two per clock cycle) resolves these pulses and the
-        # third level's anharmonicity, and keeps the long waits fast.
-        scheduled = t1.lower(
-            qudit, wait_time, x_duration, x_sigma, drag_beta, pi_amp, readout_duration
-        )
-        result = pulse.simulate(scheduled, dt_ns=0.25)
-        p1 = result.level_population(1)
+    for wait_ns, result, p1 in zip(waits_ns, decays, decays.level_population(1), strict=True):
         readout_ns = result.measurements[0].start_ns
         if first is None:
             first = (readout_ns, p1)
         p0 = spec.thermal_population
         expected = p0 + (first[1] - p0) * math.exp(-(readout_ns - first[0]) / t1_ns)
         print(
-            f"  wait={wait_time / pulse.ns * qs.clock_ghz:6.0f} clock cycles: P(1) = {p1:.3f}"
+            f"  wait={wait_ns * qs.clock_ghz:6.0f} clock cycles: P(1) = {p1:.3f}"
             f"  (T1 decay predicts {expected:.3f})"
         )
         assert abs(p1 - expected) < 0.01, (
@@ -108,22 +112,29 @@ if __name__ == "__main__":
             f"towards the thermal population at T1 = {spec.t1_us:.1f} us, {expected:.3f}"
         )
 
-    taus = [0 * pulse.ns, 250 * pulse.ns, 1 * pulse.us, 4 * pulse.us, 10 * pulse.us]
+    taus_ns = np.array([0.0, 250.0, 1000.0, 4000.0, 10000.0])
 
     # The two half-pi pulses add up to a pi pulse, so the qubit ends near
     # |1>; dephasing during tau draws it towards 0.5.
     print(f"\n=== T2* Ramsey on {spec.label} (T2* = {spec.t2_star_us:.1f} us), CPU simulation ===")
     ramsey = pulse.compile(t2_ramsey, quantum_system=qs)
+    fringes = pulse.simulate(
+        ramsey,
+        qudit,
+        taus_ns,
+        x_duration,
+        x_sigma,
+        drag_beta,
+        half_pi_amp,
+        readout_duration,
+        dt_ns=0.25,
+    )
     previous = 1.0
-    for tau in taus:
-        scheduled = ramsey.lower(
-            qudit, tau, x_duration, x_sigma, drag_beta, half_pi_amp, readout_duration
-        )
-        p1 = pulse.simulate(scheduled, dt_ns=0.25).level_population(1)
-        print(f"  tau={tau / pulse.ns:6.0f} ns: P(1) = {p1:.3f}")
+    for tau_ns, p1 in zip(taus_ns, fringes.level_population(1), strict=True):
+        print(f"  tau={tau_ns:6.0f} ns: P(1) = {p1:.3f}")
         assert 0.5 < p1 <= previous, (
             f"Ramsey: dephasing should draw P(1) from near 1 down towards 0.5 as tau grows, "
-            f"got {p1:.3f} at tau = {tau / pulse.ns:.0f} ns after {previous:.3f}"
+            f"got {p1:.3f} at tau = {tau_ns:.0f} ns after {previous:.3f}"
         )
         previous = p1
 
@@ -131,16 +142,24 @@ if __name__ == "__main__":
     # |0>; what dephasing the echo does not undo draws it towards 0.5.
     print(f"\n=== T2 echo on {spec.label} (T2 echo = {spec.t2_echo_us:.1f} us), CPU simulation ===")
     echo = pulse.compile(t2_echo, quantum_system=qs)
+    echoes = pulse.simulate(
+        echo,
+        qudit,
+        taus_ns,
+        x_duration,
+        x_sigma,
+        drag_beta,
+        pi_amp,
+        half_pi_amp,
+        readout_duration,
+        dt_ns=0.25,
+    )
     previous = 0.0
-    for tau in taus:
-        scheduled = echo.lower(
-            qudit, tau, x_duration, x_sigma, drag_beta, pi_amp, half_pi_amp, readout_duration
-        )
-        p1 = pulse.simulate(scheduled, dt_ns=0.25).level_population(1)
-        print(f"  tau={tau / pulse.ns:6.0f} ns: P(1) = {p1:.3f}")
+    for tau_ns, p1 in zip(taus_ns, echoes.level_population(1), strict=True):
+        print(f"  tau={tau_ns:6.0f} ns: P(1) = {p1:.3f}")
         assert previous <= p1 < 0.5, (
             f"echo: what dephasing the echo does not undo should draw P(1) from near 0 up "
-            f"towards 0.5 as tau grows, got {p1:.3f} at tau = {tau / pulse.ns:.0f} ns "
+            f"towards 0.5 as tau grows, got {p1:.3f} at tau = {tau_ns:.0f} ns "
             f"after {previous:.3f}"
         )
         previous = p1

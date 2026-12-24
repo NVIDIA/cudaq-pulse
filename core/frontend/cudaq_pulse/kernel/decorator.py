@@ -50,7 +50,9 @@ def kernel[**P](
 
     Calling the kernel compiles it on first use and runs it on the quantum system of
     its qudit handles, returning what the kernel returns. Parameters annotated
-    ``float`` stay symbolic in the compiled module; the kernel is
+    ``float``, ``list[float]``, ``Qudit`` or ``Register``, and ``*qudits: Qudit``,
+    are function arguments of the compiled module,
+    which is compiled once for each length of a list or register; the kernel is
     specialized on every other parameter, and up to *cache_size*
     specializations are kept (``CUDAQ_PULSE_CACHE_SIZE``, 32 by default).
 

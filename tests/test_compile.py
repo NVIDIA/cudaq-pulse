@@ -368,8 +368,8 @@ def test_a_call_placed_on_another_qudit_without_its_value_names_it():
 @pytest.mark.parametrize(
     ("values", "message"),
     [
-        ([], r"got 0 values for 1 float parameters \(tau\); missing the value of 'tau'"),
-        ([100.0, 200.0], r"got 2 values for 1 float parameters \(tau\); 1 more than it has"),
+        ([], r"got 0 values for 1 float parameter \(tau\); missing the value of 'tau'"),
+        ([100.0, 200.0], r"got 2 values for 1 float parameter \(tau\); 1 more than it has"),
     ],
 )
 def test_a_call_placed_on_another_qudit_names_the_values_it_lacks(values, message):

@@ -3,20 +3,21 @@
 """The map of a kernel: what one run does to any state, seen from the
 program's tones.
 
-``pulse.simulate_map(program)`` simulates the program from a basis of
-states and their pairwise superpositions of every simulated level and
-returns the linear map they make, a ``KernelMap``. ``simulate`` reports a
-state in each simulated qudit's own reference, which turns at the qudit's
-frequency in the simulated system; the map turns its output into the
-reference of the program's tones instead: each qudit's drive tone at the
-end of the program, its frequency and the phase changes the program made
-to it. So a qudit that the simulated system moves away from its tone shows
-the phase it gathers against that tone, which is what a gate's next pulse
-sees, and the maps of kernels run one after the other compose to the map
-of the whole.
+``SimulationResult.gate_error``, ``leakage`` and ``pauli_error`` read the
+map of the program a result simulated: ``result_map`` simulates the
+program from a basis of states and their pairwise superpositions of every
+simulated level, with the options of that simulation, and returns the
+linear map they make, a ``KernelMap``. ``simulate`` reports a state in each
+simulated qudit's own reference, which turns at the qudit's frequency in
+the simulated system; the map turns its output into the reference of the
+program's tones instead: each qudit's drive tone at the end of the program,
+its frequency and the phase changes the program made to it. So a qudit that
+the simulated system moves away from its tone shows the phase it gathers
+against that tone, which is what a gate's next pulse sees, and the maps of
+kernels run one after the other compose to the map of the whole.
 
 Its figures read the computational subspace (levels 0 and 1 of each
-qudit): ``error(ideal)``, ``leakage()`` and ``pauli_error(ideal)``.
+qudit): ``gate_error(ideal)``, ``leakage()`` and ``pauli_error(ideal)``.
 """
 
 from __future__ import annotations
@@ -34,9 +35,11 @@ from .._errors import (
     InvalidValueError,
     PulseError,
     UnsupportedError,
+    _count,
     _hide,
     _short_traceback,
 )
+from ._state import _checked_state
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -45,9 +48,9 @@ if TYPE_CHECKING:
     from .._units import Time
     from ..compiler import ScheduledKernel
 
-__all__ = ["KernelMap", "simulate_map"]
+__all__: list[str] = []
 
-# The states simulate_map evolves together, and what one step of the stepper
+# The states a map evolves together, and what one step of the stepper
 # forms from them, take at most this many bytes: about what a core's cache
 # holds, past which a batch's array operations wait on memory (81 levels in
 # batches of 26 took 1.35 times as long as one at a time). What a step forms
@@ -100,7 +103,7 @@ _GATES: dict[str, Callable[[], npt.NDArray[np.complex128]]] = {
 
 class KernelMap:
     """What one run of a program does to any state of its qudits, seen from
-    the program's tones (``pulse.simulate_map`` makes one).
+    the program's tones (``result_map`` makes one).
 
     ``qudits`` are the program's qudits, the first the least significant
     digit of a state, as in ``SimulationResult.density_matrix``, and
@@ -110,24 +113,19 @@ class KernelMap:
     a state (a vector or a density matrix) to give the state after the run,
     and ``second @ first`` is the map of *first* then *second*.
 
-    ``error(ideal)``, ``leakage()`` and ``pauli_error(ideal)`` read the
+    ``gate_error(ideal)``, ``leakage()`` and ``pauli_error(ideal)`` read the
     computational subspace, levels 0 and 1 of each qudit; *ideal* is a
     unitary on it or a gate of ``pulse.gates`` (``X``, ``X90``, ``Y``,
     ``Y90``, ``Z``, ``S``, ``T`` on one qudit, ``CZ`` on two).
 
-    Example::
+    Example (``result._process_map()`` is the map a result's process
+    readers read)::
 
-        @pulse.kernel
-        def x_gate(qubit):
-            drive_line = get_drive_line(qubit)
-            drive(drive_line, drive_line.get_calibration(pulse.gates.X))
-
-        system = pulse.quantum_system("transmon_surface17")
-        x_map = pulse.simulate_map(x_gate, system.qudits[0])
+        x_map = pulse.simulate(x_gate, system.qudits[0])._process_map()
         x_map.qudits, x_map.levels  # ((0,), (3,))
         x_map([1, 0, 0])  # the 3 x 3 density matrix after one X from level 0
         twice = x_map @ x_map  # the map of two X gates in a row
-        twice.error(np.eye(2))  # its error against the identity
+        twice.gate_error(np.eye(2))  # its error against the identity
     """
 
     __slots__ = ("_superoperator", "levels", "qudits")
@@ -162,14 +160,10 @@ class KernelMap:
     def __call__(self, state: npt.ArrayLike) -> npt.NDArray[np.complex128]:
         """The density matrix after the run, from *state* (a vector or a
         density matrix over every simulated level)."""
-        rho = np.asarray(state, dtype=complex)
         dim = math.prod(self.levels)
-        if rho.shape == (dim,):
+        rho = _checked_state(state, dim, "the state the map acts on")
+        if rho.ndim == 1:
             rho = np.outer(rho, rho.conj())
-        if rho.shape != (dim, dim):
-            raise InvalidValueError(
-                f"the map acts on states of dimension {dim}, got shape {rho.shape}"
-            )
         after: npt.NDArray[np.complex128] = (self._superoperator @ rho.reshape(-1)).reshape(
             dim, dim
         )
@@ -226,14 +220,14 @@ class KernelMap:
             matrix = np.asarray(ideal, dtype=complex)
         if matrix.shape != (d, d):
             raise InvalidValueError(
-                f"the map is on {len(self.levels)} qudit(s): its ideal gate is {d} x {d}, "
+                f"the map is on {_count(len(self.levels), 'qudit')}: its ideal gate is {d} x {d}, "
                 f"got {ideal!r} of shape {matrix.shape}"
             )
         if not np.allclose(matrix.conj().T @ matrix, np.eye(d), atol=1e-9):
             raise InvalidValueError(f"the ideal gate is not unitary: {ideal!r}")
         return matrix
 
-    def error(self, ideal: Any) -> float:
+    def gate_error(self, ideal: Any) -> float:
         """1 - the average gate fidelity of the run against *ideal* on the
         computational subspace, leakage counted: ``F = (d F_pro + 1 - L) /
         (d + 1)``, ``F_pro`` the process fidelity and ``L`` the leakage."""
@@ -289,13 +283,13 @@ _PATHS = 1024
 
 _RUN_TIME = (
     "the program sets the tone of qudit {}'s drive line to a value known only at run time, "
-    "so its tone at the end is not known; simulate_map takes programs whose tones are known "
-    "when they compile"
+    "so its tone at the end is not known; gate_error, leakage and pauli_error read programs "
+    "whose tones are known when they compile"
 )
 _BRANCH = (
     "the program changes the tone of qudit {}'s drive line on a branch of a measurement, so "
-    "its tone at the end depends on the outcomes; simulate_map takes programs whose tones end "
-    "one way"
+    "its tone at the end depends on the outcomes; gate_error, leakage and pauli_error read "
+    "programs whose tones end one way"
 )
 
 
@@ -313,8 +307,8 @@ def _outcome_paths(module: Any) -> list[list[list[int]]]:
         if len(done) + len(waiting) + 2 > _PATHS:
             raise UnsupportedError(
                 f"the program has more than {_PATHS} paths of measurement outcomes, more than "
-                "simulate_map walks to check that its drive lines' tones end one way, and a tone "
-                "change of one of those lines lies where an outcome decides"
+                "gate_error, leakage and pauli_error walk to check that its drive lines' tones "
+                "end one way, and a tone change of one of those lines lies where an outcome decides"
             )
         index, iteration = found[0], found[1]
         waiting.extend(entries + [[index, *iteration, k]] for k in (1, 0))
@@ -470,81 +464,66 @@ def _reference_turns(lowered: ScheduledKernel, simulated: Any, duration_ns: floa
     return turns
 
 
-def simulate_map(
-    program: Any,
-    /,
-    *args: Any,
+def result_map(result: Any) -> KernelMap:
+    """The map of one run of the program *result* simulated, with the
+    options it was simulated with (``simulate._ORIGIN_OPTIONS``)."""
+    from .simulate import _ORIGIN_OPTIONS, _Origin
+
+    origin = result._origin
+    if origin.__class__ is not _Origin or not origin:
+        raise UnsupportedError(
+            "this result holds no program to read gate_error, leakage or pauli_error from: a "
+            "post-selected, deep-copied or unpickled result keeps none (a map read before "
+            "it was copied or pickled is kept); read them on the result simulate returned"
+        )
+    program, values, t_end, *options = origin
+    if t_end is not None:
+        raise UnsupportedError(
+            "gate_error, leakage and pauli_error read one whole run of the program, and this "
+            "result was simulated up to t_end; read them on a result simulated without t_end"
+        )
+    # The call again: its module without values bound to its values (the
+    # same program, scheduled again where they set lengths), or the call.
+    lowered = program if values is None else program.bind(values)
+    return kernel_map(lowered, **dict(zip(_ORIGIN_OPTIONS, options, strict=True)))
+
+
+def kernel_map(
+    lowered: ScheduledKernel,
+    *,
     levels: int | dict[int, int] | None = None,
     quantum_system: Any = None,
     backend: str = "cpu",
     dt_ns: float | Time | None = None,
     integrator: str = "rk4",
     dephasing: str = "t2_star",
+    handlers: Any = None,
+    readout: Any = "ideal",
+    latency_branching: bool = False,
 ) -> KernelMap:
-    """The map of one run of *program*, seen from its tones (see
-    ``KernelMap``).
+    """The map of one run of *lowered*, the module of one call, seen from
+    its tones (see ``KernelMap``), with the options of ``simulate``.
 
-    *program* and *args* are what ``simulate`` takes, and ``levels``,
-    ``quantum_system``, ``backend``, ``dt_ns``, ``integrator`` and
-    ``dephasing`` mean what they mean there. The map is built from
-    ``simulate`` of the program from L**2 states, L the levels of its
-    qudits multiplied together (9 for one transmon at three levels, 81 for
-    two). On the CPU backend they run together, stacked, in one
-    ``simulate``; a program that measures, calls functions or takes
-    expectations, a model simulated by trajectories, and the GPU backend
-    run one ``simulate`` per state. A measurement inside the program is
-    kept unread: the map is that of the run averaged over its outcomes.
-    Each state's simulation follows every path of outcomes, so the cost
-    doubles with each measured round of a loop: twenty rounds take about an
-    hour.
-
-    Each qudit's output is seen from the tone of the drive line that
-    reaches it (a broadcast line reaches every qudit it names) as it is at
-    the end of the program; the tone of a coupling line is no qudit's
-    reference. That tone must end one way: a program that
-    changes it on a branch of a measurement so that it ends differently on
-    different paths of outcomes, or sets it from a value known only at run
-    time, is refused with ``UnsupportedError``, as is one that changes it on
-    a branch when its measurements have more than 1024 paths of outcomes.
-
-    Example::
-
-        @pulse.kernel
-        def x_gate(qubit):
-            drive_line = get_drive_line(qubit)
-            drive(drive_line, drive_line.get_calibration(pulse.gates.X))
-
-        system = pulse.quantum_system("transmon_surface17")
-        x_map = pulse.simulate_map(x_gate, system.qudits[0])  # from 9 states
-        x_map.error(pulse.gates.X)  # 1 - the average gate fidelity, leakage counted
-        x_map.leakage()  # the population that leaves levels 0 and 1
-        x_map.pauli_error(pulse.gates.X)  # {"X": ..., "Y": ..., "Z": ...}
-    """
-    from ..compiler import ScheduledKernel
+    The map is built from ``simulate`` of the program from L**2 states, L
+    the levels of its qudits multiplied together. On the CPU backend they
+    run together, stacked, in one ``simulate``; a program that measures,
+    calls functions or takes expectations, a model simulated by
+    trajectories, and the GPU backend run one ``simulate`` per state. A
+    measurement inside the program is kept unread: the map is that of the
+    run averaged over its outcomes. Each qudit's output is seen from the
+    tone of the drive line that reaches it as it is at the end of the
+    program; a program whose tone does not end one way is refused with
+    ``UnsupportedError`` before any simulation."""
     from .simulate import (
         _FIXED_STEPS,
         _Batch,
         _batch_refused,
-        _check_backend_options,
         _UnbatchedError,
         simulate,
     )
 
     # An error leaves with the caller's own lines.
     try:
-        # Before the program is lowered and simulated.
-        _check_backend_options(backend, integrator, dephasing)
-        if isinstance(program, ScheduledKernel):
-            lowered = program.bind(args) if args else program
-        else:
-            from ..kernel._kernel import CompiledKernel, Kernel
-
-            if not isinstance(program, (Kernel, CompiledKernel)):
-                raise InvalidTypeError(
-                    "simulate_map() expects a kernel and its arguments, or the module of one "
-                    f"call, as simulate() does; got {type(program).__name__}"
-                )
-            lowered = program.lower(*args)
         options: dict[str, Any] = {
             "levels": levels,
             "quantum_system": quantum_system,
@@ -552,6 +531,9 @@ def simulate_map(
             "dt_ns": dt_ns,
             "integrator": integrator,
             "dephasing": dephasing,
+            "handlers": handlers,
+            "readout": readout,
+            "latency_branching": latency_branching,
         }
 
         def run(state: Any) -> Any:

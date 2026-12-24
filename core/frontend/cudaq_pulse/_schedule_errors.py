@@ -153,6 +153,115 @@ def _call_sites(
     return found, whole
 
 
+# A loop whose tone changes, made once their answers are in, cross the free
+# time of their line with no block of rounds that repeats.
+_CROSSING = re.compile(
+    r"^the (?P<kind>shift_frequency|set_frequency|shift_phase|set_phase)"
+    r"(?: of an answer of @(?P<symbol>\S+))?"
+    r"(?P<loops>(?: in a loop (?:of \d+ rounds|whose rounds are known only as it runs))+), "
+    r"(?P<what>made once its value is in, .*?): (?P<fix>shorten the loop or restructure it)$"
+)
+# Each kind's op and the attribute that holds its value.
+_RETUNE_KINDS = {
+    "shift_frequency": ("pulse.shift_frequency", "freq_hz"),
+    "set_frequency": ("pulse.set_frequency", "freq_hz"),
+    "shift_phase": ("pulse.shift_phase", "phase_rad"),
+    "set_phase": ("pulse.set_phase", "phase_rad"),
+}
+_RETUNE_VALUES = dict(_RETUNE_KINDS.values())
+
+
+class _Retunes(_RecordFinder):
+    """Traces a kernel again to find its tone changes whose value is
+    known only as the program runs: ``found`` has, in the order the kernel
+    makes them, each one's op kind, the function whose answer it takes
+    (``None`` for a value computed from one), and its (file, line)."""
+
+    found: list[tuple[str, str | None, str, int]] | None = None
+    answers: dict[int, str] | None = None
+
+    def classical_wait(
+        self, index: int, future: int, dtypes: list[str], timeout_ns: float | None
+    ) -> list[Any]:
+        values = super().classical_wait(index, future, dtypes, timeout_ns)
+        if self.answers is not None:
+            for value in values:
+                self.answers[value.vid] = self.classical[index].name
+        return values
+
+    def emit(
+        self,
+        kind: str,
+        operands: tuple[Any, ...] = (),
+        result_types: tuple[str, ...] = (),
+        attrs: dict[str, Any] | None = None,
+    ) -> Any:
+        found = self.found
+        if found is not None and kind in _RETUNE_VALUES:
+            from .kernel.ir_builder import AnswerValue, is_symbolic
+
+            value = (attrs or {}).get(_RETUNE_VALUES[kind])
+            if is_symbolic(value):
+                frames = tracing_frames()
+                if frames:
+                    prog, at = frames[0]
+                    filename, lineno, *_ = prog.location(at)
+                    symbol = None
+                    if isinstance(value, AnswerValue) and self.answers is not None:
+                        symbol = self.answers.get(value.vid)
+                    found.append((kind, symbol, filename, lineno or 0))
+        return super().emit(kind, operands, result_types, attrs)
+
+
+def _crossing_problems(
+    messages: list[str], fn: Any, trace_args: Sequence[Any], builder: Any
+) -> dict[int, Problem]:
+    """For each of *messages* (by its index) that refuses a loop whose tone
+    changes cross the free time of their line: the problem, at the kernel
+    line of its change, found by tracing the kernel again, where one line
+    makes such a change of that kind and that function's answer."""
+    matched = {at: m for at, message in enumerate(messages) if (m := _CROSSING.match(message))}
+    if not matched:
+        return {}
+    names = {f.name: f.base_name for f in builder.classical}
+    found: list[tuple[str, str | None, str, int]] = []
+    try:
+        finder = builder.finder(-1, _Retunes)
+        finder.found = found
+        finder.answers = {}
+        finder.locate(fn, trace_args)
+    except Exception:
+        found = []
+    problems: dict[int, Problem] = {}
+    for at, match in matched.items():
+        symbol = match["symbol"]
+        called = names.get(symbol, symbol) if symbol else None
+        what = (
+            f"the {match['kind']}"
+            + (f" of an answer of '{called}'" if called else "")
+            + f"{match['loops']}, {match['what']}"
+        )
+        lines = {
+            (file, line)
+            for kind, by, file, line in found
+            if line
+            and kind == _RETUNE_KINDS[match["kind"]][0]
+            and (symbol is None or by in (None, symbol))
+        }
+        problem = Problem(what, fix=match["fix"])
+        if len(lines) == 1:
+            ((file, line),) = lines
+            problem = Problem(
+                what,
+                fix=match["fix"],
+                file=file,
+                line=line,
+                source=linecache.getline(file, line).strip(),
+            )
+        problems[at] = problem
+    return problems
+
+
 def declared_limit_error(
     text: str,
     kernel: str,
@@ -175,6 +284,17 @@ def declared_limit_error(
     messages = _diagnostics(text)
     if not messages:
         return None
+    # Each refusal of a loop whose tone changes cross is parsed on its own,
+    # whatever else the schedule refuses with it.
+    crossings = _crossing_problems(messages, fn, trace_args, builder)
+    if len(crossings) == len(messages):
+        unique: list[Problem] = []
+        for problem in crossings.values():
+            if problem not in unique:
+                unique.append(problem)
+        return CompilationError(
+            f"kernel '{kernel}' cannot be scheduled", problems=unique, code="runtime_value"
+        )
     names = {f.name: f.base_name for f in builder.classical}
 
     def called_as(symbol: str) -> str:
@@ -194,8 +314,13 @@ def declared_limit_error(
     operations: dict[str, str] | None = None
     waits = WaitLines(fn, trace_args, builder)
     places: dict[int, tuple[str, int]] = {}
-    for message in messages:
+    ready: dict[int, Problem] = {}
+    for index, message in enumerate(messages):
         timing = True
+        if index in crossings:
+            ready[len(parsed)] = crossings[index]
+            parsed.append((None, "", "", False))
+            continue
         if found := _REACTION.match(message):
             due = latest[called_as(found["symbol"]), _reaction_cycles]
             least = _least_ns(due, clock_ghz, _reaction_cycles)
@@ -227,6 +352,10 @@ def declared_limit_error(
     timings = 0
     for at, (symbol, what, fix, timing) in enumerate(parsed):
         timings += timing
+        if at in ready:
+            if ready[at] not in problems:
+                problems.append(ready[at])
+            continue
         if symbol is None:
             if at in places:
                 file, line = places[at]
@@ -257,6 +386,10 @@ def declared_limit_error(
     if timings == len(problems):
         one = "a timing" if timings == 1 else f"{timings} timings"
         return TimingError(f"kernel '{kernel}' cannot meet {one} it declares", problems=problems)
+    if ready:
+        return CompilationError(
+            f"kernel '{kernel}' cannot be scheduled", problems=problems, code="runtime_value"
+        )
     what = (
         "cannot hold the limits it declares" if timings else "does not fit the slots of its links"
     )

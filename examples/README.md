@@ -50,6 +50,7 @@ it.
 | [`controller_backend/toy_controller/__init__.py`](controller_backend/toy_controller/__init__.py) | A toy controller backend found by its entry point: limits, `emit` and `run` | CPU |
 | [`isa_lowering/toy_isa.py`](isa_lowering/toy_isa.py) | Lowering to a toy controller instruction set: timestep, waveform table, oscillators, a shared feedline, feedback across two controllers, a decoder call | CPU |
 | [`23_define_a_qpu.py`](23_define_a_qpu.py) | Define a QPU: two controllers from a description, a feedback link between them, compile checks and a system file | CPU |
+| [`35_compose_control_hardware.py`](35_compose_control_hardware.py) | Control hardware composed from parts with `pulse.electronics`: a four-core AWG declared once as a component, a readout unit and a tile whose outputs share one tone bank, drive lines, readout probe and return lines, and wires with a measured latency; the control system they derive, where each number comes from, and an active reset across instruments compiled against it | CPU |
 | [`30_control_systems_compared.py`](30_control_systems_compared.py) | One QPU under five control systems defined in the file: the length of an active reset and of a surface-code round, the reset's ground-state population and a data qubit's idle error | CPU, simulates |
 | [`32_qutrit_second_line.py`](32_qutrit_second_line.py) | A qutrit with two named drive lines, the second on its 1-2 transition with its own Rabi rate: the two lines in the export and the 1-2 Rabi oscillation | CPU, simulates |
 | [`29_waveform_envelopes.py`](29_waveform_envelopes.py) | The samples each built-in envelope plays, from `sample_waveform`, printed and plotted | CPU |
@@ -74,7 +75,7 @@ For people who tune up and characterize qubits.
 | [`24_pipelined_calibration.py`](24_pipelined_calibration.py) | Closed-loop calibration whose programs worker processes bind and export from one pickled compile, while the QPU runs the last batch | CPU, simulates |
 | [`25_precompiled_branches.py`](25_precompiled_branches.py) | Every next program of an adaptive experiment compiled ahead in worker processes, looked up by the check's outcome | CPU, simulates |
 | [`26_drift_following.py`](26_drift_following.py) | A background process recompiles on drift, by quantum system fingerprint; programs are swapped in between batches | CPU, simulates |
-| [`transmon/transmon_surface17_flux_cz.py`](transmon/transmon_surface17_flux_cz.py) | A flux CZ of one `transmon_surface17` pair as one calibration definition on both qudits' coupling lines, called by name: its phase corrections, its error as a CZ from `simulate_map`, and a sweep of its named values with `rebind` | CPU, simulates |
+| [`transmon/transmon_surface17_flux_cz.py`](transmon/transmon_surface17_flux_cz.py) | A flux CZ of one `transmon_surface17` pair as one calibration definition on both qudits' coupling lines, called by name: its phase corrections, its error as a CZ from the simulation's `gate_error`, and a sweep of its named values with `rebind` | CPU, simulates |
 | [`transmon/transmon_surface17_flux_cz_call.py`](transmon/transmon_surface17_flux_cz_call.py) | A flux CZ kept as a calibration definition, run from a kernel with `call`, against the shot that calls it by hand; values rebound by name | CPU, simulates |
 
 ## Run feedback and error correction

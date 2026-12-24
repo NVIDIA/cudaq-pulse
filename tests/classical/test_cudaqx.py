@@ -471,6 +471,77 @@ def test_a_udp_server_tells_decoders_that_share_a_key_apart():
         stop()
 
 
+def _udp_exchange(functions, requests):
+    """What a server of *functions* does with *requests*, (function,
+    arguments) each: per request, the function that served it with the
+    arguments it got (None if none did), and the status and answer. A
+    function answers with ones."""
+    served = []
+
+    def handler(fn):
+        def serve(*args):
+            served.append((fn.name, args))
+            return [1] * fn.results[0].count if fn.results else None
+
+        return serve
+
+    _, address, stop = emulation.serve_udp(functions, {f.name: handler(f) for f in functions})
+    channel = emulation.UdpChannel(address)
+    out = []
+    try:
+        for fn, args in requests:
+            served.clear()
+            answer, _ = channel.call(fn, wire.encode_request(fn, args))
+            status, _, value = wire.decode_answer(fn, answer)
+            out.append((served[0] if served else None, status, value))
+    finally:
+        channel.close()
+        stop()
+    return out
+
+
+def test_a_udp_server_tells_the_sizes_of_one_decoders_messages_apart():
+    def versions(call):
+        return [_cudaqx._calls(call)._version((0, n)) for n in (2, 8)]
+
+    e2, e8 = versions(enqueue_syndromes)
+    m2, m8 = versions(enqueue_mapped)
+    g2, g8 = versions(get_corrections)
+    l2, l8 = versions(get_logical)
+    bits = [1, 0, 1, 1, 0, 0, 1, 1]
+    requests = [
+        (e2, (0, 5, 0, 2, [1, 0])),
+        (e8, (0, 5, 0, 8, bits)),
+        # At enqueue_syndromes' key too, which always sends mapping 0.
+        (m2, (0, 5, FINAL, 2, [1, 0])),
+        (m8, (0, 5, FINAL, 8, bits)),
+        (g2, (0, 2, 0)),
+        (g8, (0, 8, 0)),
+        (l2, (0, 3, 2, 0)),
+        (l8, (0, 3, 8, 0)),
+    ]
+    assert _udp_exchange([e2, e8, m2, m8, g2, g8, l2, l8], requests) == [
+        ((fn.name, args), 0, [1] * fn.results[0].count if fn.results else None)
+        for fn, args in requests
+    ]
+
+
+def test_a_udp_server_refuses_a_decoder_message_of_a_version_it_does_not_serve():
+    def versions(key):
+        return [_cudaqx._calls(f)._version(key) for f in (enqueue_syndromes, get_corrections)]
+
+    e8, g8 = versions((0, 8))
+    other_enqueue, other_get = versions((1, 2))
+    requests = [
+        (e8, (0, 5, 0, 8, [1] * 8)),
+        (g8, (0, 8, 0)),
+        (other_enqueue, (1, 5, 0, 2, [1, 0])),
+        (other_get, (1, 2, 0)),
+    ]
+    refused = (None, CUDAQX["status"]["BAD_REQUEST"], None)
+    assert _udp_exchange(versions((0, 2)), requests) == [refused] * 4
+
+
 def _nothing_enqueued(timeout):
     @pulse.kernel
     def k(q):
@@ -699,7 +770,12 @@ def test_without_cudaq_qec_simulating_a_decoder_call_says_so(platform, monkeypat
     monkeypatch.setattr(_cudaqx, "_backend", None)
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setitem(sys.modules, "cudaq_qec", None)
-    match = "no macOS build" if platform == "darwin" else "cudaq_qec does not import"
+    match = (
+        "no macOS build"
+        if platform == "darwin"
+        else r"cudaq_qec does not import .*: pip install cudaq-qec-cu12 \(cudaq-qec-cu13 next to "
+        r"cudaq-pulse\[cu13\]"
+    )
     with pytest.raises(pulse.ExecutionError, match=match):
         pulse.simulate(low, levels=2)
     assert _cudaqx._backend is None

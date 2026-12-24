@@ -12,16 +12,14 @@ Simulation API
    physical model and :doc:`../user_guide/gpu_execution` for unsupported
    features.
 
-.. autofunction:: cudaq_pulse.simulate
+.. autofunction:: cudaq_pulse.simulate(program, /, *args, levels=None, initial_state=None, shots_count=None, seed=None, backend='cpu', t_end=None, dt_ns=None, integrator='rk4', dephasing='t2_star', handlers=None, readout='ideal', latency_branching=False, quantum_system=None, branches=BranchCoverage.ALL, iq=False)
 
 .. autoclass:: cudaq_pulse.SimulationResult
    :members:
    :undoc-members:
 
-.. autofunction:: cudaq_pulse.simulate_map
-
-.. autoclass:: cudaq_pulse.KernelMap
-   :members: superoperator, error, leakage, pauli_error
+.. autoclass:: cudaq_pulse.SweepResult
+   :members: shape, size, ndim, qudits, dims, density_matrix, level_populations, level_population, gate_error, leakage, pauli_error
 
 .. autoclass:: cudaq_pulse.BranchCoverage
    :members:

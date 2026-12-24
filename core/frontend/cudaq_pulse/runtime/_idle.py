@@ -399,7 +399,7 @@ class Idle:
         a vector, evolved over the idle stretch of *duration_ns* that
         starts there."""
         if state.ndim == 3:
-            # A batch of states (simulate_map): one at a time.
+            # A batch of states (a process map): one at a time.
             return np.stack([self.advance(one, t, duration_ns) for one in state])
         end = t + duration_ns
         if state.ndim == 1:

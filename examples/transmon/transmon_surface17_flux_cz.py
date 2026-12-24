@@ -22,8 +22,8 @@ Demonstrates:
   - A shot that calls the gate by name, loaded with ``pulse.load``
   - The conditional phase, the leakage and the swap of |01> and |10>, from
     the simulator; the phase corrections set from the phases each qubit gathers
-  - The CZ's error from ``pulse.simulate_map``: with the qubits' decay, and
-    without it
+  - The CZ's error from the simulation's ``gate_error``: with the qubits'
+    decay, and without it
   - ``rebind`` of a value (nothing scheduled again) and of a length (the
     program scheduled again)
 """
@@ -194,12 +194,12 @@ corrections = {
     f"{PAIR}.cz.phase_aux": -math.radians(aux_phase),
 }
 corrected = program.rebind(corrections)
-cz_map = pulse.simulate_map(corrected, levels=LEVELS)  # from 81 states
-error = cz_map.error(pulse.gates.CZ)
-print(f"CZ error {error:.1e}, fidelity {1.0 - error:.4f}, leakage {cz_map.leakage():.1e}")
+cz = pulse.simulate(corrected, levels=LEVELS)
+error = cz.gate_error(pulse.gates.CZ)  # simulates the gate from 81 states
+print(f"CZ error {error:.1e}, fidelity {1.0 - error:.4f}, leakage {cz.leakage():.1e}")
 # Errors equal by symmetry (X and Y on a qubit) differ in the last bits;
 # rounded, they tie and go in the order of their labels.
-errors = cz_map.pauli_error(pulse.gates.CZ)
+errors = cz.pauli_error(pulse.gates.CZ)
 largest = sorted(errors.items(), key=lambda kv: (-round(kv[1], 9), kv[0]))[:4]
 print("largest Pauli errors:", ", ".join(f"{label} {p:.1e}" for label, p in largest))
 assert error < 7e-3
@@ -217,7 +217,7 @@ still_pair = [still.qudits[AUX], still.qudits[DATA]]
 coherent = pulse.load(
     shot(), entry="shot", qudits=still_pair, schedule="asap", values={**values, **corrections}
 )
-coherent_error = pulse.simulate_map(coherent, levels=LEVELS).error(pulse.gates.CZ)
+coherent_error = pulse.simulate(coherent, levels=LEVELS).gate_error(pulse.gates.CZ)
 print(f"without decay: CZ error {coherent_error:.1e}, fidelity {1.0 - coherent_error:.5f}")
 assert coherent_error < 1e-3
 # [end without decay]

@@ -99,12 +99,9 @@ print(f"purity: {purity:.6f}")
 
 # %% Sweep the amplitude
 amplitudes = np.linspace(0, 1.5, 16) * amplitude
-photons = []
-for each in amplitudes:
-    levels = pulse.simulate(displace, storage, each).level_populations(
-        storage
-    )
-    photons.append(np.dot(np.arange(len(levels)), levels))
+sweep = pulse.simulate(displace, storage, amplitudes)
+levels = sweep.level_populations(storage)  # one row per amplitude
+photons = levels @ np.arange(levels.shape[1])
 
 print("compilations:", displace.cache_info().compiled)
 for each, mean in zip(amplitudes[::5], photons[::5]):

@@ -642,7 +642,8 @@ def _sites_known(to: Any, indices: Sequence[int], line: Any = None) -> tuple[int
                 )
             if isinstance(s, bool) or not hasattr(type(s), "__index__"):
                 raise CompilationError(
-                    f"move(): to= holds {s!r}; a destination site is the index of a site "
+                    f"move() of {_qudits_text(indices)} on {_line_text(line)}: to= holds "
+                    f"{s!r}; a destination site is the index of a site "
                     "of the quantum system (an int)",
                     code="wrong_argument",
                 )
@@ -650,8 +651,8 @@ def _sites_known(to: Any, indices: Sequence[int], line: Any = None) -> tuple[int
         found.append(s)
     if len(found) != count:
         raise CompilationError(
-            f"move() of {count} qudit{'s' if count != 1 else ''} takes {count} sites "
-            f"in to=, got {len(found)}",
+            f"move() of {_qudits_text(indices)} on {_line_text(line)} "
+            f"takes {count} sites in to=, got {len(found)}",
             code="wrong_argument",
         )
     return tuple(found)

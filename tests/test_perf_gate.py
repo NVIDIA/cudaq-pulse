@@ -453,14 +453,22 @@ def test_a_summary_above_every_total_by_the_same_few_instructions_is_the_marks()
     assert gate.dump_notes([]) == ([], "")
 
 
-def test_a_summary_that_differs_from_case_to_case_or_by_much_is_a_warning():
+def test_a_summary_that_differs_from_case_to_case_by_few_events_is_the_marks():
     warnings, note = gate.dump_notes(_differences({"Ir": 4}, {"Ir": 5}, {"Ir": 4}))
-    assert warnings == [
-        "case1 (run0/callgrind.out.1): the dump's summary: differs from its totals: by "
-        "Ir +5, not Ir +4 like the other dumps"
-    ]
-    assert note.startswith("every other dump's summary: is Ir +4")
-    assert gate.dump_notes(_differences({"Ir": 0}, {"Ir": 3}, {"Ir": 0}))[1] == ""
+    assert warnings == []
+    assert note.startswith("every dump's summary: is at most 64 in each event (most often Ir +4)")
+    assert gate.dump_notes(_differences({"Ir": 0}, {"Ir": 3}, {"Ir": 0})) == ([], "")
+    # What CI's dumps showed: each case's own difference, in several events.
+    d3 = {"Ir": 4, "Dr": 1, "D1mw": -3, "ILmr": -1, "DLmw": -3}
+    d2 = {**d3, "D1mw": -2}
+    submit = {**d3, "I1mr": -1}
+    setup = {"Ir": -32, "Dr": 37, "I1mr": -3, "D1mr": 3, "D1mw": -3, "ILmr": -1, "DLmw": -3}
+    warnings, note = gate.dump_notes(_differences(d3, d3, d2, d2, d2, submit, setup))
+    assert warnings == []
+    assert note.startswith("every dump's summary: is at most 64 in each event (most often D1mw -2")
+
+
+def test_a_summary_beyond_what_the_marks_can_add_is_a_warning():
     many = {"Ir": gate.MARKS_INSTRUCTIONS + 1}
     assert gate.dump_notes(_differences(many, many)) == (
         [
@@ -471,7 +479,14 @@ def test_a_summary_that_differs_from_case_to_case_or_by_much_is_a_warning():
     )
     # The first CI run's summaries were 0: below each total by the case.
     zeros = gate.dump_notes(_differences({"Ir": -941_000}, {"Ir": -27}))
-    assert len(zeros[0]) == 2 and zeros[1] == ""
+    assert zeros == (
+        [
+            "case0 (run0/callgrind.out.0): the dump's summary: differs from its totals: by "
+            "Ir -941000, not Ir -27 like the other dumps"
+        ],
+        "every other dump's summary: is Ir -27 from its totals: (the marks' own blocks); "
+        "the totals are used",
+    )
 
 
 _WORK = {"bytecodes": 449.6, "python_calls": 16.0, "c_calls": 17.1}

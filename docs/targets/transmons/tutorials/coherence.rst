@@ -97,17 +97,17 @@ What to notice:
 - the wait comes from a ``float`` argument, so a sweep over it compiles
   once.
 
-Sweep the wait from 0 to 60 µs:
+Sweep the wait from 0 to 60 µs: an array of waits in place of one
+simulates the kernel at each, and the result reads them all
+(:ref:`simulation-sweeps`):
 
 .. code-block:: python
 
    waits = np.linspace(0, 60_000, 7)
-   populations = []
+   populations = pulse.simulate(t1, qubit, waits).level_population(1)
 
    print("wait (µs)  excited")
-   for wait_ns in waits:
-       excited = pulse.simulate(t1, qubit, wait_ns).level_population(1)
-       populations.append(excited)
+   for wait_ns, excited in zip(waits, populations):
        print(f"{wait_ns / 1000:9.0f}  {excited:.3f}")
    print("compilations:", t1.cache_info().compiled)
 
@@ -136,7 +136,7 @@ scale, whose slope gives T1:
 
 .. code-block:: python
 
-   excess = np.array(populations) - d1.thermal_population
+   excess = populations - d1.thermal_population
    slope, intercept = np.polyfit(waits, np.log(excess), 1)
    fitted_t1_us = -1 / slope / 1000
    print(f"fitted T1: {fitted_t1_us:.1f} µs")
@@ -162,11 +162,8 @@ two levels per transmon and fit again:
    leaked = pulse.simulate(t1, qubit, 20_000.0).level_population(2)
    print(f"level 2 after 20 µs:   {leaked:.3f}")
 
-   two_level = []
-   for wait_ns in waits:
-       result = pulse.simulate(t1, qubit, wait_ns, levels=2)
-       two_level.append(result.level_population(1))
-   excess = np.array(two_level) - d1.thermal_population
+   two_level = pulse.simulate(t1, qubit, waits, levels=2).level_population(1)
+   excess = two_level - d1.thermal_population
    slope, intercept = np.polyfit(waits, np.log(excess), 1)
    print(f"fitted T1, two levels: {-1 / slope / 1000:.1f} µs")
 
@@ -236,10 +233,7 @@ Sweep the wait and find the first maximum after the start:
 .. code-block:: python
 
    taus = np.linspace(0, 4_000, 41)
-   fringes = []
-   for tau_ns in taus:
-       result = pulse.simulate(ramsey, qubit, tau_ns)
-       fringes.append(result.level_population(1))
+   fringes = pulse.simulate(ramsey, qubit, taus).level_population(1)
 
    # The first revival lies between the 5th and the 15th wait.
    first_peak = 5 + int(np.argmax(fringes[5:15]))
@@ -306,10 +300,9 @@ Run it at every fifth wait:
 
 .. code-block:: python
 
+   echoed = pulse.simulate(echo, qubit, taus[::5]).level_population(1)
    print("wait (ns)  excited")
-   for tau_ns in taus[::5]:
-       result = pulse.simulate(echo, qubit, tau_ns)
-       excited = result.level_population(1)
+   for tau_ns, excited in zip(taus[::5], echoed):
        print(f"{tau_ns:9.0f}  {excited:.3f}")
 
 .. code-block:: text
@@ -377,20 +370,21 @@ and the sign of the last π/2 pulse, which the next section uses:
        sync(drive_line, readout_line)
        return readout(readout_line, measurement)
 
-Hold the wait at 2 µs and change the detuning, without the π pulse and
-with it:
+Hold the wait at 2 µs and sweep the detuning, without the π pulse and
+with it. ``refocus`` is an ``int`` switch, not a ``float``, so each value
+is a sweep of its own:
 
 .. code-block:: python
 
+   detunings = np.array([0.0, 100e3, 250e3, 400e3, 1e6])
+   plain, refocused = (
+       pulse.simulate(detuned, qubit, 2000.0, detunings, refocus, 1)
+       .level_population(1)
+       for refocus in (0, 1)
+   )
    print("detuning (kHz)  no echo   echo")
-   for detuning_hz in (0.0, 100e3, 250e3, 400e3, 1e6):
-       excited = []
-       for refocus in (0, 1):
-           result = pulse.simulate(
-               detuned, qubit, 2000.0, detuning_hz, refocus, 1
-           )
-           excited.append(result.level_population(1))
-       print(f"{detuning_hz / 1e3:14.0f}  {excited[0]:7.3f}  {excited[1]:.3f}")
+   for detuning_hz, a, b in zip(detunings, plain, refocused):
+       print(f"{detuning_hz / 1e3:14.0f}  {a:7.3f}  {b:.3f}")
 
 .. code-block:: text
    :class: output
@@ -447,15 +441,12 @@ in common, such as the decay during the readout:
 .. code-block:: python
 
    def echo_t2_us(**options):
-       contrast = []
-       for tau_ns in waits:
-           ends = []
-           for last in (-1, 1):
-               result = pulse.simulate(
-                   detuned, qubit, tau_ns, 0.0, 1, last, **options
-               )
-               ends.append(result.level_population(1))
-           contrast.append(ends[0] - ends[1])
+       minus, plus = (
+           pulse.simulate(detuned, qubit, waits, 0.0, 1, last, **options)
+           .level_population(1)
+           for last in (-1, 1)
+       )
+       contrast = minus - plus
        slope, intercept = np.polyfit(waits, np.log(contrast), 1)
        return -1 / slope / 1000
 
@@ -491,10 +482,10 @@ What to notice:
 The error of a gate
 -------------------
 
-Decay and a detuning also cost every gate. ``pulse.simulate_map`` simulates
-a kernel from a basis of states and returns its map: what one run does to
-any state. The map's figures read the qubit's levels 0 and 1, here for the
-calibrated π pulse against an ideal X:
+Decay and a detuning also cost every gate. A simulation's result reads
+what one run does to any state of the qubit: ``gate_error``, ``leakage``
+and ``pauli_error``, from levels 0 and 1, here for the calibrated π pulse
+against an ideal X:
 
 .. code-block:: python
 
@@ -504,11 +495,12 @@ calibrated π pulse against an ideal X:
        drive(drive_line, drive_line.get_calibration(pulse.gates.X))
 
 
-   x_map = pulse.simulate_map(x_gate, qubit)
+   x_result = pulse.simulate(x_gate, qubit)
    print(
-       f"error {x_map.error(pulse.gates.X):.2e}, leakage {x_map.leakage():.2e}"
+       f"error {x_result.gate_error(pulse.gates.X):.2e}, "
+       f"leakage {x_result.leakage():.2e}"
    )
-   for label, p in x_map.pauli_error(pulse.gates.X).items():
+   for label, p in x_result.pauli_error(pulse.gates.X).items():
        print(f"{label}: {p:.2e}")
 
 .. code-block:: text
@@ -519,16 +511,18 @@ calibrated π pulse against an ideal X:
    Y: 3.05e-04
    Z: 2.68e-04
 
-What to notice: ``error`` is one minus the average gate fidelity, with the
-population that leaves for level 2 counted; ``pauli_error`` splits the rest
-into the Pauli errors that follow the gate, in the order ``cudaq.Pauli1``
-takes them.
+What to notice: ``gate_error`` is one minus the average gate fidelity,
+with the population that leaves for level 2 counted; ``pauli_error``
+splits the rest into the Pauli errors that follow the gate, in the order
+``cudaq.Pauli1`` takes them. The first of them read simulates the kernel
+from nine states, and the result keeps what they give for the others.
 
 ``simulate`` reports a state in the qubit's own reference, which turns at
-the qubit's frequency in the simulated system. A map is seen from the
-program's tones instead. On a qubit 100 kHz above its calibrated frequency,
-a 1 µs wait shows no phase as ``simulate`` reports it, while the drive's
-tone has fallen 0.628 rad behind:
+the qubit's frequency in the simulated system. The readers see the run
+from the program's tones instead, as the next pulse on the tone does. On a
+qubit 100 kHz above its calibrated frequency, a 1 µs wait shows no phase as
+``simulate`` reports it, while the drive's tone has fallen 0.628 rad
+behind, a Z rotation the readers count as an error of the wait:
 
 .. code-block:: python
 
@@ -545,25 +539,24 @@ tone has fallen 0.628 rad behind:
    reported = pulse.simulate(
        idle, qubit, initial_state=plus, quantum_system=moved
    )
-   seen = pulse.simulate_map(idle, qubit, quantum_system=moved)(plus)
-   for name, rho in (
-       ("as simulate reports it", reported.density_matrix),
-       ("seen from the tone", seen),
-   ):
-       print(f"{name}: {round(np.angle(rho[0, 1]), 3) + 0.0:+.3f} rad")
-   x_moved = pulse.simulate_map(x_gate, qubit, quantum_system=moved)
-   print(f"X at +100 kHz: error {x_moved.error(pulse.gates.X):.2e}")
+   phase = np.angle(reported.density_matrix[0, 1])
+   print(f"as simulate reports it: {round(phase, 3) + 0.0:+.3f} rad")
+   waited = pulse.simulate(idle, qubit, quantum_system=moved)
+   print(f"the wait against the identity: error {waited.gate_error(np.eye(2)):.2e}")
+   x_moved = pulse.simulate(x_gate, qubit, quantum_system=moved)
+   print(f"X at +100 kHz: error {x_moved.gate_error(pulse.gates.X):.2e}")
 
 .. code-block:: text
    :class: output
 
    as simulate reports it: +0.000 rad
-   seen from the tone: +0.628 rad
+   the wait against the identity: error 7.75e-02
    X at +100 kHz: error 7.79e-04
 
-What to notice: the next pulse on the tone sees the phase the map shows, so
-the maps of kernels run one after the other compose (``second @ first``)
-to the map of the whole program.
+What to notice: the wait's error is mostly the 0.628 rad turn against the
+tone, which ``density_matrix`` does not show: a Z rotation by that angle
+alone is an error of 2/3 sin²(0.314), 0.064, and the decay and dephasing
+of the 1 µs wait add the rest.
 
 Where to go next
 ----------------

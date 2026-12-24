@@ -147,7 +147,7 @@ Step through the waits to watch it go:
    :alt: After 2000 ns of idling on the storage mode with a T1 of 1 microsecond. The Wigner function is the same round peak, as high and as wide, moved to <a> = 0.74; the start's is dotted, at 2.00, and circles mark the earlier steps. Beside it, the photon numbers, a Poisson distribution of mean 0.54, with the start's marked. Purity 1.000000.
 
    The Wigner function and the photon numbers of the coherent state after
-   each wait of ``idle_for``, from the same simulation. The peak sits at
+   each wait of ``idle_mode``, from the same simulation. The peak sits at
    ``<a>`` and keeps its height and width; the photon numbers stay a
    Poisson distribution whose mean falls with it.
 

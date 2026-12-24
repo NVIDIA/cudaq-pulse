@@ -513,12 +513,19 @@ def test_what_a_program_computes_at_run_time_is_in_the_controllers_cycles():
         "type": "float",
         "of": [{"op": "add", "type": "float", "of": [delay, {"const": 0.5}]}],
     }
-    # The length clamped as the run clamps it, then in own cycles: 1 for 2.
+    # Rounded up to a whole timestep of 2 cycles, clamped as the run clamps
+    # it, then in own cycles: 1 for 2.
+    timesteps = {
+        "op": "floor_div",
+        "type": "int",
+        "of": [{"op": "add", "type": "int", "of": [in_program_cycles, {"const": 1}]}, {"const": 2}],
+    }
+    whole = {"op": "mul", "type": "int", "of": [timesteps, {"const": 2}]}
     clamped = {
         "op": "min",
         "type": "int",
         "of": [
-            {"op": "max", "type": "int", "of": [in_program_cycles, {"const": 8}]},
+            {"op": "max", "type": "int", "of": [whole, {"const": 8}]},
             {"const": 400},
         ],
     }

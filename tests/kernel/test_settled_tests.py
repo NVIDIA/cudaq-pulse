@@ -1115,37 +1115,107 @@ def test_a_name_the_loop_s_body_rebinds_is_tested_in_every_round(name):
     assert _export_table(written_out) == _python_table(source)
 
 
-def test_no_fact_crosses_into_a_loop_kept_as_one_body():
-    source = (
+_IN_ARM = "    if m0:\n        for i in range(3):\n"
+# A test, in a loop kept as one body, of what an arm around the loop
+# tests. Where the body does not bind the name the arm settles the test in
+# every round, as with the loop written out; where it binds it anywhere,
+# on every path or on some, the name stands for each round's value and the
+# test stays an if. The ifs each keeps are checked in
+# test/Python/settled_tests.py.
+_ACROSS = {
+    "not rebound": _HEAD + _IN_ARM + _P3 + "if m0:\n" + _drive(1, _P4) + _again("m1", _P3),
+    "the else arm": (
         _HEAD
-        + "    if m0:\n        for i in range(3):\n"
+        + "    if m0:\n        pass\n    else:\n        for i in range(3):\n"
         + _P3
         + "if m0:\n"
         + _drive(1, _P4)
+        + _P3
+        + "else:\n"
+        + _drive(2, _P4)
         + _again("m1", _P3)
-    )
-    kept = _compile(source)
-    assert _module_table(kept) == _python_table(source)
-    written_out = _compile(source, unroll_threshold=10**6)
-    # Written out, each round's test of m0 is the jump the arm takes.
-    assert _ifs(written_out) == 1
-    assert _export_table(written_out) == _python_table(source)
-
-
-def test_no_fact_crosses_into_a_kept_loop_for_a_number_either():
-    source = (
+    ),
+    "nested loops": (
+        _HEAD
+        + "    if m0:\n        for i in range(2):\n            for j in range(2):\n"
+        + _P4
+        + "if m0:\n"
+        + _drive(1, _P5)
+        + _again("m1", _P4)
+    ),
+    "a number": (
         _HEAD
         + "    lo = 1 if m0 else 0\n    hi = 2 if m1 else 0\n"
-        + "    if m0:\n        for i in range(3):\n"
+        + _IN_ARM
         + _P3
         + "if lo + hi == 3:\n"
         + _drive(1, _P4)
         + _again("m2", _P3)
-    )
+    ),
+    "a tuple holds it": (
+        _HEAD
+        + "    tt = ((m0, 1), m1)\n"
+        + _IN_ARM
+        + _P3
+        + "if not m0:\n"
+        + _drive(1, _P4)
+        + _P3
+        + "if tt[1]:\n"
+        + _drive(2, _P4)
+        + _again("m1", _P3)
+    ),
+    "a list holds it": (
+        _HEAD
+        + "    tt = ([m0], m1)\n"
+        + _IN_ARM
+        + _P3
+        + "if m0:\n"
+        + _drive(1, _P4)
+        + _again("m1", _P3)
+    ),
+    "rebound": _HEAD + _IN_ARM + _P3 + "if m0:\n" + _drive(1, _P4) + _again("m0", _P3),
+    "rebound on some paths": (
+        _HEAD
+        + _IN_ARM
+        + _P3
+        + "if m0:\n"
+        + _drive(1, _P4)
+        + _P3
+        + "if m1:\n"
+        + _again("m0", _P4)
+        + _again("m2", _P3)
+    ),
+}
+
+
+@pytest.mark.parametrize("name", _ACROSS)
+def test_an_arm_settles_a_test_in_a_kept_loop_whose_body_does_not_bind_it(name):
+    source = _ACROSS[name]
+    expected = _python_table(source)
     kept = _compile(source)
-    assert _module_table(kept) == _python_table(source)
-    written_out = _compile(source, unroll_threshold=10**6)
-    assert _export_table(written_out) == _python_table(source)
+    assert _module_table(kept) == expected
+    assert _module_table(_compile(source, unroll_threshold=10**6)) == expected
+    if name == "a tuple holds it":
+        # A tuple cannot change: the arm settles the test of m0 in the
+        # body, which keeps the if on m0 around it and the if on tt[1].
+        assert _ifs(kept) == 2
+    elif name == "a list holds it":
+        # Another holder of the list may change it: the test stays an if.
+        assert _ifs(kept) == 2
+
+
+def test_a_while_loop_in_an_arm_is_refused_as_before():
+    source = (
+        _HEAD
+        + "    if m0:\n        i = 0\n        while i < 3:\n"
+        + _P3
+        + "if m0:\n"
+        + _drive(1, _P4)
+        + _P3
+        + "i += 1\n"
+    )
+    with pytest.raises(CompilationError, match="while loops are not supported"):
+        _compile(source)
 
 
 def test_a_test_in_a_kept_loop_s_body_settles_the_tests_inside_its_arms():

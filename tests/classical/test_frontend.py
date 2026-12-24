@@ -168,8 +168,13 @@ def test_hints_map_to_wire_types():
         ({"latency_mode": "timeout"}, "timeout_ns goes with"),
         ({"timeout_ns": 5}, "timeout_ns goes with"),
         ({"latency_mode": "timeout", "timeout_ns": 0}, "timeout_ns must be positive"),
+        (
+            {"latency_mode": "timeout", "timeout_ns": math.inf},
+            "timeout_ns must be positive and finite",
+        ),
         ({"submit": "late"}, "submit must be"),
         ({"deadline_ns": 0}, "deadline_ns must be positive"),
+        ({"deadline_ns": math.inf}, "deadline_ns must be positive and finite"),
         ({"link": -1}, "link must be"),
         ({"link": True}, "link must be"),
         ({"id": 0x51}, "unknown option 'id'"),

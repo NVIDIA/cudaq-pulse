@@ -136,6 +136,10 @@ def _answer_values(function: ClassicalFunction[..., Any], answer: Any) -> list[f
                 position = [s is spec for s in results].index(True)
                 raise InvalidTypeError(_wrong_length(function, position, len(items)))
         for item in items:
+            if spec.answer == "i64" and item.__class__ is not int:
+                from ..classical import _whole_answer
+
+                item = _whole_answer(function, spec, item)
             flat.append(float(bool(item)) if spec.answer == "i1" else float(item))
     return flat
 

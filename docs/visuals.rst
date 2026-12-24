@@ -122,7 +122,7 @@ Cat qubit tutorials
       .. themed-thumbnail:: tutorials/figures/loss_wigner-step06.svg
 
       The Wigner function and photon numbers of a coherent state after each
-      wait of ``idle_for``.
+      wait of ``idle_mode``.
 
    .. grid-item-card:: Parity, read through the ancilla
       :link: storage-mode-parity

@@ -70,21 +70,21 @@ number = np.diag(np.arange(LEVELS, dtype=float))
 # Idle for a time t and compare with the closed forms
 
 
-def idle_for(wait_ns: float):
-    @pulse.kernel
-    def idle(mode):
-        wait(get_drive_line(mode), wait_ns * pulse.ns)
-
-    return idle
+@pulse.kernel
+def idle_mode(mode, wait_ns: float):
+    wait(get_drive_line(mode), wait_ns * pulse.ns)
 
 
-for wait_ns in (250.0, 500.0, 1000.0):
-    rho = pulse.simulate(
-        idle_for(wait_ns),
-        storage,
-        initial_state=coherent(BETA, LEVELS),
-        dt_ns=1.0,
-    ).density_matrix
+# One simulation per wait, from one call: an array sweeps wait_ns.
+waits_ns = np.array([250.0, 500.0, 1000.0])
+idled = pulse.simulate(
+    idle_mode,
+    storage,
+    waits_ns,
+    initial_state=coherent(BETA, LEVELS),
+    dt_ns=1.0,
+)
+for wait_ns, rho in zip(waits_ns, idled.density_matrix, strict=True):
     mean = np.real(np.trace(rho @ number))
     amplitude = np.trace(rho @ lowering)
     purity = np.real(np.trace(rho @ rho))

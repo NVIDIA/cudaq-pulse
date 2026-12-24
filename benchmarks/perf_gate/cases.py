@@ -371,6 +371,19 @@ def _feedback_program(n: int) -> Any:
     return compiled.lower(Q[0])
 
 
+def _arm_first_fetches() -> Any:
+    # Active reset of each qudit: its drive line is first fetched in the
+    # arm of the if on its readout and used there only, so the fetch stays
+    # in the arm, as the trace writes it (kernel/_arm_lines.py).
+    @pulse.kernel
+    def resets(qs):
+        for q in qs:
+            if readout(get_readout_line(q), square(64, 0.05)):
+                drive(get_drive_line(q), square(16, 0.1))
+
+    return resets
+
+
 @pulse.classical(max_latency_ns=50)
 def perf_gate_submit(
     bits: pulse.Length[pulse.Bits, 1], a: float, b: float, c: float, d: float, e: float
@@ -863,6 +876,51 @@ def _surface_d5() -> Op:
     return _compile(kernel, (Q[0:n],))()
 
 
+def _kept_requests() -> Op:
+    # 100 rounds kept as a loop: a readout, then in one arm 7 requests on
+    # the readouts of an inner loop, in the other one request, each answer
+    # driving or not. On a link of 2 slots the requests of one round wait
+    # on those of the round before. Everything is made here, not at module
+    # level, so that the other cases run from the same state as without it.
+    from cudaq_pulse.classical import Link
+
+    two_slots = ControlSystem(links={"service": Link(fixed_ns=4, slots=2)})
+
+    def same(bits: pulse.Length[pulse.Bits, 1]) -> pulse.Length[pulse.Bits, 1]:
+        return [bits[0]]
+
+    ask = pulse.classical(same, name="perf_gate_ask", max_latency_ns=10, link="service")
+
+    @pulse.kernel
+    def kept(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        for _ in range(100):
+            if readout(r, square(8, 0.05)):
+                for _ in range(7):
+                    if ask.submit([readout(r, square(16, 0.05))]).result()[0]:
+                        drive(d, square(20, 0.1))
+            elif ask.submit([readout(r, square(16, 0.05))]).result()[0]:
+                drive(d, square(8, 0.2))
+
+    return _compile(kept, (Q[0],), schedule="alap", control_system=two_slots)()
+
+
+def _constant_tone_chains() -> Op:
+    # 100 drives written out, each after 8 constant phase shifts of its
+    # tone: placing the tone changes of a program none of whose changes
+    # waits for a measured value. Made here, as _kept_requests is.
+    @pulse.kernel(unroll_threshold=10**6)
+    def chains(q):
+        d = get_drive_line(q)
+        for _ in range(100):
+            for _ in range(8):
+                shift_phase(d.tone, 0.1)
+            drive(d, square(16, 0.1))
+
+    return _compile(chains, (Q[0],), schedule="asap")()
+
+
 def _first_idle_replacement() -> Op:
     # A small job as a script runs it once, in the process's first idle
     # replacement: a two-qudit system with a calibrated X, a kernel that
@@ -972,6 +1030,13 @@ CASES: tuple[Case, ...] = (
         _compile(_calls.many_calls(256, 4), (Q[0],), schedule="asap"),
         1,
         1,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_arm_first_fetches",
+        "compile active reset of 64 qudits, each drive line first fetched in its if's arm",
+        _compile(_arm_first_fetches(), (Q[0:64],)),
+        5,
         sizes=_op_count,
     ),
     Case("bind_cached", "lower() of a cached call", _bind_cached, 200, sizes=_op_count),
@@ -1115,7 +1180,8 @@ CASES: tuple[Case, ...] = (
         5,
         sizes=_op_count,
     ),
-    # Last: the first cases with a coupling line (_without_coupling_lines).
+    # The first cases with a coupling line (_without_coupling_lines): after
+    # every case without one but the last two.
     Case(
         "without_coupling_lines",
         "backends._without_coupling_lines() of 32 flux CZs (a copy without their coupling lines)",
@@ -1129,6 +1195,25 @@ CASES: tuple[Case, ...] = (
         _without_coupling_lines_rolled,
         20,
         sizes=_twin_size,
+    ),
+    # Last, so that every case before them runs as it did without them. Both
+    # are small (100 rounds): each runs STEADY_WARMUP times under Valgrind
+    # before it is measured, and at 500 and 1000 rounds the two took the
+    # gate from 5 to 23 minutes.
+    Case(
+        "compile_kept_requests",
+        "compile 100 rounds kept as a loop of requests on a link of 2 slots (alap)",
+        _kept_requests,
+        1,
+        1,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_constant_tone_chains",
+        "compile 100 drives written out, each after 8 constant phase shifts of its tone",
+        _constant_tone_chains,
+        5,
+        sizes=_op_count,
     ),
 )
 

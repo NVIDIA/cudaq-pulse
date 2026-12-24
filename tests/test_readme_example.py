@@ -6,8 +6,9 @@ Both run as a reader would run them, in a fresh namespace. The README's
 example is the Hello World kernel: it prints the schedule that the README
 and Getting Started both show, then the outcome of one simulated shot, a
 level of its transmon. The Hello World of Getting Started
-prints the schedule its output block shows, and the simulation page, which
-defines the same kernel, the P(1) and the shots count of its own.
+prints the schedule and the sweep its output blocks show, and the
+simulation page, which defines the same kernel, the P(1), the shots count
+and the sweeps of its own.
 """
 
 from __future__ import annotations
@@ -89,8 +90,9 @@ def test_the_hello_world_blocks_run_and_print_what_the_pages_show():
     # Getting Started compiles the kernel and prints its schedule; the
     # simulation page defines the same kernel again and simulates it. They
     # run in one namespace, one page after the other, and each output block
-    # is what the block before it prints: one on each page, and the four of
-    # the simulation page's section on maps.
+    # is what the block before it prints: the schedule and a sweep on
+    # Getting Started; on the simulation page the three of its section on
+    # gate errors, the one of a simulated kernel and the three of sweeps.
     namespace: dict = {"__name__": "getting_started_hello_world"}
     checked = 0
     for page in (_GETTING_STARTED, _SIMULATION):
@@ -103,4 +105,4 @@ def test_the_hello_world_blocks_run_and_print_what_the_pages_show():
             if shown is not None:
                 assert printed.getvalue().rstrip("\n").splitlines() == shown, page.name
                 checked += 1
-    assert checked == 6, f"{checked} output blocks were checked, expected 6"
+    assert checked == 9, f"{checked} output blocks were checked, expected 9"

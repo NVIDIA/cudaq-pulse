@@ -3326,7 +3326,21 @@ const mlir::PassInfo *lookupPass(llvm::StringRef name) {
     return true;
   }();
   (void)registered;
-  return mlir::PassInfo::lookup(name);
+  if (const mlir::PassInfo *info = mlir::PassInfo::lookup(name))
+    return info;
+  // Outside the registry, made once a compile asks for it (_fuse_rounds.py):
+  // a compile that never does keeps the registry and the heap it has without
+  // it, and no thread's lookup meets a registration.
+  if (name == "pulse-fuse-rounds") {
+    static const mlir::PassInfo fuseRounds(
+        "pulse-fuse-rounds",
+        "Merge back-to-back square-pulse drives of the same amplitude into "
+        "one, also across the rounds of a loop where they meet closer than "
+        "`spacing` allows",
+        pulse::createPulseFuseRoundsPass);
+    return &fuseRounds;
+  }
+  return nullptr;
 }
 
 /// The passes of `entry`, split at the commas outside option braces.
@@ -9620,7 +9634,8 @@ public:
                    int64_t detectorRecovery, int64_t feedbackLatency,
                    bool answerTimeouts,
                    const std::vector<std::string> &timeoutFunctions,
-                   bool resolve) {
+                   bool resolve,
+                   const std::map<int64_t, int64_t> &detectorLate) {
     ControllerWalk walk(*module_, ControllerWalk::Walk::Sampled);
     // A branch on a window waits for the window it reads (holdsProbe notes
     // which).
@@ -9647,6 +9662,7 @@ public:
     limits.maxFrequenciesPerLine = maxFrequenciesPerLine;
     limits.maxEvents = maxEvents;
     limits.detectors = detectors;
+    limits.detectorLate = detectorLate;
     limits.detectorRecovery = detectorRecovery;
     limits.feedbackLatency = feedbackLatency;
     limits.answerTimeouts = answerTimeouts;
@@ -9853,8 +9869,9 @@ public:
             }
           if (callable)
             if (auto limit = callable.getDeadlineNs())
-              deadline = *start +
-                         classical::ceilCycles(limit->convertToDouble(), clock);
+              deadline = *start + std::min(classical::ceilCycles(
+                                               limit->convertToDouble(), clock),
+                                           INT64_MAX - *start);
           calls.emplace_back(
               submit.getCallee().str(), classical::intAttr(&op, names.device),
               std::vector<int64_t>(iteration.begin(), iteration.end()), *start,
@@ -10455,21 +10472,24 @@ public:
   /// and scheduled again with `policy`. Given the measurement `path` taken
   /// to the call, a simulation module returns the window of the program
   /// that path plays next (see SimulationProgram); its readouts and calls
-  /// are numbered from window_bases().
+  /// are numbered from window_bases(). An answer that arrives `lateNs` past
+  /// its due time holds a blocking wait on it that much longer.
   PulseModule
   bind_call(int64_t index, const std::vector<double> &values,
             const std::string &policy, int64_t maxDrives, int64_t maxReadouts,
             int64_t readoutLatency, int64_t switchPenalty,
-            const std::optional<std::vector<std::vector<int64_t>>> &path) {
+            const std::optional<std::vector<std::vector<int64_t>>> &path,
+            double lateNs) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     if (window_ && !path)
       throw std::invalid_argument(
           "bind_call: a simulation window binds along its path");
+    int64_t late = lateNs > 0 ? classical::ceilCycles(lateNs, clock()) : 0;
     if (path &&
         (window_ || (simulation_ && (policy == "asap" || policy == "alap"))))
       if (auto window =
-              bindInWindow(index, values, *path, policy, maxDrives, maxReadouts,
-                           readoutLatency, switchPenalty))
+              bindInWindow(index, values, late, *path, policy, maxDrives,
+                           maxReadouts, readoutLatency, switchPenalty))
         return std::move(*window);
     bool unscheduled = source_ || hasCallSource();
     auto copy = mlir::OwningOpRef<mlir::ModuleOp>(source().clone());
@@ -10499,6 +10519,8 @@ public:
             std::to_string(wait.getValues().size()) + " values, got " +
             std::to_string(values.size()));
       bindConstants(wait, values);
+      if (late > 0)
+        bindLate(wait, late);
       rebound = true;
     }
     PulseModule result(ctx_, std::move(copy));
@@ -12821,7 +12843,7 @@ private:
   /// at the first whose length is not bound, or the whole program where no
   /// such wait is. None for a module the program has no windows of.
   std::optional<PulseModule>
-  bindInWindow(int64_t index, const std::vector<double> &values,
+  bindInWindow(int64_t index, const std::vector<double> &values, int64_t late,
                const std::vector<std::vector<int64_t>> &path,
                const std::string &policy, int64_t maxDrives,
                int64_t maxReadouts, int64_t readoutLatency,
@@ -12853,6 +12875,9 @@ private:
                                   std::to_string(index));
     std::map<int64_t, std::vector<double>> answers = answers_;
     answers[call] = values;
+    std::map<int64_t, int64_t> lateness = lateness_;
+    if (late > 0)
+      lateness[call] = late;
     auto bound = [&](int64_t c) { return c < base || answers.count(c) != 0; };
     auto unbound = [&](int64_t at) {
       return !llvm::all_of(program.barriers.at(at), bound);
@@ -12863,7 +12888,7 @@ private:
         all.try_emplace(r->call, r->values);
       auto result = makeWindow(0, count - 1, 0, std::move(all), nullptr,
                                ToneSeeds(), policy, maxDrives, maxReadouts,
-                               readoutLatency, switchPenalty);
+                               readoutLatency, switchPenalty, lateness);
       if (!result && window_)
         throw std::runtime_error(
             "bind_call: the program a window was cut from does not schedule "
@@ -12968,9 +12993,10 @@ private:
       retired = std::move(node);
       answers.erase(answers.begin());
     }
-    if (auto window = makeWindow(head, tail, offset, std::move(answers),
-                                 std::move(retired), seeds, policy, maxDrives,
-                                 maxReadouts, readoutLatency, switchPenalty))
+    if (auto window =
+            makeWindow(head, tail, offset, std::move(answers),
+                       std::move(retired), seeds, policy, maxDrives,
+                       maxReadouts, readoutLatency, switchPenalty, lateness))
       return window;
     return whole();
   }
@@ -13014,7 +13040,8 @@ private:
 
   /// The window of top-level ops [head, tail] of the program, after its
   /// allocations, lines and links and what the window reads from before
-  /// it, with `answers` bound (and `retired`, for what it reads), the tones
+  /// it, with `answers` bound (and `retired`, for what it reads) and those
+  /// in `lateness` bound as late, the tones
   /// starting in `seeds`, scheduled and moved `offset` cycles later. None
   /// if it reads a value from before it that it cannot be given, or if its
   /// lines do not share one timeline.
@@ -13024,7 +13051,7 @@ private:
              std::shared_ptr<const RetiredAnswer> retired,
              const ToneSeeds &seeds, const std::string &policy,
              int64_t maxDrives, int64_t maxReadouts, int64_t readoutLatency,
-             int64_t switchPenalty) {
+             int64_t switchPenalty, std::map<int64_t, int64_t> lateness) {
     const SimulationProgram &program = *program_;
     mlir::ModuleOp source = *program.module;
     auto sourceMain = source.lookupSymbol<mlir::func::FuncOp>("main");
@@ -13145,6 +13172,7 @@ private:
     bool fits = true;
     mlir::StringAttr boundName;
     main.walk([&](classical::SubmitOp submit) {
+      auto late = lateness.find(call);
       auto found = answers.find(call++);
       if (found == answers.end())
         return;
@@ -13156,6 +13184,8 @@ private:
           fits = false;
         else
           bindConstants(wait, found->second);
+        if (late != lateness.end())
+          bindLate(wait, late->second);
       }
     });
     if (!fits)
@@ -13190,6 +13220,7 @@ private:
     result.offsetCycles_ = offset;
     result.answers_ = std::move(answers);
     result.retired_ = std::move(retired);
+    result.lateness_ = std::move(lateness);
     result.windowOps_ = std::move(ops);
     result.windowRoots_ = std::move(roots);
     return result;
@@ -13205,6 +13236,14 @@ private:
         value = std::round(value);
     wait->setAttr("classical.answers",
                   mlir::DenseF64ArrayAttr::get(ctx_.get(), rounded));
+  }
+
+  /// Mark the answer of `wait` as arriving `cycles` past its due time: a
+  /// blocking wait on it is scheduled that much later.
+  void bindLate(classical::WaitOp wait, int64_t cycles) {
+    wait->setAttr(
+        "classical.late_cycles",
+        mlir::IntegerAttr::get(mlir::IntegerType::get(ctx_.get(), 64), cycles));
   }
 
   llvm::SmallVector<mlir::Operation *> readoutOps() {
@@ -13772,13 +13811,15 @@ private:
   bool simulation_ = false;
   // A window: top-level ops [first_, last_] of program_, the first moved
   // offsetCycles_ later, with answers_ of its calls bound and retired_ of
-  // calls before it; windowOps_ are its ops for those, windowRoots_ the
+  // calls before it, lateness_ the cycles past due of the answers that came
+  // late; windowOps_ are its ops for those, windowRoots_ the
   // program's op each of its allocations, lines, links and tones is.
   bool window_ = false;
   std::shared_ptr<const SimulationProgram> program_;
   int64_t first_ = 0, last_ = -1, offsetCycles_ = 0;
   std::map<int64_t, std::vector<double>> answers_;
   std::shared_ptr<const RetiredAnswer> retired_;
+  std::map<int64_t, int64_t> lateness_;
   llvm::SmallVector<mlir::Operation *> windowOps_;
   llvm::DenseMap<mlir::Operation *, mlir::Operation *> windowRoots_;
   // What rolledWalk() chose (RolledWalk), by track and segments.
@@ -14406,10 +14447,16 @@ public:
       throw std::invalid_argument(
           "packed: parameter names and types have different lengths");
 
+    // The names every build sets, interned once for the context.
+    std::optional<pulse::PulseDialect::InternedNames> ownNames;
+    const auto *names = pulse::PulseDialect::namesIn(ctx_.get());
+    if (!names) [[unlikely]]
+      names = &ownNames.emplace(pulse::PulseDialect::internNames(ctx_.get()));
+
     auto module = mlir::ModuleOp::create(loc, mlir::StringRef(name));
     // Owned from the start, so a record that fails frees what was built.
     mlir::OwningOpRef<mlir::ModuleOp> owningModule(module);
-    module->setAttr("pulse.qudit_count",
+    module->setAttr(names->quditCount,
                     builder_->getI64IntegerAttr(qudit_count));
     auto controlSystem =
         pulse::controlSystemAt(builder_->getContext(), clock_ghz);
@@ -14417,14 +14464,14 @@ public:
       throw std::invalid_argument("packed: clock_ghz " +
                                   std::to_string(clock_ghz) +
                                   " has no exact period in femtoseconds");
-    module->setAttr(pulse::kControlSystemAttr, controlSystem);
+    module->setAttr(names->controlSystem, controlSystem);
 
     // The frequencies of qudits 0 to qudit_count - 1, in the module's
     // quantum system.
     const double *fdata = qubit_freqs.data();
     size_t flen = static_cast<size_t>(qudit_count);
     llvm::SmallVector<double> freqVec(fdata, fdata + flen);
-    module->setAttr(pulse::kQuantumSystemAttr,
+    module->setAttr(names->quantumSystem,
                     pulse::quantumSystemAt(builder_->getContext(), freqVec));
     // A readout line's tone, by qudit: the readout frequency where given.
     const double *readoutData = readout_freqs ? readout_freqs->data() : fdata;
@@ -15156,7 +15203,7 @@ public:
         auto gdl = pulse::GetDriveLineOp::create(*builder_, loc, driveTy,
                                                  toneTy, qref);
         if (p[0] >= 0)
-          gdl->setAttr("frequency_hz",
+          gdl->setAttr(names->frequencyHz,
                        builder_->getF64FloatAttr(freqVec[p[0]]));
         if (plen == kNamedLinePayload)
           namedLine(gdl, p);
@@ -15173,7 +15220,7 @@ public:
                                                    toneTy, qref);
         if (p[0] >= 0) {
           grl->setAttr(
-              "frequency_hz",
+              names->frequencyHz,
               builder_->getF64FloatAttr(static_cast<size_t>(p[0]) < readoutLen
                                             ? readoutData[p[0]]
                                             : freqVec[p[0]]));
@@ -18251,7 +18298,10 @@ NB_MODULE(_cudaq_pulse_native, m) {
            nb::arg("max_pulses"), nb::arg("detectors"),
            nb::arg("detector_recovery"), nb::arg("feedback_latency"),
            nb::arg("supports_timeouts"), nb::arg("timeout_functions"),
-           nb::arg("resolve"), "The controller limits the schedule exceeds")
+           nb::arg("resolve"),
+           nb::arg("detector_late") = std::map<int64_t, int64_t>{},
+           "The controller limits the schedule exceeds; `detector_late`: by "
+           "qudit, the cycles after their offsets its windows open")
       .def("parameter_roles", &PulseModule::parameter_roles,
            "What each float argument of main reaches")
       .def("keep_unscheduled", &PulseModule::keep_unscheduled,
@@ -18312,7 +18362,7 @@ NB_MODULE(_cudaq_pulse_native, m) {
            nb::arg("index"), nb::arg("values"), nb::arg("policy"),
            nb::arg("max_drives"), nb::arg("max_readouts"),
            nb::arg("readout_latency"), nb::arg("switch_penalty"),
-           nb::arg("path") = nb::none())
+           nb::arg("path") = nb::none(), nb::arg("late_ns") = 0.0)
       .def("window_bases", &PulseModule::window_bases,
            "The readouts and calls of the program before this window")
       .def("readout_keys", &PulseModule::readout_keys, nb::arg("entries"),

@@ -22,7 +22,6 @@ from ._emitter import (
     _choice_map,
     _describe,
     _in_arm,
-    _made_in_if,
     _NotMeasurement,
 )
 from .ir_builder import (
@@ -42,6 +41,7 @@ from .._errors import _hide
 from ._conditions import (
     _bit_select,
     _held,
+    _made_in_if,
     _truth_arm,
     _watch_choices,
     bit_select,

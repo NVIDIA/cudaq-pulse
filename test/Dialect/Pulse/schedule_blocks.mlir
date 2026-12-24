@@ -589,15 +589,16 @@ func.func @tones_rotated_in_block() {
 }
 
 // No readout: a loop in a block passes two tones to each other, 9 trips,
-// so the second result is the first operand, busy until 200. The shape
-// skips trips; when they are not a whole number of swaps it takes the
-// later of the two tones, so the block also waits for both (alap places it
-// at 200, its drive at 520, later than the flat 320). Before, the drive on
-// the second result started at 0 (asap).
+// so the second result is the first operand, busy until 200. The loop is
+// scheduled as 4 rounds of two trips, after which each tone is back in its
+// place, and the trip left over written out after them: the block's
+// second result is then the first operand, as flat (alap places its drive
+// at 320, as flat). Before, the drive on the second result started at 0
+// (asap), then the block waited for both tones (alap: 520).
 // ASAP-LABEL: func.func @tones_swapped_in_block
 // ASAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 200 : i64}>
 // ALAP-LABEL: func.func @tones_swapped_in_block
-// ALAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 520 : i64}>
+// ALAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 320 : i64}>
 // FLAT-ASAP-LABEL: func.func @tones_swapped_in_block
 // FLAT-ASAP: pulse.drive {{.*}}<{duration_cycles = 40 : i64, start_cycles = 200 : i64}>
 // FLAT-ALAP-LABEL: func.func @tones_swapped_in_block

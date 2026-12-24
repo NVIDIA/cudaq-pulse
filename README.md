@@ -155,7 +155,9 @@ one shot on the CPU, no GPU needed, and returns what the kernel returns:
 here the outcome of its readout, the last line printed. This pulse leaves
 the qubit almost fully excited, so most shots read 1. `pulse.compile(kernel)`
 compiles ahead of the call. The amplitude is a `float` parameter, which
-stays symbolic, so a sweep over it compiles once. The compiler traces the
+stays symbolic, so a sweep over it compiles once:
+`pulse.simulate(rabi, qubit, np.linspace(0, 0.4, 41))` simulates all 41
+amplitudes together and reads them back as arrays. The compiler traces the
 Python kernel, builds Pulse dialect IR, applies the selected
 transformations, and emits scheduled MLIR, which `scheduled.mlir()` returns.
 This is the kernel of

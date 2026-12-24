@@ -27,6 +27,7 @@ The numbers are illustrative, not those of a device.
 import math
 
 import cudaq_pulse as pulse
+import numpy as np
 from cudaq_pulse.quantum_systems import MicrowaveDrive, OscillatorModel, PhysicalQudit
 
 T1_US = 1.0
@@ -53,8 +54,8 @@ print(model, model.levels_of(0), "levels")
 # [start drive with loss]
 # Drive the mode on resonance while it loses photons, and read the final populations
 @pulse.kernel
-def drive_with_loss(mode, duration, amplitude: float):
-    drive(get_drive_line(mode), square(duration, amplitude))
+def drive_with_loss(mode, duration_ns: float, amplitude: float):
+    drive(get_drive_line(mode), square(duration_ns * pulse.ns, amplitude))
 
 
 AMPLITUDE = 0.002  # rad/ns: (A / kappa)^2 = 4 photons once the drive and the loss balance
@@ -70,16 +71,17 @@ def poisson(mean: float, levels: int) -> list[float]:
     return [math.exp(-mean) * mean**n / math.factorial(n) for n in range(levels)]
 
 
-for t_ns in (1000, 2000, 4000):
-    result = pulse.simulate(drive_with_loss, mode, t_ns * pulse.ns, AMPLITUDE, dt_ns=0.5)
-    populations = result.level_populations()
+# An array of durations sweeps duration_ns: one call, a result per duration.
+durations_ns = np.array([1000.0, 2000.0, 4000.0])
+driven = pulse.simulate(drive_with_loss, mode, durations_ns, AMPLITUDE, dt_ns=0.5)
+for t_ns, populations in zip(durations_ns, driven.level_populations(), strict=True):
     photons = sum(n * p for n, p in enumerate(populations))
     expected = poisson(closed_form(t_ns), len(populations))
     off_poisson = max(abs(p - q) for p, q in zip(populations, expected, strict=True))
     assert abs(photons - closed_form(t_ns)) < 1e-5
     assert off_poisson < 1e-6
     print(
-        f"t = {t_ns} ns: <n> = {photons:.5f} (closed form {closed_form(t_ns):.5f}), "
+        f"t = {t_ns:.0f} ns: <n> = {photons:.5f} (closed form {closed_form(t_ns):.5f}), "
         "populations Poisson within 1e-6"
     )
 # [end drive with loss]
@@ -89,9 +91,7 @@ for t_ns in (1000, 2000, 4000):
 # How many levels: the highest level's population and the error, as the levels grow
 errors = []
 for levels in (6, 8, 12, 16, 20):
-    result = pulse.simulate(
-        drive_with_loss, mode, 4000 * pulse.ns, AMPLITUDE, levels=levels, dt_ns=0.5
-    )
+    result = pulse.simulate(drive_with_loss, mode, 4000.0, AMPLITUDE, levels=levels, dt_ns=0.5)
     populations = result.level_populations()
     errors.append(abs(sum(n * p for n, p in enumerate(populations)) - closed_form(4000)))
     print(
