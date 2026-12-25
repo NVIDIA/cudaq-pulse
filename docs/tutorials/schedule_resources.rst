@@ -18,13 +18,6 @@ Each step is the same for every type of QPU; its code is that QPU's own.
 Pick the QPU here: every step of the page, and every tutorial with the same
 choice, then shows that QPU's code.
 
-.. lang-only:: rust
-
-   The :download:`complete Rust example <../rust/tutorials/schedule_resources.rs>`
-   reads timings from ``Scheduled`` and waveform and line data from a
-   controller /2 export. It counts each distinct waveform shape and
-   length once per line.
-
 .. tab-set::
    :sync-group: target
 
@@ -60,6 +53,13 @@ choice, then shows that QPU's code.
 
       All the code of this tab is also one Python script,
       :download:`schedule_resources-neutral-atoms.py <scripts/schedule_resources-neutral-atoms.py>`.
+
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/tutorials/schedule_resources.rs>`
+   reads timings from ``Scheduled`` and waveform and line data from a
+   controller /2 export. It counts each distinct waveform shape and
+   length once per line.
 
 What you'll learn:
 

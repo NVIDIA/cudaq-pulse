@@ -301,7 +301,13 @@ def test_the_tab_set_that_picks_the_target_reads_the_same_on_every_page():
             sync = re.search(r":sync: (\S+)", item).group(1)
             target = f":doc:`../targets/{folders[sync].name}/target`"
             script = f"<scripts/{page.stem}-{sync}.py>`."
-            body = " ".join(item.split())
+            # Check the picker text as a Python reader sees it.
+            python = re.sub(
+                r"(?m)^ {6}\.\. lang-only:: rust *\n(?:[ \t]*\n| {7,}[^\n]*(?:\n|\Z))*",
+                "",
+                item,
+            )
+            body = " ".join(python.split())
             assert target in body, f"{page.name}: the {sync} tab does not link its target page"
             assert body.endswith(script), (
                 f"{page.name}: the {sync} tab does not end with its script"
