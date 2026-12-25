@@ -413,3 +413,86 @@ def test_a_change_after_the_loop_and_a_second_tone_are_in_each_pulse(then):
         rule = [_on_path(event, groups, (k,)) for event in drives]
         for one, other in zip(rule, truth, strict=True):
             assert _same(one, other), (k, one, other)
+
+
+# The most ways out a pulse's tone_paths lists (cudaq_pulse._detail).
+_MOST_WAYS = 4096
+
+
+@pytest.mark.parametrize("tries", [_MOST_WAYS - 1, _MOST_WAYS])
+def test_a_long_loop_that_leaves_the_tone_alike_gives_no_ways_out(tries):
+    program = pulse.compile(kept, quantum_system=QS).lower(Q0, Q1, tries, 0.0, 0.0, 0.0, 0.0, 0)
+    drives, _ = _after(program)
+    assert [event.tone_leaves for event in drives] == [(), ()]
+
+
+@pytest.mark.parametrize("tries", [_MOST_WAYS - 1, _MOST_WAYS])
+def test_a_long_loop_that_turns_the_tone_gives_its_step(tries):
+    program = pulse.compile(kept, quantum_system=QS).lower(Q0, Q1, tries, 0.0, 0.3, 0.0, 0.0, 0)
+    drives, groups = _after(program)
+    on_q0 = drives[0]
+    assert on_q0.tone_steps_rad == (pytest.approx(0.3),)
+    assert not on_q0.tone_paths
+    # Run out: every round turned it.
+    _, _, phase = _on_path(on_q0, groups, (tries,))
+    assert _wrapped(phase - on_q0.phase_rad) == pytest.approx(_wrapped(0.3 * tries), abs=1e-6)
+
+
+def test_a_long_retune_lists_every_way_out_up_to_the_most():
+    tries = _MOST_WAYS - 1
+    program = pulse.compile(kept, quantum_system=QS).lower(Q0, Q1, tries, 0.0, 0.0, 0.0, 1e3, 0)
+    on_q0 = _after(program)[0][0]
+    assert len(on_q0.tone_paths) == _MOST_WAYS
+    assert on_q0.tone_paths[(tries,)][0] == pytest.approx(on_q0.frequency_hz + 1e3 * tries)
+
+
+def test_a_retune_with_more_ways_out_than_the_most_is_refused():
+    program = pulse.compile(kept, quantum_system=QS).lower(
+        Q0, Q1, _MOST_WAYS, 0.0, 0.0, 0.0, 1e3, 0
+    )
+    with pytest.raises(pulse.PulseError, match=r"differs on more than 4096 of them"):
+        program.detail()
+
+
+def test_two_long_loops_that_turn_the_tone_give_their_steps():
+    # (101 ways out of each) x (101): more than the most, but two steps.
+    program = pulse.compile(kept_two, quantum_system=QS).lower(Q0, 100)
+    middle, last = _after(program)[0]
+    assert middle.tone_steps_rad == (pytest.approx(0.3),)
+    assert last.tone_steps_rad == (pytest.approx(0.3), pytest.approx(0.7))
+
+
+@pulse.kernel
+def kept_then_reset(a, tries: int, target: float):
+    d = get_drive_line(a)
+    r = get_readout_line(a)
+    x = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    drive(d, x)
+    sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        shift_frequency(d.tone, 1e6)
+        drive(d, x)
+        sync(d, r)
+    sync(d, r)
+    m = readout(r, ro)
+    sync(d, r)
+    if m:
+        set_phase(d.tone, 0.5)
+    set_frequency(d.tone, target)
+    set_phase(d.tone, 0.25)
+    drive(d, x)
+
+
+def test_a_tone_set_anew_after_arms_that_differ_no_longer_follows_the_loop():
+    plain = pulse.compile(kept_then_reset, quantum_system=QS).lower(Q0, 3, 0.0)
+    native = {line["line"]: line["native_frequency_hz"] for line in plain.detail().lines}
+    target = native[_after(plain)[0][0].line] + 2e6
+    last = _after(pulse.compile(kept_then_reset, quantum_system=QS).lower(Q0, 3, target))[0][-1]
+    assert last.tone_leaves == ()
+    assert last.frequency_hz == pytest.approx(target)
+    assert last.phase_rad == pytest.approx(0.25)
