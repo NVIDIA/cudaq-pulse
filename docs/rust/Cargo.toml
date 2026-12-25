@@ -71,6 +71,10 @@ name = "tutorials--flux_cz"
 path = "tutorials/flux_cz.rs"
 
 [[example]]
+name = "tutorials--gpu_simulation"
+path = "tutorials/gpu_simulation.rs"
+
+[[example]]
 name = "tutorials--kernel_to_controller"
 path = "tutorials/kernel_to_controller.rs"
 

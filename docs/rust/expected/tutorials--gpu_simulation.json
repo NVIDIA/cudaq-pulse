@@ -1,0 +1,31 @@
+{
+  "regions": {
+    "cpu": {
+      "abridged": false,
+      "gpu": false,
+      "output": "dimensions: (3, 3)\nX1 excited: 0.4944\nD2 excited: 0.9890"
+    },
+    "gpu": {
+      "gpu": true,
+      "print_comments": []
+    },
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "llvm": {
+      "abridged": false,
+      "gpu": false,
+      "output": "LLVM calls from the scheduled module: 36"
+    },
+    "runtime": {
+      "gpu": true,
+      "print_comments": []
+    },
+    "system": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/gpu_simulation.rs"
+}

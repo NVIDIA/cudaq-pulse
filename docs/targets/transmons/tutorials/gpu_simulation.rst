@@ -8,9 +8,8 @@ Simulating on a GPU
 .. meta::
    :description: Simulate transmon pulse programs on an NVIDIA GPU with cuDensityMat: install GPU support and run the same coupled pair on the CPU, then on the GPU.
 
-Every simulation in the earlier tutorials ran on the CPU, with the NumPy
-reference simulator. The same programs also run on an NVIDIA GPU, through
-NVIDIA cuDensityMat, with one argument changed.
+Every simulation in the earlier tutorials ran on the CPU. The same programs
+also run on an NVIDIA GPU through NVIDIA cuDensityMat.
 
 What you'll learn:
 
@@ -25,31 +24,51 @@ What you'll learn:
    this page needs Linux and an NVIDIA GPU, and the tests run it only there.
    Its CPU parts run anywhere.
 
-All the code on this page is also one Python script,
-:download:`gpu_simulation.py <../../../tutorials/scripts/gpu_simulation.py>`.
+.. lang-only:: python
+
+   All the code on this page is also one Python script,
+   :download:`gpu_simulation.py <../../../tutorials/scripts/gpu_simulation.py>`.
+
+.. lang-only:: rust
+
+   The snippets are part of the compiled
+   :download:`gpu_simulation.rs <../../../rust/tutorials/gpu_simulation.rs>`
+   tutorial. From the repository root, run its CPU simulation and inspect LLVM
+   with ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets
+   --example tutorials--gpu_simulation``. Add ``--features gpu`` to load the
+   GPU runtime and compare both results.
 
 Install and check
 -----------------
 
-GPU support comes as an extra of the same package, for CUDA 12 or CUDA 13.
-The CUDA libraries come from PyPI too, so the NVIDIA driver is the only
-thing the machine needs.
+.. lang-only:: python
 
-Install one CUDA extra, unless the environment already has one, then run
-the doctor:
+   GPU support comes as an extra of the same package, for CUDA 12 or CUDA 13.
+   The CUDA libraries come from PyPI too, so the NVIDIA driver is the only
+   thing the machine needs.
 
-.. code-block:: bash
+   Install one CUDA extra, unless the environment already has one, then run
+   the doctor:
 
-   pip install "cudaq-pulse[cu12]"
-   python -m cudaq_pulse.doctor
+   .. code-block:: bash
 
-``cu12`` needs NVIDIA driver 525.60.13 or newer. ``cudaq-pulse[cu13]``
-installs the CUDA 13 libraries instead and needs driver 580 or newer. Never
-install both. The doctor reports the GPU runtime it loaded, the driver
-version and the number of GPUs. It exits with an error when GPU simulation
-doesn't work.
+      pip install "cudaq-pulse[cu12]"
+      python -m cudaq_pulse.doctor
 
-The same check from Python raises an error that says what is missing:
+   ``cu12`` needs NVIDIA driver 525.60.13 or newer. ``cudaq-pulse[cu13]``
+   installs the CUDA 13 libraries instead and needs driver 580 or newer. Never
+   install both. The doctor reports the GPU runtime it loaded, the driver
+   version and the number of GPUs. It exits with an error when GPU simulation
+   doesn't work.
+
+.. lang-only:: rust
+
+   Install the native library with GPU support and make the CUDA and
+   cuDensityMat libraries available to the dynamic loader. See
+   :doc:`../../../user_guide/gpu_execution` for build settings and driver
+   requirements.
+
+Check the runtime from your program before using the GPU.
 
 .. code-block:: python
    :class: gpu
@@ -57,6 +76,9 @@ The same check from Python raises an error that says what is missing:
    from cudaq_pulse.runtime import require_gpu_runtime
 
    require_gpu_runtime()
+
+.. rust-code:: tutorials/gpu_simulation.rs
+   :region: runtime
 
 A coupled pair on the CPU
 -------------------------
@@ -79,6 +101,15 @@ duration sets the slot a CZ gate takes:
    cz = coupling.get_calibration(pulse.gates.CZ)
    cz_slot = cz.duration_ns * pulse.ns
 
+.. rust-code:: tutorials/gpu_simulation.rs
+   :region: system
+
+.. lang-only:: rust
+
+   The target supplies the calibrated drive pulses. The example uses the
+   physical IDs and the published exchange strength and CZ duration of this
+   pair.
+
 The kernel gives X1 a π/2 pulse and D2 a π pulse, then idles both for the
 CZ's slot. The calibrated CZ sends no pulse yet, so the slot is a wait:
 
@@ -96,6 +127,9 @@ CZ's slot. The calibrated CZ sends no pulse yet, so the slot is a wait:
        sync(drive_a, drive_b)
        wait(drive_a, cz_slot)
        wait(drive_b, cz_slot)
+
+.. rust-code:: tutorials/gpu_simulation.rs
+   :region: kernel
 
 .. themed-figure:: ../../../tutorials/figures/pair_schedule.svg
    :alt: Timeline of evolve_pair on the drive lines of X1 and D2: a pi/2 pulse on X1 and a pi pulse on D2, a sync, then the CZ's 98 ns slot as a wait on both lines, to 138 ns.
@@ -116,6 +150,9 @@ Simulate it on the CPU, with a step fine enough for the pair's detuning:
    for name, qudit in (("X1", x1), ("D2", d2)):
        excited = cpu.level_populations(qudit)[1]
        print(f"{name} excited: {excited:.4f}")
+
+.. rust-code:: tutorials/gpu_simulation.rs
+   :region: cpu
 
 .. code-block:: text
    :class: output
@@ -161,9 +198,9 @@ the pair's detuning plus D2's anharmonicity, as D2 is excited.
 The same call on the GPU
 ------------------------
 
-``backend="gpu"`` runs the same compiled program through cuDensityMat. The
-result has the same layout as the CPU's, so the two density matrices can be
-compared entry by entry:
+Select the GPU backend to run the same compiled program through cuDensityMat.
+The result has the same layout as the CPU's, so the two density matrices can
+be compared entry by entry:
 
 .. code-block:: python
    :class: gpu
@@ -182,17 +219,27 @@ compared entry by entry:
    difference = np.abs(gpu.density_matrix - cpu.density_matrix)
    print("largest difference:", difference.max())
 
+.. rust-code:: tutorials/gpu_simulation.rs
+   :region: gpu
+
 Choosing the integrator
 -----------------------
 
-``integrator`` picks the GPU's time-stepping scheme:
+.. lang-only:: python
 
-- fixed-step Runge-Kutta of order 1, 2 or 4 (``"rk4"`` by default);
-- a Magnus expansion;
-- Crank-Nicolson, for stiff problems.
+   ``integrator`` picks the GPU's time-stepping scheme:
 
-Long stretches where nothing plays, such as the CZ slot here, are
-propagated exactly on the host instead of stepped.
+   - fixed-step Runge-Kutta of order 1, 2 or 4 (``"rk4"`` by default);
+   - a Magnus expansion;
+   - Crank-Nicolson, for stiff problems.
+
+   Long stretches where nothing plays, such as the CZ slot here, are
+   propagated exactly on the host instead of stepped.
+
+.. lang-only:: rust
+
+   The Rust GPU backend uses the runtime's default fourth-order Runge-Kutta
+   integrator. Set ``SimOptions::dt_ns`` to specify the maximum step size.
 
 .. _gpu-simulation-what-runs:
 
@@ -211,10 +258,22 @@ You can see the last stage on any machine:
    llvm = scheduled.mlir("llvm")
    print("calls into cuDensityMat:", llvm.count("llvm.call"))
 
+.. rust-code:: tutorials/gpu_simulation.rs
+   :region: llvm
+
 .. code-block:: text
    :class: output
 
    calls into cuDensityMat: 88
+
+.. rust-output::
+
+   LLVM calls from the scheduled module: 36
+
+.. lang-only:: rust
+
+   ``Scheduled::mlir`` lowers the schedule before ``simulate`` supplies the
+   model parameters. The lowering figure uses the model-configured program.
 
 .. pulse-visual:: ../../../tutorials/figures/gpu_simulation.json
    :scene: lowering
@@ -230,8 +289,17 @@ differ.
 Where to go next
 ----------------
 
-- :example:`transmon/transmon_surface17_evolve_gpu.py` runs this pair on
-  the GPU and prints its final state.
+.. lang-only:: python
+
+   :example:`transmon/transmon_surface17_evolve_gpu.py` runs this pair on
+   the GPU and prints its final state.
+
+.. lang-only:: rust
+
+   :example:`rust/transmon/transmon_surface17_evolve_gpu.rs` runs this pair on
+   the GPU and prints its final state. Pass ``-- --cpu`` on the Cargo command
+   line to run the same example on the CPU.
+
 - :example:`transmon/transmon_surface17_full_pipeline.py` prints each stage
   of the lowering: the Pulse MLIR, the QOp form and the LLVM IR.
 - :doc:`realtime_decoding` uses a GPU in another place: a decoder that a
