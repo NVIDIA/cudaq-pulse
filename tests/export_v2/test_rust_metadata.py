@@ -108,7 +108,7 @@ def regenerate():
         )
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.parametrize("name", CASES)
 def test_rust_export_inputs_agree_with_python(name):
     target, scheduled, rate = fixture(name)

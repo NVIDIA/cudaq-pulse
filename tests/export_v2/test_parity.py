@@ -16,7 +16,7 @@ from tests._handles import LADDER
 from tests.parity.make_goldens import _OPTIONS, GOLDENS, corpus
 
 
-@pytest.mark.level0
+@pytest.mark.level1
 @pytest.mark.parametrize("name", [name for name, case in corpus().items() if case["export_v2"]])
 def test_packed_parity_export(name):
     golden = json.loads((GOLDENS / f"{name}.json").read_text(encoding="utf-8"))
