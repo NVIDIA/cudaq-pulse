@@ -4,6 +4,7 @@
 //! Rust frontend for CUDA-Q Pulse.
 #![doc = include_str!("python_links.rs")]
 
+pub mod backends;
 pub mod builder;
 pub mod classical;
 pub mod compiler;

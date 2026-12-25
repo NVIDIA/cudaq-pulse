@@ -4,6 +4,7 @@
 //! Helpers for running the standalone Rust examples.
 
 pub mod atom_examples;
+pub mod backend_examples;
 pub mod control_systems_compared;
 pub mod custom_pass;
 pub mod storage_parity;

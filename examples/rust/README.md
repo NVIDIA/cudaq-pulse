@@ -56,6 +56,8 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`cat_photon_number_parity`](cat/photon_number_parity.rs) | Read the parity of cat and coherent states through an ancilla and reverse a storage displacement with a tone phase change |
 | [`isa_lowering_toy_isa`](isa_lowering/toy_isa.rs) | Lower feedback and repeated play operations through a toy backend |
 | [`custom_passes_schedule`](custom_passes/python_pass.rs) | Inspect a compiled schedule for concurrent-drive violations |
+| [`text_backend`](controller_backend/text_backend.rs) | Compile a flat program, replay pulse instructions, and check the Python validation corpus |
+| [`sequencer_backend`](controller_backend/sequencer_backend.rs) | Emit per-channel sequencer instructions and check their waveform memory and read-back timing |
 
 The examples check schedules, operator counts, or simulation results against
 the corresponding Python programs or closed forms.
@@ -73,5 +75,5 @@ cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 - `26_drift_following.py` simulates classical host functions.
 - `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`
   compose control electronics in Python.
-- The three examples in `controller_backend/` implement Python backends.
+- The installable `controller_backend/toy_controller` package uses Python entry points.
 - `cat/stabilized_cat.py` uses idle replacement.

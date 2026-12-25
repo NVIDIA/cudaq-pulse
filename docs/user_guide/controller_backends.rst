@@ -19,6 +19,14 @@ This page was divided in three:
 - :doc:`writing_backends` shows a minimal backend, and how to use and
   validate one.
 
+.. lang-only:: rust
+
+   The :example:`text backend <rust/controller_backend/text_backend.rs>`
+   replays flat exports as text. The
+   :example:`sequencer backend <rust/controller_backend/sequencer_backend.rs>`
+   constructs waveform memory and per-channel instructions, then reads back
+   the timing from the emitted program.
+
 .. raw:: html
 
    <span id="exporting-a-program"></span>

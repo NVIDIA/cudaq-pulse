@@ -10,85 +10,18 @@ use std::{
     io::{Error, ErrorKind},
 };
 
-use cudaq_pulse::export::{
-    Expression, ShapeKey, Waveform, WaveformSamples, sample_waveform, shape_key,
+use cudaq_pulse::export::{Expression, ShapeKey, WaveformSamples, sample_waveform, shape_key};
+use cudaq_pulse::{
+    BuildResult, Kernel, Target,
+    backends::{
+        FlatCondition as Condition, FlatEvent as Event, FlatGain as Gain, FlatLine as Line,
+        FlatProgram as Program, PeerLatency,
+    },
 };
-use cudaq_pulse::{BuildResult, Kernel, Target};
+
 use serde::Deserialize;
 
-use crate::ExampleResult;
-
-#[derive(Deserialize)]
-struct Program {
-    format: String,
-    #[serde(default)]
-    controller: i64,
-    limits: Option<Limits>,
-    lines: Vec<Line>,
-    events: Vec<Event>,
-}
-
-#[derive(Deserialize)]
-struct Limits {
-    cycles_per_timestep: i64,
-    #[serde(default)]
-    feedback_latency_cycles: i64,
-    #[serde(default)]
-    peer_latency_cycles: Option<PeerLatency>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(untagged)]
-enum PeerLatency {
-    All(i64),
-    Receivers(BTreeMap<i64, i64>),
-}
-
-#[derive(Deserialize)]
-struct Line {
-    line: i64,
-    role: String,
-    qudit: i64,
-    qudits: Option<Vec<i64>>,
-}
-
-#[derive(Deserialize)]
-struct Event {
-    index: i64,
-    kind: String,
-    line: Option<i64>,
-    tone_slot: Option<i64>,
-    start_cycles: Option<i64>,
-    duration_cycles: Option<i64>,
-    frequency_hz: Option<f64>,
-    phase_rad: Option<f64>,
-    tone: Option<i64>,
-    amplitude: Option<Gain>,
-    waveform: Option<Waveform>,
-    link: Option<i64>,
-    wait: Option<String>,
-    #[serde(default)]
-    operands: Vec<Expression>,
-    conditions: Vec<Condition>,
-}
-
-#[derive(Deserialize)]
-struct Condition {
-    branch: i64,
-    arm: bool,
-    test: String,
-    #[serde(default)]
-    answers: Vec<i64>,
-    #[serde(default)]
-    readouts: Vec<i64>,
-    result: Option<i64>,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-struct Gain {
-    re: f64,
-    im: f64,
-}
+use crate::{ExampleResult, backend_examples::general};
 
 struct Wire {
     channel: usize,
@@ -112,7 +45,7 @@ pub struct ToyProgram {
     channels: Vec<(String, i64)>,
     wires: BTreeMap<i64, Wire>,
     frames: Vec<(String, Frame)>,
-    shapes: Vec<ShapeKey>,
+    shapes: Vec<(ShapeKey, bool)>,
     polls: BTreeSet<i64>,
     timestep: i64,
     now: i64,
@@ -132,49 +65,15 @@ fn start(event: &Event) -> Result<i64, Error> {
     required(event.start_cycles, "a scheduled start cycle")
 }
 
-fn general(value: f64) -> String {
-    let scientific = format!("{value:.5e}");
-    let Some((digits, exponent)) = scientific.split_once('e') else {
-        return scientific;
-    };
-    let exponent: i32 = exponent.parse().unwrap();
-    let trim = |text: String| {
-        if text.contains('.') {
-            text.trim_end_matches('0').trim_end_matches('.').to_owned()
-        } else {
-            text
-        }
-    };
-    if !(-4..6).contains(&exponent) {
-        return format!("{}e{exponent:+03}", trim(digits.to_owned()));
+fn written(gain: Gain) -> String {
+    if gain.im == 0.0 {
+        return general(gain.re);
     }
-    let places = (5 - exponent) as usize;
-    trim(format!("{value:.places$}"))
-}
-
-impl Gain {
-    fn written(self) -> String {
-        if self.im == 0.0 {
-            return general(self.re);
-        }
-        if self.re == 0.0 && !self.re.is_sign_negative() {
-            return format!("{}j", general(self.im));
-        }
-        let sign = if self.im.is_sign_negative() { '-' } else { '+' };
-        format!("({}{sign}{}j)", general(self.re), general(self.im.abs()))
+    if gain.re == 0.0 && !gain.re.is_sign_negative() {
+        return format!("{}j", general(gain.im));
     }
-
-    fn normalize(self, samples: &mut WaveformSamples) {
-        let scale = self.re.abs().max(self.im.abs());
-        let re = self.re / scale;
-        let im = self.im / scale;
-        let square = re * re + im * im;
-        for (x, y) in samples.re.iter_mut().zip(&mut samples.im) {
-            let normalized_re = ((*x * re + *y * im) / square) / scale;
-            *y = ((*y * re - *x * im) / square) / scale;
-            *x = normalized_re;
-        }
-    }
+    let sign = if gain.im.is_sign_negative() { '-' } else { '+' };
+    format!("({}{sign}{}j)", general(gain.re), general(gain.im.abs()))
 }
 
 impl ToyProgram {
@@ -307,7 +206,7 @@ impl ToyProgram {
         let channel = self.channel(event)?;
         self.set_frame(&channel, Some(frequency), phase);
         let wave = self.store_waveform(event, shape, amplitude)?;
-        let operands = format!("{channel} w{wave} {}", amplitude.written());
+        let operands = format!("{channel} w{wave} {}", written(amplitude));
         self.code.push(if event.kind == "readout" {
             format!("acquire {operands} m{}", event.index)
         } else {
@@ -324,7 +223,8 @@ impl ToyProgram {
         shape: ShapeKey,
         amplitude: Gain,
     ) -> ExampleResult<usize> {
-        let wave = if let Some(index) = self.shapes.iter().position(|stored| *stored == shape) {
+        let key = (shape, amplitude.magnitude() == 0.0);
+        let wave = if let Some(index) = self.shapes.iter().position(|stored| *stored == key) {
             index
         } else {
             let waveform = required(event.waveform.as_ref(), "a waveform")?;
@@ -336,7 +236,7 @@ impl ToyProgram {
             )?;
             amplitude.normalize(&mut samples);
             let index = self.shapes.len();
-            self.shapes.push(shape);
+            self.shapes.push(key);
             self.waveforms.push(samples);
             index
         };

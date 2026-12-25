@@ -246,4 +246,8 @@ path = "user_guide/simulation.rs"
 [[example]]
 name = "user_guide--timing"
 path = "user_guide/timing.rs"
+
+[[example]]
+name = "user_guide--writing_backends"
+path = "user_guide/writing_backends.rs"
 # END GENERATED docs-rust examples

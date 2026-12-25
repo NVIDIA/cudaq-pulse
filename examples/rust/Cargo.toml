@@ -300,3 +300,15 @@ name = "isa_lowering_toy_isa"
 path = "isa_lowering/toy_isa.rs"
 test = true
 harness = false
+
+[[example]]
+name = "text_backend"
+path = "controller_backend/text_backend.rs"
+test = true
+harness = false
+
+[[example]]
+name = "sequencer_backend"
+path = "controller_backend/sequencer_backend.rs"
+test = true
+harness = false

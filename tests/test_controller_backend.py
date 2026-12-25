@@ -165,3 +165,26 @@ def test_the_object_is_asked_and_the_export_names_it():
     (branch,) = [e for e in program["events"] if e.get("conditions")]
     readout = events[branch["conditions"][0]["readouts"][0]]
     assert branch["start_cycles"] - readout["end_cycles"] == 300
+
+
+def test_rust_backend_oracles_match_the_python_examples():
+    from tests.parity.make_backend_examples_golden import GOLDEN, fixture
+
+    def separate_samples(data):
+        for backend in data.values():
+            artifacts = [backend["demo"]]
+            artifacts.extend(case["artifact"] for case in backend["cases"] if "artifact" in case)
+            if "register_wait" in backend:
+                artifacts.append(backend["register_wait"]["artifact"])
+            for artifact in artifacts:
+                for waveform in artifact.pop("samples", ()):
+                    yield waveform["re"], waveform["im"]
+
+    expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    actual = json.loads(json.dumps(fixture()))
+    for recorded, generated in zip(
+        separate_samples(expected), separate_samples(actual), strict=True
+    ):
+        for reference, observed in zip(recorded, generated, strict=True):
+            assert observed == pytest.approx(reference, rel=0.0, abs=1e-12)
+    assert actual == expected

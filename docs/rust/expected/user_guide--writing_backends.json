@@ -1,0 +1,24 @@
+{
+  "regions": {
+    "slow_backend": {
+      "abridged": false,
+      "gpu": false,
+      "output": "conditional drive waits 2000 cycles after readout"
+    },
+    "text_backend": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "using_backend": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[[\"0 drive line 0 gaussian at 5e+09 Hz\", \"40 readout line 1 square at 5e+09 Hz\"]]"
+    },
+    "validate_backend": {
+      "abridged": false,
+      "gpu": false,
+      "output": "backend 'text': 12 passed, 8 refused"
+    }
+  },
+  "source": "user_guide/writing_backends.rs"
+}
