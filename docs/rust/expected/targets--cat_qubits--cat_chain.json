@@ -1,0 +1,35 @@
+{
+  "regions": {
+    "address": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cat_chain:3 1 GHz clock\n0: C0 at 4 GHz\n1: B0 at 7 GHz\n2: C1 at 4.2 GHz\n3: B1 at 7.2 GHz\n4: C2 at 4.4 GHz\n5: B2 at 7.4 GHz\n6: A01 at 6 GHz\n7: A12 at 6.1 GHz"
+    },
+    "attribution": {
+      "abridged": true,
+      "gpu": false,
+      "output": "Illustrative values of the order the public literature reports\nfor cat qubits stabilized by a two-photon exchange: g2 of 1 MHz\nat pump amplitude 1, a buffer kappa_b of 10 MHz, a storage T1 of\n100 us and Kerr of -10 kHz, cats of 4 photons, and transmon\nancillas shifted by 1 MHz per photon of each neighbour. Not a\ndevice."
+    },
+    "exchange": {
+      "abridged": false,
+      "gpu": false,
+      "output": "(0, 1) two_photon_exchange\ng2 at pump amplitude 1: 1 MHz\nkappa_b: 9.95 MHz, kappa_2: 402 kHz\nkappa_1: 1.59 kHz, kappa_1 / kappa_2: 0.0040\nstorage Kerr: -10 kHz"
+    },
+    "parity_checks": {
+      "abridged": false,
+      "gpu": false,
+      "output": "C0 shifts A01: 1 MHz per photon\nC1 shifts A01: 1 MHz per photon\nC1 shifts A12: 1 MHz per photon\nC2 shifts A12: 1 MHz per photon\nparity wait pi / chi: 500 ns\n8.0 GHz readout of A01"
+    },
+    "pump_tones": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cat 0: pump tone at 1 GHz\ncat 1: pump tone at 1.2 GHz\ncat 2: pump tone at 1.4 GHz"
+    },
+    "register_size": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cat_chain:3 with its buffers: 2048000 levels\ncat_chain:3 without them: 32000 levels, dense_up_to 512"
+    }
+  },
+  "source": "targets/cat_qubits/cat_chain.rs"
+}

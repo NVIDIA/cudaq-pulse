@@ -5,6 +5,7 @@
 
 pub mod control_systems_compared;
 pub mod custom_pass;
+pub mod storage_parity;
 pub mod surface17;
 pub mod toy_isa;
 pub mod van_der_waals_blockade;

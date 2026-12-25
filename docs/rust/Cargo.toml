@@ -36,6 +36,14 @@ name = "getting_started"
 path = "getting_started.rs"
 
 [[example]]
+name = "targets--cat_qubits--cat_chain"
+path = "targets/cat_qubits/cat_chain.rs"
+
+[[example]]
+name = "targets--cat_qubits--target"
+path = "targets/cat_qubits/target.rs"
+
+[[example]]
 name = "targets--transmons--target"
 path = "targets/transmons/target.rs"
 

@@ -1,0 +1,35 @@
+{
+  "regions": {
+    "controller": {
+      "abridged": false,
+      "gpu": false,
+      "output": "3 carriers at 2 GHz"
+    },
+    "flip_and_check": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 drive 1\n1 drive 0\n2 drive 2\n3 readout 2\ndrive on line 0 0 1440\ndrive on line 2 0 40\nwait on line 2 40 960\ndrive on line 2 1000 40\nreadout on line 3 1040 400"
+    },
+    "parity": {
+      "abridged": false,
+      "gpu": false,
+      "output": "even cat: the ancilla reads 1 with probability 0.998\nodd cat: the ancilla reads 1 with probability 0.002\ncoherent: the ancilla reads 1 with probability 0.505"
+    },
+    "phase": {
+      "abridged": false,
+      "gpu": false,
+      "output": "turned by 0.000: 9.0000 photons\nturned by 3.142: 0.0000 photons"
+    },
+    "pump": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive on line 2 0 400\ndrive on line 1 0 400\ndrive on line 2 400 400\ndrive on line 1 400 400"
+    },
+    "system": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Oscillator, levels {0: 20, 1: 2}"
+    }
+  },
+  "source": "targets/cat_qubits/target.rs"
+}

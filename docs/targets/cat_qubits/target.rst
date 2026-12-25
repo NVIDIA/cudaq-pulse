@@ -284,12 +284,22 @@ A kernel reaches the device through the lines of
       def x(s, b):
           shift_phase(get_drive_line(s).tone, math.pi)
 
+   .. rust-code:: waived
+      :reason: The planned gate sketch requires a stabilized cat gate library.
+
 Built today
 -----------
 
 This code runs today, and simulates. It builds a storage mode and a transmon
 ancilla with ``OscillatorModel``, gives the storage an even cat, an odd cat
 and a coherent state in turn, and reads the parity through the ancilla:
+
+.. lang-only:: rust
+
+   The Rust examples share the parity helper with the standalone example.
+   For the controller schedules they load the targets exported from Python.
+   Automatic amplitude and voltage limit checks for these examples still
+   require Python.
 
 .. code-block:: python
 
@@ -322,10 +332,17 @@ and a coherent state in turn, and reads the parity through the ancilla:
    storage, ancilla = system.qudit("storage"), system.qudit("ancilla")
    print(system.model)
 
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: system
+
 .. code-block:: text
    :class: output
 
    OscillatorModel(levels={0: 20, 1: 2})
+
+.. rust-output::
+
+   Oscillator, levels {0: 20, 1: 2}
 
 The parity measurement: a quarter turn of the ancilla, a wait, a quarter
 turn and a readout, about ``pi / chi`` in all, |c-parity-ns| for a shift
@@ -363,6 +380,9 @@ turn and a readout, about ``pi / chi`` in all, |c-parity-ns| for a shift
        )
        reads_one = sum(b.probability for b in result.branches if b.levels[0] == 1)
        print(f"{name}: the ancilla reads 1 with probability {reads_one:.3f}")
+
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: parity
 
 .. code-block:: text
    :class: output
@@ -402,6 +422,9 @@ or, after the tone has turned by pi, brings the storage back to empty:
    for turn, rho in zip(turns, pushed.density_matrix):
        photons = abs(np.real(np.trace(rho @ number)))
        print(f"turned by {turn:.3f}: {photons:.4f} photons")
+
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: phase
 
 .. code-block:: text
    :class: output
@@ -455,10 +478,17 @@ it, are driven by one controller:
    c_storage, c_buffer, c_ancilla = (cat.qudit(n) for n in ("storage", "buffer", "ancilla"))
    print(cat.couplings[0])
 
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: controller
+
 .. code-block:: text
    :class: output
 
    Coupling(qudits=(0, 1), strength_hz=2000000.0, calibrations={}, operator=two_photon)
+
+.. rust-output::
+
+   3 carriers at 2 GHz
 
 The kernel drives the buffer for the whole program, gives the cat an
 ``X`` as a phase change of the storage tone and measures ``X`` with the
@@ -481,6 +511,9 @@ parity kernel above, which it calls:
    for event in program.schedule:
        print(event.kind, "on line", event.line, event.start_cycles, event.duration_cycles)
 
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: flip_and_check
+
 .. code-block:: text
    :class: output
 
@@ -488,6 +521,18 @@ parity kernel above, which it calls:
    1 drive (0,) on controller 0
    2 drive (2,) on controller 0
    3 readout (2,) on controller 0
+   drive on line 0 0 1440
+   drive on line 2 0 40
+   wait on line 2 40 960
+   drive on line 2 1000 40
+   readout on line 3 1040 400
+
+.. rust-output::
+
+   0 drive 1
+   1 drive 0
+   2 drive 2
+   3 readout 2
    drive on line 0 0 1440
    drive on line 2 0 40
    wait on line 2 40 960
@@ -511,6 +556,8 @@ controller does not lower; the error names the line and the limit:
        pulse.compile(too_strong, quantum_system=cat).lower(c_buffer)
    except ControllerLimitError as error:
        print(error)
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -571,12 +618,22 @@ stabilization is unchanged.
    for event in program.schedule:
        print(event.kind, "on line", event.line, event.start_cycles, event.duration_cycles)
 
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: pump
+
 .. code-block:: text
    :class: output
 
    0 drive (0,) on controller 0
    1 drive (1,) on controller 0
    2 coupling (0, 1) on controller 0
+   drive on line 2 0 400
+   drive on line 1 0 400
+   drive on line 2 400 400
+   drive on line 1 400 400
+
+.. rust-output::
+
    drive on line 2 0 400
    drive on line 1 0 400
    drive on line 2 400 400
@@ -592,6 +649,8 @@ volts, does not lower:
        held.lower(p_storage, p_buffer, 0.8)
    except ControllerLimitError as error:
        print(error)
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -628,6 +687,8 @@ root of two:
    in_buffer = np.real(np.trace(rho @ np.kron(np.diag([0.0, 1.0, 2.0]), np.eye(6))))
    expected = math.sin(2 * math.pi * g2_hz(0.4) * math.sqrt(2) * 200e-9) ** 2
    print(f"buffer photons: {in_buffer:.4f}, closed form {expected:.4f}")
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -672,6 +733,9 @@ pairs, and resets each ancilla that read 1.
               if s12:
                   X(a12)
           return {"photons": n}
+
+   .. rust-code:: waived
+      :reason: The planned repetition-code sketch describes high-level cat operations.
 
 How it is simulated
 -------------------

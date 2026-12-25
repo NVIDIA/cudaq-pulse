@@ -52,3 +52,5 @@ getting_started = "M3"
 
 "targets/transmons/target" = "M4b / M6"
 "targets/transmons/transmon_surface17" = "M4b / M6"
+"targets/cat_qubits/cat_chain" = "M4b / M6"
+"targets/cat_qubits/target" = "M4 / M6"
