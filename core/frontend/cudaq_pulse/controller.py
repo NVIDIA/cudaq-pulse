@@ -1924,6 +1924,13 @@ def _check_at_export(
             raise _limit_error(lowered, violations)
 
 
+def _write_structured(lowered: ScheduledKernel) -> tuple[dict[str, Any], Any]:
+    """Write format /2 and report the first unknown tones to controller checks."""
+    from .classical.wire import _export as emulation
+
+    return _export_structured(lowered, None, emulation, lowered._role)
+
+
 def _export_structured(
     lowered: ScheduledKernel, sample_rate_ghz: float | None, emulation: Any, role: Any = None
 ) -> tuple[dict[str, Any], Any]:
