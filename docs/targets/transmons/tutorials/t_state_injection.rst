@@ -503,7 +503,8 @@ branches a test accepts:
    def succeeded(branch):
        return branch.answers("herald")[-1]
 
-.. rust-code:: pending
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: succeeded
 
 .. pulse-visual:: ../../../tutorials/figures/t_state_injection.json
    :scene: herald_branches
@@ -534,7 +535,8 @@ their share, and how many attempts a shot took on average:
            taken += branch.probability * len(branch.answers("herald"))
        return fidelity(bloch), kept.acceptance, taken
 
-.. rust-code:: pending
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: heralded_fidelity
 
 Try it with one attempt allowed, then two and three. Through the readout
 model a simulation follows every way a readout can misreport, so stop
@@ -551,7 +553,8 @@ that one at two:
                f"{1 - heralded:10.1e}  {taken:8.3f}"
            )
 
-.. rust-code:: pending
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: run_herald
 
 .. code-block:: text
    :class: output
@@ -562,6 +565,15 @@ that one at two:
    ideal          3     0.9993     2.4e-05     1.029
    model          1     0.9696     1.6e-03     1.000
    model          2     0.9964     2.0e-03     1.030
+
+.. rust-output::
+
+   readout  at most  succeeded  infidelity  attempts
+   ideal          1     0.9723      2.4e-5     1.000
+   ideal          2     0.9992      2.4e-5     1.028
+   ideal          3     0.9993      2.4e-5     1.029
+   model          1     0.9696      1.6e-3     1.000
+   model          2     0.9964      2.0e-3     1.030
 
 .. themed-figure:: ../../../tutorials/figures/herald_infidelity.svg
    :alt: Infidelity of the prepared state with the T state, measured with the ideal readout: start in |0⟩, 2.4e-05; thermal start, 2.6e-02; thermal, 1 herald, 2.4e-05. One herald brings the thermal start back to the error of the ground-state start.
@@ -892,7 +904,8 @@ measure the encoded qubit:
    print(f"parity along T:       {parity(t_setting):.3f}")
    print(f"fidelity with |T_L>:  {fidelity_ideal:.3f}")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: injected_ideal
 
 .. code-block:: text
    :class: output
@@ -923,7 +936,8 @@ and the three readouts can each misreport. Measure both settings again:
    print(f"parity along T:       {parity(t_model):.3f}")
    print(f"fidelity with |T_L>:  {fidelity_model:.3f}")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: injected_model
 
 .. code-block:: text
    :class: output

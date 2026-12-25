@@ -75,6 +75,23 @@ def fixture():
         *reference["cnots"]["second"],
         reference["T_AXIS"],
     )
+    heralds = []
+    for mode, most in (("ideal", 3), ("model", 2)):
+        for attempts in range(1, most + 1):
+            fidelity, acceptance, taken = reference["heralded_fidelity"](attempts, mode)
+            heralds.append([acceptance, 1.0 - fidelity, taken])
+    injected = []
+    for mode in ("ideal", "model"):
+        z = reference["injected"](reference["Z_AXIS"], mode)
+        t = reference["injected"](reference["T_AXIS"], mode)
+        injected.append(
+            [
+                z.acceptance,
+                reference["in_code_space"](z),
+                reference["parity"](t),
+                reference["encoded_fidelity"](z, t),
+            ]
+        )
     return {
         "carrier": carrier,
         "label": qudit.label,
@@ -89,6 +106,7 @@ def fixture():
         "confusion": qudit.readout.confusion,
         "control_system": export(system, reference["control_system"])["control_system"],
         "herald_timing": [call.submit_cycles, call.due_cycles, call.slack_cycles],
+        "heralds": heralds,
         "ground_infidelity": [
             1.0 - measured(mode, initial_state=ground) for mode in ("ideal", "model")
         ],
@@ -102,6 +120,7 @@ def fixture():
             [row.submit_cycles, row.due_cycles, row.slack_cycles]
             for row in injection.classical_report()
         ],
+        "injected": injected,
     }
 
 

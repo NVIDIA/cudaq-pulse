@@ -10,10 +10,13 @@ use serde_json::json;
 
 use cudaq_pulse::{
     BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, DriveCalibration, DriveLine, EventKind, Gate, GateCalibration, Kernel,
+    CompileOptions, DriveCalibration, DriveLine, Error, EventKind, Gate, GateCalibration, Kernel,
     KernelBuilder, NS, ReadoutLine, Scheduled, SimOptions, SimulationResult, Target, compile,
     export::{ControllerProgram, ExportOptions},
-    simulation::{Complex64, CpuProgramOptions, ReadoutAssignment, simulate},
+    simulation::{
+        Branch, ClassicalHandler, Complex64, CpuProgramOptions, ReadoutAssignment, simulate,
+    },
+    wire::Value,
 };
 use serde::Deserialize;
 
@@ -32,6 +35,7 @@ struct Reference {
     confusion: Vec<Vec<f64>>,
     control_system: serde_json::Value,
     herald_timing: [i64; 3],
+    heralds: [[f64; 3]; 5],
     ground_infidelity: [f64; 2],
     thermal_infidelity: [f64; 2],
     cnots: [CnotReference; 2],
@@ -40,6 +44,7 @@ struct Reference {
     chain_state: [f64; 2],
     injection_duration_cycles: i64,
     injection_calls: [[i64; 3]; 2],
+    injected: [[f64; 4]; 2],
 }
 
 #[derive(Deserialize)]
@@ -133,6 +138,23 @@ fn herald_until(
 }
 // [/docs:repeat]
 
+// [docs:succeeded]
+fn herald_answer(request: &[Value]) -> std::result::Result<Vec<Value>, Error> {
+    if let [Value::U8(bits)] = request
+        && let [bit] = bits.as_slice()
+    {
+        return Ok(vec![Value::U8(vec![u8::from(*bit == 0)])]);
+    }
+    Err(Error::InvalidSimulationInput(
+        "the herald takes one readout bit".into(),
+    ))
+}
+
+fn succeeded(branch: &Branch) -> bool {
+    matches!(branch.answers("herald__1").last(), Some([Value::U8(bits)]) if bits == &[1])
+}
+// [/docs:succeeded]
+
 // [docs:bloch]
 fn bloch_component(result: &SimulationResult) -> f64 {
     let excited: f64 = result
@@ -164,6 +186,30 @@ fn measured_fidelity(programs: &[Scheduled; 3], options: SimOptions<'_>) -> Resu
     }
     Ok(fidelity(bloch))
 }
+
+// [docs:heralded_fidelity]
+fn heralded_fidelity(
+    lower: impl Fn(usize, Axis) -> Result<Scheduled>,
+    attempts: usize,
+    options: SimOptions<'_>,
+) -> Result<[f64; 3]> {
+    let mut bloch = [0.0; 3];
+    let mut acceptance = 0.0;
+    let mut taken = 0.0;
+    for (component, axis) in bloch.iter_mut().zip([Axis::X, Axis::Y, Axis::Z]) {
+        let result = simulate(&lower(attempts, axis)?, &options)?;
+        let kept = result.postselect(succeeded)?;
+        *component = bloch_component(&kept);
+        acceptance = kept.acceptance;
+        taken = result
+            .branches
+            .iter()
+            .map(|branch| branch.probability * branch.answers("herald__1").count() as f64)
+            .sum();
+    }
+    Ok([acceptance, 1.0 - fidelity(bloch), taken])
+}
+// [/docs:heralded_fidelity]
 
 // [docs:chain]
 fn t_chain() -> Result<QuantumSystem> {
@@ -552,7 +598,7 @@ fn main() -> Result {
     docs_snippets::region("repeat");
     // [docs:compile_herald]
     docs_snippets::region("compile_herald"); // docs:hide
-    let lower = |attempts| -> Result<Scheduled> {
+    let lower = |attempts, axis| -> Result<Scheduled> {
         let heralded_t = Kernel::new("heralded_t", &controller_target, |builder| {
             let qubit = builder.qudit(carrier)?;
             let mut drive = builder.drive_line(&qubit)?;
@@ -563,14 +609,42 @@ fn main() -> Result {
                 &mut readout,
                 &herald,
                 attempts,
-                &|builder, drive, readout| measure_t(builder, drive, readout, Axis::Z),
+                &|builder, drive, readout| measure_t(builder, drive, readout, axis),
             )
         })?;
         Ok(compile(&heralded_t, &options)?.lower(&[])?)
     };
-    let scheduled = lower(1)?;
+    let scheduled = lower(1, Axis::Z)?;
     // [/docs:compile_herald]
-    assert!(lower(2)?.duration_cycles()? > scheduled.duration_cycles()?);
+    assert!(lower(2, Axis::Z)?.duration_cycles()? > scheduled.duration_cycles()?);
+
+    docs_snippets::region("succeeded");
+    docs_snippets::region("heralded_fidelity");
+    // [docs:run_herald]
+    docs_snippets::region("run_herald"); // docs:hide
+    let handlers = [ClassicalHandler {
+        function: "herald__1",
+        handle: &herald_answer,
+    }];
+    println!("readout  at most  succeeded  infidelity  attempts");
+    let mut expected = reference.heralds.into_iter(); // docs:hide
+    for ((mode, readout_assignments), most) in modes.into_iter().zip([3, 2]) {
+        for attempts in 1..=most {
+            let result = heralded_fidelity(
+                lower,
+                attempts,
+                SimOptions {
+                    readout_assignments,
+                    handlers: &handlers,
+                    ..physics
+                },
+            )?;
+            let [acceptance, error, taken] = result;
+            println!("{mode:7}  {attempts:7}  {acceptance:9.4}  {error:10.1e}  {taken:8.3}");
+            check_values(result, expected.next().unwrap(), 1e-6); // docs:hide
+        }
+    }
+    // [/docs:run_herald]
 
     // [docs:answer_timing]
     docs_snippets::region("answer_timing"); // docs:hide
@@ -768,5 +842,68 @@ fn main() -> Result {
         })
         .collect::<Result<Vec<_>>>()?;
     assert_eq!(calls, reference.injection_calls);
+
+    // [docs:injected_ideal]
+    docs_snippets::region("injected_ideal"); // docs:hide
+    let injected = |axis, readout_assignments| -> Result<SimulationResult> {
+        let kernel = injected_t(&chain_target, &herald, 2, cnots, axis)?;
+        let program = compile(&kernel, &options)?.lower(&[])?;
+        let result = simulate(
+            &program,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[first, source, second],
+                    qudit_frequency_hz: &reference.chain_frame_hz,
+                    thermal_populations: &[0.0, 0.027, 0.0],
+                    couplings: &couplings,
+                    ..chain_physics
+                },
+                dt_ns: Some(0.5),
+                handlers: &handlers,
+                readout_assignments,
+                ..Default::default()
+            },
+        )?;
+        Ok(result.postselect(succeeded)?)
+    };
+    let report = |z_setting: &SimulationResult, t_setting: &SimulationResult| {
+        let succeeded = z_setting.acceptance;
+        let space = in_code_space(z_setting);
+        let along_t = parity(t_setting);
+        let fidelity = encoded_fidelity(z_setting, t_setting);
+        println!("shots that succeeded: {succeeded:.4}");
+        println!("in the code space:    {space:.3}");
+        println!("parity along T:       {along_t:.3}");
+        println!("fidelity with |T_L>:  {fidelity:.3}");
+        [succeeded, space, along_t, fidelity]
+    };
+    let z_setting = injected(CodeAxis::Z, &[])?;
+    let t_setting = injected(CodeAxis::T, &[])?;
+    let ideal = report(&z_setting, &t_setting);
+    check_values(ideal, reference.injected[0], 1e-5); // docs:hide
+    // [/docs:injected_ideal]
+
+    // [docs:injected_model]
+    docs_snippets::region("injected_model"); // docs:hide
+    let probabilities: &[&[f64]] = &[&[0.995, 0.005], &[0.01, 0.99]];
+    let assignments = [first, source, second].map(|qudit| ReadoutAssignment {
+        qudit,
+        probabilities,
+    });
+    let z_model = injected(CodeAxis::Z, &assignments)?;
+    let t_model = injected(CodeAxis::T, &assignments)?;
+    let modeled = report(&z_model, &t_model);
+    check_values(modeled, reference.injected[1], 1e-5); // docs:hide
+    // [/docs:injected_model]
     Ok(())
+}
+
+fn check_values<const N: usize>(actual: [f64; N], expected: [f64; N], tolerance: f64) {
+    assert!(
+        actual
+            .into_iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < tolerance),
+        "{actual:?} differs from Python {expected:?} by more than {tolerance}"
+    );
 }
