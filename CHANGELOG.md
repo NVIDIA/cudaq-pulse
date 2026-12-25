@@ -2412,6 +2412,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   string latency before no longer catches it. The order check names each value:
   "f: min_latency_ns (50) must be at most nominal_latency_ns (10), which is at
   most max_latency_ns (10)".
+
 - **A coupled quantum system is built without solving its couplings.**
   `transmon_lattice:1600` took about 2 s to build, most of it the dense
   eigendecomposition that dresses each qudit's 0-1 frequency. The dressed
