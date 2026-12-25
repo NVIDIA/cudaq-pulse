@@ -14,11 +14,12 @@ one by one, as in format ``/1`` of the export.
 
 from __future__ import annotations
 
+import itertools
 import math
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from ._errors import _hide
 
@@ -353,7 +354,29 @@ _Tone = tuple[float | None, float | None]
 
 # The most ways out a pulse's ``tone_paths`` lists.
 _MOST_WAYS = 4096
+# The most ways out detail() writes down while it composes a tone through
+# several loops, before it prunes them to those the tone depends on.
+_MOST_BUILT = 1 << 20
 _FOLLOWS_FREQUENCY, _FOLLOWS_PHASE, _FOLLOWS_MIXED = 1, 2, 4
+
+
+@dataclass(frozen=True)
+class _Stepped:
+    """A tone at one frequency throughout, whose phase steps by ``steps[j]``
+    for each round loop j is left later: on way ``w``, ``(frequency, phase +
+    sum(w[j] * steps[j]))``. It stands for a table too long to write down."""
+
+    frequency: float
+    phase: float
+    steps: tuple[float, ...]
+
+    def at(self, way: _Way) -> _Tone:
+        return self.frequency, _turned(
+            self.phase + sum(k * step for k, step in zip(way, self.steps, strict=True))
+        )
+
+
+_Values = dict[_Way, _Tone] | _Stepped
 
 
 class _Ways:
@@ -371,7 +394,13 @@ class _Ways:
     is then at a frequency ``f - f0`` higher where it follows, and its phase
     ``phase - phase0`` further on where it follows, plus ``f - f0`` times
     those cycles. Composed from loop to loop, this gives a tone on every way
-    out of every loop before it."""
+    out of every loop before it.
+
+    Only the loops a tone depends on count: a loop that leaves it alike on
+    every way out adds no ways, and a tone whose phase steps by the same
+    amount each round is kept as those steps (``_Stepped``), however many
+    rounds the loops have. A table of more than ``_MOST_WAYS`` ways out that
+    is not of that form is refused."""
 
     def __init__(self, found: Mapping[int, Mapping[str, Any]], clock_ghz: float) -> None:
         self.found = found
@@ -381,7 +410,7 @@ class _Ways:
         self.first: dict[int, int] = {}
         self.states: dict[int, list[dict[int, tuple[Any, ...]]]] = {}
         # Per (loop number, tone): its loops and its value on each way out.
-        self.known: dict[tuple[int, int], tuple[tuple[int, ...], dict[_Way, _Tone]] | None] = {}
+        self.known: dict[tuple[int, int], tuple[tuple[int, ...], _Values] | None] = {}
 
     def loop(self, number: int, first: int, leaves: list[int]) -> None:
         records = [self.found[index] for index in leaves]
@@ -398,17 +427,17 @@ class _Ways:
         listed = [n for n in self.states if n <= number]
         return max(listed) if listed else None
 
-    def tone(self, number: int, tone: int) -> tuple[tuple[int, ...], dict[_Way, _Tone]] | None:
+    def tone(self, number: int, tone: int) -> tuple[tuple[int, ...], _Values] | None:
         """The loops up to *number* whose way out changes *tone* where loop
         *number* is left, and its (frequency, phase) there on each way out
         of them; None where the walk lists it on only some."""
         key = (number, tone)
         if key in self.known:
             return self.known[key]
-        nothing: tuple[tuple[int, ...], dict[_Way, _Tone]] = ((), {(): (None, None)})
+        nothing: tuple[tuple[int, ...], _Values] = ((), {(): (None, None)})
         states = self.states[number]
         present = [tone in state for state in states]
-        result: tuple[tuple[int, ...], dict[_Way, _Tone]] | None
+        result: tuple[tuple[int, ...], _Values] | None
         if not any(present):
             result = nothing
         elif not all(present):
@@ -419,15 +448,7 @@ class _Ways:
             if before is None:
                 result = None
             else:
-                loops, values = before
-                if len(values) * len(states) > _MOST_WAYS:
-                    self._too_many()
-                base = values[tuple(0 for _ in loops)]
-                table: dict[_Way, _Tone] = {}
-                for way, value in values.items():
-                    for k, state in enumerate(states):
-                        table[(*way, k)] = self._moved(state[tone], value, base)
-                result = _fewest((*loops, number), table)
+                result = self._compose(before, number, [state[tone] for state in states])
         self.known[key] = result
         return result
 
@@ -439,18 +460,126 @@ class _Ways:
         found = self.tone(latest, tone)
         if found is None:
             return replace(event, frequency_hz=None, phase_rad=None)
-        loops, values = found
-        base = values[tuple(0 for _ in loops)]
-        mine = (event.frequency_hz, event.phase_rad, how, cycles)
-        table = {way: self._moved(mine, value, base) for way, value in values.items()}
-        loops, table = _fewest(loops, table)
+        loops, values = self._through(found, (event.frequency_hz, event.phase_rad, how, cycles))
         if not loops:
             return event
         leaves = tuple(self.first[n] for n in loops)
-        steps = _steps(loops, table, [len(self.states[n]) - 1 for n in loops])
+        if isinstance(values, _Stepped):
+            return replace(event, tone_leaves=leaves, tone_steps_rad=values.steps)
+        steps = _steps(loops, values, self._rounds(loops))
         if steps is not None:
             return replace(event, tone_leaves=leaves, tone_steps_rad=steps)
-        return replace(event, tone_leaves=leaves, tone_paths=table)
+        return replace(event, tone_leaves=leaves, tone_paths=values)
+
+    def _rounds(self, loops: tuple[int, ...]) -> list[int]:
+        return [len(self.states[n]) - 1 for n in loops]
+
+    def _through(
+        self, found: tuple[tuple[int, ...], _Values], state: tuple[Any, ...]
+    ) -> tuple[tuple[int, ...], _Values]:
+        """*state* (frequency, phase, follows, cycles), listed where the
+        loops before it are left in their first rounds, on each way out of
+        the loops of *found*: a tone after them on each of theirs."""
+        loops, values = found
+        if isinstance(values, _Stepped):
+            frequency, phase, how, _ = state
+            if not how & _FOLLOWS_MIXED:
+                # The frequency is the same on every way out, so only the
+                # phase it follows moves.
+                if phase is None or not how & _FOLLOWS_PHASE:
+                    return (), {(): (frequency, phase)}
+                return loops, _Stepped(frequency, phase, values.steps)
+            values = self._written(loops, values)
+        base = values[tuple(0 for _ in loops)]
+        table = {way: self._moved(state, value, base) for way, value in values.items()}
+        return self._settled(loops, table)
+
+    def _compose(
+        self, before: tuple[tuple[int, ...], _Values], number: int, column: list[tuple[Any, ...]]
+    ) -> tuple[tuple[int, ...], _Values]:
+        """The tone on every way out of the loops of *before* and of loop
+        *number*, which leaves it at ``column[k]`` where left in round k
+        (the last: run out), as it is where the loops before it are left in
+        their first rounds."""
+        loops, values = before
+        # Loop `number` leaves the tone alike on every way out.
+        if all(state == column[0] for state in column):
+            return self._through(before, column[0])
+        # No state takes anything from the loops before.
+        if not loops or all(self._apart(state, values) for state in column):
+            table = {(k,): (state[0], state[1]) for k, state in enumerate(column)}
+            return self._settled((number,), table)
+        if isinstance(values, _Stepped):
+            stepped = self._stepped(loops, values, number, column)
+            if stepped is not None:
+                return stepped
+            values = self._written(loops, values)
+        if len(values) * len(column) > _MOST_BUILT:
+            self._too_many()
+        base = values[tuple(0 for _ in loops)]
+        table: dict[_Way, _Tone] = {}
+        for way, value in values.items():
+            for k, state in enumerate(column):
+                table[(*way, k)] = self._moved(state, value, base)
+        return self._settled((*loops, number), table)
+
+    def _apart(self, state: tuple[Any, ...], values: _Values) -> bool:
+        """Whether *state* is the same on every way out of the loops of
+        *values*: it follows neither their frequency nor their phase, and
+        their frequency is the same throughout or has run into no phase."""
+        frequency, phase, how, cycles = state
+        if how & (_FOLLOWS_MIXED | _FOLLOWS_PHASE):
+            return False
+        if isinstance(values, _Stepped):
+            return True
+        known = [value[0] for value in values.values()]
+        if any(f is None for f in known):
+            return False
+        alike = all(f == known[0] for f in known)
+        return alike or (not how & _FOLLOWS_FREQUENCY and (phase is None or cycles == 0))
+
+    def _stepped(
+        self, loops: tuple[int, ...], values: _Stepped, number: int, column: list[tuple[Any, ...]]
+    ) -> tuple[tuple[int, ...], _Values] | None:
+        """``_compose`` where *values* steps and loop *number* leaves the
+        tone at one frequency, its phase stepping by the same amount each
+        round and following theirs alike; else None."""
+        frequency, phase, how, _ = column[0]
+        if frequency is None or phase is None or how & _FOLLOWS_MIXED or len(column) < 2:
+            return None
+        step = _turned(column[1][1] - phase) if column[1][1] is not None else None
+        if step is None:
+            return None
+        for k, (f, p, h, _) in enumerate(column):
+            if f != frequency or p is None or (h & _FOLLOWS_PHASE) != (how & _FOLLOWS_PHASE):
+                return None
+            if h & _FOLLOWS_MIXED or abs(_turned(p - phase - k * step)) > 1e-9:
+                return None
+        if how & _FOLLOWS_PHASE:
+            return (*loops, number), _Stepped(frequency, phase, (*values.steps, step))
+        return (number,), _Stepped(frequency, phase, (step,))
+
+    def _written(self, loops: tuple[int, ...], values: _Stepped) -> dict[_Way, _Tone]:
+        """*values* as a table of every way out, refused past the most
+        detail() writes down."""
+        rounds = self._rounds(loops)
+        if math.prod(n + 1 for n in rounds) > _MOST_BUILT:
+            self._too_many()
+        return {way: values.at(way) for way in itertools.product(*(range(n + 1) for n in rounds))}
+
+    def _settled(
+        self, loops: tuple[int, ...], table: dict[_Way, _Tone]
+    ) -> tuple[tuple[int, ...], _Values]:
+        """*table* without the loops no value depends on; one longer than
+        ``_MOST_WAYS`` kept as its steps, refused where it has none."""
+        loops, table = _fewest(loops, table)
+        if len(table) <= _MOST_WAYS:
+            return loops, table
+        steps = _steps(loops, table, self._rounds(loops))
+        frequency, phase = table[tuple(0 for _ in loops)]
+        if steps is None or frequency is None or phase is None:
+            self._too_many()
+        return loops, _Stepped(frequency, phase, steps)
 
     def _moved(self, state: tuple[Any, ...], was: _Tone, base: _Tone) -> _Tone:
         """*state* (frequency, phase, follows, cycles), as listed for the
@@ -473,13 +602,14 @@ class _Ways:
         return frequency, phase
 
     @staticmethod
-    def _too_many() -> None:
+    def _too_many() -> NoReturn:
         from ._errors import PulseError
 
         raise PulseError(
             f"detail() lists a pulse's tone on every way out of the loops left at run time "
-            f"before it, and here that is more than {_MOST_WAYS} ways: leave fewer loops "
-            "in a row, with fewer rounds, before a tone they change"
+            f"before it, and here its tone differs on more than {_MOST_WAYS} of them in a way "
+            "that does not step by the same phase each round: leave fewer loops in a row, "
+            "with fewer rounds, before a tone they change"
         )
 
 
