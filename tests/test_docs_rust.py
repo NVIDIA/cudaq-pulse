@@ -135,3 +135,23 @@ def test_example_fragment_source_keeps_the_runnable_documentation_example(tmp_pa
     rejected = run(tmp_path, "--check")
     assert rejected.returncode == 1
     assert "under examples/rust" in rejected.stderr
+
+
+def test_full_parity_requires_docs_waiver_approval(tmp_path: Path):
+    page = fixture(tmp_path)
+    approvals = tmp_path / "rust/WAIVERS_APPROVED.toml"
+    approvals.write_text('[approved]\n"plotting" = "Owner approval"\n', encoding="utf-8")
+    assert run(tmp_path).returncode == 0
+    pending = run(tmp_path, "--strict")
+    assert pending.returncode == 1
+    assert "Rust block is pending" in pending.stderr
+    assert "Rust block is missing" in pending.stderr
+    waiver = ".. rust-code:: waived\n   :reason: Python figure API.\n   :waiver: plotting\n"
+    page.write_text(
+        PAGE.replace(".. rust-code:: pending\n", waiver) + "\n" + waiver, encoding="utf-8"
+    )
+    assert run(tmp_path, "--strict").returncode == 0
+    approvals.write_text("[approved]\n", encoding="utf-8")
+    missing_approval = run(tmp_path, "--strict")
+    assert missing_approval.returncode == 1
+    assert "needs an approved language waiver ID" in missing_approval.stderr

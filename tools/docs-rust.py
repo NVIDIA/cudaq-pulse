@@ -143,6 +143,8 @@ def page_pairs(root: Path, page: Path) -> list[dict]:
                     raise ValueError(f"{prefix}: the Rust waiver needs a reason")
                 if rust.argument == "waived":
                     pair["reason"] = rust.options["reason"]
+                    if "waiver" in rust.options:
+                        pair["waiver"] = rust.options["waiver"]
             else:
                 region = rust.options.get("region", "")
                 if source := rust.options.get("example-source"):
@@ -249,10 +251,27 @@ def report(pairs: list[dict], gates: dict[str, str]) -> None:
         )
 
 
+def strict_gaps(pairs: list[dict], approved: dict) -> list[str]:
+    problems = []
+    for pair in pairs:
+        location = f"docs/{pair['page']}.rst:{pair['line']}"
+        status = pair["status"]
+        if status in {"pending", "missing"}:
+            problems.append(f"{location}: Rust block is {status}")
+        elif status == "waived":
+            approval = approved.get(pair.get("waiver"))
+            if not isinstance(approval, str) or not approval.strip():
+                problems.append(f"{location}: Rust waiver needs an approved language waiver ID")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="check generated expected outputs")
     parser.add_argument("--report", action="store_true", help="print a Markdown parity report")
+    parser.add_argument(
+        "--strict", action="store_true", help="require full Rust documentation parity"
+    )
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root")
     parser.add_argument("--manifest", type=Path, help="Sphinx code_lang.json to report")
     args = parser.parse_args(argv)
@@ -288,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
             "workspace"
         ]["package"]["version"]
         stable = int(version.split(".")[0]) >= 1
-        if args.check or (args.report and stable):
+        if args.check or args.strict or (args.report and stable):
             problems = [str(path.relative_to(root)) for path in sorted(found - generated.keys())]
             problems.extend(
                 str(path.relative_to(root))
@@ -299,6 +318,14 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("stale Rust snippet output files: " + ", ".join(problems))
             if stable and any(pair["status"] == "missing" for pair in shown):
                 raise ValueError("unmarked Python code blocks remain; see --report")
+            if args.strict:
+                text = (root / "rust/WAIVERS_APPROVED.toml").read_text(encoding="utf-8")
+                approvals = tomllib.loads(text).get("approved", {})
+                if not isinstance(approvals, dict):
+                    raise ValueError("WAIVERS_APPROVED.toml [approved] must be a table")
+                gaps = strict_gaps(shown, approvals)
+                if gaps:
+                    raise ValueError("\n".join(gaps))
         elif not args.report:
             for obsolete in found - generated.keys():
                 obsolete.unlink()

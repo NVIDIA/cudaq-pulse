@@ -59,6 +59,7 @@ class RustCode(SphinxDirective):
         "region": directives.unchanged_required,
         "reason": directives.unchanged_required,
         "example-source": directives.unchanged_required,
+        "waiver": directives.unchanged_required,
     }
 
     def run(self) -> list[nodes.Node]:
@@ -69,7 +70,7 @@ class RustCode(SphinxDirective):
             if (
                 "region" in self.options
                 or "example-source" in self.options
-                or (name == "pending" and "reason" in self.options)
+                or (name == "pending" and ("reason" in self.options or "waiver" in self.options))
             ):
                 raise self.error(f"{name} does not accept those options")
             if name == "waived" and "reason" not in self.options:
@@ -77,12 +78,14 @@ class RustCode(SphinxDirective):
             marker["status"] = name
             if name == "waived":
                 marker["reason"] = self.options["reason"]
+                if "waiver" in self.options:
+                    marker["waiver"] = self.options["waiver"]
         else:
             relative = Path(name)
             if relative.is_absolute() or ".." in relative.parts or relative.suffix != ".rs":
                 raise self.error("rust-code needs a .rs file relative to docs/rust")
             region = self.options.get("region")
-            if not region or "reason" in self.options:
+            if not region or "reason" in self.options or "waiver" in self.options:
                 raise self.error("a Rust snippet needs a region and no waiver reason")
             path = Path(self.env.srcdir) / "rust" / relative
             if source := self.options.get("example-source"):
@@ -277,7 +280,13 @@ def _pair_direction(app, doctree: nodes.document) -> None:
         status = marker["status"] if marker is not None else "waived" if python_only else "missing"
         row = {"page": page, "line": literal.line or holder.line or 1, "status": status}
         if marker is not None:
-            row.update({key: marker[key] for key in ("file", "region", "reason") if key in marker})
+            row.update(
+                {
+                    key: marker[key]
+                    for key in ("file", "region", "reason", "waiver")
+                    if key in marker
+                }
+            )
         elif python_only:
             row["reason"] = page_markers[0]["reason"] or "Python-only page"
         entries.append(row)
