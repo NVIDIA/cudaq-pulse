@@ -1762,7 +1762,9 @@ class ScheduledKernel:
         run time has a ``compiler.Leave`` record at each round's leave
         point; what follows it is listed as a shot that leaves it in its
         first round plays it, and the ``Leave`` says what each later round
-        adds to those starts and tones.
+        adds to those starts, how much each round turns a tone's phase, and
+        each other tone's state for every way out of the loop
+        (``tones_by_round``: one entry per round, and one where it runs out).
 
         Example::
 

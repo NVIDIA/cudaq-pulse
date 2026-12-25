@@ -14,6 +14,7 @@ one by one, as in format ``/1`` of the export.
 
 from __future__ import annotations
 
+import math
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -86,18 +87,25 @@ class Leave:
     the loop keeps its place.
 
     A loop left by the control system (``runs_out`` ``False``) is listed
-    round by round, and what follows it, as the path that leaves it in its
+    round by round, and what follows it as the path that leaves it in its
     first round runs it: its starts, and the frequency and phase of each
     tone, are those of that path. Left in round ``k`` instead, each start
-    after the loop is ``k * round_cycles`` later and the tone of each line
-    ``line`` in ``phase_shifts`` is ``k * phase_shifts[line]`` radians
-    further on (in ``frequency_shifts_hz``, ``k * frequency_shifts_hz[line]``
-    Hz higher) at every event after the loop: what one round moves them by.
-    Run to the end of its budget without being left, each start after it is
-    ``ran_out_cycles`` later (the highest of ``TimingBreak.bounds_cycles``
-    less the lowest) and its tones are as left in round ``k`` = its rounds.
-    A line not named is not changed by a round. Every ``Leave`` of one loop
-    carries the same values."""
+    after the loop is ``k * round_cycles`` later; run to the end of its
+    budget without being left, ``ran_out_cycles`` later (the highest of
+    ``TimingBreak.bounds_cycles`` less the lowest). A line's own tone that
+    the rounds leave alike is the same on every path. One that each round
+    only turns by the same phase, ``phase_shifts[line]`` radians, is that
+    many times ``k`` further on at every event after the loop, up to a
+    ``set_phase`` of it (``k`` = the loop's rounds where it runs out). Any
+    other is in ``tones_by_round[line]``: its ``(frequency_hz, phase_rad)``
+    where the loop is left in each round ``k`` (entry ``k``, at that
+    round's ``Leave``) and, last, where it runs out (at the first round's
+    ``Leave`` and ``ran_out_cycles`` on), from which a backend runs the tone
+    through what follows; the events after the loop listed here are that
+    run from entry 0. Its phase is counted against the line's native
+    frequency, as a ``Pulse``'s is (``None`` where it is known only when the
+    program runs). That list has the loop's rounds and one more entry per
+    such line, and every ``Leave`` of the loop holds the same mappings."""
 
     index: int
     start_cycles: int
@@ -107,7 +115,9 @@ class Leave:
     runs_out: bool = False
     round_cycles: int = 0
     phase_shifts: Mapping[int, float] = field(default_factory=dict)
-    frequency_shifts_hz: Mapping[int, float] = field(default_factory=dict)
+    tones_by_round: Mapping[int, tuple[tuple[float | None, float | None], ...]] = field(
+        default_factory=dict
+    )
     ran_out_cycles: int = 0
 
 
@@ -187,6 +197,8 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
     _native_frequencies(program, lowered.quantum_system)
     events: list[Pulse | Wait | ToneChange | Leave] = []
     leaves = False
+    # The leave points' records, which list the tones there.
+    leave_points: dict[int, Mapping[str, Any]] = {}
     acquisitions: list[Acquisition] = []
     detectors: Mapping[int, int] | None = None
     # Where a readout line states its qudits' return delays, a window opens
@@ -232,6 +244,8 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
             continue
         if kind == "leave":
             leaves = True
+            if "tones" in event:
+                leave_points[event["index"]] = event
             events.append(
                 Leave(
                     event["index"],
@@ -278,98 +292,105 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
             )
     if leaves:
         exits = [point for point in lowered.timing.breaks if point.cause == "loop_exit"]
-        events = _left_in_first_round(events, exits)
+        native = {line["line"]: line.get("native_frequency_hz") for line in program["lines"]}
+        events = _left_in_first_round(events, exits, leave_points, native)
     return Detail(
         float(program["clock_ghz"]), tuple(program["lines"]), tuple(events), tuple(acquisitions)
     )
 
 
 def _left_in_first_round(
-    events: list[Pulse | Wait | ToneChange | Leave], exits: list[Any]
+    events: list[Pulse | Wait | ToneChange | Leave],
+    exits: list[Any],
+    found: Mapping[int, Mapping[str, Any]],
+    native: Mapping[int, float],
 ) -> list[Pulse | Wait | ToneChange | Leave]:
-    """*events*, with what follows each loop left by the control system as
-    the path that leaves it in its first round plays it (``Leave``), and each
-    of its ``Leave`` events with what one round adds and what running it
-    out adds (from its ``TimingBreak`` in *exits*, in order). The walk places what
-    follows the loop there already, but its tones are those of every round
-    run: each line's tone after the loop is set back to what it was where
-    the first round is left."""
-    # Each line's tone as the walk last gave it: [frequency, phase].
-    tones: dict[int, list[float | None]] = {}
-    # What each line's tone after the loops already passed is set back by.
-    back: dict[int, list[float]] = {}
-    out: list[Pulse | Wait | ToneChange | Leave] = []
-    found = iter(exits)
-    # The open loop: its depth, its Leave events and the tones at each.
+    """*events*, each ``Leave`` of a loop left by the control system with
+    what one round adds, what running the loop out adds (from its
+    ``TimingBreak`` in *exits*, in order) and each line's tone for every way
+    out of it. *found* holds the walk's records of the leave points, by
+    index: each line's own tone there (``tones``), and on the last round's,
+    where the loop runs out (``ran_out_tones``). *native* is each line's
+    native frequency, which a tone nothing has changed yet is at. The walk
+    lists what follows the loop for the loop left in its first round
+    already."""
+    out = list(events)
+    breaks = iter(exits)
     depth = -1
     left: list[int] = []
-    at: list[dict[int, list[float | None]]] = []
 
     def close() -> None:
-        # The loop's rounds are walked: its tones at the end of the last
-        # one, set back to those where the first is left.
-        first = at[0]
-        for line, (frequency, phase) in tones.items():
-            was = first.get(line, [None, 0.0])
-            for k, (now, then) in enumerate(((frequency, was[0]), (phase, was[1]))):
-                if now is not None and then is not None and now != then:
-                    back.setdefault(line, [0.0, 0.0])[k] += then - now
-        shifts: tuple[dict[int, float], dict[int, float]] = ({}, {})
-        if len(at) > 1:
-            for line, (frequency, phase) in at[1].items():
-                was = first.get(line, [None, 0.0])
-                for k, (now, then) in enumerate(((frequency, was[0]), (phase, was[1]))):
-                    if now is not None and then is not None and now != then:
-                        shifts[k][line] = now - then
         rounds = out[left[1]].start_cycles - out[left[0]].start_cycles if len(left) > 1 else 0
-        point = next(found, None)
+        point = next(breaks, None)
         bounds = None if point is None else point.bounds_cycles
         ran_out = 0 if bounds is None or bounds[1] is None else bounds[1] - bounds[0]
+        ways = [found.get(out[place].index, {}).get("tones") for place in left]
+        ways.append(found.get(out[left[-1]].index, {}).get("ran_out_tones"))
+        shifts, listed = _ways_out(ways, native)
         for place in left:
             leave = out[place]
             assert isinstance(leave, Leave)
             out[place] = replace(
                 leave,
                 round_cycles=rounds,
-                phase_shifts=shifts[1],
-                frequency_shifts_hz=shifts[0],
+                phase_shifts=shifts,
+                tones_by_round=listed,
                 ran_out_cycles=ran_out,
             )
 
-    for event in events:
+    for at, event in enumerate(events):
         if depth >= 0 and len(event.iteration) < depth:
             close()
             depth = -1
-        if isinstance(event, Leave):
-            if not event.runs_out and event.iteration:
-                if event.iteration[-1] == 0 and depth < 0:
-                    depth, left, at = len(event.iteration), [], []
-                if depth == len(event.iteration):
-                    left.append(len(out))
-                    at.append({line: list(tone) for line, tone in tones.items()})
-            out.append(event)
-            continue
-        if isinstance(event, Wait) or event.line is None:
-            out.append(event)
-            continue
-        # The walk's own tone, before it is set back.
-        tone = tones.setdefault(event.line, [None, None])
-        if event.frequency_hz is not None:
-            tone[0] = event.frequency_hz
-        if event.phase_rad is not None:
-            tone[1] = event.phase_rad
-        moved = back.get(event.line)
-        if moved is not None:
-            frequency, phase = event.frequency_hz, event.phase_rad
-            event = replace(
-                event,
-                frequency_hz=None if frequency is None else frequency + moved[0],
-                phase_rad=None if phase is None else phase + moved[1],
-            )
-        out.append(event)
+        if isinstance(event, Leave) and not event.runs_out and event.iteration:
+            if event.iteration[-1] == 0 and depth < 0:
+                depth, left = len(event.iteration), []
+            if depth == len(event.iteration):
+                left.append(at)
     if depth >= 0:
         close()
     return out
+
+
+def _ways_out(
+    ways: list[Any], native: Mapping[int, float]
+) -> tuple[dict[int, float], dict[int, tuple[tuple[float | None, float | None], ...]]]:
+    """From each line's tone where a loop is left in each round and where
+    it runs out (*ways*, lists of ``(line, frequency, phase)``, ``None``
+    where the walk gave none): the lines whose tone only turns its phase by
+    the same amount each round (``Leave.phase_shifts``), and the tone of
+    every other line that differs between the ways out
+    (``Leave.tones_by_round``)."""
+    if any(way is None for way in ways):
+        return {}, {}
+    states = [{line: (frequency, phase) for line, frequency, phase in way} for way in ways]
+    shifts: dict[int, float] = {}
+    listed: dict[int, tuple[tuple[float | None, float | None], ...]] = {}
+    for line in sorted({line for state in states for line in state}):
+        untouched = (native.get(line), 0.0)
+        tones = tuple(state.get(line, untouched) for state in states)
+        if all(tone == tones[0] for tone in tones):
+            continue
+        frequencies = {frequency for frequency, _ in tones}
+        phases = [phase for _, phase in tones]
+        if len(frequencies) == 1 and None not in frequencies:
+            known = [phase for phase in phases if phase is not None]
+            if len(known) == len(phases):
+                step = _turned(known[1] - known[0])
+                if all(
+                    abs(_turned(phase - known[0] - k * step)) < 1e-9
+                    for k, phase in enumerate(known)
+                ):
+                    if abs(step) > 1e-12:
+                        shifts[line] = step
+                    continue
+        listed[line] = tones
+    return shifts, listed
+
+
+def _turned(radians: float) -> float:
+    """*radians* in (-pi, pi]."""
+    return -math.remainder(-radians, 2 * math.pi)
 
 
 def _detectors(lowered: ScheduledKernel, program: Mapping[str, Any]) -> Mapping[int, int]:

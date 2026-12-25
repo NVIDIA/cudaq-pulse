@@ -104,11 +104,20 @@ is computed from (``readouts``). A backend lowers it to a test of those
 outcomes that jumps past the loop. Events after the loop are listed as a
 shot that leaves the loop in its first round plays them: their starts, and
 the frequency and phase of each tone. When a shot leaves the loop in round
-``k``, each of those events starts ``k * round_cycles`` later, and the tone
-of each line in ``phase_shifts`` is ``k * phase_shifts[line]`` radians
-further on (``frequency_shifts_hz`` likewise, in Hz). A shot that runs the
-loop's whole budget without leaving it starts them ``ran_out_cycles``
-later, its tones as left in round ``k`` = the loop's rounds.
+``k``, each of those events starts ``k * round_cycles`` later; a shot that
+runs the loop's whole budget without leaving it starts them
+``ran_out_cycles`` later. A line's tone that the rounds leave alike is the
+same on every path. A tone that each round only turns by the same phase is
+in ``phase_shifts``: ``k * phase_shifts[line]`` radians further on at every
+event after the loop, up to a ``set_phase`` of it (``k`` = the loop's rounds
+for a shot that runs it out). Any other tone, one a round retunes or sets,
+or one changed before the leave point, is in ``tones_by_round[line]``: its
+``(frequency_hz, phase_rad)`` where the loop is left in each round ``k``
+(entry ``k``) and, last, where it runs out. A backend indexes it by the
+round the shot left in and runs the tone on from there through what
+follows. That list holds one entry per round and one more for each such
+line, so a loop of 1,000 rounds that retunes one tone adds 1,001 pairs to
+the record (every ``Leave`` of the loop shares it).
 ``program.timing.breaks`` gives the range of starts as a break of cause
 ``"loop_exit"``. A kept loop needs no ``runtime_phase`` for the phases its
 rounds change: the controller's own phase register carries each round's
