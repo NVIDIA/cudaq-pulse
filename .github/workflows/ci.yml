@@ -49,6 +49,7 @@ jobs:
       native: ${{ steps.kind.outputs.native }}
       python: ${{ steps.kind.outputs.python }}
       docs: ${{ steps.kind.outputs.docs }}
+      rust: ${{ steps.kind.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +83,68 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uvx zizmor==1.31.1 --no-progress --min-severity medium .github
 
+  rust:
+    name: rust (${{ matrix.platform }})
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.rust == 'true' }}
+    needs: changes
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: macos-aarch64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: ${{ matrix.platform }}-rust
+      - name: Build and test the C API
+        env:
+          ABI_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: |
+          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
+          uv run --no-sync cmake --build build/dev --target cudaq_pulse_c cqp-capi-test
+          uv run --no-sync lit -v build/dev/test/CAPI
+          uv run --no-sync python tools/check-capi-abi.py build/dev/core/capi/libcudaq_pulse_c.* --base "$ABI_BASE"
+      - uses: ./.github/actions/ccache
+        with:
+          step: save
+          key: ${{ matrix.platform }}-rust
+      - name: Check C and C++ headers
+        run: |
+          for compiler_spec in 'cc c c11' 'c++ c++ c++20'; do
+            read -r compiler language standard <<< "$compiler_spec"
+            printf '#include <cudaq-pulse-c/cudaq_pulse.h>\n' |
+              "$compiler" -x "$language" -std="$standard" -Wall -Werror -pedantic \
+              -fsyntax-only -I core/capi/include -
+          done
+      - name: Format, lint and test Rust
+        working-directory: rust
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Install generator prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-18-dev
+      - name: Verify checked-in bindings
+        working-directory: rust
+        run: |
+          cargo install bindgen-cli --version 0.72.1 --locked
+          uv run --no-sync python ../tools/gen-rust-bindings.py --check
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
   # the runtime host tests run on the fresh tree. On a pull request a leg is
@@ -946,7 +1009,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers]
+    needs: [changes, lint, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

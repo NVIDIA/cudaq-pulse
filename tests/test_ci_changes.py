@@ -218,6 +218,7 @@ _CI = {
     "test-free-threaded": "python == 'true'",
     "old-compilers": "native == 'true'",
     "test-docs": "docs == 'true'",
+    "rust": "rust == 'true'",
 }
 
 
@@ -282,8 +283,8 @@ def test_a_pull_request_runs_no_macos_job():
     plan = _ok().plan
     for job in macos:
         assert "github.event_name != 'pull_request'" in jobs[job][1], job
-        assert not plan(native=True, python=True, docs=True, pull_request=True)[job]
-        assert plan(native=True, python=True, docs=True, pull_request=False)[job]
+        assert not plan(native=True, python=True, docs=True, rust=True, pull_request=True)[job]
+        assert plan(native=True, python=True, docs=True, rust=True, pull_request=False)[job]
     nightly = (_WORKFLOWS / "property-nightly.yml").read_text(encoding="utf-8")
     assert "  schedule:\n" in nightly
     assert '{ platform: macos-aarch64, runner: macos-15, python: "3.12" }' in nightly
@@ -403,10 +404,12 @@ def _summary(results, answers=None, **env):
 def _answers(widest):
     """The classifier's outputs for a change of the class *widest*."""
     order = ("none", "docs", "python", "native")
-    return {
-        name: "true" if order.index(widest) >= order.index(name) else "false"
+    answers = {
+        name: "true" if widest in order[order.index(name) :] else "false"
         for name in ("native", "python", "docs")
     }
+    answers["rust"] = "true" if widest in ("native", "rust") else "false"
+    return answers
 
 
 _ALL = (
@@ -422,6 +425,7 @@ _ALL = (
     "build-free-threaded",
     "test-free-threaded",
     "old-compilers",
+    "rust",
 )
 
 
@@ -442,7 +446,7 @@ _PYTHON_JOBS = (
     "build-free-threaded",
     "test-free-threaded",
 )
-_NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers")
+_NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers", "rust")
 _DOCS_JOBS = ("changes", "lint", "test-docs")
 
 
@@ -453,6 +457,8 @@ _DOCS_JOBS = ("changes", "lint", "test-docs")
         ("native", _results(_NATIVE_JOBS), True),
         ("python", _results(_PYTHON_JOBS), True),
         ("docs", _results(_DOCS_JOBS), True),
+        ("rust", _results(("changes", "lint", "rust")), True),
+        ("rust", _results(("changes", "lint")), False),
         ("none", _results(("changes", "lint")), True),
         # A job the change needs failed or was cancelled.
         ("python", _results(_PYTHON_JOBS, test="failure"), False),
@@ -584,7 +590,7 @@ def test_the_plan_is_the_condition_of_each_job():
     assert set(conditions) == set(_ALL)
     plan = _ok().plan
     for gpu_only, perf_baseline, pull_request, widest in itertools.product(
-        (False, True), (False, True), (False, True), ("none", "docs", "python", "native")
+        (False, True), (False, True), (False, True), ("none", "docs", "python", "rust", "native")
     ):
         answers = {name: value == "true" for name, value in _answers(widest).items()}
         context = {

@@ -32,7 +32,8 @@ import json
 import os
 import sys
 
-CLASSES = ("native", "python", "docs")
+CLASSES = ("native", "python", "docs", "rust")
+IMPLIES = (("native", "python"), ("python", "docs"), ("native", "rust"))
 
 
 def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bool], list[str]]:
@@ -53,8 +54,7 @@ def classes(needs: dict, names: tuple[str, ...] = CLASSES) -> tuple[dict[str, bo
     if problems:
         return {}, problems
     answers = {name: outputs[name] == "true" for name in names}
-    # Each class includes the ones after it (tools/ci-changes.py).
-    for wider, narrower in zip(CLASSES, CLASSES[1:], strict=False):
+    for wider, narrower in IMPLIES:
         if answers.get(wider) and answers.get(narrower) is False:
             problems.append(f"changes: {wider} is true but {narrower} is false")
     return ({}, problems) if problems else (answers, [])
@@ -65,6 +65,7 @@ def plan(
     native: bool,
     python: bool,
     docs: bool,
+    rust: bool,
     gpu_only: bool = False,
     perf_baseline: bool = False,
     pull_request: bool = False,
@@ -91,6 +92,7 @@ def plan(
         "test-free-threaded": shards,
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,
+        "rust": whole and rust,
     }
 
 

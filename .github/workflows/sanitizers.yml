@@ -104,11 +104,15 @@ jobs:
           uv run --no-sync cmake -S . -B build/san -G Ninja
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DCUDAQ_PULSE_BUILD_TESTS=ON
+          -DCUDAQ_PULSE_BUILD_CAPI=ON
           "-DCUDAQ_PULSE_SANITIZERS=${{ matrix.sanitizers }}"
           -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
 
       - name: cuDensityMat runtime host test
         run: uv run --no-sync cmake --build build/san --target check-pulse-runtime
+
+      - name: C API
+        run: uv run --no-sync cmake --build build/san --target check-pulse-capi
 
       - name: lit
         if: matrix.sanitizers != 'thread'
