@@ -2140,7 +2140,7 @@ struct ControllerWalk : ControllerExpressions {
 
   /// Every tone the walk knows of at cycle `at`, by number.
   [[gnu::cold, gnu::noinline]] std::vector<ControllerRecord::ToneFollows>
-  everyTone(int64_t at) {
+  tonesAt(int64_t at) {
     std::vector<ControllerRecord::ToneFollows> out;
     for (auto &[root, frame] : frames)
       out.push_back(followed(root, frame, at, true));
@@ -2175,7 +2175,7 @@ struct ControllerWalk : ControllerExpressions {
     if (!r.start)
       return;
     loopLeaves.push_back(latestLeave);
-    r.tones = everyTone(*r.start);
+    r.tones = tonesAt(*r.start);
     if (!iteration.empty() && iteration.back() == 0) {
       leftFirst = frames;
       leftFirstAt = r.start;
@@ -2200,7 +2200,7 @@ struct ControllerWalk : ControllerExpressions {
             leaveIf->getAttrOfType<mlir::IntegerAttr>("pulse.run_out_shift"))
       shift = by.getInt();
     if (latestLeave < result.size())
-      result[latestLeave].ranOut = everyTone(*leftFirstAt + shift);
+      result[latestLeave].ranOut = tonesAt(*leftFirstAt + shift);
     llvm::SmallVector<mlir::Operation *, 8> roots;
     for (auto &entry : frames)
       roots.push_back(entry.first);
