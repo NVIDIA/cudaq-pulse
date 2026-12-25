@@ -257,7 +257,8 @@ For people who tune up and characterize qubits. Run first:
 
       Adaptive calibration with variable waits, tracking a drifting quantum system
 
-      Source: :example:`20_adaptive_calibration.py <20_adaptive_calibration.py>`
+      Source: :example:`Python <20_adaptive_calibration.py>`,
+      :example:`Rust <rust/20_adaptive_calibration.rs>`
 
    .. grid-item-card:: ``21_calibration_protocol.py``
 

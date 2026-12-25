@@ -29,6 +29,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`17_ghz_state_prep`](17_ghz_state_prep.rs) | Cross-resonance and counted gate loops |
 | [`18_per_kernel_schedules`](18_per_kernel_schedules.rs) | Grouped ASAP and ALAP schedules beside flattened ALAP |
 | [`22_runtime_qudits`](22_runtime_qudits.rs) | One compiled kernel placed on four carriers with their tones in /2 exports |
+| [`20_adaptive_calibration`](20_adaptive_calibration.rs) | Adjust Ramsey waits within a shot and track a drifting qudit across 6,000 shots |
 | [`23_define_a_qpu`](23_define_a_qpu.rs) | Cross-controller feedback scheduling, single-controller /2 export, and inline wiring validation |
 | [`24_pipelined_calibration`](24_pipelined_calibration.rs) | Overlap Gaussian-process calibration suggestions and worker preparation with a CPU QPU stand-in |
 | [`25_precompiled_branches`](25_precompiled_branches.rs) | Prepare 15 calibration branches and check a simulated drift against Python |
@@ -69,8 +70,7 @@ cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 - `19_classical_calls.py`, `21_calibration_protocol.py` and
   `27_realtime_decoding.py` use Python
   emulation, usage reports or CUDA-Q QEC.
-- `20_adaptive_calibration.py` and `26_drift_following.py` simulate
-  classical host functions.
+- `26_drift_following.py` simulates classical host functions.
 - `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`
   compose control electronics in Python.
 - The three examples in `controller_backend/` implement Python backends.
