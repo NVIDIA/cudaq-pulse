@@ -364,7 +364,10 @@ def kept_then(a, tries: int, retune: float, then: int, target: float):
     drive(d, x, tone=second)
 
 
-@pulse.kernel
+# Written out in full: a rolled loop of retunes places the change after it
+# where the rolled loop's tone is free, which is not where the rounds
+# written out make it.
+@pulse.kernel(unroll_threshold=100_000)
 def written_then(a, rounds: int, left: int, retune: float, then: int, target: float):
     d = get_drive_line(a)
     r = get_readout_line(a)
