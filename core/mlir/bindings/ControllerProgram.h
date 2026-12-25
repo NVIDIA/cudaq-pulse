@@ -892,8 +892,10 @@ struct ControllerWalk : ControllerExpressions {
         ours.loose = ours.loose || other.loose;
         ours.reach = std::max(ours.reach, other.reach);
 #if PULSE_BINDINGS_LEAVES
+        // Mixed keeps what either arm follows, so that a later set clears
+        // only what it sets on every path (follow).
         if (ours.follows != other.follows || ours.since != other.since)
-          ours.follows |= kMixedFollows;
+          ours.follows |= other.follows | kMixedFollows;
 #endif
       }
       if (!has)
@@ -2109,11 +2111,15 @@ struct ControllerWalk : ControllerExpressions {
   /// A change of `tone` after a loop left at run time: a set_phase
   /// (`phase`) or a set_frequency at the tone's reach, from where that part
   /// of the tone no longer follows where the loop left it.
+  /// A set_phase where no path's frequency follows makes the tone the
+  /// loop's on no path, however the arms of a branch before it left it.
   [[gnu::cold, gnu::noinline]] void follow(Frame &tone, bool phase) {
     bool runs = tone.follows & kFrequencyFollows;
     if (phase) {
       tone.follows &= ~kPhaseFollows;
       tone.since = runs ? tone.reach : 0;
+      if (!runs)
+        tone.follows &= ~kMixedFollows;
     } else if (runs) {
       tone.follows &= ~kFrequencyFollows;
       tone.since = tone.reach - tone.since;
