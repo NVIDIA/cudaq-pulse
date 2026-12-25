@@ -77,9 +77,7 @@ def fixture():
     controls = example["control_system"]
     decoded = pulse.compile(
         example["decoded_feed_forward"], quantum_system=system, control_system=controls
-    ).lower(
-        system.qudits[0], 20 * pulse.ns, math.pi / 20, readout_duration=500 * pulse.ns
-    )
+    ).lower(system.qudits[0], 20 * pulse.ns, math.pi / 20, readout_duration=500 * pulse.ns)
     decoder = trace(decoded, {"fixed_ns": 1500, "jitter_ns": 300}, 200, 1)
     decoder["target"] = export_target(system, controls)
 
