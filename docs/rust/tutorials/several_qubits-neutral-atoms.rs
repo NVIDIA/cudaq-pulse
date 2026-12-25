@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::f64::consts::TAU;
+use std::f64::consts::{SQRT_2, TAU};
 
 use cudaq_pulse::{
     KernelBuilder, NS, Target, US, simulation::CpuProgramOptions, system::ResidualZZ,
@@ -96,5 +96,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{policy}: second atom's pulse at cycle {starts:?}");
     }
     // [/docs:policies]
+
+    // [docs:blockade_system]
+    docs_snippets::region("blockade_system"); // docs:hide
+    use cudaq_pulse_examples::van_der_waals_blockade::{C6_HZ_UM6, RABI_HZ, pair_targets};
+
+    let [near, far] = pair_targets()?;
+    let radius = (C6_HZ_UM6 / RABI_HZ).powf(1.0 / 6.0);
+    println!("blockade radius at {} MHz: {radius:.2} um", RABI_HZ / 1e6);
+    // [/docs:blockade_system]
+
+    // [docs:blockade]
+    docs_snippets::region("blockade"); // docs:hide
+    use cudaq_pulse_examples::van_der_waals_blockade::sample_pairs;
+
+    for (distance, rate_hz, one, both) in sample_pairs([&near, &far])? {
+        println!(
+            "{distance:4.1} um (V = {:9.4} MHz): one excited {one:.3}, both {both:.4}",
+            rate_hz / 1e6
+        );
+    }
+    // [/docs:blockade]
+
+    // [docs:collective_rate]
+    docs_snippets::region("collective_rate"); // docs:hide
+    use cudaq_pulse_examples::van_der_waals_blockade::collective_rate;
+
+    let ratio = collective_rate(&near)?;
+    println!("collective rate / one atom's rate: {ratio:.4} (sqrt(2) = {SQRT_2:.4})");
+    // [/docs:collective_rate]
     Ok(())
 }

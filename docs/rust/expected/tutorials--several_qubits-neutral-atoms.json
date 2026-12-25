@@ -1,5 +1,20 @@
 {
   "regions": {
+    "blockade": {
+      "abridged": false,
+      "gpu": false,
+      "output": " 5.0 um (V =   55.2122 MHz): one excited 1.000, both 0.0002\n20.0 um (V =    0.0135 MHz): one excited 0.315, both 0.6463"
+    },
+    "blockade_system": {
+      "abridged": false,
+      "gpu": false,
+      "output": "blockade radius at 1 MHz: 9.76 um"
+    },
+    "collective_rate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "collective rate / one atom's rate: 1.4141 (sqrt(2) = 1.4142)"
+    },
     "policies": {
       "abridged": false,
       "gpu": false,

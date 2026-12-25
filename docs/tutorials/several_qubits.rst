@@ -358,12 +358,20 @@ when each pulse is driven:
              photons = sum(n * population for n, population in enumerate(levels))
              print(f"{label} mean photon number: {photons:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: photons
 
       .. code-block:: text
          :class: output
 
          levels simulated: (8, 8, 8)
+         C0 mean photon number: 1.000
+         C1 mean photon number: 1.000
+         C2 mean photon number: 1.000
+
+      .. rust-output::
+
+         levels simulated: [8, 8, 8]
          C0 mean photon number: 1.000
          C1 mean photon number: 1.000
          C2 mean photon number: 1.000
@@ -715,8 +723,8 @@ Two coupled qubits
              print(f"{a} shifts {b}: {entry.rate_hz / 1e6:g} MHz per photon")
          chi = system.residual_zz[0].rate_hz
 
-      .. rust-code:: waived
-         :reason: This example reads the interaction parameters of the Python simulation model.
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: chi
 
       .. code-block:: text
          :class: output
@@ -745,8 +753,8 @@ Two coupled qubits
          :start-after: # [start system]
          :end-before: # [end system]
 
-      .. rust-code:: waived
-         :reason: This block constructs the Python neutral-atom model and derives its blockade radius.
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: blockade_system
 
       .. code-block:: text
          :class: output
@@ -767,7 +775,8 @@ Two coupled qubits
          :start-after: # [start blockade]
          :end-before: # [end blockade]
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: blockade
 
       .. code-block:: text
          :class: output
@@ -922,7 +931,8 @@ neighbour in its ground state and excited.
          print(f"chi, simulated Ramsey: {chi_ramsey / 1e6:.4f} MHz")
          assert abs(chi_ramsey / chi - 1) < 1e-3
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: ramsey
 
       .. code-block:: text
          :class: output
@@ -947,7 +957,8 @@ neighbour in its ground state and excited.
          :start-after: # [start rate]
          :end-before: # [end rate]
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: collective_rate
 
       .. code-block:: text
          :class: output

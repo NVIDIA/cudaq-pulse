@@ -1,9 +1,24 @@
 {
   "regions": {
+    "chi": {
+      "abridged": false,
+      "gpu": false,
+      "output": "C0 shifts A01: 1 MHz per photon\nC1 shifts A01: 1 MHz per photon\nC1 shifts A12: 1 MHz per photon\nC2 shifts A12: 1 MHz per photon"
+    },
+    "photons": {
+      "abridged": false,
+      "gpu": false,
+      "output": "levels simulated: [8, 8, 8]\nC0 mean photon number: 1.000\nC1 mean photon number: 1.000\nC2 mean photon number: 1.000"
+    },
     "policies": {
       "abridged": false,
       "gpu": false,
       "output": "alap: second mode's pulse at cycle [40]\nasap: second mode's pulse at cycle [0]"
+    },
+    "ramsey": {
+      "abridged": false,
+      "gpu": false,
+      "output": "chi, residual_zz:      1.0000 MHz\nchi, simulated Ramsey: 1.0000 MHz"
     },
     "register": {
       "gpu": false,
