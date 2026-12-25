@@ -119,6 +119,12 @@ def root_schedule(own: str | None, schedule: str | None) -> str:
 
 def check_root_schedule(schedule: str, builder: Any) -> None:
     """Reject resource-constrained scheduling of a program with blocks."""
+    if schedule in ROOT_ONLY_SCHEDULES and vars(builder).get("kept_exits"):
+        from ._loop_exit import refused_schedule
+
+        refused = refused_schedule(schedule, builder)
+        if refused is not None:
+            raise refused
     if schedule in ROOT_ONLY_SCHEDULES and builder.schedule_block_count:
         raise CompilationError(
             f"schedule={schedule!r} does not support kernels called with their own schedule= yet",

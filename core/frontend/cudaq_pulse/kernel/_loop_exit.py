@@ -500,6 +500,43 @@ def _refused(prog: DecodedCode, index: int, loop_exit: Any) -> CompilationError:
     )
 
 
+def _nested(prog: DecodedCode, branch: int) -> CompilationError:
+    """The refusal of a loop left by the control system at the if at
+    *branch* inside another loop kept as a loop."""
+    error = CompilationError(
+        f"this loop is left when the program runs (line {_line(prog, branch)}) inside another "
+        "loop that stays a loop, which the control system cannot leave it in yet",
+        code="unsupported_construct",
+        fix='compile with loop_exit="run_out" to run the rest of its budget as waits, or '
+        "write the outer loop out (unroll_threshold= at least its rounds)",
+    )
+    error.pulse_source = (prog, branch)  # type: ignore[attr-defined]
+    return error
+
+
+def refused_schedule(schedule: str, builder: Any) -> CompilationError | None:
+    """The refusal of *schedule*, rcp or alap_rcp, for a program whose
+    trace into *builder* kept a loop that the control system leaves at run
+    time: those schedules do not place one yet."""
+    kept = vars(builder).get("kept_exits")
+    if not kept:
+        return None
+    prog, branch = kept[0]
+    error = CompilationError(
+        f"schedule={schedule!r} does not place a loop that is left when the program runs "
+        f"(line {_line(prog, branch)}) yet",
+        code="unsupported_construct",
+        fix='compile with schedule="asap" or "alap", or with loop_exit="run_out" to run '
+        "the rest of its budget as waits",
+    )
+    error.pulse_source = (prog, branch)  # type: ignore[attr-defined]
+    # Refused after the trace: the note and location name the line here.
+    from ._emit_errors import add_source_note
+
+    add_source_note(error)
+    return error
+
+
 def _keeps(builder: Any) -> bool:
     """Whether *builder* is not a compilation's and keeps the op: the
     in-memory one, and one that says so."""
@@ -646,6 +683,16 @@ def _kept_or_refused(
             return _several(prog, branch, header, exit_index)
         if loop.it.__class__ is _Kept:
             return _cannot_stay(prog, branch, header)
+        if not _keeps(builder) and _choice(builder) is None:
+            # Left by the control system: its schedule takes the loop at the
+            # top of the program only, and only placed as asap or alap
+            # place it (refused_schedule()).
+            if any(
+                value.__class__ is _Loop and value is not loop and value.rolled is not False
+                for value in tracer.stack
+            ):
+                return _nested(prog, branch)
+            vars(builder).setdefault("kept_exits", []).append((prog, branch))
         # The attempt is undone by the tracer, which then asks the loop for
         # its first value.
         loop.it = _Kept()
