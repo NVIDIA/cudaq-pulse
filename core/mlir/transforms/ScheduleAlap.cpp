@@ -17319,9 +17319,8 @@ static void nameLongest(mlir::InFlightDiagnostic &diagnostic, int64_t length,
     return;
   }
   diagnostic << "up to " << length << " cycles (" << scheduled
-             << " as scheduled, for each loop left at run time left in its "
-                "first round; "
-             << length << " where they run longest)";
+             << " as scheduled, where each loop the program leaves at run "
+                "time is left in its first round)";
 }
 
 /// The clause of a budget's error that names `latency`, if any.
