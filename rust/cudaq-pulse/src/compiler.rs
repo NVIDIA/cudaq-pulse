@@ -453,6 +453,7 @@ pub fn load(
         metrics,
         schedule_policy: policy.as_str(),
         clock_ghz: target.clock_ghz(),
+        detectors: target.single_controller_detectors().map(Arc::new),
     })
 }
 
