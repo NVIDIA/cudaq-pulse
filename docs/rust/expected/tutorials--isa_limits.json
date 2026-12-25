@@ -4,6 +4,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "aligned": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controller 0:\n  0  drive at 0\n  1  sync  at 40\n  2  drive at 40\ncontroller 1:\n  1  sync  at 40\n  3  drive at 40"
+    },
     "answer_results": {
       "abridged": false,
       "gpu": false,

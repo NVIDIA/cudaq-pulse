@@ -145,7 +145,7 @@ pub(crate) fn finish(
         sharing::renumber(&mut program, own, places, options)?;
         program["controller"] = Value::Object(limits);
     }
-    annotate_links(&mut program, links);
+    annotate_links(&mut program, links, true);
     let mut text = String::with_capacity(bytes.len());
     write_json(&program, &mut text);
     Ok(text.into_bytes())
@@ -155,10 +155,10 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
     let Some(target) = options.target else {
         return Ok(bytes.to_vec());
     };
-    let own = controller(target)?;
     let control = target.export_control_system();
+    let controllers = items(&control["controllers"]);
     let links = items(&control["links"]);
-    if own.is_none() && links.is_empty() {
+    if controllers.is_empty() && links.is_empty() {
         return Ok(bytes.to_vec());
     }
     let mut program: Value =
@@ -166,22 +166,15 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
             operation: "export_v1",
             reason: "the native writer returned invalid controller JSON",
         })?;
-    if let Some(own) = own {
-        let needs_places = items(&program["lines"]).iter().any(|line| {
-            let role = line["role"].as_str().unwrap_or_default();
-            let key = format!("{role}_lines");
-            items(&own["limits"][&key]).iter().any(|physical| {
-                items(&physical["qudits"]).contains(&line["qudit"])
-                    || (role == "drive"
-                        && physical["name"].is_string()
-                        && physical["qudit"] == line["qudit"])
-            })
-        });
-        if needs_places {
-            return Err(Error::InvalidExport(
-                "format /1 cannot yet select physical lines shared by carriers",
-            ));
+    let own = if let Some(index) = program["controller"].as_u64() {
+        controllers.get(index as usize)
+    } else {
+        match controllers {
+            [own] => Some(own),
+            _ => None,
         }
+    };
+    if let Some(own) = own {
         if let Some(reference) = control["reference_clock_ghz"].as_f64() {
             program["reference_clock_ghz"] = json!(reference);
         }
@@ -192,9 +185,10 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
         {
             limits.remove("processors");
         }
+        sharing::decorate_flat(&mut program, own)?;
         program["limits"] = Value::Object(limits);
     }
-    annotate_links(&mut program, links);
+    annotate_links(&mut program, links, false);
     let mut text = String::with_capacity(bytes.len());
     write_json(&program, &mut text);
     Ok(text.into_bytes())
@@ -298,7 +292,7 @@ fn on_grid(event: &mut Value, grid: i64) {
     event["length"] = length;
 }
 
-fn annotate_links(program: &mut Value, target_links: &[Value]) {
+fn annotate_links(program: &mut Value, target_links: &[Value], compact: bool) {
     let links: BTreeMap<_, _> = target_links
         .iter()
         .filter_map(|link| link["id"].as_i64().map(|id| (id, link)))
@@ -314,7 +308,7 @@ fn annotate_links(program: &mut Value, target_links: &[Value]) {
                     ("feedback_ns", "answer_delay_ns"),
                 ] {
                     if let Some(cost) = costs.get(target_key) {
-                        row[output_key] = cost.clone();
+                        row[if compact { output_key } else { target_key }] = cost.clone();
                     }
                 }
             }

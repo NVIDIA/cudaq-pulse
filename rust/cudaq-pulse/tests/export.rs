@@ -83,3 +83,48 @@ fn target_controller_and_classical_metadata_match_python() {
         }
     }
 }
+
+#[test]
+fn flat_parts_keep_global_indices_and_use_controller_clocks() {
+    let index: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/parity/controller_v1_abi.json")).unwrap();
+    let parity = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity");
+    for name in [
+        "validation--several_controllers",
+        "validation--mixed-clocks",
+    ] {
+        let source = &index["validation_programs"][name];
+        let target = Target::from_json(source["target"].to_string()).unwrap();
+        let module = Module::read(
+            source["mlir"].as_str().unwrap().as_bytes(),
+            &ReadOptions::default(),
+        )
+        .unwrap();
+        let options = ExportOptions::new("validation", &target);
+        let error = module.export_v1(&options, None).unwrap_err();
+        assert!(
+            error.to_string().contains("pass controller= (0 to 1)"),
+            "{name}: {error}"
+        );
+        for part in 0..2 {
+            let case = format!("{name}--controller-{part}");
+            let actual = module.export_v1(&options, Some(part)).unwrap();
+            let mut actual: serde_json::Value = serde_json::from_slice(&actual).unwrap();
+            let golden = index["cases"][&case]["golden"].as_str().unwrap();
+            let mut expected: serde_json::Value =
+                serde_json::from_slice(&fs::read(parity.join(golden)).unwrap()).unwrap();
+            // These fixtures are loaded concrete modules. Check the clock,
+            // physical line and event data independently of symbolic origin.
+            let expected_fields = expected.as_object_mut().unwrap();
+            expected_fields.remove("program_id");
+            expected_fields.remove("symbols");
+            for event in expected["events"].as_array_mut().unwrap() {
+                event.as_object_mut().unwrap().remove("symbols");
+            }
+            for line in actual["lines"].as_array_mut().unwrap() {
+                line.as_object_mut().unwrap().remove("native_frequency_hz");
+            }
+            assert_eq!(actual, expected, "{case}");
+        }
+    }
+}

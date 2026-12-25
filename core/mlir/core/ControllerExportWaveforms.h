@@ -29,6 +29,10 @@ struct SampleRatio {
 Value sampleWaveform(const Value &waveform, int64_t duration,
                      SampleRatio ratio);
 
+/// Sample selected flat events after converting their times to the
+/// controller's clock.
+void sampleFlatEvents(Value::Array &events, SampleRatio ratio);
+
 /// Format /2's distinct waveform trees in first-play order.
 class WaveformTable {
 public:

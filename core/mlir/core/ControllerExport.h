@@ -17,8 +17,11 @@ Value fromModule(mlir::ModuleOp module, bool runtime, Value metadata,
                  std::optional<SampleRatio> rate, uint8_t refusedTones);
 
 /// Build the /1 event stream of a concrete scheduled module, expanding loops.
-Value flatFromModule(mlir::ModuleOp module, bool runtime, Value metadata,
-                     std::optional<SampleRatio> rate, uint8_t refusedTones);
+Value flatFromModule(mlir::ModuleOp module, bool runtime, Value metadata);
+
+/// Keep a controller's /1 occurrences and convert times to its clock.
+void selectFlatController(mlir::ModuleOp module, Value &program,
+                          int64_t selector);
 
 /// Finish the controller /2 data for a rolled walk and resolved target
 /// metadata. The caller checks target capabilities and controller sharing.

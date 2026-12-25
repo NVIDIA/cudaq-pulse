@@ -276,15 +276,19 @@ fn main() -> ExampleResult {
     // [/docs:unclocked]
 
     // [docs:aligned]
+    docs_snippets::region("aligned"); // docs:hide
     let together = lower(&joint(&qpu)?)?;
-    check_timing(
-        &events(&together)?,
-        &[
-            ("drive", Some(0), 0),
-            ("drive", Some(0), 40),
-            ("drive", Some(2), 40),
-        ],
-    );
+    for number in 0..2 {
+        let part = together.export_v1(&ExportOptions::new("toy-qpu", &qpu), Some(number))?;
+        let part: Value = serde_json::from_slice(&part)?;
+        println!("controller {number}:");
+        for event in part["events"].as_array().unwrap() {
+            let index = event["index"].as_i64().unwrap();
+            let kind = event["kind"].as_str().unwrap();
+            let start = event["start_cycles"].as_i64().unwrap();
+            println!("  {index}  {kind:<5} at {start}");
+        }
+    }
     // [/docs:aligned]
 
     docs_snippets::region("train"); // docs:hide

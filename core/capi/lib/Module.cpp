@@ -461,37 +461,48 @@ cqp_status cqp_export_controller_v1(cqp_module module,
         (controller_index >= 0 &&
          static_cast<uint64_t>(controller_index) >= std::max<size_t>(1, count)))
       throw InvalidValue("controller index is outside the control system");
-    if (count > 1)
-      throw cudaq_pulse::Unsupported("format /1 requires one controller");
-    if (control && (llvm::any_of(control.getControllers(),
-                                 [](auto row) {
-                                   return row.getClockRatioNumerator() !=
-                                          row.getClockRatioDenominator();
-                                 }) ||
-                    llvm::any_of(control.getLines(), [](auto row) {
-                      return row.getFineCycles() != 0 ||
-                             row.getDelayCycles() != 0;
-                    })))
-      throw cudaq_pulse::Unsupported(
-          "format /1 requires the program clock without line delays");
-    const double clock = pulse::clockGHz(ir);
-    std::optional<SampleRatio> rate;
+    if (control && llvm::any_of(control.getLines(), [](auto row) {
+          return row.getFineCycles() != 0 || row.getDelayCycles() != 0;
+        }))
+      throw cudaq_pulse::Unsupported("format /1 does not carry line delays");
+
+    auto metadata =
+        exportMetadata(ir, systemName, schedule,
+                       input.sample ? Value(input.sample_rate_ghz) : Value(),
+                       depletion, false);
+    auto program =
+        flatFromModule(ir, handle.decoded.runTime, std::move(metadata));
+    selectFlatController(ir, program, controller_index);
+    auto &events = std::get<Value::Array>(program.find("events")->data);
+    if (input.refused_tone_capabilities)
+      for (const auto &event : events) {
+        auto kind = std::get<std::string>(event.find("kind")->data);
+        if (kind != "drive" && kind != "readout")
+          continue;
+        if ((input.refused_tone_capabilities &
+             CQP_EXPORT_REFUSE_RUNTIME_FREQUENCY) &&
+            std::holds_alternative<std::monostate>(
+                event.find("frequency_hz")->data))
+          throw cudaq_pulse::Unsupported(
+              "the controller cannot set tone frequencies at runtime");
+        if ((input.refused_tone_capabilities &
+             CQP_EXPORT_REFUSE_RUNTIME_PHASE) &&
+            std::holds_alternative<std::monostate>(
+                event.find("phase_rad")->data))
+          throw cudaq_pulse::Unsupported(
+              "the controller cannot set tone phases at runtime");
+      }
     if (input.sample) {
       if (!(input.sample_rate_ghz > 0) || !std::isfinite(input.sample_rate_ghz))
         throw InvalidValue("sample_rate_ghz must be positive and finite");
+      auto clock = std::get<double>(program.find("clock_ghz")->data);
       const double ratio = input.sample_rate_ghz / clock;
       const double rounded = std::round(ratio);
       if (rounded < 1 || rounded >= 0x1p63 || std::abs(ratio - rounded) > 1e-9)
         throw InvalidValue(
             "sample_rate_ghz must be a whole multiple of the clock");
-      rate = SampleRatio{static_cast<int64_t>(rounded), 1};
+      sampleFlatEvents(events, SampleRatio{static_cast<int64_t>(rounded), 1});
     }
-    auto metadata = exportMetadata(
-        ir, systemName, schedule, rate ? Value(input.sample_rate_ghz) : Value(),
-        depletion, false);
-    auto program =
-        flatFromModule(ir, handle.decoded.runTime, std::move(metadata), rate,
-                       input.refused_tone_capabilities);
     std::set<int64_t> used;
     for (auto &line : std::get<Value::Array>(program.find("lines")->data)) {
       const auto qudit = std::get<int64_t>(line.find("qudit")->data);
@@ -505,7 +516,7 @@ cqp_status cqp_export_controller_v1(cqp_module module,
       used.insert(qudit);
     }
     Value::Array carriers;
-    if (qudits.empty())
+    if (qudits.empty() || program.find("controller"))
       for (auto qudit : used)
         carriers.emplace_back(qudit);
     else

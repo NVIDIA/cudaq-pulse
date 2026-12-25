@@ -350,8 +350,8 @@ index, at one cycle:
            print(f"  {event['index']}  {event['kind']:<5} "
                  f"at {event['start_cycles']}")
 
-.. rust-code:: waived
-   :reason: Current v2 waiver for per-controller /1 export. Reproducing the two event tables requires partitioning the export with shared event IDs.
+.. rust-code:: tutorials/isa_limits.rs
+   :region: aligned
 
 .. code-block:: text
    :class: output
@@ -363,16 +363,6 @@ index, at one cycle:
    controller 1:
      1  sync  at 40
      3  drive at 40
-
-.. lang-only:: rust
-
-   The pulses after the sync start at cycle 40 on both qudits.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:aligned]
-      :end-before: // [/docs:aligned]
-      :dedent: 4
 
 .. themed-figure:: figures/joint_sync.svg
    :alt: Timeline of joint on the two toy controllers, in cycles of the 1 GHz clock: event 0, a gaussian on q0 from cycle 0 to 40; event 2, a square on q0 from cycle 40 to 80; event 3, a square on q2 from cycle 40 to 80. The sync, event 1, is in both controllers' parts at cycle 40, and both sequencers start their pulse there. A band of 1 cycle either side of it marks how far off each controller's start may land without a shared reference clock, more than the tolerance of 0, which is why the compiler refuses that control system.

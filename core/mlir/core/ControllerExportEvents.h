@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
 #include <stdexcept>
 #include <type_traits>
 
@@ -88,8 +87,7 @@ public:
     return std::move(out);
   }
 
-  ExportedEvents buildFlat(const std::vector<ControllerLine> &lines,
-                           std::optional<SampleRatio> rate) {
+  ExportedEvents buildFlat(const std::vector<ControllerLine> &lines) {
     flat = true;
     flatWaveforms.resize(waveforms.distinct.size());
     ExportedEvents flatProgram;
@@ -100,35 +98,8 @@ public:
       details(record, event);
       if (record.known >= 0)
         runtime(record, walk.known[record.known], event);
-      if (rate && record.played() && record.duration) {
-        const auto &tree = *event.find("waveform");
-        if (!std::holds_alternative<std::monostate>(tree.data)) {
-          auto key =
-              std::pair(waveforms.of.lookup(record.op), *record.duration);
-          try {
-            if (record.known >= 0 &&
-                !walk.known[record.known].waveform.empty()) {
-              event.set("samples",
-                        sampleWaveform(tree, *record.duration, *rate));
-            } else {
-              auto found = flatSamples.find(key);
-              if (found == flatSamples.end())
-                found =
-                    flatSamples
-                        .try_emplace(
-                            key, sampleWaveform(tree, *record.duration, *rate))
-                        .first;
-              event.set("samples", found->second);
-            }
-          } catch (const std::invalid_argument &error) {
-            throw std::invalid_argument("event " + std::to_string(i) + " (" +
-                                        record.kind + "): " + error.what());
-          }
-        }
-      }
       flatProgram.events.push_back(std::move(event));
     }
-    flatProgram.firstUnknown = std::move(out.firstUnknown);
     finishFrames(flatProgram, lines, {});
     return flatProgram;
   }
@@ -506,7 +477,6 @@ private:
   CompactProgram out;
   bool flat = false;
   std::vector<std::optional<std::pair<Value, Value>>> flatWaveforms;
-  std::map<std::pair<int64_t, int64_t>, Value> flatSamples;
 };
 
 } // namespace cudaq_pulse::controller_export

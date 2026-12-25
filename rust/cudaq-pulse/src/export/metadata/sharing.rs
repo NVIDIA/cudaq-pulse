@@ -19,6 +19,11 @@ struct Handle {
     line: usize,
 }
 
+struct WalkHandles<'a> {
+    lines: &'a [Handle],
+    indices: Option<&'a BTreeMap<usize, usize>>,
+}
+
 type Arms = BTreeMap<i64, bool>;
 
 struct Placed {
@@ -32,12 +37,9 @@ struct Placed {
     arms: Arms,
 }
 
-pub(super) fn renumber(
-    program: &mut Value,
-    own: &Value,
-    places: &[i64],
-    options: &ExportOptions<'_>,
-) -> Result<(), Error> {
+type Positions<'a> = BTreeMap<(&'a str, i64), Vec<Option<usize>>>;
+
+fn physical_lines(own: &Value) -> Result<(Positions<'_>, Vec<PhysicalLine>), Error> {
     let mut positions = BTreeMap::<(&str, i64), Vec<Option<usize>>>::new();
     let mut groups = Vec::new();
     for role in ["drive", "readout"] {
@@ -62,6 +64,16 @@ pub(super) fn renumber(
             }
         }
     }
+    Ok((positions, groups))
+}
+
+pub(super) fn renumber(
+    program: &mut Value,
+    own: &Value,
+    places: &[i64],
+    options: &ExportOptions<'_>,
+) -> Result<(), Error> {
+    let (positions, groups) = physical_lines(own)?;
     if groups.is_empty() {
         return Ok(());
     }
@@ -134,55 +146,16 @@ pub(super) fn renumber(
     let mut by_line: Vec<Vec<Placed>> = (0..groups.len()).map(|_| Vec::new()).collect();
     collect(
         items(&program["events"]),
-        &handles,
+        &WalkHandles {
+            lines: &handles,
+            indices: None,
+        },
         &mut by_line,
         &mut 0,
         0,
         &mut Vec::new(),
     )?;
-    let mut slots = BTreeMap::new();
-    let mut handle_slots = BTreeMap::new();
-    for (group, placed) in groups.iter().zip(&by_line) {
-        if placed.is_empty() {
-            continue;
-        }
-        let mut per_handle = if group.tones == 1 {
-            placed.iter().map(|p| (p.handle, 0)).collect()
-        } else {
-            slots_by_handle(placed, group.tones, false)
-        };
-        let looped = placed.iter().any(|event| event.looped);
-        let by_event = if per_handle.is_empty() && !looped {
-            slots_by_event(placed, group.tones, false)
-        } else {
-            None
-        };
-        if per_handle.is_empty() && by_event.is_none() {
-            per_handle = slots_by_handle(placed, group.tones, true);
-        }
-        if !per_handle.is_empty() {
-            slots.extend(
-                placed
-                    .iter()
-                    .map(|p| (p.order, per_handle.get(&p.handle).copied().unwrap_or(0))),
-            );
-            handle_slots.extend(per_handle);
-        } else {
-            if looped {
-                return Err(Error::InvalidExport(
-                    "a rolled shared-line event cannot keep one tone slot across its iterations",
-                ));
-            }
-            slots.extend(
-                by_event
-                    .or_else(|| slots_by_event(placed, group.tones, true))
-                    .ok_or(Error::InvalidExport(
-                        "no shared tone slot is available on every path",
-                    ))?,
-            );
-        }
-    }
-
+    let (slots, handle_slots) = assign_slots(&groups, &by_line)?;
     program["lines"] = Value::Array(lines);
     let mut order = 0;
     visit_events(&mut program["events"], &mut |event| {
@@ -240,6 +213,136 @@ pub(super) fn renumber(
     Ok(())
 }
 
+type Slots = BTreeMap<usize, usize>;
+
+fn assign_slots(groups: &[PhysicalLine], by_line: &[Vec<Placed>]) -> Result<(Slots, Slots), Error> {
+    let mut slots = BTreeMap::new();
+    let mut handle_slots = BTreeMap::new();
+    for (group, placed) in groups.iter().zip(by_line) {
+        if placed.is_empty() {
+            continue;
+        }
+        let mut per_handle = if group.tones == 1 {
+            placed.iter().map(|p| (p.handle, 0)).collect()
+        } else {
+            slots_by_handle(placed, group.tones, false)
+        };
+        let looped = placed.iter().any(|event| event.looped);
+        let by_event = if per_handle.is_empty() && !looped {
+            slots_by_event(placed, group.tones, false)
+        } else {
+            None
+        };
+        if per_handle.is_empty() && by_event.is_none() {
+            per_handle = slots_by_handle(placed, group.tones, true);
+        }
+        if !per_handle.is_empty() {
+            slots.extend(
+                placed
+                    .iter()
+                    .map(|p| (p.order, per_handle.get(&p.handle).copied().unwrap_or(0))),
+            );
+            handle_slots.extend(per_handle);
+        } else {
+            if looped {
+                return Err(Error::InvalidExport(
+                    "a rolled shared-line event cannot keep one tone slot across its iterations",
+                ));
+            }
+            slots.extend(
+                by_event
+                    .or_else(|| slots_by_event(placed, group.tones, true))
+                    .ok_or(Error::InvalidExport(
+                        "no shared tone slot is available on every path",
+                    ))?,
+            );
+        }
+    }
+
+    Ok((slots, handle_slots))
+}
+
+/// Flat events keep the logical handles and global event indices.
+pub(super) fn decorate_flat(program: &mut Value, own: &Value) -> Result<(), Error> {
+    let (positions, groups) = physical_lines(own)?;
+    if groups.is_empty() {
+        return Ok(());
+    }
+
+    let mut handles = Vec::new();
+    let mut indices = BTreeMap::new();
+    let lines = program["lines"]
+        .as_array_mut()
+        .ok_or(Error::InvalidExport("flat program has no lines"))?;
+    for line in lines {
+        let role = line["role"].as_str().unwrap_or_default();
+        let qudit = line["qudit"]
+            .as_i64()
+            .ok_or(Error::InvalidExport("native line has no carrier"))?;
+        let native_index = line["line"]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok())
+            .ok_or(Error::InvalidExport("native line has no index"))?;
+        indices.insert(native_index, handles.len());
+        let shared = match positions.get(&(role, qudit)).map(Vec::as_slice) {
+            None | Some([]) => None,
+            Some([group]) => *group,
+            Some(_) => return Err(Error::InvalidExport("a named line is missing its place")),
+        };
+        if let Some(group) = shared {
+            line["qudits"] = json!(groups[group].qudits);
+            line["max_concurrent_tones"] = json!(groups[group].tones);
+        }
+        handles.push(Handle {
+            qudit,
+            shared,
+            line: native_index,
+        });
+    }
+
+    let mut by_line: Vec<Vec<Placed>> = (0..groups.len()).map(|_| Vec::new()).collect();
+    let events = program["events"]
+        .as_array_mut()
+        .ok_or(Error::InvalidExport("flat program has no events"))?;
+    collect(
+        events,
+        &WalkHandles {
+            lines: &handles,
+            indices: Some(&indices),
+        },
+        &mut by_line,
+        &mut 0,
+        0,
+        &mut Vec::new(),
+    )?;
+    let (slots, handle_slots) = assign_slots(&groups, &by_line)?;
+    for (position, event) in events.iter_mut().enumerate() {
+        if let Some(&slot) = slots.get(&position) {
+            event["tone_slot"] = json!(slot);
+        }
+    }
+    let attach = |entry: &mut Value| {
+        if let Some(slot) = entry["line"]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| indices.get(&index))
+            .and_then(|handle| handle_slots.get(handle))
+        {
+            entry["tone_slot"] = json!(slot);
+        }
+    };
+    if let Some(rows) = program.get_mut("frame_state").and_then(Value::as_array_mut) {
+        rows.iter_mut().for_each(attach);
+    }
+    if let Some(rows) = program
+        .get_mut("runtime_tones")
+        .and_then(Value::as_object_mut)
+    {
+        rows.values_mut().for_each(attach);
+    }
+    Ok(())
+}
+
 fn handle<'a>(event: &Value, handles: &'a [Handle]) -> Option<(usize, &'a Handle)> {
     let index = usize::try_from(event["line"].as_u64()?).ok()?;
     handles.get(index).map(|handle| (index, handle))
@@ -247,7 +350,7 @@ fn handle<'a>(event: &Value, handles: &'a [Handle]) -> Option<(usize, &'a Handle
 
 fn collect(
     events: &[Value],
-    handles: &[Handle],
+    handles: &WalkHandles<'_>,
     placed: &mut [Vec<Placed>],
     order: &mut usize,
     extra: i64,
@@ -278,7 +381,17 @@ fn collect(
         if !ON_LINE.contains(&kind) {
             continue;
         }
-        let Some((index, handle)) = handle(event, handles) else {
+        let native = event["line"]
+            .as_u64()
+            .and_then(|index| usize::try_from(index).ok());
+        let index = native.and_then(|id| {
+            handles
+                .indices
+                .map_or(Some(id), |map| map.get(&id).copied())
+        });
+        let Some((index, handle)) =
+            index.and_then(|id| handles.lines.get(id).map(|handle| (id, handle)))
+        else {
             continue;
         };
         let Some(group) = handle.shared else { continue };

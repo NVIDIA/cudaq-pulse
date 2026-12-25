@@ -502,6 +502,33 @@ Value sampleWaveform(const Value &waveform, int64_t duration,
   return Value::Object{{"re", numbers(re)}, {"im", numbers(im)}};
 }
 
+void sampleFlatEvents(Value::Array &events, SampleRatio ratio) {
+  std::map<std::pair<std::string, int64_t>, Value> sampled;
+  for (auto &event : events) {
+    const auto *tree = event.find("waveform");
+    const auto *duration =
+        std::get_if<int64_t>(&event.find("duration_cycles")->data);
+    if (!tree || !duration ||
+        std::holds_alternative<std::monostate>(tree->data))
+      continue;
+    auto key = std::pair(pythonRepr(*tree), *duration);
+    try {
+      auto found = sampled.find(key);
+      if (found == sampled.end())
+        found = sampled
+                    .try_emplace(std::move(key),
+                                 sampleWaveform(*tree, *duration, ratio))
+                    .first;
+      event.set("samples", found->second);
+    } catch (const std::invalid_argument &error) {
+      throw std::invalid_argument(
+          "event " +
+          std::to_string(std::get<int64_t>(event.find("index")->data)) + " (" +
+          stringField(event, "kind") + "): " + error.what());
+    }
+  }
+}
+
 int64_t WaveformTable::add(std::span<const ControllerWaveformNode> nodes) {
   return add(waveformTree(nodes));
 }

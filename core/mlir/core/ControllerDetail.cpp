@@ -565,9 +565,9 @@ std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
                                        const PulseMemorySpec &limits);
 } // namespace coupled_controller
 
-controller_export::Value controller_export::flatFromModule(
-    mlir::ModuleOp module, bool runtime, Value metadata,
-    std::optional<SampleRatio> rate, uint8_t refusedTones) {
+controller_export::Value
+controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
+                                  Value metadata) {
   if (holdsProbe(module))
     throw cudaq_pulse::Unsupported(
         "format /1 does not carry acquisition windows");
@@ -576,7 +576,8 @@ controller_export::Value controller_export::flatFromModule(
 
   ControllerWalk walk(module, ControllerWalk::Walk::Every);
   walk.runTime = runtime;
-  walk.splitLoops = true;
+  auto control = pulse::controlSystemOf(module);
+  walk.splitLoops = !control || control.getControllers().size() < 2;
   walk.persistent = pulse::persistentFrames(module);
   walk.recordLimit = ControllerEventWalk::kMaxEvents;
   if (classical::declaresClassicalCalls(module)) {
@@ -594,8 +595,7 @@ controller_export::Value controller_export::flatFromModule(
               "format /1 cannot identify the carrier of this transition tone");
     auto body =
         ExportEvents<ControllerWalk, ControllerWaveforms>(walk, waveforms)
-            .buildFlat(lines, rate);
-    requireKnownTones(body, refusedTones);
+            .buildFlat(lines);
     Value::Array channels;
     channels.reserve(lines.size());
     for (const auto &[role, qudit] : lines)
