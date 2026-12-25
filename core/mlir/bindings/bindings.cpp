@@ -206,7 +206,6 @@ using cudaq_pulse::runPipeline;
 using cudaq_pulse::runPipelineVerifyingOnce;
 using cudaq_pulse::Unsupported;
 using cudaq_pulse::WalkError;
-using cudaq_pulse::yieldsValue;
 
 /// Item `index` of `list`, which has more items than that. Without the GIL
 /// another thread could replace and free a borrowed item, so the item is
@@ -5945,13 +5944,11 @@ public:
   bool lower_selects(const std::vector<std::string> &runtime) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     mlir::PassManager pm(ctx_.get());
-    pm.addNestedPass<mlir::func::FuncOp>(
-        pulse::createPulseLowerSelectsPass(runtime));
+    cudaq_pulse::addLowerSelectsPass(pm, runtime);
     programs_.clear();
     calls_ = {};
     rolled_.reset();
-    runPipeline(pm, *module_, "lowering selects failed");
-    return keepsSelects();
+    return cudaq_pulse::runLowerSelectsPass(pm, *module_, runTime_);
   }
 
   /// This module, scheduled, with every op that reads a run-time select in
@@ -5962,8 +5959,7 @@ public:
     auto resolve = [&](mlir::ModuleOp module) {
       auto copy = mlir::OwningOpRef<mlir::ModuleOp>(module.clone());
       mlir::PassManager pm(ctx_.get());
-      pm.addNestedPass<mlir::func::FuncOp>(
-          pulse::createPulseLowerSelectsPass({}));
+      cudaq_pulse::addLowerSelectsPass(pm, {});
       runPipeline(pm, *copy, "resolving selects failed");
       return copy;
     };
@@ -12412,28 +12408,6 @@ private:
     unscheduled_ = mlir::OwningOpRef<mlir::ModuleOp>();
     if (keepsUnscheduled_)
       unscheduled_ = cloneInUseOrder(*module_);
-  }
-
-  /// Whether the module keeps a select; notes (in runTime_) whether it
-  /// computes something at run time or changes a frame in a branch.
-  bool keepsSelects() {
-    bool kept = false, runTime = false;
-    module_->walk([&](mlir::Operation *op) {
-      if (mlir::isa<mlir::arith::SelectOp>(op)) {
-        kept = true;
-        return mlir::WalkResult::interrupt();
-      }
-      if (mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
-                    pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op))
-        runTime |= op->getParentOfType<mlir::scf::IfOp>() != nullptr;
-      else if (mlir::isa<classical::SubmitOp>(op))
-        runTime = true;
-      else if (mlir::isa<mlir::scf::IfOp>(op))
-        runTime |= llvm::any_of(op->getResultTypes(), yieldsValue);
-      return mlir::WalkResult::advance();
-    });
-    runTime_ = kept || runTime;
-    return kept;
   }
 
   friend class PulseModuleBuilder;

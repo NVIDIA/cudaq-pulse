@@ -2,9 +2,36 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "Module.h"
+#include "Packed.h"
+#include "PassPipeline.h"
+#include "cudaq-pulse/Transforms/Passes.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/raw_ostream.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Verifier.h"
+#include "mlir/Pass/PassManager.h"
+
+#include "cudaq-pulse/Dialect/Pulse/PulseDialect.h.inc"
+#include "cudaq-pulse/Dialect/Pulse/PulseEnums.h.inc"
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/CouplingLineType.h"
+#include "cudaq-pulse/Dialect/Pulse/PulseTypes.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
+#include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/PulseCallOp.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/PulseLeaveIfOp.h.inc"
+
+#include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalTypes.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
 #include <stdexcept>
 
@@ -25,6 +52,34 @@ std::string printModule(mlir::ModuleOp module, PrintVerification verification) {
   }
   module.print(output, flags);
   return result;
+}
+
+void addLowerSelectsPass(mlir::PassManager &pm,
+                         llvm::ArrayRef<std::string> runtime) {
+  pm.addNestedPass<mlir::func::FuncOp>(
+      pulse::createPulseLowerSelectsPass(runtime));
+}
+
+bool runLowerSelectsPass(mlir::PassManager &pm, mlir::ModuleOp module,
+                         bool &runsAtRuntime) {
+  runPipeline(pm, module, "lowering selects failed");
+  bool kept = false, runTime = false;
+  module.walk([&](mlir::Operation *op) {
+    if (mlir::isa<mlir::arith::SelectOp>(op)) {
+      kept = true;
+      return mlir::WalkResult::interrupt();
+    }
+    if (mlir::isa<pulse::ShiftPhaseOp, pulse::SetPhaseOp,
+                  pulse::ShiftFrequencyOp, pulse::SetFrequencyOp>(op))
+      runTime |= op->getParentOfType<mlir::scf::IfOp>() != nullptr;
+    else if (mlir::isa<classical::SubmitOp>(op))
+      runTime = true;
+    else if (mlir::isa<mlir::scf::IfOp>(op))
+      runTime |= llvm::any_of(op->getResultTypes(), yieldsValue);
+    return mlir::WalkResult::advance();
+  });
+  runsAtRuntime = kept || runTime;
+  return kept;
 }
 
 } // namespace cudaq_pulse
