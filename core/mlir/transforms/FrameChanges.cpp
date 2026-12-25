@@ -4020,8 +4020,6 @@ private:
         },
         [intoLoops](mlir::OpOperand &use) {
           mlir::Operation *user = use.getOwner();
-          if (mlir::Value left = leftAs(use)) [[unlikely]]
-            return left;
           return isFrameChange(user) ? user->getResult(0)
                  : intoLoops         ? enteredAs(use)
                                      : mlir::Value();
