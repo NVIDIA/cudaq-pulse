@@ -3685,12 +3685,39 @@ private:
 
   /// The lines of the changes' tones (knowLines); null where not known.
   const LinesAtChanges *linesAt = nullptr;
+  /// The changes chosenLands is finding the place of.
+  llvm::SmallPtrSet<mlir::Operation *, 4> landing;
 
   /// Where `change`, made once its value is in and not placed yet while
   /// carriedPlace looks, will be made, as place makes it: where its tone
   /// is free, its line is free and its value is in, the latest of the three
-  /// in each round. None where one of them is not known.
+  /// in each round. None where one of them is not known. A tone or line a
+  /// loop carries is free as its rounds hand it on (carriedFree), where
+  /// every round hands it on alike. Met again while its own tone is
+  /// followed (the round before hands the tone on through it): there, where
+  /// its line and value place it.
   std::optional<Time> chosenLands(mlir::Operation *change) {
+    bool again = !landing.insert(change).second;
+    std::optional<Time> at = landsAt(change, again);
+    if (!again)
+      landing.erase(change);
+    return at;
+  }
+
+  /// Where `value`, a tone or line a loop carries and its rounds change,
+  /// is free in each round, where the first round is no other than the
+  /// rest (carriedFree).
+  std::optional<Time> carriedAlike(mlir::Value value, size_t depth) {
+    if (!roundsOwn(value))
+      return std::nullopt;
+    llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
+    std::optional<Time> time = carriedFree(value, depth, peeled);
+    if (!peeled.empty())
+      return std::nullopt;
+    return time;
+  }
+
+  std::optional<Time> landsAt(mlir::Operation *change, bool again) {
     size_t depth = pulse::enclosingLoops(change).size();
     llvm::SmallVector<std::optional<int64_t>, 2> trips;
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
@@ -3709,9 +3736,11 @@ private:
     // that one is made no earlier than this one, so only its line and value
     // place it.
     mlir::Value tone = change->getOperand(0);
-    if (!placing ||
-        beforeChanges(tone) != beforeChanges(placing->getOperand(0))) {
+    if (!again && (!placing || beforeChanges(tone) !=
+                                   beforeChanges(placing->getOperand(0)))) {
       std::optional<Time> free = freeAt(tone);
+      if (!free)
+        free = carriedAlike(tone, depth);
       if (!free)
         return std::nullopt;
       take(*free);
@@ -3719,6 +3748,8 @@ private:
     mlir::Value line = linesAt ? linesAt->at(change) : mlir::Value();
     if (line) {
       std::optional<Time> reached = freeAt(line);
+      if (!reached)
+        reached = carriedAlike(line, depth);
       if (!reached)
         return std::nullopt;
       take(*reached);
