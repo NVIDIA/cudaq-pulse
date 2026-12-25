@@ -1,0 +1,23 @@
+{
+  "regions": {
+    "feedback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind      start length\ndrive         0    125\nreadout     125  10000\ndrive     10325    250\nreadout   10575  10000"
+    },
+    "measurement": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind      start length\ndrive         0    125\nreadout     125  10000\ndrive     10125    250\nreadout   10375  10000"
+    }
+  },
+  "source": "tutorials/measure_and_react-neutral-atoms.rs"
+}

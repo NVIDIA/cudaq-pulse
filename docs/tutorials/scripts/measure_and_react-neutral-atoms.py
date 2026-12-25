@@ -151,6 +151,14 @@ for event in delayed.schedule:
     length = event.duration_cycles
     print(f"{event.kind:8} {start:>6} {length:>6}")
 
+# Prints:
+#   kind      start length
+#   drive         0    125
+#   readout     125  10000
+#   drive     10325    250
+#   readout   10575  10000
+
+
 for name, program in (
     ("no control system", scheduled),
     ("200 ns feedback", delayed),
@@ -159,10 +167,5 @@ for name, program in (
     print(f"{name:18} ground level at the end: {ground:.4f}")
 
 # Prints:
-#   kind      start length
-#   drive         0    125
-#   readout     125  10000
-#   drive     10325    250
-#   readout   10575  10000
 #   no control system  ground level at the end: 0.9932
 #   200 ns feedback    ground level at the end: 0.9926

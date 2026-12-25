@@ -1,0 +1,23 @@
+{
+  "regions": {
+    "feedback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind      start length\ndrive         0     80\nreadout      80    600\ndrive      1080     80\nreadout    1160    600"
+    },
+    "measurement": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind      start length\ndrive         0     80\nreadout      80    600\ndrive       680     80\nreadout     760    600"
+    }
+  },
+  "source": "tutorials/measure_and_react-transmons.rs"
+}

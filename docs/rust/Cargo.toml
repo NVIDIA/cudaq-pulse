@@ -47,6 +47,18 @@ name = "tutorials--first_pulse_program-transmons"
 path = "tutorials/first_pulse_program-transmons.rs"
 
 [[example]]
+name = "tutorials--measure_and_react-cat-qubits"
+path = "tutorials/measure_and_react-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-neutral-atoms"
+path = "tutorials/measure_and_react-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-transmons"
+path = "tutorials/measure_and_react-transmons.rs"
+
+[[example]]
 name = "tutorials--several_qubits-cat-qubits"
 path = "tutorials/several_qubits-cat-qubits.rs"
 
