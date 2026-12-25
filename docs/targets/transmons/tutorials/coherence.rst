@@ -19,8 +19,21 @@ What you'll learn:
 - how a Ramsey sequence records a detuning;
 - how a spin echo cancels it.
 
-All the code on this page is also one Python script,
-:download:`coherence.py <../../../tutorials/scripts/coherence.py>`.
+.. lang-only:: python
+
+   Download the complete :download:`coherence.py <../../../tutorials/scripts/coherence.py>`
+   script to run the examples together.
+
+.. lang-only:: rust
+
+   Download the :download:`Rust example <../../../rust/tutorials/coherence.rs>`
+   and its :download:`compile target <../../../rust/targets/transmon_surface17.json>`
+   or run the example from the repository root.
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+          --example tutorials--coherence
 
 What the model knows
 --------------------
@@ -43,6 +56,9 @@ gates are calibrated for:
    print(f"T2*:     {d1.t2_star_us} µs")
    print(f"T2 echo: {d1.t2_echo_us} µs")
 
+.. rust-code:: tutorials/coherence.rs
+   :region: model
+
 .. code-block:: text
    :class: output
 
@@ -59,6 +75,9 @@ level:
 
    flip = qubit.get_calibration(pulse.gates.X)
    print(f"{flip.duration_ns} ns DRAG, amplitude {flip.amplitude:.4f}")
+
+.. rust-code:: tutorials/coherence.rs
+   :region: calibration
 
 .. code-block:: text
    :class: output
@@ -87,6 +106,14 @@ the excitation has decayed:
        sync(drive_line, readout_line)
        return readout(readout_line, measurement)
 
+.. rust-code:: tutorials/coherence.rs
+   :region: t1_kernel
+
+.. lang-only:: rust
+
+   The wait takes a number of cycles. Multiply the delay in nanoseconds by
+   the target clock in GHz, then round to a whole cycle before scheduling.
+
 .. themed-figure:: ../../../tutorials/figures/t1_sequence.svg
    :alt: Timeline of the t1 kernel on D1's drive and readout lines: a pi pulse, a 10 microsecond wait, cut short here, and the readout.
    :width: 100%
@@ -114,6 +141,9 @@ simulates the kernel at each, and the result reads them all
        print(f"{wait_ns / 1000:9.0f}  {excited:.3f}")
    print("compilations:", t1.cache_info().compiled)
 
+.. rust-code:: tutorials/coherence.rs
+   :region: t1_sweep
+
 .. code-block:: text
    :class: output
 
@@ -126,6 +156,17 @@ simulates the kernel at each, and the result reads them all
           50  0.191
           60  0.143
    compilations: 1
+
+.. rust-output::
+
+   wait (µs)  excited
+           0  0.968
+          10  0.686
+          20  0.491
+          30  0.355
+          40  0.259
+          50  0.191
+          60  0.143
 
 The population falls toward the qubit's thermal population of 2.1%, not
 toward zero, because the model's qubit sits in a slightly warm
@@ -143,6 +184,9 @@ scale, whose slope gives T1:
    slope, intercept = np.polyfit(waits, np.log(excess), 1)
    fitted_t1_us = -1 / slope / 1000
    print(f"fitted T1: {fitted_t1_us:.1f} µs")
+
+.. rust-code:: tutorials/coherence.rs
+   :region: t1_fit
 
 .. code-block:: text
    :class: output
@@ -169,6 +213,9 @@ two levels per transmon and fit again:
    excess = two_level - d1.thermal_population
    slope, intercept = np.polyfit(waits, np.log(excess), 1)
    print(f"fitted T1, two levels: {-1 / slope / 1000:.1f} µs")
+
+.. rust-code:: tutorials/coherence.rs
+   :region: t1_two_levels
 
 .. code-block:: text
    :class: output
@@ -220,6 +267,9 @@ wait shows up as fringes. ``shift_frequency`` detunes the drive's tone by
        sync(drive_line, readout_line)
        return readout(readout_line, measurement)
 
+.. rust-code:: tutorials/coherence.rs
+   :region: ramsey_kernel
+
 The detuning is a tone change on the drive's tone, so it costs no pulse.
 
 .. themed-figure:: ../../../tutorials/figures/ramsey_sequence.svg
@@ -241,6 +291,9 @@ Sweep the wait and find the first maximum after the start:
    # The first revival lies between the 5th and the 15th wait.
    first_peak = 5 + int(np.argmax(fringes[5:15]))
    print(f"first revival at {taus[first_peak]:.0f} ns")
+
+.. rust-code:: tutorials/coherence.rs
+   :region: ramsey_sweep
 
 .. code-block:: text
    :class: output
@@ -290,6 +343,9 @@ two:
        sync(drive_line, readout_line)
        return readout(readout_line, measurement)
 
+.. rust-code:: tutorials/coherence.rs
+   :region: echo_kernel
+
 .. themed-figure:: ../../../tutorials/figures/echo_sequence.svg
    :alt: Timeline of the echo kernel on D1's drive and readout lines: the same +1 MHz shift and pi/2 pulse, half the 1 microsecond wait, a pi pulse, the other half, a second pi/2 pulse and the readout.
    :width: 100%
@@ -307,6 +363,9 @@ Run it at every fifth wait:
    print("wait (ns)  excited")
    for tau_ns, excited in zip(taus[::5], echoed):
        print(f"{tau_ns:9.0f}  {excited:.3f}")
+
+.. rust-code:: tutorials/coherence.rs
+   :region: echo_sweep
 
 .. code-block:: text
    :class: output
@@ -373,9 +432,11 @@ and the sign of the last π/2 pulse, which the next section uses:
        sync(drive_line, readout_line)
        return readout(readout_line, measurement)
 
-Hold the wait at 2 µs and sweep the detuning, without the π pulse and
-with it. ``refocus`` is an ``int`` switch, not a ``float``, so each value
-is a sweep of its own:
+.. rust-code:: tutorials/coherence.rs
+   :region: detuned_kernel
+
+Hold the wait at 2 µs and sweep the detuning both with and without the π
+pulse. Each sweep uses one value of the ``refocus`` switch.
 
 .. code-block:: python
 
@@ -388,6 +449,9 @@ is a sweep of its own:
    print("detuning (kHz)  no echo   echo")
    for detuning_hz, a, b in zip(detunings, plain, refocused):
        print(f"{detuning_hz / 1e3:14.0f}  {a:7.3f}  {b:.3f}")
+
+.. rust-code:: tutorials/coherence.rs
+   :region: detuning_sweep
 
 .. code-block:: text
    :class: output
@@ -431,11 +495,17 @@ Fit the echo's T2
 What the echo cannot cancel is dephasing that changes during the wait. Its
 contrast decays with the wait, at the qubit's echo T2.
 
-The simulator has one dephasing rate per qudit, and no slow noise for a π
-pulse to refocus. By default that rate is the Ramsey T2*, which is why the
-echo above rose as fast as the Ramsey fringes shrink.
-``dephasing="t2_echo"`` uses the echo T2 instead: choose it for sequences
-that refocus, such as this one.
+The simulator has one dephasing rate per qudit. The examples above use
+the Ramsey T2*, so the echo's population rises on the same timescale as
+the Ramsey fringes shrink.
+
+.. lang-only:: python
+
+   Set ``dephasing="t2_echo"`` to use the echo T2 for a sequence that refocuses.
+
+.. lang-only:: rust
+
+   Set ``t2_ns`` to the measured echo T2 for a sequence that refocuses.
 
 Measure the contrast with the drive on resonance, as the difference
 between ending the sequence with a -π/2 pulse and with a +π/2 pulse. The difference removes what the two have
@@ -459,11 +529,20 @@ in common, such as the decay during the readout:
    two_level = echo_t2_us(dephasing="t2_echo", levels=2)
    print(f"the same, two levels:  {two_level:.1f} µs")
 
+.. rust-code:: tutorials/coherence.rs
+   :region: t2_fit
+
 .. code-block:: text
    :class: output
 
    default dephasing:     34.0 µs
    dephasing='t2_echo':   44.6 µs
+   the same, two levels:  46.2 µs
+
+.. rust-output::
+
+   Ramsey T2 input:       34.0 µs
+   echo T2 input:         44.6 µs
    the same, two levels:  46.2 µs
 
 .. themed-figure:: ../../../tutorials/figures/echo_contrast.svg
@@ -505,6 +584,8 @@ against an ideal X:
    )
    for label, p in x_result.pauli_error(pulse.gates.X).items():
        print(f"{label}: {p:.2e}")
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -548,6 +629,8 @@ behind, a Z rotation the readers count as an error of the wait:
    print(f"the wait against the identity: error {waited.gate_error(np.eye(2)):.2e}")
    x_moved = pulse.simulate(x_gate, qubit, quantum_system=moved)
    print(f"X at +100 kHz: error {x_moved.gate_error(pulse.gates.X):.2e}")
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output

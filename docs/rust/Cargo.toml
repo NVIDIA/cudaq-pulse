@@ -51,6 +51,10 @@ name = "tutorials--calibration_database_readouts"
 path = "tutorials/calibration_database_readouts.rs"
 
 [[example]]
+name = "tutorials--coherence"
+path = "tutorials/coherence.rs"
+
+[[example]]
 name = "tutorials--first_pulse_program-cat-qubits"
 path = "tutorials/first_pulse_program-cat-qubits.rs"
 

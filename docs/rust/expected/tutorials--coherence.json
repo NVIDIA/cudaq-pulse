@@ -1,0 +1,66 @@
+{
+  "regions": {
+    "calibration": {
+      "abridged": false,
+      "gpu": false,
+      "output": "40.0 ns DRAG, amplitude 0.1313"
+    },
+    "detuned_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "detuning_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "detuning (kHz)  no echo   echo\n             0    0.940  0.049\n           100    0.619  0.048\n           250    0.049  0.048\n           400    0.681  0.048\n          1000    0.919  0.048"
+    },
+    "echo_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "echo_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait (ns)  excited\n        0  0.022\n      500  0.031\n     1000  0.035\n     1500  0.047\n     2000  0.048\n     2500  0.055\n     3000  0.061\n     3500  0.074\n     4000  0.073"
+    },
+    "model": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qubit:   D1\nT1:      29.1 \u00b5s\nT2*:     35.0 \u00b5s\nT2 echo: 46.2 \u00b5s"
+    },
+    "ramsey_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "ramsey_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "first revival at 1000 ns"
+    },
+    "t1_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "fitted T1: 29.3 \u00b5s"
+    },
+    "t1_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "t1_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait (\u00b5s)  excited\n        0  0.968\n       10  0.686\n       20  0.491\n       30  0.355\n       40  0.259\n       50  0.191\n       60  0.143"
+    },
+    "t1_two_levels": {
+      "abridged": false,
+      "gpu": false,
+      "output": "level 2 after 20 \u00b5s:   0.011\nfitted T1, two levels: 29.1 \u00b5s"
+    },
+    "t2_fit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Ramsey T2 input:       34.0 \u00b5s\necho T2 input:         44.6 \u00b5s\nthe same, two levels:  46.2 \u00b5s"
+    }
+  },
+  "source": "tutorials/coherence.rs"
+}
