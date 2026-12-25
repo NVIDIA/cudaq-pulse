@@ -126,6 +126,7 @@
 #include "InPlacePool.h"
 #include "LengthInference.h"
 #include "Lines.h"
+#include "Module.h"
 #include "ModuleLoader.h"
 #include "Packed.h"
 #include "SegmentBoundaries.h"
@@ -6131,22 +6132,15 @@ public:
   }
 
   std::string print() {
+    using cudaq_pulse::PrintVerification;
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     if (sortOnPrint_) [[unlikely]]
       sortedForText();
-    std::string result;
-    llvm::raw_string_ostream os(result);
-    mlir::OpPrintingFlags flags;
-    // The printer verifies a module first, to print an invalid one in the
-    // generic form; one verified since it last changed is valid.
-    if (verified_ == version_.load()) {
-      if (verifyEverything() && mlir::failed(mlir::verify(*module_)))
-        throw std::runtime_error(
-            "print: a module noted as verified does not verify");
-      flags.assumeVerified();
-    }
-    module_->print(os, flags);
-    return result;
+    auto verification = PrintVerification::Automatic;
+    if (verified_ == version_.load())
+      verification = verifyEverything() ? PrintVerification::RecheckVerified
+                                        : PrintVerification::Verified;
+    return cudaq_pulse::printModule(*module_, verification);
   }
 
   /// Run the passes named in `pipeline`, in order: each entry is a pass as
