@@ -1,0 +1,63 @@
+{
+  "regions": {
+    "excite_and_hold": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "excited_idle": {
+      "abridged": false,
+      "gpu": false,
+      "output": "asap: D2 flipped at cycle 0, read out 2080 cycles later, reads 1 with probability 0.951\nalap: D2 flipped at cycle 2080, read out 0 cycles later, reads 1 with probability 0.981"
+    },
+    "feedback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "policy    length  D1 drive  D2 drive  D3 drive   D3 readout\nrcp       600 ns  0         0, 80     80, 1120   320\nalap_rcp  600 ns  80        160, 240  80, 1120   320"
+    },
+    "fixed_period": {
+      "abridged": false,
+      "gpu": false,
+      "output": "asap [(0, 0), (1, 0), (0, 72), (1, 72), (0, 144), (1, 144), (0, 184), (1, 160)]\nalap [(0, 0), (1, 48), (0, 72), (1, 120), (0, 144), (1, 192), (0, 184), (1, 208)]"
+    },
+    "lanes": {
+      "abridged": false,
+      "gpu": false,
+      "output": "policy    length  D1 drive  D2 drive  D3 drive   D3 readout\nrcp       500 ns  0         0, 80     80, 920    320\nalap_rcp  500 ns  80        160, 240  80, 920    320"
+    },
+    "period_mlir": {
+      "abridged": false,
+      "gpu": false,
+      "output": "%2:4 = scf.for %arg0 = %c0 to %c3 step %c1\n} {pulse.period_cycles = 72 : i64}"
+    },
+    "period_view": {
+      "abridged": false,
+      "gpu": false,
+      "output": "3 72 40"
+    },
+    "prepare": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "read_schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind     line qudit start   end\ndrive       0     0   160   240\ndrive       1     1    80   160\ndrive       1     1   160   240\ndrive       2     2     0   240\nreadout     3     2   240   840\ndrive       2     2   840   920\nduration: 460 ns\nsegments: 1"
+    },
+    "schedule_block": {
+      "abridged": false,
+      "gpu": false,
+      "output": "flatten=false: D1's pulse starts at cycle 0\nflatten=true: D1's pulse starts at cycle 80"
+    },
+    "six_drives": {
+      "abridged": false,
+      "gpu": false,
+      "output": "alap: 40 ns, starts [0, 0, 0, 0, 0, 0]\nrcp: 120 ns, starts [0, 0, 80, 80, 160, 160]"
+    },
+    "unlimited": {
+      "abridged": false,
+      "gpu": false,
+      "output": "policy    length  D1 drive  D2 drive  D3 drive   D3 readout\nasap      460 ns  0         0, 80     0, 840     240\nalap      460 ns  160       80, 160   0, 840     240"
+    }
+  },
+  "source": "user_guide/scheduling.rs"
+}
