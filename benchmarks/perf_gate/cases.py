@@ -1192,13 +1192,6 @@ CASES: tuple[Case, ...] = (
         sizes=_op_count,
     ),
     Case(
-        "load_bytecode",
-        "load a compiled program of 300 rounds written out, given as bytecode",
-        _load_bytecode,
-        3,
-        sizes=_op_count,
-    ),
-    Case(
         "rebind_amplitude",
         "rebind() of an amplitude on the loaded shot (nothing scheduled again)",
         _rebind_amplitude,
@@ -1275,6 +1268,20 @@ CASES: tuple[Case, ...] = (
         "QuantumSystem.replace(mlir_definitions=...) of three kernels, one with an int length",
         _replace_definition_kernels,
         10,
+    ),
+    # After every other case: its loads of 900 events grow the shared
+    # context loads read into, which is kept until it is retired
+    # (SharedContextPool), and glibc's heap, and _settle_heap gives back
+    # neither. Measured before the cases after it, it moved them with no
+    # change to their code: replace_definition_kernels by +0.36% (_int_malloc
+    # +67k instructions, malloc_consolidate -23.5k), the rebind_definitions
+    # cases by up to +0.4% (MLIR's uniquer).
+    Case(
+        "load_bytecode",
+        "load a compiled program of 300 rounds written out, given as bytecode",
+        _load_bytecode,
+        3,
+        sizes=_op_count,
     ),
 )
 
