@@ -66,6 +66,15 @@ def fixture():
         encoded.append(
             pulse.simulate(prepared, initial_state=[1.0] + [0.0] * 7, **reference["CHAIN"])
         )
+    injection = reference["compiled_injection"].lower(
+        reference["source"],
+        reference["first"],
+        reference["second"],
+        2,
+        *reference["cnots"]["first"],
+        *reference["cnots"]["second"],
+        reference["T_AXIS"],
+    )
     return {
         "carrier": carrier,
         "label": qudit.label,
@@ -88,6 +97,11 @@ def fixture():
         "chain_drive_scales": [chain._description.drive_amplitude_scale(i) for i in range(3)],
         "chain_frame_hz": chain_frames((0, 1, 2)),
         "chain_state": [reference["in_code_space"](encoded[0]), reference["parity"](encoded[1])],
+        "injection_duration_cycles": round(float(injection.duration) * chain.clock_ghz),
+        "injection_calls": [
+            [row.submit_cycles, row.due_cycles, row.slack_cycles]
+            for row in injection.classical_report()
+        ],
     }
 
 

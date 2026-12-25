@@ -38,6 +38,8 @@ struct Reference {
     chain_drive_scales: [f64; 3],
     chain_frame_hz: [f64; 3],
     chain_state: [f64; 2],
+    injection_duration_cycles: i64,
+    injection_calls: [[i64; 3]; 2],
 }
 
 #[derive(Deserialize)]
@@ -98,13 +100,13 @@ fn tomography(target: &Target, carrier: i64, axis: Axis) -> BuildResult<Kernel<'
 // [/docs:tomography]
 
 // [docs:repeat]
-fn attempt(
+fn herald_until(
     builder: &mut KernelBuilder<'_>,
     drive: &mut DriveLine,
     readout: &mut ReadoutLine,
     herald: &ClassicalFunction,
     attempts: usize,
-    axis: Axis,
+    on_success: &impl Fn(&mut KernelBuilder<'_>, &mut DriveLine, &mut ReadoutLine) -> BuildResult<()>,
 ) -> BuildResult<()> {
     let flip = drive.calibration(builder, Gate::X, [0, 1])?;
     let measurement = readout.calibration(builder, [0, 1])?;
@@ -118,12 +120,12 @@ fn attempt(
     builder.sync(&mut [(&mut *drive).into(), (&mut *readout).into()])?;
     builder.if_(*accepted, |builder, success| {
         if success {
-            measure_t(builder, drive, readout, axis)?;
+            on_success(builder, drive, readout)?;
         } else {
             builder.drive_calibrated(drive, flip)?;
             builder.sync(&mut [(&mut *drive).into(), (&mut *readout).into()])?;
             if attempts > 1 {
-                attempt(builder, drive, readout, herald, attempts - 1, axis)?;
+                herald_until(builder, drive, readout, herald, attempts - 1, on_success)?;
             }
         }
         Ok(())
@@ -261,36 +263,33 @@ enum CodeAxis {
 // [docs:encode]
 fn encode_and_measure(
     builder: &mut KernelBuilder<'_>,
+    source_drive: &mut DriveLine,
+    source_readout: &mut ReadoutLine,
     cnots: [[f64; 2]; 2],
     axis: CodeAxis,
 ) -> BuildResult<()> {
     let first = builder.qudit(0)?;
-    let source = builder.qudit(1)?;
     let second = builder.qudit(2)?;
-    let [mut first_drive, mut source_drive, mut second_drive] = [
-        builder.drive_line(&first)?,
-        builder.drive_line(&source)?,
-        builder.drive_line(&second)?,
-    ];
-    let [mut first_readout, mut source_readout, mut second_readout] = [
+    let [mut first_drive, mut second_drive] =
+        [builder.drive_line(&first)?, builder.drive_line(&second)?];
+    let [mut first_readout, mut second_readout] = [
         builder.readout_line(&first)?,
-        builder.readout_line(&source)?,
         builder.readout_line(&second)?,
     ];
     let y90 = source_drive.calibration(builder, Gate::Y90, [0, 1])?;
     let t = source_drive.calibration(builder, Gate::T, [0, 1])?;
-    builder.drive_calibrated(&mut source_drive, y90)?;
-    builder.drive_calibrated(&mut source_drive, t)?;
-    cnot(builder, &mut source_drive, &mut first_drive, cnots[0])?;
-    cnot(builder, &mut source_drive, &mut second_drive, cnots[1])?;
+    builder.drive_calibrated(source_drive, y90)?;
+    builder.drive_calibrated(source_drive, t)?;
+    cnot(builder, source_drive, &mut first_drive, cnots[0])?;
+    cnot(builder, source_drive, &mut second_drive, cnots[1])?;
     builder.sync(&mut [
         (&mut first_drive).into(),
-        (&mut source_drive).into(),
+        (&mut *source_drive).into(),
         (&mut second_drive).into(),
     ])?;
     if matches!(axis, CodeAxis::T) {
         builder.shift_phase(source_drive.tone(), -FRAC_PI_4)?;
-        for line in [&mut first_drive, &mut source_drive, &mut second_drive] {
+        for line in [&mut first_drive, &mut *source_drive, &mut second_drive] {
             let DriveCalibration::Drag(y90) = line.calibration(builder, Gate::Y90, [0, 1])? else {
                 return Err(BuildError::Calibration("Y90 needs a DRAG calibration"));
             };
@@ -305,13 +304,13 @@ fn encode_and_measure(
     }
     builder.sync(&mut [
         (&mut first_drive).into(),
-        (&mut source_drive).into(),
+        source_drive.into(),
         (&mut second_drive).into(),
         (&mut first_readout).into(),
-        (&mut source_readout).into(),
+        (&mut *source_readout).into(),
         (&mut second_readout).into(),
     ])?;
-    for line in [&mut first_readout, &mut source_readout, &mut second_readout] {
+    for line in [&mut first_readout, source_readout, &mut second_readout] {
         let measurement = line.calibration(builder, [0, 1])?;
         builder.readout_calibrated(line, measurement)?;
     }
@@ -359,6 +358,30 @@ fn encoded_fidelity(z_setting: &SimulationResult, t_setting: &SimulationResult) 
     (in_code_space(z_setting) + parity(t_setting)) / 2.0
 }
 // [/docs:logical]
+
+// [docs:inject]
+fn injected_t<'a>(
+    target: &'a Target,
+    herald: &ClassicalFunction,
+    attempts: usize,
+    cnots: [[f64; 2]; 2],
+    axis: CodeAxis,
+) -> BuildResult<Kernel<'a>> {
+    Kernel::new("injected_t", target, |builder| {
+        let source = builder.qudit(1)?;
+        let mut drive = builder.drive_line(&source)?;
+        let mut readout = builder.readout_line(&source)?;
+        herald_until(
+            builder,
+            &mut drive,
+            &mut readout,
+            herald,
+            attempts,
+            &|builder, drive, readout| encode_and_measure(builder, drive, readout, cnots, axis),
+        )
+    })
+}
+// [/docs:inject]
 
 fn main() -> Result {
     let reference: Reference =
@@ -534,13 +557,13 @@ fn main() -> Result {
             let qubit = builder.qudit(carrier)?;
             let mut drive = builder.drive_line(&qubit)?;
             let mut readout = builder.readout_line(&qubit)?;
-            attempt(
+            herald_until(
                 builder,
                 &mut drive,
                 &mut readout,
                 &herald,
                 attempts,
-                Axis::Z,
+                &|builder, drive, readout| measure_t(builder, drive, readout, Axis::Z),
             )
         })?;
         Ok(compile(&heralded_t, &options)?.lower(&[])?)
@@ -681,7 +704,10 @@ fn main() -> Result {
     docs_snippets::region("logical");
     let encode = |axis| -> Result<SimulationResult> {
         let program = Kernel::new("encode", &target, |builder| {
-            encode_and_measure(builder, cnots, axis)
+            let source = builder.qudit(source)?;
+            let mut drive = builder.drive_line(&source)?;
+            let mut readout = builder.readout_line(&source)?;
+            encode_and_measure(builder, &mut drive, &mut readout, cnots, axis)
         })?;
         let scheduled = compile(&program, &options)?.lower(&[])?;
         Ok(simulate(
@@ -715,5 +741,32 @@ fn main() -> Result {
         (encoded_fidelity(&z_setting, &t_setting) - (space_expected + parity_expected) / 2.0).abs()
             < 1e-5
     );
+
+    docs_snippets::region("inject");
+    let mut chain_control: serde_json::Value = serde_json::from_str(&target.canonical_json())?;
+    chain_control["control_system"] = reference.control_system.clone();
+    let chain_target = Target::from_json(serde_json::to_vec(&chain_control)?)?;
+    let injection = injected_t(&chain_target, &herald, 2, cnots, CodeAxis::T)?;
+    let scheduled = compile(&injection, &options)?.lower(&[])?;
+    assert_eq!(
+        scheduled.duration_cycles()?,
+        reference.injection_duration_cycles
+    );
+    let program = ControllerProgram::from_bytes(
+        &scheduled.export_v2(&ExportOptions::new("t_chain", &chain_target))?,
+    )?;
+    let calls = program
+        .calls
+        .iter()
+        .map(|call| -> Result<[i64; 3]> {
+            let submit = call.submit_cycles.ok_or("herald needs a submission")?;
+            let due = call.due_cycles.ok_or("herald needs an answer")?;
+            let used = call
+                .first_use_cycles
+                .ok_or("herald result needs a branch")?;
+            Ok([submit, due, used - due])
+        })
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(calls, reference.injection_calls);
     Ok(())
 }

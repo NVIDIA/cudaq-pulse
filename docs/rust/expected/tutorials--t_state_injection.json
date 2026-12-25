@@ -60,6 +60,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "inject": {
+      "gpu": false,
+      "print_comments": []
+    },
     "logical": {
       "gpu": false,
       "print_comments": []

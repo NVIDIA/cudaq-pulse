@@ -843,7 +843,8 @@ qubit until it succeeds, as ``heralded_t`` does, and then encodes:
    :start-after: # [start inject]
    :end-before: # [end inject]
 
-.. rust-code:: pending
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: inject
 
 .. themed-figure:: ../../../tutorials/figures/injection_timeline.svg
    :alt: Timeline of injected_t with at most two attempts, on the drive and readout lines of the first, source and second qubits and the controller link. The source's herald readout runs from 0 to 300 ns and herald's answer is due at 352 ns; a rejected shot takes a pi pulse and a second herald readout, from 392 to 692 ns, answered at 744 ns. On the shots that succeed, the source's Y90 pulse and the two CNOTs follow, from 784 to 1704 ns: the source's line at the first qubit's tone from 784 to 1184 ns; the source's line at the second qubit's tone from 1224 to 1624 ns, each in two cross-resonance halves with the source's pi pulses, and then both targets' X90 quarter turns together, ending at 1704 ns. Then the T setting's turns, and the three readouts from 1744 to 2044 ns. Dashed pulses are driven only on the shots that take their arm.
