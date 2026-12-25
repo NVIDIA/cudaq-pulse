@@ -97,7 +97,9 @@ fn a_nested_loop_counts_first_rounds_or_all_executions() {
             builder.repeat(0, 1000, 1, |builder| {
                 builder.repeat(0, 100, 1, |builder| {
                     builder.drive(&mut drive, pulse)?;
-                    builder.drive(&mut drive, pulse)
+                    builder.wait(&mut drive, 8)?;
+                    builder.drive(&mut drive, pulse)?;
+                    builder.wait(&mut drive, 8)
                 })
             })?;
             builder.drive(&mut drive, pulse)

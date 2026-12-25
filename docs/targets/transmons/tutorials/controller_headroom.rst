@@ -261,7 +261,7 @@ Try a controller that holds six pulses and has two drive lanes:
 
 .. rust-output::
 
-   8 drives and readouts; the controller plays at most 6
+   controllers[0]: 8 drives and readouts, a rolled loop's body counted once; the controller holds at most 6
 
 .. lang-only:: python
 

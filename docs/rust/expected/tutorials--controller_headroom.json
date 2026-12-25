@@ -22,7 +22,7 @@
     "past_limit": {
       "abridged": false,
       "gpu": false,
-      "output": "8 drives and readouts; the controller plays at most 6"
+      "output": "controllers[0]: 8 drives and readouts, a rolled loop's body counted once; the controller holds at most 6"
     },
     "setup": {
       "gpu": false,
