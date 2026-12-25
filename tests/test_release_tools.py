@@ -346,6 +346,51 @@ def test_a_complete_bundle_passes(tmp_path):
     assert check.check_files(sorted(dist.iterdir()), "0.1.0rc1", 90) == []
 
 
+def test_a_stable_c_api_release_has_all_three_archives_and_their_digests(tmp_path):
+    import io
+
+    check = _load("check-dist")
+    capi = tmp_path / "capi"
+    capi.mkdir()
+    version = "1.0.0"
+    by_platform = {
+        "linux-x86_64": "libcudaq_pulse_c.so",
+        "linux-aarch64": "libcudaq_pulse_c.so",
+        "macos-aarch64": "libcudaq_pulse_c.dylib",
+    }
+
+    def archive(platform, major):
+        path = capi / f"cudaq-pulse-c-{version}-{platform}.tar.gz"
+        with tarfile.open(path, "w:gz") as tar:
+            for name, data in {
+                "include/cudaq-pulse-c/cudaq_pulse.h": f"#define CQP_ABI_MAJOR {major}\n".encode(),
+                f"lib/{by_platform[platform]}": b"shared library",
+                "share/licenses/cudaq-pulse-c/LICENSE": b"license",
+                "share/licenses/cudaq-pulse-c/NOTICE": b"notice",
+                "share/licenses/cudaq-pulse-c/THIRD_PARTY_NOTICES": b"third-party notices",
+            }.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return path
+
+    files = [archive(platform, 1) for platform in by_platform]
+    assert check.check_capi_files(files, version) == []
+    assert check.check_capi_files(files[:2], version) == [
+        "missing C API archive cudaq-pulse-c-1.0.0-macos-aarch64.tar.gz"
+    ]
+    (tmp_path / check.SUMS).write_text(check.render_sums(files))
+    assert check.verify_sums(tmp_path, files) == []
+    assert json.loads(check.manifest(files, version))["files"][0]["kind"] == "c-api"
+    archive("macos-aarch64", 0)
+    assert check.check_capi_files(files, version) == [
+        "cudaq-pulse-c-1.0.0-macos-aarch64.tar.gz: the public header must name a stable C ABI"
+    ]
+    assert check.verify_sums(tmp_path, files) == [
+        "capi/cudaq-pulse-c-1.0.0-macos-aarch64.tar.gz: SHA-256 differs from SHA256SUMS"
+    ]
+
+
 def test_a_bundle_needs_every_file_once_at_its_version(tmp_path):
     check = _load("check-dist")
     dist = _bundle(tmp_path)

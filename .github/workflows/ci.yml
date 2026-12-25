@@ -120,7 +120,10 @@ jobs:
           uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
           uv run --no-sync cmake --build build/dev --target cudaq_pulse_c cqp-capi-test
           uv run --no-sync lit -v build/dev/test/CAPI
-          uv run --no-sync python tools/check-capi-abi.py build/dev/core/capi/libcudaq_pulse_c.* --base "$ABI_BASE"
+          extension=so
+          [[ "$RUNNER_OS" != macOS ]] || extension=dylib
+          uv run --no-sync python tools/check-capi-abi.py \
+            "build/dev/core/capi/libcudaq_pulse_c.$extension" --base "$ABI_BASE"
       - uses: ./.github/actions/ccache
         with:
           step: save

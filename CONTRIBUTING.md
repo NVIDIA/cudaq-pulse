@@ -1245,6 +1245,7 @@ dist/          the cudaq-pulse wheels (cp312 to cp315, cp314t) and the
                cudaq-pulse-tools wheel (py3-none) for each of
                manylinux_2_28 x86_64, manylinux_2_28 aarch64 and macOS arm64,
                and the cudaq-pulse sdist: 19 files of one version
+capi/          separate C API archives for stable ABI releases
 SHA256SUMS     their SHA-256 digests (`sha256sum --check SHA256SUMS`)
 MANIFEST.json  each file's distribution, version, tags, size and digest
 ```
@@ -1254,8 +1255,8 @@ a file is missing or unexpected, if the files do not all have the run's
 version (a release version on a tag, a dev version otherwise, never a local
 version), if one is over 90 MiB, lacks its license files or fails
 `twine check --strict`. The release jobs check the same artifact against
-its `SHA256SUMS`: the GitHub release gets exactly its `dist/`, and TestPyPI
-or PyPI exactly its wheels.
+its `SHA256SUMS`. The GitHub release gets `dist/` and any standalone C API
+archives from `capi/`. TestPyPI and PyPI get the wheels from `dist/`.
 
 **Rehearse a release** without a tag: run `wheels` manually on a branch
 (*Run workflow*) with `version` set, for example `0.1.0rc1`. Every file is
@@ -1263,7 +1264,7 @@ built as that version and the run's artifact is
 `cudaq-pulse-0.1.0rc1-rehearsal-dist`; nothing is published. Check a
 downloaded bundle locally with
 `python tools/check-dist.py --version 0.1.0rc1 --release --verify-sums <dir>`
-(with `twine` installed).
+(with `twine` installed). Add `--capi` when the bundle includes C API archives.
 
 **Upload by hand** if trusted publishing (below) is not used: download the
 `cudaq-pulse-<version>-dist` artifact of the tag's run that published the
@@ -1319,6 +1320,38 @@ environments exist; without it, a release is GitHub-only. The jobs run only
 for a `v*` tag of NVIDIA/cudaq-pulse, after `github-release` has published
 it: pushes to `main` and manual runs on a branch never reach them. A
 re-run of a failed upload skips the files already on the index.
+
+### Standalone C API
+
+From C ABI 1.0, GitHub release tags also ship
+`cudaq-pulse-c-<version>-<platform>.tar.gz` for `linux-x86_64`,
+`linux-aarch64`, and `macos-aarch64`. The Linux builds use the manylinux
+2.28 toolchain and the macOS build targets macOS 11. Each archive contains
+the shared library in `lib/`, public headers in `include/cudaq-pulse-c/`,
+and license files in `share/licenses/cudaq-pulse-c/`.
+
+Unpack the matching archive into an install prefix and set
+`CUDAQ_PULSE_C_DIR` to that prefix when building a Rust consumer. A C or
+C++ consumer includes `<cudaq-pulse-c/cudaq_pulse.h>` and links
+`-lcudaq_pulse_c` with the prefix's `include/` and `lib/` on its compiler
+and linker paths. Its loader must also be able to find the library in
+`lib/`, for example through the consumer's runtime search path.
+
+Source builds use the same layout through the `CudaqPulseCAPI` install
+component. For example, after setting up the build tools and MLIR:
+
+```bash
+uv run cmake -S . -B build/capi -G Ninja -DCUDAQ_PULSE_BUILD_CAPI=ON \
+  -DCUDAQ_PULSE_BUILD_PYTHON=OFF -DCUDAQ_PULSE_BUILD_OPT=OFF \
+  -DCUDAQ_PULSE_BUILD_TESTS=OFF
+uv run cmake --build build/capi --target cudaq_pulse_c
+uv run cmake --install build/capi --component CudaqPulseCAPI --prefix "$PWD/build/capi-prefix"
+```
+
+The library and headers carry their C ABI version independently of the
+release version. Minor ABI updates add to the stable surface. Keep the
+checked-in `core/capi/abi/cqp-<major>.symbols` lock and the generated Rust
+bindings synchronized with the header when that surface changes.
 
 ### GPU verification
 

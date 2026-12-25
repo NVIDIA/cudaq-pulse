@@ -30,6 +30,15 @@ set_target_properties(cudaq_pulse_c PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN TRUE
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+set(_abi_header "${CMAKE_CURRENT_SOURCE_DIR}/include/cudaq-pulse-c/cudaq_pulse.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_abi_header}")
+file(STRINGS "${_abi_header}" _abi_define REGEX "^#define CQP_ABI_MAJOR [0-9]+$")
+if(NOT _abi_define MATCHES "^#define CQP_ABI_MAJOR ([0-9]+)$")
+  message(FATAL_ERROR "CQP_ABI_MAJOR is missing from cudaq_pulse.h")
+endif()
+if(CMAKE_MATCH_1 GREATER 0)
+  set_target_properties(cudaq_pulse_c PROPERTIES SOVERSION "${CMAKE_MATCH_1}")
+endif()
 
 if(APPLE)
   set(_exports "${CMAKE_CURRENT_SOURCE_DIR}/exports.darwin.txt")
@@ -49,3 +58,14 @@ install(TARGETS cudaq_pulse_c
 install(DIRECTORY include/cudaq-pulse-c
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
   COMPONENT CudaqPulseCAPI)
+
+include(CudaqPulseNotices)
+set(_capi_notices "${CMAKE_CURRENT_BINARY_DIR}/THIRD_PARTY_NOTICES")
+set(_capi_license_dir "${CMAKE_INSTALL_DATADIR}/licenses/cudaq-pulse-c")
+cudaq_pulse_third_party_notices(GENERATE
+  NOTICES "${_capi_notices}" COMPONENT CudaqPulseCAPI TARGETS cudaq_pulse_c)
+install(FILES "${CUDAQ_PULSE_SOURCE_DIR}/LICENSE"
+  "${CUDAQ_PULSE_SOURCE_DIR}/NOTICE" "${_capi_notices}"
+  DESTINATION "${_capi_license_dir}" COMPONENT CudaqPulseCAPI)
+install(DIRECTORY "${CUDAQ_PULSE_SOURCE_DIR}/LICENSES"
+  DESTINATION "${_capi_license_dir}" COMPONENT CudaqPulseCAPI)

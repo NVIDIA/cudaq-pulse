@@ -51,6 +51,17 @@ pub struct AbiVersion {
     pub minor: u32,
 }
 
+impl AbiVersion {
+    fn accepts(self, found: Self) -> bool {
+        self.major == found.major
+            && if self.major == 0 {
+                self.minor == found.minor
+            } else {
+                self.minor <= found.minor
+            }
+    }
+}
+
 impl fmt::Display for AbiVersion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}", self.major, self.minor)
@@ -189,7 +200,7 @@ pub fn abi_version() -> AbiVersion {
 /// Verifies that the linked library satisfies this crate's ABI requirements.
 pub fn check_abi() -> Result<(), Error> {
     let found = abi_version();
-    if found == EXPECTED_ABI {
+    if EXPECTED_ABI.accepts(found) {
         Ok(())
     } else {
         Err(Error::AbiMismatch {
@@ -219,8 +230,22 @@ mod tests {
 
     #[test]
     fn linked_library_reports_its_version_and_stamp() {
-        assert_eq!(abi_version(), EXPECTED_ABI);
+        assert!(EXPECTED_ABI.accepts(abi_version()));
         check_abi().unwrap();
         assert!(!build_stamp().unwrap().is_empty());
+    }
+
+    #[test]
+    fn preview_requires_an_exact_abi_and_stable_releases_allow_later_minors() {
+        let preview = AbiVersion { major: 0, minor: 6 };
+        assert!(preview.accepts(preview));
+        assert!(!preview.accepts(AbiVersion { major: 0, minor: 7 }));
+        assert!(!preview.accepts(AbiVersion { major: 0, minor: 5 }));
+
+        let stable = AbiVersion { major: 1, minor: 1 };
+        assert!(stable.accepts(stable));
+        assert!(stable.accepts(AbiVersion { major: 1, minor: 2 }));
+        assert!(!stable.accepts(AbiVersion { major: 1, minor: 0 }));
+        assert!(!stable.accepts(AbiVersion { major: 2, minor: 1 }));
     }
 }
