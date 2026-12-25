@@ -3124,10 +3124,11 @@ private:
     // where the line reaches them, which carriedPlace takes too.
     mlir::Value back = beforeChanges(
         loop.getBody()->getTerminator()->getOperand(index), argument);
-    // The change being placed, last in the round: the round hands the tone
-    // on where it came in when only such changes are before it.
-    if (placing && back.getDefiningOp() == placing)
-      back = beforeChanges(placing->getOperand(0), argument);
+    // The change being placed, last in the round with only such changes
+    // before it on the tone: the round hands the tone on where it came in.
+    if (placing && back.getDefiningOp() == placing &&
+        beforeChanges(placing->getOperand(0), argument) == argument)
+      back = argument;
     if (back == argument) {
       first->periods.resize(depth, 0);
       return first;
@@ -3358,8 +3359,20 @@ private:
       for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
         trips.push_back(pulse::constantTripCount(loop));
       known->periods.resize(depth, 0);
-      if (trips.size() != depth || !notBeforeIn(*at, *known, trips))
+      if (trips.size() != depth)
         return std::nullopt;
+      // Where the outcome is in later in some round: made at the later of
+      // the two in each, as the rounds written out make it.
+      if (!notBeforeIn(*at, *known, trips)) {
+        if (!notBeforeIn(*known, *at, trips)) {
+          crossed(change, *at, *known, trips);
+          at = inEveryRound(*at, *known, trips);
+        } else {
+          at = std::move(known);
+        }
+        if (next && !notBefore(*next, *at))
+          return std::nullopt;
+      }
     }
     for (mlir::scf::ForOp loop : peeled)
       crossed(change, loop, /*front=*/1);
