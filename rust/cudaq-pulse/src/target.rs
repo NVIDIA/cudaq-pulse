@@ -227,18 +227,23 @@ impl Target {
         &self.document["control_system"]
     }
 
-    fn drive_lines_on(&self, qudit: i64) -> impl Iterator<Item = &Value> {
-        let controllers = self.export_control_system()["controllers"].as_array();
-        let lines = match controllers.map(Vec::as_slice) {
-            Some([controller]) => controller["limits"]["drive_lines"].as_array(),
-            _ => None,
+    fn single_controller_drive_lines(&self) -> Option<&[Value]> {
+        let [controller] = self.export_control_system()["controllers"]
+            .as_array()?
+            .as_slice()
+        else {
+            return None;
         };
-        lines.into_iter().flatten().filter(move |line| {
-            line.as_i64().or_else(|| line["qudit"].as_i64()) == Some(qudit)
-                || line["qudits"]
-                    .as_array()
-                    .is_some_and(|ids| ids.iter().any(|id| id.as_i64() == Some(qudit)))
-        })
+        controller["limits"]["drive_lines"]
+            .as_array()
+            .map(Vec::as_slice)
+    }
+
+    fn drive_lines_on(&self, qudit: i64) -> impl Iterator<Item = &Value> {
+        self.single_controller_drive_lines()
+            .into_iter()
+            .flatten()
+            .filter(move |line| line_carriers(line).any(|carrier| carrier == qudit))
     }
 
     fn resolve_named_drive_line(
@@ -294,6 +299,41 @@ impl Target {
         let line = self.drive_lines_on(qudit).nth(number)?;
         self.resolve_named_drive_line(qudit, number, line)?
             .frequency_hz
+    }
+
+    pub(crate) fn broadcast_drive_frequency(&self, members: &[i64]) -> Option<f64> {
+        let mut lines = self.single_controller_drive_lines()?.iter().filter(|line| {
+            line_carriers(line).any(|carrier| members.binary_search(&carrier).is_ok())
+        });
+        let line = lines.next()?;
+        if lines.next().is_some()
+            || line["broadcast"] != true
+            || !line["qudits"]
+                .as_array()?
+                .iter()
+                .map(Value::as_i64)
+                .eq(members.iter().copied().map(Some))
+        {
+            return None;
+        }
+        if self.own_carrier {
+            return line["frequency_hz"].is_null().then_some(0.0);
+        }
+        if let Some(frequency) = line["frequency_hz"].as_f64() {
+            return Some(frequency);
+        }
+        let [first, rest @ ..] = members else {
+            return None;
+        };
+        let frequency_at = |carrier: i64| {
+            self.qudit_frequencies_hz
+                .get(usize::try_from(carrier).ok()?)
+                .copied()
+        };
+        let frequency = frequency_at(*first)?;
+        rest.iter()
+            .all(|&carrier| frequency_at(carrier) == Some(frequency))
+            .then_some(frequency)
     }
 
     pub(crate) fn single_controller_detectors(&self) -> Option<BTreeMap<i64, i64>> {
@@ -525,6 +565,19 @@ impl Target {
         };
         Some(GateCalibration::VirtualZ { phase_rad })
     }
+}
+
+fn line_carriers(line: &Value) -> impl Iterator<Item = i64> {
+    line.as_i64()
+        .or_else(|| line["qudit"].as_i64())
+        .into_iter()
+        .chain(
+            line["qudits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_i64),
+        )
 }
 
 fn check_clock(clock: f64, ratio: &[Number; 2]) -> Result<(), TargetError> {

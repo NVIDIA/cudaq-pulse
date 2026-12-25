@@ -54,6 +54,37 @@ impl<'a> From<&'a mut MoveLine> for Line<'a> {
 }
 
 impl KernelBuilder<'_> {
+    /// Acquire the single broadcast drive line declared for these physical carriers.
+    /// The compiler drives all the members through one shared carrier and tone.
+    #[track_caller]
+    pub fn broadcast_drive_line(&mut self, qudits: &[Qudit]) -> BuildResult<super::DriveLine> {
+        if qudits.len() < 2 {
+            return Err(BuildError::InvalidInput(
+                "a broadcast drive line requires at least two physical carriers",
+            ));
+        }
+        for qudit in qudits {
+            self.check_scope(qudit.owner, qudit.scope)?;
+        }
+        let mut qudits = qudits.to_vec();
+        qudits.sort_unstable_by_key(|qudit| qudit.index);
+        let members: Vec<_> = qudits.iter().map(|qudit| qudit.index).collect();
+        if members[0] < 0 || members.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(BuildError::InvalidInput(
+                "a broadcast drive line requires distinct physical carriers",
+            ));
+        }
+        let frequency = self
+            .target
+            .and_then(|target| target.broadcast_drive_frequency(&members))
+            .ok_or(BuildError::InvalidInput(
+                "the target does not publish one broadcast drive line for these carriers",
+            ))?;
+        let line = self.drive_line(&qudits[0])?;
+        self.broadcast_drive_lines.insert(members, frequency);
+        Ok(line)
+    }
+
     #[track_caller]
     #[doc = include_str!("../python_links/builder/KernelBuilder/coupling_line.md")]
     pub fn coupling_line(&mut self, qudits: &[Qudit]) -> BuildResult<CouplingLine> {

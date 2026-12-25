@@ -544,6 +544,20 @@ pub fn compile(
         kernel.max_duration_cycles,
         &kernel.used_links,
     )?;
+    if !kernel.broadcast_drive_lines.is_empty() {
+        let lines: Vec<_> = kernel
+            .broadcast_drive_lines
+            .iter()
+            .map(|(qudits, frequency)| {
+                format!("{{qudits = {qudits:?}, frequency_hz = {frequency:?} : f64}}")
+            })
+            .collect();
+        module.set_attributes(&format!(
+            "{{pulse.broadcast_lines = [{}]}}",
+            lines.join(", ")
+        ))?;
+        module.run_passes(&["pulse-broadcast-lines"])?;
+    }
     if kernel.has_definition_calls {
         module.resolve_definitions(&crate::ReadOptions {
             definitions: Some(kernel.target.calibration_definitions()),
