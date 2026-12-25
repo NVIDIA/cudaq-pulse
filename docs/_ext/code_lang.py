@@ -55,14 +55,22 @@ def _read_region(path: Path, region: str) -> str:
 
 class RustCode(SphinxDirective):
     required_arguments = 1
-    option_spec = {"region": directives.unchanged_required, "reason": directives.unchanged_required}
+    option_spec = {
+        "region": directives.unchanged_required,
+        "reason": directives.unchanged_required,
+        "example-source": directives.unchanged_required,
+    }
 
     def run(self) -> list[nodes.Node]:
         name = self.arguments[0]
         marker = nodes.container(**{_MARKER: "code"})
         self.set_source_info(marker)
         if name in {"waived", "pending"}:
-            if "region" in self.options or (name == "pending" and "reason" in self.options):
+            if (
+                "region" in self.options
+                or "example-source" in self.options
+                or (name == "pending" and "reason" in self.options)
+            ):
                 raise self.error(f"{name} does not accept those options")
             if name == "waived" and "reason" not in self.options:
                 raise self.error("waived Rust code needs a reason")
@@ -77,6 +85,11 @@ class RustCode(SphinxDirective):
             if not region or "reason" in self.options:
                 raise self.error("a Rust snippet needs a region and no waiver reason")
             path = Path(self.env.srcdir) / "rust" / relative
+            if source := self.options.get("example-source"):
+                examples = (Path(self.env.srcdir).parent / "examples/rust").resolve()
+                path = (examples / source).resolve()
+                if not path.is_relative_to(examples) or path.suffix != ".rs":
+                    raise self.error("example-source needs a .rs file under examples/rust")
             self.env.note_dependency(str(path))
             try:
                 code = _read_region(path, region)

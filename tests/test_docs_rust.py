@@ -108,3 +108,30 @@ def test_dangling_marker_is_an_error_before_1_0(tmp_path: Path):
     status = run(tmp_path)
     assert status.returncode == 1
     assert "dangling rust-code" in status.stderr
+
+
+def test_example_fragment_source_keeps_the_runnable_documentation_example(tmp_path: Path):
+    page = fixture(tmp_path)
+    text = page.read_text(encoding="utf-8").replace(
+        ":region: value",
+        ":region: value\n      :example-source: src/numbers.rs",
+        1,
+    )
+    page.write_text(text, encoding="utf-8")
+    source = tmp_path / "examples/rust/src/numbers.rs"
+    source.parent.mkdir(parents=True)
+    source.write_text(SNIPPET, encoding="utf-8")
+    initial = run(tmp_path)
+    assert initial.returncode == 0, initial.stderr
+    status = run(tmp_path, "--check")
+    assert status.returncode == 0, status.stderr
+    expected = tmp_path / "docs/rust/expected/tutorials--numbers.json"
+    assert json.loads(expected.read_text(encoding="utf-8"))["source"] == "tutorials/numbers.rs"
+
+    page.write_text(
+        text.replace("src/numbers.rs", "../../docs/rust/tutorials/numbers.rs"),
+        encoding="utf-8",
+    )
+    rejected = run(tmp_path, "--check")
+    assert rejected.returncode == 1
+    assert "under examples/rust" in rejected.stderr

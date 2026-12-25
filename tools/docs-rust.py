@@ -88,11 +88,11 @@ def literals(lines: list[str]) -> list[Directive]:
     return found
 
 
-def rust_region(root: Path, path: str, region: str) -> list[str]:
-    rust = (root / "docs/rust").resolve()
+def rust_region(root: Path, path: str, region: str, directory: str = "docs/rust") -> list[str]:
+    rust = (root / directory).resolve()
     source = (rust / path).resolve()
     if not source.is_relative_to(rust) or source.suffix != ".rs":
-        raise ValueError(f"Rust example must be an .rs file under docs/rust: {path}")
+        raise ValueError(f"Rust example must be an .rs file under {directory}: {path}")
     if not REGION_NAME.fullmatch(region):
         raise ValueError(f"invalid Rust region name {region!r}")
     lines = source.read_text(encoding="utf-8").splitlines()
@@ -145,7 +145,10 @@ def page_pairs(root: Path, page: Path) -> list[dict]:
                     pair["reason"] = rust.options["reason"]
             else:
                 region = rust.options.get("region", "")
-                snippet = rust_region(root, rust.argument, region)
+                if source := rust.options.get("example-source"):
+                    snippet = rust_region(root, source, region, "examples/rust")
+                else:
+                    snippet = rust_region(root, rust.argument, region)
                 pair.update(
                     status="done", file=rust.argument, region=region, gpu="gpu" in block.classes
                 )
