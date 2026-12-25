@@ -226,3 +226,45 @@ fn flat_validation_exports_match_python_with_original_roles() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert_eq!(validation_programs, 21);
 }
+
+#[test]
+fn flat_export_refuses_invalid_options_and_acquisition_windows() {
+    use cudaq_pulse::Error;
+
+    let index: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/parity/controller_v1_abi.json")).unwrap();
+    let mut checked = 0;
+    for (name, case) in index["cases"].as_object().unwrap() {
+        let status = match case["status"].as_str().unwrap() {
+            "CQP_ERR_INVALID_VALUE" => cudaq_pulse_sys::CQP_ERR_INVALID_VALUE,
+            "CQP_ERR_UNSUPPORTED" => cudaq_pulse_sys::CQP_ERR_UNSUPPORTED,
+            "CQP_OK" => continue,
+            other => panic!("{name}: unknown ABI status {other}"),
+        };
+        let selector = case["controller"].as_i64().unwrap();
+        if selector < -1 {
+            // The C ABI smoke test exercises negative signed selectors.
+            continue;
+        }
+        let source = &index["validation_programs"][case["source"].as_str().unwrap()];
+        let target = Target::from_json(source["target"].to_string()).unwrap();
+        let module = Module::read(
+            source["mlir"].as_str().unwrap().as_bytes(),
+            &ReadOptions::default(),
+        )
+        .unwrap();
+        let options = ExportOptions {
+            sample_rate_ghz: case["sample_rate_ghz"].as_f64(),
+            ..ExportOptions::new(source["quantum_system"].as_str().unwrap(), &target)
+        };
+        let error = module
+            .export_v1(&options, usize::try_from(selector).ok())
+            .unwrap_err();
+        let Error::Native(error) = error else {
+            panic!("{name}: expected a native status");
+        };
+        assert_eq!(error.status, status, "{name}: {error}");
+        checked += 1;
+    }
+    assert_eq!(checked, 5);
+}

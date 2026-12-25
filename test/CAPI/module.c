@@ -67,6 +67,18 @@ static void check_modules(void) {
   schedule.max_drives = 4;
   schedule.max_readouts = 2;
   assert(cqp_module_schedule(first, &schedule) == CQP_OK);
+  cqp_export_options export = {0};
+  export.size = sizeof(export);
+  export.quantum_system = "empty";
+  export.schedule = schedule.policy;
+  cqp_buffer controller = {0};
+  assert(cqp_export_controller_v1(first, &export, -2, &controller) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(controller.data == NULL && controller.size == 0);
+  assert(cqp_export_controller_v1(first, &export, 0, &controller) == CQP_OK);
+  assert(strstr((const char *)controller.data, "cudaq-pulse.controller/1"));
+  cqp_buffer_free(controller);
+
   cqp_event_table events = {0};
   events.size = sizeof(events);
   assert(cqp_module_events(first, 100, &events) == CQP_OK);
