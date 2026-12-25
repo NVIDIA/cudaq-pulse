@@ -1,9 +1,19 @@
 {
   "regions": {
+    "branches": {
+      "abridged": false,
+      "gpu": false,
+      "output": "images [0, 0]: 0.536\nimages [1, 0]: 0.457"
+    },
     "feedback": {
       "abridged": false,
       "gpu": false,
       "output": "kind      start length\ndrive         0    125\nreadout     125  10000\ndrive     10325    250\nreadout   10575  10000"
+    },
+    "feedback_simulation": {
+      "abridged": false,
+      "gpu": false,
+      "output": "no control system  ground level at the end: 0.9932\n200 ns feedback    ground level at the end: 0.9926"
     },
     "measurement": {
       "gpu": false,
@@ -12,6 +22,16 @@
     "reset": {
       "gpu": false,
       "print_comments": []
+    },
+    "sample_measurement": {
+      "abridged": false,
+      "gpu": false,
+      "output": "first five shots: [0, 0, 1, 1, 0]\nfraction that read 1: 0.439"
+    },
+    "sample_reset": {
+      "abridged": false,
+      "gpu": false,
+      "output": "first image read 1:  0.440\nsecond image read 1: 0.007\nground level at the end: 0.993"
     },
     "schedule": {
       "abridged": false,

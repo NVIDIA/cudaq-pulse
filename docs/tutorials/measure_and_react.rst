@@ -289,6 +289,12 @@ First, prepare a state whose readout is a coin toss, and read it out.
       .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
          :region: measurement
 
+.. lang-only:: rust
+
+   The transmon and neutral-atom examples use native CPU evolution and ideal
+   projective readout. The simulation options give the carrier, level count
+   and coherence times. The Rust seed makes its sampled records repeatable.
+
 Take 1000 shots. The ``seed`` makes them repeatable:
 
 .. tab-set::
@@ -310,7 +316,8 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          print("first five shots:", records[:5, 0].tolist())
          print("fraction that read 1:", records.mean())
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: sample_measurement
 
       .. code-block:: text
          :class: output
@@ -318,16 +325,23 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          first five shots: [1, 0, 0, 1, 1]
          fraction that read 1: 0.496
 
+      .. rust-output::
+
+         first five shots: [0, 0, 1, 1, 0]
+         fraction that read 1: 0.469
+
       What to notice: ``records`` has one row per shot and one column per
       readout, and about half of the shots read 1, as a π/2 pulse should
       give.
 
-      .. themed-figure:: figures/superposition_shots.svg
-         :alt: The 1000 shots of measure_superposition, one square per shot in the order they were taken, 100 to a row. 496 read 1 and 504 read 0, with no pattern in which do.
-         :width: 100%
+      .. lang-only:: python
 
-         The same 1000 shots, one square each. The squares that stand out
-         read 1.
+         .. themed-figure:: figures/superposition_shots.svg
+            :alt: The 1000 shots of measure_superposition, one square per shot in the order they were taken, 100 to a row. 496 read 1 and 504 read 0, with no pattern in which do.
+            :width: 100%
+
+            The same 1000 shots, one square each. The squares that stand out
+            read 1.
 
       What to notice: each shot is a coin toss. Only the share that read 1
       is fixed by the pulse.
@@ -400,7 +414,8 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          print("first five shots:", records[:5, 0].tolist())
          print("fraction that read 1:", records.mean())
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: sample_measurement
 
       .. code-block:: text
          :class: output
@@ -408,11 +423,18 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          first five shots: [1, 1, 0, 1, 1]
          fraction that read 1: 0.463
 
-      .. themed-figure:: figures/atom_superposition_shots.svg
-         :alt: The 1000 shots of measure_superposition on the atom, one square per shot in the order they were taken, 100 to a row. 463 read 1, the Rydberg level, and 537 read 0, with no pattern in which do.
-         :width: 100%
+      .. rust-output::
 
-         The same 1000 shots, one square each. The squares that stand out read 1, the Rydberg level.
+         first five shots: [0, 0, 1, 1, 0]
+         fraction that read 1: 0.439
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/atom_superposition_shots.svg
+            :alt: The 1000 shots of measure_superposition on the atom, one square per shot in the order they were taken, 100 to a row. 463 read 1, the Rydberg level, and 537 read 0, with no pattern in which do.
+            :width: 100%
+
+            The same 1000 shots, one square each. The squares that stand out read 1, the Rydberg level.
 
       What to notice: a little under half of the shots find the atom in its
       Rydberg level: the π/2 pulse makes it half and half, and the Rydberg
@@ -481,7 +503,8 @@ the controller takes while the shot runs.
          print(f"second readout read 1: {second:.3f}")
          print(f"ground state at the end: {result.level_population(0):.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: sample_reset
 
       .. code-block:: text
          :class: output
@@ -490,11 +513,19 @@ the controller takes while the shot runs.
          second readout read 1: 0.002
          ground state at the end: 0.999
 
-      .. themed-figure:: figures/reset_outcomes.svg
-         :alt: The share of the active reset's 1000 shots that read 1: 0.496 at the first readout, after the pi/2 pulse, and 0.002 at the second, after the conditional pi pulse.
-         :width: 100%
+      .. rust-output::
 
-         The shots that read 1, before and after the reset.
+         first readout read 1:  0.469
+         second readout read 1: 0.000
+         ground state at the end: 1.000
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/reset_outcomes.svg
+            :alt: The share of the active reset's 1000 shots that read 1: 0.496 at the first readout, after the pi/2 pulse, and 0.002 at the second, after the conditional pi pulse.
+            :width: 100%
+
+            The shots that read 1, before and after the reset.
 
       What to notice:
 
@@ -638,7 +669,8 @@ the controller takes while the shot runs.
          print(f"second image read 1: {second:.3f}")
          print(f"ground level at the end: {result.level_population(0):.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: sample_reset
 
       .. code-block:: text
          :class: output
@@ -647,11 +679,19 @@ the controller takes while the shot runs.
          second image read 1: 0.005
          ground level at the end: 0.993
 
-      .. themed-figure:: figures/atom_reset_outcomes.svg
-         :alt: The share of the atom's active reset's 1000 shots that read 1: 0.463 at the first image, after the pi/2 pulse, and 0.005 at the second, after the conditional pi pulse.
-         :width: 100%
+      .. rust-output::
 
-         The shots that read 1, before and after the reset.
+         first image read 1:  0.440
+         second image read 1: 0.007
+         ground level at the end: 0.993
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/atom_reset_outcomes.svg
+            :alt: The share of the atom's active reset's 1000 shots that read 1: 0.463 at the first image, after the pi/2 pulse, and 0.005 at the second, after the conditional pi pulse.
+            :width: 100%
+
+            The shots that read 1, before and after the reset.
 
       What to notice: the second image reads 1 in about one shot in 200, so
       the reset works whichever outcome came first, and 99.3% of the
@@ -680,13 +720,19 @@ Print the likely branches:
              probability = round(branch.probability, 3)
              print(f"readouts {branch.levels}: {probability}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: branches
 
       .. code-block:: text
          :class: output
 
          readouts (0, 0): 0.505
          readouts (1, 0): 0.494
+
+      .. rust-output::
+
+         readouts [0, 0]: 0.506
+         readouts [1, 0]: 0.494
 
       Each branch's ``levels`` are what its readouts found. Both likely
       branches end with a second readout of 0.
@@ -696,12 +742,14 @@ Print the likely branches:
       is followed, the final state is the exact average over shots, not an
       estimate from a sample.
 
-      .. themed-figure:: figures/reset_branches.svg
-         :alt: The branches of the active reset's simulation, by the outcome of each readout: first read 0 with probability 0.505; first read 1 with probability 0.494; first read 2 with probability 7e-4. Every likely branch reads 0 the second time; 0 then 0: 0.505, 0 then 1: 1e-4, 0 then 2: 3e-8, 1 then 0: 0.494, 1 then 1: 4e-4, 1 then 2: 7e-5, 2 then 0: 1e-6, 2 then 1: 1e-5, 2 then 2: 7e-4.
-         :width: 100%
+      .. lang-only:: python
 
-         Every branch of the active reset. Line widths follow the
-         probabilities: the two thick paths are the ones the loop prints.
+         .. themed-figure:: figures/reset_branches.svg
+            :alt: The branches of the active reset's simulation, by the outcome of each readout: first read 0 with probability 0.505; first read 1 with probability 0.494; first read 2 with probability 7e-4. Every likely branch reads 0 the second time; 0 then 0: 0.505, 0 then 1: 1e-4, 0 then 2: 3e-8, 1 then 0: 0.494, 1 then 1: 4e-4, 1 then 2: 7e-5, 2 then 0: 1e-6, 2 then 1: 1e-5, 2 then 2: 7e-4.
+            :width: 100%
+
+            Every branch of the active reset. Line widths follow the
+            probabilities: the two thick paths are the ones the loop prints.
 
       What to notice: the faint paths are the decays and leaks, each below
       one shot in a thousand.
@@ -757,7 +805,8 @@ Print the likely branches:
              probability = round(branch.probability, 3)
              print(f"images {branch.levels}: {probability}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: branches
 
       .. code-block:: text
          :class: output
@@ -765,11 +814,18 @@ Print the likely branches:
          images (0, 0): 0.537
          images (1, 0): 0.456
 
-      .. themed-figure:: figures/atom_reset_branches.svg
-         :alt: The branches of the atom's active reset, by the outcome of each image: first read 0 with probability 0.537; first read 1 with probability 0.463. Then: 0 then 0: 0.537, 1 then 0: 0.456, 1 then 1: 0.007.
-         :width: 100%
+      .. rust-output::
 
-         Every branch of the atom's active reset. Line widths follow the probabilities.
+         images [0, 0]: 0.536
+         images [1, 0]: 0.457
+
+      .. lang-only:: python
+
+         .. themed-figure:: figures/atom_reset_branches.svg
+            :alt: The branches of the atom's active reset, by the outcome of each image: first read 0 with probability 0.537; first read 1 with probability 0.463. Then: 0 then 0: 0.537, 1 then 0: 0.456, 1 then 1: 0.007.
+            :width: 100%
+
+            Every branch of the atom's active reset. Line widths follow the probabilities.
 
       Each branch's ``levels`` are what its images found.
 
@@ -961,13 +1017,19 @@ and compile the same kernel again:
              ground = pulse.simulate(program).level_population(0)
              print(f"{name:18} ground state at the end: {ground:.4f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-transmons.rs
+         :region: feedback_simulation
 
       .. code-block:: text
          :class: output
 
          no control system  ground state at the end: 0.9987
          200 ns feedback    ground state at the end: 0.9952
+
+      .. rust-output::
+
+         no control system  ground state at the end: 0.9996
+         200 ns feedback    ground state at the end: 0.9963
 
       What to notice: the latency costs 200 ns and about 0.4% of the
       reset, with no change to the kernel.
@@ -1085,10 +1147,16 @@ and compile the same kernel again:
              ground = pulse.simulate(program).level_population(0)
              print(f"{name:18} ground level at the end: {ground:.4f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-neutral-atoms.rs
+         :region: feedback_simulation
 
       .. code-block:: text
          :class: output
+
+         no control system  ground level at the end: 0.9932
+         200 ns feedback    ground level at the end: 0.9926
+
+      .. rust-output::
 
          no control system  ground level at the end: 0.9932
          200 ns feedback    ground level at the end: 0.9926
