@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::f64::consts::TAU;
+use std::{f64::consts::TAU, ops::Range};
 
 use crate::{
     Detail, Error, Pulse, PulseKind, Scheduled,
@@ -9,6 +9,11 @@ use crate::{
 };
 
 use super::{Complex64, Measurement, SimulationResult, ensemble::Sampler};
+
+mod relaxation;
+
+use relaxation::History;
+pub use relaxation::IqRelaxation;
 
 /// Physical parameters of a dispersive resonator and receiver.
 #[derive(Clone, Copy, Debug)]
@@ -40,16 +45,19 @@ pub struct IqWindow {
     /// A regular readout's integration length in cycles. Defaults to the pulse length.
     /// An acquisition takes its length from its weights.
     pub integration_cycles: Option<i64>,
+    /// Optional two-level relaxation model for the measured qudit.
+    pub relaxation: Option<IqRelaxation>,
 }
 
 /// Seeded IQ points for a readout window, with traces drawn one shot at a time.
 pub struct ReadoutIq {
     seed: u64,
-    dt_ns: f64,
-    weights: Vec<Complex64>,
+    signal: Signal,
     weight_power: f64,
+    cavities: Vec<Cavity>,
+    receiver: Complex64,
     responses: Vec<Response>,
-    levels: Vec<usize>,
+    histories: Vec<History>,
     points: Vec<Complex64>,
 }
 
@@ -77,9 +85,9 @@ impl IqResonator {
     ///
     /// Supply a concrete program and the result of simulating it with shots.
     /// The drive and weights must be supported by [`sample_waveform`]. Every
-    /// shot must reach the selected measurement and hold its measured level
-    /// throughout the window. The resonator starts empty and the receiver
-    /// adds vacuum noise.
+    /// shot must reach the selected measurement. Without a relaxation model,
+    /// each shot holds its measured level throughout the window. The resonator
+    /// starts empty and the receiver adds vacuum noise.
     pub fn sample_window(
         &self,
         program: &Scheduled,
@@ -141,15 +149,26 @@ impl IqResonator {
             .collect::<Result<Vec<_>, _>>()?;
         let epsilon = self.photons_at_unit_amplitude.sqrt() * (kappa / 2.0).hypot(chi);
         let receiver = scale(signal.rotation, (self.efficiency * kappa).sqrt());
-        let responses = (0..level_count)
+        let cavities = (0..level_count)
             .map(|level| {
-                signal.response(
-                    epsilon,
-                    receiver,
-                    kappa / 2.0,
-                    (2.0 * level as f64 - 1.0) * chi,
-                )
+                let detuning = (2.0 * level as f64 - 1.0) * chi - signal.detuning;
+                Cavity::new(epsilon, kappa / 2.0, detuning, signal.dt_ns)
             })
+            .collect::<Vec<_>>();
+        let histories = match window.relaxation {
+            Some(relaxation) if level_count == 2 => relaxation.histories(
+                result,
+                measurement,
+                window.measurement,
+                &signal,
+                &levels,
+                seed,
+            )?,
+            Some(_) => return Err(invalid("IQ relaxation needs a two-level qudit")),
+            None => levels.into_iter().map(History::fixed).collect(),
+        };
+        let responses = (0..level_count)
+            .map(|level| signal.response(&cavities, receiver, History::fixed(level)))
             .collect::<Vec<_>>();
         if responses.iter().any(|response| {
             !(response.point.real.is_finite() && response.point.imaginary.is_finite())
@@ -166,22 +185,25 @@ impl IqResonator {
         }
         let noise_scale = (weight_power / signal.weights.len() as f64).sqrt();
         let mut random = Sampler(seed ^ 0xa41c_8f87_b8b1_67ec);
-        let points = levels
+        let points = histories
             .iter()
-            .map(|&level| {
-                add(
-                    responses[level].point,
-                    scale(vacuum(&mut random), noise_scale),
-                )
+            .map(|&history| {
+                let point = if history.change.is_some() {
+                    signal.response(&cavities, receiver, history).point
+                } else {
+                    responses[history.level].point
+                };
+                add(point, scale(vacuum(&mut random), noise_scale))
             })
             .collect();
         Ok(ReadoutIq {
             seed,
-            dt_ns: signal.dt_ns,
-            weights: signal.weights,
+            signal,
             weight_power,
+            cavities,
+            receiver,
             responses,
-            levels,
+            histories,
             points,
         })
     }
@@ -195,42 +217,48 @@ impl ReadoutIq {
 
     /// Samples in one shot's trace, one per program cycle.
     pub fn cycles(&self) -> usize {
-        self.weights.len()
+        self.signal.weights.len()
     }
 
     /// Per-cycle weights for reconstructing a point from its trace.
     pub fn weights(&self) -> &[Complex64] {
-        &self.weights
+        &self.signal.weights
     }
 
     /// Draw a trace conditional on its point. Multiply the trace by the
     /// conjugate weights and sum, then scale by `dt / sqrt(duration)` to
     /// reproduce the point. Repeated reads of a shot draw the same trace.
     pub fn trace(&self, shot: usize) -> Result<Vec<Complex64>, Error> {
-        let &level = self
-            .levels
+        let &history = self
+            .histories
             .get(shot)
             .ok_or_else(|| invalid("IQ shot is out of range"))?;
-        let response = &self.responses[level];
+        let changed;
+        let response = if history.change.is_some() {
+            changed = self.signal.response(&self.cavities, self.receiver, history);
+            &changed
+        } else {
+            &self.responses[history.level]
+        };
         if self.weight_power == 0.0 {
             return Ok(response.means.clone());
         }
         let mut random = Sampler(
             self.seed ^ 0xfe62_51ac_8069_35db ^ (shot as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
         );
-        let noise_scale = 1.0 / self.dt_ns.sqrt();
+        let noise_scale = 1.0 / self.signal.dt_ns.sqrt();
         let mut trace = response
             .means
             .iter()
             .map(|&mean| add(mean, scale(vacuum(&mut random), noise_scale)))
             .collect::<Vec<_>>();
-        let normalization = (self.dt_ns / self.cycles() as f64).sqrt();
-        let raw = scale(weighted(&trace, &self.weights), normalization);
+        let normalization = (self.signal.dt_ns / self.cycles() as f64).sqrt();
+        let raw = scale(weighted(&trace, self.weights()), normalization);
         let correction = scale(
             sub(self.points[shot], raw),
             1.0 / (normalization * self.weight_power),
         );
-        for (value, &weight) in trace.iter_mut().zip(&self.weights) {
+        for (value, &weight) in trace.iter_mut().zip(self.weights()) {
             *value = add(*value, multiply(correction, weight));
         }
         Ok(trace)
@@ -241,6 +269,8 @@ struct Signal {
     envelope: Vec<Complex64>,
     weights: Vec<Complex64>,
     first: i64,
+    offset: i64,
+    acquisition: bool,
     dt_ns: f64,
     detuning: f64,
     rotation: Complex64,
@@ -268,7 +298,7 @@ impl Signal {
                 && pulse.iteration == measurement.iteration
                 && matches(pulse.start_cycles, pulse.duration_cycles)
         });
-        let (pulse, offset, weights) = if let Some(pulse) = regular {
+        let (pulse, offset, weights, acquisition) = if let Some(pulse) = regular {
             let cycles = window
                 .integration_cycles
                 .or(pulse.duration_cycles)
@@ -277,6 +307,7 @@ impl Signal {
                 pulse,
                 0,
                 vec![Complex64::new(1.0, 0.0); cycle_count(cycles)?],
+                false,
             )
         } else {
             if square || window.integration_cycles.is_some() {
@@ -303,6 +334,7 @@ impl Signal {
                 &detail.pulses[acquisition.probe],
                 offset,
                 waveform_samples(detail.waveform(acquisition.weights), cycles)?,
+                true,
             )
         };
         let envelope = envelope(detail, pulse, square)?;
@@ -328,49 +360,95 @@ impl Signal {
             envelope,
             weights,
             first,
+            offset,
+            acquisition,
             dt_ns,
             detuning,
             rotation: Complex64::new(cos, sin),
         })
     }
 
-    fn response(&self, epsilon: f64, receiver: Complex64, damping: f64, shift: f64) -> Response {
-        let detuning = shift - self.detuning;
-        let dt = self.dt_ns;
-        let lambda = Complex64::new(damping, detuning);
-        let drive = divide(Complex64::new(epsilon, 0.0), lambda);
-        let decay = free_decay(damping, detuning, dt);
-        let carry = cycle_average(damping, detuning, dt);
-        let mut field = Complex64::default();
-        let mut means = vec![Complex64::default(); self.weights.len()];
-        let last = self.first.saturating_add(self.weights.len() as i64);
-        let driven = last.max(0).min(self.envelope.len() as i64);
-        for cycle in 0..driven {
-            let envelope = self.envelope[cycle as usize];
-            let steady = multiply(drive, envelope);
-            let unsettled = sub(field, steady);
-            if cycle >= self.first {
-                let mean = add(steady, multiply(unsettled, carry));
-                means[(cycle - self.first) as usize] = multiply(receiver, mean);
-            }
-            field = add(steady, multiply(unsettled, decay));
+    fn response(&self, cavities: &[Cavity], receiver: Complex64, history: History) -> Response {
+        let mut window = vec![Complex64::default(); self.weights.len()];
+        let end = self.first.saturating_add(self.weights.len() as i64).max(0);
+        let initial = &cavities[history.level];
+        let empty = Complex64::default();
+        if let Some((transition, level)) = history.change {
+            let split = transition.clamp(0, end);
+            let field = self.advance(initial, empty, 0..split, &mut window);
+            self.advance(&cavities[level], field, split..end, &mut window);
+        } else {
+            self.advance(initial, empty, 0..end, &mut window);
         }
-        let ringdown = self.first.max(driven);
-        if ringdown < last {
-            field = multiply(
-                field,
-                free_decay(damping, detuning, (ringdown - driven) as f64 * dt),
-            );
-            for cycle in ringdown..last {
-                means[(cycle - self.first) as usize] = multiply(receiver, multiply(field, carry));
-                field = multiply(field, decay);
-            }
+        for value in &mut window {
+            *value = multiply(receiver, *value);
         }
         let point = scale(
-            weighted(&means, &self.weights),
-            (dt / self.weights.len() as f64).sqrt(),
+            weighted(&window, &self.weights),
+            (self.dt_ns / self.weights.len() as f64).sqrt(),
         );
-        Response { means, point }
+        Response {
+            means: window,
+            point,
+        }
+    }
+
+    fn advance(
+        &self,
+        cavity: &Cavity,
+        mut field: Complex64,
+        cycles: Range<i64>,
+        means: &mut [Complex64],
+    ) -> Complex64 {
+        let driven = cycles.end.min(self.envelope.len() as i64);
+        for cycle in cycles.start..driven {
+            let envelope = self.envelope[cycle as usize];
+            let steady = multiply(cavity.drive, envelope);
+            let unsettled = sub(field, steady);
+            if cycle >= self.first {
+                means[(cycle - self.first) as usize] =
+                    add(steady, multiply(unsettled, cavity.carry));
+            }
+            field = add(steady, multiply(unsettled, cavity.decay));
+        }
+        let free = cycles.start.max(driven);
+        let ringdown = self.first.max(free).min(cycles.end);
+        field = multiply(
+            field,
+            free_decay(
+                cavity.damping,
+                cavity.detuning,
+                (ringdown - free) as f64 * self.dt_ns,
+            ),
+        );
+        for cycle in ringdown..cycles.end {
+            means[(cycle - self.first) as usize] = multiply(field, cavity.carry);
+            field = multiply(field, cavity.decay);
+        }
+        field
+    }
+}
+
+struct Cavity {
+    drive: Complex64,
+    decay: Complex64,
+    carry: Complex64,
+    damping: f64,
+    detuning: f64,
+}
+
+impl Cavity {
+    fn new(epsilon: f64, damping: f64, detuning: f64, dt: f64) -> Self {
+        Self {
+            drive: divide(
+                Complex64::new(epsilon, 0.0),
+                Complex64::new(damping, detuning),
+            ),
+            decay: free_decay(damping, detuning, dt),
+            carry: cycle_average(damping, detuning, dt),
+            damping,
+            detuning,
+        }
     }
 }
 
