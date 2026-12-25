@@ -1,0 +1,28 @@
+{
+  "regions": {
+    "export": {
+      "abridged": false,
+      "gpu": false,
+      "output": "format: cudaq-pulse.controller/2\nkind     line  start length\nplay        0      0     40\nsync     None     40      0\nreadout     1     40    200"
+    },
+    "flip_four": {
+      "abridged": false,
+      "gpu": false,
+      "output": "(cycle, drives at once): [(0, 3), (0, 4)]"
+    },
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "lane_check": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "limited": {
+      "abridged": false,
+      "gpu": false,
+      "output": "violations: []\npulse starts: [0, 0, 80, 80]"
+    }
+  },
+  "source": "tutorials/kernel_to_controller.rs"
+}

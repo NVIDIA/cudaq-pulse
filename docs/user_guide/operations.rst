@@ -100,6 +100,9 @@ Scheduling Operations
           weights = (square(320, 1.0), square(320, 0.0))
           return acquire(p, 64, weights, ((0.0, 0.0, threshold), (1.0, 0.0, 0.0)))
 
+   .. rust-code:: user_guide/operations.rs
+      :region: probe
+
    A backend reads the probe and its windows from
    ``ScheduledKernel.detail()`` (:doc:`backend_program`).
 
@@ -174,6 +177,9 @@ calibration value does:
        wait(pair, 20 * pulse.ns)
 
    lowered = detune.lower(qs.qudits[0], qs.qudits[1], 0.31, 60)
+
+.. rust-code:: user_guide/operations.rs
+   :region: detune
 
 A coupling line plays at baseband: ``drive(line, waveform)`` plays the
 waveform itself. The phase a detuned qudit gains is not tracked for it: a
@@ -353,6 +359,9 @@ takes no time and adds no error.
        drive(d, d.get_calibration(pulse.gates.Y90))   # |0> to |+>
        drive(d, d.get_calibration(pulse.gates.T))     # |+> to |T>, a frame change
 
+.. rust-code:: user_guide/operations.rs
+   :region: t_state
+
 The sign convention is that of McKay et al., PRA 96, 022330 (2017): a
 positive phase is a positive rotation about +Z, so ``T`` takes ``|+>`` to
 ``(|0> + e^{i pi/4} |1>) / sqrt(2)``. There are no inverse gates; a
@@ -495,6 +504,9 @@ or use ``custom``:
        # 8 samples last 16 clock cycles.
        drive(d, custom_samples(samples_1ghz, sample_rate_ghz=1.0))
 
+.. rust-code:: user_guide/operations.rs
+   :region: samples
+
 .. _operations-area:
 
 Ask for a rotation: ``area=``
@@ -531,6 +543,8 @@ chosen in a measured ``if`` as any other:
        print(event["waveform"]["params"])
    x = qs.qudits[0].get_calibration(pulse.gates.X)
    assert events[0]["waveform"]["params"]["amplitude"] == x.amplitude   # 0.1313: the X
+
+.. rust-code:: pending
 
 The rotation of a pulse is the Rabi rate integrated over it, ``integral
 Omega(A s(t)) dt`` for the envelope ``A s(t)``; the qudit's drive gives
@@ -648,6 +662,14 @@ gives ``get_calibration`` the amplitude of that rotation, and ``X90``,
    assert amplitude is not None
    assert math.isclose(amplitude, math.pi * 1.004 / (measured * area_ns))
 
+.. rust-code:: user_guide/operations.rs
+   :region: calibrated_area
+
+.. code-block:: text
+   :class: output abridged
+
+   0.1279...
+
 A system file writes ``area_rad`` only for a pulse that has one; files
 without it load as before.
 
@@ -674,6 +696,8 @@ known while the kernel compiles, so a sweep compiles once:
    for k in range(51):
        compiled.lower(qs.qudits[0], -math.pi + 2 * math.pi * k / 50)
    print(compiled.cache_info().compiled)   # 1
+
+.. rust-code:: pending
 
 Without a duration the length is solved while the program runs as well:
 it is the same formula of the area, rounded up to whole cycles in the
@@ -703,6 +727,8 @@ compile for that value gives:
        for k in range(1, 5)
    ]
    print(lengths, compiled.cache_info().compiled)
+
+.. rust-code:: pending
 
 A shape with a *sigma* given has no such formula: with a runtime area it
 needs the duration (or leave *sigma* out). A drive whose response is not
@@ -750,6 +776,9 @@ functions they stand for:
        scaled = 0.5 * envelope_a               # wf_scale(envelope_a, 0.5)
        inverted = -envelope_a                  # wf_neg(envelope_a)
 
+.. rust-code:: user_guide/operations.rs
+   :region: compose
+
 A factor may be complex, a ``float`` argument of the kernel, or arithmetic
 of both. With ``derivative``, the exact time derivative of an analytic
 waveform per cycle, that makes the DRAG pulse of any shape:
@@ -763,6 +792,9 @@ waveform per cycle, that makes the DRAG pulse of any shape:
        drive_line = get_drive_line(qudit)
        envelope = cosine(40, 1.0)
        drive(drive_line, amp * envelope + 1j * beta * derivative(envelope))
+
+.. rust-code:: user_guide/operations.rs
+   :region: derivative
 
 .. list-table::
    :header-rows: 1

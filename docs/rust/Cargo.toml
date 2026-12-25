@@ -47,6 +47,10 @@ name = "tutorials--calibration_database_qudits"
 path = "tutorials/calibration_database_qudits.rs"
 
 [[example]]
+name = "tutorials--calibration_database_readouts"
+path = "tutorials/calibration_database_readouts.rs"
+
+[[example]]
 name = "tutorials--first_pulse_program-cat-qubits"
 path = "tutorials/first_pulse_program-cat-qubits.rs"
 
@@ -61,6 +65,10 @@ path = "tutorials/first_pulse_program-transmons.rs"
 [[example]]
 name = "tutorials--flux_cz"
 path = "tutorials/flux_cz.rs"
+
+[[example]]
+name = "tutorials--kernel_to_controller"
+path = "tutorials/kernel_to_controller.rs"
 
 [[example]]
 name = "tutorials--many_rounds"
@@ -83,6 +91,10 @@ name = "tutorials--own_quantum_system"
 path = "tutorials/own_quantum_system.rs"
 
 [[example]]
+name = "tutorials--schedule_resources"
+path = "tutorials/schedule_resources.rs"
+
+[[example]]
 name = "tutorials--several_qubits-cat-qubits"
 path = "tutorials/several_qubits-cat-qubits.rs"
 
@@ -97,6 +109,10 @@ path = "tutorials/several_qubits-transmons.rs"
 [[example]]
 name = "user_guide--conventions"
 path = "user_guide/conventions.rs"
+
+[[example]]
+name = "user_guide--operations"
+path = "user_guide/operations.rs"
 
 [[example]]
 name = "user_guide--timing"

@@ -28,6 +28,11 @@ What you'll learn:
 All the code on this page is also one Python script,
 :download:`kernel_to_controller.py <../../../tutorials/scripts/kernel_to_controller.py>`.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../../../rust/tutorials/kernel_to_controller.rs>`
+   writes the controller /2 export and reads it with ``ControllerProgram``.
+
 The exported program
 --------------------
 
@@ -69,6 +74,9 @@ nanosecond, and a kernel that drives it and reads it out:
        sync(drive_line, readout_line)
        readout(readout_line, square(200 * pulse.ns, 0.05))
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: kernel
+
 Export one call and list its events:
 
 .. code-block:: python
@@ -84,12 +92,23 @@ Export one call and list its events:
        length = event["duration_cycles"]
        print(f"{event['kind']:8} {line:>4} {start:>6} {length:>6}")
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: export
+
 .. code-block:: text
    :class: output
 
    format: cudaq-pulse.controller/1
    kind     line  start length
    drive       0      0     40
+   sync     None     40      0
+   readout     1     40    200
+
+.. rust-output::
+
+   format: cudaq-pulse.controller/2
+   kind     line  start length
+   play        0      0     40
    sync     None     40      0
    readout     1     40    200
 
@@ -109,11 +128,11 @@ The format's name carries a version. Within ``/1``, keys and event kinds
 may be added but never change meaning, so a backend written today keeps
 reading programs from later releases.
 
-Check a limit in Python
------------------------
+Check a limit from the schedule
+-------------------------------
 
 The schedule lists every operation with its line, start and end. So a check
-the compiler doesn't know about is a short Python function.
+can read several events and compare their intervals.
 
 Suppose a controller can play at most two drive lines at once. Each drive
 adds a step up at its start and a step down at its end, and the running
@@ -137,6 +156,9 @@ count is how many play at once:
                violations.append((time, active))
        return violations
 
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: lane_check
+
 Try it on four π pulses:
 
 .. code-block:: python
@@ -153,6 +175,9 @@ Try it on four π pulses:
    four = surface.qudits[0:4]
    violations = concurrent_drives(flip_four.lower(four), limit=2)
    print("(cycle, drives at once):", violations)
+
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: flip_four
 
 .. code-block:: text
    :class: output
@@ -189,6 +214,9 @@ system states it. Use the resource-constrained policy, ``"rcp"``:
    starts = sorted(event.start for event in program.schedule)
    print("violations:", concurrent_drives(program, limit=2))
    print("pulse starts:", starts)
+
+.. rust-code:: tutorials/kernel_to_controller.rs
+   :region: limited
 
 .. code-block:: text
    :class: output
@@ -232,12 +260,18 @@ It needs the controller interface and the export format's name:
    :start-after: # [start imports]
    :end-before: # [end imports]
 
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
+
 Each drive and readout becomes one line of text:
 
 .. literalinclude:: ../../../../examples/controller_backend/text_backend.py
    :language: python
    :start-after: # [start describe]
    :end-before: # [end describe]
+
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
 
 The class states the controller's limits:
 
@@ -246,6 +280,9 @@ The class states the controller's limits:
    :class: continues
    :start-after: # [start class]
    :end-before: # [end class]
+
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
 
 Those limits are a 1 GHz clock, one instruction every 2 cycles, and idle
 gaps of at least 2 cycles. Compiling against them checks a program before
@@ -260,6 +297,9 @@ what it can't play:
    :start-after: # [start emit]
    :end-before: # [end emit]
 
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
+
 What to notice: a pulse inside a branch is refused with
 ``IncompatibleBackendError``, instead of being played as something else.
 
@@ -269,6 +309,9 @@ What to notice: a pulse inside a branch is refused with
    :language: python
    :start-after: # [start run]
    :end-before: # [end run]
+
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
 
 .. _kernel-to-controller-register:
 
@@ -293,6 +336,9 @@ the running process instead:
 
    for line in backend.run(artifact)[0]:
        print(line)
+
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
 
 .. code-block:: text
    :class: output
@@ -325,6 +371,9 @@ for each kind of event. Each must be either emitted or refused cleanly:
    print("ok:", report.ok)
    print(str(report).splitlines()[-1])
    backends.unregister("text")
+
+.. rust-code:: waived
+   :reason: Backend plugins and their registration and validation use the Python backend interface.
 
 .. code-block:: text
    :class: output
