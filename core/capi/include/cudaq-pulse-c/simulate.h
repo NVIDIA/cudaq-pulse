@@ -94,6 +94,13 @@ typedef struct {
 
 typedef struct {
   size_t size;
+  int64_t carriers[2];
+  /* Exchange strength g / (2 pi) in Hz. */
+  double strength_hz;
+} cqp_exchange_coupling;
+
+typedef struct {
+  size_t size;
   uint32_t version;
   /* Physical carrier order. Omit to use the program's own modes. */
   cqp_span_i64 modes;
@@ -122,6 +129,12 @@ typedef struct {
   /* Optional ZZ terms that replace the program's static terms when supplied. */
   const cqp_static_zz *static_zz;
   size_t static_zz_count;
+  /* Optional couplings that replace the program's exchange terms. */
+  const cqp_exchange_coupling *exchange_couplings;
+  size_t exchange_coupling_count;
+  /* Optional simulation frame frequencies indexed by physical carrier.
+   * Drive tones keep their frequencies from compilation. */
+  cqp_span_f64 qudit_frequency_hz;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.

@@ -100,6 +100,29 @@ mlir::ArrayAttr staticZzTerms(mlir::MLIRContext *context,
   return mlir::ArrayAttr::get(context, attributes);
 }
 
+void applyExchangeCouplings(mlir::ModuleOp program,
+                            std::span<const cqp_exchange_coupling> couplings) {
+  llvm::SmallVector<int64_t> pairs;
+  llvm::SmallVector<double> strengths;
+  for (const auto &coupling : couplings) {
+    if (coupling.size != sizeof(coupling))
+      throw capi::AbiError("unsupported exchange coupling input layout");
+    const auto [a, b] = coupling.carriers;
+    if (a < 0 || b < 0 || a == b)
+      throw InvalidValue("exchange requires two distinct physical carriers");
+    if (!std::isfinite(coupling.strength_hz))
+      throw InvalidValue(
+          "an exchange coupling requires a finite strength in Hz");
+    pairs.append({a, b});
+    strengths.push_back(coupling.strength_hz);
+  }
+  auto *context = program.getContext();
+  program->setAttr("pulse.coupling_pairs",
+                   mlir::DenseI64ArrayAttr::get(context, pairs));
+  program->setAttr("pulse.coupling_strength_hz",
+                   mlir::DenseF64ArrayAttr::get(context, strengths));
+}
+
 } // namespace
 
 void cudaq_pulse::capi::applySimulationOptions(
@@ -152,8 +175,25 @@ void cudaq_pulse::capi::applySimulationOptions(
       offsetof(cqp_cpu_program_options, static_zz_count) +
       sizeof(opts.static_zz_count);
   const bool hasStaticZz = opts.size >= staticZzSize && opts.static_zz_count;
+  constexpr auto exchangeSize =
+      offsetof(cqp_cpu_program_options, exchange_coupling_count) +
+      sizeof(opts.exchange_coupling_count);
+  if (opts.size >= exchangeSize && opts.exchange_coupling_count)
+    applyExchangeCouplings(
+        program, input(opts.exchange_couplings, opts.exchange_coupling_count));
+  constexpr auto frequencySize =
+      offsetof(cqp_cpu_program_options, qudit_frequency_hz) +
+      sizeof(opts.qudit_frequency_hz);
+  auto frameFrequencies = opts.size >= frequencySize
+                              ? floats(context, opts.qudit_frequency_hz, {})
+                              : mlir::DenseF64ArrayAttr{};
+  if (frameFrequencies)
+    for (double frequency : frameFrequencies.asArrayRef())
+      if (!std::isfinite(frequency))
+        throw InvalidValue("simulation frame frequencies must be finite");
   if (opts.level_counts.size || opts.anharmonicity_hz.size || opts.t1_ns.size ||
-      opts.t2_ns.size || opts.drive_scale_rad_per_ns.size || hasStaticZz) {
+      opts.t2_ns.size || opts.drive_scale_rad_per_ns.size || hasStaticZz ||
+      frameFrequencies) {
     auto system = program->getAttrOfType<pulse::QuantumSystemAttr>(
         pulse::kQuantumSystemAttr);
     if (!system)
@@ -161,7 +201,8 @@ void cudaq_pulse::capi::applySimulationOptions(
     program->setAttr(
         pulse::kQuantumSystemAttr,
         pulse::QuantumSystemAttr::get(
-            context, system.getQuditFrequencyHz(),
+            context,
+            frameFrequencies ? frameFrequencies : system.getQuditFrequencyHz(),
             opts.level_counts.size ? integers(context, opts.level_counts)
                                    : system.getLevelCounts(),
             floats(context, opts.anharmonicity_hz, system.getAnharmonicityHz()),

@@ -41,6 +41,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`neutral_atom_decay_per_transition`](neutral_atom/decay_per_transition.rs) | Evolve qutrit populations and coherences with transition-specific collapse operators |
 | [`neutral_atom_transition_carriers`](neutral_atom/transition_carriers.rs) | Select an independent carrier for each qutrit transition and compare CPU populations with Python |
 | [`neutral_atom_rydberg_blockade`](neutral_atom/rydberg_blockade.rs) | Drive two qutrits on their Rydberg tones and compare the blockaded and independent populations |
+| [`cat_dispersive_shift`](cat/dispersive_shift.rs) | Measure the dispersive shift created by exchange between a transmon and a storage mode |
 | [`cat_storage_mode_displacement`](cat/storage_mode_displacement.rs) | Drive a 30-level storage mode into a coherent state and read out its Poisson photon counts |
 | [`cat_storage_mode_loss`](cat/storage_mode_loss.rs) | Sweep an idle interval and check the photon number, amplitude, and purity of a decaying coherent state |
 

@@ -212,6 +212,12 @@ test = true
 harness = false
 
 [[example]]
+name = "cat_dispersive_shift"
+path = "cat/dispersive_shift.rs"
+test = true
+harness = false
+
+[[example]]
 name = "cat_storage_mode_displacement"
 path = "cat/storage_mode_displacement.rs"
 test = true

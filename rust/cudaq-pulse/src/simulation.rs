@@ -10,7 +10,7 @@ use cudaq_pulse_sys as sys;
 use crate::{
     Error, check_abi,
     module::{Buffer, check_status},
-    system::ResidualZZ,
+    system::{Coupling, ResidualZZ},
 };
 
 mod ensemble;
@@ -151,6 +151,12 @@ pub struct CpuProgramOptions<'a> {
     pub collapse_operators: &'a [CollapseOperator<'a>],
     /// Static ZZ terms that replace the program's static terms when supplied.
     pub residual_zz: &'a [ResidualZZ],
+    /// Exchange couplings that replace the program's exchange terms.
+    /// Each coupling must give a finite strength in Hz.
+    pub couplings: &'a [Coupling],
+    /// Simulation frame frequencies in Hz, indexed by physical carrier.
+    /// Drive tones retain their compiled frequencies.
+    pub qudit_frequency_hz: &'a [f64],
 }
 
 /// The propagated density matrix in row-major order.
@@ -308,6 +314,15 @@ pub(crate) fn with_program_options<T>(
             rate_hz: term.rate_hz,
         })
         .collect();
+    let exchange_couplings: Vec<_> = options
+        .couplings
+        .iter()
+        .map(|coupling| sys::cqp_exchange_coupling {
+            size: mem::size_of::<sys::cqp_exchange_coupling>(),
+            carriers: coupling.qudits,
+            strength_hz: coupling.strength_hz.unwrap_or(f64::NAN),
+        })
+        .collect();
     let inputs = sys::cqp_cpu_program_options {
         size: mem::size_of::<sys::cqp_cpu_program_options>(),
         version: sys::CQP_CPU_SIMULATION_VERSION,
@@ -327,6 +342,9 @@ pub(crate) fn with_program_options<T>(
         collapse_operator_count: collapse_operators.len(),
         static_zz: static_zz.as_ptr(),
         static_zz_count: static_zz.len(),
+        exchange_couplings: exchange_couplings.as_ptr(),
+        exchange_coupling_count: exchange_couplings.len(),
+        qudit_frequency_hz: floats(options.qudit_frequency_hz),
     };
     call(&inputs)
 }

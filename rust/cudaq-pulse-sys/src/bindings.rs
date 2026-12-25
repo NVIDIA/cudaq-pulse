@@ -372,6 +372,13 @@ pub struct cqp_static_zz {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct cqp_exchange_coupling {
+    pub size: usize,
+    pub carriers: [i64; 2usize],
+    pub strength_hz: f64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct cqp_cpu_program_options {
     pub size: usize,
     pub version: u32,
@@ -391,6 +398,9 @@ pub struct cqp_cpu_program_options {
     pub collapse_operator_count: usize,
     pub static_zz: *const cqp_static_zz,
     pub static_zz_count: usize,
+    pub exchange_couplings: *const cqp_exchange_coupling,
+    pub exchange_coupling_count: usize,
+    pub qudit_frequency_hz: cqp_span_f64,
 }
 unsafe extern "C" {
     pub fn cqp_module_simulate_cpu(
