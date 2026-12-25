@@ -20,9 +20,10 @@ The amplitude cases specialize and print Pulse MLIR for a new amplitude,
 with the second case alternating between two lengths. The shape checks
 compare the printed size and the resulting controller program with Python.
 
-The steady Bell, echoed cross-resonance, and QAOA4 workloads record and
-compile a fresh kernel each repetition. The shape checks compare the packed
-size, operation count, and canonical controller export with Python.
+The steady workloads cover Bell, echoed cross-resonance, QAOA4, syndrome,
+CPMG-8, and VQE compilation. Each repetition records and compiles a fresh
+kernel. The shape checks compare the packed size, operation count, and
+canonical controller export with Python.
 Callgrind also measures the first Bell compile in its own process,
 including the full recording and compilation of the kernel.
 

@@ -34,19 +34,19 @@ note = "The Rust harness matches the four-qudit Python QAOA workload's packed si
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can compile ancilla checks with drives, readout, and synchronization."
+note = "The Rust harness matches the Python syndrome workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_dd_cpmg8]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust has repeated echo drives, timed waits, and kept loops for the CPMG sequence."
+note = "The Rust harness matches the Python CPMG-8 workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_vqe_hea]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder supports rotation parameters and the entangling sequence."
+note = "The Rust harness matches the Python VQE workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_tone_list]
 status = "pending"
@@ -106,16 +106,18 @@ rust_case = "specialize_wait"
 note = "Hosted Callgrind run 51848413234 measured wait specialization with the Python case's schedule size and duration."
 
 [twins.specialize_amplitude]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python case's Pulse MLIR size and controller bytes at the first amplitude. Hosted instruction counts are pending."
+rust_case = "specialize_amplitude"
+note = "Hosted Callgrind run 51851150878 measured amplitude specialization and verified the Python case's Pulse MLIR size and controller bytes."
 
 [twins.specialize_length_and_amplitude]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches Python's Pulse MLIR sizes and controller bytes for both alternating lengths. Hosted instruction counts are pending."
+rust_case = "specialize_length_and_amplitude"
+note = "Hosted Callgrind run 51851150878 measured length and amplitude specialization and verified Python's Pulse MLIR sizes and controller bytes for both alternating lengths."
 
 [twins.submit]
 status = "pending"

@@ -52,6 +52,9 @@ library_benchmark_group!(name = specialization; benchmarks = specialize);
 #[bench::compile_bell(args = (CompilationCase::Bell,))]
 #[bench::compile_cnot_cr(args = (CompilationCase::CnotCr,))]
 #[bench::compile_qaoa4(args = (CompilationCase::Qaoa4,))]
+#[bench::compile_syndrome(args = (CompilationCase::Syndrome,))]
+#[bench::compile_dd_cpmg8(args = (CompilationCase::DdCpmg8,))]
+#[bench::compile_vqe_hea(args = (CompilationCase::VqeHea,))]
 fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
     prepared.run();
     prepared

@@ -35,7 +35,17 @@ fn specialize(bencher: Bencher, case: SpecializationCase) {
         .bench_local_refs(|prepared| prepared.run());
 }
 
-#[divan::bench(args = [CompilationCase::Bell, CompilationCase::CnotCr, CompilationCase::Qaoa4], sample_size = 1)]
+#[divan::bench(
+    args = [
+        CompilationCase::Bell,
+        CompilationCase::CnotCr,
+        CompilationCase::Qaoa4,
+        CompilationCase::Syndrome,
+        CompilationCase::DdCpmg8,
+        CompilationCase::VqeHea,
+    ],
+    sample_size = 1
+)]
 fn compile(bencher: Bencher, case: CompilationCase) {
     bencher
         .counter(ItemsCount::new(case.repetitions()))

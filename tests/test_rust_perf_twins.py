@@ -90,7 +90,15 @@ def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatc
     from tests.export_v2.plugin import canonical
 
     expected = json.loads((FIXTURES / "compile.json").read_bytes())
-    assert set(expected) == {"first_compile", "compile_bell", "compile_cnot_cr", "compile_qaoa4"}
+    assert set(expected) == {
+        "first_compile",
+        "compile_bell",
+        "compile_cnot_cr",
+        "compile_qaoa4",
+        "compile_syndrome",
+        "compile_dd_cpmg8",
+        "compile_vqe_hea",
+    }
     original = PackedIRBuilder.get_buffer
     packed_sizes: list[int] = []
 
