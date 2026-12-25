@@ -379,7 +379,7 @@ def test_each_read_of_an_undefined_name_is_refused(statement):
         pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
 
 
-def _play(op, line, waveform):
+def _apply(op, line, waveform):
     op(line, waveform)
 
 
@@ -398,9 +398,9 @@ def test_ops_by_their_bare_names_still_compile():
     @pulse.kernel
     def late(q):
         d = get_drive_line(q)
-        play = drive
-        play(d, square(8, 0.1))
-        _play(drive, d, square(8, 0.1))
+        send = drive
+        send(d, square(8, 0.1))
+        _apply(drive, d, square(8, 0.1))
 
     @pulse.kernel
     def direct(q):
