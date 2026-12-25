@@ -3,7 +3,8 @@
 
 use cudaq_pulse_bench::{
     Case, CompilationCase, ControllerExportCase, Prepared, PreparedBytecodeLoad,
-    PreparedCompilation, PreparedControllerExport, PreparedSpecialization, SpecializationCase,
+    PreparedCompilation, PreparedControllerExport, PreparedSimulation, PreparedSpecialization,
+    SpecializationCase,
 };
 use divan::{Bencher, counter::ItemsCount};
 
@@ -62,5 +63,13 @@ fn load_bytecode(bencher: Bencher) {
     bencher
         .counter(ItemsCount::new(PreparedBytecodeLoad::REPETITIONS))
         .with_inputs(PreparedBytecodeLoad::prepare)
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(sample_size = 1)]
+fn simulate_setup(bencher: Bencher) {
+    bencher
+        .counter(ItemsCount::new(PreparedSimulation::REPETITIONS))
+        .with_inputs(PreparedSimulation::prepare)
         .bench_local_refs(|prepared| prepared.run());
 }

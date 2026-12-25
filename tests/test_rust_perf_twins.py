@@ -146,3 +146,17 @@ def test_the_rust_bytecode_load_matches_the_python_performance_gate():
     assert len(bytecode) == expected["input_bytes"]
     assert program.metrics.op_count == expected["op_count"]
     assert canonical(program.export_to_controller(version=2)) == expected["export"].encode()
+
+
+def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
+    from benchmarks.perf_gate import cases
+
+    case = next(case for case in cases.CASES if case.name == "simulate_setup")
+    result = case.setup()(0)
+    expected = json.loads((FIXTURES / "simulation.json").read_bytes())
+    assert case.reps == expected["repetitions"]
+    assert result.times_ns == tuple(expected["times_ns"])
+    actual = [complex(value) for value in result.density_matrix.flat]
+    assert actual == pytest.approx(
+        [complex(*value) for value in expected["density_matrix"]], abs=1e-10, rel=0
+    )
