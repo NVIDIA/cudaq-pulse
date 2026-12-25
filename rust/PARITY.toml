@@ -1,0 +1,404 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Python public names and their Rust parity status.
+# Pending entries can be added by Python contributors as public APIs change.
+# Done entries include the rust path, the parity test and, for an associated
+# item, rust_kind = "value". Waived entries record the reason and approval.
+
+[symbols]
+# M2
+"cudaq_pulse.CompilationError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.ExecutionError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.IndexOutOfRangeError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.InternalError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.InvalidTypeError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.InvalidValueError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.NotFoundError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.PulseError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.PulseWarning" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.ScheduledKernel" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.TimingError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.UnsupportedError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.UpgradeNotice" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.classical.dispatch_key" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.compiler.ScheduledKernel" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.quantum_systems.Calibration" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems.UnknownQuantumSystemError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems.atom_array" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems.available_quantum_systems" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems.cat_chain" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems.register_quantum_system" = { status = "waived", reason = "The quantum-system registry stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M2" }
+"cudaq_pulse.systems.transmon_lattice" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.systems.transmon_surface17" = { status = "pending", milestone = "M2" }
+
+# M3
+"cudaq_pulse.Kernel" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.Kernel.cache_clear" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.Kernel.cache_info" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.Kernel.lower" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.Kernel.runtime_parameters" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.Kernel.static_parameters" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.RoundDirection" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.Time" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.UnitWarning" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.CZ" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.Gate" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.READOUT" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.S" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.T" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.X" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.X90" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.Y" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.Y90" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.gates.Z" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.kernel" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.kernel.kernel" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ms" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ns" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.acquire" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.call" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.cosine" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.custom" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.custom_samples" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.derivative" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.drag" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.drive" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.expectation" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.gaussian" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.gaussian_square" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.get_coupling_line" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.get_drive_line" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.get_move_line" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.get_readout_line" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.move" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.probe" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.readout" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.set_frequency" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.set_phase" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.shift_frequency" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.shift_phase" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.square" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.sync" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.tanh_ramp" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wait" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wf_add" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wf_mul" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wf_neg" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wf_scale" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wf_sub" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.round_duration" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.round_period" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.s" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.us" = { status = "pending", milestone = "M3" }
+
+# M4
+"cudaq_pulse.Bits" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Capability" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.cache_info" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.lower" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.metrics" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.mlir" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.parameters" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.schedule" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.CompiledKernel.timeline" = { status = "waived", reason = "Visualization stays in Python", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.ControlSystem" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Controller" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ErrorCode" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Length" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Link" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Pass" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Problem" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.Processor" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.QuantumSystem.mlir_definitions" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.bind" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.detail" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.duration" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.generic" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.lines" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.mlir" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.program_starts" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.programs" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.rebind" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.rebind_definitions" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.rescheduled" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.schedule" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.segments" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.timeline" = { status = "waived", reason = "Visualization stays in Python", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.ScheduledKernel.timing" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.Bits" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.ClassicalDecorator" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.ClassicalFunction" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.Link" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.Pending" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.calibration.GoldenSection" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.NelderMead" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.adaptive_t1_update" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.adaptive_t1_wait" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.binary_search_phase" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.binary_search_update" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.binary_search_wait" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.count_ones" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.decay_time" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.frequency_update" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.golden_section_step" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.nelder_mead_step" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.pi_train_amplitude" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.rabi_probability" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.ramsey_detuning" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.ramsey_probability" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.ramsey_setting" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.sparse_phase" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.survival_probability" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.t1_update" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.t1_wait" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.three_point_decay" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.calibration.three_point_phase" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.external" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.function" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.loop.Estimate" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.loop.EstimateLog" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.loop.ParameterStore" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.loop.Update" = { status = "waived", reason = "Classical host libraries stay in Python", approval = "decision 10, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.classical.random_index" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.HEADER_BYTES" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.REQUEST_MAGIC" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.RESPONSE_MAGIC" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.decode_answer" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.decode_request" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.encode_answer" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.encode_request" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.native" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.classical.wire.schema" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compile" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Acquisition" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.ClassicalCall" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.CompileMetrics" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.DEFAULT_PASSES" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Detail" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.IRLevel" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Line" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.LoopTiming" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Pass" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Pulse" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.ReservedAnswer" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.ScheduledEvent" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Segment" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Timing" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.TimingBreak" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.ToneChange" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.UnsupportedInterpreterError" = { status = "waived", reason = "Python bytecode validation is specific to the Python frontend", approval = "plan \u00a71.3, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.compiler.Wait" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.compile" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.ControllerLimitError" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.CouplingLine" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.DriveLine" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.MoveLine" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.ReadoutLine" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.UpdateBus" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.controller.check" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.doctor.main" = { status = "waived", reason = "Python-specific developer or reporting tools", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.load" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.mypy_plugin.CudaqPulsePlugin" = { status = "waived", reason = "Python-specific developer or reporting tools", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.mypy_plugin.plugin" = { status = "waived", reason = "Python-specific developer or reporting tools", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.summary.summary" = { status = "waived", reason = "Python-specific developer or reporting tools", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.viz" = { status = "waived", reason = "Visualization stays in Python", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.viz.plot_schedule" = { status = "waived", reason = "Visualization stays in Python", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+"cudaq_pulse.viz.save_schedule" = { status = "waived", reason = "Visualization stays in Python", approval = "plan \u00a71.8, 2026-12-25", milestone = "M4" }
+
+# M4b
+"cudaq_pulse.NoProcessQuantumSystemError" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.NoQuantumSystemError" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.anharmonicities" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.as_dict" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.attribution" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.connectivity_graph" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.coupling" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.coupling_map" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.couplings" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.drive_amplitude_scale" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.frequency_frame" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.from_dict" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.gate" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.load" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.model" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan §1.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.physical_qudits" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.qudit" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.qudit_freq" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.readout_crosstalk" = { status = "waived", reason = "Readout crosstalk is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.replace" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.residual_zz" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.sites" = { status = "waived", reason = "Sites are outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.t1_times" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.t2_echo_times" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.t2_times" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.thermal_populations" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.transition_freq" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.true_couplings" = { status = "waived", reason = "Drift is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.true_qudits" = { status = "waived", reason = "Drift is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.zones" = { status = "waived", reason = "Zones are outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.QuantumSystemDefinitionError" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystemMismatchError" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.Qudit" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.Register" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.electronics" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.ADC" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Amplifier" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Attenuator" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Cable" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Component" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.DAC" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.DigitalLink" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Discriminator" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.FineDelay" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Input" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Line" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Memory" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Output" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Part" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Port" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.QuantumElement" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Reference" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Sequencer" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Stage" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.System" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Tones" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.Wire" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.electronics.replace" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_system" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.Amplifier" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.Coupling" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.DispersiveReadout" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.DragPulse" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.Drive" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.FluxCZ" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.MicrowaveDrive" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.Offset" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.OscillatorModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.PhysicalQudit" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.Readout" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.ReadoutCrosstalk" = { status = "waived", reason = "This system configuration stays in Python", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.ReadoutPulse" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.ResidualZZ" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.SimulationModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.TransmonModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.VirtualZ" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.cat.CatModel" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.cat.pump_fill" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.cat.two_photon_exchange" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.ConstantRate" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.Drift" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.LogWalk" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.OrnsteinUhlenbeck" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.ParameterDrift" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.RandomWalk" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.Telegraph" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.models.OscillatorModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.models.SimulationModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.models.TransmonModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.neutral_atom.FluorescenceReadout" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.neutral_atom.NeutralAtomModel" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.transmon.CZ_LAYERS" = { status = "waived", reason = "This system configuration stays in Python", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.transmon.transmon_surface17_flux_cz" = { status = "waived", reason = "This system configuration stays in Python", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.transmon_model.ChargeCoupledPair" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.transmon_model.TransmonCircuit" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.transmon_model.anchored_charge_coupling_hz" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.tuning.CouplingPoint" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.tuning.ExchangeControl" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.tuning.FluxTuning" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.tuning.Table" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+
+# M5
+"cudaq_pulse.CompiledKernel.replace_idle" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.Event" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.IdleReplacement" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.classical_report" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.controller_usage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.export_to_controller" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.export_to_emulator" = { status = "waived", reason = "Legacy controller export stays in Python", approval = "decision 8, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.exposure" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.idle_windows" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.rescheduled_for_line_delays" = { status = "waived", reason = "Line delays are outside the v1 target format", approval = "plan \u00a73.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.shot_duration" = { status = "waived", reason = "Shot timing beyond the scheduled program is waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.Backend" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.BackendError" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.BackendNotFoundError" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.GROUP" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.IncompatibleBackendError" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.available" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.get" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.of" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.register" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.unregister" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.backends.validate" = { status = "waived", reason = "Controller backend APIs stay in Python", approval = "plan \u00a71.6, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.compiler.Exposure" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.compiler.IdleWindow" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.compiler.IdleWindows" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.compiler.QuditExposure" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.ControllerUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.Event" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.ExpressionTerm" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.FORMAT" = { status = "waived", reason = "Legacy controller export stays in Python", approval = "decision 8, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.FunctionCost" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.FunctionUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.LimitExceeded" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.LinkUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.OpClass" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.OpCounts" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.OpCycles" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.ProcessorUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.Shot" = { status = "waived", reason = "Shot timing beyond the scheduled program is waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.UsageReport" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.WaveformMemoryScope" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.evaluate_expression" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.export" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.sample_waveform" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.shape_key" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.shape_known" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.unroll" = { status = "waived", reason = "Legacy controller export stays in Python", approval = "decision 8, 2026-12-25", milestone = "M5" }
+"cudaq_pulse.controller.usage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
+
+# M6
+"cudaq_pulse.BranchCoverage" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.GpuRuntimeError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.SimulationResult" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.SweepResult" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuDeviceUnavailableError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuRuntime" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuRuntimeError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuRuntimeLoadError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuSupportNotBuiltError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuDeviceUnavailableError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuRuntime" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuRuntimeError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuRuntimeLoadError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuSupportNotBuiltError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.require_gpu_runtime" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.require_gpu_runtime" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.Branch" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.BranchCoverage" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.CallRecord" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.Measurement" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.SimulationResult" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.simulate" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.simulate" = { status = "pending", milestone = "M6" }
+
+# M7
+"cudaq_pulse.classical.emulation.CallTrace" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.EmulationResult" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.InProcess" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.RealtimeChannel" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.Transport" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.UdpChannel" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.device_call_text" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.emulate" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.export" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.manifest" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }
+"cudaq_pulse.classical.emulation.serve_udp" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }

@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# All keys and kinds are refused until their Rust system reader support lands.
+# Each entry describes one Python system reader table from check-rust-parity.py.
+
+["system"]
+attribution = "refused"
+calibration = "refused"
+clock_ghz = "refused"
+control_system = "refused"
+couplings = "refused"
+format = "refused"
+frames = "refused"
+layout = "refused"
+measurement_run = "refused"
+model = "refused"
+name = "refused"
+qudits = "refused"
+readout_crosstalk = "refused"
+residual_zz = "refused"
+sites = "refused"
+written_by = "refused"
+zones = "refused"
+
+["qudit"]
+anharmonicity_hz = "refused"
+drive = "refused"
+frequency_hz = "refused"
+index = "refused"
+label = "refused"
+readout = "refused"
+t1_us = "refused"
+t2_echo_us = "refused"
+t2_star_us = "refused"
+thermal_population = "refused"
+
+["qudit_extras"]
+calibrations = "refused"
+metadata = "refused"
+site = "refused"
+
+["coupling"]
+calibrations = "refused"
+qudits = "refused"
+strength_hz = "refused"
+
+["residual_zz"]
+qudits = "refused"
+rate_hz = "refused"
+
+["control_system"]
+controllers = "refused"
+line_switch_penalty_cycles = "refused"
+links = "refused"
+max_concurrent_drives = "refused"
+max_concurrent_readouts = "refused"
+reference_clock_ghz = "refused"
+
+["link"]
+bytes_per_ns = "refused"
+controllers = "refused"
+feedback_ns = "refused"
+fixed_ns = "refused"
+per_controller = "refused"
+slot_bytes = "refused"
+slots = "refused"
+
+["controller"]
+acquisition_stop_dead_cycles = "refused"
+alignment_tolerance_cycles = "refused"
+backend = "refused"
+blocks_on_calls = "refused"
+clock_ghz = "refused"
+clock_skew_cycles = "refused"
+cycles_per_timestep = "refused"
+detector_recovery_cycles = "refused"
+detectors = "refused"
+drive_lines = "refused"
+feedback_latency_cycles = "refused"
+fine_delay_step_ns = "refused"
+instruction_cycles = "refused"
+max_amplitude = "refused"
+max_condition_readouts = "refused"
+max_fine_delay_ns = "refused"
+max_frequencies_per_line = "refused"
+max_frequency_offset_hz = "refused"
+max_instructions = "refused"
+max_line_instructions = "refused"
+max_program_duration = "refused"
+max_pulse_cycles = "refused"
+max_pulses = "refused"
+max_slew_per_ns = "refused"
+min_idle_cycles = "refused"
+min_pulse_cycles = "refused"
+model = "refused"
+move_lines = "refused"
+peer_latency_cycles = "refused"
+persistent_frames = "refused"
+processors = "refused"
+readout_lines = "refused"
+sample_rate_ghz = "refused"
+shot = "refused"
+space_updates = "refused"
+supports = "refused"
+supports_timeouts = "refused"
+update_buses = "refused"
+version = "refused"
+waveform_memory = "refused"
+waveform_memory_samples = "refused"
+
+["model_kinds"]
+cat = "refused"
+generic = "refused"
+neutral_atom = "refused"
+oscillator = "refused"
+transmon = "refused"
+
+["model.transmon"]
+levels = "refused"
+
+["model.generic"]
+levels = "refused"
+
+["model.neutral_atom"]
+c6_hz_um6 = "refused"
+
+["model.cat"]
+buffer = "refused"
+cats = "refused"
+dense_up_to = "refused"
+levels = "refused"
+photons = "refused"
+
+["model.oscillator"]
+levels = "refused"
+
+["components"]
+drive = "refused"
+readout = "refused"
+
+["component.drive"]
+drive = "refused"
+microwave = "refused"
+
+["component.readout"]
+dispersive = "refused"
+fluorescence = "refused"
+
+["qudit_gates"]
+readout = "refused"
+s = "refused"
+t = "refused"
+x = "refused"
+x90 = "refused"
+y = "refused"
+y90 = "refused"
+z = "refused"
+
+["coupling_gates"]
+cz = "refused"

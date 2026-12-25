@@ -76,6 +76,8 @@ jobs:
       # workflow-pin, release-hygiene and classical-remnant checks, and
       # zizmor offline.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+      - name: Rust parity ledger and system reader keys
+        run: uv run --no-sync python tools/check-rust-parity.py
       # pre-commit runs zizmor offline; online, it also checks that every
       # pinned commit belongs to its action's repository.
       - name: zizmor (online audits)
@@ -145,6 +147,9 @@ jobs:
         run: |
           cargo install bindgen-cli --version 0.72.1 --locked
           uv run --no-sync python ../tools/gen-rust-bindings.py --check
+      - name: Write parity summary
+        run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
+
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and
   # the runtime host tests run on the fresh tree. On a pull request a leg is

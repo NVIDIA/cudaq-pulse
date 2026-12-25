@@ -424,6 +424,25 @@ SPDX-License-Identifier: Apache-2.0
 mypy runs in strict mode against the staged package, because it needs the
 type stub that the build generates for the native extension.
 
+### Rust frontend parity
+
+Python is the reference for the frontend API and its golden tests. When a
+Python change adds a public name, add it to `rust/PARITY.toml`. A `pending`
+entry satisfies the check and requires only a TOML edit. Remove entries
+when their names leave the public API. Mark an entry `done` with its Rust
+path and parity test, then run the parity checker with `--write-symbols`
+to update the Rust compile check. Use `rust_kind = "value"` for paths to
+associated methods or constants. A `waived` entry needs a reason and
+owner approval.
+
+When a Python system reader table gains a key or kind, add it to the same
+group in `rust/systems_subset.toml`. Mark it `refused` until the Rust reader
+supports it. Run the coverage checks with Python 3.12 or newer.
+
+```bash
+python tools/check-rust-parity.py
+```
+
 ## Documentation
 
 ```bash

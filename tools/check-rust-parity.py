@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Check Rust parity coverage without importing or building cudaq-pulse."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import re
+import sys
+import tomllib
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+PACKAGE = Path("core/frontend/cudaq_pulse")
+PARITY = Path("rust/PARITY.toml")
+SYSTEMS = Path("rust/systems_subset.toml")
+RUST_SYMBOLS = Path("rust/cudaq-pulse/tests/parity_symbols.rs")
+
+_CORE_CLASSES = {
+    "_device.py": ("QuantumSystem",),
+    "compiler.py": ("ScheduledKernel",),
+    "kernel/_kernel.py": ("Kernel", "CompiledKernel"),
+}
+_AUTODOC = re.compile(
+    r"^\s*\.\.\s+(?P<directive>autofunction|autoclass|automethod|autodata|currentmodule|module)"
+    r"::\s+~?(?P<name>[\w.]+)",
+    re.MULTILINE,
+)
+_RUST_PATH = re.compile(r"(?:[a-zA-Z_]\w*::)+[a-zA-Z_]\w*")
+
+
+def parse(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def conditional_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+    for statement in body:
+        yield statement
+        if isinstance(statement, ast.If):
+            yield from conditional_statements(statement.body)
+            yield from conditional_statements(statement.orelse)
+
+
+def assigned_values(tree: ast.Module, name: str) -> list[ast.expr]:
+    values = []
+    for statement in conditional_statements(tree.body):
+        if isinstance(statement, ast.Assign):
+            if any(isinstance(t, ast.Name) and t.id == name for t in statement.targets):
+                values.append(statement.value)
+        elif isinstance(statement, (ast.AnnAssign, ast.AugAssign)):
+            target = statement.target
+            if isinstance(target, ast.Name) and target.id == name and statement.value is not None:
+                values.append(statement.value)
+    return values
+
+
+def string_sequence(node: ast.expr) -> set[str]:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return string_sequence(node.left) | string_sequence(node.right)
+    if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
+        return {string_literal(item) for item in node.elts}
+    raise ValueError(f"expected a literal sequence of names at line {node.lineno}")
+
+
+def string_literal(node: ast.expr) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    raise ValueError(f"expected a string literal at line {node.lineno}")
+
+
+def public_names(root: Path) -> set[str]:
+    names: set[str] = set()
+    for path in sorted((root / PACKAGE).rglob("*.py")):
+        parts = path.relative_to(root / PACKAGE).with_suffix("").parts
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        if any(part.startswith("_") for part in parts):
+            continue
+
+        prefix = ".".join(("cudaq_pulse", *parts))
+        tree = parse(path)
+        try:
+            for value in assigned_values(tree, "__all__"):
+                names.update(f"{prefix}.{item}" for item in string_sequence(value))
+            for statement in conditional_statements(tree.body):
+                if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                    continue
+                call = statement.value
+                func = call.func
+                if (
+                    isinstance(func, ast.Attribute)
+                    and isinstance(func.value, ast.Name)
+                    and func.value.id == "__all__"
+                ):
+                    if len(call.args) != 1 or call.keywords:
+                        raise ValueError(f"cannot enumerate __all__ at line {call.lineno}")
+                    if func.attr == "append":
+                        names.add(f"{prefix}.{string_literal(call.args[0])}")
+                    elif func.attr == "extend":
+                        names.update(f"{prefix}.{i}" for i in string_sequence(call.args[0]))
+                    else:
+                        raise ValueError(
+                            f"cannot enumerate __all__.{func.attr} at line {call.lineno}"
+                        )
+        except ValueError as error:
+            raise ValueError(f"{path.relative_to(root)}: {error}") from error
+
+    for path in sorted((root / "docs/api").glob("*.rst")):
+        module = "cudaq_pulse"
+        for match in _AUTODOC.finditer(path.read_text(encoding="utf-8")):
+            directive, name = match.group("directive", "name")
+            if directive in {"module", "currentmodule"}:
+                module = name
+                continue
+            if not name.startswith("cudaq_pulse."):
+                name = f"{module}.{name}"
+            if name.startswith("cudaq_pulse."):
+                names.add(name)
+
+    for filename, classes in _CORE_CLASSES.items():
+        exported = [name for name in classes if f"cudaq_pulse.{name}" in names]
+        if not exported:
+            continue
+        tree = parse(root / PACKAGE / filename)
+        for name in exported:
+            cls = next(
+                (
+                    item
+                    for item in tree.body
+                    if isinstance(item, ast.ClassDef) and item.name == name
+                ),
+                None,
+            )
+            if cls is None:
+                raise ValueError(f"{PACKAGE / filename}: cannot find public class {name}")
+            names.update(
+                f"cudaq_pulse.{name}.{member.name}"
+                for member in conditional_statements(cls.body)
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and not member.name.startswith("_")
+            )
+
+    # The expectation statement has a builder record before it joins ops.__all__.
+    ops = parse(root / PACKAGE / "ops/__init__.py")
+    if any(
+        isinstance(item, ast.ImportFrom)
+        and item.module == "kernel._expectation"
+        and any(alias.name == "expectation" for alias in item.names)
+        for item in ast.walk(ops)
+    ):
+        names.add("cudaq_pulse.ops.expectation")
+    return names
+
+
+def assignment(tree: ast.Module, name: str) -> ast.expr:
+    values = assigned_values(tree, name)
+    if len(values) != 1:
+        raise ValueError(f"expected one assignment to Python reader table {name}")
+    return values[0]
+
+
+def mapping(node: ast.expr) -> dict[str, ast.expr]:
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "MappingProxyType"
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        node = node.args[0]
+    if not isinstance(node, ast.Dict) or any(key is None for key in node.keys):
+        raise ValueError(f"expected a literal reader mapping at line {node.lineno}")
+    return {
+        string_literal(key): value
+        for key, value in zip(node.keys, node.values, strict=True)
+        if key is not None
+    }
+
+
+def returned_mapping(tree: ast.Module, name: str) -> dict[str, ast.expr]:
+    for item in tree.body:
+        if isinstance(item, ast.FunctionDef) and item.name == name:
+            returns = [node for node in ast.walk(item) if isinstance(node, ast.Return)]
+            if len(returns) == 1 and returns[0].value is not None:
+                return mapping(returns[0].value)
+    raise ValueError(f"expected one literal mapping returned from Python reader {name}")
+
+
+def system_tables(root: Path) -> dict[str, set[str]]:
+    device = parse(root / PACKAGE / "_device.py")
+    system = parse(root / PACKAGE / "_system.py")
+    base = parse(root / PACKAGE / "quantum_systems/base.py")
+    tables = {"system": string_sequence(assignment(device, "_CONFIG_KEYS"))}
+    for group, name in (
+        ("qudit", "_QUDIT_FIELDS"),
+        ("qudit_extras", "_QUDIT_EXTRAS"),
+        ("coupling", "_COUPLING_FIELDS"),
+        ("residual_zz", "_RESIDUAL_ZZ_FIELDS"),
+        ("control_system", "_CONTROL_KEYS"),
+        ("link", "_LINK_KEYS"),
+    ):
+        tables[group] = string_sequence(assignment(system, name))
+
+    controller = next(
+        (
+            item
+            for item in system.body
+            if isinstance(item, ast.ClassDef) and item.name == "Controller"
+        ),
+        None,
+    )
+    if controller is None:
+        raise ValueError("cannot find Python Controller fields")
+    tables["controller"] = {
+        item.target.id
+        for item in controller.body
+        if isinstance(item, ast.AnnAssign)
+        and isinstance(item.target, ast.Name)
+        and not item.target.id.startswith("_")
+        and not (
+            isinstance(item.annotation, ast.Subscript)
+            and isinstance(item.annotation.value, ast.Name)
+            and item.annotation.value.id == "ClassVar"
+        )
+    }
+
+    tables["model_kinds"] = set(returned_mapping(system, "_model_kinds"))
+    for kind, fields in mapping(assignment(system, "_MODEL_KEYS")).items():
+        tables[f"model.{kind}"] = string_sequence(fields)
+
+    components = returned_mapping(system, "_component_kinds")
+    tables["components"] = set(components)
+    for component, kinds in components.items():
+        if isinstance(kinds, ast.Name) and kinds.id == "_DRIVE_KINDS":
+            kinds = assignment(base, kinds.id)
+        tables[f"component.{component}"] = set(mapping(kinds))
+
+    tables["qudit_gates"] = string_sequence(assignment(base, "_QUDIT_GATES"))
+    tables["coupling_gates"] = string_sequence(assignment(base, "_COUPLING_GATES"))
+    return tables
+
+
+def check_systems(root: Path, data: dict[str, Any]) -> list[str]:
+    tables = system_tables(root)
+    errors = []
+    for group, expected in sorted(tables.items()):
+        entries = data.get(group, {})
+        if not isinstance(entries, dict):
+            errors.append(f'{SYSTEMS}: ["{group}"] must be a table')
+            continue
+        for key in sorted(expected - entries.keys()):
+            errors.append(
+                f'{SYSTEMS}: Python system reader key {key!r} has no entry under ["{group}"]; '
+                f'add {key} = "refused" or mark it "supported" (no Rust needed for "refused").'
+            )
+        for key in sorted(entries.keys() - expected):
+            errors.append(f"{SYSTEMS}: stale Python system reader key {group}.{key}")
+        for key in sorted(expected & entries.keys()):
+            if entries[key] not in ("supported", "refused"):
+                errors.append(f'{SYSTEMS}: {group}.{key} must be "supported" or "refused"')
+    for group in sorted(data.keys() - tables.keys()):
+        errors.append(f"{SYSTEMS}: stale Python system reader table {group}")
+    return errors
+
+
+def check_symbols(names: set[str], data: dict[str, Any]) -> list[str]:
+    errors = []
+    for name in sorted(names - data.keys()):
+        errors.append(
+            f'{name} is public and has no Rust parity entry: add [symbols."{name}"] '
+            f'with status = "pending" to {PARITY} (no Rust needed).'
+        )
+    for name in sorted(data.keys() - names):
+        errors.append(f"{PARITY}: stale Python public name {name}")
+    for name in sorted(names & data.keys()):
+        entry = data[name]
+        if not isinstance(entry, dict) or entry.get("status") not in ("pending", "done", "waived"):
+            errors.append(f'{PARITY}: {name} needs status = "pending", "done", or "waived"')
+            continue
+        if "milestone" in entry and not isinstance(entry["milestone"], str):
+            errors.append(f"{PARITY}: {name} milestone must be a string")
+        if entry["status"] == "waived" and not all(
+            isinstance(entry.get(field), str) and entry[field].strip()
+            for field in ("reason", "approval")
+        ):
+            errors.append(f"{PARITY}: {name} needs a waiver reason and owner approval")
+        if entry["status"] == "done":
+            rust_path = entry.get("rust")
+            if not isinstance(rust_path, str) or _RUST_PATH.fullmatch(rust_path) is None:
+                errors.append(f"{PARITY}: {name} needs a qualified rust path")
+            if entry.get("rust_kind", "item") not in ("item", "value"):
+                errors.append(f'{PARITY}: {name} rust_kind must be "item" or "value"')
+            if not isinstance(entry.get("test"), str) or not entry["test"].strip():
+                errors.append(f"{PARITY}: {name} needs a parity test")
+    return errors
+
+
+def render_rust_symbols(data: dict[str, Any]) -> str:
+    lines = [
+        "// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. "
+        "All rights reserved.",
+        "// SPDX-License-Identifier: Apache-2.0",
+        "",
+        "// Generated by tools/check-rust-parity.py --write-symbols.",
+    ]
+    imports = set()
+    values = set()
+    for entry in data.values():
+        if entry["status"] == "done":
+            (values if entry.get("rust_kind") == "value" else imports).add(entry["rust"])
+    if imports:
+        lines.append("")
+        lines.extend(f"pub use {path} as _;" for path in sorted(imports))
+    if values:
+        lines.extend(["", "#[test]", "fn parity_value_symbols() {"])
+        lines.extend(f"    let _ = {path};" for path in sorted(values))
+        lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def print_summary(symbols: dict[str, Any]) -> None:
+    totals: dict[str, Counter[str]] = {}
+    for entry in symbols.values():
+        milestone = entry.get("milestone", "Unscheduled")
+        totals.setdefault(milestone, Counter())[entry["status"]] += 1
+    print("## Rust parity\n")
+    print("| Milestone | Done | Pending | Waived |")
+    print("| --- | ---: | ---: | ---: |")
+    for name, counts in sorted(totals.items()):
+        print(f"| {name} | {counts['done']} | {counts['pending']} | {counts['waived']} |")
+
+
+def read_toml(path: Path) -> dict[str, Any]:
+    with path.open("rb") as file:
+        return tomllib.load(file)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--write-symbols", action="store_true", help="regenerate the Rust check")
+    parser.add_argument("--summary", action="store_true", help="print a Markdown status table")
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    try:
+        symbols = read_toml(root / PARITY).get("symbols")
+        if not isinstance(symbols, dict):
+            raise ValueError(f"{PARITY}: missing [symbols] table")
+        errors = check_symbols(public_names(root), symbols)
+        errors.extend(check_systems(root, read_toml(root / SYSTEMS)))
+        if not errors:
+            destination = root / RUST_SYMBOLS
+            expected = render_rust_symbols(symbols)
+            if args.write_symbols:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(expected, encoding="utf-8")
+            elif not destination.is_file() or destination.read_text(encoding="utf-8") != expected:
+                errors.append(f"{RUST_SYMBOLS} is out of date. Run this tool with --write-symbols.")
+    except (OSError, SyntaxError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    if args.summary:
+        print_summary(symbols)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
