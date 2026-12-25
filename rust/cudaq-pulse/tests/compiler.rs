@@ -70,13 +70,16 @@ fn compile_resolves_named_target_calibrations() {
     let kernel = Kernel::new("calibrated", &target, |builder| {
         let carrier = builder.qudit(0)?;
         builder.call(&definition, &[carrier], &[])?;
-        Ok(())
+        let amplitude = Param::<f64>::new(0, "amplitude");
+        let mut line = builder.drive_line(&carrier)?;
+        let pulse = builder.square(20, amplitude.expr())?;
+        builder.drive(&mut line, pulse)
     })
     .unwrap();
     let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
-    let scheduled = compiled.lower(&[]).unwrap();
+    let scheduled = compiled.lower(&[Argument::Float(0.125)]).unwrap();
     let events = scheduled.events(10).unwrap();
-    assert_eq!(events.root_events().len(), 1);
+    assert_eq!(events.root_events().len(), 2);
     assert!(matches!(&events.root_events()[0].kind, EventKind::Timed {
         kind, qudit: Some(0), duration_cycles: Some(40), ..
     } if kind == "drive"));

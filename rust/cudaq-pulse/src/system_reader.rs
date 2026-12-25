@@ -7,15 +7,8 @@ use super::{
     SystemError, SystemModel, derive_spectrum, frequency_value,
 };
 use cudaq_pulse_sys as sys;
-use serde::{
-    Deserialize, Deserializer,
-    de::{IgnoredAny, MapAccess, Visitor},
-};
 use serde_json::{Map, Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const BUILD_IN_PYTHON: &str =
     "build this system in Python and export its target: `python -m cudaq_pulse._target …`";
@@ -101,58 +94,6 @@ const READOUT: &[&str] = &[
 ];
 const DRIVE_GATES: &[&str] = &["x", "x90", "y", "y90"];
 const PHASE_GATES: &[&str] = &["z", "s", "t"];
-
-#[derive(Default)]
-struct LinkOrder(Vec<String>);
-
-impl<'de> Deserialize<'de> for LinkOrder {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct LinkNames;
-
-        impl<'de> Visitor<'de> for LinkNames {
-            type Value = LinkOrder;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a mapping of named classical links")
-            }
-
-            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<LinkOrder, M::Error> {
-                let mut seen = BTreeSet::new();
-                let mut names = Vec::new();
-                while let Some((name, _)) = map.next_entry::<String, IgnoredAny>()? {
-                    if seen.insert(name.clone()) {
-                        names.push(name);
-                    }
-                }
-                Ok(LinkOrder(names))
-            }
-        }
-
-        deserializer.deserialize_map(LinkNames)
-    }
-}
-
-/// Keep declaration order for file input, even when serde_json::Map sorts keys.
-pub(super) fn file_link_order(data: &[u8]) -> Option<Vec<String>> {
-    #[derive(Deserialize)]
-    struct ControlOrder {
-        #[serde(default)]
-        links: LinkOrder,
-    }
-
-    #[derive(Deserialize)]
-    struct SystemOrder {
-        control_system: Option<ControlOrder>,
-    }
-
-    Some(
-        serde_json::from_slice::<SystemOrder>(data)
-            .ok()?
-            .control_system?
-            .links
-            .0,
-    )
-}
 
 struct Connection<'a> {
     path: String,

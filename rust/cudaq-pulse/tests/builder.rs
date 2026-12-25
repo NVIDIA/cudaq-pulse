@@ -242,7 +242,7 @@ fn classical_tutorial_declares_the_specialized_decoder() -> BuildResult<()> {
     decoder.nominal_ns = 3_800.0;
     decoder.args = vec![ClassicalType::Bits(1)];
     decoder.results = vec![ClassicalType::Bits(1)];
-    assert_eq!(decoder.dispatch_key(), 2_227_868_772);
+    assert_eq!(decoder.dispatch_key()?, 2_227_868_772);
     k.declare_classical(&decoder)?;
     k.declare_classical(&decoder)?;
     check_additional("classical_calls_declaration", k);

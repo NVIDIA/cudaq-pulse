@@ -371,7 +371,8 @@ cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,
     result = derivedModule(
         handle, specializeNumericArguments(*handle.decoded.module,
                                            {real.data(), real.size()},
-                                           {integer.data(), integer.size()}));
+                                           {integer.data(), integer.size()},
+                                           !handle.decoded.kernelCalls));
   });
 }
 

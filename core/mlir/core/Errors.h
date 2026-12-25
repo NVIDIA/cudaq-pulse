@@ -10,12 +10,21 @@
 
 namespace cudaq_pulse {
 
+enum class PackedFailure {
+  WrongArgument,
+  InvalidWaveform,
+  Calibration,
+  LimitExceeded
+};
+
 /// A literal in a packed program that its op cannot take. The frontend maps
 /// the record's word offset back to the kernel line that wrote it.
 struct PackedValueError : std::invalid_argument {
-  PackedValueError(const std::string &what, size_t word)
-      : std::invalid_argument(what), word(word) {}
+  PackedValueError(const std::string &what, size_t word,
+                   PackedFailure failure = PackedFailure::WrongArgument)
+      : std::invalid_argument(what), word(word), failure(failure) {}
   size_t word;
+  PackedFailure failure;
 };
 
 /// What the exports cannot say yet.
@@ -41,6 +50,11 @@ struct ExpectationsHeld : std::runtime_error {
 /// A program the compiler refuses as written.
 struct Refused : std::runtime_error {
   using std::runtime_error::runtime_error;
+};
+
+/// The scheduled program exceeds a stated timing limit.
+struct ProgramLimitError : Refused {
+  using Refused::Refused;
 };
 
 /// What a program asks that is not available yet.

@@ -289,11 +289,7 @@ impl QuantumSystem {
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SystemError> {
         let data = fs::read(path).map_err(SystemError::Io)?;
         let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;
-        let mut result = Self::from_dict(&value)?;
-        if let Some(names) = reader::file_link_order(&data) {
-            result.link_order = names;
-        }
-        Ok(result)
+        Self::from_dict(&value)
     }
 
     fn from_registered_target(

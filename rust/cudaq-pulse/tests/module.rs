@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use cudaq_pulse::{BuildInputs, Context, Error, IrLevel, Module, ReadOptions};
+use cudaq_pulse::{BuildInputs, Context, Error, ErrorCode, IrLevel, Module, ReadOptions};
 use cudaq_pulse_sys as sys;
 use serde_json::Value;
 
@@ -87,6 +87,7 @@ fn native_error_survives_the_temporary_context_and_the_next_call() {
         panic!("expected a native packed error");
     };
     assert_eq!(error.status, sys::CQP_ERR_PACKED);
+    assert_eq!(error.error_code(), Some(ErrorCode::Calibration));
     assert_eq!(error.packed_word, Some(0));
     let message = error.message.as_deref().unwrap();
     assert!(message.contains("definitions by name"));
