@@ -33,6 +33,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`24_pipelined_calibration`](24_pipelined_calibration.rs) | Overlap Gaussian-process calibration suggestions and worker preparation with a CPU QPU stand-in |
 | [`25_precompiled_branches`](25_precompiled_branches.rs) | Prepare 15 calibration branches and check a simulated drift against Python |
 | [`28_t_state_injection`](28_t_state_injection.rs) | Herald a physical T state, calibrate two cross-resonance gates, and measure the encoded state |
+| [`29_waveform_envelopes`](29_waveform_envelopes.rs) | Sample and plot the eight compiled I/Q envelopes, with an optional SVG path |
 | [`30_control_systems_compared`](30_control_systems_compared.rs) | Compare active reset, syndrome-round timing, and idle error on five control systems |
 | [`31_pair_level_shift`](31_pair_level_shift.rs) | Compare a level-selective shift with the usual residual ZZ interaction in two qutrits |
 | [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |
@@ -65,7 +66,6 @@ cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 
 ## Python-only examples
 
-- `29_waveform_envelopes.py` plots waveform envelopes.
 - `19_classical_calls.py`, `21_calibration_protocol.py` and
   `27_realtime_decoding.py` use Python
   emulation, usage reports or CUDA-Q QEC.

@@ -113,6 +113,12 @@ def test_rust_timeline_oracle_matches_python():
     assert actual == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
+def test_rust_waveform_envelopes_oracle_matches_python():
+    from tests.parity.make_waveform_envelopes_golden import GOLDEN, fixture
+
+    assert fixture() == json.loads(GOLDEN.read_text(encoding="utf-8"))
+
+
 def test_a_schedule_list_plots_like_its_program(lowered):
     from_program = viz.plot_schedule(lowered).axes[0]
     from_list = viz.plot_schedule(list(lowered.schedule)).axes[0]

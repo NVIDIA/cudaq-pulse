@@ -218,6 +218,12 @@ test = true
 harness = false
 
 [[example]]
+name = "29_waveform_envelopes"
+path = "29_waveform_envelopes.rs"
+test = true
+harness = false
+
+[[example]]
 name = "30_control_systems_compared"
 path = "30_control_systems_compared.rs"
 test = true
