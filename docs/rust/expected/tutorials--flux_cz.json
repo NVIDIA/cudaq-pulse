@@ -9,6 +9,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "corrections": {
+      "abridged": false,
+      "gpu": false,
+      "output": "CZ error 5.8e-3, fidelity 0.9942, leakage 2.6e-4\nlargest Pauli errors: IZ 2.7e-3, ZX 5.5e-4, ZY 5.5e-4, IX 5.5e-4"
+    },
     "definition": {
       "gpu": false,
       "print_comments": []
@@ -16,6 +21,11 @@
     "imports": {
       "gpu": false,
       "print_comments": []
+    },
+    "measure": {
+      "abridged": false,
+      "gpu": false,
+      "output": "conditional phase 179.9 degrees, leakage 8.7e-4, |01> to |10> 1.2e-5\nphase gathered alone: data 116.4 degrees, auxiliary -20.2 degrees"
     },
     "new_length": {
       "abridged": false,
@@ -25,11 +35,26 @@
     "same_schedule": {
       "abridged": false,
       "gpu": false,
-      "output": "plateau 51: same schedule true\nplateau 53: same schedule true"
+      "output": "plateau 51: same schedule and density\nplateau 53: same schedule and density"
     },
     "shot": {
       "gpu": false,
       "print_comments": []
+    },
+    "sudden": {
+      "abridged": false,
+      "gpu": false,
+      "output": "ramps of one cycle: |01> to |10> 2.4e-3"
+    },
+    "sweep_park": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1-2 transition -3.000 MHz off:  200.8 degrees, leakage 1.9e-3\n1-2 transition -1.125 MHz off:  179.9 degrees, leakage 8.7e-4\n1-2 transition +1.000 MHz off:  156.4 degrees, leakage 1.3e-3"
+    },
+    "sweep_transition": {
+      "abridged": false,
+      "gpu": false,
+      "output": "transition 0.97 x amplitude:  160.1 degrees, leakage 9.3e-4\ntransition 0.99 x amplitude:  179.9 degrees, leakage 8.7e-4\ntransition 1.01 x amplitude:  199.4 degrees, leakage 8.5e-4"
     },
     "system": {
       "abridged": false,
@@ -40,6 +65,11 @@
       "abridged": false,
       "gpu": false,
       "output": "drive 8 32\ndrive 40 51\ndrive 91 2\ndrive 93 2\ndrive 95 50\ndrive 145 32\ndrive 8 32\ndrive 40 53\ndrive 93 52\ndrive 145 32\ngate length: 92.5 ns"
+    },
+    "without_decay": {
+      "abridged": false,
+      "gpu": false,
+      "output": "without decay: CZ error 4.8e-5, fidelity 0.99995"
     }
   },
   "source": "tutorials/flux_cz.rs"
