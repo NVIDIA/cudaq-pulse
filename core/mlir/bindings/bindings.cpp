@@ -201,6 +201,7 @@ using cudaq_pulse::KernelRefused;
 using cudaq_pulse::kStatedPeriodAttr;
 using cudaq_pulse::NotSupportedYet;
 using cudaq_pulse::PackedValueError;
+using cudaq_pulse::parseModule;
 using cudaq_pulse::Refused;
 using cudaq_pulse::runPipeline;
 using cudaq_pulse::runPipelineVerifyingOnce;
@@ -2161,20 +2162,6 @@ inline void throwCoupled(const cudaq_pulse::CoupledFailure &failure) {
   }
 }
 #endif
-
-/// Parse `text`, raising with the parser diagnostics on failure.
-mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
-                                              mlir::MLIRContext *ctx,
-                                              const std::string &what) {
-  DiagnosticCollector diagnostics(ctx);
-  auto module = mlir::parseSourceString<mlir::ModuleOp>(text, ctx);
-  if (!module) {
-    cudaq_pulse::requireSimulationDialect(text, ctx);
-    diagnostics.fail(what);
-  }
-  pulse::eraseOneLineSyncs(module.get(), text);
-  return module;
-}
 
 /// Whether CUDAQ_PULSE_VERIFY=1 asks for the verifications that only catch a
 /// bug of the compiler itself: of the module run_passes() leaves, which
@@ -12996,14 +12983,8 @@ public:
   /// read, run, each once, in the order the calls come.
   std::vector<std::string> held_calls(PulseModule &held) {
     heldModule(held);
-    std::vector<std::string> names;
-    llvm::StringSet<> seen;
     std::lock_guard<std::recursive_mutex> guard(*held.lock_);
-    held.module_->walk([&](pulse::CallOp call) {
-      if (seen.insert(call.getCallee()).second)
-        names.push_back(call.getCallee().str());
-    });
-    return names;
+    return cudaq_pulse::loader::heldCalls(*held.module_);
   }
   /// Whether `held`, a module read_module() read, is in the context a load
   /// of `module` would read it into now: one the pool has retired is read

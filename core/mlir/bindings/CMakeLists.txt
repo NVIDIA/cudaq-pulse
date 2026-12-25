@@ -38,16 +38,12 @@ nanobind_add_module(
   LengthInference.cpp
   Lines.cpp
   ModuleLoader.cpp
-  LoaderCoupled.cpp
   CoupledSites.cpp
   ProgramLimitError.cpp
   SegmentBoundaries.cpp
   TimingBreaks.cpp
   # The pulse-broadcast-lines pass, which registers itself (transforms/).
   $<TARGET_OBJECTS:CudaqPulseBroadcastLines>
-  # Last, so that the code before them keeps its place in the module: makeCallee
-  # and pulse-make-callees, which registers itself, and what calls makeCallee.
-  $<TARGET_OBJECTS:CudaqPulseDefinitions>
   CalibrationDefinitions.cpp
   # Last of all: cutting a program into windows (pulse-program-window), which
   # only a program too long for its controller runs.

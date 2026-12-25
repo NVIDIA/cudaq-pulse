@@ -6,7 +6,7 @@
 //===----------------------------------------------------------------------===//
 //
 // The work of loader::applyLineDelays, in the variant of the unit that
-// includes it (cudaq-pulse/Analysis/Variant.h): ModuleLoader.cpp for a
+// includes it (cudaq-pulse/Analysis/Variant.h): Loader.cpp for a
 // module without a coupling line, LoaderCoupled.cpp for one that holds one,
 // whose line delays and timing know the ops of a coupling line. Each unit
 // has its own copy. Include after cudaq-pulse/Analysis/LineDelay.h.

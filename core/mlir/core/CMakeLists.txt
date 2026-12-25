@@ -3,14 +3,18 @@
 
 find_package(Threads REQUIRED)
 add_library(CudaqPulseCore STATIC
+  CalibrationDefinitionsCore.cpp
   ContextDialects.cpp
   Contexts.cpp
   InPlacePool.cpp
+  Loader.cpp
+  LoaderCoupled.cpp
   Module.cpp
   Packed.cpp
   PackedCoupled.cpp
   PassPipeline.cpp
-  Schedule.cpp)
+  Schedule.cpp
+  $<TARGET_OBJECTS:CudaqPulseDefinitions>)
 # InPlacePool derives from an LLVM class built without RTTI.
 set_source_files_properties(InPlacePool.cpp PROPERTIES COMPILE_OPTIONS
   "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-rtti>")
@@ -38,6 +42,8 @@ target_link_libraries(CudaqPulseCore PRIVATE
   CudaqPulseQOpToCuDensityMat
   CudaqPulseCuDensityMatToLLVM
   MLIRAsmParser
+  MLIRArithDialect
+  MLIRBytecodeReader
   MLIRBytecodeWriter
   MLIRComplexDialect
   MLIRFuncDialect
