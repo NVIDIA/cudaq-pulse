@@ -241,7 +241,7 @@ typedef struct {
   cqp_classical_call_stop call;
   const cqp_classical_iq_input *iq_inputs;
   size_t iq_count;
-  /* ABI 0.20. Callers supplying this field also receive calls with a timeout. */
+  /* ABI 0.20. Also reports calls that have a timeout if provided. */
   cqp_classical_call_timing timing;
 } cqp_classical_call_iq_stop;
 
