@@ -433,9 +433,18 @@ def test_a_long_loop_that_turns_the_tone_gives_its_step(tries):
     on_q0 = drives[0]
     assert on_q0.tone_steps_rad == (pytest.approx(0.3),)
     assert not on_q0.tone_paths
-    # Run out: every round turned it.
-    _, _, phase = _on_path(on_q0, groups, (tries,))
-    assert _wrapped(phase - on_q0.phase_rad) == pytest.approx(_wrapped(0.3 * tries), abs=1e-6)
+    # Run out, and left in its last round, against the rounds as a loop
+    # that is not left: the compiler turns the tone there, not detail().
+    for k, (rounds, left) in ((tries, (tries, 0)), (tries - 1, (tries - 1, 1))):
+        values = (0.0, 0.3, 0.0, 0.0, 0)
+        truth = _drives(
+            pulse.compile(written, quantum_system=QS).lower(Q0, Q1, rounds, left, *values)
+        )[-2:]
+        rule = [_on_path(event, groups, (k,)) for event in drives]
+        for one, other in zip(sorted(rule), sorted(truth), strict=True):
+            assert one[:2] == (other[0], pytest.approx(other[1], abs=1e-3)), (k, one, other)
+            # The phases of thousands of rounds, each rounded, to 1e-6.
+            assert abs(_wrapped(one[2] - other[2])) < 1e-6, (k, one, other)
 
 
 def test_a_long_retune_lists_every_way_out_up_to_the_most():
@@ -452,6 +461,40 @@ def test_a_retune_with_more_ways_out_than_the_most_is_refused():
     )
     with pytest.raises(pulse.PulseError, match=r"differs on more than 4096 of them"):
         program.detail()
+
+
+@pulse.kernel
+def kept_then_set(a, tries: int, target: float):
+    d = get_drive_line(a)
+    r = get_readout_line(a)
+    x = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    drive(d, x)
+    sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        shift_frequency(d.tone, 1e3)
+        drive(d, x)
+        sync(d, r)
+    set_frequency(d.tone, target)
+    set_phase(d.tone, 0.25)
+    drive(d, x)
+
+
+def test_a_tone_set_anew_after_a_retune_with_more_ways_out_than_the_most_is_listed():
+    # The retune differs on more ways out than the most, but the pulse
+    # after it plays at a tone set anew, the same on every way out.
+    plain = pulse.compile(kept_then_set, quantum_system=QS).lower(Q0, 3, 0.0)
+    native = {line["line"]: line["native_frequency_hz"] for line in plain.detail().lines}
+    target = native[_after(plain)[0][0].line] + 2e6
+    program = pulse.compile(kept_then_set, quantum_system=QS).lower(Q0, _MOST_WAYS, target)
+    (last,) = _after(program)[0]
+    assert last.tone_leaves == ()
+    assert last.frequency_hz == pytest.approx(target)
+    assert last.phase_rad == pytest.approx(0.25)
 
 
 def test_two_long_loops_that_turn_the_tone_give_their_steps():

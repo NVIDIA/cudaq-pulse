@@ -6,9 +6,15 @@ written out.
 Each seed makes a program of one or two loops left at a ``break`` on a
 readout (back to back, or one in a loop written out), with turns, retunes
 and phase and frequency sets of the lines' tones and of a second tone, before
-and after the break, before and after the loops, on lines the loops drive and
-lines they do not, for one or two controllers or a plain ``Controller()``, each scheduled
-asap and alap.
+and after the break, before, between and after the loops, on lines the loops
+drive and lines they do not, for one or two controllers or a plain
+``Controller()``, each scheduled asap and alap. The second of two loops may
+hold other lines than the first; what follows the loops may be synced with
+them or not, or be nothing.
+What follows a loop that may be left starts no earlier than where the
+program knows whether it was, and what comes before it ends by the first
+point it may be left at: the rounds written out hold a sync of every line
+there, and end in one where the loop is left or runs out.
 For every way out of the loops (each loop left in each of its rounds, or run
 out), the program with those rounds written out is the truth: every pulse it
 plays must be in ``detail()``, at the start and with the tone the records say
@@ -50,8 +56,10 @@ _SETUP = """\
     d0 = get_drive_line(a)
     r0 = get_readout_line(a)
     d1 = get_drive_line(b)
+    r1 = get_readout_line(b)
     x0 = d0.get_calibration(pulse.gates.X)
     ro0 = r0.get_calibration(pulse.gates.READOUT)
+    ro1 = r1.get_calibration(pulse.gates.READOUT)
     h1 = d1.get_calibration(pulse.gates.X90)
     t12 = d0.tones[(1, 2)]
 """
@@ -62,6 +70,9 @@ _PULSES = {
     "t12": "drive(d0, x0, tone=t12)",
     "r0": "readout(r0, ro0)",
 }
+# Every line of the programs: what a loop that may be left ends in, on the
+# controllers that play its lines (on two, the first qudit's).
+_EVERY_LINE = "d0, r0, d1, r1"
 
 
 def _natives() -> dict[str, float]:
@@ -99,6 +110,12 @@ class Shape:
     final: list[str]
     loop_lines: str
     limit: bool = False
+    # Ops between the two loops.
+    between: list[str] = field(default_factory=list)
+    # Whether a sync of the first loop's lines follows the loops.
+    synced: bool = True
+    # The second loop on q1's lines alone, apart from the first's.
+    apart: bool = False
     sources: dict[Any, str] = field(default_factory=dict)
 
 
@@ -139,7 +156,7 @@ def shape(seed: int, natives: dict[str, float]) -> Shape:
         body = changes(inner, 2) + pulses([p for p in inner if p != "r0"], 2)
         r.shuffle(body)
         after.append(body)
-    return Shape(
+    out = Shape(
         seed=seed,
         system=system,
         rounds=rounds,
@@ -153,6 +170,19 @@ def shape(seed: int, natives: dict[str, float]) -> Shape:
         loop_lines="d0, r0" if system == "two" else "d0, r0, d1",
         limit=system == "one" and r.random() < 0.5,
     )
+    # Drawn last, so that the shapes above stay those of earlier seeds.
+    if loops == 2 and r.random() < 0.5:
+        out.between = changes(everywhere, 1) + pulses(everywhere, 2)
+        r.shuffle(out.between)
+    out.synced = r.random() < 0.7
+    if r.random() < 0.15:
+        out.post, out.final = [], []
+    if loops == 2 and system != "two" and r.random() < 0.3:
+        out.apart = True
+        out.before[1] = changes(("d1",), 1)
+        out.after[1] = changes(("d1",), 2) + pulses(("d1",), 1)
+        r.shuffle(out.after[1])
+    return out
 
 
 def _lines(ops: Sequence[str], indent: int) -> str:
@@ -161,7 +191,15 @@ def _lines(ops: Sequence[str], indent: int) -> str:
 
 
 def _final_sync(s: Shape) -> str:
-    return f"    sync({s.loop_lines})\n"
+    return f"    sync({s.loop_lines})\n" if s.synced else ""
+
+
+def _loop_lines(s: Shape, j: int) -> str:
+    return "d1, r1" if s.apart and j == 1 else s.loop_lines
+
+
+def _read(s: Shape, j: int) -> str:
+    return "readout(r1, ro1)" if s.apart and j == 1 else "readout(r0, ro0)"
 
 
 def kept_source(s: Shape) -> str:
@@ -169,20 +207,21 @@ def kept_source(s: Shape) -> str:
     out += f"    drive(d0, x0)\n    sync({s.loop_lines})\n"
     loops = []
     for j in range(len(s.after)):
+        lines = _loop_lines(s, j)
         loops.append(
             f"    for _ in range({s.rounds[j]}):\n"
             + _lines(s.before[j], 8)
-            + "        m = readout(r0, ro0)\n"
-            + f"        sync({s.loop_lines})\n"
+            + f"        m = {_read(s, j)}\n"
+            + f"        sync({lines})\n"
             + f"        if {s.test[j]}:\n            break\n"
             + _lines(s.after[j], 8)
-            + f"        sync({s.loop_lines})\n"
+            + f"        sync({lines})\n"
         )
     if s.nested:
         body = loops[0].replace("\n    ", "\n        ")
         out += "    for _ in range(2):\n    " + body
     else:
-        out += "".join(loops)
+        out += loops[0] + (_lines(s.between, 4) if s.between else "") + "".join(loops[1:])
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
 
 
@@ -195,13 +234,22 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
         n = s.rounds[j]
         body = s.after[0 if s.nested else j]
         before = s.before[0 if s.nested else j]
-        for _ in range(k):
+        lines, read = _loop_lines(s, j), _read(s, j)
+        # What comes before the loop ends by the first point it may be left
+        # at, and what follows it waits for where it is left.
+        every = "d0, r0" if s.system == "two" else _EVERY_LINE
+        first = f"    sync({every})\n"
+        for i in range(k):
             out += _lines(before, 4)
-            out += f"    readout(r0, ro0)\n    sync({s.loop_lines})\n"
-            out += _lines(body, 4) + f"    sync({s.loop_lines})\n"
+            out += f"    {read}\n    sync({lines})\n" + (first if i == 0 else "")
+            out += _lines(body, 4) + f"    sync({lines})\n"
         if k < n:
             out += _lines(before, 4)
-            out += f"    readout(r0, ro0)\n    sync({s.loop_lines})\n"
+            out += f"    {read}\n    sync({lines})\n"
+        if n:
+            out += first
+        if j == 0 and s.between:
+            out += _lines(s.between, 4)
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
 
 
@@ -263,6 +311,8 @@ def _labels(s: Shape, path: Sequence[int] | None) -> list[tuple[int | None, int,
             out += [(j, k, False, j) for _ in kinds(before)] + [(j, k, False, j)]
             if path is None or k < last:
                 out += [(j, k, True, j) for _ in kinds(body)]
+        if j == 0:
+            out += [(None, 0, False, 1) for _ in kinds(s.between)]
     out += [(None, 0, False, len(s.rounds)) for _ in kinds(s.post) + kinds(s.final)]
     return out
 
