@@ -30,6 +30,8 @@ fn idle(program: &Scheduled, terms: &[ResidualZZ]) -> ExampleResult<DensityResul
                 ..Default::default()
             },
             initial_state_vector: Some(&start),
+            // Resolve the anharmonic phases before subtracting the free reference.
+            dt_ns: Some(0.002),
             ..Default::default()
         },
     )?;
