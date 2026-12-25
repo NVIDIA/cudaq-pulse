@@ -35,6 +35,35 @@ jobs:
           python-version: "3.12.15"
       - run: uv sync --locked --no-default-groups --group build
       - uses: ./.github/actions/mlir-toolchain
+      - name: Install the pinned Rust toolchain
+        working-directory: rust
+        run: |
+          installer="$RUNNER_TEMP/rustup-init"
+          python3 - "$installer" <<'PY'
+          import hashlib
+          import sys
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          url = "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init"
+          expected = "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+          with urlopen(url, timeout=60) as source:
+              installer = source.read()
+          if hashlib.sha256(installer).hexdigest() != expected:
+              raise SystemExit("The pinned rustup installer checksum differs")
+          Path(sys.argv[1]).write_bytes(installer)
+          PY
+          chmod +x "$installer"
+          "$installer" -y --default-toolchain none --no-modify-path
+          cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+          version="$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$version"
+          "$cargo_bin/rustup" toolchain install "$version" --profile minimal \
+            --no-self-update --component rustfmt,clippy
+          echo "$cargo_bin" >> "$GITHUB_PATH"
+      - name: Install the pinned benchmark runner
+        working-directory: rust
+        run: cargo install iai-callgrind-runner --version 0.16.2 --locked
       - uses: ./.github/actions/ccache
         with:
           step: setup
@@ -44,20 +73,10 @@ jobs:
           uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON \
             -DCUDAQ_PULSE_BUILD_TESTS=OFF -DCUDAQ_PULSE_KEEP_SYMBOLS=ON
           uv run --no-sync cmake --build build/dev --target cudaq_pulse_c --parallel 2
-      - name: Read the Rust workspace toolchain
-        id: rust-toolchain
-        run: |
-          version="$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust/rust-toolchain.toml)"
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: ./.github/actions/ccache
         with:
-          toolchain: ${{ steps.rust-toolchain.outputs.version }}
-          cache: false
-          rustflags: ""
-      - name: Install the pinned benchmark runner
-        working-directory: rust
-        run: cargo install iai-callgrind-runner --version 0.16.2 --locked
+          step: save
+          key: rust-callgrind
       - name: Check benchmark sizes and measure instructions
         id: measure
         working-directory: rust
