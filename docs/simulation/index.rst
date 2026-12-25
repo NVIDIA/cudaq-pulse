@@ -526,7 +526,8 @@ discriminator of two outcomes is for a transmon of three levels:
        ]
    )
 
-.. rust-code:: pending
+.. rust-code:: user_guide/simulation.rs
+   :region: readout_assignment
 
 A level past the last row, or a qudit without a matrix, is reported as
 itself. Under ``readout="model"`` the state is projected on the true level,
@@ -550,7 +551,8 @@ system. Here the active reset above, whose arm follows a wrong report too:
        )
        wrong = (swept.records != swept.true_records).mean()   # about error
 
-.. rust-code:: pending
+.. rust-code:: user_guide/simulation.rs
+   :region: sweep_assignment
 
 A simulation with shots also gives each shot's IQ points and, one
 measurement at a time, the received signal they integrate. Neither is

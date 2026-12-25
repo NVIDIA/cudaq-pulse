@@ -4,7 +4,8 @@
 use cudaq_pulse::{
     CompileOptions, Kernel, Scheduled, Target, compile,
     simulation::{
-        BranchCoverage, Complex64, CpuProgramOptions, SimOptions, SimulationResult, simulate,
+        BranchCoverage, Complex64, CpuProgramOptions, ReadoutAssignment, SimOptions,
+        SimulationResult, simulate,
     },
 };
 use serde::Deserialize;
@@ -80,6 +81,57 @@ fn active_reset_follows_either_readout_path() {
             .count();
         close(branch.probability, count as f64 / 96.0);
     }
+
+    let noisy = SimOptions {
+        readout_assignments: &[ReadoutAssignment {
+            qudit: 0,
+            probabilities: &[&[0.8, 0.2], &[0.3, 0.7]],
+        }],
+        ..options
+    };
+    let exact = simulate(&scheduled, &noisy).unwrap();
+    close(exact.level_population(0, 0).unwrap(), 0.75);
+    for (branch, probability) in exact.branches.iter().zip([0.4, 0.1, 0.15, 0.35]) {
+        close(branch.probability, probability);
+    }
+    assert_eq!(exact.branches.len(), 4);
+    let correct = exact
+        .postselect(|branch| branch.levels == branch.true_levels())
+        .unwrap();
+    close(correct.acceptance, 0.75);
+    close(correct.level_population(0, 0).unwrap(), 1.0);
+    assert!(
+        correct
+            .records
+            .as_ref()
+            .is_some_and(|records| !records.is_empty())
+    );
+    assert_eq!(correct.records.as_deref(), correct.true_records());
+
+    let sampled = simulate(
+        &scheduled,
+        &SimOptions {
+            branches: BranchCoverage::Sampled,
+            ..noisy
+        },
+    )
+    .unwrap();
+    let records = sampled.records.as_ref().unwrap();
+    let true_records = sampled.true_records().unwrap();
+    assert_eq!(records.len(), 96);
+    assert_eq!(true_records.len(), records.len());
+    assert!(
+        records
+            .iter()
+            .zip(true_records)
+            .any(|(reported, actual)| reported != actual)
+    );
+    let same = records
+        .iter()
+        .zip(true_records)
+        .filter(|(reported, actual)| reported == actual)
+        .count();
+    close(sampled.level_population(0, 0).unwrap(), same as f64 / 96.0);
     assert!(
         simulate(
             &scheduled,

@@ -34,6 +34,16 @@ pub enum SimulationBackend<'a> {
     Gpu(&'a GpuRuntime),
 }
 
+/// A carrier's probability of reporting each outcome for a given true level.
+#[derive(Clone, Copy, Debug)]
+pub struct ReadoutAssignment<'a> {
+    /// Physical carrier ID.
+    pub qudit: i64,
+    /// Rows indexed by true level and columns indexed by reported outcome.
+    /// True levels beyond the last row report their own level.
+    pub probabilities: &'a [&'a [f64]],
+}
+
 /// Options for simulating a concrete schedule.
 #[derive(Clone, Copy, Default)]
 pub struct SimOptions<'a> {
@@ -55,6 +65,8 @@ pub struct SimOptions<'a> {
     pub backend: SimulationBackend<'a>,
     /// Row-major operator matrices by the expectation number recorded by the builder.
     pub expectations: &'a [(i64, &'a [Complex64])],
+    /// Assignment errors applied after projection, by physical carrier.
+    pub readout_assignments: &'a [ReadoutAssignment<'a>],
 }
 
 /// One readout occurrence in a retained loop or in the root of the program.
@@ -88,7 +100,7 @@ pub struct CallRecord {
 #[derive(Clone)]
 #[doc = include_str!("../python_links/simulation/Branch.md")]
 pub struct Branch {
-    /// One level per result measurement. A skipped readout is `-1`.
+    /// One reported outcome per result measurement. A skipped readout is `-1`.
     pub levels: Vec<i64>,
     /// Exact probability, or shot fraction when sampling the ensemble.
     pub probability: f64,
@@ -96,13 +108,22 @@ pub struct Branch {
     pub calls: Vec<CallRecord>,
     /// The operator values evaluated on this path, by expectation number.
     pub values: BTreeMap<i64, Complex64>,
+    true_levels: Vec<i64>,
     state: Arc<DensityResult>,
+}
+
+impl Branch {
+    /// The projected levels before assignment errors, in measurement order.
+    pub fn true_levels(&self) -> &[i64] {
+        &self.true_levels
+    }
 }
 
 impl fmt::Debug for Branch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Branch")
             .field("levels", &self.levels)
+            .field("true_levels", &self.true_levels)
             .field("probability", &self.probability)
             .field("calls", &self.calls)
             .field("values", &self.values)
@@ -113,6 +134,7 @@ impl fmt::Debug for Branch {
 impl PartialEq for Branch {
     fn eq(&self, other: &Self) -> bool {
         self.levels == other.levels
+            && self.true_levels == other.true_levels
             && self.probability == other.probability
             && self.calls == other.calls
             && self.values == other.values
@@ -139,6 +161,7 @@ pub struct SimulationResult {
     pub times_ns: [f64; 2],
     /// Cumulative probability of the branches retained by postselection.
     pub acceptance: f64,
+    true_records: Option<Vec<Vec<i64>>>,
 }
 
 impl SimulationResult {
@@ -191,21 +214,31 @@ impl SimulationResult {
             branches.push(branch);
         }
 
-        let records = self.records.as_ref().and_then(|records| {
-            let levels: BTreeSet<_> = branches.iter().map(|b| b.levels.as_slice()).collect();
-            let ambiguous = self
-                .branches
-                .iter()
-                .zip(&kept)
-                .any(|(branch, &keep)| !keep && levels.contains(branch.levels.as_slice()));
-            (!ambiguous).then(|| {
-                records
-                    .iter()
-                    .filter(|row| levels.contains(row.as_slice()))
-                    .cloned()
-                    .collect()
-            })
-        });
+        let selected_shots =
+            self.records
+                .as_ref()
+                .zip(self.true_records())
+                .and_then(|(records, true_records)| {
+                    let outcomes: BTreeSet<_> = branches
+                        .iter()
+                        .map(|branch| (branch.levels.as_slice(), branch.true_levels()))
+                        .collect();
+                    let ambiguous = self.branches.iter().zip(&kept).any(|(branch, &keep)| {
+                        !keep
+                            && outcomes.contains(&(branch.levels.as_slice(), branch.true_levels()))
+                    });
+                    (!ambiguous).then(|| {
+                        records
+                            .iter()
+                            .zip(true_records)
+                            .filter(|(reported, actual)| {
+                                outcomes.contains(&(reported.as_slice(), actual.as_slice()))
+                            })
+                            .map(|(reported, actual)| (reported.clone(), actual.clone()))
+                            .unzip()
+                    })
+                });
+        let (records, true_records) = selected_shots.unzip();
         Ok(Self {
             density: DensityResult { dimension, density },
             dims: self.dims.clone(),
@@ -213,14 +246,15 @@ impl SimulationResult {
             measurements: self.measurements.clone(),
             branches,
             records,
+            true_records: true_records.filter(|_| self.true_records.is_some()),
             times_ns: self.times_ns,
             acceptance: self.acceptance * accepted,
         })
     }
 
-    /// Shot outcomes before the ideal readout reports them.
+    /// Shot outcomes before assignment errors, in the same order as the reported records.
     pub fn true_records(&self) -> Option<&[Vec<i64>]> {
-        self.records.as_deref()
+        self.true_records.as_deref().or(self.records.as_deref())
     }
 
     /// Populations of one physical carrier, ordered by level.
@@ -342,7 +376,8 @@ pub fn simulate_sweep<A: AsRef<[Argument]>>(
 
 struct Path {
     entries: Vec<Vec<i64>>,
-    state: DensityResult,
+    true_levels: Vec<i64>,
+    state: Arc<DensityResult>,
     time: f64,
     probability: f64,
     shots: usize,
@@ -513,7 +548,11 @@ fn expectation(state: &DensityResult, dims: &[usize], op: &Operator<'_>) -> Comp
     value
 }
 
-fn projections(state: &DensityResult, dims: &[usize], mode: usize) -> Vec<(f64, DensityResult)> {
+fn projections(
+    state: &DensityResult,
+    dims: &[usize],
+    mode: usize,
+) -> Vec<(f64, Arc<DensityResult>)> {
     let stride: usize = dims[..mode].iter().product();
     let level = |i: usize| i / stride % dims[mode];
     (0..dims[mode])
@@ -536,13 +575,78 @@ fn projections(state: &DensityResult, dims: &[usize], mode: usize) -> Vec<(f64, 
             }
             (
                 weight,
-                DensityResult {
+                Arc::new(DensityResult {
                     dimension: state.dimension,
                     density,
-                },
+                }),
             )
         })
         .collect()
+}
+
+fn assignment_tables<'a>(
+    assignments: &[ReadoutAssignment<'a>],
+) -> Result<BTreeMap<i64, &'a [&'a [f64]]>, Error> {
+    let mut tables = BTreeMap::new();
+    for assignment in assignments {
+        if assignment.qudit < 0
+            || tables
+                .insert(assignment.qudit, assignment.probabilities)
+                .is_some()
+        {
+            return Err(invalid(
+                "readout assignment carriers must be distinct and nonnegative",
+            ));
+        }
+        let Some(first) = assignment.probabilities.first() else {
+            return Err(invalid("readout assignment needs at least one true level"));
+        };
+        for row in assignment.probabilities {
+            if row.is_empty() || row.len() != first.len() {
+                return Err(invalid(
+                    "readout assignment rows must have the same nonzero width",
+                ));
+            }
+            if row.iter().any(|value| !(0.0..=1.0).contains(value))
+                || (row.iter().sum::<f64>() - 1.0).abs() > 1e-9
+            {
+                return Err(invalid(
+                    "readout assignment rows must be probability distributions",
+                ));
+            }
+        }
+    }
+    Ok(tables)
+}
+
+struct Outcome {
+    actual: usize,
+    reported: usize,
+    probability: f64,
+}
+
+fn outcomes(projected: &[(f64, Arc<DensityResult>)], assignment: &[&[f64]]) -> Vec<Outcome> {
+    let mut outcomes = Vec::new();
+    for (actual, (weight, _)) in projected.iter().enumerate() {
+        if let Some(row) = assignment.get(actual) {
+            for (reported, probability) in row.iter().enumerate() {
+                if *probability > 0.0 {
+                    outcomes.push(Outcome {
+                        actual,
+                        reported,
+                        probability: weight * probability,
+                    });
+                }
+            }
+        } else {
+            outcomes.push(Outcome {
+                actual,
+                reported: actual,
+                probability: *weight,
+            });
+        }
+    }
+    outcomes
 }
 
 fn evolve(
@@ -581,7 +685,7 @@ fn evolve(
                 reason: "register dimension changed during evolution",
             });
         }
-        path.state = state;
+        path.state = Arc::new(state);
         path.time = end;
     }
     Ok(())
@@ -614,7 +718,7 @@ impl Sampler {
     }
 }
 
-/// Evolve a scheduled program, following ideal measurements and evaluating its expectations.
+/// Evolve a scheduled program, following measurements and evaluating its expectations.
 #[doc = include_str!("../python_links/simulate.md")]
 pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<SimulationResult, Error> {
     if !options.program.path.is_empty() {
@@ -631,6 +735,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     if options.dt_ns.is_some() && options.program.steps != 0 {
         return Err(invalid("choose dt_ns or a fixed step count"));
     }
+    let assignments = assignment_tables(options.readout_assignments)?;
     let thermal = options.program.thermal_populations;
     if thermal
         .iter()
@@ -759,7 +864,8 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     let mut leaves = Vec::new();
     let mut pending = vec![Path {
         entries: Vec::new(),
-        state: DensityResult { dimension, density },
+        true_levels: Vec::new(),
+        state: Arc::new(DensityResult { dimension, density }),
         time: times[0],
         probability: 1.0,
         shots,
@@ -789,48 +895,58 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             leaves.push(path);
             continue;
         };
-        let m = mode(options.program.modes, stop.measurement.qudit)?;
+        let carrier = stop.measurement.qudit;
+        let m = mode(options.program.modes, carrier)?;
         evolve(program, options, &mut path, stop.measurement.end_ns)?;
         seen.insert(
             Readout(stop.index, stop.iteration.clone()),
             stop.measurement,
         );
         let projected = projections(&path.state, &dims, m);
-        let mut counts = vec![0; projected.len()];
+        let outcomes = outcomes(
+            &projected,
+            assignments.get(&carrier).copied().unwrap_or(&[]),
+        );
+        let mut counts = vec![0; outcomes.len()];
         if sampled {
-            let weights: Vec<_> = projected
+            let weights: Vec<_> = outcomes
                 .iter()
-                .map(
-                    |(weight, _)| {
-                        if *weight > NEGLIGIBLE { *weight } else { 0.0 }
-                    },
-                )
+                .map(|outcome| {
+                    if outcome.probability > NEGLIGIBLE {
+                        outcome.probability
+                    } else {
+                        0.0
+                    }
+                })
                 .collect();
             for _ in 0..path.shots {
                 counts[sampler.draw(&weights)] += 1;
             }
         }
-        for (level, (weight, state)) in projected.into_iter().enumerate().rev() {
+        for (index, outcome) in outcomes.into_iter().enumerate().rev() {
             let probability = if sampled {
-                counts[level] as f64 / shots as f64
+                counts[index] as f64 / shots as f64
             } else {
-                path.probability * weight
+                path.probability * outcome.probability
             };
-            if probability <= NEGLIGIBLE || weight <= NEGLIGIBLE && sampled {
+            if probability <= NEGLIGIBLE || outcome.probability <= NEGLIGIBLE && sampled {
                 continue;
             }
             let mut entries = path.entries.clone();
             let mut entry = Vec::with_capacity(stop.iteration.len() + 2);
             entry.push(stop.index);
             entry.extend(&stop.iteration);
-            entry.push(level as i64);
+            entry.push(outcome.reported as i64);
             entries.push(entry);
+            let mut true_levels = path.true_levels.clone();
+            true_levels.push(outcome.actual as i64);
             pending.push(Path {
                 entries,
-                state,
+                true_levels,
+                state: Arc::clone(&projected[outcome.actual].1),
                 time: path.time,
                 probability,
-                shots: counts[level],
+                shots: counts[index],
                 next_expectation: path.next_expectation,
                 values: path.values.clone(),
             });
@@ -860,27 +976,30 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     for path in leaves {
         add_density(&mut density, &path.state, path.probability);
         let mut levels = vec![-1; measurements.len()];
-        for entry in path.entries {
+        let mut true_levels = vec![-1; measurements.len()];
+        for (entry, actual) in path.entries.into_iter().zip(path.true_levels) {
             let column = index[&Readout(entry[0], entry[1..entry.len() - 1].to_vec())];
             levels[column] = entry[entry.len() - 1];
+            true_levels[column] = actual;
         }
         branches.push(Branch {
             levels,
+            true_levels,
             probability: path.probability,
             calls: Vec::new(),
             values: path.values,
-            state: Arc::new(path.state),
+            state: path.state,
         });
         counts.push(path.shots);
     }
     if branches.is_empty() {
         return Err(invalid("no measurement branch retained probability"));
     }
-    let records = options.shots_count.map(|count| {
+    let shot_outcomes = options.shots_count.map(|count| {
         let mut rows = Vec::with_capacity(count);
         if sampled {
-            for (branch, shots) in branches.iter().zip(counts) {
-                rows.extend(std::iter::repeat_n(branch.levels.clone(), shots));
+            for (branch, shots) in counts.into_iter().enumerate() {
+                rows.extend(std::iter::repeat_n(branch, shots));
             }
             for i in (1..rows.len()).rev() {
                 let j = (sampler.unit() * (i + 1) as f64) as usize;
@@ -888,10 +1007,24 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             }
         } else {
             let probabilities: Vec<_> = branches.iter().map(|branch| branch.probability).collect();
-            rows.extend((0..count).map(|_| branches[sampler.draw(&probabilities)].levels.clone()));
+            rows.extend((0..count).map(|_| sampler.draw(&probabilities)));
         }
         rows
     });
+    let records = shot_outcomes.as_ref().map(|outcomes| {
+        outcomes
+            .iter()
+            .map(|&index| branches[index].levels.clone())
+            .collect()
+    });
+    let true_records = shot_outcomes
+        .filter(|_| !assignments.is_empty())
+        .map(|outcomes| {
+            outcomes
+                .into_iter()
+                .map(|index| branches[index].true_levels.clone())
+                .collect()
+        });
     Ok(SimulationResult {
         density: DensityResult { dimension, density },
         dims,
@@ -899,6 +1032,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         measurements,
         branches,
         records,
+        true_records,
         times_ns: times,
         acceptance: 1.0,
     })

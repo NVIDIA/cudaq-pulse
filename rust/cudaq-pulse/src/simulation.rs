@@ -16,8 +16,8 @@ use crate::{
 mod ensemble;
 
 pub use ensemble::{
-    Branch, BranchCoverage, CallRecord, Measurement, SimOptions, SimulationBackend,
-    SimulationResult, SweepResult, simulate, simulate_sweep,
+    Branch, BranchCoverage, CallRecord, Measurement, ReadoutAssignment, SimOptions,
+    SimulationBackend, SimulationResult, SweepResult, simulate, simulate_sweep,
 };
 
 /// A complex-valued element of a density matrix or operator.

@@ -5,7 +5,9 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, IrLevel, Kernel, NS, Param, Target, compile,
-    simulation::{Complex64, CpuProgramOptions, SimOptions, simulate, simulate_sweep},
+    simulation::{
+        Complex64, CpuProgramOptions, ReadoutAssignment, SimOptions, simulate, simulate_sweep,
+    },
 };
 
 // [docs:rabi]
@@ -73,6 +75,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(result.branches.len(), 2);
     assert_eq!(result.records.as_ref().unwrap().len(), 1000);
     // [/docs:active_reset]
+
+    // [docs:readout_assignment]
+    docs_snippets::region("readout_assignment"); // docs:hide
+    let two_outcomes = ReadoutAssignment {
+        qudit: 0,
+        probabilities: &[&[0.98, 0.02], &[0.10, 0.90], &[0.25, 0.75]],
+    };
+    // [/docs:readout_assignment]
+    let result_with_assignment = simulate(
+        &scheduled,
+        &SimOptions {
+            readout_assignments: &[two_outcomes],
+            ..reset_options
+        },
+    )?;
+    assert!(
+        result_with_assignment
+            .branches
+            .iter()
+            .all(|branch| branch.levels[0] < 2)
+    );
+
+    // [docs:sweep_assignment]
+    docs_snippets::region("sweep_assignment"); // docs:hide
+    for error in [0.0, 0.01, 0.05] {
+        let matrix: &[&[f64]] = &[&[1.0 - error, error], &[error, 1.0 - error]];
+        let swept = simulate(
+            &scheduled,
+            &SimOptions {
+                readout_assignments: &[ReadoutAssignment {
+                    qudit: 0,
+                    probabilities: matrix,
+                }],
+                ..reset_options
+            },
+        )?;
+        let reported = swept.records.as_ref().expect("shots were requested");
+        let actual = swept.true_records().expect("shots were requested");
+        let wrong = reported
+            .iter()
+            .zip(actual)
+            .filter(|(report, truth)| report != truth)
+            .count();
+        let fraction = wrong as f64 / reported.len() as f64;
+        assert!((fraction - error).abs() < 0.02);
+    }
+    // [/docs:sweep_assignment]
 
     // [docs:postselect]
     docs_snippets::region("postselect"); // docs:hide

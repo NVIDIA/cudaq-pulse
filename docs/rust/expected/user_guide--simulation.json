@@ -43,6 +43,14 @@
     "rabi": {
       "gpu": false,
       "print_comments": []
+    },
+    "readout_assignment": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sweep_assignment": {
+      "gpu": false,
+      "print_comments": []
     }
   },
   "source": "user_guide/simulation.rs"
