@@ -895,7 +895,8 @@ Both are checked against the description when they compile:
        except ControllerLimitError as error:
            show(error)
 
-.. rust-code:: pending
+.. rust-code:: tutorials/isa_limits.rs
+   :region: memory_checks
 
 .. code-block:: text
    :class: output
@@ -907,22 +908,14 @@ Both are checked against the description when they compile:
 
 .. lang-only:: rust
 
-   The Rust controller check reports the same two violations on concrete
-   schedules. An automatic refusal during lowering would require applying
-   the attached memory and tone limits at that entry point.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:memory_checks]
-      :end-before: // [/docs:memory_checks]
-      :dedent: 4
+   Both programs use the first controller's drive line. The native check
+   applies that controller's limits to the concrete schedule during lowering.
 
 What to notice:
 
 - Thirty widths overflow the channel's 1,024 samples.
 - Three frequencies overflow its two oscillator settings.
-- Python checks both during compilation. Rust can inspect both before upload
-  with ``Scheduled::check_limits``.
+- Both checks run before the program reaches the controller.
 
 Here are the three programs against the channel's memories:
 

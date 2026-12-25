@@ -8,6 +8,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use crate::module::TargetMemoryLimits;
 use crate::{
     BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, LoadOptions, LoadValue,
     LoadedArgumentKind, Module, NumericType, PackedParameter, ParameterInfo, ReadOptions,
@@ -442,7 +443,11 @@ pub fn load(
     module
         .run_passes(&["pulse-verify"])
         .map_err(|error| load_compilation_error(error, ErrorCode::Other))?;
-    module.check_program_limits(schedule.readout_latency)?;
+    check_schedule(
+        &module,
+        schedule.readout_latency,
+        TargetMemoryLimits::for_target(target).as_ref(),
+    )?;
     let metrics = CompileMetrics {
         // A retained loop occupies one record followed by its body in this view.
         op_count: module.events(-1)?.root_events().len(),
@@ -492,7 +497,20 @@ pub struct CompiledKernel {
     runtime_qudits: Option<RuntimeQudits>,
     metrics: CompileMetrics,
     check_program_limits: bool,
+    memory_limits: Option<TargetMemoryLimits>,
     cache: Mutex<SpecializationCache>,
+}
+
+fn check_schedule(
+    module: &Module,
+    readout_latency: i64,
+    limits: Option<&TargetMemoryLimits>,
+) -> Result<(), Error> {
+    module.check_program_limits(readout_latency)?;
+    if let Some(limits) = limits {
+        limits.check(module)?;
+    }
+    Ok(())
 }
 
 fn optimize_and_schedule(
@@ -500,13 +518,14 @@ fn optimize_and_schedule(
     passes: &[&str],
     schedule: &ScheduleOptions<'_>,
     checks: bool,
+    memory_limits: Option<&TargetMemoryLimits>,
 ) -> Result<(), Error> {
     if !passes.is_empty() {
         module.run_passes(passes)?;
     }
     module.schedule(schedule)?;
     if checks {
-        module.check_program_limits(schedule.readout_latency)?;
+        check_schedule(module, schedule.readout_latency, memory_limits)?;
     }
     Ok(())
 }
@@ -583,8 +602,18 @@ pub fn compile(
         drive_frequencies_hz: kernel.target.qudit_frequencies_hz().to_vec(),
         readout_frequencies_hz: kernel.target.readout_frequencies_hz().to_vec(),
     });
+    let memory_limits = options
+        .check_program_limits
+        .then(|| TargetMemoryLimits::for_target(kernel.target))
+        .flatten();
     if parameters.is_empty() && runtime_qudits.is_none() {
-        optimize_and_schedule(&module, &passes, &schedule, options.check_program_limits)?;
+        optimize_and_schedule(
+            &module,
+            &passes,
+            &schedule,
+            options.check_program_limits,
+            memory_limits.as_ref(),
+        )?;
     }
     let metrics = CompileMetrics {
         op_count: kernel.op_count,
@@ -600,6 +629,7 @@ pub fn compile(
         runtime_qudits,
         metrics,
         check_program_limits: options.check_program_limits,
+        memory_limits,
         cache: Mutex::default(),
     })
 }
@@ -730,6 +760,7 @@ impl CompiledKernel {
                 &self.passes,
                 &self.schedule,
                 self.check_program_limits,
+                self.memory_limits.as_ref(),
             )?;
             cache.misses = cache.misses.saturating_add(1);
             if cache.calls.len() == CACHE_CAPACITY {

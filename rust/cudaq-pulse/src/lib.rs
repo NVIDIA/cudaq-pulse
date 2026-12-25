@@ -104,6 +104,8 @@ pub enum Error {
     Native(NativeError),
     /// A native diagnostic reported at a frontend compilation boundary.
     Compilation { error: NativeError, code: ErrorCode },
+    /// Limit violations reported while checking a scheduled program.
+    ControllerLimit { violations: Vec<String> },
     /// A string passed to the C API contains an interior NUL byte.
     InteriorNul {
         argument: &'static str,
@@ -135,6 +137,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Native(error) | Self::Compilation { error, .. } => error.fmt(f),
+            Self::ControllerLimit { violations } => f.write_str(&violations.join("\n")),
             Self::InteriorNul { argument, position } => {
                 write!(f, "{argument} contains a NUL byte at offset {position}")
             }
@@ -166,6 +169,7 @@ impl Error {
         match self {
             Self::Native(error) => error.kind(),
             Self::Compilation { .. } => ErrorKind::Compilation,
+            Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
             Self::InteriorNul { .. }
             | Self::InvalidWireInput(_)
             | Self::InvalidLoadInput(_)
@@ -181,6 +185,7 @@ impl Error {
         match self {
             Self::Native(error) => error.error_code(),
             Self::Compilation { code, .. } => Some(*code),
+            Self::ControllerLimit { .. } => Some(ErrorCode::LimitExceeded),
             _ => None,
         }
         .filter(|code| *code != ErrorCode::None)

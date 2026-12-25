@@ -429,24 +429,20 @@ fn main() -> ExampleResult {
     docs_snippets::region("widths"); // docs:hide
     docs_snippets::region("hops"); // docs:hide
     // [docs:memory_checks]
-    let limits = ControllerLimits {
-        waveform_samples: first["waveform_memory_samples"].as_i64(),
-        max_frequencies_per_line: first["max_frequencies_per_line"].as_i64(),
-        ..Default::default()
-    };
-    for (kernel, expected) in [
-        (
-            widths(&single)?,
-            "line 0: its waveforms take 1200 samples; the controller's waveform memory holds 1024",
-        ),
-        (
-            hops(&single)?,
-            "line 0: 3 tone frequencies; the controller holds 2 per line",
-        ),
-    ] {
-        let scheduled = lower(&kernel)?;
-        let report = scheduled.check_limits(&limits)?;
-        assert_eq!(report.violations, [expected]);
+    docs_snippets::region("memory_checks"); // docs:hide
+    for kernel in [widths(&qpu)?, hops(&qpu)?] {
+        let error = lower(&kernel).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ControllerLimit);
+        let CompileError::Native {
+            error: Error::ControllerLimit { violations },
+            ..
+        } = error
+        else {
+            return Err(error.into());
+        };
+        for violation in &violations {
+            show(violation);
+        }
     }
     // [/docs:memory_checks]
     Ok(())

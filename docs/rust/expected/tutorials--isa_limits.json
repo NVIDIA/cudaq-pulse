@@ -38,6 +38,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "memory_checks": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers[0] (toy.sequencer): line 0: its waveforms take 1200\nsamples; the controller's waveform memory holds 1024\ncontrollers[0] (toy.sequencer): line 0: 3 tone frequencies; the\ncontroller holds 2 per line"
+    },
     "setup": {
       "abridged": false,
       "gpu": false,

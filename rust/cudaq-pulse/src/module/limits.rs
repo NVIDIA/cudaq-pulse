@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{mem, ptr, str};
+use std::{collections::BTreeMap, mem, ptr, str};
 
 use cudaq_pulse_sys as sys;
 
 use super::{Buffer, Module, c_string, check_status, string_pointers};
-use crate::Error;
+use crate::{Error, Target};
 
 /// Limits of a controller, in program cycles unless otherwise specified.
 #[derive(Clone, Copy, Debug)]
@@ -66,6 +66,109 @@ pub struct ControllerLimitReport {
     pub violations: Vec<String>,
     pub unresolved: Vec<String>,
     pub needs_summary: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct TargetMemoryLimits {
+    controllers: Vec<Option<(String, ControllerLimits<'static>)>>,
+    owners: BTreeMap<(bool, i64), usize>,
+}
+
+impl TargetMemoryLimits {
+    pub(crate) fn for_target(target: &Target) -> Option<Self> {
+        let control = target.export_control_system();
+        let controllers = control["controllers"]
+            .as_array()?
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let limits = &row["limits"];
+                let waveform_samples = limits["waveform_memory_samples"].as_i64();
+                let max_frequencies_per_line = limits["max_frequencies_per_line"].as_i64();
+                if waveform_samples.is_none() && max_frequencies_per_line.is_none() {
+                    return None;
+                }
+                let samples_per_cycle = match row["sample_rate"].as_array() {
+                    Some(ratio) => [ratio.first()?.as_i64()?, ratio.get(1)?.as_i64()?],
+                    None => [1, 1],
+                };
+                let label = row["name"]
+                    .as_str()
+                    .map_or_else(|| format!("controllers[{index}]"), str::to_owned);
+                Some((
+                    label,
+                    ControllerLimits {
+                        samples_per_cycle,
+                        waveform_samples,
+                        max_frequencies_per_line,
+                        shared_waveform_memory: limits["waveform_memory"] == "shared",
+                        ..ControllerLimits::default()
+                    },
+                ))
+            })
+            .collect::<Vec<_>>();
+        if controllers.iter().all(Option::is_none) {
+            return None;
+        }
+
+        let owners = control["line_owners"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                let readout = match row["role"].as_str()? {
+                    "drive" => false,
+                    "readout" => true,
+                    _ => return None,
+                };
+                let carrier = row["qudit"].as_i64()?;
+                let owner = usize::try_from(row["controller"].as_i64()?).ok()?;
+                Some(((readout, carrier), owner))
+            })
+            .collect();
+        Some(Self {
+            controllers,
+            owners,
+        })
+    }
+
+    pub(crate) fn check(&self, module: &Module) -> Result<(), Error> {
+        let controller = if self.controllers.len() == 1 {
+            self.controllers[0].as_ref()
+        } else {
+            // The native check takes one controller's limits. A target may
+            // have several controllers while using only one of them here.
+            let mut owner = None;
+            for line in module.timing()?.lines {
+                let readout = match line.role.as_str() {
+                    "drive" => false,
+                    "readout" => true,
+                    _ => return Ok(()),
+                };
+                let Some(line_owner) = line.qudit.and_then(|id| self.owners.get(&(readout, id)))
+                else {
+                    return Ok(());
+                };
+                if owner.is_some_and(|owner| owner != *line_owner) {
+                    return Ok(());
+                }
+                owner = Some(*line_owner);
+            }
+            owner.and_then(|owner| self.controllers.get(owner)?.as_ref())
+        };
+        if let Some((name, limits)) = controller {
+            let report = module.check_controller(limits)?;
+            if !report.violations.is_empty() {
+                let violations = report
+                    .violations
+                    .into_iter()
+                    .map(|violation| format!("{name}: {violation}"))
+                    .collect();
+                return Err(Error::ControllerLimit { violations });
+            }
+        }
+        Ok(())
+    }
 }
 
 fn detector_values(entries: &[(i64, i64)]) -> Vec<sys::cqp_qudit_limit> {
