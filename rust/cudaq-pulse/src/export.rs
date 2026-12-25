@@ -143,6 +143,7 @@ pub enum EventKind {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+#[doc = include_str!("python_links/export/ControllerEvent.md")]
 pub struct ControllerEvent {
     pub kind: EventKind,
     pub line: Option<usize>,

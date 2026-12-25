@@ -44,11 +44,13 @@ pub struct ShapeKey {
 }
 
 /// Calculate a shape key when the waveform's shape is known before execution.
+#[doc = include_str!("../python_links/export/shape_key.md")]
 pub fn shape_key(node: Option<&Waveform>) -> Option<ShapeKey> {
     key(node?, false)
 }
 
 /// Whether the waveform has a shape known before execution.
+#[doc = include_str!("../python_links/export/shape_known.md")]
 pub fn shape_known(node: Option<&Waveform>) -> bool {
     shape_key(node).is_some()
 }
@@ -213,6 +215,7 @@ fn f64_span(values: &[f64]) -> sys::cqp_span_f64 {
 }
 
 /// Sample the specified duration at `rate_num` samples every `rate_den` cycles.
+#[doc = include_str!("../python_links/export/sample_waveform.md")]
 pub fn sample_waveform(
     waveform: &Waveform,
     duration_cycles: i64,

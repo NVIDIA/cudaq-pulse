@@ -71,6 +71,16 @@ void cudaq_pulse::capi::applySimulationOptions(
         mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64),
                                static_cast<int64_t>(opts.step_count)));
   }
+  if (opts.size >= sizeof(opts) && opts.thermal_populations.size) {
+    auto populations =
+        input(opts.thermal_populations.data, opts.thermal_populations.size);
+    for (double population : populations)
+      if (!(population >= 0.0 && population <= 1.0))
+        throw InvalidValue("simulation thermal populations must be in [0, 1]");
+    program->setAttr("pulse.thermal_populations",
+                     mlir::DenseF64ArrayAttr::get(
+                         context, {populations.data(), populations.size()}));
+  }
   if (opts.level_counts.size || opts.anharmonicity_hz.size || opts.t1_ns.size ||
       opts.t2_ns.size || opts.drive_scale_rad_per_ns.size) {
     auto system = program->getAttrOfType<pulse::QuantumSystemAttr>(
@@ -99,7 +109,7 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
   return capi::protect([&] {
     if (!module || !options || !result || !dimension)
       throw InvalidValue("CPU simulation needs its module, options and result");
-    if (options->size < sizeof(*options) ||
+    if (options->size < capi::simulationOptionsRequiredSize ||
         options->version != CQP_CPU_SIMULATION_VERSION)
       throw capi::AbiError("unsupported CPU program simulation input layout");
     if (options->initial_density.size >

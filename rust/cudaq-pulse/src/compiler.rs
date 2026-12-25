@@ -207,6 +207,7 @@ impl Scheduled {
     }
 
     /// Write canonical controller /2 bytes for this concrete program.
+    #[doc = include_str!("python_links/Scheduled/export_v2.md")]
     pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
         self.module
             .export_with_schedule(options, self.schedule_policy)

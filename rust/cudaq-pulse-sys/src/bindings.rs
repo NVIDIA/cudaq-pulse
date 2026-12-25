@@ -361,6 +361,7 @@ pub struct cqp_cpu_program_options {
     pub path_count: usize,
     pub step_count: usize,
     pub initial_density: cqp_span_complex_f64,
+    pub thermal_populations: cqp_span_f64,
 }
 unsafe extern "C" {
     pub fn cqp_module_simulate_cpu(

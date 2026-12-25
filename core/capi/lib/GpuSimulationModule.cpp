@@ -142,7 +142,7 @@ cqp_status cqp_module_simulate_gpu(cqp_gpu_runtime runtime, cqp_module module,
     *dimension = 0;
     if (!runtime || !module || !options)
       throw InvalidValue("GPU simulation needs a runtime, module and options");
-    if (options->size < sizeof(*options) ||
+    if (options->size < capi::simulationOptionsRequiredSize ||
         options->version != CQP_CPU_SIMULATION_VERSION)
       throw capi::AbiError("unsupported GPU program simulation input layout");
     runtime->checkProcess();

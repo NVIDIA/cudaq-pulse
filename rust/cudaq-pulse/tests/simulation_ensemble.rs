@@ -91,6 +91,50 @@ fn close(actual: f64, expected: f64) {
 }
 
 #[test]
+fn relaxation_preserves_the_thermal_state() {
+    let fixture: Fixture = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/parity/simulation_ensemble.json"
+    )))
+    .unwrap();
+    let target = Target::from_json(fixture.target.to_string()).unwrap();
+    let kernel = Kernel::new("thermal_wait", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        builder.wait(&mut drive, 200)
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    let scheduled = compiled.lower(&[]).unwrap();
+    let equilibrium = CpuProgramOptions {
+        modes: &[0],
+        level_counts: &[2],
+        t1_ns: &[80.0],
+        t2_ns: &[120.0],
+        thermal_populations: &[0.2],
+        ..CpuProgramOptions::default()
+    };
+    let options = SimOptions {
+        program: equilibrium,
+        dt_ns: Some(0.25),
+        ..SimOptions::default()
+    };
+    let result = simulate(&scheduled, &options).unwrap();
+    close(result.level_population(0, 1).unwrap(), 0.2);
+    let mut excited = [Complex64::default(); 4];
+    excited[3].real = 1.0;
+    let program = CpuProgramOptions {
+        initial_density: &excited,
+        ..equilibrium
+    };
+    let result = simulate(&scheduled, &SimOptions { program, ..options }).unwrap();
+    close(
+        result.level_population(0, 1).unwrap(),
+        0.2 + 0.8 * (-100.0_f64 / 80.0).exp(),
+    );
+}
+
+#[test]
 fn expectation_stops_and_readout_match_the_python_ensemble() {
     let fixture: Fixture = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

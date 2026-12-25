@@ -87,6 +87,8 @@ typedef struct {
   size_t step_count;
   /* Omit for the ground-state density matrix. */
   cqp_span_complex_f64 initial_density;
+  /* Optional equilibrium excited-state probabilities by physical ID. */
+  cqp_span_f64 thermal_populations;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.

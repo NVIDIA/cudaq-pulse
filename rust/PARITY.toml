@@ -319,11 +319,11 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 
 # M5
 "cudaq_pulse.CompiledKernel.replace_idle" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
-"cudaq_pulse.Event" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.Event" = { status = "done", rust = "cudaq_pulse::export::ControllerEvent", test = "rust/cudaq-pulse/tests/export.rs::target_controller_and_classical_metadata_match_python", milestone = "M5" }
 "cudaq_pulse.IdleReplacement" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.ScheduledKernel.classical_report" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.ScheduledKernel.controller_usage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
-"cudaq_pulse.ScheduledKernel.export_to_controller" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.ScheduledKernel.export_to_controller" = { status = "done", rust = "cudaq_pulse::Scheduled::export_v2", rust_kind = "value", test = "rust/cudaq-pulse/tests/compiler.rs::one_compiled_kernel_places_and_exports_runtime_qudits", milestone = "M5" }
 "cudaq_pulse.ScheduledKernel.export_to_emulator" = { status = "waived", reason = "Legacy controller export stays in Python", approval = "decision 8, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.ScheduledKernel.exposure" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.ScheduledKernel.idle_windows" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
@@ -346,8 +346,8 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.compiler.IdleWindows" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.compiler.QuditExposure" = { status = "waived", reason = "Idle replacement and exposure reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.ControllerUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
-"cudaq_pulse.controller.Event" = { status = "pending", milestone = "M5" }
-"cudaq_pulse.controller.ExpressionTerm" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.Event" = { status = "done", rust = "cudaq_pulse::export::ControllerEvent", test = "rust/cudaq-pulse/tests/export.rs::target_controller_and_classical_metadata_match_python", milestone = "M5" }
+"cudaq_pulse.controller.ExpressionTerm" = { status = "done", rust = "cudaq_pulse::export::ExpressionTerm", test = "rust/cudaq-pulse/tests/export.rs::expression_reuses_terms_and_accepts_readouts_and_answers", milestone = "M5" }
 "cudaq_pulse.controller.FORMAT" = { status = "waived", reason = "Legacy controller export stays in Python", approval = "decision 8, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.FunctionCost" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.FunctionUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
@@ -360,19 +360,19 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.controller.Shot" = { status = "waived", reason = "Shot timing beyond the scheduled program is waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.UsageReport" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.WaveformMemoryScope" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
-"cudaq_pulse.controller.evaluate_expression" = { status = "pending", milestone = "M5" }
-"cudaq_pulse.controller.export" = { status = "pending", milestone = "M5" }
-"cudaq_pulse.controller.sample_waveform" = { status = "pending", milestone = "M5" }
-"cudaq_pulse.controller.shape_key" = { status = "pending", milestone = "M5" }
-"cudaq_pulse.controller.shape_known" = { status = "pending", milestone = "M5" }
+"cudaq_pulse.controller.evaluate_expression" = { status = "done", rust = "cudaq_pulse::export::evaluate_expression", test = "rust/cudaq-pulse/tests/export.rs::expression_reuses_terms_and_accepts_readouts_and_answers", milestone = "M5" }
+"cudaq_pulse.controller.export" = { status = "done", rust = "cudaq_pulse::Scheduled::export_v2", rust_kind = "value", test = "rust/cudaq-pulse/tests/compiler.rs::one_compiled_kernel_places_and_exports_runtime_qudits", milestone = "M5" }
+"cudaq_pulse.controller.sample_waveform" = { status = "done", rust = "cudaq_pulse::export::sample_waveform", test = "rust/cudaq-pulse/tests/export.rs::native_sampling_matches_python_quadratures", milestone = "M5" }
+"cudaq_pulse.controller.shape_key" = { status = "done", rust = "cudaq_pulse::export::shape_key", test = "rust/cudaq-pulse/tests/export.rs::native_sampling_matches_python_quadratures", milestone = "M5" }
+"cudaq_pulse.controller.shape_known" = { status = "done", rust = "cudaq_pulse::export::shape_known", test = "rust/cudaq-pulse/tests/export.rs::native_sampling_matches_python_quadratures", milestone = "M5" }
 "cudaq_pulse.controller.unroll" = { status = "waived", reason = "Legacy controller export stays in Python", approval = "decision 8, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.usage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 
 # M6
-"cudaq_pulse.BranchCoverage" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.BranchCoverage" = { status = "done", rust = "cudaq_pulse::simulation::BranchCoverage", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::active_reset_follows_either_readout_path", milestone = "M6" }
 "cudaq_pulse.GpuRuntimeError" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.SimulationResult" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.SweepResult" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.SimulationResult" = { status = "done", rust = "cudaq_pulse::SimulationResult", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::expectation_stops_and_readout_match_the_python_ensemble", milestone = "M6" }
+"cudaq_pulse.SweepResult" = { status = "done", rust = "cudaq_pulse::SweepResult", test = "examples/rust/01_single_qubit_rabi.rs::main", milestone = "M6" }
 "cudaq_pulse.runtime.GpuDeviceUnavailableError" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.GpuRuntime" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.GpuRuntimeError" = { status = "pending", milestone = "M6" }
@@ -385,13 +385,13 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.runtime.gpu.GpuSupportNotBuiltError" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.gpu.require_gpu_runtime" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.require_gpu_runtime" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.simulate.Branch" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.simulate.BranchCoverage" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.Branch" = { status = "done", rust = "cudaq_pulse::simulation::Branch", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::active_reset_follows_either_readout_path", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.BranchCoverage" = { status = "done", rust = "cudaq_pulse::simulation::BranchCoverage", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::active_reset_follows_either_readout_path", milestone = "M6" }
 "cudaq_pulse.runtime.simulate.CallRecord" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.simulate.Measurement" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.simulate.SimulationResult" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.simulate.simulate" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.simulate" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.Measurement" = { status = "done", rust = "cudaq_pulse::simulation::Measurement", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::expectation_stops_and_readout_match_the_python_ensemble", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.SimulationResult" = { status = "done", rust = "cudaq_pulse::SimulationResult", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::expectation_stops_and_readout_match_the_python_ensemble", milestone = "M6" }
+"cudaq_pulse.runtime.simulate.simulate" = { status = "done", rust = "cudaq_pulse::simulate", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::expectation_stops_and_readout_match_the_python_ensemble", milestone = "M6" }
+"cudaq_pulse.simulate" = { status = "done", rust = "cudaq_pulse::simulate", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::expectation_stops_and_readout_match_the_python_ensemble", milestone = "M6" }
 
 # M7
 "cudaq_pulse.classical.emulation.CallTrace" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7" }

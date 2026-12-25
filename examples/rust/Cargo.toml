@@ -32,6 +32,12 @@ test = true
 harness = false
 
 [[example]]
+name = "03_t1_t2_dissipator"
+path = "03_t1_t2_dissipator.rs"
+test = true
+harness = false
+
+[[example]]
 name = "04_hahn_echo"
 path = "04_hahn_echo.rs"
 test = true

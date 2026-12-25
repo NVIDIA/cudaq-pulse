@@ -5,7 +5,7 @@
 
 use cudaq_pulse::{
     Argument, CompileOptions, Kernel, NS, Param, SimOptions, Target, compile, simulate_sweep,
-    simulation::{Complex64, CpuProgramOptions},
+    simulation::CpuProgramOptions,
 };
 use cudaq_pulse_examples::{ExampleResult, transmon_target};
 
@@ -33,17 +33,13 @@ fn main() -> ExampleResult {
     let compiled = compile(&kernel, &CompileOptions::default())?;
 
     let amplitudes = [0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12];
-    // Three-level density with the transmon's 2.1% excited-state population.
-    let mut initial = [Complex64::default(); 9];
-    initial[0].real = 0.979;
-    initial[4].real = 0.021;
     let program = CpuProgramOptions {
         modes: &[0],
         level_counts: &[3],
         anharmonicity_hz: &[-184.0e6],
         t1_ns: &[29_100.0],
         t2_ns: &[35_000.0],
-        initial_density: &initial,
+        thermal_populations: &[0.021],
         ..Default::default()
     };
     let sweep = simulate_sweep(

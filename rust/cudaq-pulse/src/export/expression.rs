@@ -105,6 +105,7 @@ pub enum ExpressionOp {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+#[doc = include_str!("../python_links/export/ExpressionTerm.md")]
 pub struct ExpressionTerm {
     pub op: ExpressionOp,
     #[serde(rename = "type")]
@@ -189,6 +190,7 @@ impl fmt::Display for ExpressionError {
 impl std::error::Error for ExpressionError {}
 
 /// Evaluate a runtime expression with given readout levels and host answers.
+#[doc = include_str!("../python_links/export/evaluate_expression.md")]
 pub fn evaluate_expression(
     expression: &Expression,
     readouts: &BTreeMap<usize, i64>,

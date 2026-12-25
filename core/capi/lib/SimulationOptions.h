@@ -12,6 +12,9 @@ class ModuleOp;
 
 namespace cudaq_pulse::capi {
 
+inline constexpr size_t simulationOptionsRequiredSize =
+    offsetof(cqp_cpu_program_options, thermal_populations);
+
 void applySimulationOptions(mlir::ModuleOp module,
                             const cqp_cpu_program_options &options);
 

@@ -117,6 +117,8 @@ pub struct CpuProgramOptions<'a> {
     /// Optional T1 and T2 values in nanoseconds, indexed by physical ID.
     pub t1_ns: &'a [f64],
     pub t2_ns: &'a [f64],
+    /// Optional equilibrium excited-state probabilities indexed by physical ID.
+    pub thermal_populations: &'a [f64],
     /// Optional per-carrier Rabi rate of a unit drive amplitude.
     pub drive_scale_rad_per_ns: &'a [f64],
     /// Optional start and end times in nanoseconds.
@@ -250,6 +252,7 @@ pub(crate) fn with_program_options<T>(
         path_count: path.len(),
         step_count: options.steps,
         initial_density: matrix(&initial_density),
+        thermal_populations: floats(options.thermal_populations),
     };
     call(&inputs)
 }

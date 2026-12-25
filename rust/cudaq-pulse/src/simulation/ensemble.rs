@@ -13,6 +13,7 @@ const NEGLIGIBLE: f64 = 1e-14;
 
 /// The measurement paths to include in the simulated ensemble.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[doc = include_str!("../python_links/simulation/BranchCoverage.md")]
 pub enum BranchCoverage {
     /// Follow each path with a nonnegligible exact probability.
     #[default]
@@ -38,6 +39,8 @@ pub struct SimOptions<'a> {
     pub program: CpuProgramOptions<'a>,
     /// Number of shots to draw. An empty count requests the exact ensemble alone.
     pub shots_count: Option<usize>,
+    /// Optional maximum integration step in nanoseconds.
+    pub dt_ns: Option<f64>,
     /// Seed for the Rust shot sampler.
     pub seed: Option<u64>,
     /// Select the exact ensemble or the paths drawn by the sampler.
@@ -50,6 +53,7 @@ pub struct SimOptions<'a> {
 
 /// One readout occurrence in a retained loop or in the root of the program.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/simulation/Measurement.md")]
 pub struct Measurement {
     /// Readout number in the kernel.
     pub readout: i64,
@@ -76,6 +80,7 @@ pub struct CallRecord {
 
 /// A completed simulation path.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/simulation/Branch.md")]
 pub struct Branch {
     /// One level per result measurement. A skipped readout is `-1`.
     pub levels: Vec<i64>,
@@ -89,6 +94,7 @@ pub struct Branch {
 
 /// The density matrix, branches, and optional shot records of an evolution.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/SimulationResult.md")]
 pub struct SimulationResult {
     /// Final ensemble density in row-major order.
     pub density: DensityResult,
@@ -148,6 +154,7 @@ impl SimulationResult {
 
 /// Results over a user-supplied grid of numeric arguments in row-major order.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/SweepResult.md")]
 pub struct SweepResult {
     shape: Vec<usize>,
     members: Vec<SimulationResult>,
@@ -396,9 +403,21 @@ fn evolve(
 ) -> Result<(), Error> {
     if end > path.time {
         let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
+        let steps = if let Some(dt_ns) = options.dt_ns {
+            let count = ((end - path.time) / dt_ns).ceil();
+            if count >= i64::MAX as f64 {
+                return Err(invalid(
+                    "integration step count exceeds the supported range",
+                ));
+            }
+            count.max(1.0) as usize
+        } else {
+            options.program.steps
+        };
         let settings = CpuProgramOptions {
             window_ns: Some([path.time, end]),
             path: &entries,
+            steps,
             initial_density: &path.state.density,
             ..options.program
         };
@@ -446,11 +465,28 @@ impl Sampler {
 }
 
 /// Evolve a scheduled program, following ideal measurements and evaluating its expectations.
+#[doc = include_str!("../python_links/simulate.md")]
 pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<SimulationResult, Error> {
     if !options.program.path.is_empty() {
         return Err(invalid(
             "the ensemble determines measurement paths from the schedule",
         ));
+    }
+    if options
+        .dt_ns
+        .is_some_and(|step| !(step.is_finite() && step > 0.0))
+    {
+        return Err(invalid("dt_ns must be finite and positive"));
+    }
+    if options.dt_ns.is_some() && options.program.steps != 0 {
+        return Err(invalid("choose dt_ns or a fixed step count"));
+    }
+    let thermal = options.program.thermal_populations;
+    if thermal
+        .iter()
+        .any(|population| !(0.0..=1.0).contains(population))
+    {
+        return Err(invalid("thermal populations must be in [0, 1]"));
     }
     let dims = dimensions(&options.program)?;
     let dimension = dims
@@ -474,7 +510,26 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     let initial = options.program.initial_density;
     if initial.is_empty() {
         density.resize(cells, Complex64::default());
-        density[0].real = 1.0;
+        if thermal.is_empty() {
+            density[0].real = 1.0;
+        } else {
+            let mode_weights: Vec<_> = dims
+                .iter()
+                .zip(options.program.modes)
+                .map(|(&levels, &qudit)| {
+                    thermal_weights(levels, thermal.get(qudit as usize).copied().unwrap_or(0.0))
+                })
+                .collect();
+            for (basis, entry) in density.iter_mut().step_by(dimension + 1).enumerate() {
+                let mut index = basis;
+                let mut weight = 1.0;
+                for weights in &mode_weights {
+                    weight *= weights[index % weights.len()];
+                    index /= weights.len();
+                }
+                entry.real = weight;
+            }
+        }
     } else {
         if initial.len() != cells
             || initial
@@ -673,6 +728,25 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         records,
         times_ns: times,
     })
+}
+
+fn thermal_weights(levels: usize, excited: f64) -> Vec<f64> {
+    // Use powers of the smaller ratio so highly excited registers stay finite.
+    let reverse = excited > 0.5;
+    let cold = excited.min(1.0 - excited);
+    let ratio = cold / (1.0 - cold);
+    let mut weights = vec![1.0; levels];
+    for level in 1..levels {
+        weights[level] = weights[level - 1] * ratio;
+    }
+    let norm: f64 = weights.iter().sum();
+    for weight in &mut weights {
+        *weight /= norm;
+    }
+    if reverse {
+        weights.reverse();
+    }
+    weights
 }
 
 fn after_readout(op: &Operator<'_>, stop: &MeasurementStop) -> bool {

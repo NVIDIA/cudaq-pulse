@@ -6,11 +6,28 @@
 pub use cudaq_pulse::LoopTiming as Symbol0;
 pub use cudaq_pulse::ReservedAnswer as Symbol1;
 pub use cudaq_pulse::Segment as Symbol2;
-pub use cudaq_pulse::Timing as Symbol3;
-pub use cudaq_pulse::TimingBreak as Symbol4;
-pub use cudaq_pulse::units::MS as Symbol5;
-pub use cudaq_pulse::units::NS as Symbol6;
-pub use cudaq_pulse::units::RoundDirection as Symbol7;
-pub use cudaq_pulse::units::S as Symbol8;
-pub use cudaq_pulse::units::Time as Symbol9;
-pub use cudaq_pulse::units::US as Symbol10;
+pub use cudaq_pulse::SimulationResult as Symbol3;
+pub use cudaq_pulse::SweepResult as Symbol4;
+pub use cudaq_pulse::Timing as Symbol5;
+pub use cudaq_pulse::TimingBreak as Symbol6;
+pub use cudaq_pulse::export::ControllerEvent as Symbol7;
+pub use cudaq_pulse::export::ExpressionTerm as Symbol8;
+pub use cudaq_pulse::export::evaluate_expression as Symbol9;
+pub use cudaq_pulse::export::sample_waveform as Symbol10;
+pub use cudaq_pulse::export::shape_key as Symbol11;
+pub use cudaq_pulse::export::shape_known as Symbol12;
+pub use cudaq_pulse::simulate as Symbol13;
+pub use cudaq_pulse::simulation::Branch as Symbol14;
+pub use cudaq_pulse::simulation::BranchCoverage as Symbol15;
+pub use cudaq_pulse::simulation::Measurement as Symbol16;
+pub use cudaq_pulse::units::MS as Symbol17;
+pub use cudaq_pulse::units::NS as Symbol18;
+pub use cudaq_pulse::units::RoundDirection as Symbol19;
+pub use cudaq_pulse::units::S as Symbol20;
+pub use cudaq_pulse::units::Time as Symbol21;
+pub use cudaq_pulse::units::US as Symbol22;
+
+#[test]
+fn parity_value_symbols() {
+    let _ = cudaq_pulse::Scheduled::export_v2;
+}
