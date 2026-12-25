@@ -192,6 +192,10 @@ name = "user_guide--conventions"
 path = "user_guide/conventions.rs"
 
 [[example]]
+name = "user_guide--custom_passes"
+path = "user_guide/custom_passes.rs"
+
+[[example]]
 name = "user_guide--gpu_execution"
 path = "user_guide/gpu_execution.rs"
 

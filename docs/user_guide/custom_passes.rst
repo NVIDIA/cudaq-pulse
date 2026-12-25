@@ -30,7 +30,7 @@ Python exposes :class:`~cudaq_pulse.compiler.ScheduledEvent` records through
 
 .. rust-code:: user_guide/custom_passes.rs
    :region: total_drive_time
-   :example-source: custom_passes/python_pass.rs
+   :example-source: src/custom_pass.rs
 
 The runnable :example:`Python check <custom_passes/python_pass.py>` and
 :example:`Rust check <rust/custom_passes/python_pass.rs>` report the same

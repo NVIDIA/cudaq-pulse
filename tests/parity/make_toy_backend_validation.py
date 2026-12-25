@@ -74,7 +74,7 @@ def payload() -> bytes:
         assert case["status"] == expected, (name, case["status"])
         cases.append({"name": name, **case})
     assert next(emitted, None) is None
-    return canonical({"cases": cases, "summary": str(report).splitlines()[-1]})
+    return canonical({"cases": cases, "summary": str(report).splitlines()[-1]}) + b"\n"
 
 
 def main() -> None:
