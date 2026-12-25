@@ -126,6 +126,7 @@
 #include "HoldWaits.h"
 #include "LengthInference.h"
 #include "Lines.h"
+#include "Lowering.h"
 #include "Module.h"
 #include "ModuleLoader.h"
 #include "Packed.h"
@@ -192,6 +193,7 @@ using cudaq_pulse::makeContext;
 using cudaq_pulse::SharedContextPool;
 using cudaq_pulse::SimulationContextPool;
 
+using cudaq_pulse::addPulseLoweringPasses;
 using cudaq_pulse::checkedAdd;
 using cudaq_pulse::checkedMul;
 using cudaq_pulse::DiagnosticCollector;
@@ -199,10 +201,13 @@ using cudaq_pulse::ExpectationsHeld;
 using cudaq_pulse::InvalidValue;
 using cudaq_pulse::KernelRefused;
 using cudaq_pulse::kStatedPeriodAttr;
+using cudaq_pulse::loweringDialectRegistry;
 using cudaq_pulse::NotSupportedYet;
 using cudaq_pulse::PackedValueError;
 using cudaq_pulse::parseModule;
 using cudaq_pulse::Refused;
+using cudaq_pulse::refuseSimulatedCouplingLines;
+using cudaq_pulse::registerCouplingLinesFor;
 using cudaq_pulse::runPipeline;
 using cudaq_pulse::runPipelineVerifyingOnce;
 using cudaq_pulse::Unsupported;
@@ -1995,20 +2000,6 @@ bool sameBuffers(PyObject *a, PyObject *b) {
   return same;
 }
 
-mlir::DialectRegistry makeRegistry() {
-  mlir::DialectRegistry reg;
-  reg.insert<pulse::PulseDialect>();
-  reg.insert<classical::ClassicalDialect>();
-  reg.insert<qop::QOpDialect>();
-  reg.insert<cudm::CuDensityMatDialect>();
-  reg.insert<mlir::arith::ArithDialect>();
-  reg.insert<mlir::func::FuncDialect>();
-  reg.insert<mlir::scf::SCFDialect>();
-  reg.insert<mlir::ub::UBDialect>();
-  reg.insert<mlir::LLVM::LLVMDialect>();
-  return reg;
-}
-
 // How a pickled module of a kernel whose calls were written out states the
 // schedule they were placed by: policy;drives;readouts;latency;penalty.
 constexpr char kWrittenCalls[] = "pulse.written-calls=";
@@ -2076,16 +2067,6 @@ refuseCouplingLines(mlir::ModuleOp module) {
         "program, which is not available yet. It compiles for a control "
         "system, which checks its controller's limits, and pulse.simulate "
         "simulates it");
-}
-
-/// Refuse a program that holds a coupling line where its operator program
-/// is made (its qop, cudm and llvm forms, an emulation): the operator
-/// dialect has no term for its pulses. pulse.simulate maps them with the
-/// quantum system (runtime/_coupled.py), on this refusal.
-LLVM_ATTRIBUTE_NOINLINE __attribute__((cold)) inline void
-refuseSimulatedCouplingLines(mlir::ModuleOp module) {
-  if (holdsCouplingLine(module)) [[unlikely]]
-    throw Unsupported(pulse::kNoOperatorProgram);
 }
 
 /// refuseSimulatedCouplingLines unless the module was asked to lower its
@@ -6013,27 +5994,7 @@ public:
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     if (sortOnPrint_) [[unlikely]]
       sortedForText();
-    if (saysCouplingLines()) [[unlikely]]
-      refuseSimulatedCouplingLines(*module_);
-    // Lower a copy so inspection does not consume the scheduled Pulse module;
-    // callers may lower repeatedly and still execute the original artifact.
-    // The copy is in a context this thread keeps for lowering: the module's
-    // context is shared and has no LLVM dialect, and loading one there would
-    // race with the threads working in it (ContextDialects.h).
-    auto lowered = cudaq_pulse::copyForLowering(*module_, makeRegistry);
-    mlir::PassManager pm(lowered->getContext());
-    pm.addPass(pulse::createPulseToQOpPass());
-    pm.addPass(qop::createQOpToCuDensityMatPass());
-    pm.addPass(cudm::createCuDensityMatToLLVMPass());
-    pm.addPass(mlir::createCanonicalizerPass());
-    pm.addPass(mlir::createArithToLLVMConversionPass());
-    pm.addPass(mlir::createConvertFuncToLLVMPass());
-    pm.addPass(mlir::createReconcileUnrealizedCastsPass());
-    runPipeline(pm, *lowered, "MLIR full lowering pipeline failed");
-    std::string result;
-    llvm::raw_string_ostream os(result);
-    lowered->print(os);
-    return result;
+    return cudaq_pulse::lowerPulseToLLVMText(*module_, saysCouplingLines());
   }
 
   /// Schedule the module. With `keepPlaced`, for a function the loader
@@ -13147,16 +13108,6 @@ private:
   std::vector<std::string> unresolved_;
 };
 
-void addPulseLoweringPasses(mlir::PassManager &pm) {
-  pm.addPass(pulse::createPulseToQOpPass());
-  pm.addPass(qop::createQOpToCuDensityMatPass());
-  pm.addPass(cudm::createCuDensityMatToLLVMPass());
-  pm.addPass(mlir::createCanonicalizerPass());
-  pm.addPass(mlir::createArithToLLVMConversionPass());
-  pm.addPass(mlir::createConvertFuncToLLVMPass());
-  pm.addPass(mlir::createReconcileUnrealizedCastsPass());
-}
-
 JITModule createJITModule(mlir::ModuleOp module,
                           const std::vector<std::string> &shared_libs) {
   static const bool nativeTargetReady = [] {
@@ -13225,18 +13176,8 @@ class MLIRPipeline {
     mlir::MLIRContext context;
   };
 
-  /// The ops of coupling lines, move lines, probes, acquisitions and
-  /// derivatives registered in `ctx`, a context of this pipeline's own that
-  /// no other thread reaches, when `text` names one, so that it parses and
-  /// the passes refuse it in their own words.
-  static void registerCouplingLinesFor(const std::string &text,
-                                       mlir::MLIRContext &ctx) {
-    if (pulse::namesRegisteredApart(text)) [[unlikely]]
-      pulse::registerCouplingLines(ctx);
-  }
-
 public:
-  MLIRPipeline() : registry_(makeRegistry()) {}
+  MLIRPipeline() : registry_(loweringDialectRegistry()) {}
 
   JITModule jit_pulse(const std::string &pulse_mlir,
                       const std::vector<std::string> &shared_libs) {
@@ -13269,35 +13210,11 @@ public:
   }
 
   std::string run_pulse_to_qop(const std::string &pulse_mlir) {
-    CallContext call;
-    mlir::MLIRContext &ctx = call.context;
-    ctx.appendDialectRegistry(registry_);
-    ctx.loadAllAvailableDialects();
-    registerCouplingLinesFor(pulse_mlir, ctx);
-    auto module =
-        parseModule(pulse_mlir, &ctx, "Failed to parse pulse MLIR text");
-    mlir::PassManager pm(&ctx);
-    pm.addPass(pulse::createPulseToQOpPass());
-    runPipeline(pm, *module, "pulse-to-qop pass failed");
-    std::string result;
-    llvm::raw_string_ostream os(result);
-    module->print(os);
-    return result;
+    return cudaq_pulse::lowerPulseToQOpText(pulse_mlir, registry_);
   }
 
   std::string run_qop_to_cudm(const std::string &qop_mlir) {
-    CallContext call;
-    mlir::MLIRContext &ctx = call.context;
-    ctx.appendDialectRegistry(registry_);
-    ctx.loadAllAvailableDialects();
-    auto module = parseModule(qop_mlir, &ctx, "Failed to parse qop MLIR text");
-    mlir::PassManager pm(&ctx);
-    pm.addPass(qop::createQOpToCuDensityMatPass());
-    runPipeline(pm, *module, "qop-to-cudm pass failed");
-    std::string result;
-    llvm::raw_string_ostream os(result);
-    module->print(os);
-    return result;
+    return cudaq_pulse::lowerQOpToCuDensityMatText(qop_mlir, registry_);
   }
 
   PulseModule parse_to_module(const std::string &mlir_text) {
@@ -14580,7 +14497,7 @@ NB_MODULE(_cudaq_pulse_native, m) {
       [](std::vector<std::string> held) {
         // Every dialect of the registry loaded, so that every pattern a
         // module can meet is in the set.
-        mlir::MLIRContext context(makeRegistry(),
+        mlir::MLIRContext context(loweringDialectRegistry(),
                                   mlir::MLIRContext::Threading::DISABLED);
         context.loadAllAvailableDialects();
         mlir::RewritePatternSet all = allCanonicalPatterns(&context);

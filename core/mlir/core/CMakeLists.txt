@@ -52,3 +52,11 @@ target_link_libraries(CudaqPulseCore PRIVATE
   MLIRTransforms
   MLIRUBDialect
   Threads::Threads)
+
+target_sources(CudaqPulseCore PRIVATE Lowering.cpp)
+add_dependencies(CudaqPulseCore CudaqPulseCuDensityMatIncGen CudaqPulseQOpIncGen)
+target_link_libraries(CudaqPulseCore PRIVATE
+  MLIRArithToLLVM
+  MLIRFuncToLLVM
+  MLIRLLVMDialect
+  MLIRReconcileUnrealizedCasts)
