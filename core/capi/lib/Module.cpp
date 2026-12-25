@@ -184,16 +184,19 @@ cqp_module derivedModule(cqp_module_s &source,
 void scheduleDefinitions(cqp_module_s &handle,
                          const cqp_schedule_options &options) {
   const auto &pending = handle.pendingDefinitions;
-  if (!pending)
+  if (handle.decoded.kernelCalls && !pending)
     throw Unsupported("definition calls require their resolved native callees");
   auto candidate =
       mlir::OwningOpRef<mlir::ModuleOp>(handle.decoded.module->clone());
-  if (resolveDefinitionsIn(*candidate, pending->definitions, "main",
-                           pending->lines))
+  // The loader has already resolved its references. Retiming places their
+  // callees for the lengths in the loaded program.
+  if (!pending || resolveDefinitionsIn(*candidate, pending->definitions, "main",
+                                       pending->lines))
     loader::retimeCalls(*candidate);
-  if (auto main = candidate->lookupSymbol<mlir::func::FuncOp>("main"))
-    main->setAttr("pulse.loaded_entry",
-                  mlir::StringAttr::get(handle.context.get(), "main"));
+  if (pending)
+    if (auto main = candidate->lookupSymbol<mlir::func::FuncOp>("main"))
+      main->setAttr("pulse.loaded_entry",
+                    mlir::StringAttr::get(handle.context.get(), "main"));
   auto limits = (*candidate)->removeAttr("pulse.program_limits");
   scheduleModuleCalls(*candidate, options.policy, options.max_drives,
                       options.max_readouts, options.readout_latency,
@@ -395,7 +398,9 @@ cqp_status cqp_module_schedule(cqp_module module,
     require(opts.policy, "policy");
     std::lock_guard guard(handle.mutex);
     auto ir = *handle.decoded.module;
-    if (handle.decoded.kernelCalls) {
+    auto main = ir.lookupSymbol<mlir::func::FuncOp>("main");
+    if (handle.decoded.kernelCalls ||
+        (main && main->hasAttr("pulse.loaded_entry"))) {
       scheduleDefinitions(handle, opts);
       return;
     }

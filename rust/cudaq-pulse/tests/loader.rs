@@ -12,6 +12,9 @@ const TARGET: &str = include_str!("../../../tests/parity/targets/transmon_surfac
 const TIMED: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_timed.mlir");
 const WIDTH: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_width.mlir");
 const NUMERIC: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_numeric.mlir");
+const CALIBRATION_CALLS: &[u8] =
+    include_bytes!("../../../tests/parity/fixtures/load_calibration_calls.mlir");
+const CALIBRATION_X: &str = include_str!("../../../tests/parity/fixtures/load_calibration_x.mlir");
 
 fn assert_events(program: &Scheduled, expected: &[(&str, i64, i64, i64)]) {
     let events = program.events(100).unwrap();
@@ -131,4 +134,33 @@ fn loaded_numeric_arguments_keep_signature_order_after_length_folding() {
         assert_eq!(samples.re, vec![amplitude; 16]);
     }
     assert_eq!(exported.events.len(), 2);
+}
+
+#[test]
+fn loaded_calibration_calls_use_the_module_scheduler() {
+    let mut target: serde_json::Value = serde_json::from_str(TARGET).unwrap();
+    target["calibration_definitions"] = serde_json::json!({ "x": CALIBRATION_X });
+    let values = [
+        ("width", LoadValue::Integer(24)),
+        ("amplitude", LoadValue::Float(0.25)),
+    ];
+    for (policy, lanes, second_start) in [("asap", 4, 0), ("rcp", 1, 24)] {
+        target["control_system"]["drive_lanes"] = serde_json::json!(lanes);
+        let target = Target::from_json(&target.to_string()).unwrap();
+        for copy_called_functions in [false, true] {
+            let options = LoadOptions {
+                copy_called_functions,
+                schedule: Some(policy),
+                values: &values,
+                ..LoadOptions::new("shot", target.clock_ghz(), 2)
+            };
+            let program = load(CALIBRATION_CALLS, &target, &[0, 2], &options)
+                .unwrap_or_else(|error| panic!("{policy}, copy={copy_called_functions}: {error}"));
+            assert_events(
+                &program,
+                &[("drive", 0, 0, 24), ("drive", 2, second_start, 24)],
+            );
+            assert_eq!(program.duration_cycles().unwrap(), second_start + 24);
+        }
+    }
 }
