@@ -3868,6 +3868,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   (`did you mean 'use_echoes'?`) and the kernel line that used it (#1286).
   A pulse op called by its bare name, and an attribute chain that ends in a
   call, compile as before.
+
 - **A classical function's `submit()` takes `pulse.Bits` as the list it is.**
   `decode.submit(pulse.Bits([m]))` was refused with "pass a list" where the
   parameter is `pulse.Bits` or another list of no stated length, though one
