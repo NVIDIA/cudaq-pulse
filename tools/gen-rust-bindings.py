@@ -40,7 +40,7 @@ def generate() -> str:
             "--allowlist-type",
             "^cqp_.*",
             "--allowlist-var",
-            "^CQP_ABI_(MAJOR|MINOR)$",
+            "^CQP_.*",
             "--no-prepend-enum-name",
             "--no-doc-comments",
             "--no-layout-tests",

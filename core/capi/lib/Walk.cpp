@@ -1,0 +1,505 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#include "cudaq-pulse-c/walk.h"
+
+#include "ControllerDetail.h"
+#include "EventTiming.h"
+#include "EventWalk.h"
+#include "Handle.h"
+#include "Status.h"
+#include "TimingBreaks.h"
+
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+using namespace cudaq_pulse;
+
+namespace {
+
+// Stage copies from the native columns and commit them to one allocation.
+class TableStorage {
+public:
+  template <typename T>
+  void add(const T *&field, const std::vector<T> &values) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    if (values.empty())
+      return;
+    const size_t padding = (alignof(T) - size % alignof(T)) % alignof(T);
+    if (padding > SIZE_MAX - size ||
+        values.size() > (SIZE_MAX - size - padding) / sizeof(T))
+      throw std::length_error("schedule table is too large");
+    const size_t offset = size + padding;
+    const size_t bytes = values.size() * sizeof(T);
+    size = offset + bytes;
+    copies.emplace_back(
+        [&field, offset, bytes, data = values.data()](char *out) {
+          std::memcpy(out + offset, data, bytes);
+          field = reinterpret_cast<const T *>(out + offset);
+        });
+  }
+
+  void finish(cqp_buffer &storage) {
+    if (!size)
+      return;
+    auto data = std::make_unique<char[]>(size);
+    for (const auto &copy : copies)
+      copy(data.get());
+    storage = {data.release(), size};
+  }
+
+private:
+  size_t size = 0;
+  std::vector<std::function<void(char *)>> copies;
+};
+
+class StringTable {
+public:
+  size_t index(const std::string &value) {
+    auto [it, inserted] = indices.try_emplace(value, offsets.size());
+    if (inserted)
+      append(value);
+    return it->second;
+  }
+
+  void append(const std::string &value) {
+    offsets.push_back(bytes.size());
+    bytes.insert(bytes.end(), value.begin(), value.end());
+    bytes.push_back('\0');
+  }
+
+  void pack(TableStorage &storage, cqp_walk_strings &view) const {
+    view.count = offsets.size();
+    view.byte_count = bytes.size();
+    storage.add(view.bytes, bytes);
+    storage.add(view.offsets, offsets);
+  }
+
+private:
+  std::vector<char> bytes;
+  std::vector<size_t> offsets;
+  std::unordered_map<std::string, size_t> indices;
+};
+
+template <typename T>
+cqp_walk_range append(std::vector<T> &column, const std::vector<T> &values) {
+  size_t begin = column.size();
+  column.insert(column.end(), values.begin(), values.end());
+  return {begin, values.size()};
+}
+
+template <typename T>
+size_t prepare(cqp_module module, T *out) {
+  if (!out)
+    throw std::invalid_argument("out must be provided");
+  const size_t size = out->size;
+  if (size < sizeof(T))
+    throw capi::AbiError("schedule result struct is too small");
+  *out = {};
+  out->size = size;
+  if (!module)
+    throw std::invalid_argument("module must be provided");
+  return size;
+}
+
+template <typename Read>
+auto readModule(cqp_module module, Read read) {
+  std::lock_guard guard(module->mutex);
+  return read(*module->decoded.module);
+}
+
+void collectEvents(const EventTable &source, cqp_event_table &out) {
+  out.layout = static_cast<uint8_t>(source.layout);
+  out.count = source.nodes.size();
+  out.root_end = source.rootEnd;
+  StringTable strings;
+  for (const std::string &value : source.strings)
+    strings.append(value);
+
+  std::vector<uint8_t> nodes, present, shiftPresent;
+  std::vector<int64_t> qudits, starts, durations, shifts;
+  std::vector<size_t> names = source.names;
+  for (size_t index = 0; index < out.count; ++index) {
+    nodes.push_back(static_cast<uint8_t>(source.nodes[index]));
+    if (source.nodes[index] == EventNode::Loop)
+      names[index] = CQP_INDEX_NONE;
+    const auto &qudit = source.qudits[index];
+    const auto &start = source.starts[index];
+    const auto &duration = source.durations[index];
+    qudits.push_back(qudit.value_or(0));
+    starts.push_back(start.value_or(0));
+    durations.push_back(duration.value_or(0));
+    present.push_back(qudit.has_value() | (start.has_value() << 1) |
+                      (duration.has_value() << 2));
+  }
+  for (auto time : source.shifts) {
+    shifts.push_back(time.value_or(0));
+    shiftPresent.push_back(time.has_value());
+  }
+  std::vector<cqp_event_definition> definitions;
+  for (const auto &definition : source.definitions)
+    definitions.push_back({definition.name, definition.begin, definition.end});
+
+  TableStorage storage;
+  strings.pack(storage, out.strings);
+  storage.add(out.nodes, nodes);
+  storage.add(out.subtree_ends, source.subtreeEnd);
+  storage.add(out.names, names);
+  storage.add(out.lines, source.lines);
+  storage.add(out.qudits, qudits);
+  storage.add(out.starts, starts);
+  storage.add(out.durations, durations);
+  storage.add(out.present, present);
+  storage.add(out.trips, source.trips);
+  storage.add(out.shift_offsets, source.shiftOffsets);
+  storage.add(out.shifts, shifts);
+  storage.add(out.shift_present, shiftPresent);
+  storage.add(out.call_line_offsets, source.callLineOffsets);
+  storage.add(out.call_lines, source.callLines);
+  storage.add(out.definitions, definitions);
+  out.definition_count = definitions.size();
+  storage.add(out.qudits_by_line.data, source.quditsByLine);
+  out.qudits_by_line.size = source.quditsByLine.size();
+  storage.finish(out.storage);
+}
+
+void collectTiming(const TimingRead &source,
+                   const std::vector<LoopTiming> &loops,
+                   cqp_timing_table &out) {
+  StringTable strings;
+  std::vector<int64_t> lineLists;
+  std::vector<cqp_timed_line> lineRows;
+  std::vector<cqp_timing_break> breakRows;
+  std::vector<cqp_loop_timing> loopRows;
+  std::vector<cqp_reserved_time> reservedRows;
+  const auto &[lines, breaks, reserved] = source;
+  for (const auto &[role, qudit, end] : lines)
+    lineRows.push_back({strings.index(role), qudit, end});
+  for (const auto &[kind, site, line, function, lowest, highest, trips, start,
+                    held, free, moved] : breaks)
+    breakRows.push_back({strings.index(kind), site, line,
+                         strings.index(function), lowest, highest, trips, start,
+                         append(lineLists, held), append(lineLists, free),
+                         append(lineLists, moved)});
+  for (const auto &[trips, stated, first, repeat, span, parent, file, line] :
+       loops)
+    loopRows.push_back({trips, stated, first, repeat, span, parent,
+                        strings.index(file), line});
+  for (const auto &[function, calls, cycles] : reserved)
+    reservedRows.push_back({strings.index(function), calls, cycles});
+
+  TableStorage storage;
+  strings.pack(storage, out.strings);
+  storage.add(out.lines, lineRows);
+  out.line_count = lineRows.size();
+  storage.add(out.breaks, breakRows);
+  out.break_count = breakRows.size();
+  storage.add(out.loops, loopRows);
+  out.loop_count = loopRows.size();
+  storage.add(out.reserved, reservedRows);
+  out.reserved_count = reservedRows.size();
+  storage.add(out.line_lists.data, lineLists);
+  out.line_lists.size = lineLists.size();
+  storage.finish(out.storage);
+}
+
+void collectSegments(const std::vector<SegmentBoundary> &source,
+                     cqp_segment_table &out) {
+  StringTable strings;
+  std::vector<cqp_segment> rows;
+  for (const auto &[kind, line, start, lowest, highest, previous] : source)
+    rows.push_back(
+        {strings.index(kind), line, start, lowest, highest, previous});
+  TableStorage storage;
+  strings.pack(storage, out.strings);
+  storage.add(out.segments, rows);
+  out.count = rows.size();
+  storage.finish(out.storage);
+}
+
+uint8_t validity(bool first, bool second, bool third = false) {
+  return static_cast<uint8_t>(first | (second << 1) | (third << 2));
+}
+
+class DetailColumns {
+public:
+  void collect(const ControllerDetail &source, cqp_detail_table &out) {
+    for (size_t index = 0; index < source.lines.size(); ++index) {
+      const auto &[role, qudit] = source.lines[index];
+      lines.push_back({strings.index(role), qudit, source.slots[index]});
+    }
+    for (const ControllerDetailEvent &event : source.events)
+      addEvent(event);
+    for (const auto &tree : source.waveforms) {
+      size_t begin = waveformNodes.size();
+      for (const auto &[name, values, children] : tree)
+        waveformNodes.push_back({strings.index(name), append(numbers, values),
+                                 append(integers, children)});
+      waveforms.push_back({begin, tree.size()});
+    }
+    for (const auto &acquisition : source.acquisitions) {
+      size_t begin = numbers.size();
+      for (const auto &row : acquisition.levels)
+        numbers.insert(numbers.end(), row.begin(), row.end());
+      acquisitions.push_back({acquisition.measurement,
+                              acquisition.offset.value_or(0),
+                              acquisition.duration.value_or(0),
+                              validity(acquisition.offset.has_value(),
+                                       acquisition.duration.has_value()),
+                              acquisition.weights,
+                              {begin, numbers.size() - begin}});
+    }
+    for (const auto &expression : source.expressions)
+      expressions.push_back({static_cast<uint8_t>(expression.kind),
+                             strings.index(expression.type),
+                             strings.index(expression.operation),
+                             expression.number, expression.event,
+                             expression.result, strings.index(expression.name),
+                             append(expressionIndices, expression.operands)});
+    for (const auto &runtime : source.runtimeValues) {
+      size_t begin = waveformOperands.size();
+      for (const auto &[node, operand, expression] : runtime.waveform)
+        waveformOperands.push_back({node, operand, expression});
+      runtimeValues.push_back(
+          {runtime.tone,
+           addUpdates(runtime.updates),
+           runtime.phaseOffset.value_or(0),
+           {begin, runtime.waveform.size()},
+           runtime.length,
+           runtime.minCycles.value_or(0),
+           runtime.maxCycles.value_or(0),
+           validity(runtime.phaseOffset.has_value(),
+                    runtime.minCycles.has_value(),
+                    runtime.maxCycles.has_value()),
+           runtime.submitOperands
+               ? append(expressionIndices, *runtime.submitOperands)
+               : cqp_walk_range{CQP_INDEX_NONE, 0}});
+    }
+    for (const auto &frame : source.finalFrames)
+      finalFrames.push_back(asTone(frame));
+    for (const auto &tone : source.runtimeTones)
+      runtimeTones.push_back(asTone(tone));
+
+    out.clock_ghz = source.clockGHz;
+    out.count = source.events.size();
+    pack(out);
+  }
+
+private:
+  cqp_walk_range
+  addConditions(const std::vector<ControllerCondition> &conditions) {
+    size_t begin = conditionRows.size();
+    for (const auto &condition : conditions)
+      conditionRows.push_back(
+          {condition.branch, condition.arm,
+           append(integers, condition.readouts),
+           append(integers, condition.answers), strings.index(condition.test),
+           condition.expression, condition.answerResult,
+           condition.measurements ? append(integers, *condition.measurements)
+                                  : cqp_walk_range{CQP_INDEX_NONE, 0}});
+    return {begin, conditions.size()};
+  }
+
+  cqp_walk_range addUpdates(const std::vector<ControllerFrameUpdate> &updates) {
+    size_t begin = frameUpdates.size();
+    for (const auto &update : updates)
+      frameUpdates.push_back({update.sequence, strings.index(update.operation),
+                              update.expression, update.start.value_or(0),
+                              update.start.has_value(),
+                              addConditions(update.conditions)});
+    return {begin, updates.size()};
+  }
+
+  cqp_detail_tone asTone(const ControllerTone &tone) {
+    return {tone.line, tone.frequencyHz, tone.phase, tone.tone,
+            addUpdates(tone.updates)};
+  }
+
+  void addEvent(const ControllerDetailEvent &event) {
+    kinds.push_back(strings.index(event.kind));
+    eventLines.push_back(event.line);
+    qudits.push_back(event.qudit);
+    starts.push_back(event.start.value_or(0));
+    durations.push_back(event.duration.value_or(0));
+    ends.push_back(event.end.value_or(0));
+    present.push_back(validity(event.start.has_value(),
+                               event.duration.has_value(),
+                               event.end.has_value()));
+    waveformIndices.push_back(event.waveform.value_or(CQP_INDEX_NONE));
+    iterations.push_back(append(integers, event.iteration));
+    frequencies.push_back(event.frequencyHz);
+    phases.push_back(event.phase);
+    conditions.push_back(addConditions(event.conditions));
+    joined.push_back(append(integers, event.joined));
+    refs.push_back(append(integers, event.refs));
+    callees.push_back(strings.index(event.callee));
+    waitModes.push_back(strings.index(event.waitMode));
+    timeouts.push_back(event.timeout);
+    frameChanges.push_back(strings.index(event.frameChange));
+    frameValues.push_back(event.frameValue);
+    segments.push_back(event.segment);
+    runtimeIndices.push_back(event.runtimeValues);
+    acquisitionsByEvent.push_back(
+        {event.acquisitionBegin, event.acquisitionCount});
+    operationIds.push_back(event.operationId);
+  }
+
+  void pack(cqp_detail_table &out) {
+    TableStorage storage;
+    strings.pack(storage, out.strings);
+    storage.add(out.lines, lines);
+    out.line_count = lines.size();
+    storage.add(out.kinds, kinds);
+    storage.add(out.event_lines, eventLines);
+    storage.add(out.qudits, qudits);
+    storage.add(out.starts, starts);
+    storage.add(out.durations, durations);
+    storage.add(out.ends, ends);
+    storage.add(out.present, present);
+    storage.add(out.waveform_indices, waveformIndices);
+    storage.add(out.iterations, iterations);
+    storage.add(out.frequencies_hz, frequencies);
+    storage.add(out.phases, phases);
+    storage.add(out.conditions, conditions);
+    storage.add(out.joined, joined);
+    storage.add(out.refs, refs);
+    storage.add(out.callees, callees);
+    storage.add(out.wait_modes, waitModes);
+    storage.add(out.timeouts, timeouts);
+    storage.add(out.frame_changes, frameChanges);
+    storage.add(out.frame_values, frameValues);
+    storage.add(out.segments, segments);
+    storage.add(out.runtime_indices, runtimeIndices);
+    storage.add(out.acquisitions_by_event, acquisitionsByEvent);
+    storage.add(out.operation_ids, operationIds);
+    storage.add(out.waveforms, waveforms);
+    out.waveform_count = waveforms.size();
+    storage.add(out.waveform_nodes, waveformNodes);
+    out.waveform_node_count = waveformNodes.size();
+    storage.add(out.acquisitions, acquisitions);
+    out.acquisition_count = acquisitions.size();
+    storage.add(out.condition_rows, conditionRows);
+    out.condition_count = conditionRows.size();
+    storage.add(out.expressions, expressions);
+    out.expression_count = expressions.size();
+    storage.add(out.runtime_values, runtimeValues);
+    out.runtime_value_count = runtimeValues.size();
+    storage.add(out.frame_updates, frameUpdates);
+    out.frame_update_count = frameUpdates.size();
+    storage.add(out.waveform_operands, waveformOperands);
+    out.waveform_operand_count = waveformOperands.size();
+    storage.add(out.final_frames, finalFrames);
+    out.final_frame_count = finalFrames.size();
+    storage.add(out.runtime_tones, runtimeTones);
+    out.runtime_tone_count = runtimeTones.size();
+    storage.add(out.integers.data, integers);
+    out.integers.size = integers.size();
+    storage.add(out.expression_indices, expressionIndices);
+    out.expression_index_count = expressionIndices.size();
+    storage.add(out.numbers.data, numbers);
+    out.numbers.size = numbers.size();
+    storage.finish(out.storage);
+  }
+
+  StringTable strings;
+  std::vector<cqp_detail_line> lines;
+  std::vector<size_t> kinds, waveformIndices, callees, waitModes, frameChanges;
+  std::vector<int64_t> eventLines, qudits, starts, durations, ends, segments,
+      operationIds, integers;
+  std::vector<uint8_t> present;
+  std::vector<cqp_walk_range> iterations, conditions, joined, refs,
+      acquisitionsByEvent, waveforms;
+  std::vector<double> frequencies, phases, timeouts, numbers;
+  std::vector<int32_t> frameValues, runtimeIndices, expressionIndices;
+  std::vector<cqp_waveform_node> waveformNodes;
+  std::vector<cqp_detail_acquisition> acquisitions;
+  std::vector<cqp_detail_condition> conditionRows;
+  std::vector<cqp_detail_expression> expressions;
+  std::vector<cqp_detail_runtime_value> runtimeValues;
+  std::vector<cqp_detail_frame_update> frameUpdates;
+  std::vector<cqp_detail_waveform_operand> waveformOperands;
+  std::vector<cqp_detail_tone> finalFrames, runtimeTones;
+};
+
+} // namespace
+
+cqp_status cqp_module_events(cqp_module module, int64_t inline_limit,
+                             cqp_event_table *out) {
+  return capi::protect([&] {
+    cqp_event_table view{};
+    view.size = prepare(module, out);
+    auto events = readModule(module, [&](mlir::ModuleOp ir) {
+      EventWalkOptions options;
+      options.limit = inline_limit;
+      return readEventTable(ir, options);
+    });
+    collectEvents(events, view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_detail(cqp_module module, uint32_t flags,
+                             cqp_detail_table *out) {
+  return capi::protect([&] {
+    cqp_detail_table view{};
+    view.size = prepare(module, out);
+    if (flags & ~CQP_DETAIL_SEGMENTS)
+      throw std::invalid_argument("unknown controller detail flags");
+    auto detail = readModule(module, [&](mlir::ModuleOp ir) {
+      ControllerDetailOptions options;
+      options.runtime = module->decoded.runTime;
+      options.segments = (flags & CQP_DETAIL_SEGMENTS) != 0;
+      return readControllerDetail(ir, options);
+    });
+    DetailColumns{}.collect(detail, view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_timing(cqp_module module, cqp_timing_table *out) {
+  return capi::protect([&] {
+    cqp_timing_table view{};
+    view.size = prepare(module, out);
+    auto [timing, loops] = readModule(module, [](mlir::ModuleOp ir) {
+      return std::pair{timingBreaks(ir), readLoopTimings(ir)};
+    });
+    collectTiming(timing, loops, view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_segments(cqp_module module, cqp_segment_table *out) {
+  return capi::protect([&] {
+    cqp_segment_table view{};
+    view.size = prepare(module, out);
+    auto segments = readModule(module, [](mlir::ModuleOp ir) {
+      if (ir->hasAttr("pulse.coupling_lines"))
+        throw Unsupported("segment export does not support coupling lines");
+      return readSegments(ir);
+    });
+    collectSegments(segments, view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_line_places(cqp_module module, cqp_buffer *out) {
+  return capi::protect([&] {
+    if (!out)
+      throw std::invalid_argument("out must be provided");
+    *out = {};
+    if (!module)
+      throw std::invalid_argument("module must be provided");
+    auto places = readModule(module, readLinePlaces);
+    const int64_t *data = nullptr;
+    TableStorage storage;
+    storage.add(data, places);
+    storage.finish(*out);
+  });
+}

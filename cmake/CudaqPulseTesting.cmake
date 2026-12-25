@@ -26,6 +26,7 @@ set(CUDAQ_PULSE_EXAMPLE_PLUGIN
     "${CUDAQ_PULSE_BINARY_DIR}/lib/PulseExamplePlugin${LLVM_PLUGIN_EXT}")
 if(CUDAQ_PULSE_BUILD_CAPI)
   set(CUDAQ_PULSE_CAPI_TEST "${CUDAQ_PULSE_BINARY_DIR}/cqp-capi-test${CMAKE_EXECUTABLE_SUFFIX}")
+  set(CUDAQ_PULSE_CAPI_MODULE_TEST "${CUDAQ_PULSE_BINARY_DIR}/cqp-capi-module-test${CMAKE_EXECUTABLE_SUFFIX}")
   file(MAKE_DIRECTORY "${CUDAQ_PULSE_BINARY_DIR}/test/CAPI")
 endif()
 configure_file(
@@ -64,11 +65,15 @@ add_custom_target(check-pulse-mlir
 
 if(CUDAQ_PULSE_BUILD_CAPI)
   add_executable(cqp-capi-test EXCLUDE_FROM_ALL ${CUDAQ_PULSE_SOURCE_DIR}/test/CAPI/version.c)
-  set_target_properties(cqp-capi-test PROPERTIES
-    C_STANDARD 11 C_STANDARD_REQUIRED TRUE C_EXTENSIONS FALSE
-    RUNTIME_OUTPUT_DIRECTORY "${CUDAQ_PULSE_BINARY_DIR}")
-  target_compile_options(cqp-capi-test PRIVATE -UNDEBUG -Wall -Wextra -Werror -pedantic)
-  target_link_libraries(cqp-capi-test PRIVATE cudaq_pulse_c Threads::Threads)
+  add_executable(cqp-capi-module-test EXCLUDE_FROM_ALL ${CUDAQ_PULSE_SOURCE_DIR}/test/CAPI/module.c)
+  foreach(_capi_test IN ITEMS cqp-capi-test cqp-capi-module-test)
+    set_target_properties(${_capi_test} PROPERTIES
+      C_STANDARD 11 C_STANDARD_REQUIRED TRUE C_EXTENSIONS FALSE
+      RUNTIME_OUTPUT_DIRECTORY "${CUDAQ_PULSE_BINARY_DIR}")
+    target_compile_options(${_capi_test} PRIVATE -UNDEBUG -Wall -Wextra -Werror -pedantic)
+    target_link_libraries(${_capi_test} PRIVATE cudaq_pulse_c Threads::Threads)
+  endforeach()
+  add_dependencies(cqp-capi-test cqp-capi-module-test)
   add_dependencies(check-pulse-mlir cqp-capi-test)
 
   add_custom_target(check-pulse-capi

@@ -1,0 +1,366 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Write the internal compile target consumed by the Rust frontend."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+from . import _clocks
+from ._calibration_definitions import SYSTEM_FORMAT as SYSTEM_WITH_DEFINITIONS
+from ._errors import InvalidTypeError, PulseError, UnsupportedError
+from ._system import BACKEND_SYSTEM_FORMAT, SYSTEM_FORMAT, Controller, _label
+from .compiler import CompileOptions, _dispatch_tables
+from .controller import _samples_per_own_cycle
+from .kernel._coupling import line_grid as _coupling_grid
+from .kernel._coupling import own_grid as _coupling_own_grid
+from .kernel.packed_ir_builder import PackedIRBuilder
+from .quantum_systems.base import _PLAIN_JACOBI_LIMIT, _group_of
+
+if TYPE_CHECKING:
+    from ._device import QuantumSystem
+    from ._system import ControlSystem
+    from .compiler import _MachineModel
+
+FORMAT = "cudaq-pulse.target/1"
+WRITTEN_BY = "cudaq-pulse target/1"
+
+
+def canonical_bytes(target: Mapping[str, Any]) -> bytes:
+    """Encode the target using the shared Python/Rust canonical JSON form."""
+    return json.dumps(
+        target, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("utf-8")
+
+
+def _system_format(system: QuantumSystem) -> str:
+    # Match the system's own writer without trying to serialize its model or
+    # any backend callbacks.
+    control = system.control_system
+    if control is not None and any(
+        c.backend is not None and not isinstance(c.backend, str) for c in control.controllers
+    ):
+        return BACKEND_SYSTEM_FORMAT
+    return SYSTEM_WITH_DEFINITIONS if system.mlir_definitions else SYSTEM_FORMAT
+
+
+def _lapack_carriers(system: QuantumSystem, carriers: Sequence[int]) -> set[int]:
+    """Carriers whose dressed 0–1 frequency uses the large-group solver."""
+    if system._dressed is None:
+        return set()
+    checked: set[int] = set()
+    lapack: set[int] = set()
+    for qudit in carriers:
+        if qudit in checked:
+            continue
+        group = _group_of(system._description, qudit, hops=None)
+        checked.update(group)
+        if len(group) > _PLAIN_JACOBI_LIMIT:
+            lapack.update(group)
+    return lapack
+
+
+def _frequency_data(system: QuantumSystem) -> dict[str, Any]:
+    carriers = sorted(system.frequencies)
+    count, qudit_hz, readout_hz = system._frequency_tables(max(carriers, default=-1) + 1)
+    lapack = _lapack_carriers(system, carriers)
+    readout_lapack = {
+        q
+        for q in lapack
+        if (readout := system._description.qudits[q].readout) is None
+        or readout.frequency_hz is None
+    }
+    rows: list[dict[str, Any]] = []
+    derived_tones: list[dict[str, Any]] = []
+    for qudit in carriers:
+        for is_readout in (False, True):
+            default, frequencies = system._line_tones(qudit, is_readout)
+            tones = []
+            for transition in sorted(frequencies):
+                frequency = float(frequencies[transition])
+                low, high = transition
+                derived = (
+                    qudit in readout_lapack
+                    if is_readout
+                    else (qudit in lapack or (system._dressed is not None and max(low, high) > 1))
+                )
+                tone = {"transition": list(transition), "frequency_hz": frequency}
+                if derived:
+                    derived_tones.append({"qudit": qudit, "is_readout": is_readout, **tone})
+                    tone = {**tone, "frequency_hz": None}
+                tones.append(tone)
+            rows.append(
+                {
+                    "qudit": qudit,
+                    "is_readout": is_readout,
+                    "default_transition": list(default),
+                    "tones": tones,
+                }
+            )
+    return {
+        "carrier_count": count,
+        "carrier_ids": carriers,
+        "qudit_frequencies_hz": [
+            None if q in lapack else frequency for q, frequency in enumerate(qudit_hz or ())
+        ],
+        "readout_frequencies_hz": [
+            None if q in readout_lapack else frequency
+            for q, frequency in enumerate(readout_hz or ())
+        ],
+        "line_tones": rows,
+        "own_carrier": bool(system._description._own_carrier),
+        "derived_numeric": {
+            "qudit_frequencies_hz": [
+                {"qudit": q, "frequency_hz": qudit_hz[q]} for q in sorted(lapack)
+            ],
+            "readout_frequencies_hz": [
+                {"qudit": q, "frequency_hz": readout_hz[q]} for q in sorted(readout_lapack)
+            ],
+            "line_tones": derived_tones,
+        },
+    }
+
+
+def _link_data(machine: _MachineModel, control: ControlSystem | None) -> list[dict[str, Any]]:
+    dispatch = _dispatch_tables(machine)
+    result = []
+    # A processor can also fix keys on a numeric link with default costs.
+    for link_id in sorted(machine.links.keys() | dispatch.keys()):
+        link = machine.link(link_id)
+        reached = None
+        if control is not None and link.controllers is not None:
+            reached = [control._index(c) for c in link.controllers]
+        result.append(
+            {
+                "id": link_id,
+                "name": machine.link_name(link_id),
+                "controllers": reached,
+                "fixed_ns": float(link.fixed_ns),
+                "bytes_per_ns": float(link.bytes_per_ns),
+                "feedback_ns": float(link.feedback_ns),
+                "slots": link.slots,
+                "slot_bytes": link.slot_bytes,
+                "per_controller": link.per_controller,
+                "dispatch_keys": {
+                    name: {"key": key, "source": source}
+                    for name, (key, source) in dispatch.get(link_id, {}).items()
+                },
+            }
+        )
+    return result
+
+
+def _controller_data(
+    index: int,
+    controller: Controller,
+    clocks: _clocks.ClockPlan | None,
+    program_ghz: float,
+) -> dict[str, Any]:
+    clock = None if clocks is None else clocks.controllers[index]
+    limits = controller._as_limits()
+    limits.pop("backend", None)
+    persistent = limits.pop("persistent_frames", False)
+    limits["waveform_memory"] = str(controller.waveform_memory)
+    # Keep compile-facing line details where the basic limits omit them.
+    limits["drive_lines"] = [line._data() for line in controller.drive_lines]
+    limits["readout_lines"] = [line._data() for line in controller.readout_lines]
+    limits["max_line_instructions"] = dict(controller.max_line_instructions)
+    limits["max_condition_readouts"] = controller.max_condition_readouts
+    limits["max_slew_per_ns"] = controller.max_slew_per_ns
+    limits["max_frequency_offset_hz"] = controller.max_frequency_offset_hz
+    if controller._analog:
+        from ._line_limits import file_data
+
+        file_data(controller, limits)
+
+    duration = controller.max_program_duration
+    return {
+        "index": index,
+        "name": _label(index, controller),
+        "grid_cycles": 1 if clock is None else clock.grid,
+        "clock_ratio": [1, 1] if clock is None else list(clock.ratio.as_integer_ratio()),
+        "sample_rate": list(_clocks.sample_rate(controller, program_ghz) or (1, 1)),
+        "samples_per_controller_cycle": list(_samples_per_own_cycle(controller, program_ghz)),
+        "min_spacing_cycles": controller.instruction_cycles + controller.min_idle_cycles,
+        "max_program_duration_cycles": (
+            None if duration is None else max(1, math.floor(duration * program_ghz + 1e-9))
+        ),
+        "persistent_tone_state": persistent,
+        "limits": limits,
+    }
+
+
+def _implicit_coupling_lines(system: QuantumSystem) -> list[dict[str, Any]]:
+    from ._coupling_lines import reach_problem
+
+    description = system._description
+    candidates = {(qudit,) for qudit in description.qudits}
+    candidates.update(tuple(sorted(coupling.qudits)) for coupling in description.couplings)
+    return [
+        {
+            "controller": None,
+            "qudits": list(reached),
+            "grid_cycles": 0,
+            "sample_rate": [1, 1],
+            "limits": {},
+        }
+        for reached in sorted(candidates)
+        if reach_problem(reached, description) is None
+    ]
+
+
+def _line_definitions(
+    controllers: Sequence[Controller],
+    clocks: _clocks.ClockPlan | None,
+    program_ghz: float,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    from ._move_lines import MoveLine
+
+    coupling = []
+    moves = []
+    for index, controller in enumerate(controllers):
+        clock = None if clocks is None else clocks.controllers[index]
+        sample_rate = _clocks.sample_rate(controller, program_ghz) or (1, 1)
+        for line in controller.coupling_lines:
+            if line.delay_ns:
+                raise UnsupportedError("cudaq-pulse.target/1 cannot describe coupling line delays")
+            own_rate = line.sample_rate_ghz
+            coupling.append(
+                {
+                    "controller": index,
+                    "qudits": list(line.qudits),
+                    "grid_cycles": (
+                        _coupling_grid(line, controller, clock, program_ghz)
+                        if _coupling_own_grid(line)
+                        else 0
+                    ),
+                    "sample_rate": list(
+                        sample_rate if own_rate is None else _clocks.made_for(own_rate, program_ghz)
+                    ),
+                    "limits": dict(line._stated()),
+                }
+            )
+        for line in controller.move_lines:
+            moves.append(
+                {
+                    "index": len(moves),
+                    "name": line.name,
+                    "controller": index,
+                    "requires_python_rules": type(line) is not MoveLine,
+                }
+            )
+    return coupling, moves
+
+
+def export(
+    quantum_system: QuantumSystem,
+    control_system: ControlSystem | Controller | None = None,
+) -> dict[str, Any]:
+    """Return the data compilation reads from a quantum and control system."""
+    from ._device import QuantumSystem
+
+    if not isinstance(quantum_system, QuantumSystem):
+        raise InvalidTypeError(
+            f"target export needs a pulse.QuantumSystem, got {type(quantum_system).__name__}"
+        )
+    selected = quantum_system.control_system if control_system is None else control_system
+    options = CompileOptions.make(control_system=selected)
+    machine = options.machine
+    if machine._line_delays:
+        raise UnsupportedError("cudaq-pulse.target/1 cannot describe drive or readout line delays")
+
+    clock = float(quantum_system.clock_ghz)
+    builder = PackedIRBuilder(clock_ghz=clock)
+    builder.machine = machine
+    clocks = None if machine._plain else machine._clocked_builder(builder, quantum_system)
+    grid = builder.line_grid
+    rates = builder.sample_rate_of
+    controllers = (
+        (selected,)
+        if isinstance(selected, Controller)
+        else ()
+        if selected is None
+        else selected.controllers
+    )
+    control = selected if not isinstance(selected, Controller) else None
+    owners = {} if control is None else control._line_owners
+    coupling, moves = _line_definitions(controllers, clocks, clock)
+    if selected is None:
+        coupling = _implicit_coupling_lines(quantum_system)
+    schedule = options.schedule_args()
+    latency = machine.readout_latency_cycles
+    if clocks is not None and clocks.readout_latency_cycles is not None:
+        latency = clocks.readout_latency_cycles
+    frequencies = _frequency_data(quantum_system)
+    return {
+        "format": FORMAT,
+        "written_by": WRITTEN_BY,
+        "system_format": _system_format(quantum_system),
+        "clock_ghz": clock,
+        "clock_ratio": list(clock.as_integer_ratio()),
+        "layout": list(quantum_system.layout),
+        "sites": [list(position) for position in quantum_system._description.sites],
+        "zones": {
+            name: sorted(indices) for name, indices in quantum_system._description.zones.items()
+        },
+        **frequencies,
+        "line_grids": [
+            {
+                "role": role,
+                "qudit": qudit,
+                "grid_cycles": 1 if grid is None else grid(role, qudit),
+                "sample_rate": list(
+                    (builder.sample_rate if rates is None else rates(role, qudit)) or (1, 1)
+                ),
+            }
+            for role in ("drive", "readout")
+            for qudit in frequencies["carrier_ids"]
+        ],
+        "control_system": {
+            "drive_lanes": schedule[1],
+            "readout_lanes": schedule[2],
+            "max_concurrent_drives": machine.max_concurrent_drives,
+            "max_concurrent_readouts": machine.max_concurrent_readouts,
+            "readout_latency_cycles": latency,
+            "line_switch_penalty_cycles": schedule[4],
+            "reference_clock_ghz": machine.reference_clock_ghz,
+            "controllers": [
+                _controller_data(i, c, clocks, clock) for i, c in enumerate(controllers)
+            ],
+            "line_owners": [
+                {"role": role, "qudit": qudit, "controller": index}
+                for (role, qudit), index in sorted(owners.items())
+            ],
+            "links": _link_data(machine, control),
+        },
+        "calibration_definitions": dict(quantum_system.mlir_definitions),
+        "coupling_lines": coupling,
+        "move_lines": moves,
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from pathlib import Path
+
+    from ._device import QuantumSystem, quantum_system
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("system", metavar="NAME[:ARGS]", help="registered name or a system file")
+    args = parser.parse_args(argv)
+    try:
+        path = Path(args.system)
+        system = QuantumSystem.load(path) if path.is_file() else quantum_system(args.system)
+        payload = canonical_bytes(export(system))
+    except (OSError, PulseError, ValueError) as error:
+        parser.exit(1, f"{parser.prog}: {error}\n")
+    sys.stdout.buffer.write(payload)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,6 +3,16 @@
 
 //! Rust frontend for CUDA-Q Pulse.
 
+mod target;
+pub mod units;
+
+pub use target::{LineGrid, LineRole, LineTones, ScheduleSettings, Target, TargetError};
+pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
+
+mod module;
+
+pub use module::{BuildInputs, Context, IrLevel, Module, NativeError, PackedParameter};
+
 use std::{ffi::CStr, fmt};
 
 use cudaq_pulse_sys as sys;
@@ -30,6 +40,18 @@ pub const EXPECTED_ABI: AbiVersion = AbiVersion {
 #[derive(Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum Error {
+    /// Failure reported by the native C library.
+    Native(NativeError),
+    /// A string passed to the C API contains an interior NUL byte.
+    InteriorNul {
+        argument: &'static str,
+        position: usize,
+    },
+    /// The native library returned an output outside its ABI contract.
+    InvalidNativeOutput {
+        operation: &'static str,
+        reason: &'static str,
+    },
     /// The linked library and the checked-in bindings disagree on the ABI version.
     AbiMismatch {
         expected: AbiVersion,
@@ -42,6 +64,11 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Native(error) => error.fmt(f),
+            Self::InteriorNul { argument, position } => {
+                write!(f, "{argument} contains a NUL byte at offset {position}")
+            }
+            Self::InvalidNativeOutput { operation, reason } => write!(f, "{operation}: {reason}"),
             Self::AbiMismatch { expected, found } => {
                 write!(f, "CUDA-Q Pulse requires C ABI {expected}, found {found}")
             }
@@ -50,7 +77,14 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Native(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}
 
 /// Returns the C ABI version reported by the linked library.
 pub fn abi_version() -> AbiVersion {

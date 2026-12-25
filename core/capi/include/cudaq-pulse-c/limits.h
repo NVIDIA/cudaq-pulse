@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef CUDAQ_PULSE_C_LIMITS_H
+#define CUDAQ_PULSE_C_LIMITS_H
+
+#include "types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define CQP_LIMIT_SHARED_MEMORY UINT32_C(1)
+#define CQP_LIMIT_NO_SCALING UINT32_C(2)
+#define CQP_LIMIT_SYNTHESIZES_HOLD UINT32_C(4)
+#define CQP_LIMIT_NO_ANSWER_TIMEOUTS UINT32_C(8)
+#define CQP_LIMIT_RESOLVE UINT32_C(16)
+
+typedef struct {
+  int64_t qudit;
+  int64_t value;
+} cqp_qudit_limit;
+
+typedef struct {
+  size_t size;
+  /* 1 for unconstrained issue and gap; both in program cycles. */
+  int64_t issue_cycles;
+  int64_t gap_cycles;
+  /* Positive waveform-memory ratio and granule. */
+  int64_t samples_num;
+  int64_t samples_den;
+  int64_t granule;
+  /* -1 disables these limits. */
+  int64_t waveform_samples;
+  int64_t max_frequencies_per_line;
+  int64_t max_events;
+  int64_t detector_recovery_cycles;
+  int64_t feedback_latency_cycles;
+  uint32_t flags;
+  const cqp_qudit_limit *detectors;
+  size_t detector_count;
+  const cqp_qudit_limit *detector_late;
+  size_t detector_late_count;
+  const char *const *synthesized;
+  size_t synthesized_count;
+  const char *const *timeout_functions;
+  size_t timeout_function_count;
+} cqp_controller_limits;
+
+typedef struct {
+  size_t size;
+  size_t violation_count;
+  size_t unresolved_count;
+  int needs_summary;
+  /* NUL-terminated UTF-8 messages, violations followed by unresolved.
+   * Release the buffer with cqp_buffer_free. */
+  cqp_buffer messages;
+} cqp_controller_limit_result;
+
+/* Initialize both size fields. Points on the schedule that exceed the
+ * limits are returned as data. A mixed-period loop may require a summary
+ * pass, reported by needs_summary. */
+CQP_API cqp_status cqp_module_controller_check(
+    cqp_module module, const cqp_controller_limits *limits,
+    cqp_controller_limit_result *out);
+
+CQP_API cqp_status cqp_module_check_program_limits(cqp_module module,
+                                                   int64_t readout_latency);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CUDAQ_PULSE_C_LIMITS_H */
