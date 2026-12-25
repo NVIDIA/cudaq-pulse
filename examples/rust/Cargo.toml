@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "cudaq-pulse-examples"
+workspace = "../../rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autoexamples = false
+
+[dependencies]
+cudaq-pulse = { path = "../../rust/cudaq-pulse" }
+cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
+
+[lints]
+workspace = true
+
+[[example]]
+name = "02_two_qubit_cross_resonance"
+path = "02_two_qubit_cross_resonance.rs"
+test = true
+harness = false
+
+[[example]]
+name = "04_hahn_echo"
+path = "04_hahn_echo.rs"
+test = true
+harness = false
+
+[[example]]
+name = "05_waveform_gallery"
+path = "05_waveform_gallery.rs"
+test = true
+harness = false
+
+[[example]]
+name = "06_phase_frequency_control"
+path = "06_phase_frequency_control.rs"
+test = true
+harness = false
+
+[[example]]
+name = "07_multi_qubit_sync"
+path = "07_multi_qubit_sync.rs"
+test = true
+harness = false
+
+[[example]]
+name = "09_compilation_pipeline"
+path = "09_compilation_pipeline.rs"
+test = true
+harness = false
+
+[[example]]
+name = "13_dynamical_decoupling"
+path = "13_dynamical_decoupling.rs"
+test = true
+harness = false
+
+[[example]]
+name = "17_ghz_state_prep"
+path = "17_ghz_state_prep.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_rabi"
+path = "transmon/transmon_surface17_rabi.rs"
+test = true
+harness = false

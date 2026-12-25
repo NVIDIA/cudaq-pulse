@@ -20,7 +20,18 @@ New here? Start with :doc:`getting_started`, then
 explain the same ideas step by step, and each one ends by naming the
 examples that take it further.
 
-All examples use the canonical import convention:
+.. lang-only:: rust
+
+   The :example:`Rust examples <rust/README.md>` compile pulse programs
+   and check their scheduled timing. Run them from the repository root
+   after following the Rust installation steps in :doc:`getting_started`.
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
+          --example 02_two_qubit_cross_resonance
+
+All Python examples use the canonical import convention:
 
 .. code-block:: python
 
