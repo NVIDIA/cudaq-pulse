@@ -60,6 +60,10 @@ name = "tutorials--control_systems"
 path = "tutorials/control_systems.rs"
 
 [[example]]
+name = "tutorials--coupling_lines"
+path = "tutorials/coupling_lines.rs"
+
+[[example]]
 name = "tutorials--first_pulse_program-cat-qubits"
 path = "tutorials/first_pulse_program-cat-qubits.rs"
 

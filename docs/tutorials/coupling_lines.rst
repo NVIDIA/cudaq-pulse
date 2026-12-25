@@ -99,12 +99,20 @@ is a parametric pump. The amplitude comes in as a kernel argument:
              print(line.index, line.role, line.qudits)
          print(type(program.lines[0].component).__name__)
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: transmon_line
+
       .. code-block:: text
          :class: output
 
          0 coupling (14,)
          1 drive (14,)
          FluxTuning
+
+      .. rust-output::
+
+         0 coupling [14]
+         1 drive [14]
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -136,6 +144,9 @@ is a parametric pump. The amplitude comes in as a kernel argument:
              print(line.index, line.role, line.qudits)
          print(type(program.lines[0].component).__name__)
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: cat_line
+
       .. code-block:: text
          :class: output
 
@@ -143,9 +154,16 @@ is a parametric pump. The amplitude comes in as a kernel argument:
          1 drive (1,)
          Table
 
-``program.lines`` lists every line the program uses, in the order the
-schedule's ``event.line`` numbers them; a coupling line also names the
-component of the quantum system it reaches.
+      .. rust-output::
+
+         0 coupling [0, 1]
+         1 drive [1]
+
+The program lists its lines in the order the schedule numbers them.
+
+.. lang-only:: python
+
+   The coupling line also names the component of the quantum system it reaches.
 
 The output that drives it
 -------------------------
@@ -178,10 +196,20 @@ bind it:
    line = program.lines[0]
    print(line.role, line.controller, line.amplitude_per_volt, line.max_volts)
 
+.. rust-code:: tutorials/coupling_lines.rs
+   :region: output
+
 .. code-block:: text
    :class: output
 
    coupling 0 0.2 0.4
+
+.. lang-only:: rust
+
+   The Rust example reads the controller wiring from Python-exported targets
+   and passes the resolved output placement to the builder. It samples each
+   coupling envelope and checks its peak voltage and slew, including the
+   transitions to and from idle.
 
 At 0.2 per volt, an amplitude of 0.05 is 0.25 V at the output, inside its
 0.4 V; the pulse's Gaussian edges keep it inside 0.05 V per ns.
@@ -190,8 +218,17 @@ Past its limits
 ---------------
 
 Twice the amplitude is 0.5 V, past the output's peak, and its edges are
-twice as steep. The program is refused, naming the line, the pulse's start
-in program cycles and each limit it goes past:
+twice as steep.
+
+.. lang-only:: python
+
+   The program is refused, naming the line, the pulse's start in program
+   cycles and each limit it goes past.
+
+.. lang-only:: rust
+
+   The sampled check reports the pulse's start in program cycles and the
+   output limits it exceeds.
 
 .. tab-set::
    :sync-group: target
@@ -208,6 +245,9 @@ in program cycles and each limit it goes past:
          except ControllerLimitError as error:
              print(error)
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: transmon_limits
+
       .. code-block:: text
          :class: output abridged
 
@@ -218,6 +258,11 @@ in program cycles and each limit it goes past:
            line 0 (coupling of qudit 14): the drive at 80 changes by
              0.0512673 V per ns into idle at its end; the line plays at most
              0.05 V per ns (CouplingLine(14).max_volts_per_ns)
+
+      .. rust-output::
+
+         cycle 80: 0.5 V exceeds 0.4 V
+         cycle 80: 0.0512673 V/ns exceeds 0.05 V/ns
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -231,6 +276,9 @@ in program cycles and each limit it goes past:
          except ControllerLimitError as error:
              print(error)
 
+      .. rust-code:: tutorials/coupling_lines.rs
+         :region: cat_limits
+
       .. code-block:: text
          :class: output abridged
 
@@ -238,6 +286,10 @@ in program cycles and each limit it goes past:
            line 0 (coupling of qudits 0 and 1): the drive at 0 reaches 0.5 V;
              the line plays at most 0.4 V (CouplingLine((0, 1)).max_volts;
              0.1 at 0.2 per volt)
+
+      .. rust-output::
+
+         cycle 0: 0.5 V exceeds 0.4 V
 
 The check counts the change from idle into a pulse's first sample and out
 of its last, so a square pulse on a line with a tight ``max_volts_per_ns``
@@ -255,6 +307,9 @@ line, so ``export_to_controller()`` refuses such a program:
        program.export_to_controller()
    except pulse.UnsupportedError as error:
        print(str(error).split(":")[0])
+
+.. rust-code:: tutorials/coupling_lines.rs
+   :region: export_refusal
 
 .. code-block:: text
    :class: output
@@ -288,6 +343,9 @@ lines, sampled, and the program without them, which exports as any other:
          rest = backends._without_coupling_lines(program).export_to_controller(version=2)
          print([(event["kind"], event["start_cycles"]) for event in rest["events"]])
 
+      .. rust-code:: waived
+         :reason: The plan keeps controller backends in Python.
+
       .. code-block:: text
          :class: output
 
@@ -313,6 +371,9 @@ lines, sampled, and the program without them, which exports as any other:
          print(samples.dtype, samples[100], tone)
          rest = backends._without_coupling_lines(program).export_to_controller(version=2)
          print([(event["kind"], event["start_cycles"]) for event in rest["events"]])
+
+      .. rust-code:: waived
+         :reason: The plan keeps controller backends in Python.
 
       .. code-block:: text
          :class: output

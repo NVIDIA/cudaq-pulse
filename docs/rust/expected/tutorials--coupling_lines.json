@@ -1,0 +1,35 @@
+{
+  "regions": {
+    "cat_limits": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cycle 0: 0.5 V exceeds 0.4 V"
+    },
+    "cat_line": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 coupling [0, 1]\n1 drive [1]"
+    },
+    "export_refusal": {
+      "abridged": false,
+      "gpu": false,
+      "output": "this program holds a coupling line, which is not exported"
+    },
+    "output": {
+      "abridged": false,
+      "gpu": false,
+      "output": "coupling 0 0.2 0.4"
+    },
+    "transmon_limits": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cycle 80: 0.5 V exceeds 0.4 V\ncycle 80: 0.0512673 V/ns exceeds 0.05 V/ns"
+    },
+    "transmon_line": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 coupling [14]\n1 drive [14]"
+    }
+  },
+  "source": "tutorials/coupling_lines.rs"
+}
