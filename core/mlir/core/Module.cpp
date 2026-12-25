@@ -198,7 +198,8 @@ void checkUnclockedAlignment(const ControllerDetail &detail,
       continue;
     std::map<int64_t, llvm::SmallVector<const Event *, 2>> paired;
     for (int64_t line : sync.joined) {
-      if (line < 0 || owners.at(line) < 0)
+      if (line < 0 || static_cast<size_t>(line) >= owners.size() ||
+          owners[line] < 0)
         continue;
       const auto &pulses = played[line];
       auto first = std::lower_bound(pulses.begin(), pulses.end(), *sync.start,
