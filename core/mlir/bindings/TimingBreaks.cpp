@@ -147,14 +147,21 @@ struct Read {
   }
 
   /// The lines `leave`, a loop's leave point, holds; each ends no earlier
-  /// than where the loop is left in its first round. Its rounds set no end
-  /// (see run), so with nothing after the loop on a line, that is where it
-  /// ends there, and the longest run later by what the loop adds.
+  /// than where the loop gives it on, left in its first round
+  /// (pulse.leave_ready: the leave point and the controller's exit cycles).
+  /// Its rounds set no end (see run), so with nothing after the loop on a
+  /// line, that is where it ends there, and the longest run later by what
+  /// the loop adds.
   [[gnu::cold, gnu::noinline]] std::vector<int64_t>
   carriedBy(mlir::Operation *leave) {
     std::vector<int64_t> carried;
-    std::optional<int64_t> at = pulse::leaveStart(leave, first);
-    for (mlir::Value value : leave->getOperands().drop_front()) {
+    std::optional<int64_t> start = pulse::leaveStart(leave, first);
+    auto ready =
+        leave->getAttrOfType<mlir::DenseI64ArrayAttr>("pulse.leave_ready");
+    for (auto [k, value] : llvm::enumerate(leave->getOperands().drop_front())) {
+      std::optional<int64_t> at = start;
+      if (ready && k < ready.asArrayRef().size() && ready.asArrayRef()[k] >= 0)
+        at = ready.asArrayRef()[k];
       bool line =
           mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType>(
               value.getType()) ||
@@ -422,10 +429,19 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
         auto next = std::lower_bound(own.begin(), own.end(), row.loopBegin);
         later = next != own.end() && *next < row.loopEnd;
       }
-      // A loop left at run time moves the end of the lines it holds, what
-      // follows it or not: its longest run ends later.
-      if (!later && kind == "loop_exit") [[unlikely]]
-        later = llvm::is_contained(row.carried, static_cast<int64_t>(line));
+      // A loop left at run time holds the lines it carries (every line of
+      // its controllers) and moves their ends, what follows it or not: its
+      // longest run ends later. A line of another controller is not told
+      // and keeps its times.
+      if (kind == "loop_exit" && !row.carried.empty()) [[unlikely]] {
+        if (llvm::is_contained(row.carried, static_cast<int64_t>(line))) {
+          held.push_back(static_cast<int64_t>(line));
+          moved.push_back(static_cast<int64_t>(line));
+        } else if (later) {
+          free.push_back(static_cast<int64_t>(line));
+        }
+        continue;
+      }
       if (timelines[line] == row.timeline) {
         held.push_back(static_cast<int64_t>(line));
         // The wait's own line ends later with the wait itself.
