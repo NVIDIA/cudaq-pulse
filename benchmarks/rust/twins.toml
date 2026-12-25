@@ -80,19 +80,20 @@ note = "Hosted Callgrind run 51853262129 measured distance-five syndrome compila
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can compile a named decoder declaration with a scheduled request and an answer-conditioned drive."
+note = "The Rust harness matches packed size, operation count, and canonical controller bytes for the Python decoder reset. Hosted instruction counts are pending."
 
 [twins.compile_calls_large]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder and target carry declared call links for a large scheduled program."
+note = "The Rust harness matches packed size, operation count, and canonical controller bytes across 256 classical calls on four links. Hosted instruction counts are pending."
 
 [twins.compile_arm_first_fetches]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_arm_first_fetches"
+note = "Hosted Callgrind run 51855446855 measured arm-local drive acquisition after matching Python's packed size, operation count, and canonical controller export."
 
 [twins.bind_cached]
 status = "measured"
@@ -190,10 +191,11 @@ capability = "partial"
 note = "The expanded schedule matches all 3,000 Python events. The Rust loader metrics count retained records, and its controller export omits the named-parameter metadata."
 
 [twins.load_bytecode]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness loads the same 300-round bytecode and matches the Python operation count and canonical controller export. Hosted instruction counts are pending."
+rust_case = "load_bytecode"
+note = "Hosted Callgrind run 51855446855 measured loading the same 300-round bytecode and verified the Python operation count and canonical controller export."
 
 [twins.rebind_amplitude]
 status = "pending"
@@ -247,7 +249,7 @@ note = "The builder can keep loops and conditionally await typed requests. The t
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder supports unrolled constant tone changes and repeated drives."
+note = "The Rust harness matches packed size, operation count, and canonical controller bytes across 100 drives and 800 constant tone changes. Hosted instruction counts are pending."
 
 [twins.replace_definition_kernels]
 status = "pending"

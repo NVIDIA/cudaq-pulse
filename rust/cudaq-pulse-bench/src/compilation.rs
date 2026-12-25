@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildResult, CompileOptions, DriveLine, Kernel, KernelBuilder, Schedule, Scheduled, Target,
-    compile,
+    BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
+    CompileOptions, DriveLine, Kernel, KernelBuilder, Schedule, Scheduled, Target, compile,
 };
-use std::{f64::consts::FRAC_PI_2, hint::black_box};
+use std::{
+    f64::consts::{FRAC_PI_2, PI},
+    hint::black_box,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub enum CompilationCase {
@@ -19,20 +22,25 @@ pub enum CompilationCase {
     ToneList,
     DriftingNest,
     SurfaceD5,
+    CallsSmall,
+    CallsLarge,
     ArmFirstFetches,
+    ConstantToneChains,
 }
 
 impl CompilationCase {
     pub const fn repetitions(self) -> usize {
         match self {
-            Self::FirstCompile | Self::SurfaceD5 => 1,
+            Self::FirstCompile | Self::SurfaceD5 | Self::CallsLarge => 1,
             Self::Bell | Self::CnotCr | Self::DdCpmg8 => 10,
             Self::Qaoa4
             | Self::Syndrome
             | Self::VqeHea
             | Self::ToneList
             | Self::DriftingNest
-            | Self::ArmFirstFetches => 5,
+            | Self::CallsSmall
+            | Self::ArmFirstFetches
+            | Self::ConstantToneChains => 5,
         }
     }
 }
@@ -68,8 +76,13 @@ impl PreparedCompilation {
             CompilationCase::ToneList => Kernel::new("listed", &self.target, tone_list),
             CompilationCase::DriftingNest => Kernel::new("nest", &self.target, drifting_nest),
             CompilationCase::SurfaceD5 => Kernel::new("round_", &self.target, surface_d5),
+            CompilationCase::CallsSmall => Kernel::new("decoded_reset", &self.target, calls_small),
+            CompilationCase::CallsLarge => Kernel::new("kernel", &self.target, calls_large),
             CompilationCase::ArmFirstFetches => {
                 Kernel::new("resets", &self.target, arm_first_fetches)
+            }
+            CompilationCase::ConstantToneChains => {
+                Kernel::new("chains", &self.target, constant_tone_chains)
             }
         }
         .expect("record the compilation benchmark")
@@ -77,7 +90,9 @@ impl PreparedCompilation {
 
     fn lower(&self, kernel: &Kernel<'_>) -> Scheduled {
         let schedule = match self.case {
-            CompilationCase::DriftingNest => Schedule::Asap,
+            CompilationCase::DriftingNest
+            | CompilationCase::CallsLarge
+            | CompilationCase::ConstantToneChains => Schedule::Asap,
             _ => Schedule::Alap,
         };
         compile(
@@ -103,6 +118,56 @@ impl PreparedCompilation {
     }
 }
 
+fn calls_small(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = builder.qudit(0)?;
+    let mut drive = builder.drive_line(&qudit)?;
+    let mut readout = builder.readout_line(&qudit)?;
+    let probe = builder.square(1000, 0.05)?;
+    let observed = builder.readout(&mut readout, probe)?;
+    builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+    let mut decode = ClassicalFunction::new("decode", 200.0);
+    decode.args = vec![ClassicalType::Bits(1)];
+    decode.results = vec![ClassicalType::Bits(1)];
+    let mut call =
+        builder.submit_classical(&decode, &[ClassicalArgument::Measurements(&[observed])])?;
+    let decoded = builder.wait_classical(&mut call, None)?;
+    let ClassicalAnswer::Bit(bit) = decoded.answers[0] else {
+        unreachable!("the decoder returns one bit");
+    };
+    builder.if_(bit, |builder, then_arm| {
+        if then_arm {
+            let reset = builder.square(40, PI / 20.0)?;
+            builder.drive(&mut drive, reset)?;
+        }
+        Ok(())
+    })
+}
+
+fn calls_large(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let functions = [0, 1, 2, 3].map(|link| {
+        let mut function = ClassicalFunction::new(format!("f{link}"), 20.0);
+        function.link = link;
+        function.args = vec![ClassicalType::F64];
+        function.results = vec![ClassicalType::F64];
+        function
+    });
+    let qudit = builder.qudit(0)?;
+    let mut drive = builder.drive_line(&qudit)?;
+    for round in 0..256 {
+        let mut call = builder.submit_classical(
+            &functions[round % functions.len()],
+            &[ClassicalArgument::Numbers(&[0.1.into()])],
+        )?;
+        let reply = builder.wait_classical(&mut call, None)?;
+        let ClassicalAnswer::Number(amplitude) = &reply.answers[0] else {
+            unreachable!("each request returns one number");
+        };
+        let square = builder.square(8, amplitude.clone())?;
+        builder.drive(&mut drive, square)?;
+    }
+    Ok(())
+}
+
 fn arm_first_fetches(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
     for index in 0..64 {
         let qudit = builder.qudit(index)?;
@@ -117,6 +182,19 @@ fn arm_first_fetches(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
             }
             Ok(())
         })?;
+    }
+    Ok(())
+}
+
+fn constant_tone_chains(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = builder.qudit(0)?;
+    let mut drive = builder.drive_line(&qudit)?;
+    for _ in 0..100 {
+        for _ in 0..8 {
+            builder.shift_phase(drive.tone(), 0.1)?;
+        }
+        let pulse = builder.square(16, 0.1)?;
+        builder.drive(&mut drive, pulse)?;
     }
     Ok(())
 }
@@ -354,9 +432,15 @@ mod tests {
             ("compile_tone_list", CompilationCase::ToneList),
             ("compile_drifting_nest", CompilationCase::DriftingNest),
             ("compile_surface_d5", CompilationCase::SurfaceD5),
+            ("compile_calls_small", CompilationCase::CallsSmall),
+            ("compile_calls_large", CompilationCase::CallsLarge),
             (
                 "compile_arm_first_fetches",
                 CompilationCase::ArmFirstFetches,
+            ),
+            (
+                "compile_constant_tone_chains",
+                CompilationCase::ConstantToneChains,
             ),
         ] {
             let target = Target::from_json(crate::TARGET).unwrap();

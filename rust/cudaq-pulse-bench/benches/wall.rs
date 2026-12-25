@@ -47,7 +47,10 @@ fn specialize(bencher: Bencher, case: SpecializationCase) {
         CompilationCase::ToneList,
         CompilationCase::DriftingNest,
         CompilationCase::SurfaceD5,
+        CompilationCase::CallsSmall,
+        CompilationCase::CallsLarge,
         CompilationCase::ArmFirstFetches,
+        CompilationCase::ConstantToneChains,
     ],
     sample_size = 1
 )]

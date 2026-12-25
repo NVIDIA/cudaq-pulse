@@ -59,7 +59,10 @@ library_benchmark_group!(name = specialization; benchmarks = specialize);
 #[bench::compile_tone_list(args = (CompilationCase::ToneList,))]
 #[bench::compile_drifting_nest(args = (CompilationCase::DriftingNest,))]
 #[bench::compile_surface_d5(args = (CompilationCase::SurfaceD5,))]
+#[bench::compile_calls_small(args = (CompilationCase::CallsSmall,))]
+#[bench::compile_calls_large(args = (CompilationCase::CallsLarge,))]
 #[bench::compile_arm_first_fetches(args = (CompilationCase::ArmFirstFetches,))]
+#[bench::compile_constant_tone_chains(args = (CompilationCase::ConstantToneChains,))]
 fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
     prepared.run();
     prepared
