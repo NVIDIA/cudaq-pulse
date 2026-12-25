@@ -204,3 +204,15 @@ name = "34_driven_oscillator_with_loss"
 path = "34_driven_oscillator_with_loss.rs"
 test = true
 harness = false
+
+[[example]]
+name = "cat_storage_mode_displacement"
+path = "cat/storage_mode_displacement.rs"
+test = true
+harness = false
+
+[[example]]
+name = "cat_storage_mode_loss"
+path = "cat/storage_mode_loss.rs"
+test = true
+harness = false
