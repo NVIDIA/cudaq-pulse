@@ -2968,7 +2968,10 @@ def _control_line_facts(
     return rows
 
 
-type _ControllerFact = tuple[int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool]
+if TYPE_CHECKING:
+    type _ControllerFact = tuple[
+        int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool
+    ]
 
 
 def _control_controller_facts(
