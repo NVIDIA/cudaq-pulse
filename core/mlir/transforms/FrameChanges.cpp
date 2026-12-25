@@ -1027,12 +1027,12 @@ public:
             }
           }
         }
-      } else if (depth && retimes(change) &&
-                 (time = nextPulse(change->getResult(0), depth))) {
-        // One that retimes, whose next pulse is in a loop inside: made
-        // there, as with that loop written out. At the start of each round,
-        // its tone would play with another phase there.
-        source = change;
+      } else if (std::optional<Time> reached = lineLater(change, line, depth)) {
+        // One that retimes, whose line a loop carries and is free later
+        // than its round starts: made there, as the rounds written out
+        // make it, not at the start of each round.
+        time = std::move(reached);
+        source = sourceOf(line);
       } else {
         time = Time{};
         unanchored = true;
@@ -3708,6 +3708,26 @@ private:
     if (!again)
       landing.erase(change);
     return at;
+  }
+
+  /// Where `line`, which a loop around `change` carries and its rounds
+  /// change, is free in every round (carriedAlike), where `change` retimes
+  /// and that is later than its round starts in every round; else none.
+  std::optional<Time> lineLater(mlir::Operation *change, mlir::Value line,
+                                size_t depth) {
+    if (!depth || !line || !retimes(change))
+      return std::nullopt;
+    std::optional<Time> reached = carriedAlike(line, depth);
+    if (!reached)
+      return std::nullopt;
+    std::optional<Time> start =
+        firstIteration(pulse::enclosingLoops(change).back());
+    if (!start)
+      return std::nullopt;
+    start->periods.resize(depth, 0);
+    if (!notBefore(*reached, *start) || reached->base == start->base)
+      return std::nullopt;
+    return reached;
   }
 
   /// Where `value`, a tone or line a loop carries and its rounds change,
