@@ -19,7 +19,7 @@ pub mod wire;
 pub use builder::*;
 pub use compiler::{
     Argument, CacheInfo, CompileError, CompileMetrics, CompileOptions, CompiledKernel,
-    DEFAULT_PASSES, Pass, Schedule, Scheduled, compile,
+    DEFAULT_PASSES, Pass, Schedule, Scheduled, compile, load,
 };
 pub use gates::{DragCalibration, DriveCalibration, Gate, GateCalibration, ReadoutCalibration};
 pub use simulation::{SimOptions, SimulationResult, SweepResult, simulate, simulate_sweep};
@@ -80,6 +80,8 @@ pub enum Error {
     },
     /// A classical wire value does not match its schema.
     InvalidWireInput(&'static str),
+    /// Invalid options for loading an MLIR entry.
+    InvalidLoadInput(&'static str),
     /// A simulation option is inconsistent with the scheduled program.
     InvalidSimulationInput(String),
     /// The target or program cannot be represented in controller format /2.
@@ -102,6 +104,7 @@ impl fmt::Display for Error {
             }
             Self::InvalidNativeOutput { operation, reason } => write!(f, "{operation}: {reason}"),
             Self::InvalidWireInput(reason) => write!(f, "classical wire input: {reason}"),
+            Self::InvalidLoadInput(reason) => write!(f, "load: {reason}"),
             Self::InvalidSimulationInput(reason) => write!(f, "simulation: {reason}"),
             Self::InvalidExport(reason) => write!(f, "controller format /2: {reason}"),
             Self::AbiMismatch { expected, found } => {

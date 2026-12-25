@@ -31,6 +31,25 @@ pub(crate) struct ControlAttributes {
     links: Vec<LinkAttributes>,
 }
 
+impl ControlAttributes {
+    pub(crate) fn line_availability(&self, carriers: &[i64]) -> Vec<(bool, bool)> {
+        if self.lines.is_empty() {
+            return Vec::new();
+        }
+        carriers
+            .iter()
+            .map(|carrier| {
+                let has_line = |readout| {
+                    self.lines
+                        .iter()
+                        .any(|&(role, assigned, ..)| role == readout && assigned == *carrier)
+                };
+                (has_line(false), has_line(true))
+            })
+            .collect()
+    }
+}
+
 fn control_text(name: &str) -> sys::cqp_control_text {
     sys::cqp_control_text {
         data: name.as_ptr().cast(),

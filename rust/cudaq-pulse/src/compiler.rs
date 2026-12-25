@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     fmt,
     panic::Location,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use crate::{
-    BuildInputs, Error, EventTable, IrLevel, Kernel, Module, NumericType, PackedParameter,
-    ParameterInfo, ScheduleOptions, Time,
+    BuildInputs, Error, EventTable, IrLevel, Kernel, LoadOptions, Module, NumericType,
+    PackedParameter, ParameterInfo, ReadOptions, ScheduleOptions, Target, Time,
 };
 
 /// The native scheduling policy used to place the program's operations.
@@ -175,7 +175,7 @@ impl From<Error> for CompileError {
     }
 }
 
-/// Counts for the recorded kernel before native passes run.
+/// Operation and parameter counts for a recorded or loaded program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompileMetrics {
     pub op_count: usize,
@@ -310,6 +310,93 @@ impl Scheduled {
     pub const fn metrics(&self) -> CompileMetrics {
         self.metrics
     }
+}
+
+/// Load a Pulse MLIR entry on the target's physical carrier IDs, in qudit
+/// argument order. The input can be assembly or bytecode known to the native
+/// dialects. With no requested policy a timed entry keeps its written times.
+///
+/// The clock and qudit count in the native load options must match the target
+/// and placement. Named arguments that the loader folds into the schedule,
+/// such as integer widths, can be supplied in the load options. The entry must
+/// have only qudit arguments after that folding. Classical link IDs and
+/// declaration overrides can be supplied explicitly through the load options.
+pub fn load(
+    bytes: &[u8],
+    target: &Target,
+    carriers: &[i64],
+    options: &LoadOptions<'_>,
+) -> Result<Scheduled, Error> {
+    if carriers.is_empty() {
+        return Err(Error::InvalidLoadInput("at least one carrier is required"));
+    }
+    if options.clock_ghz != target.clock_ghz() || options.qudit_count != carriers.len() as i64 {
+        return Err(Error::InvalidLoadInput(
+            "load options must match the target clock and number of placed carriers",
+        ));
+    }
+    if carriers.iter().collect::<BTreeSet<_>>().len() != carriers.len() {
+        return Err(Error::InvalidLoadInput("each carrier must be distinct"));
+    }
+    if carriers
+        .iter()
+        .any(|id| target.carrier_ids().binary_search(id).is_err())
+    {
+        return Err(Error::InvalidLoadInput(
+            "a carrier is absent from the target",
+        ));
+    }
+    let policy = match options.schedule {
+        None => Schedule::default(),
+        Some("asap") => Schedule::Asap,
+        Some("alap") => Schedule::Alap,
+        Some("rcp") => Schedule::Rcp,
+        Some("alap_rcp") => Schedule::AlapRcp,
+        Some(_) => return Err(Error::InvalidLoadInput("unknown schedule policy")),
+    };
+    let lines = target.native_control().line_availability(carriers);
+    let read = ReadOptions {
+        entry: Some(options.entry),
+        definitions: Some(target.calibration_definitions()),
+        lines: &lines,
+    };
+    let module = Module::read(bytes, &read)?
+        .load_function(options)?
+        .specialize_placed(
+            &[],
+            &[],
+            carriers,
+            target.qudit_frequencies_hz(),
+            target.readout_frequencies_hz(),
+        )?;
+    let used_links = options
+        .link_ids
+        .iter()
+        .map(|&(_, id)| id)
+        .collect::<Vec<_>>();
+    module.apply_target(target, None, &used_links)?;
+    let schedule = ScheduleOptions {
+        policy: policy.as_str(),
+        ..ScheduleOptions::for_target(target)
+    };
+    if options.schedule.is_some() {
+        module.schedule(&schedule)?;
+    } else if !used_links.is_empty() {
+        module.run_passes(&["pulse-classical-check"])?;
+    }
+    module.run_passes(&["pulse-verify"])?;
+    module.check_program_limits(schedule.readout_latency)?;
+    let metrics = CompileMetrics {
+        // A retained loop occupies one record followed by its body in this view.
+        op_count: module.events(-1)?.root_events().len(),
+        parameter_count: 0,
+    };
+    Ok(Scheduled {
+        module: Arc::new(module),
+        metrics,
+        schedule_policy: policy.as_str(),
+        clock_ghz: target.clock_ghz(),
+    })
 }
 
 #[derive(Debug)]

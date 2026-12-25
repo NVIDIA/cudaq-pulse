@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use cudaq_pulse::{
+    Error, ErrorCode, EventKind, IrLevel, LoadOptions, LoadValue, Module, ReadOptions, Scheduled,
+    Target, Time,
+    export::{ControllerProgram, ExportOptions},
+    load,
+};
+
+const TARGET: &str = include_str!("../../../tests/parity/targets/transmon_surface17.json");
+const TIMED: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_timed.mlir");
+const WIDTH: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_width.mlir");
+
+fn assert_events(program: &Scheduled, expected: &[(&str, i64, i64, i64)]) {
+    let events = program.events(100).unwrap();
+    let rows = events
+        .root_events()
+        .iter()
+        .map(|event| match &event.kind {
+            EventKind::Timed {
+                kind,
+                qudit: Some(qudit),
+                duration_cycles: Some(duration),
+                ..
+            } => (
+                kind.as_str(),
+                *qudit,
+                event.start_cycles.unwrap(),
+                *duration,
+            ),
+            _ => panic!("expected a timed event on one carrier"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows, expected);
+}
+
+#[test]
+fn timed_load_matches_python_schedule_and_placement() {
+    let target = Target::from_json(TARGET).unwrap();
+    let options = LoadOptions::new("round", target.clock_ghz(), 2);
+    let program = load(TIMED, &target, &[2, 0], &options).unwrap();
+    assert_events(
+        &program,
+        &[
+            ("drive", 2, 0, 16),
+            ("drive", 0, 16, 16),
+            ("readout", 0, 32, 64),
+        ],
+    );
+    assert_eq!(program.duration().unwrap(), Time::from(48));
+    assert_eq!(program.metrics().op_count, 3);
+    assert!(
+        !program
+            .mlir(IrLevel::Pulse)
+            .unwrap()
+            .contains("made.channel")
+    );
+    let exported = program
+        .export_v2(&ExportOptions::new("transmon_surface17", &target))
+        .unwrap();
+    assert_eq!(
+        ControllerProgram::from_bytes(&exported).unwrap().qudits,
+        [0, 2]
+    );
+
+    let bytecode = Module::read(TIMED, &ReadOptions::default())
+        .unwrap()
+        .serialize()
+        .unwrap();
+    let restored = load(&bytecode, &target, &[2, 0], &options).unwrap();
+    assert_eq!(program.events(100).unwrap(), restored.events(100).unwrap());
+}
+
+#[test]
+fn unscheduled_load_uses_the_requested_policy_and_named_length() {
+    let target = Target::from_json(TARGET).unwrap();
+    for width in [16, 32] {
+        let values = [("width", LoadValue::Integer(width))];
+        let options = LoadOptions {
+            schedule: Some("asap"),
+            values: &values,
+            ..LoadOptions::new("shot", target.clock_ghz(), 2)
+        };
+        let program = load(WIDTH, &target, &[0, 2], &options).unwrap();
+        assert_events(&program, &[("drive", 0, 0, width), ("drive", 2, 0, width)]);
+        assert_eq!(program.duration_cycles().unwrap(), width);
+    }
+}
+
+#[test]
+fn load_errors_keep_native_diagnostic_codes() {
+    let target = Target::from_json(TARGET).unwrap();
+    for (bytes, entry) in [(TIMED, "missing"), (WIDTH, "shot")] {
+        let values = [("width", LoadValue::Integer(16))];
+        let mut options = LoadOptions::new(entry, target.clock_ghz(), 2);
+        if entry == "shot" {
+            options.values = &values;
+        }
+        let Error::Native(error) = load(bytes, &target, &[0, 2], &options).unwrap_err() else {
+            panic!("a native load diagnostic should survive the wrapper");
+        };
+        assert_eq!(error.error_code(), Some(ErrorCode::WrongArgument));
+    }
+
+    let options = LoadOptions::new("round", target.clock_ghz(), 2);
+    assert!(matches!(
+        load(TIMED, &target, &[0, 0], &options),
+        Err(Error::InvalidLoadInput(_))
+    ));
+}
