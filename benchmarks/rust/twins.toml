@@ -1,0 +1,253 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Every Python performance case belongs here in CASES order.
+# Available means the Rust frontend has the operations needed to build a twin.
+# Partial means the note identifies an operation or behavior the twin needs.
+# Pending means the twin still needs a measured Rust benchmark with equal program sizes.
+
+[twins.first_compile]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The packed Bell workload can compile from a fresh context. The fresh-process benchmark is pending."
+
+[twins.compile_bell]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can build the two-qudit Bell workload and run the default compiler passes."
+
+[twins.compile_cnot_cr]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder supports echoed cross-resonance drives, tone changes, and synchronization."
+
+[twins.compile_qaoa4]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder supports the four-qudit parameterized drive and phase sequence."
+
+[twins.compile_syndrome]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can compile ancilla checks with drives, readout, and synchronization."
+
+[twins.compile_dd_cpmg8]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust has repeated echo drives, timed waits, and kept loops for the CPMG sequence."
+
+[twins.compile_vqe_hea]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder supports rotation parameters and the entangling sequence."
+
+[twins.compile_tone_list]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder can acquire tone handles for a register and carry them through repeated operations."
+
+[twins.compile_drifting_nest]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust has nested kept loops, phase updates, and synchronization with readout."
+
+[twins.compile_surface_d5]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The register builder can construct the distance-five syndrome workload. The exact program-size comparison is pending."
+
+[twins.compile_calls_small]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can compile a named decoder declaration with a scheduled request and an answer-conditioned drive."
+
+[twins.compile_calls_large]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder and target carry declared call links for a large scheduled program."
+
+[twins.compile_arm_first_fetches]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder supports conditional regions that acquire a drive line in an arm."
+
+[twins.bind_cached]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Repeated lowering with the same numeric arguments has a Rust schedule cache."
+
+[twins.bind_new_value]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can lower the wait kernel with a new numeric duration."
+
+[twins.specialize_wait]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust specializes the duration before returning the schedule."
+
+[twins.specialize_amplitude]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can specialize an amplitude and print the resulting Pulse MLIR."
+
+[twins.specialize_length_and_amplitude]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can specialize alternating lengths and new amplitudes. The timed-cache work must be measured on these inputs."
+
+[twins.submit]
+status = "pending"
+milestone = "M21"
+capability = "missing"
+note = "The Python case submits a host call and reads its result. It needs M13 host callbacks and M14 execution support."
+
+[twins.export_to_controller]
+status = "pending"
+milestone = "M21"
+capability = "missing"
+note = "The feedback workload uses the format 1 writer scheduled for M11."
+
+[twins.export_to_controller_sampled]
+status = "pending"
+milestone = "M21"
+capability = "missing"
+note = "Sampling the feedback workload in format 1 needs the M11 writer."
+
+[twins.export_to_controller_detuned]
+status = "pending"
+milestone = "M21"
+capability = "missing"
+note = "The detuned tone workload exports in format 1 and needs the M11 writer."
+
+[twins.export_to_emulator]
+status = "pending"
+milestone = "M21"
+capability = "missing"
+note = "The four-link workload needs the M11 emulator export."
+
+[twins.simulate_setup]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can simulate a scheduled square drive using its two-level CPU propagator and fixed step."
+
+[twins.load_calls_asap]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The Rust MLIR loader supports timed calibration definitions, named numeric arguments, and ASAP scheduling."
+
+[twins.load_calls_rcp]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can load named calibration definitions and request RCP with a target drive limit. The exact rescheduled callee shapes need comparison."
+
+[twins.load_calls_delayed]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can read definitions and apply target line delays. The M10b placement and delay path must match the delayed calibration-call workload."
+
+[twins.load_kept_loop]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can load an MLIR entry with a kept loop and bind its named amplitudes during scheduling."
+
+[twins.load_bytecode]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The loader accepts MLIR bytecode. The twin must use the same 300-round placed program."
+
+[twins.rebind_amplitude]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can specialize numeric values. The loaded-program rebind without rescheduling is pending."
+
+[twins.walk_tree_tone_changes]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can compile and inspect tone changes. The backend program tree and its size comparison depend on M14."
+
+[twins.first_idle_replacement]
+status = "pending"
+milestone = "M21"
+capability = "missing"
+note = "The first-use measurement depends on M15 idle replacement and the M11 format 1 writer."
+
+[twins.rebind_definitions_same_timing]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can supply named definitions to the loader. Replacing one definition without moving callers is pending."
+
+[twins.rebind_definitions_length]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can load named definitions and run its scheduler. Rebinding a changed, already loaded definition is pending."
+
+[twins.without_coupling_lines]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can compile flux pulses on coupling lines. The backend-facing removal for a flat program depends on M10b and M14."
+
+[twins.without_coupling_lines_rolled]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can compile kept coupling-line loops. The backend-facing loop reconstruction depends on M10b and M14."
+
+[twins.compile_kept_requests]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder can keep loops and conditionally await typed requests. The twin must preserve the link's two-slot limit."
+
+[twins.compile_constant_tone_chains]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "The builder supports unrolled constant tone changes and repeated drives."
+
+[twins.replace_definition_kernels]
+status = "pending"
+milestone = "M21"
+capability = "partial"
+note = "Rust can replace validated MLIR definitions on an inline system. Replacing the registered system's definitions directly from kernels needs M12."
+
+[twins.export_to_controller_v2]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust has the structured feedback export. The twin must match the rolled structure and JSON size of the Python feedback workload."
+
+[twins.export_to_controller_v2_sampled]
+status = "pending"
+milestone = "M17"
+capability = "available"
+note = "Rust can sample the structured feedback export at twice the program clock. The twin must compare samples and JSON size."
