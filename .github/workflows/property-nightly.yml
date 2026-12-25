@@ -106,6 +106,27 @@ jobs:
           PYTHONPATH: build/dev/python
         run: uv run --no-sync python benchmarks/compiler/specialize_bench.py
 
+      - name: Compare seeded Rust and Python system definitions
+        if: ${{ matrix.python == '3.12' }}
+        env:
+          PYTHONPATH: build/dev/python
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/dev
+          CUDAQ_PULSE_NIGHTLY_SYSTEM_CASES: ${{ runner.temp }}/pulse-system-oracle.json
+          SEED: ${{ github.run_id }}
+        run: |
+          uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON
+          uv run --no-sync cmake --build --preset dev --target cudaq_pulse_c --parallel 2
+          uv run --no-sync python -m tests.parity.make_system_nightly --seed "$SEED" "$CUDAQ_PULSE_NIGHTLY_SYSTEM_CASES"
+          cargo test --manifest-path rust/Cargo.toml --locked --test system_corpus nightly_inline_systems_match_python -- --ignored
+
+      - name: Upload Rust system differences
+        if: ${{ failure() && matrix.python == '3.12' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-system-oracle
+          path: ${{ runner.temp }}/pulse-system-oracle.json
+          if-no-files-found: ignore
+
       # Every perf guard, baselines included, each night: a regression
       # shows here even on a day without pushes.
       - name: Perf guard

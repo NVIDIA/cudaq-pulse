@@ -46,6 +46,16 @@ fn compare_system_fields(actual: &Value, expected: &Value, case: &str) {
     }
 }
 
+fn compare_target(actual: &Target, saved: &Value, case: &str) -> String {
+    let mut actual: Value = serde_json::from_str(&actual.canonical_json()).unwrap();
+    compare_derived(&actual["derived_numeric"], &saved["derived_numeric"], case);
+    actual["derived_numeric"] = saved["derived_numeric"].clone();
+    compare_system_fields(&actual, saved, case);
+    Target::from_json(actual.to_string())
+        .unwrap()
+        .canonical_json()
+}
+
 #[test]
 fn inline_systems_match_python() {
     let fixtures = Path::new(SYSTEMS);
@@ -65,18 +75,8 @@ fn inline_systems_match_python() {
         let system = QuantumSystem::load(&source).unwrap_or_else(|error| panic!("{name}: {error}"));
         let bytes = fs::read_to_string(&path).unwrap();
         let saved: Value = serde_json::from_str(&bytes).unwrap();
-        let actual = system.target().unwrap().canonical_json();
-        let mut actual: Value = serde_json::from_str(&actual).unwrap();
-        compare_derived(&actual["derived_numeric"], &saved["derived_numeric"], name);
-        actual["derived_numeric"] = saved["derived_numeric"].clone();
-        compare_system_fields(&actual, &saved, name);
-        assert_eq!(
-            Target::from_json(actual.to_string())
-                .unwrap()
-                .canonical_json(),
-            bytes,
-            "{name}",
-        );
+        let actual = system.target().unwrap();
+        assert_eq!(compare_target(&actual, &saved, name), bytes, "{name}");
 
         let normalized = if normalized.is_file() {
             &normalized
@@ -86,6 +86,30 @@ fn inline_systems_match_python() {
         compare_system_fields(&system.as_dict(), &read_json(normalized), name);
     }
     assert!(count > 0, "no inline system fixtures found");
+}
+
+#[test]
+#[ignore = "nightly run supplies seeded Python oracle cases"]
+fn nightly_inline_systems_match_python() {
+    let file =
+        std::env::var_os("CUDAQ_PULSE_NIGHTLY_SYSTEM_CASES").expect("path of Python oracle cases");
+    let cases = read_json(Path::new(&file));
+    let cases = cases.as_array().unwrap();
+    assert!(!cases.is_empty());
+    for (index, case) in cases.iter().enumerate() {
+        let input: Value = serde_json::from_str(case["input"].as_str().unwrap()).unwrap();
+        let label = format!("{} case {index}", input["name"]);
+        let system =
+            QuantumSystem::from_dict(&input).unwrap_or_else(|error| panic!("{label}: {error}"));
+        let target = system.target().unwrap();
+        let saved = Target::from_json(case["target"].to_string()).unwrap();
+        assert_eq!(
+            compare_target(&target, &case["target"], &label),
+            saved.canonical_json(),
+            "{label}"
+        );
+        compare_system_fields(&system.as_dict(), &case["system"], &label);
+    }
 }
 
 #[test]
