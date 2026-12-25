@@ -3710,21 +3710,25 @@ def _wiring_problems(system: ControlSystem, target: _Description) -> list[Proble
                             fix=f"it has qudits {_ranges(sorted(carriers))}",
                         )
                     )
-        for carrier in controller.detectors:
-            if carrier not in carriers:
-                problems.append(
-                    Problem(
-                        f"qudit {carrier} is not in the quantum system",
-                        path=f"{path}.detectors",
-                        value=carrier,
-                        fix=f"it has qudits {_ranges(sorted(carriers))}",
-                    )
-                )
+        problems.extend(_detector_wiring_problems(controller, path, carriers))
     if any(map(_COUPLING_LINES, system.controllers)):
         from ._coupling_lines import wiring_problems as coupling_problems
 
         problems.extend(coupling_problems(system, target))
     return problems
+
+
+def _detector_wiring_problems(
+    controller: Controller, path: str, carriers: set[int]
+) -> Iterable[Problem]:
+    for carrier in controller.detectors:
+        if carrier not in carriers:
+            yield Problem(
+                f"qudit {carrier} is not in the quantum system",
+                path=f"{path}.detectors",
+                value=carrier,
+                fix=f"it has qudits {_ranges(sorted(carriers))}",
+            )
 
 
 _COUPLING_LINES: Callable[[Any], Any] = attrgetter("coupling_lines")
@@ -4388,7 +4392,7 @@ def _config_systems(
         target = _target(config.get("name"), problems)
     control = config.get("control_system")
     if isinstance(control, Mapping):
-        control = reader.control_system(control, "control_system")
+        control = reader.control_system(control, "control_system", target=target)
     elif control is not None and not isinstance(control, ControlSystem):
         problems.append(
             Problem(
@@ -5026,7 +5030,9 @@ class _Reader:
             )
         return self.build(path, cls, **_infinite_limits(given))
 
-    def control_system(self, data: Any, path: str) -> ControlSystem | None:
+    def control_system(
+        self, data: Any, path: str, *, target: _Description | None = None
+    ) -> ControlSystem | None:
         system = self.mapping(data, path, _CONTROL_KEYS)
         if system is None:
             return None
@@ -5050,6 +5056,17 @@ class _Reader:
         read = [self.controller(item, f"{path}.controllers[{i}]") for i, item in enumerate(items)]
         controllers = [c for c in read if c is not None]
         if len(controllers) < len(read):
+            if target is not None:
+                # An invalid controller prevents assembly of the control system.
+                # Still check the other controllers at their original positions.
+                from ._shared_lines import wiring_problems
+
+                carriers = set(target.qudits) | self.rejected_qudit_indices
+                for i, controller in enumerate(read):
+                    if controller is not None:
+                        where = f"{path}.controllers[{i}]"
+                        self.problems.extend(wiring_problems(controller, where, carriers))
+                        self.problems.extend(_detector_wiring_problems(controller, where, carriers))
             return None
         links: dict[str, Link] = {}
         for name, item in dict(system.get("links", {})).items():

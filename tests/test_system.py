@@ -3844,6 +3844,21 @@ def test_a_system_file_reports_every_bad_value_of_each_controller():
     ]
 
 
+def test_a_system_file_checks_wiring_beside_a_malformed_controller():
+    data = _qpu(*_two_boxes()).as_dict()
+    first, second = data["control_system"]["controllers"]
+    first["clock_ghz"] = "x"
+    second["drive_lines"] = [2, 93]
+    second["detectors"] = {"92": 7}
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.QuantumSystem.from_dict(data)
+    assert [p.path for p in raised.value.problems] == [
+        "control_system.controllers[0].clock_ghz",
+        "control_system.controllers[1].drive_lines[1]",
+        "control_system.controllers[1].detectors",
+    ]
+
+
 # A bad value of each check of the table, in the table's order.
 _BAD = [
     ("persistent_frames", 1),
