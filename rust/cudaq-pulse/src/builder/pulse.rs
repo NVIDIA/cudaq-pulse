@@ -14,6 +14,7 @@ const MAX_CUSTOM_SAMPLES: usize = packed::EXTENDED_PAYLOAD - 3;
 
 impl KernelBuilder<'_> {
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/gaussian.md")]
     pub fn gaussian(
         &mut self,
         duration: impl Into<Duration>,
@@ -30,6 +31,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/square.md")]
     pub fn square(
         &mut self,
         duration: impl Into<Duration>,
@@ -58,6 +60,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/drag.md")]
     pub fn drag(
         &mut self,
         duration: impl Into<Duration>,
@@ -79,6 +82,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/cosine.md")]
     pub fn cosine(
         &mut self,
         duration: impl Into<Duration>,
@@ -93,6 +97,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/tanh_ramp.md")]
     pub fn tanh_ramp(
         &mut self,
         duration: impl Into<Duration>,
@@ -109,6 +114,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/gaussian_square.md")]
     pub fn gaussian_square(
         &mut self,
         duration: impl Into<Duration>,
@@ -133,6 +139,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/custom.md")]
     pub fn custom(
         &mut self,
         duration: impl Into<Duration>,
@@ -274,6 +281,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/wf_scale.md")]
     pub fn wf_scale(
         &mut self,
         waveform: Waveform,
@@ -408,6 +416,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/wait.md")]
     pub fn wait<'line>(
         &mut self,
         line: impl Into<Line<'line>>,
@@ -574,6 +583,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/shift_phase.md")]
     pub fn shift_phase(&mut self, tone: Tone, radians: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_shift_phase, tone, radians.into())
     }
@@ -582,10 +592,12 @@ impl KernelBuilder<'_> {
         self.update_tone(packed::write_set_phase, tone, radians.into())
     }
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/shift_frequency.md")]
     pub fn shift_frequency(&mut self, tone: Tone, hertz: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_shift_freq, tone, hertz.into())
     }
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/set_frequency.md")]
     pub fn set_frequency(&mut self, tone: Tone, hertz: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_set_freq, tone, hertz.into())
     }

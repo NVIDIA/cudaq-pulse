@@ -37,6 +37,11 @@ _AUTODOC = re.compile(
     re.MULTILINE,
 )
 _RUST_PATH = re.compile(r"(?:[a-zA-Z_]\w*::)+[a-zA-Z_]\w*")
+_RUST_TYPE_PATH = r"(?:[a-zA-Z_]\w*::)*[a-zA-Z_]\w*"
+_RUST_ARG_TYPE = re.compile(
+    rf"(?:{_RUST_TYPE_PATH}(?:<'static>)?"
+    rf"|fn\((?:{_RUST_TYPE_PATH}(?:, {_RUST_TYPE_PATH})*)?\) -> {_RUST_TYPE_PATH})"
+)
 
 
 def parse(path: Path) -> ast.Module:
@@ -289,6 +294,19 @@ def check_symbols(names: set[str], data: dict[str, Any]) -> list[str]:
             continue
         if "milestone" in entry and not isinstance(entry["milestone"], str):
             errors.append(f"{PARITY}: {name} milestone must be a string")
+        if "rust_arg_types" in entry:
+            arguments = entry["rust_arg_types"]
+            if entry["status"] != "done" or entry.get("rust_kind") != "value":
+                errors.append(f'{PARITY}: {name} rust_arg_types requires a done Rust "value"')
+            elif (
+                not isinstance(arguments, list)
+                or not all(
+                    isinstance(argument, str) and _RUST_ARG_TYPE.fullmatch(argument)
+                    for argument in arguments
+                )
+                or not any(argument != "_" for argument in arguments)
+            ):
+                errors.append(f"{PARITY}: {name} rust_arg_types needs concrete Rust argument types")
         if entry["status"] == "waived" and not all(
             isinstance(entry.get(field), str) and entry[field].strip()
             for field in ("reason", "approval")
@@ -317,7 +335,11 @@ def render_rust_symbols(data: dict[str, Any]) -> str:
     values = set()
     for entry in data.values():
         if entry["status"] == "done":
-            (values if entry.get("rust_kind") == "value" else imports).add(entry["rust"])
+            path = entry["rust"]
+            if entry.get("rust_kind") == "value":
+                values.add((path, tuple(entry.get("rust_arg_types", ()))))
+            else:
+                imports.add(path)
     if imports:
         lines.append("")
         lines.extend(
@@ -325,7 +347,11 @@ def render_rust_symbols(data: dict[str, Any]) -> str:
         )
     if values:
         lines.extend(["", "#[test]", "fn parity_value_symbols() {"])
-        lines.extend(f"    let _ = {path};" for path in sorted(values))
+        for path, arguments in sorted(values):
+            # A function pointer type selects the instantiation, including
+            # anonymous impl Trait parameters that cannot take a turbofish.
+            annotation = f": fn({', '.join(arguments)}) -> _" if arguments else ""
+            lines.append(f"    let _{annotation} = {path};")
         lines.append("}")
     return "\n".join(lines) + "\n"
 

@@ -280,6 +280,7 @@ impl KernelBuilder<'_> {
 
     /// Record a move with its source sites and duration already resolved.
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/move_qudits.md")]
     pub fn move_qudits(
         &mut self,
         line: &mut MoveLine,

@@ -295,6 +295,7 @@ impl QuantumSystem {
         reader::read(input)
     }
 
+    #[doc = include_str!("python_links/system/QuantumSystem/load.md")]
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SystemError> {
         let data = fs::read(path).map_err(SystemError::Io)?;
         let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;

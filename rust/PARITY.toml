@@ -4,7 +4,10 @@
 # Python public names and their Rust parity status.
 # Pending entries can be added by Python contributors as public APIs change.
 # Done entries include the rust path, the parity test and, for an associated
-# item, rust_kind = "value". Waived entries record the reason and approval.
+# item, rust_kind = "value". Generic functions can give rust_arg_types in
+# signature order, including the receiver for methods. A type can be a path,
+# a path with a 'static lifetime, a simple function pointer, or "_" for
+# inference. Waived entries record the reason and approval.
 
 [docs]
 tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
@@ -63,37 +66,37 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.ns" = { status = "done", rust = "cudaq_pulse::units::NS", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
 "cudaq_pulse.ops.acquire" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.ops.call" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::call", test = "rust/cudaq-pulse/tests/builder.rs::a_definition_call_rebinds_lines_and_returns_its_measurement", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.cosine" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ops.custom" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.cosine" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::cosine", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", rust_arg_types = ["_", "i64", "f64"], milestone = "M3" }
+"cudaq_pulse.ops.custom" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::custom", test = "rust/cudaq-pulse/tests/builder.rs::rust_host_control_flow_matches_python_straight_line_trace", rust_kind = "value", rust_arg_types = ["_", "i64", "fn(f64) -> f64"], milestone = "M3" }
 "cudaq_pulse.ops.custom_samples" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::custom_samples", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.derivative" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::derivative", test = "rust/cudaq-pulse/tests/builder.rs::gaussian_square_derivative_and_complex_scale", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.drag" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.drag" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::drag", test = "rust/cudaq-pulse/tests/builder.rs::cross_tones_follow_their_own_state", rust_kind = "value", rust_arg_types = ["_", "i64", "f64", "f64", "f64"], milestone = "M3" }
 "cudaq_pulse.ops.drive" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::drive", test = "rust/cudaq-pulse/tests/builder.rs::first_pulse_uses_symbolic_amplitude_and_time_units", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.expectation" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::expectation", test = "rust/cudaq-pulse/tests/builder.rs::records_expectations_with_and_without_existing_lines", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.gaussian" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ops.gaussian_square" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.gaussian" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::gaussian", test = "rust/cudaq-pulse/tests/builder.rs::cross_tones_follow_their_own_state", rust_kind = "value", rust_arg_types = ["_", "i64", "f64", "f64"], milestone = "M3" }
+"cudaq_pulse.ops.gaussian_square" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::gaussian_square", test = "rust/cudaq-pulse/tests/builder.rs::gaussian_square_derivative_and_complex_scale", rust_kind = "value", rust_arg_types = ["_", "i64", "f64", "f64", "i64"], milestone = "M3" }
 "cudaq_pulse.ops.get_coupling_line" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::coupling_line", test = "rust/cudaq-pulse/tests/builder.rs::baseband_coupling_carries_line_state_in_python_source_order", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.get_drive_line" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::drive_line", test = "rust/cudaq-pulse/tests/builder.rs::first_pulse_uses_symbolic_amplitude_and_time_units", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.get_move_line" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::move_line", test = "rust/cudaq-pulse/tests/builder.rs::move_records_preserve_caller_carrier_order_and_sync", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.get_readout_line" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::readout_line", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.move" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.move" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::move_qudits", test = "rust/cudaq-pulse/tests/builder.rs::move_records_preserve_caller_carrier_order_and_sync", rust_kind = "value", rust_arg_types = ["_", "_", "_", "i64"], milestone = "M3" }
 "cudaq_pulse.ops.probe" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.ops.readout" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::readout", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.set_frequency" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.set_frequency" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::set_frequency", test = "rust/cudaq-pulse/tests/compiler.rs::one_compiled_kernel_places_and_exports_runtime_qudits", rust_kind = "value", rust_arg_types = ["_", "_", "cudaq_pulse::Expr"], milestone = "M3" }
 "cudaq_pulse.ops.set_phase" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ops.shift_frequency" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ops.shift_phase" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ops.square" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.shift_frequency" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::shift_frequency", test = "rust/cudaq-pulse/tests/builder.rs::rust_host_control_flow_matches_python_straight_line_trace", rust_kind = "value", rust_arg_types = ["_", "_", "f64"], milestone = "M3" }
+"cudaq_pulse.ops.shift_phase" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::shift_phase", test = "rust/cudaq-pulse/tests/builder.rs::bell_workload", rust_kind = "value", rust_arg_types = ["_", "_", "f64"], milestone = "M3" }
+"cudaq_pulse.ops.square" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::square", test = "rust/cudaq-pulse/tests/builder.rs::cross_tones_follow_their_own_state", rust_kind = "value", rust_arg_types = ["_", "i64", "f64"], milestone = "M3" }
 "cudaq_pulse.ops.sync" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::sync", test = "rust/cudaq-pulse/tests/builder.rs::move_records_preserve_caller_carrier_order_and_sync", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.tanh_ramp" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ops.wait" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.tanh_ramp" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::tanh_ramp", test = "rust/cudaq-pulse/tests/builder.rs::gaussian_square_derivative_and_complex_scale", rust_kind = "value", rust_arg_types = ["_", "i64", "f64", "f64"], milestone = "M3" }
+"cudaq_pulse.ops.wait" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::wait", test = "rust/cudaq-pulse/tests/builder.rs::rust_host_control_flow_matches_python_straight_line_trace", rust_kind = "value", rust_arg_types = ["_", "cudaq_pulse::Line<'static>", "i64"], milestone = "M3" }
 "cudaq_pulse.ops.wf_add" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::wf_add", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.wf_mul" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::wf_mul", test = "rust/cudaq-pulse/tests/builder.rs::gaussian_square_derivative_and_complex_scale", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.ops.wf_neg" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::wf_neg", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", milestone = "M3" }
-"cudaq_pulse.ops.wf_scale" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ops.wf_scale" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::wf_scale", test = "rust/cudaq-pulse/tests/builder.rs::sampled_waveforms_and_algebra", rust_kind = "value", rust_arg_types = ["_", "_", "f64"], milestone = "M3" }
 "cudaq_pulse.ops.wf_sub" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::wf_sub", test = "rust/cudaq-pulse/tests/builder.rs::gaussian_square_derivative_and_complex_scale", rust_kind = "value", milestone = "M3" }
 "cudaq_pulse.round_duration" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.round_period" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.round_period" = { status = "done", rust = "cudaq_pulse::builder::KernelBuilder::round_period", test = "rust/cudaq-pulse/tests/compiler.rs::timing_preserves_loop_periods_and_the_initial_segment", rust_kind = "value", rust_arg_types = ["_", "i64"], milestone = "M3" }
 "cudaq_pulse.s" = { status = "done", rust = "cudaq_pulse::units::S", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
 "cudaq_pulse.us" = { status = "done", rust = "cudaq_pulse::units::US", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
 
@@ -229,7 +232,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.QuantumSystem.frequency_frame" = { status = "pending", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.from_dict" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::from_dict", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.gate" = { status = "pending", milestone = "M4b" }
-"cudaq_pulse.QuantumSystem.load" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.load" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::load", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", rust_arg_types = ["std::path::PathBuf"], milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.model" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan §1.4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.physical_qudits" = { status = "pending", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.qudit" = { status = "pending", milestone = "M4b" }

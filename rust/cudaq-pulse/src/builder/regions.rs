@@ -354,6 +354,7 @@ impl KernelBuilder<'_> {
 
     /// State the current counted loop's period at the Rust caller's location.
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/round_period.md")]
     pub fn round_period(&mut self, duration: impl Into<Duration>) -> BuildResult<()> {
         let caller = std::panic::Location::caller();
         self.round_period_at(duration, caller.file(), caller.line())

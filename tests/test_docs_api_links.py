@@ -374,11 +374,69 @@ def test_python_api_entries_link_to_the_rustdoc_counterpart():
     assert list(pending.findall(nodes.reference)) == []
 
 
-def test_rustdoc_backlinks_are_generated_and_required_at_parity(tmp_path):
+@pytest.fixture
+def rust_parity_checker():
     tools = _EXT.parents[1] / "tools"
     if not (tools / "check-rust-parity.py").exists():
         pytest.skip("needs the source tree's parity tool")
-    checker = runpy.run_path(str(tools / "check-rust-parity.py"))
+    return runpy.run_path(str(tools / "check-rust-parity.py"))
+
+
+def test_generic_rust_parity_symbols_use_function_pointer_types(rust_parity_checker):
+    entry = {"status": "done", "test": "tests/test_stable_path.rs::parity"}
+    symbols = {
+        "builder": {**entry, "rust": "pulse::KernelBuilder"},
+        "cycles": {
+            **entry,
+            "rust": "pulse::KernelBuilder::wait",
+            "rust_kind": "value",
+            "rust_arg_types": ["_", "pulse::Line<'static>", "i64"],
+        },
+        "custom": {
+            **entry,
+            "rust": "pulse::KernelBuilder::custom",
+            "rust_kind": "value",
+            "rust_arg_types": ["_", "i64", "fn(f64) -> f64"],
+        },
+        "readout": {**entry, "rust": "pulse::KernelBuilder::readout", "rust_kind": "value"},
+    }
+    assert rust_parity_checker["check_symbols"](set(symbols), symbols) == []
+    output = rust_parity_checker["render_rust_symbols"](symbols)
+    assert "pub use pulse::KernelBuilder as Symbol0;\n" in output
+    assert "    let _ = pulse::KernelBuilder::readout;\n" in output
+    wait = "    let _: fn(_, pulse::Line<'static>, i64) -> _ = pulse::KernelBuilder::wait;"
+    assert wait in output
+    assert "    let _: fn(_, i64, fn(f64) -> f64) -> _ = pulse::KernelBuilder::custom;" in output
+
+
+@pytest.mark.parametrize(
+    ("kind", "arguments"),
+    [
+        ("item", ["i64"]),
+        ("value", "i64"),
+        ("value", []),
+        ("value", ["_"]),
+        ("value", [7]),
+        ("value", ["i64); put_code_here(); //"]),
+        ("value", ["type_macro!()"]),
+        ("value", ["fn(f64) -> f64\n/*"]),
+    ],
+)
+def test_rust_parity_symbol_checks_reject_invalid_arg_types(rust_parity_checker, kind, arguments):
+    entry = {
+        "status": "done",
+        "rust": "pulse::KernelBuilder::gaussian",
+        "test": "tests/test_stable_path.rs::parity",
+        "rust_kind": kind,
+        "rust_arg_types": arguments,
+    }
+    errors = rust_parity_checker["check_symbols"]({"gaussian"}, {"gaussian": entry})
+    assert len(errors) == 1
+    assert "gaussian rust_arg_types" in errors[0]
+
+
+def test_rustdoc_backlinks_are_generated_and_required_at_parity(tmp_path, rust_parity_checker):
+    checker = rust_parity_checker
     api = tmp_path / "docs/api"
     api.mkdir(parents=True)
     (api / "kernel.rst").write_text(".. autoclass:: cudaq_pulse.Kernel\n")
