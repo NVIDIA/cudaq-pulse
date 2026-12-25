@@ -100,13 +100,22 @@ installed, or a library does not load, and its output names the reason.
 ``--allow-no-gpu`` also passes when an extra is installed but no device or
 driver is usable.
 
-From Python, the same check is:
+To check the runtime from a program:
 
 .. code-block:: python
 
    from cudaq_pulse.runtime import require_gpu_runtime
 
    require_gpu_runtime()   # returns the loaded runtime or raises
+
+.. rust-code:: user_guide/gpu_execution.rs
+   :region: runtime
+
+.. lang-only:: rust
+
+   The Rust runtime uses the system library paths and the CUDA selection
+   variables above. If the CUDA dependencies are installed in a separate
+   location, pass their paths in ``GpuRuntimeOptions::dependencies`` in load order.
 
 Source builds enable the runtime with ``-DCUDAQ_PULSE_ENABLE_GPU=ON``, which
 makes CUDA and cuDensityMat required: configuration fails instead of
@@ -137,6 +146,12 @@ subclasses of ``cudaq_pulse.runtime.GpuRuntimeError``:
    The libraries loaded, but no NVIDIA driver or device is available, or the
    driver is older than the installed CUDA major requires. The message names
    the driver version needed.
+
+.. lang-only:: rust
+
+   In Rust the corresponding cases are
+   ``GpuRuntimeError::SupportNotBuilt``, ``GpuRuntimeError::Load``, and
+   ``GpuRuntimeError::DeviceUnavailable``.
 
 Compilation, transformation, and IR inspection never require the runtime, so
 they work in every installation.
@@ -179,6 +194,9 @@ To inspect the lowered LLVM IR:
    llvm_ir = my_kernel.lower(qs.qudits[0]).mlir("llvm")
    print(llvm_ir)
 
+.. rust-code:: user_guide/gpu_execution.rs
+   :region: lower
+
 The lowering passes through three dialect conversions:
 
 **Pulse -> QOp**
@@ -201,6 +219,7 @@ GPU Simulation
 To simulate on a GPU (requires cuDensityMat runtime):
 
 .. code-block:: python
+   :class: gpu
 
    import math
    import cudaq_pulse as pulse
@@ -229,6 +248,15 @@ To simulate on a GPU (requires cuDensityMat runtime):
    scheduled = x_gate.lower(qs.qudits[0], pi_time)
    result = pulse.simulate(scheduled, backend="gpu", t_end=20.0, dt_ns=0.1, integrator="rk4")
    print(result.density_matrix)
+
+.. rust-code:: user_guide/gpu_execution.rs
+   :region: simulate
+
+.. lang-only:: rust
+
+   This Rust example evolves one scheduled interval. The runtime takes a
+   step count for that interval. A 20 ns interval with 200 steps has a step
+   size of 0.1 ns. The example's CPU check uses the same schedule and options.
 
 ``t_end`` and ``dt_ns`` are in nanoseconds; ``t_end`` defaults to the end of
 the schedule. ``dt_ns`` defaults to 0.05 ns, or to 20 steps per period of the
