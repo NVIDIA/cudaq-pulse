@@ -3051,6 +3051,20 @@ def _control_link_facts(
     ]
 
 
+def _set_classical_link_attributes(
+    module: Any, machine: _MachineModel, used: Sequence[int], program_ghz: float
+) -> None:
+    module.set_control_system_attributes(
+        program_ghz,
+        None,
+        (),
+        (),
+        (),
+        sorted(set(used)),
+        _control_link_facts(machine, used, program_ghz),
+    )
+
+
 # Methods of the model, so that the model of a control system with a
 # broadcast line (``_broadcast_lines``) sets up the trace and the module for
 # one, and no other compilation asks whether it has one.
