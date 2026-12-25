@@ -12,6 +12,7 @@ against the real inventory.
 
 from __future__ import annotations
 
+import runpy
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -26,6 +27,7 @@ _EXT = Path(__file__).resolve().parents[1] / "docs" / "_ext"
 pytestmark = pytest.mark.skipif(not _EXT.exists(), reason="needs the source tree")
 sys.path.insert(0, str(_EXT))
 api_links = pytest.importorskip("api_links")
+api_docs = pytest.importorskip("api_docs")
 sys.path.remove(str(_EXT))
 
 _ADDRESS = "https://example.org/blob/main/examples/%s"
@@ -342,3 +344,60 @@ def test_api_names_and_example_paths_link_on_one_page(tmp_path):
         "../api/simulation.html#cudaq_pulse.simulate",
         "https://example.org/blob/main/examples/custom_passes/python_pass.py",
     ]
+
+
+def test_python_api_entries_link_to_the_rustdoc_counterpart():
+    doctree = publish_doctree("Example API")
+    matched = addnodes.desc(domain="py")
+    matched += addnodes.desc_signature(ids=["cudaq_pulse.Kernel"])
+    matched += addnodes.desc_content()
+    pending = addnodes.desc(domain="py")
+    pending += addnodes.desc_signature(ids=["cudaq_pulse.ScheduledKernel"])
+    pending += addnodes.desc_content()
+    doctree.extend((matched, pending))
+    api_docs.add_rust_api_links(
+        doctree,
+        {
+            "cudaq_pulse.kernel._kernel.Kernel": {
+                "status": "done",
+                "rust": "cudaq_pulse::KernelBuilder",
+            },
+            "cudaq_pulse.ScheduledKernel": {"status": "pending"},
+        },
+        "rust/cudaq_pulse/index.html",
+        {"cudaq_pulse.Kernel": {"cudaq_pulse.kernel._kernel.Kernel"}},
+    )
+    rust = list(matched.findall(nodes.reference))
+    assert len(rust) == 1
+    assert rust[0]["refuri"] == "rust/cudaq_pulse/index.html?search=cudaq_pulse%3A%3AKernelBuilder"
+    assert rust[0].astext() == "cudaq_pulse::KernelBuilder"
+    assert list(pending.findall(nodes.reference)) == []
+
+
+def test_rustdoc_backlinks_are_generated_and_required_at_parity(tmp_path):
+    tools = _EXT.parents[1] / "tools"
+    if not (tools / "check-rust-parity.py").exists():
+        pytest.skip("needs the source tree's parity tool")
+    checker = runpy.run_path(str(tools / "check-rust-parity.py"))
+    api = tmp_path / "docs/api"
+    api.mkdir(parents=True)
+    (api / "kernel.rst").write_text(".. autoclass:: cudaq_pulse.Kernel\n")
+    rust = tmp_path / "rust/cudaq-pulse/src"
+    rust.mkdir(parents=True)
+    symbols = {
+        "cudaq_pulse.Kernel": {"status": "done", "rust": "cudaq_pulse::KernelBuilder"},
+        "cudaq_pulse.ScheduledKernel": {"status": "pending"},
+    }
+    missing = checker["check_rustdoc_links"](tmp_path, symbols, write=True)
+    assert len(missing) == 1
+    assert "python_links/KernelBuilder.md" in missing[0]
+    path = rust / "python_links/KernelBuilder.md"
+    fragment = path.read_text()
+    assert "https://nvidia.github.io/cudaq-pulse/api/kernel.html#cudaq_pulse.Kernel" in fragment
+    assert not (rust / "python_links/ScheduledKernel.md").exists()
+    (rust / "builder.rs").write_text(
+        '#[doc = include_str!("python_links/KernelBuilder.md")]\npub struct KernelBuilder;\n'
+    )
+    assert checker["check_rustdoc_links"](tmp_path, symbols) == []
+    path.write_text(fragment.replace("#cudaq_pulse.Kernel", "#stale"))
+    assert "out of date" in checker["check_rustdoc_links"](tmp_path, symbols)[0]

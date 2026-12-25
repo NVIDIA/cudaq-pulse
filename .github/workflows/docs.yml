@@ -93,6 +93,16 @@ jobs:
           tests/test_docs_ir_examples.py
           -q -p no:cacheprovider
 
+      - name: Build the Rust API reference
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_SYS_NO_LINK: "1"
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --locked --no-deps -p cudaq-pulse
+          mkdir -p ../build/docs/docs/html/api/rust
+          cp -R target/doc/. ../build/docs/docs/html/api/rust/
+
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: build/docs/docs/html

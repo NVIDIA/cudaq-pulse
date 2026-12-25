@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Rust frontend for CUDA-Q Pulse.
+#![doc = include_str!("python_links.rs")]
 
 pub mod builder;
 pub mod gates;

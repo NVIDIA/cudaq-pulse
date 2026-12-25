@@ -6,6 +6,12 @@ use std::{env, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-env-changed=CUDAQ_PULSE_C_DIR");
     println!("cargo:rerun-if-env-changed=CUDAQ_PULSE_BUILD_DIR");
+    println!("cargo:rerun-if-env-changed=CUDAQ_PULSE_SYS_NO_LINK");
+
+    // Rustdoc can describe the Rust API without the native library.
+    if matches!(env::var("CUDAQ_PULSE_SYS_NO_LINK").as_deref(), Ok("1")) {
+        return;
+    }
 
     let library = match (
         env::var("CARGO_CFG_TARGET_OS").as_deref(),

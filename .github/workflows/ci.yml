@@ -138,7 +138,8 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo test --locked --tests
+          cargo test --locked --doc
       - name: Install generator prerequisites
         if: runner.os == 'Linux'
         run: |
