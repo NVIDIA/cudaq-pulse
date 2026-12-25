@@ -47,35 +47,49 @@ ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-def alias_entries(words: Iterable[str]) -> addnodes.index:
-    """The index entries that make a page the first result for each of *words*.
+def alias_entries(words: Iterable[str], *, main: bool = True) -> addnodes.index:
+    """The search index entries that lead readers to this page.
 
     The entries have no target, so the result leads to the top of the page,
     and the search lists it once, in place of the page's own result.
     """
     # The search lists a "main" entry with the pages; any other entry comes
     # after every page.
-    node = addnodes.index(entries=[("single", word, "", "main", None) for word in words])
+    priority = "main" if main else ""
+    node = addnodes.index(entries=[("single", word, "", priority, None) for word in words])
     node["inline"] = False
     return node
 
 
-def _rust_aliases(app: Sphinx, doctree: nodes.document) -> tuple[str, ...]:
+def _rust_aliases(app: Sphinx, doctree: nodes.document) -> tuple[list[str], list[str]]:
     if not app.env.docname.startswith("api/"):
-        return ()
+        return [], []
     parity = Path(app.srcdir).parent / "rust/PARITY.toml"
     if not parity.is_file():
-        return ()
+        return [], []
     app.env.note_dependency(str(parity))
     symbols = tomllib.loads(parity.read_text(encoding="utf-8")).get("symbols", {})
+    python_names = {name.rsplit(".", 1)[-1].casefold() for name in symbols}
     aliases = set()
     for signature in doctree.findall(addnodes.desc_signature):
         for name in signature["ids"]:
             row = symbols.get(name, {})
             rust = row.get("rust")
             if row.get("status") == "done" and isinstance(rust, str):
-                aliases.update((rust, rust.rsplit("::", 1)[-1]))
-    return tuple(sorted(aliases))
+                aliases.add(rust)
+                leaf = rust.rsplit("::", 1)[-1]
+                if leaf.casefold() not in python_names:
+                    aliases.add(leaf)
+    main, fallback = [], []
+    for alias in sorted(aliases):
+        folded = alias.casefold()
+        # Sphinx matches a substring that covers at least half of an alias.
+        # Preserve the Python object's rank when its name also finds the alias.
+        if any(name in folded and 2 * len(name) >= len(folded) for name in python_names):
+            fallback.append(alias)
+        else:
+            main.append(alias)
+    return main, fallback
 
 
 def _add_aliases(app: Sphinx, doctree: nodes.document) -> None:
@@ -89,10 +103,13 @@ def _add_aliases(app: Sphinx, doctree: nodes.document) -> None:
             ]
     # The entries are part of the page as read, where the search index finds
     # them. They go last, clear of the title and of the fields that open a page.
-    words = tuple(app.config.search_aliases.get(app.env.docname, ()))
-    words += _rust_aliases(app, doctree)
+    static_words = app.config.search_aliases.get(app.env.docname, ())
+    rust_words, fallback = _rust_aliases(app, doctree)
+    words = [*static_words, *rust_words]
     if words:
         doctree.append(alias_entries(words))
+    if fallback:
+        doctree.append(alias_entries(fallback, main=False))
 
 
 def setup(app: Sphinx) -> dict[str, Any]:

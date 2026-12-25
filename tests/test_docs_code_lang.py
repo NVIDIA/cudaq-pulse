@@ -229,15 +229,18 @@ def test_the_built_site_switches_the_rust_getting_started_and_tutorial():
     tracking = tomllib.loads((_ROOT / "rust" / "PARITY.toml").read_text())["docs"]["tracking_issue"]
     assert getting_started.select_one(f".pulse-lang-note a[href='{tracking}']")
 
-    tutorial = _html(output, "tutorials/first_pulse_program")
-    rust_code_tabs = [
-        tab
-        for tab in tutorial.select(".sd-tab-content")
-        if tab.select_one(".pulse-lang-rust .highlight-rust")
-    ]
-    assert len(rust_code_tabs) == 12
-
     manifest = json.loads((output / "code_lang.json").read_text())
+    page = "tutorials/first_pulse_program"
+    done = [row for row in manifest["entries"] if row["page"] == page and row["status"] == "done"]
+    compile_regions = {
+        (f"{page}-{target}.rs", region)
+        for target in ("transmons", "cat-qubits", "neutral-atoms")
+        for region in ("target", "kernel", "schedule", "mlir")
+    }
+    assert compile_regions <= {(row["file"], row["region"]) for row in done}
+    tutorial = _html(output, page)
+    rust_code = tutorial.select(".sd-tab-content .pulse-code .pulse-lang-rust .highlight-rust")
+    assert len(rust_code) == len(done)
     assert "tutorials/control_electronics" in manifest["python_only_pages"]
 
 

@@ -119,6 +119,8 @@ _WANTED = [
     ("plot", "api/viz.html#cudaq_pulse.viz.plot_schedule", 1),
     ("lower", "api/compile.html#cudaq_pulse.CompiledKernel.lower", 1),
     ("readout", "api/ops.html#cudaq_pulse.ops.readout", 1),
+    ("cudaq_pulse::simulate", "api/simulation.html", 1),
+    ("move_line", "api/ops.html", 1),
     ("install", "getting_started.html", 1),
     ("T1", "targets/transmons/tutorials/coherence.html", 3),
     ("controller", "api/quantum_systems.html#cudaq_pulse.Controller", 3),

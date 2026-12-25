@@ -128,6 +128,8 @@ The format's name carries a version. Within ``/1``, keys and event kinds
 may be added but never change meaning, so a backend written today keeps
 reading programs from later releases.
 
+.. _check-a-limit-in-python:
+
 Check a limit from the schedule
 -------------------------------
 
