@@ -980,12 +980,12 @@ def _kept_retunes() -> Op:
 def _kept_rounds(name: str, round_body: str, schedule: str) -> Op:
     # A kept loop of 3 rounds of `round_body`, its statements written out in
     # the round (a loop in the kernel would be kept too).
-    source = (
-        f"def {name}(q):\n"
-        "    d = get_drive_line(q)\n"
-        "    r = get_readout_line(q)\n"
-        "    for _ in range(3):\n" + round_body
-    )
+    return _kept_body(name, "    for _ in range(3):\n" + round_body, schedule)
+
+
+def _kept_body(name: str, body: str, schedule: str) -> Op:
+    # A kernel of `body`, its loops kept.
+    source = f"def {name}(q):\n    d = get_drive_line(q)\n    r = get_readout_line(q)\n" + body
     scope = dict(globals())
     exec(source, scope)
     kernel = pulse.kernel(unroll_threshold=0)(scope[name])
@@ -1008,6 +1008,29 @@ def _kept_phases_then_retune() -> Op:
         + "        shift_frequency(d.tone, 1e5)\n        drive(d, square(16, 0.1))\n"
     )
     return _kept_rounds("phases_then_retune", block * 10, "alap")
+
+
+def _kept_retune_loops() -> Op:
+    # 40 kept loops in a row, each of 3 rounds that retune, read out and
+    # drive: each loop's first round is given the tone where the loop before
+    # it left it.
+    loop = (
+        "    for _ in range(3):\n"
+        "        shift_frequency(d.tone, 1e5)\n"
+        "        readout(r, square(24, 0.05))\n"
+        "        readout(r, square(16, 0.07))\n"
+        "        drive(d, square(16, 0.1))\n"
+        "        drive(d, square(8, 0.2))\n"
+    )
+    return _kept_body("retune_loops", loop * 40, "asap")
+
+
+def _kept_phase_loops() -> Op:
+    # Each round 200 loops of 2 phase shifts, then a frequency shift and a
+    # drive: a retune after phase shifts handed on through loops.
+    inner = "        for _ in range(2):\n            shift_phase(d.tone, 0.1)\n"
+    tail = "        shift_frequency(d.tone, 1e5)\n        drive(d, square(16, 0.1))\n        drive(d, square(8, 0.2))\n"
+    return _kept_rounds("phase_loops", inner * 200 + tail, "asap")
 
 
 def _replace_definition_kernels() -> Op:
@@ -1357,6 +1380,20 @@ CASES: tuple[Case, ...] = (
         "compile_kept_phases_then_retune",
         "compile a kept loop of 3 rounds of 10 blocks of 40 phase shifts, a frequency shift and a drive (alap)",
         _kept_phases_then_retune,
+        5,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_kept_retune_loops",
+        "compile 40 kept loops in a row, each of 3 rounds that retune, read out and drive",
+        _kept_retune_loops,
+        5,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_kept_phase_loops",
+        "compile a kept loop of 3 rounds of 200 loops of 2 phase shifts, then a frequency shift and a drive",
+        _kept_phase_loops,
         5,
         sizes=_op_count,
     ),
