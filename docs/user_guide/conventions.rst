@@ -53,7 +53,8 @@ vector ``(x, y, z)``, with ``|0>`` at ``z = +1``:
        events = kernel.lower(q, *args).export_to_controller()["events"]
        return [e for e in events if e["kind"] == "drive"]
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: setup
 
 .. lang-only:: rust
 
@@ -130,7 +131,8 @@ its 1-2 transition is at ``frequency_hz + anharmonicity_hz``.
 
    print([e["frequency_hz"] / 1e9 for e in drives(tuned)])   # [5.1, 5.102]
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: frequencies
 
 **Phases** are in radians: ``shift_phase``, ``set_phase``, a calibrated
 pulse's ``phase_rad`` and the export's ``phase_rad``.
@@ -164,7 +166,8 @@ Without a scale, amplitude 1 is the system's own unit (see
    print(bloch(square_pulse, math.pi / 20))   # [0.0, 0.0, -1.0], a pi pulse
    print(bloch(square_pulse, math.pi / 40))   # [0.0, -1.0, 0.0], a pi/2 pulse
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: amplitudes
 
 **Coherence** times (``t1_us``, ``t2_star_us``, ``t2_echo_us``) are in
 microseconds; ``thermal_population`` is a fraction.
@@ -257,7 +260,8 @@ frame phase (see :doc:`operations`). Each rule below follows from it.
    print(bloch(x90))   # [0.0, -1.0, 0.0]
    print(bloch(y90))   # [1.0, 0.0, 0.0]
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: drive_axis
 
 .. test: test_shift_phase_is_a_virtual_z_that_turns_later_pulses_by_minus_phi
 
@@ -279,7 +283,8 @@ X90 is an X90 about -Y:
 
    print(bloch(phase_then_x90, math.pi / 2))   # [-1.0, 0.0, 0.0]
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: frame_phase
 
 .. test: test_the_simulated_state_is_in_the_qudit_frame
 
@@ -302,7 +307,8 @@ turn the simulated state between pulses: its frame phase advances, at
 
    print(bloch(x90_then_phase))   # [0.0, -1.0, 0.0], as after the X90 alone
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: qudit_frame
 
 .. test: test_a_virtual_detuning_cancels_an_offset_of_the_same_sign
 
@@ -331,7 +337,8 @@ half turn between them undoes the first:
    print(bloch(ramsey, 1e6, 1e6)[2])    # -1.0: v = D cancels the offset
    print(bloch(ramsey, 1e6, -1e6)[2])   # 1.0: v = -D doubles it
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: virtual_detuning
 
 .. test: test_shift_frequency_raises_the_tone
 
@@ -367,7 +374,8 @@ state as it was:
    print(bloch(excursion, 1e6))   # [0.0, -1.0, 0.0], as after the first X90
    print(bloch(excursion, 0.0))   # [0.0, 0.0, -1.0], an X without the excursion
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: frequency_excursion
 
 .. test: test_an_exported_frame_phase_multiplies_the_samples_by_exp_minus_i_phase
 .. test: test_an_exported_frame_phase_counts_the_detuning_from_the_line_frequency
@@ -403,7 +411,8 @@ exp(-i phase_rad)``: a backend that renders samples multiplies by
    amplitude = complex(event["amplitude"]["re"], event["amplitude"]["im"])
    print(np.round(amplitude * np.exp(-1j * event["phase_rad"]), 3))   # (0.229-0.193j)
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: export_phase
 
 .. test: test_a_readout_result_is_the_level_and_if_takes_level_1
 
