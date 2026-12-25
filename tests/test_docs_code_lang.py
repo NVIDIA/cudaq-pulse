@@ -10,11 +10,11 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from importlib import import_module
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
-from bs4 import BeautifulSoup
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DOCS = _ROOT / "docs"
@@ -153,7 +153,11 @@ def _run_sphinx(source, *args, success=True):
 
 
 def _html(output, page="index"):
-    return BeautifulSoup((output / f"{page}.html").read_text(encoding="utf-8"), "html.parser")
+    if os.environ.get("CUDAQ_PULSE_REQUIRE_DOCS_SITE"):
+        bs4 = import_module("bs4")
+    else:
+        bs4 = pytest.importorskip("bs4")
+    return bs4.BeautifulSoup((output / f"{page}.html").read_text(encoding="utf-8"), "html.parser")
 
 
 def test_pairs_and_manifest(source):
