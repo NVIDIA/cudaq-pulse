@@ -43,6 +43,9 @@ fn specialize(bencher: Bencher, case: SpecializationCase) {
         CompilationCase::Syndrome,
         CompilationCase::DdCpmg8,
         CompilationCase::VqeHea,
+        CompilationCase::ToneList,
+        CompilationCase::DriftingNest,
+        CompilationCase::SurfaceD5,
     ],
     sample_size = 1
 )]

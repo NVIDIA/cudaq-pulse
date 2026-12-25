@@ -98,6 +98,9 @@ def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatc
         "compile_syndrome",
         "compile_dd_cpmg8",
         "compile_vqe_hea",
+        "compile_tone_list",
+        "compile_drifting_nest",
+        "compile_surface_d5",
     }
     original = PackedIRBuilder.get_buffer
     packed_sizes: list[int] = []

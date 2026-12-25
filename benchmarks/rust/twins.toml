@@ -7,28 +7,32 @@
 # Pending means the twin still needs a measured Rust benchmark with equal program sizes.
 
 [twins.first_compile]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness measures a single Bell compile in its own process, with the Python workload's packed size, operation count, and controller bytes. Hosted instruction counts are pending."
+rust_case = "first_compile"
+note = "Hosted Callgrind run 51851908738 measured the first Bell compile in its own process and verified the Python workload's packed size, operation count, and controller bytes."
 
 [twins.compile_bell]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python Bell workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_bell"
+note = "Hosted Callgrind run 51851908738 measured steady Bell compilation after matching the Python workload's packed size, operation count, and controller bytes."
 
 [twins.compile_cnot_cr]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python echoed cross-resonance workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_cnot_cr"
+note = "Hosted Callgrind run 51851908738 measured echoed cross-resonance compilation and verified the Python workload's packed size, operation count, and controller bytes."
 
 [twins.compile_qaoa4]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the four-qudit Python QAOA workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_qaoa4"
+note = "Hosted Callgrind run 51851908738 measured QAOA4 compilation and verified the Python workload's packed size, operation count, and controller bytes."
 
 [twins.compile_syndrome]
 status = "pending"
@@ -52,19 +56,19 @@ note = "The Rust harness matches the Python VQE workload's packed size, operatio
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder can acquire tone handles for a register and carry them through repeated operations."
+note = "The Rust harness matches the Python tone-list workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_drifting_nest]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust has nested kept loops, phase updates, and synchronization with readout."
+note = "The Rust harness matches the Python nested feedback workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_surface_d5]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The register builder can construct the distance-five syndrome workload. The exact program-size comparison is pending."
+note = "The Rust harness matches the Python distance-five syndrome workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_calls_small]
 status = "pending"

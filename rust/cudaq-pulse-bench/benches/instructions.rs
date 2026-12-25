@@ -55,6 +55,9 @@ library_benchmark_group!(name = specialization; benchmarks = specialize);
 #[bench::compile_syndrome(args = (CompilationCase::Syndrome,))]
 #[bench::compile_dd_cpmg8(args = (CompilationCase::DdCpmg8,))]
 #[bench::compile_vqe_hea(args = (CompilationCase::VqeHea,))]
+#[bench::compile_tone_list(args = (CompilationCase::ToneList,))]
+#[bench::compile_drifting_nest(args = (CompilationCase::DriftingNest,))]
+#[bench::compile_surface_d5(args = (CompilationCase::SurfaceD5,))]
 fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
     prepared.run();
     prepared

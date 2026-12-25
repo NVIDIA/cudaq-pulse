@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildResult, CompileOptions, DriveLine, Kernel, KernelBuilder, Scheduled, Target, compile,
+    BuildResult, CompileOptions, DriveLine, Kernel, KernelBuilder, Schedule, Scheduled, Target,
+    compile,
 };
 use std::{f64::consts::FRAC_PI_2, hint::black_box};
 
@@ -15,14 +16,17 @@ pub enum CompilationCase {
     Syndrome,
     DdCpmg8,
     VqeHea,
+    ToneList,
+    DriftingNest,
+    SurfaceD5,
 }
 
 impl CompilationCase {
     pub const fn repetitions(self) -> usize {
         match self {
-            Self::FirstCompile => 1,
+            Self::FirstCompile | Self::SurfaceD5 => 1,
             Self::Bell | Self::CnotCr | Self::DdCpmg8 => 10,
-            Self::Qaoa4 | Self::Syndrome | Self::VqeHea => 5,
+            Self::Qaoa4 | Self::Syndrome | Self::VqeHea | Self::ToneList | Self::DriftingNest => 5,
         }
     }
 }
@@ -55,19 +59,32 @@ impl PreparedCompilation {
             CompilationCase::Syndrome => Kernel::new("syndrome", &self.target, syndrome),
             CompilationCase::DdCpmg8 => Kernel::new("dd_cpmg8", &self.target, dd_cpmg8),
             CompilationCase::VqeHea => Kernel::new("vqe_hea", &self.target, vqe_hea),
+            CompilationCase::ToneList => Kernel::new("listed", &self.target, tone_list),
+            CompilationCase::DriftingNest => Kernel::new("nest", &self.target, drifting_nest),
+            CompilationCase::SurfaceD5 => Kernel::new("round_", &self.target, surface_d5),
         }
         .expect("record the compilation benchmark")
     }
 
-    fn lower(kernel: &Kernel<'_>) -> Scheduled {
-        compile(kernel, &CompileOptions::default())
-            .expect("compile the benchmark kernel")
-            .lower(&[])
-            .expect("lower the benchmark kernel")
+    fn lower(&self, kernel: &Kernel<'_>) -> Scheduled {
+        let schedule = match self.case {
+            CompilationCase::DriftingNest => Schedule::Asap,
+            _ => Schedule::Alap,
+        };
+        compile(
+            kernel,
+            &CompileOptions {
+                schedule,
+                ..CompileOptions::default()
+            },
+        )
+        .expect("compile the benchmark kernel")
+        .lower(&[])
+        .expect("lower the benchmark kernel")
     }
 
     fn run_one(&self) -> Scheduled {
-        Self::lower(&self.build())
+        self.lower(&self.build())
     }
 
     pub fn run(&self) {
@@ -209,6 +226,85 @@ fn vqe_hea(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
     echoed_cross_resonance(builder, d2, d3)
 }
 
+fn tone_list(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q0 = builder.qudit(0)?;
+    let q1 = builder.qudit(1)?;
+    let mut d0 = builder.drive_line(&q0)?;
+    let mut d1 = builder.drive_line(&q1)?;
+    builder.set_frequency(d0.tone(), 5.0e9)?;
+    builder.set_frequency(d1.tone(), 5.1e9)?;
+    let envelope = builder.square(40, 0.047)?;
+    builder.repeat(0, 64, 1, |builder| {
+        builder.drive(&mut d0, envelope)?;
+        builder.drive(&mut d1, envelope)
+    })
+}
+
+fn drifting_nest(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q0 = builder.qudit(0)?;
+    let q1 = builder.qudit(1)?;
+    let mut drive = builder.drive_line(&q1)?;
+    let mut probe = builder.readout_line(&q0)?;
+    builder.repeat_named_measurement(0, 10, 1, "m", |builder| {
+        builder.wait(&mut drive, 600)?;
+        let last = builder.repeat_named_measurement(0, 1000, 1, "m", |builder| {
+            let envelope = builder.square(40, 0.05)?;
+            let outcome = builder.readout(&mut probe, envelope)?;
+            builder.if_(outcome, |builder, then_arm| {
+                if then_arm {
+                    let envelope = builder.square(10, 0.1)?;
+                    builder.drive(&mut drive, envelope)?;
+                }
+                Ok(())
+            })?;
+            Ok(outcome)
+        })?;
+        Ok(last.expect("the inner benchmark loop has a measurement"))
+    })?;
+    Ok(())
+}
+
+fn surface_d5(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    const DISTANCE: usize = 5;
+    const DATA_COUNT: usize = DISTANCE * DISTANCE;
+    const SIDE: usize = DISTANCE - 1;
+    const INTERIOR: usize = SIDE * SIDE;
+    const ANCILLA_COUNT: usize = INTERIOR + 2 * SIDE;
+
+    let qudits = (0..(DATA_COUNT + ANCILLA_COUNT) as i64)
+        .map(|carrier| builder.qudit(carrier))
+        .collect::<BuildResult<Vec<_>>>()?;
+    let mut lines = qudits
+        .iter()
+        .map(|qudit| builder.drive_line(qudit))
+        .collect::<BuildResult<Vec<_>>>()?;
+    let (data, ancillas) = lines.split_at_mut(DATA_COUNT);
+    let h = builder.drag(40, 0.25, 10.0, 0.5)?;
+    let cr_positive = builder.gaussian(160, 0.12, 40.0)?;
+    let cr_negative = builder.gaussian(160, -0.12, 40.0)?;
+    for (index, ancilla) in ancillas.iter_mut().enumerate() {
+        let (row, column) = if index < INTERIOR {
+            ((index / SIDE) as isize, index % SIDE)
+        } else {
+            (-1, index - INTERIOR)
+        };
+        builder.drive(ancilla, h)?;
+        for row_offset in 0..2 {
+            for column_offset in 0..2 {
+                let row = row + row_offset;
+                let column = column + column_offset;
+                if (0..DISTANCE as isize).contains(&row) && column < DISTANCE {
+                    let target = &mut data[row as usize * DISTANCE + column];
+                    builder.sync(&mut [(&mut *ancilla).into(), (&mut *target).into()])?;
+                    builder.drive_with_tone(ancilla, cr_positive, target.tone())?;
+                    builder.drive_with_tone(ancilla, cr_negative, target.tone())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,11 +324,14 @@ mod tests {
             ("compile_syndrome", CompilationCase::Syndrome),
             ("compile_dd_cpmg8", CompilationCase::DdCpmg8),
             ("compile_vqe_hea", CompilationCase::VqeHea),
+            ("compile_tone_list", CompilationCase::ToneList),
+            ("compile_drifting_nest", CompilationCase::DriftingNest),
+            ("compile_surface_d5", CompilationCase::SurfaceD5),
         ] {
             let target = Target::from_json(crate::TARGET).unwrap();
             let prepared = PreparedCompilation { case, target };
             let kernel = prepared.build();
-            let scheduled = PreparedCompilation::lower(&kernel);
+            let scheduled = prepared.lower(&kernel);
             let row = &reference[name];
             assert_eq!(row["repetitions"], case.repetitions(), "{name}");
             assert_eq!(
