@@ -85,7 +85,10 @@ fn bounded_callbacks_run_once_per_path_at_submit_and_record_typed_answers() {
         .events
         .iter()
         .find(|event| {
-            event.kind == cudaq_pulse::export::EventKind::Readout && event.qudits.contains(&1)
+            event.kind == cudaq_pulse::export::EventKind::Readout
+                && event
+                    .line
+                    .is_some_and(|line| exported.lines[line].qudits.contains(&1))
         })
         .expect("independent readout");
     let second_end = second.start_cycles.unwrap() + second.duration_cycles.unwrap();
