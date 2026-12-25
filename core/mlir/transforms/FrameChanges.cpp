@@ -870,6 +870,11 @@ public:
       // that plays with it (on another line, it can be earlier).
       if (reached && isLater(*reached, time)) {
         std::optional<Time> next = nextPulse(change->getResult(0), depth);
+        // After a leave point, a pulse after the loop is listed where the
+        // loop is left in its first round: in a round that goes on, the
+        // change comes before it in time too.
+        if (next && afterLeave(change)) [[unlikely]]
+          next.reset();
         if (!next || (chosen ? notBeforeIn(*next, *reached, trips)
                              : notBefore(*next, *reached))) {
           time = std::move(reached);
