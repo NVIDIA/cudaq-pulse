@@ -216,6 +216,7 @@ def example_manifest(manifest: Path) -> str:
     _, _, after = rest.partition(EXAMPLES_END)
     rust = manifest.parent
     sources = [
+        *rust.glob("architecture/*.rs"),
         *rust.glob("targets/**/*.rs"),
         *rust.glob("tutorials/*.rs"),
         *rust.glob("user_guide/*.rs"),
