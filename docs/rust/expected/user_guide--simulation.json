@@ -48,6 +48,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "relaxing_qutrit_iq": {
+      "gpu": false,
+      "print_comments": []
+    },
     "square_iq": {
       "abridged": false,
       "gpu": false,

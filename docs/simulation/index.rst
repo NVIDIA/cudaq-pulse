@@ -640,6 +640,33 @@ trace of a 300 ns window at 2 GHz takes 240 MB for 50,000 shots, so it is
 read per measurement. ``postselect`` keeps the kept shots' points and
 traces, and a pickled result reads the same ones.
 
+With relaxation during the window, a qutrit read out at ``|0>`` can have
+started at ``|2>`` and rung through ``|1>``. The receiver follows the field
+through each inferred transition. With ideal assignment, postselect on the
+measured level to examine the shots that relaxed to the ground level.
+
+.. code-block:: python
+   :class: fragment
+
+   relaxing = read_qs.physical_qudits[0].replace(t1_us=0.15, thermal_population=0.0)
+   relaxing_qs = read_qs.replace(qudits={0: relaxing})
+   result = pulse.simulate(
+       active_reset.lower(relaxing_qs.qudits[0]),
+       initial_state=[0.0, 0.0, 1.0],
+       levels=3,
+       shots_count=2000,
+       seed=11,
+       readout="model_with_decay",
+       iq=True,
+   )
+   relaxed = result.postselect(lambda branch: branch.levels[0] == 0)
+   trace = relaxed.iq_trace(0)[0]
+   assert relaxed.acceptance > 0.9
+   assert len(trace) == 1000
+
+.. rust-code:: user_guide/simulation.rs
+   :region: relaxing_qutrit_iq
+
 What is not modeled
 -------------------
 

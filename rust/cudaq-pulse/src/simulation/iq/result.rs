@@ -165,7 +165,7 @@ impl IqResult {
             .find(|(column, _)| *column == measurement)
             .map_or_else(
                 || model.sample(&mut Sampler(seed ^ 0x461c_c51e_6aa2_e8a5)),
-                |(_, draw)| *draw,
+                |(_, draw)| draw.clone(),
             );
         Some((model, draw, Sampler(seed ^ 0x14ef_2a93_4f2d_ecb1)))
     }

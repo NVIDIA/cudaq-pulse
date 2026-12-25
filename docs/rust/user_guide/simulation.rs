@@ -6,8 +6,8 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, IrLevel, Kernel, NS, Param, Target, compile,
     simulation::{
-        Complex64, CpuProgramOptions, IqCallbackModel, IqResonator, ReadoutAssignment, SimOptions,
-        simulate, simulate_sweep,
+        Complex64, CpuProgramOptions, IqCallbackModel, IqRelaxation, IqResonator,
+        ReadoutAssignment, SimOptions, simulate, simulate_sweep,
     },
 };
 use serde::Deserialize;
@@ -231,6 +231,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     compare_moments(&points, &reference.points, 0.07);
     compare_moments(&first_cycles, &reference.first_cycle, 0.12);
     compare_moments(&last_cycles, &reference.last_cycle, 0.12);
+
+    // [docs:relaxing_qutrit_iq]
+    docs_snippets::region("relaxing_qutrit_iq"); // docs:hide
+    let mut qutrit_readout = model;
+    qutrit_readout.receiver.relaxation = Some(IqRelaxation {
+        t1_ns: 150.0,
+        thermal_population: 0.0,
+        during_window: true,
+    });
+    let qutrit_result = simulate(
+        &scheduled,
+        &SimOptions {
+            program: CpuProgramOptions {
+                t1_ns: &[150.0],
+                t2_ns: &[],
+                ..iq_options.program
+            },
+            initial_state_vector: Some(&[
+                Complex64::default(),
+                Complex64::default(),
+                Complex64::new(1.0, 0.0),
+            ]),
+            iq_callbacks: &[qutrit_readout],
+            ..iq_options
+        },
+    )?;
+    let relaxed = qutrit_result.postselect(|branch| branch.true_levels()[0] == 0)?;
+    let trace = relaxed.iq_trace(0)?.next().flatten().expect("readout shot");
+    assert!(relaxed.acceptance > 0.9);
+    assert_eq!(trace.samples.len(), 1000);
+    // [/docs:relaxing_qutrit_iq]
 
     // [docs:postselect]
     docs_snippets::region("postselect"); // docs:hide

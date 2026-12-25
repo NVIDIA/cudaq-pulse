@@ -939,7 +939,7 @@ struct PendingReply {
     reply: CallbackReply,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct FedIq {
     sample: CallbackIqSample,
     draw: DrawnIq,
@@ -1602,7 +1602,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                     rows.push(
                         samples
                             .iter()
-                            .map(|fed| (fed.sample.measurement, fed.draw))
+                            .map(|fed| (fed.sample.measurement, fed.draw.clone()))
                             .collect(),
                     );
                 }
@@ -1684,7 +1684,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     })
 }
 
-fn thermal_weights(levels: usize, excited: f64) -> Vec<f64> {
+pub(super) fn thermal_weights(levels: usize, excited: f64) -> Vec<f64> {
     // Use powers of the smaller ratio so highly excited registers stay finite.
     let reverse = excited > 0.5;
     let cold = excited.min(1.0 - excited);

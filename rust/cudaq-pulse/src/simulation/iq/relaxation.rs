@@ -1,34 +1,53 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use super::{Error, Measurement, Sampler, Signal, SimulationResult, invalid};
 
-/// Reconstruct a two-level qudit's state history during a readout.
+mod ladder;
+pub(super) use ladder::Ladder;
+
+/// Reconstruct a qudit's state history under scalar T1 and thermal excitation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IqRelaxation {
     /// The qudit's T1 in nanoseconds, as used by the simulation.
     pub t1_ns: f64,
-    /// Equilibrium population of level one, as used by the simulation.
+    /// Thermal parameter `p` used by the simulation. For a qubit this is the
+    /// equilibrium population of level one. On the ladder, the factors for
+    /// raising and lowering are `p` and `1 - p`.
     pub thermal_population: f64,
     /// Change level partway through the window when its inferred start and end
     /// levels differ. Otherwise, hold the inferred start level throughout.
     pub during_window: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Changes {
+    None,
+    One((i64, usize)),
+    Cascade(Arc<[(i64, usize)]>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct History {
     pub(super) level: usize,
-    /// The probe cycle of a jump and the level held from that boundary.
-    pub(super) change: Option<(i64, usize)>,
+    changes: Changes,
 }
 
 impl History {
     pub(super) fn fixed(level: usize) -> Self {
         Self {
             level,
-            change: None,
+            changes: Changes::None,
+        }
+    }
+
+    pub(super) fn changes(&self) -> &[(i64, usize)] {
+        match &self.changes {
+            Changes::None => &[],
+            Changes::One(change) => std::slice::from_ref(change),
+            Changes::Cascade(changes) => changes,
         }
     }
 }
@@ -44,16 +63,29 @@ impl IqRelaxation {
         seed: u64,
     ) -> Result<Vec<History>, Error> {
         let duration = measurement.end_ns - measurement.start_ns;
-        self.validate(duration)?;
+        let level_count = result
+            .qudits
+            .iter()
+            .zip(&result.dims)
+            .find(|(qudit, _)| **qudit == measurement.qudit)
+            .map(|(_, &count)| count)
+            .ok_or_else(|| invalid("the readout qudit has no level count"))?;
+        let ladder = self.ladder(level_count, duration)?;
 
         // Branch probabilities before projection at this readout, conditioned
         // on earlier reported and true outcomes. Later outcomes sum out.
         let mut populations = BTreeMap::new();
         for branch in &result.branches {
             let truth = branch.true_levels();
-            if let Some(&level @ (0 | 1)) = truth.get(column) {
+            if let Some(level) = truth
+                .get(column)
+                .and_then(|&level| usize::try_from(level).ok())
+                .filter(|&level| level < level_count)
+            {
                 let key = prefix(&branch.levels, truth, column)?;
-                populations.entry(key).or_insert([0.0; 2])[level as usize] += branch.probability;
+                populations
+                    .entry(key)
+                    .or_insert_with(|| vec![0.0; level_count])[level] += branch.probability;
             }
         }
         let reported = result
@@ -74,15 +106,29 @@ impl IqRelaxation {
                 .get(&key)
                 .filter(|p| p[end] > 0.0)
                 .ok_or_else(|| invalid("IQ shot has no corresponding measurement branch"))?;
-            histories.push(self.draw(
-                signal,
-                duration,
-                end_population[1] / end_population.iter().sum::<f64>(),
-                end,
-                &mut random,
-            ));
+            let history = if let Some(model) = &ladder {
+                model.draw(signal, end, &model.starts(end, end_population), &mut random)
+            } else if level_count == 2 {
+                self.draw(
+                    signal,
+                    duration,
+                    end_population[1] / end_population.iter().sum::<f64>(),
+                    end,
+                    &mut random,
+                )
+            } else {
+                History::fixed(end)
+            };
+            histories.push(history);
         }
         Ok(histories)
+    }
+
+    pub(super) fn ladder(&self, levels: usize, duration: f64) -> Result<Option<Ladder>, Error> {
+        self.validate(duration)?;
+        (levels > 2)
+            .then(|| Ladder::new(*self, levels, duration))
+            .transpose()
     }
 
     pub(super) fn validate(&self, duration: f64) -> Result<(), Error> {
@@ -92,7 +138,7 @@ impl IqRelaxation {
             && duration.is_finite()
             && duration > 0.0)
         {
-            return Err(invalid("invalid two-level IQ relaxation parameters"));
+            return Err(invalid("invalid IQ relaxation parameters"));
         }
         Ok(())
     }
@@ -146,7 +192,7 @@ impl IqRelaxation {
         let mut history = History::fixed(start);
         if self.during_window && start != end {
             let at = conditional_jump_time(random.unit(), leave[start] - leave[end], duration);
-            history.change = Some((
+            history.changes = Changes::One((
                 signal.offset.saturating_add((at / signal.dt_ns) as i64),
                 end,
             ));
@@ -156,7 +202,7 @@ impl IqRelaxation {
             && leave[end] > 0.0
         {
             let at = duration - (-random.unit()).ln_1p() / leave[end];
-            history.change = Some(((at / signal.dt_ns) as i64, 1 - end));
+            history.changes = Changes::One(((at / signal.dt_ns) as i64, 1 - end));
         }
         history
     }

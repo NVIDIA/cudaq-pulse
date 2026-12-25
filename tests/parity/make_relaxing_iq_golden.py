@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Capture points and traces from two-level T1 relaxation in a readout."""
+"""Capture points and traces from qubit and qutrit T1 relaxation in a readout."""
 
 import json
 import math
@@ -13,6 +13,7 @@ from cudaq_pulse.ops import get_readout_line, readout, square
 from cudaq_pulse.quantum_systems import DispersiveReadout, PhysicalQudit
 
 GOLDEN = Path(__file__).with_name("relaxing_iq.json")
+QUTRIT_GOLDEN = Path(__file__).with_name("relaxing_qutrit_iq.json")
 
 
 @pulse.kernel
@@ -20,15 +21,22 @@ def relaxing_readout(qubit):
     return readout(get_readout_line(qubit), square(400, 0.12))
 
 
-def moments(samples):
+def moments(samples, sampling=False):
     samples = samples.astype(np.complex128)
-    return {
+    result = {
         "mean": [samples.real.mean(), samples.imag.mean()],
         "variance": [samples.real.var(), samples.imag.var()],
     }
+    if sampling:
+        result["count"] = len(samples)
+        result["fourth"] = [
+            ((quadrature - quadrature.mean()) ** 4).mean()
+            for quadrature in (samples.real, samples.imag)
+        ]
+    return result
 
 
-def fixture():
+def fixture(initial=(0.0, 1.0), thermal=0.0, shots=5000):
     qs = pulse.quantum_system(
         name="relaxing-iq-demo",
         qudits={
@@ -38,6 +46,7 @@ def fixture():
                 anharmonicity_hz=-200.0e6,
                 t1_us=0.15,
                 t2_star_us=0.0,
+                thermal_population=thermal,
                 readout=DispersiveReadout(
                     dispersive_shift_hz=-2.0e6,
                     linewidth_hz=6.3e6,
@@ -51,9 +60,9 @@ def fixture():
     for readout_model in ["model", "model_with_decay"]:
         result = pulse.simulate(
             program,
-            levels=2,
-            initial_state=np.array([0.0, 1.0]),
-            shots_count=5000,
+            levels=len(initial),
+            initial_state=np.array(initial),
+            shots_count=shots,
             seed=73,
             readout=readout_model,
             iq=True,
@@ -64,14 +73,15 @@ def fixture():
         reconstructed = traces.sum(axis=1) * dt / math.sqrt(traces.shape[1] * dt)
         assert np.max(np.abs(reconstructed - points)) < 2e-6
         grouped = []
-        for level in (0, 1):
+        sampling = len(initial) > 2
+        for level in range(len(initial)):
             mask = result.true_records[:, 0] == level
             grouped.append(
                 {
-                    "points": moments(points[mask]),
+                    "points": moments(points[mask], sampling=sampling),
                     "cycles": [
-                        {"cycle": cycle, "moments": moments(traces[mask, cycle])}
-                        for cycle in (0, 90, 199, 300, 399)
+                        {"cycle": cycle, "moments": moments(traces[mask, cycle], sampling=sampling)}
+                        for cycle in ((90, 300) if sampling else (0, 90, 199, 300, 399))
                     ],
                 }
             )
@@ -79,5 +89,14 @@ def fixture():
     return {"shots": len(points), "cycles": traces.shape[1], "cases": cases}
 
 
+def qutrit_fixture():
+    initial_states = [(0.0, 0.0, 1.0), tuple(np.sqrt([0.15, 0.20, 0.65]))]
+    return [
+        {"initial": initial, "thermal": thermal, "readout": fixture(initial, thermal, shots=6000)}
+        for initial, thermal in zip(initial_states, (0.0, 0.19), strict=True)
+    ]
+
+
 if __name__ == "__main__":
     GOLDEN.write_text(json.dumps(fixture(), sort_keys=True, indent=2) + "\n")
+    QUTRIT_GOLDEN.write_text(json.dumps(qutrit_fixture(), sort_keys=True, indent=2) + "\n")

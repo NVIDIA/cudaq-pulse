@@ -30,6 +30,8 @@ struct Cycle {
 struct Moments {
     mean: [f64; 2],
     variance: [f64; 2],
+    count: Option<usize>,
+    fourth: Option<[f64; 2]>,
 }
 
 fn check_moments(samples: &[Complex64], expected: &Moments, mean_error: f64, variance_error: f64) {
@@ -52,6 +54,44 @@ fn check_moments(samples: &[Complex64], expected: &Moments, mean_error: f64, var
             (variance - expected.variance[index]).abs() < variance_error,
             "variance: Rust {variance}, Python {}",
             expected.variance[index]
+        );
+    }
+}
+
+fn check_conditional_moments(samples: &[Complex64], expected: &Moments) {
+    // Each final-level group can be a mixture of distant starting levels.
+    // Use the fourth moments to estimate the variance's sampling error.
+    let count = samples.len() as f64;
+    let python_count = expected.count.unwrap() as f64;
+    for (index, component) in [|z: &Complex64| z.real, |z: &Complex64| z.imaginary]
+        .into_iter()
+        .enumerate()
+    {
+        let mean = samples.iter().map(component).sum::<f64>() / count;
+        let variance = samples
+            .iter()
+            .map(|z| (component(z) - mean).powi(2))
+            .sum::<f64>()
+            / count;
+        let fourth = samples
+            .iter()
+            .map(|z| (component(z) - mean).powi(4))
+            .sum::<f64>()
+            / count;
+        let python_variance = expected.variance[index];
+        let python_fourth = expected.fourth.unwrap()[index];
+        let mean_error = (variance / count + python_variance / python_count).sqrt();
+        let variance_error = ((fourth - variance.powi(2)) / count
+            + (python_fourth - python_variance.powi(2)) / python_count)
+            .sqrt();
+        assert!(
+            (mean - expected.mean[index]).abs() < 4.0 * mean_error,
+            "mean {mean} versus {}",
+            expected.mean[index]
+        );
+        assert!(
+            (variance - python_variance).abs() < 4.0 * variance_error,
+            "variance {variance} versus {python_variance}"
         );
     }
 }
@@ -187,7 +227,7 @@ struct RelaxationReference {
 #[derive(Deserialize)]
 struct RelaxationCase {
     readout_model: String,
-    grouped: [ByLevel; 2],
+    grouped: Vec<ByLevel>,
 }
 
 #[derive(Deserialize)]
@@ -278,10 +318,11 @@ fn two_level_relaxation_matches_python_readout_models() {
         let retained_points = retained.iq().unwrap();
         let mut retained_groups: [Vec<Complex64>; 2] = Default::default();
         let mut grouped_points: [Vec<Complex64>; 2] = Default::default();
-        let mut grouped_cycles = case
+        let mut grouped_cycles: Vec<_> = case
             .grouped
-            .each_ref()
-            .map(|group| vec![Vec::new(); group.cycles.len()]);
+            .iter()
+            .map(|group| vec![Vec::new(); group.cycles.len()])
+            .collect();
         let normalization = (1.0 / target.clock_ghz() / iq.cycles() as f64).sqrt();
         for (shot, (record, point)) in result
             .true_records()
@@ -309,6 +350,134 @@ fn two_level_relaxation_matches_python_readout_models() {
             check_moments(&retained_groups[level], &group.points, 0.12, 0.21);
             for (samples, at) in grouped_cycles[level].iter().zip(&group.cycles) {
                 check_moments(samples, &at.moments, 0.12, 0.18);
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct QutritReference {
+    initial: [f64; 3],
+    thermal: f64,
+    readout: RelaxationReference,
+}
+
+#[test]
+fn qutrit_iq_relaxation_follows_the_python_cascade() {
+    let reference: Vec<QutritReference> = serde_json::from_str(include_str!(
+        "../../../tests/parity/relaxing_qutrit_iq.json"
+    ))
+    .unwrap();
+    let target = Target::from_json(include_bytes!(
+        "../../../docs/rust/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let kernel = Kernel::new("relaxing_qutrit_readout", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut receiver = builder.readout_line(&qudit)?;
+        let envelope = builder.square(400, 0.12)?;
+        builder.readout(&mut receiver, envelope)?;
+        Ok(())
+    })
+    .unwrap();
+    let program = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let resonator = IqResonator {
+        dispersive_shift_hz: -2.0e6,
+        linewidth_hz: 6.3e6,
+        photons_at_unit_amplitude: 1600.0,
+        efficiency: 0.5,
+    };
+    for preset in reference {
+        for case in preset.readout.cases {
+            let relaxation = Some(IqRelaxation {
+                t1_ns: 150.0,
+                thermal_population: preset.thermal,
+                during_window: case.readout_model == "model_with_decay",
+            });
+            let models = [IqCallbackModel {
+                qudit: 0,
+                resonator,
+                receiver: IqReceiver {
+                    relaxation,
+                    ..Default::default()
+                },
+            }];
+            let result = simulate(
+                &program,
+                &SimOptions {
+                    program: CpuProgramOptions {
+                        modes: &[0],
+                        level_counts: &[3],
+                        t1_ns: &[150.0],
+                        thermal_populations: &[preset.thermal],
+                        ..Default::default()
+                    },
+                    initial_state_vector: Some(
+                        &preset.initial.map(|value| Complex64::new(value, 0.0)),
+                    ),
+                    shots_count: Some(preset.readout.shots),
+                    seed: Some(73),
+                    iq: true,
+                    iq_callbacks: &models,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let standalone = resonator
+                .sample_window(
+                    &program,
+                    &result,
+                    &IqWindow {
+                        relaxation,
+                        ..Default::default()
+                    },
+                    73,
+                )
+                .unwrap();
+            let mut points: [Vec<_>; 3] = Default::default();
+            let mut standalone_groups: [Vec<_>; 3] = Default::default();
+            let mut cycles: Vec<_> = case
+                .grouped
+                .iter()
+                .map(|level| vec![Vec::new(); level.cycles.len()])
+                .collect();
+            for (shot, ((row, trace), record)) in result
+                .iq()
+                .unwrap()
+                .iter()
+                .zip(result.iq_trace(0).unwrap())
+                .zip(result.true_records().unwrap())
+                .enumerate()
+            {
+                let level = record[0] as usize;
+                let point = row[0].unwrap();
+                let trace = trace.unwrap();
+                assert_eq!(trace.samples.len(), preset.readout.cycles);
+                let scale = (trace.dt_ns / trace.samples.len() as f64).sqrt();
+                let i = trace.samples.iter().map(|value| value.real).sum::<f64>() * scale;
+                let q = trace
+                    .samples
+                    .iter()
+                    .map(|value| value.imaginary)
+                    .sum::<f64>()
+                    * scale;
+                assert!((i - point.real).hypot(q - point.imaginary) < 1e-11);
+                points[level].push(point);
+                standalone_groups[level].push(standalone.points()[shot]);
+                for (samples, at) in cycles[level].iter_mut().zip(&case.grouped[level].cycles) {
+                    samples.push(trace.samples[at.cycle]);
+                }
+            }
+            for (level, group) in case.grouped.iter().enumerate() {
+                assert!(points[level].len() > 250);
+                check_conditional_moments(&points[level], &group.points);
+                check_conditional_moments(&standalone_groups[level], &group.points);
+                for (samples, at) in cycles[level].iter().zip(&group.cycles) {
+                    check_conditional_moments(samples, &at.moments);
+                }
             }
         }
     }

@@ -7,7 +7,7 @@ use crate::ReadoutSignal;
 
 use super::{
     Cavity, Complex64, Error, History, IqRelaxation, IqResonator, Response, Sampler, Signal, add,
-    cycle_count, invalid, scale, vacuum,
+    cycle_count, invalid, relaxation::Ladder, scale, vacuum,
 };
 
 /// Receiver settings for dispersive readout IQ.
@@ -21,7 +21,7 @@ pub struct IqReceiver {
     pub delay_ns: f64,
     /// Regular readout integration length in cycles. The default is its pulse length.
     pub integration_cycles: Option<i64>,
-    /// Optional two-level relaxation of the measured qudit.
+    /// Optional relaxation of the measured qudit.
     pub relaxation: Option<IqRelaxation>,
 }
 
@@ -41,12 +41,14 @@ pub(in crate::simulation) struct CallbackPoint {
     response: Arc<PreparedIq>,
     level: usize,
     excited_at_end: f64,
+    start_chances: Vec<f64>,
 }
 
 #[derive(PartialEq)]
 pub(super) struct PreparedIq {
     duration: f64,
     relaxation: Option<IqRelaxation>,
+    ladder: Option<Ladder>,
     signal: Signal,
     resonator: Vec<Cavity>,
     receiver: Complex64,
@@ -55,7 +57,7 @@ pub(super) struct PreparedIq {
     noise_scale: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(in crate::simulation) struct DrawnIq {
     pub(in crate::simulation) point: Complex64,
     history: History,
@@ -107,12 +109,11 @@ impl IqCallbackModel {
             ..self.receiver
         };
         let duration = readout.window_cycles as f64 / clock;
-        if let Some(relaxation) = receiver.relaxation {
-            if levels != 2 {
-                return Err(invalid("IQ relaxation needs a two-level qudit"));
-            }
-            relaxation.validate(duration)?;
-        }
+        let ladder = receiver
+            .relaxation
+            .map(|relaxation| relaxation.ladder(levels, duration))
+            .transpose()?
+            .flatten();
         let signal = Signal::with_receiver(
             readout.envelope.clone(),
             weights,
@@ -124,7 +125,7 @@ impl IqCallbackModel {
         )?;
         let (resonator, gain) = self.resonator.cavities(&signal, levels)?;
         let fixed: Vec<_> = (0..levels)
-            .map(|level| signal.response(&resonator, gain, History::fixed(level)))
+            .map(|level| signal.response(&resonator, gain, &History::fixed(level)))
             .collect();
         if fixed.iter().any(|response| {
             !(response.point.real.is_finite() && response.point.imaginary.is_finite())
@@ -136,6 +137,7 @@ impl IqCallbackModel {
         Ok(PreparedIq {
             duration,
             relaxation: receiver.relaxation,
+            ladder,
             signal,
             resonator,
             receiver: gain,
@@ -155,31 +157,37 @@ impl CallbackPoint {
         if level >= populations.len() || level >= response.fixed.len() {
             return Err(invalid("the IQ readout level is out of range"));
         }
+        let start_chances = response
+            .ladder
+            .as_ref()
+            .map_or_else(Vec::new, |ladder| ladder.starts(level, populations));
         Ok(Self {
             response,
             level,
             excited_at_end: populations.get(1).copied().unwrap_or(0.0),
+            start_chances,
         })
     }
 
     pub(in crate::simulation) fn sample(&self, random: &mut Sampler) -> DrawnIq {
         let model = &self.response;
-        let history = model.relaxation.map_or_else(
-            || History::fixed(self.level),
-            |relaxation| {
-                relaxation.draw(
-                    &model.signal,
-                    model.duration,
-                    self.excited_at_end,
-                    self.level,
-                    random,
-                )
-            },
-        );
-        let point = if history.change.is_some() {
+        let history = if let Some(ladder) = &model.ladder {
+            ladder.draw(&model.signal, self.level, &self.start_chances, random)
+        } else if let Some(relaxation) = model.relaxation.filter(|_| model.fixed.len() == 2) {
+            relaxation.draw(
+                &model.signal,
+                model.duration,
+                self.excited_at_end,
+                self.level,
+                random,
+            )
+        } else {
+            History::fixed(self.level)
+        };
+        let point = if !history.changes().is_empty() {
             model
                 .signal
-                .response(&model.resonator, model.receiver, history)
+                .response(&model.resonator, model.receiver, &history)
                 .point
         } else {
             model.fixed[history.level].point
@@ -193,10 +201,10 @@ impl CallbackPoint {
     pub(super) fn trace(&self, draw: DrawnIq, random: Sampler) -> super::IqTrace<'_> {
         let model = &self.response;
         let changed;
-        let response = if draw.history.change.is_some() {
+        let response = if !draw.history.changes().is_empty() {
             changed = model
                 .signal
-                .response(&model.resonator, model.receiver, draw.history);
+                .response(&model.resonator, model.receiver, &draw.history);
             &changed
         } else {
             &model.fixed[draw.history.level]

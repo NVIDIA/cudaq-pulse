@@ -51,7 +51,7 @@ pub struct IqWindow {
     /// A regular readout's integration length in cycles. Defaults to the pulse length.
     /// An acquisition takes its length from its weights.
     pub integration_cycles: Option<i64>,
-    /// Optional two-level relaxation model for the measured qudit.
+    /// Optional relaxation model for the measured qudit.
     pub relaxation: Option<IqRelaxation>,
 }
 
@@ -141,7 +141,7 @@ impl IqResonator {
             .collect::<Result<Vec<_>, _>>()?;
         let (cavities, receiver) = self.cavities(&signal, level_count)?;
         let histories = match window.relaxation {
-            Some(relaxation) if level_count == 2 => relaxation.histories(
+            Some(relaxation) => relaxation.histories(
                 result,
                 measurement,
                 window.measurement,
@@ -149,11 +149,10 @@ impl IqResonator {
                 &levels,
                 seed,
             )?,
-            Some(_) => return Err(invalid("IQ relaxation needs a two-level qudit")),
             None => levels.into_iter().map(History::fixed).collect(),
         };
         let responses = (0..level_count)
-            .map(|level| signal.response(&cavities, receiver, History::fixed(level)))
+            .map(|level| signal.response(&cavities, receiver, &History::fixed(level)))
             .collect::<Vec<_>>();
         if responses.iter().any(|response| {
             !(response.point.real.is_finite() && response.point.imaginary.is_finite())
@@ -165,8 +164,8 @@ impl IqResonator {
         let mut random = Sampler(seed ^ 0xa41c_8f87_b8b1_67ec);
         let points = histories
             .iter()
-            .map(|&history| {
-                let point = if history.change.is_some() {
+            .map(|history| {
+                let point = if !history.changes().is_empty() {
                     signal.response(&cavities, receiver, history).point
                 } else {
                     responses[history.level].point
@@ -234,12 +233,12 @@ impl ReadoutIq {
     /// conjugate weights and sum, then scale by `dt / sqrt(duration)` to
     /// reproduce the point. Repeated reads of a shot draw the same trace.
     pub fn trace(&self, shot: usize) -> Result<Vec<Complex64>, Error> {
-        let &history = self
+        let history = self
             .histories
             .get(shot)
             .ok_or_else(|| invalid("IQ shot is out of range"))?;
         let changed;
-        let response = if history.change.is_some() {
+        let response = if !history.changes().is_empty() {
             changed = self.signal.response(&self.cavities, self.receiver, history);
             &changed
         } else {
@@ -409,18 +408,19 @@ impl Signal {
         }
     }
 
-    fn response(&self, cavities: &[Cavity], receiver: Complex64, history: History) -> Response {
+    fn response(&self, cavities: &[Cavity], receiver: Complex64, history: &History) -> Response {
         let mut window = vec![Complex64::default(); self.weights.len()];
         let end = self.first.saturating_add(self.weights.len() as i64).max(0);
-        let initial = &cavities[history.level];
-        let empty = Complex64::default();
-        if let Some((transition, level)) = history.change {
+        let mut cavity = &cavities[history.level];
+        let mut field = Complex64::default();
+        let mut start = 0;
+        for &(transition, level) in history.changes() {
             let split = transition.clamp(0, end);
-            let field = self.advance(initial, empty, 0..split, &mut window);
-            self.advance(&cavities[level], field, split..end, &mut window);
-        } else {
-            self.advance(initial, empty, 0..end, &mut window);
+            field = self.advance(cavity, field, start..split, &mut window);
+            start = split;
+            cavity = &cavities[level];
         }
+        self.advance(cavity, field, start..end, &mut window);
         for value in &mut window {
             *value = multiply(receiver, *value);
         }
