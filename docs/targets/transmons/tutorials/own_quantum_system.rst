@@ -169,7 +169,8 @@ other change. Run this one on each qudit of the pair:
 
    print("compilations:", excite.cache_info().compiled)
 
-.. rust-code:: pending
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: excite
 
 .. code-block:: text
    :class: output
@@ -177,6 +178,12 @@ other change. Run this one on each qudit of the pair:
    qudit 0 excited: 0.993
    qudit 1 excited: 0.991
    compilations: 2
+
+.. lang-only:: rust
+
+   The executable's ``excited`` helper simulates the selected qudit in
+   isolation. It passes that qudit's dressed drive frequency, level count,
+   and decay times to ``SimOptions`` and returns its level-1 population.
 
 Pick a qudit to follow its levels through ``excite``:
 
@@ -232,7 +239,8 @@ amplitude in:
 
    print("compilations:", excite_any.cache_info().compiled)
 
-.. rust-code:: pending
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: excite_any
 
 .. code-block:: text
    :class: output
@@ -276,7 +284,8 @@ systems and compare the drive's frequency:
                frequency_ghz = event["frequency_hz"] / 1e9
                print(f"{label:6} drive at {frequency_ghz:.3f} GHz")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: recalibrated
 
 .. code-block:: text
    :class: output

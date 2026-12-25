@@ -5,6 +5,16 @@
       "gpu": false,
       "output": "40.0 ns DRAG, amplitude 0.1313"
     },
+    "excite": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 0 excited: 0.993\nqudit 1 excited: 0.991\ncompilations: 2"
+    },
+    "excite_any": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit 0 excited: 0.993\nqudit 1 excited: 0.991\ncompilations: 1"
+    },
     "pair": {
       "abridged": false,
       "gpu": false,
@@ -13,6 +23,11 @@
     "qudits": {
       "gpu": false,
       "print_comments": []
+    },
+    "recalibrated": {
+      "abridged": false,
+      "gpu": false,
+      "output": "before drive at 5.100 GHz\nafter  drive at 5.102 GHz"
     },
     "save": {
       "abridged": false,
