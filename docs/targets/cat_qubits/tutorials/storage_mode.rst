@@ -202,7 +202,7 @@ exchange to a detuned transmon, the mode's frequency moves with the
 transmon's level, by chi between ``|0>`` and ``|1>``: the whole shift,
 ``chi = E11 - E10 - E01 + E00``, the number a ``residual_zz`` entry takes
 as its ``rate_hz`` (part of the literature calls half of it chi). The
-example first works chi out from the exact energies in numpy and from the
+example first works chi out from the exact energies and from the
 perturbative formula:
 
 .. literalinclude:: ../../../../examples/cat/dispersive_shift.py
@@ -210,10 +210,16 @@ perturbative formula:
    :start-after: # [start system]
    :end-before: # [end system]
 
+.. rust-code:: tutorials/storage_mode.rs
+   :region: exchange_system
+
 .. literalinclude:: ../../../../examples/cat/dispersive_shift.py
    :language: python
    :start-after: # [start exact chi]
    :end-before: # [end exact chi]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: exact_chi
 
 .. code-block:: text
    :class: output
@@ -234,6 +240,9 @@ level of the transmon:
    :language: python
    :start-after: # [start ramsey]
    :end-before: # [end ramsey]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: ramsey
 
 .. code-block:: text
    :class: output
@@ -263,10 +272,16 @@ one.
    :start-after: # [start system]
    :end-before: # [end system]
 
+.. rust-code:: tutorials/storage_mode.rs
+   :region: parity_system
+
 .. literalinclude:: ../../../../examples/cat/photon_number_parity.py
    :language: python
    :start-after: # [start parity]
    :end-before: # [end parity]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: parity_kernel
 
 With no stabilization built yet, the cats are given as initial states:
 
@@ -274,6 +289,9 @@ With no stabilization built yet, the cats are given as initial states:
    :language: python
    :start-after: # [start three states]
    :end-before: # [end three states]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: parity_states
 
 .. code-block:: text
    :class: output
@@ -328,6 +346,9 @@ storage tone by pi, after which every pulse sees ``|beta>`` as
    :language: python
    :start-after: # [start phase change]
    :end-before: # [end phase change]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: phase_change
 
 .. code-block:: text
    :class: output

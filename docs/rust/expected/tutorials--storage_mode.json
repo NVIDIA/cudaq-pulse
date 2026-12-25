@@ -14,6 +14,15 @@
       "gpu": false,
       "output": "mean photon number 4.000000 (|beta|^2 = 4)\n<a> = 0.000000 -2.000000i (beta = -2i)\npurity 1.000000000"
     },
+    "exact_chi": {
+      "abridged": false,
+      "gpu": false,
+      "output": "chi, exact energies: -2.5074 MHz\nchi, formula:        -2.5600 MHz"
+    },
+    "exchange_system": {
+      "gpu": false,
+      "print_comments": []
+    },
     "idle": {
       "abridged": false,
       "gpu": false,
@@ -22,6 +31,29 @@
     "loss_target": {
       "gpu": false,
       "print_comments": []
+    },
+    "parity_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "parity_states": {
+      "abridged": false,
+      "gpu": false,
+      "output": "even cat : P(ancilla reads 1) = 0.9977\nodd cat  : P(ancilla reads 1) = 0.0021\ncoherent : P(ancilla reads 1) = 0.5054"
+    },
+    "parity_system": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "phase_change": {
+      "abridged": false,
+      "gpu": false,
+      "output": "tone turned by 0.0000 rad: mean photon number 9.000000\ntone turned by 3.1416 rad: mean photon number 0.000000"
+    },
+    "ramsey": {
+      "abridged": false,
+      "gpu": false,
+      "output": "chi, simulated Ramsey: -2.5078 MHz"
     },
     "target": {
       "abridged": false,
