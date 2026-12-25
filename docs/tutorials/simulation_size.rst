@@ -129,10 +129,18 @@ numbers of 16 bytes.
          print([names[q] for q in program.qudits], dims)
          print(dimension, "dimensions,", 16 * dimension**2 / 1e6, "MB")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: transmon_register
+
       .. code-block:: text
          :class: output
 
          ['D4', 'D5', 'D7', 'D8', 'Z2'] [3, 3, 3, 3, 3]
+         243 dimensions, 0.944784 MB
+
+      .. rust-output::
+
+         ["D4", "D5", "D7", "D8", "Z2"] [3, 3, 3, 3, 3]
          243 dimensions, 0.944784 MB
 
       The whole chip, all 17 qudits, would be a dimension of ``3**17``:
@@ -140,6 +148,13 @@ numbers of 16 bytes.
       .. code-block:: python
 
          print(f"{16 * (3**17) ** 2 / 1e15:,.0f} PB")  # 267 PB
+
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: full_chip
+
+      .. rust-output::
+
+         267 PB
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -203,10 +218,18 @@ numbers of 16 bytes.
          print([names[q] for q in program.qudits], dims)
          print(dimension, "dimensions,", 16 * dimension**2 / 1e6, "MB")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_register
+
       .. code-block:: text
          :class: output
 
          ['C0', 'A01'] [20, 2]
+         40 dimensions, 0.0256 MB
+
+      .. rust-output::
+
+         ["C0", "A01"] [20, 2]
          40 dimensions, 0.0256 MB
 
       The storage's levels are a cut-off you choose. Its photon number
@@ -243,6 +266,22 @@ numbers of 16 bytes.
          held_dims = [model.levels_of(q) for q in held.qudits]
          print("buffer modeled:", [names[q] for q in held.qudits], held_dims)
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_buffer
+
+      .. code-block:: text
+         :class: output
+
+         buffer modeled: ['C0', 'B0'] [20, 4]
+
+      .. rust-output::
+
+         buffer modeled: ["C0", "B0"] [20, 4]
+
+      With an eliminated buffer, the model simulates the storage alone.
+
+      .. code-block:: python
+
          reduced = with_storage_levels(20, buffer="eliminated")
          r0, r1 = reduced.qudit("C0"), reduced.qudit("B0")
          eliminated = pulse.simulate(
@@ -250,11 +289,18 @@ numbers of 16 bytes.
          )
          print("buffer eliminated:", list(eliminated.dims))
 
+      .. rust-code:: pending
+
       .. code-block:: text
          :class: output
 
-         buffer modeled: ['C0', 'B0'] [20, 4]
          buffer eliminated: [20]
+
+      .. lang-only:: rust
+
+         The eliminated case needs the cat model to derive the
+         storage's effective drive and two-photon loss from the pump
+         and buffer drive.
 
       What to notice: with the buffer modeled, the hold's register is the
       storage and its buffer; left out, it is the storage alone, with the
@@ -326,10 +372,18 @@ numbers of 16 bytes.
          print([names[q] for q in program.qudits], dims)
          print(dimension, "dimensions,", 16 * dimension**2, "bytes")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: atom_register
+
       .. code-block:: text
          :class: output
 
          ['A1', 'A2'] [2, 2]
+         4 dimensions, 256 bytes
+
+      .. rust-output::
+
+         ["A1", "A2"] [2, 2]
          4 dimensions, 256 bytes
 
       An atom of this model has two levels, ground and Rydberg, so ``n`` atoms
@@ -337,6 +391,12 @@ numbers of 16 bytes.
 
 How many steps
 --------------
+
+.. lang-only:: rust
+
+   In the Rust examples, the step counts use the fixed ``dt_ns`` values
+   supplied to the simulator. The neutral-atom examples set the pair
+   shifts explicitly and choose the step from their sum.
 
 ``simulate`` integrates the state in steps of 0.05 ns, or shorter when the
 simulation holds a faster frequency (its ``dt_ns`` says when). So a
@@ -359,10 +419,17 @@ in all may also take longer steps on its shaped stretches (its
          steps = math.ceil(float(program.duration) / 0.05)
          print(float(program.duration), "ns:", steps, "steps or more")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: transmon_steps
+
       .. code-block:: text
          :class: output
 
          672.0 ns: 13440 steps or more
+
+      .. rust-output::
+
+         672.0 ns: 13440 steps at 0.05 ns
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -372,10 +439,17 @@ in all may also take longer steps on its shaped stretches (its
          steps = math.ceil(float(program.duration) / 0.05)
          print(float(program.duration), "ns:", steps, "steps or more")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_steps
+
       .. code-block:: text
          :class: output
 
          740.0 ns: 14800 steps or more
+
+      .. rust-output::
+
+         740.0 ns: 14800 steps at 0.05 ns
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -412,8 +486,15 @@ in all may also take longer steps on its shaped stretches (its
              f"{steps} steps"
          )
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: atom_steps
+
       .. code-block:: text
          :class: output
+
+         10250 ns at 0.0417 ns a step: 246000 steps
+
+      .. rust-output::
 
          10250 ns at 0.0417 ns a step: 246000 steps
 
@@ -448,8 +529,17 @@ them on readouts alone, at 2 levels:
              every = pulse.simulate(read_all, system.qudits[0:n], levels=2)
              print(n, "readouts:", len(every.branches), "branches")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: transmon_branches
+
       .. code-block:: text
          :class: output
+
+         1 readouts: 2 branches
+         2 readouts: 4 branches
+         3 readouts: 8 branches
+
+      .. rust-output::
 
          1 readouts: 2 branches
          2 readouts: 4 branches
@@ -475,8 +565,17 @@ them on readouts alone, at 2 levels:
              every = pulse.simulate(reads, system.qudit("A01"), n)
              print(n, "readouts:", len(every.branches), "branches")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_branches
+
       .. code-block:: text
          :class: output
+
+         1 readouts: 2 branches
+         2 readouts: 4 branches
+         3 readouts: 8 branches
+
+      .. rust-output::
 
          1 readouts: 2 branches
          2 readouts: 4 branches
@@ -502,8 +601,17 @@ them on readouts alone, at 2 levels:
              every = pulse.simulate(reads, system.qudits[0], n)
              print(n, "readouts:", len(every.branches), "branches")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: atom_branches
+
       .. code-block:: text
          :class: output
+
+         1 readouts: 2 branches
+         2 readouts: 4 branches
+         3 readouts: 8 branches
+
+      .. rust-output::
 
          1 readouts: 2 branches
          2 readouts: 4 branches
@@ -512,6 +620,11 @@ them on readouts alone, at 2 levels:
 What to notice: the paths double with each readout here. A loop of
 readouts, as in rounds of error correction, takes ``branches="sampled"``
 and a ``shots_count``.
+
+.. lang-only:: rust
+
+   The Rust examples use ideal readout and count the completed branches
+   in the simulation result.
 
 How long it takes
 -----------------
@@ -540,16 +653,42 @@ faster than ``D * D``, as each step multiplies matrices of that size:
                  drive(line, line.get_calibration(pulse.gates.X))
 
 
-         for levels in (2, 3):
-             for k in (1, 2, 3, 4):
-                 flips = flip_all.lower(system.qudits[0:k])
-                 started = time.perf_counter()
-                 pulse.simulate(flips, levels=levels)
-                 seconds = time.perf_counter() - started
-                 print(
-                     f"{k} qudits of {levels} levels, "
-                     f"D = {levels**k}: {seconds:.3f} s"
-                 )
+         def time_flips(k, levels):
+             flips = flip_all.lower(system.qudits[0:k])
+             started = time.perf_counter()
+             pulse.simulate(flips, levels=levels)
+             seconds = time.perf_counter() - started
+             print(
+                 f"{k} qudits of {levels} levels, "
+                 f"D = {levels**k}: {seconds:.3f} s"
+             )
+
+
+         for levels, count in ((2, 4), (3, 3)):
+             for k in range(1, count + 1):
+                 time_flips(k, levels)
+
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: transmon_timing
+
+      .. rust-output::
+
+         1 qudits of 2 levels, D = 2: evolved
+         2 qudits of 2 levels, D = 4: evolved
+         3 qudits of 2 levels, D = 8: evolved
+         4 qudits of 2 levels, D = 16: evolved
+         1 qudits of 3 levels, D = 3: evolved
+         2 qudits of 3 levels, D = 9: evolved
+         3 qudits of 3 levels, D = 27: evolved
+
+      Four three-level qudits make an 81-level register. This case needs
+      a CPU backend with room for the larger register.
+
+      .. code-block:: python
+
+         time_flips(4, 3)
+
+      .. rust-code:: pending
 
       On a 128-core x86-64 Linux host with ``OMP_NUM_THREADS=2``, Python
       3.12 and this page's build, on 2026-12-05, it printed (each a 40 ns
@@ -614,12 +753,34 @@ faster than ``D * D``, as each step multiplies matrices of that size:
              wait(line, 250 * pulse.ns)
 
 
-         for levels in (10, 20, 40, 80):
+         def time_storage(levels):
              mode = with_storage_levels(levels).qudit("C0")
              started = time.perf_counter()
              pulse.simulate(displace, mode)
              seconds = time.perf_counter() - started
              print(f"{levels} levels: {seconds:.3f} s")
+
+
+         for levels in (10, 20, 40):
+             time_storage(levels)
+
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_timing
+
+      .. rust-output::
+
+         10 levels: evolved
+         20 levels: evolved
+         40 levels: evolved
+
+      A storage cutoff of 80 needs a CPU backend with room for the
+      larger register.
+
+      .. code-block:: python
+
+         time_storage(80)
+
+      .. rust-code:: pending
 
       On a 128-core x86-64 Linux host with ``OMP_NUM_THREADS=2``, Python
       3.12 and this page's build, on 2026-12-10, it printed (a 290 ns
@@ -670,6 +831,17 @@ faster than ``D * D``, as each step multiplies matrices of that size:
              seconds = time.perf_counter() - started
              print(f"{k} atoms, D = {2**k}, {steps} steps: {seconds:.3f} s")
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: atom_timing
+
+      .. rust-output::
+
+         1 atoms, D = 2, 5000 steps: evolved
+         2 atoms, D = 4, 6000 steps: evolved
+         3 atoms, D = 8, 12000 steps: evolved
+         4 atoms, D = 16, 18000 steps: evolved
+         5 atoms, D = 32, 24000 steps: evolved
+
       On a 128-core x86-64 Linux host with ``OMP_NUM_THREADS=2``, Python
       3.12 and this page's build, on 2026-12-05, it printed:
 
@@ -701,6 +873,15 @@ faster than ``D * D``, as each step multiplies matrices of that size:
            - 32
            - 24,000
            - 1.328
+
+.. lang-only:: rust
+
+   Run the example with ``--measure`` to print your machine's times.
+   The Rust CPU propagator supports a register of up to 64 levels.
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets --example tutorials--simulation_size -- --measure
 
 These are one machine's times, not a promise: they move with the machine,
 its load and the number of threads NumPy uses. At the largest sizes in
@@ -735,8 +916,16 @@ has no GPU. From sizes alone:
                  "the state alone"
              )
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: transmon_gpu
+
       .. code-block:: text
          :class: output
+
+         2 levels: up to 16 qudits in 80 GB, the state alone
+         3 levels: up to 10 qudits in 80 GB, the state alone
+
+      .. rust-output::
 
          2 levels: up to 16 qudits in 80 GB, the state alone
          3 levels: up to 10 qudits in 80 GB, the state alone
@@ -760,10 +949,17 @@ has no GPU. From sizes alone:
              f"a storage mode of up to {most:,} levels with its ancilla in 80 GB"
          )
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_gpu
+
       .. code-block:: text
          :class: output
 
          a storage mode of up to 35,355 levels with its ancilla in 80 GB
+
+      .. rust-output::
+
+         a storage mode of up to 35355 levels with its ancilla in 80 GB
 
       .. themed-figure:: figures/simulation_size_modes.svg
          :alt: The memory of the state of a storage mode and its two-level ancilla against the storage's cut-off, 10 to 40,960 levels, on log axes: a density matrix of 16 * D * D bytes and a state vector of 16 * D, beside 16 GB and 80 GB. At 20 levels the density matrix takes 25.6 kB; 80 GB holds a cut-off of up to 35,355 levels.
@@ -783,10 +979,17 @@ has no GPU. From sizes alone:
          except pulse.UnsupportedError as error:
              print(str(error).split(";")[0])
 
+      .. rust-code:: pending
+
       .. code-block:: text
          :class: output
 
          NeutralAtomModel simulates on the CPU only
+
+      .. lang-only:: rust
+
+         This diagnostic needs model-aware backend selection for neutral
+         atoms in Rust.
 
       Its state would take ``16 * D * D`` bytes all the same: 80 GB holds up to
       16 atoms, ``2 ** 16`` dimensions.
@@ -812,6 +1015,13 @@ matrices, and trajectories for a cat-qubit register above its model's
          chip_vector = 16 * 3**17
          print(f"{chip_vector / 1e9:.2f} GB")  # 2.07 GB, for the 17-qudit chip
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: transmon_vector
+
+      .. rust-output::
+
+         2.07 GB
+
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -821,12 +1031,26 @@ matrices, and trajectories for a cat-qubit register above its model's
              16 * dimension, "bytes"
          )  # 640 bytes, for the mode and its ancilla
 
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_vector
+
+      .. rust-output::
+
+         640 bytes
+
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
       .. code-block:: python
 
          print(f"{16 * 2**20 / 1e6:.2f} MB")  # 16.78 MB, for 20 atoms
+
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: atom_vector
+
+      .. rust-output::
+
+         16.78 MB
 
 Where to go next
 ----------------

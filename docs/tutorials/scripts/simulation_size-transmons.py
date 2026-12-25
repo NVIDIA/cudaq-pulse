@@ -107,16 +107,23 @@ def flip_all(qudits):
         drive(line, line.get_calibration(pulse.gates.X))
 
 
-for levels in (2, 3):
-    for k in (1, 2, 3, 4):
-        flips = flip_all.lower(system.qudits[0:k])
-        started = time.perf_counter()
-        pulse.simulate(flips, levels=levels)
-        seconds = time.perf_counter() - started
-        print(
-            f"{k} qudits of {levels} levels, "
-            f"D = {levels**k}: {seconds:.3f} s"
-        )
+def time_flips(k, levels):
+    flips = flip_all.lower(system.qudits[0:k])
+    started = time.perf_counter()
+    pulse.simulate(flips, levels=levels)
+    seconds = time.perf_counter() - started
+    print(
+        f"{k} qudits of {levels} levels, "
+        f"D = {levels**k}: {seconds:.3f} s"
+    )
+
+
+for levels, count in ((2, 4), (3, 3)):
+    for k in range(1, count + 1):
+        time_flips(k, levels)
+
+
+time_flips(4, 3)
 
 
 # %% On a GPU

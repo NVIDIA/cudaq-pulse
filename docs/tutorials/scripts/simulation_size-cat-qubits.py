@@ -89,6 +89,10 @@ held = hold.lower(c0, b0, 1.0, buffer_amplitude, 200 * pulse.ns)
 held_dims = [model.levels_of(q) for q in held.qudits]
 print("buffer modeled:", [names[q] for q in held.qudits], held_dims)
 
+# Prints:
+#   buffer modeled: ['C0', 'B0'] [20, 4]
+
+
 reduced = with_storage_levels(20, buffer="eliminated")
 r0, r1 = reduced.qudit("C0"), reduced.qudit("B0")
 eliminated = pulse.simulate(
@@ -97,7 +101,6 @@ eliminated = pulse.simulate(
 print("buffer eliminated:", list(eliminated.dims))
 
 # Prints:
-#   buffer modeled: ['C0', 'B0'] [20, 4]
 #   buffer eliminated: [20]
 
 
@@ -142,12 +145,19 @@ def displace(mode):
     wait(line, 250 * pulse.ns)
 
 
-for levels in (10, 20, 40, 80):
+def time_storage(levels):
     mode = with_storage_levels(levels).qudit("C0")
     started = time.perf_counter()
     pulse.simulate(displace, mode)
     seconds = time.perf_counter() - started
     print(f"{levels} levels: {seconds:.3f} s")
+
+
+for levels in (10, 20, 40):
+    time_storage(levels)
+
+
+time_storage(80)
 
 
 # %% On a GPU

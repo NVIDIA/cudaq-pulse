@@ -148,6 +148,10 @@ name = "tutorials--several_qubits-transmons"
 path = "tutorials/several_qubits-transmons.rs"
 
 [[example]]
+name = "tutorials--simulation_size"
+path = "tutorials/simulation_size.rs"
+
+[[example]]
 name = "tutorials--storage_mode"
 path = "tutorials/storage_mode.rs"
 

@@ -1,0 +1,100 @@
+{
+  "regions": {
+    "atom_branches": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 readouts: 2 branches\n2 readouts: 4 branches\n3 readouts: 8 branches"
+    },
+    "atom_register": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"A1\", \"A2\"] [2, 2]\n4 dimensions, 256 bytes"
+    },
+    "atom_steps": {
+      "abridged": false,
+      "gpu": false,
+      "output": "10250 ns at 0.0417 ns a step: 246000 steps"
+    },
+    "atom_timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 atoms, D = 2, 5000 steps: evolved\n2 atoms, D = 4, 6000 steps: evolved\n3 atoms, D = 8, 12000 steps: evolved\n4 atoms, D = 16, 18000 steps: evolved\n5 atoms, D = 32, 24000 steps: evolved"
+    },
+    "atom_vector": {
+      "abridged": false,
+      "gpu": false,
+      "output": "16.78 MB"
+    },
+    "cat_branches": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 readouts: 2 branches\n2 readouts: 4 branches\n3 readouts: 8 branches"
+    },
+    "cat_buffer": {
+      "abridged": false,
+      "gpu": false,
+      "output": "buffer modeled: [\"C0\", \"B0\"] [20, 4]"
+    },
+    "cat_gpu": {
+      "abridged": false,
+      "gpu": false,
+      "output": "a storage mode of up to 35355 levels with its ancilla in 80 GB"
+    },
+    "cat_register": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"C0\", \"A01\"] [20, 2]\n40 dimensions, 0.0256 MB"
+    },
+    "cat_steps": {
+      "abridged": false,
+      "gpu": false,
+      "output": "740.0 ns: 14800 steps at 0.05 ns"
+    },
+    "cat_timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "10 levels: evolved\n20 levels: evolved\n40 levels: evolved"
+    },
+    "cat_vector": {
+      "abridged": false,
+      "gpu": false,
+      "output": "640 bytes"
+    },
+    "full_chip": {
+      "abridged": false,
+      "gpu": false,
+      "output": "267 PB"
+    },
+    "transmon_branches": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 readouts: 2 branches\n2 readouts: 4 branches\n3 readouts: 8 branches"
+    },
+    "transmon_gpu": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2 levels: up to 16 qudits in 80 GB, the state alone\n3 levels: up to 10 qudits in 80 GB, the state alone"
+    },
+    "transmon_register": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"D4\", \"D5\", \"D7\", \"D8\", \"Z2\"] [3, 3, 3, 3, 3]\n243 dimensions, 0.944784 MB"
+    },
+    "transmon_steps": {
+      "abridged": false,
+      "gpu": false,
+      "output": "672.0 ns: 13440 steps at 0.05 ns"
+    },
+    "transmon_timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 qudits of 2 levels, D = 2: evolved\n2 qudits of 2 levels, D = 4: evolved\n3 qudits of 2 levels, D = 8: evolved\n4 qudits of 2 levels, D = 16: evolved\n1 qudits of 3 levels, D = 3: evolved\n2 qudits of 3 levels, D = 9: evolved\n3 qudits of 3 levels, D = 27: evolved"
+    },
+    "transmon_vector": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.07 GB"
+    }
+  },
+  "source": "tutorials/simulation_size.rs"
+}
