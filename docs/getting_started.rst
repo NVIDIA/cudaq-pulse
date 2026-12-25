@@ -17,46 +17,93 @@ Getting Started
 Installation
 ------------
 
-CUDA-Q Pulse requires Python 3.12 or newer and does not depend on CUDA-Q. Its
-wheels contain a statically linked MLIR, so ``pip`` is the only installer
-needed. Install it from PyPI; ``pip`` picks the wheel for your platform:
+.. lang-only:: python
 
-.. code-block:: bash
+   CUDA-Q Pulse requires Python 3.12 or newer and does not depend on CUDA-Q. Its
+   wheels contain a statically linked MLIR, so ``pip`` is the only installer
+   needed. Install it from PyPI; ``pip`` picks the wheel for your platform:
 
-   python -m venv .venv
-   source .venv/bin/activate
+   .. code-block:: bash
 
-   # The compiler, on Linux and macOS
-   pip install cudaq-pulse
+      python -m venv .venv
+      source .venv/bin/activate
 
-Then check what was installed and whether it works:
+      # The compiler, on Linux and macOS
+      pip install cudaq-pulse
 
-.. code-block:: bash
+   Then check what was installed and whether it works:
 
-   python -m cudaq_pulse.doctor
+   .. code-block:: bash
 
-``cudaq-pulse-opt``, the MLIR driver, comes along automatically: it is in
-``cudaq-pulse-tools``, a wheel of its own, one per platform for every Python,
-which ``cudaq-pulse`` requires at the same version. The other dependencies
-come from PyPI too. Each release on the `GitHub
-releases page <https://github.com/NVIDIA/cudaq-pulse/releases>`_ also carries
-the wheels and the source distribution.
+      python -m cudaq_pulse.doctor
 
-The wheels are for Linux (x86_64 and aarch64, glibc 2.28 or newer) and for
-macOS 11 or newer on arm64, with Python 3.12 or newer. Every installation
-can trace, compile, transform and inspect kernels, and has the
-``cudaq-pulse-opt`` MLIR driver on ``PATH``. If something does not work, run
-``python -m cudaq_pulse.doctor`` first.
+   ``cudaq-pulse-opt``, the MLIR driver, comes along automatically: it is in
+   ``cudaq-pulse-tools``, a wheel of its own, one per platform for every Python,
+   which ``cudaq-pulse`` requires at the same version. The other dependencies
+   come from PyPI too. Each release on the `GitHub
+   releases page <https://github.com/NVIDIA/cudaq-pulse/releases>`_ also carries
+   the wheels and the source distribution.
 
-Simulation is installed too: on a CPU with every installation, and on an
-NVIDIA GPU with one more extra. :ref:`simulation-install` has the extras,
-the platform table and the doctor's GPU options.
+   The wheels are for Linux (x86_64 and aarch64, glibc 2.28 or newer) and for
+   macOS 11 or newer on arm64, with Python 3.12 or newer. Every installation
+   can trace, compile, transform and inspect kernels, and has the
+   ``cudaq-pulse-opt`` MLIR driver on ``PATH``. If something does not work, run
+   ``python -m cudaq_pulse.doctor`` first.
+
+   Simulation is installed too: on a CPU with every installation, and on an
+   NVIDIA GPU with one more extra. :ref:`simulation-install` has the extras,
+   the platform table and the doctor's GPU options.
+
+.. lang-only:: rust
+
+   Install Rust 1.85 or newer, CMake 3.30 or newer, Ninja and Python
+   3.12 or newer. The native library supports Linux x86_64, Linux aarch64
+   and macOS arm64. From a checkout of CUDA-Q Pulse, build and install the
+   C API into a prefix with the commands below.
+
+   .. code-block:: bash
+
+      cmake -S . -B build/rust-capi -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCUDAQ_PULSE_BUILD_CAPI=ON -DCUDAQ_PULSE_BUILD_PYTHON=OFF \
+          -DCUDAQ_PULSE_BUILD_OPT=OFF -DCUDAQ_PULSE_BUILD_TESTS=OFF \
+          -DCMAKE_INSTALL_LIBDIR=lib
+      cmake --build build/rust-capi --target cudaq_pulse_c
+      cmake --install build/rust-capi --component CudaqPulseCAPI \
+          --prefix "$PWD/build/rust-install"
+      export CUDAQ_PULSE_C_DIR="$PWD/build/rust-install"
+
+   CMake obtains the pinned MLIR toolchain during configuration. In a Cargo
+   project next to the checkout, add the local crate to ``Cargo.toml``.
+
+   .. code-block:: toml
+
+      [dependencies]
+      cudaq-pulse = { path = "../cudaq-pulse/rust/cudaq-pulse" }
+
+   Cargo finds the C library in ``$CUDAQ_PULSE_C_DIR/lib``. For a binary built
+   by your own Cargo project, add that directory to your platform's library
+   search path in the shell where you run it.
+
+   .. code-block:: bash
+
+      # Linux
+      export LD_LIBRARY_PATH="$CUDAQ_PULSE_C_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+      # macOS
+      export DYLD_LIBRARY_PATH="$CUDAQ_PULSE_C_DIR/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+
 
 Hello World
 -----------
 
 Define a pulse kernel, compile it for a quantum system, and read the timed
 program: what each line of the control electronics does, and when.
+
+.. lang-only:: rust
+
+   Copy the Rust example below into ``src/main.rs``. Save the
+   :download:`transmon_surface17.json <rust/targets/transmon_surface17.json>`
+   compile target in ``src/targets/`` and run ``cargo run``.
 
 .. code-block:: python
 
@@ -88,6 +135,9 @@ program: what each line of the control electronics does, and when.
    for event in scheduled.schedule:
        print(f"{event.kind:8} line {event.line}  cycles {event.start} to {event.end}")
 
+.. rust-code:: getting_started.rs
+   :region: hello_world
+
 .. code-block:: text
    :class: output
 
@@ -106,12 +156,22 @@ At amplitude 0.16 this drive pulse is close to a π pulse, the pulse that
 takes the qubit from one state to the other;
 :doc:`tutorials/first_pulse_program` shows it by simulating the kernel.
 
-This is the kernel of :doc:`tutorials/first_pulse_program`, which explains
-it line by line. ``scheduled.mlir()`` is the same program as MLIR, and
-``scheduled.metrics.total_ms`` how long it took to compile.
+.. lang-only:: python
 
-The pulse lasts 32 ns, 64 cycles of the quantum system's 2 GHz clock. A duration is
-an ``int`` number of cycles or a time with units; see :ref:`durations`. Every
+   This is the kernel of :doc:`tutorials/first_pulse_program`, which explains
+   it line by line. ``scheduled.mlir()`` is the same program as MLIR, and
+   ``scheduled.metrics.total_ms`` how long it took to compile.
+
+.. lang-only:: rust
+
+   The example builds a module from the recorded kernel, binds the amplitude
+   and schedules the module. Inspect its Pulse dialect with
+   ``scheduled.print(IrLevel::Pulse)`` (import ``cudaq_pulse::IrLevel``).
+   :doc:`tutorials/first_pulse_program` walks through each step.
+
+The pulse lasts 32 ns, 64 cycles of the quantum system's 2 GHz clock.
+A duration can be an integer number of cycles or a time with units. See
+:ref:`durations`. Every
 drive and readout has its line and its start and end in clock cycles: this
 timed program is what a controller backend turns into the instructions of
 your sequencers, and :doc:`tutorials/control_electronics` goes from here to
@@ -132,6 +192,8 @@ simulated, together, from it.
    for amplitude, p1 in zip(amplitudes, sweep.level_population(1)):
        print(f"amplitude {amplitude:.2f}: P(1) = {p1:.3f}")
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -148,25 +210,37 @@ At 0.16 the pulse is close to a π pulse, and at 0.32 close to a full turn.
 The Compiler Pipeline
 ---------------------
 
-CUDA-Q Pulse is a Python-first compiler pipeline:
+.. lang-only:: python
 
-1. **Write a kernel in Python** -- the ``@pulse.kernel`` DSL
-   (``get_drive_line``, ``drive``, ``gaussian``, ``wait``, ``sync``, ...).
-2. **Compile to MLIR** -- ``kernel.lower(*args)`` compiles and schedules a
-   call without running it, and returns the compiled module, whose
-   ``.mlir()`` is the scheduled Pulse dialect; ``pulse.compile(kernel)``
-   compiles ahead of the call. Calling the kernel compiles it on first use
-   and simulates one shot. See :doc:`user_guide/compilation`.
-3. **Extend the pipeline** -- check a compiled module's ``schedule`` in
-   Python, or load your own MLIR passes into ``cudaq-pulse-opt`` as plugins.
-   See :doc:`user_guide/custom_passes`.
-4. **Hand it to your control electronics** -- compiling for a control
-   system (``pulse.compile(kernel, control_system=...)``) checks the
-   scheduled program against each controller's limits, and a controller
-   backend turns it into the controller's own instructions. See
-   :doc:`tutorials/control_electronics`.
-5. **Or simulate it** -- ``pulse.simulate(kernel, *args)`` evolves the same
-   program on a CPU or a GPU. See :doc:`simulation/index`.
+   CUDA-Q Pulse is a Python-first compiler pipeline:
+
+   1. **Write a kernel in Python** -- the ``@pulse.kernel`` DSL
+      (``get_drive_line``, ``drive``, ``gaussian``, ``wait``, ``sync``, ...).
+   2. **Compile to MLIR** -- ``kernel.lower(*args)`` compiles and schedules a
+      call without running it, and returns the compiled module, whose
+      ``.mlir()`` is the scheduled Pulse dialect; ``pulse.compile(kernel)``
+      compiles ahead of the call. Calling the kernel compiles it on first use
+      and simulates one shot. See :doc:`user_guide/compilation`.
+   3. **Extend the pipeline** -- check a compiled module's ``schedule`` in
+      Python, or load your own MLIR passes into ``cudaq-pulse-opt`` as plugins.
+      See :doc:`user_guide/custom_passes`.
+   4. **Hand it to your control electronics** -- compiling for a control
+      system (``pulse.compile(kernel, control_system=...)``) checks the
+      scheduled program against each controller's limits, and a controller
+      backend turns it into the controller's own instructions. See
+      :doc:`tutorials/control_electronics`.
+   5. **Or simulate it** -- ``pulse.simulate(kernel, *args)`` evolves the same
+      program on a CPU or a GPU. See :doc:`simulation/index`.
+
+.. lang-only:: rust
+
+   1. **Write a kernel** with ``KernelBuilder`` and a compile ``Target``.
+   2. **Build a Pulse MLIR module** with ``Module::from_packed``, passing
+      the builder's packed words and the target's clock and frequencies.
+   3. **Bind and schedule the call** with ``Module::bind_values`` and
+      ``Module::schedule``.
+   4. **Inspect the result** with ``Module::events`` for timing or
+      ``Module::print`` for MLIR.
 
 For how the compiler works inside, from bytecode tracing to scheduling and
 lowering, see :doc:`architecture/pipeline`.
@@ -174,11 +248,17 @@ lowering, see :doc:`architecture/pipeline`.
 IDE Setup
 ---------
 
-None is needed. Pylance (in VS Code and VS Code-based editors), pyright and
-basedpyright know the operations used by bare name inside ``@pulse.kernel``
-functions, with
-completion, hover documentation and checked arguments, as soon as
-cudaq-pulse is installed. See :doc:`user_guide/editors`.
+.. lang-only:: python
+
+   None is needed. Pylance (in VS Code and VS Code-based editors), pyright and
+   basedpyright know the operations used by bare name inside ``@pulse.kernel``
+   functions, with
+   completion, hover documentation and checked arguments, as soon as
+   cudaq-pulse is installed. See :doc:`user_guide/editors`.
+
+.. lang-only:: rust
+
+   Rust-analyzer provides completion and type checking for the ``cudaq-pulse`` crate.
 
 Doctor Options
 --------------
@@ -296,22 +376,35 @@ covers.
 Building from Source
 --------------------
 
-Contributors build with CMake against a pinned, checksum-verified MLIR
-toolchain that a script downloads; nothing else is compiled from source. The
-complete workflow, including GPU builds, linting, benchmarks, and building
-this documentation, is described in ``CONTRIBUTING.md`` at the repository
-root. In short:
+.. lang-only:: python
 
-.. code-block:: bash
+   Contributors build with CMake against a pinned, checksum-verified MLIR
+   toolchain that a script downloads; nothing else is compiled from source. The
+   complete workflow, including GPU builds, linting, benchmarks, and building
+   this documentation, is described in ``CONTRIBUTING.md`` at the repository
+   root. In short:
 
-   uv sync
-   python3 tools/fetch-mlir-toolchain.py   # optional; configuring fetches it too
-   cmake --preset dev
-   cmake --build --preset check        # builds, then runs check-pulse
+   .. code-block:: bash
 
-To build this documentation, run ``cmake --preset docs`` and
-``cmake --build --preset docs``; the HTML is written to
-``build/docs/docs/html``.
+      uv sync
+      python3 tools/fetch-mlir-toolchain.py   # optional; configuring fetches it too
+      cmake --preset dev
+      cmake --build --preset check        # builds, then runs check-pulse
+
+   To build this documentation, run ``cmake --preset docs`` and
+   ``cmake --build --preset docs``; the HTML is written to
+   ``build/docs/docs/html``.
+
+.. lang-only:: rust
+
+   Build the native C API from the same source checkout using the
+   Installation commands above. From the repository root, build and test
+   the Rust workspace against that library.
+
+   .. code-block:: bash
+
+      cargo test --manifest-path rust/Cargo.toml --locked
+
 
 Where to go next
 ----------------

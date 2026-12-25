@@ -14,7 +14,11 @@ autoexamples = false
 [lib]
 name = "docs_snippets"
 
+[dependencies]
+cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
+
 [dev-dependencies]
+cudaq-pulse = { path = "../../rust/cudaq-pulse" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -25,4 +29,20 @@ gpu = []
 workspace = true
 
 # BEGIN GENERATED docs-rust examples
+
+[[example]]
+name = "getting_started"
+path = "getting_started.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-cat-qubits"
+path = "tutorials/first_pulse_program-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-neutral-atoms"
+path = "tutorials/first_pulse_program-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-transmons"
+path = "tutorials/first_pulse_program-transmons.rs"
 # END GENERATED docs-rust examples

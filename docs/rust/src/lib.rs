@@ -9,3 +9,6 @@ pub fn region(name: &str) {
         println!("\x1e{name}");
     }
 }
+
+// Supply the C library path to this package's executable examples.
+use cudaq_pulse_sys as _;

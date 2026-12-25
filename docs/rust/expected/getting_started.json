@@ -1,0 +1,10 @@
+{
+  "regions": {
+    "hello_world": {
+      "abridged": false,
+      "gpu": false,
+      "output": "length: 332 ns\ndrive    line 0  cycles 0 to 64\nreadout  line 1  cycles 64 to 664"
+    }
+  },
+  "source": "getting_started.rs"
+}

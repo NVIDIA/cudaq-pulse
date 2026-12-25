@@ -1,0 +1,24 @@
+{
+  "regions": {
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "mlir": {
+      "abridged": true,
+      "gpu": false,
+      "output": "module @rabi attributes {...} {\n  func.func @main()\n      attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 1.000000e+00 : f64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_drive_line %0\n        {frequency_hz = 0.000000e+00 : f64}\n        : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %line_0, %tone_1 = pulse.get_readout_line %0\n        {frequency_hz = 0.000000e+00 : f64}\n        : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)\n    %c250_i64 = arith.constant 250 : i64\n    %cst_2 = arith.constant 0.000000e+00 : f64\n    %1 = pulse.square %c250_i64, %cst, %cst_2\n        : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %1, %tone\n        <{duration_cycles = 250 : i64, start_cycles = 0 : i64}>\n        : !pulse.drive_line, !pulse.waveform, !pulse.tone\n        -> !pulse.drive_line, !pulse.tone\n    %2:2 = pulse.sync %updated_line, %line_0\n        : !pulse.drive_line, !pulse.readout_line\n        -> !pulse.drive_line, !pulse.readout_line\n    %c10000_i64 = arith.constant 10000 : i64\n    %cst_3 = arith.constant 1.000000e-01 : f64\n    %cst_4 = arith.constant 0.000000e+00 : f64\n    %3 = pulse.square %c10000_i64, %cst_3, %cst_4\n        : i64, f64, f64 -> !pulse.waveform\n    %updated_line_5, %updated_tone_6, %result = pulse.readout %2#1, %3, %tone_1, iq\n        <{duration_cycles = 10000 : i64, start_cycles = 250 : i64}>\n        : !pulse.readout_line, !pulse.waveform, !pulse.tone\n        -> !pulse.readout_line, !pulse.tone, !pulse.measurement\n    return\n  }\n}"
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind      start length\ndrive         0    250\nreadout     250  10000"
+    },
+    "target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "atom: qudit 0\ndrive offset: 0 Hz\nclock: 1.0 GHz"
+    }
+  },
+  "source": "tutorials/first_pulse_program-neutral-atoms.rs"
+}

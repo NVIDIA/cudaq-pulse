@@ -71,6 +71,24 @@ tutorials by use case, the user guide and the API reference.
 If CUDA-Q Pulse is useful to you, a ⭐ on
 [GitHub](https://github.com/NVIDIA/cudaq-pulse) helps others find it.
 
+## Get started with Rust
+
+Build the native library and set `CUDAQ_PULSE_C_DIR` using the Rust
+installation steps in the documentation. Then run the transmon example
+from the repository root. It compiles a 32 ns Gaussian drive and a 300 ns
+readout and prints their schedule in cycles.
+[Getting Started](https://nvidia.github.io/cudaq-pulse/getting_started.html?lang=rust)
+
+```bash
+cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets --example getting_started
+```
+
+```text
+length: 332 ns
+drive    line 0  cycles 0 to 64
+readout  line 1  cycles 64 to 664
+```
+
 ## Highlights and Key Features
 
 `cudaq-pulse` lets developers write pulses, measurements and the real-time

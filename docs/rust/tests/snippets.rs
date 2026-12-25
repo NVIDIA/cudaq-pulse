@@ -161,3 +161,48 @@ fn rust_snippets_match_the_documented_outputs() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn readme_rust_example_prints_the_documented_schedule() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = package.join("../..");
+    let readme = fs::read_to_string(root.join("README.md")).unwrap();
+    let section = readme
+        .split_once("## Get started with Rust\n")
+        .expect("README has a Rust Getting Started section")
+        .1
+        .split("\n## ")
+        .next()
+        .unwrap();
+    let command = section
+        .split_once("```bash\n")
+        .expect("Rust README has a Cargo command")
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let expected = section
+        .split_once("```text\n")
+        .expect("Rust README has a schedule")
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let args = command
+        .strip_prefix("cargo run ")
+        .expect("Rust README runs a Cargo example");
+    let output = Command::new(env!("CARGO"))
+        .current_dir(root)
+        .args(["run", "--quiet", "--offline", "--locked", "-j", "1"])
+        .args(args.split_whitespace())
+        .env_remove("CUDAQ_PULSE_DOCS_REGIONS")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.trim_end(), expected);
+}
