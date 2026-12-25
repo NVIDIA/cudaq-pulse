@@ -20,6 +20,12 @@ The amplitude cases specialize and print Pulse MLIR for a new amplitude,
 with the second case alternating between two lengths. The shape checks
 compare the printed size and the resulting controller program with Python.
 
+The steady Bell, echoed cross-resonance, and QAOA4 workloads record and
+compile a fresh kernel each repetition. The shape checks compare the packed
+size, operation count, and canonical controller export with Python.
+Callgrind also measures the first Bell compile in its own process,
+including the full recording and compilation of the kernel.
+
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix. Include that prefix’s `lib/` in the loader search
 path using `DYLD_LIBRARY_PATH` on macOS or `LD_LIBRARY_PATH` on Linux.

@@ -3,8 +3,8 @@
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use cudaq_pulse_bench::{
-    Case, ControllerExportCase, Prepared, PreparedControllerExport, PreparedSpecialization,
-    SpecializationCase,
+    Case, CompilationCase, ControllerExportCase, Prepared, PreparedCompilation,
+    PreparedControllerExport, PreparedSpecialization, SpecializationCase,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
@@ -47,9 +47,23 @@ fn specialize(prepared: PreparedSpecialization) -> PreparedSpecialization {
 library_benchmark_group!(name = specialization; benchmarks = specialize);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedCompilation::new)]
+#[bench::first_compile(args = (CompilationCase::FirstCompile,))]
+#[bench::compile_bell(args = (CompilationCase::Bell,))]
+#[bench::compile_cnot_cr(args = (CompilationCase::CnotCr,))]
+#[bench::compile_qaoa4(args = (CompilationCase::Qaoa4,))]
+fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = compilation; benchmarks = compile);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering, controller, specialization
+    library_benchmark_groups = lowering, controller, specialization, compilation
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

@@ -10,25 +10,25 @@
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The packed Bell workload can compile from a fresh context. The fresh-process benchmark is pending."
+note = "The Rust harness measures a single Bell compile in its own process, with the Python workload's packed size, operation count, and controller bytes. Hosted instruction counts are pending."
 
 [twins.compile_bell]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can build the two-qudit Bell workload and run the default compiler passes."
+note = "The Rust harness matches the Python Bell workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_cnot_cr]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder supports echoed cross-resonance drives, tone changes, and synchronization."
+note = "The Rust harness matches the Python echoed cross-resonance workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_qaoa4]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder supports the four-qudit parameterized drive and phase sequence."
+note = "The Rust harness matches the four-qudit Python QAOA workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
 
 [twins.compile_syndrome]
 status = "pending"

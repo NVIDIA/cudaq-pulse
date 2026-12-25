@@ -81,3 +81,39 @@ def test_the_rust_controller_exports_match_the_python_performance_gate():
         assert (FIXTURES / row["golden"]).read_bytes() == canonical(program)
         observed.add(case.name)
     assert observed == set(expected)
+
+
+def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatch):
+    from cudaq_pulse.kernel.packed_ir_builder import PackedIRBuilder
+
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    expected = json.loads((FIXTURES / "compile.json").read_bytes())
+    assert set(expected) == {"first_compile", "compile_bell", "compile_cnot_cr", "compile_qaoa4"}
+    original = PackedIRBuilder.get_buffer
+    packed_sizes: list[int] = []
+
+    def capture(builder):
+        buffer = original(builder)
+        packed_sizes.append(len(buffer) * buffer.itemsize)
+        return buffer
+
+    observed = set()
+    for case in cases.CASES:
+        if case.name not in expected:
+            continue
+        row = expected[case.name]
+        assert case.sizes is not None
+        packed_sizes.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(PackedIRBuilder, "get_buffer", capture)
+            scheduled = case.setup()(0)
+        assert case.reps == row["repetitions"]
+        if case.name == "first_compile":
+            assert case.warmup == 0
+        assert packed_sizes == [row["sizes"]["packed_bytes"]]
+        assert case.sizes(scheduled) == {"op_count": row["sizes"]["op_count"]}
+        assert canonical(scheduled.export_to_controller(version=2)) == row["export"].encode()
+        observed.add(case.name)
+    assert observed == set(expected)

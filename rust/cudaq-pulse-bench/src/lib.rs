@@ -8,9 +8,11 @@ use cudaq_pulse::{
 };
 use std::hint::black_box;
 
+mod compilation;
 mod controller;
 mod specialization;
 
+pub use compilation::{CompilationCase, PreparedCompilation};
 pub use controller::{ControllerExportCase, PreparedControllerExport};
 pub use specialization::{PreparedSpecialization, SpecializationCase};
 
