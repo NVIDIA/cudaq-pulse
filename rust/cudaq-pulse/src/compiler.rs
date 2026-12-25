@@ -114,6 +114,14 @@ pub enum CompileError {
         name: String,
         expected: NumericType,
     },
+    CarrierCount {
+        expected: usize,
+        found: usize,
+    },
+    InvalidCarrier {
+        slot: usize,
+        carrier: i64,
+    },
 }
 
 impl fmt::Display for CompileError {
@@ -132,6 +140,18 @@ impl fmt::Display for CompileError {
             }
             Self::ArgumentType { name, expected } => {
                 write!(f, "kernel argument {name:?} needs {}", expected.name())
+            }
+            Self::CarrierCount { expected, found } => {
+                write!(
+                    f,
+                    "kernel needs {expected} runtime qudit carriers, received {found}"
+                )
+            }
+            Self::InvalidCarrier { slot, carrier } => {
+                write!(
+                    f,
+                    "carrier {carrier} for runtime qudit slot {slot} is not on the compile target"
+                )
             }
         }
     }
@@ -166,6 +186,7 @@ pub struct CompileMetrics {
 enum ArgumentKey {
     Float(u64),
     Integer(i64),
+    Carrier(i64),
 }
 
 type CachedCall = (Vec<ArgumentKey>, Arc<Module>);
@@ -181,6 +202,10 @@ pub struct Scheduled {
 }
 
 impl Scheduled {
+    pub(crate) fn simulation_module(&self) -> &Module {
+        &self.module
+    }
+
     /// Write canonical controller /2 bytes for this concrete program.
     pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
         self.module
@@ -197,6 +222,23 @@ impl Scheduled {
 
     pub fn serialize(&self) -> Result<Vec<u8>, Error> {
         self.module.serialize()
+    }
+
+    /// Evolve the density through one interval along the specified measurement path.
+    pub fn propagate_cpu(
+        &self,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+    ) -> Result<crate::simulation::CpuSimulationResult, Error> {
+        self.module.propagate_cpu(options)
+    }
+
+    /// Evolve the density through one interval using the loaded GPU runtime.
+    pub fn propagate_gpu(
+        &self,
+        runtime: &crate::gpu::GpuRuntime,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+    ) -> Result<crate::simulation::DensityResult, Error> {
+        self.module.propagate_gpu(runtime, options)
     }
 
     /// Read the latest scheduled end across both arms of every branch.
@@ -241,7 +283,15 @@ impl Scheduled {
     }
 }
 
-/// The native module before numeric specialization and its recently lowered calls.
+#[derive(Debug)]
+struct RuntimeQudits {
+    count: usize,
+    carrier_ids: Vec<i64>,
+    drive_frequencies_hz: Vec<f64>,
+    readout_frequencies_hz: Vec<f64>,
+}
+
+/// The native module before specialization and its recently lowered calls.
 #[derive(Debug)]
 pub struct CompiledKernel {
     source: Arc<Module>,
@@ -249,6 +299,7 @@ pub struct CompiledKernel {
     clock_ghz: f64,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
+    runtime_qudits: Option<RuntimeQudits>,
     metrics: CompileMetrics,
     check_program_limits: bool,
     calls: Mutex<VecDeque<CachedCall>>,
@@ -321,7 +372,13 @@ pub fn compile(
         .iter()
         .map(|pass| pass.as_str())
         .collect::<Vec<_>>();
-    if parameters.is_empty() {
+    let runtime_qudits = (kernel.slot_count > 0).then(|| RuntimeQudits {
+        count: kernel.slot_count as usize,
+        carrier_ids: kernel.target.carrier_ids().to_vec(),
+        drive_frequencies_hz: kernel.target.qudit_frequencies_hz().to_vec(),
+        readout_frequencies_hz: kernel.target.readout_frequencies_hz().to_vec(),
+    });
+    if parameters.is_empty() && runtime_qudits.is_none() {
         optimize_and_schedule(&module, &passes, &schedule, options.check_program_limits)?;
     }
     let metrics = CompileMetrics {
@@ -334,6 +391,7 @@ pub fn compile(
         clock_ghz: kernel.target.clock_ghz(),
         passes,
         parameters: kernel.parameters().to_vec(),
+        runtime_qudits,
         metrics,
         check_program_limits: options.check_program_limits,
         calls: Mutex::new(VecDeque::new()),
@@ -354,15 +412,39 @@ impl CompiledKernel {
         self.source.print(IrLevel::Pulse)
     }
 
-    /// Bind and schedule a call. A repeated call reuses its native module.
+    /// Bind and schedule a call without runtime qudits.
     pub fn lower(&self, arguments: &[Argument]) -> Result<Scheduled, CompileError> {
+        self.lower_placed(arguments, &[])
+    }
+
+    /// Bind runtime qudits to physical carrier IDs in slot order, bind numeric
+    /// arguments and schedule the call. Repeated calls reuse the native module.
+    pub fn lower_placed(
+        &self,
+        arguments: &[Argument],
+        carriers: &[i64],
+    ) -> Result<Scheduled, CompileError> {
         if arguments.len() != self.parameters.len() {
             return Err(CompileError::ArgumentCount {
                 expected: self.parameters.len(),
                 found: arguments.len(),
             });
         }
-        if arguments.is_empty() {
+        let expected = self.runtime_qudits.as_ref().map_or(0, |slots| slots.count);
+        if carriers.len() != expected {
+            return Err(CompileError::CarrierCount {
+                expected,
+                found: carriers.len(),
+            });
+        }
+        if let Some(slots) = &self.runtime_qudits {
+            for (slot, carrier) in carriers.iter().copied().enumerate() {
+                if slots.carrier_ids.binary_search(&carrier).is_err() {
+                    return Err(CompileError::InvalidCarrier { slot, carrier });
+                }
+            }
+        }
+        if arguments.is_empty() && carriers.is_empty() {
             return Ok(Scheduled {
                 module: Arc::clone(&self.source),
                 metrics: self.metrics,
@@ -371,7 +453,7 @@ impl CompiledKernel {
             });
         }
 
-        let mut key = Vec::with_capacity(arguments.len());
+        let mut key = Vec::with_capacity(arguments.len() + carriers.len());
         let mut floats = Vec::new();
         let mut integers = Vec::new();
         for (argument, param) in arguments.iter().zip(&self.parameters) {
@@ -393,6 +475,7 @@ impl CompiledKernel {
             }
         }
 
+        key.extend(carriers.iter().copied().map(ArgumentKey::Carrier));
         let mut calls = self
             .calls
             .lock()
@@ -400,7 +483,16 @@ impl CompiledKernel {
         let module = if let Some(index) = calls.iter().position(|(cached, _)| cached == &key) {
             calls.remove(index).expect("cached index in range").1
         } else {
-            let specialized = self.source.specialize(&floats, &integers)?;
+            let specialized = match &self.runtime_qudits {
+                Some(slots) => self.source.specialize_placed(
+                    &floats,
+                    &integers,
+                    carriers,
+                    &slots.drive_frequencies_hz,
+                    &slots.readout_frequencies_hz,
+                )?,
+                None => self.source.specialize(&floats, &integers)?,
+            };
             optimize_and_schedule(
                 &specialized,
                 &self.passes,

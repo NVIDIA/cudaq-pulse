@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "cudaq-pulse-c/walk.h"
+#include "cudaq-pulse-c/simulate.h"
 
 #include "ControllerDetail.h"
 #include "EventTiming.h"
 #include "EventWalk.h"
 #include "Handle.h"
+#include "SimulationStops.h"
 #include "Status.h"
 #include "TimingBreaks.h"
 
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -27,8 +30,9 @@ namespace {
 // Stage copies from the native columns and commit them to one allocation.
 class TableStorage {
 public:
-  template <typename T>
-  void add(const T *&field, const std::vector<T> &values) {
+  template <typename View, typename T>
+  void add(View *&field, const std::vector<T> &values) {
+    static_assert(std::is_same_v<std::remove_const_t<View>, T>);
     static_assert(std::is_trivially_copyable_v<T>);
     if (values.empty())
       return;
@@ -42,7 +46,7 @@ public:
     copies.emplace_back(
         [&field, offset, bytes, data = values.data()](char *out) {
           std::memcpy(out + offset, data, bytes);
-          field = reinterpret_cast<const T *>(out + offset);
+          field = reinterpret_cast<View *>(out + offset);
         });
   }
 
@@ -222,6 +226,58 @@ void collectSegments(const std::vector<SegmentBoundary> &source,
   storage.add(out.segments, rows);
   out.count = rows.size();
   storage.finish(out.storage);
+}
+
+SimulationPathEntries simulationPathEntries(const cqp_span_i64 *path,
+                                            size_t count) {
+  constexpr size_t limit = std::numeric_limits<ptrdiff_t>::max();
+  if (count && (!path || count > limit / sizeof(*path)))
+    throw std::invalid_argument("invalid simulation path");
+  SimulationPathEntries entries;
+  entries.reserve(count);
+  for (size_t i = 0; i < count; ++i) {
+    auto entry = path[i];
+    if (!entry.data || entry.size < 2 || entry.size > limit / sizeof(int64_t))
+      throw std::invalid_argument(
+          "path entries are [readout index, iteration..., outcome]");
+    entries.emplace_back(entry.data, entry.data + entry.size);
+  }
+  return entries;
+}
+
+void collectExpectationStops(
+    const std::vector<SimulationExpectationStop> &source,
+    cqp_expectation_stop_table &out) {
+  std::vector<cqp_expectation_stop> stops;
+  std::vector<std::pair<size_t, cqp_walk_range>> offsets;
+  std::vector<int64_t> qudits;
+  std::vector<char> names;
+  stops.reserve(source.size());
+  offsets.reserve(source.size());
+  for (const auto &[number, name, on, start, before] : source) {
+    offsets.emplace_back(names.size(), append(qudits, on));
+    names.insert(names.end(), name.begin(), name.end());
+    names.push_back('\0');
+    stops.push_back(
+        {number, nullptr, name.size(), {nullptr, on.size()}, start, before});
+  }
+
+  TableStorage storage;
+  cqp_expectation_stop *packed = nullptr;
+  const int64_t *packedQudits = nullptr;
+  const char *packedNames = nullptr;
+  storage.add(packed, stops);
+  storage.add(packedNames, names);
+  storage.add(packedQudits, qudits);
+  storage.finish(out.storage);
+  for (size_t i = 0; i < offsets.size(); ++i) {
+    const auto &[name, range] = offsets[i];
+    packed[i].operator_name = packedNames + name;
+    if (range.count)
+      packed[i].qudits.data = packedQudits + range.begin;
+  }
+  out.stops = packed;
+  out.count = stops.size();
 }
 
 uint8_t validity(bool first, bool second, bool third = false) {
@@ -512,5 +568,50 @@ cqp_status cqp_module_line_places(cqp_module module, cqp_buffer *out) {
     TableStorage storage;
     storage.add(data, places);
     storage.finish(*out);
+  });
+}
+
+cqp_status cqp_module_next_measurement(cqp_module module,
+                                       const cqp_span_i64 *path,
+                                       size_t path_count,
+                                       cqp_measurement_stop *out) {
+  return capi::protect([&] {
+    cqp_measurement_stop view{};
+    view.size = prepare(module, out);
+    const auto entries = simulationPathEntries(path, path_count);
+    SimulationReadoutKey kernelKey;
+    auto stop = readModule(module, [&](mlir::ModuleOp ir) {
+      return readMeasurementStop(ir, entries, &kernelKey);
+    });
+    if (stop) {
+      const auto &[index, iteration, qudit, start, end] = *stop;
+      view.found = 1;
+      view.index = index;
+      view.qudit = qudit;
+      view.iteration.size = iteration.size();
+      view.kernel_number = kernelKey.first;
+      view.kernel_iteration.size = kernelKey.second.size();
+      view.start_ns = start;
+      view.end_ns = end;
+      TableStorage storage;
+      storage.add(view.iteration.data, iteration);
+      storage.add(view.kernel_iteration.data, kernelKey.second);
+      storage.finish(view.storage);
+    }
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_expectation_stops(cqp_module module,
+                                        cqp_expectation_stop_table *out) {
+  return capi::protect([&] {
+    cqp_expectation_stop_table view{};
+    view.size = prepare(module, out);
+    auto stops = readModule(module, [&](mlir::ModuleOp ir) {
+      view.clock_ghz = simulationClockGHz(ir);
+      return readExpectationStops(ir);
+    });
+    collectExpectationStops(stops, view);
+    *out = view;
   });
 }

@@ -1,6 +1,6 @@
 {
-  "golden": "98d55cc4bdd41a69d410a6ddf076b1236a25a2a2f7397f7d9a3a513fb8afe2ba.json",
-  "target": "ladder:1",
+  "golden": "762e4c2d50a40c94e8bc78a0ea5d69eabac67a6d5a0e331c953500aa86403544.json",
+  "target": "feedback",
   "rate": null,
   "qudits": [
     0

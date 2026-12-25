@@ -78,6 +78,7 @@ fn target_controller_and_classical_metadata_match_python() {
             assert_eq!(program.lines[0].max_concurrent_tones, Some(2));
         } else {
             assert_eq!(program.calls[0].link_name.as_deref(), Some("feedback"));
+            assert_eq!(program.calls[0].exposed_cycles, Some(32));
             assert_eq!(program.manifest.functions[0].name, "decide__1");
         }
     }

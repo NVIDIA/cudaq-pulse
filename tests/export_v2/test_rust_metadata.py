@@ -14,6 +14,7 @@ from cudaq_pulse._target import canonical_bytes
 from cudaq_pulse._target import export as export_target
 from cudaq_pulse.classical import Link
 from cudaq_pulse.controller import ReadoutLine
+from cudaq_pulse.quantum_systems import DispersiveReadout, PhysicalQudit
 
 from tests._handles import ladder_target
 
@@ -57,8 +58,22 @@ def fixture(name):
         control = pulse.ControlSystem(controllers=[controller])
         target = ladder_target(2, control_system=control)
         return target, pulse.compile(multiplexed, quantum_system=target).lower(*target.qudits), 4.0
-    control = pulse.ControlSystem(links={"feedback": Link(fixed_ns=4.0, feedback_ns=8.0)})
-    target = ladder_target(1, control_system=control)
+    control = pulse.ControlSystem(links={"feedback": Link(fixed_ns=4, feedback_ns=8)})
+    target = pulse.quantum_system(
+        name="feedback",
+        qudits={
+            0: PhysicalQudit(
+                0,
+                5.0e9,
+                60.0,
+                40.0,
+                anharmonicity_hz=-3.0e8,
+                readout=DispersiveReadout(frequency_hz=5.0e9, depletion_ns=16.0),
+            )
+        },
+        clock_ghz=2.0,
+        control_system=control,
+    )
     return target, pulse.compile(feedback, quantum_system=target).lower(target.qudits[0]), None
 
 

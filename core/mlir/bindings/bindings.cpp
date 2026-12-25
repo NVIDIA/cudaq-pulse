@@ -129,16 +129,19 @@
 #include "EventReadout.h"
 #include "EventWalk.h"
 #include "HoldWaits.h"
+#include "Jit.h"
 #include "LengthInference.h"
 #include "Lines.h"
 #include "Lowering.h"
 #include "Module.h"
 #include "ModuleLoader.h"
+#include "OperatorProgram.h"
 #include "Packed.h"
 #include "PassPipeline.h"
 #include "Schedule.h"
 #include "SegmentBoundaries.h"
 #include "SegmentWalk.h"
+#include "SimulationStops.h"
 #include "TimingBreaks.h"
 #include "WithoutCouplingLines.h"
 #include "cudaq-pulse/Analysis/ClassicalTiming.h"
@@ -2073,16 +2076,6 @@ refuseCouplingLines(mlir::ModuleOp module) {
         "program, which is not available yet. It compiles for a control "
         "system, which checks its controller's limits, and pulse.simulate "
         "simulates it");
-}
-
-/// refuseSimulatedCouplingLines unless the module was asked to lower its
-/// pulses on coupling lines for whoever maps them (PulseToQOp.cpp).
-LLVM_ATTRIBUTE_NOINLINE __attribute__((cold)) inline void
-refuseUnaskedCouplingLines(mlir::ModuleOp module) {
-  auto asked =
-      module->getAttrOfType<mlir::BoolAttr>("pulse.simulate_coupling_lines");
-  if (!asked || !asked.getValue())
-    refuseSimulatedCouplingLines(module);
 }
 
 #include "ControllerWalkVariants.inc"
@@ -6546,8 +6539,7 @@ public:
     return result;
   }
 
-  using Measurement =
-      std::tuple<int64_t, std::vector<int64_t>, int64_t, double, double>;
+  using Measurement = cudaq_pulse::SimulationMeasurement;
 
   /// The first measurement to complete on `path` (entries [readout index,
   /// iteration..., outcome]) that the path gives no outcome for, as
@@ -6567,81 +6559,14 @@ public:
   std::optional<Measurement>
   measurement_after(const std::vector<std::vector<int64_t>> &path) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    auto readouts = readoutOps();
-    pulse::Path chosen = toPath(path, readouts);
-    double clockGHz = clock();
-    std::optional<Measurement> next;
-    pulse::ExecutionWalker walker(clockGHz, chosen);
-    walker.toneValues = false;
-    pulse::AllocationTracer trace;
-    walker.onReadout = [&](const pulse::Occurrence &occurrence,
-                           const pulse::MeasurementKey &key) {
-      if (chosen.count(key))
-        return false;
-      double end =
-          (occurrence.startCycles + occurrence.durationCycles) / clockGHz;
-      if (next && std::get<4>(*next) <= end)
-        return false;
-      int64_t index =
-          std::distance(readouts.begin(), llvm::find(readouts, occurrence.op));
-      int64_t qubit = -1;
-      // An acquisition's qudit is its probe's readout line's.
-      auto made = mlir::dyn_cast<pulse::MeasurementProducer>(occurrence.op);
-      mlir::Value line =
-          made ? made.getReadoutLine() : occurrence.op->getOperand(0);
-      if (auto *allocation = line ? trace(line) : nullptr)
-        qubit = pulse::quditOf(allocation);
-      next = Measurement{index, key.iteration, qubit,
-                         occurrence.startCycles / clockGHz, end};
-      return false;
-    };
-    auto function = getFuncOp();
-    if (!function)
-      throw std::runtime_error("no 'main' func in module");
-    if (!walker.run(function))
-      walkFailed(walker);
-    return next;
+    return cudaq_pulse::readMeasurementStop(*module_, path);
   }
 
-  /// (number, operator name, qudits, start cycles, readouts before) of each
-  /// expectation the program takes, in program order: the qudits are those
-  /// whose lines it takes, in the order it takes them (-1 for a qudit not
-  /// bound yet); the start is -1 where it is not placed; the readouts before
-  /// it are the readout ops that come before it in program order. Each one
-  /// stands directly in the function: the schedule passes take no other yet.
-  using ExpectationStop =
-      std::tuple<int64_t, std::string, std::vector<int64_t>, int64_t, int64_t>;
+  using ExpectationStop = cudaq_pulse::SimulationExpectationStop;
+
   std::vector<ExpectationStop> expectations() {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    std::vector<ExpectationStop> found;
-    pulse::AllocationTracer trace;
-    int64_t readouts = 0;
-    module_->walk([&](mlir::Operation *op) {
-      if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp>(op) ||
-          op->getName().getStringRef() == "pulse.iq_acquire") {
-        ++readouts;
-        return;
-      }
-      auto expectation = mlir::dyn_cast<simulation::ExpectationOp>(op);
-      if (!expectation)
-        return;
-      std::vector<int64_t> qudits;
-      if (auto named =
-              op->getAttrOfType<mlir::DenseI64ArrayAttr>(simulation::kQudits))
-        qudits.assign(named.asArrayRef().begin(), named.asArrayRef().end());
-      else
-        for (mlir::Value line : op->getOperands()) {
-          int64_t qudit = -1;
-          if (auto *allocation = trace(line))
-            qudit = pulse::quditOf(allocation);
-          if (llvm::find(qudits, qudit) == qudits.end())
-            qudits.push_back(qudit);
-        }
-      found.emplace_back(static_cast<int64_t>(expectation.getNumber()),
-                         expectation.getOperatorName().str(), std::move(qudits),
-                         expectation.getStartCycles().value_or(-1), readouts);
-    });
-    return found;
+    return cudaq_pulse::readExpectationStops(*module_);
   }
 
   /// The loops that run out their budget (pulse.run_out), in program order.
@@ -6999,12 +6924,7 @@ public:
     return std::numeric_limits<double>::quiet_NaN();
   }
 
-  using Factor = std::tuple<int64_t, int64_t, std::vector<double>>;
-  using Term = std::tuple<double, double, int32_t, std::vector<double>,
-                          std::vector<Factor>>;
-  using OperatorProgram =
-      std::tuple<std::vector<int64_t>, std::vector<Term>, std::vector<Term>,
-                 double, double, int64_t, std::string>;
+  using OperatorProgram = cudaq_pulse::simulation::OperatorProgram;
 
   /// The Hamiltonian and collapse operators pulse-to-qop builds, as data:
   /// (mode extents, Hamiltonian terms, collapse terms, t_start, t_end,
@@ -7027,8 +6947,9 @@ public:
       if (programs_.templates.size() >= kMaxPrograms)
         programs_.clear();
       try {
-        found = programs_.templates.emplace(key, lowerOperatorProgram(*module_))
-                    .first;
+        auto lowered = cudaq_pulse::simulation::lowerOperatorProgram(
+            *module_, saysCouplingLines());
+        found = programs_.templates.emplace(key, std::move(lowered)).first;
       } catch (const NeedsValues &) {
         // Refused with the float arguments left as parameters; a module
         // without any has nothing to put in.
@@ -7040,7 +6961,7 @@ public:
         return programWithValues(key, arguments);
       }
     }
-    return programAt(found->second, arguments);
+    return cudaq_pulse::simulation::programAt(found->second, arguments);
   }
 
   /// The program of the module with `arguments` in place of its float
@@ -7057,37 +6978,13 @@ public:
     if (found == programs_.bound.end()) {
       if (programs_.bound.size() >= kMaxPrograms)
         programs_.bound.clear();
-      auto bound = withFloatArguments(arguments);
-      found = programs_.bound.emplace(at, lowerOperatorProgram(*bound)).first;
+      auto bound =
+          cudaq_pulse::simulation::withFloatArguments(*module_, arguments);
+      auto lowered = cudaq_pulse::simulation::lowerOperatorProgram(
+          *bound, saysCouplingLines());
+      found = programs_.bound.emplace(at, std::move(lowered)).first;
     }
-    return programAt(found->second, {});
-  }
-
-  /// A copy of the module with the float arguments of `main` replaced by
-  /// `values`; its schedule stands. The lowering reads a number through
-  /// the arithmetic on constants, so nothing is folded.
-  mlir::OwningOpRef<mlir::ModuleOp>
-  withFloatArguments(const std::vector<double> &values) {
-    auto bound = mlir::OwningOpRef<mlir::ModuleOp>(module_->clone());
-    auto funcOp = bound->lookupSymbol<mlir::func::FuncOp>("main");
-    if (!funcOp)
-      throw std::runtime_error("operator_program: no 'main' func in module");
-    auto &entryBlock = funcOp.getBody().front();
-    mlir::OpBuilder builder(ctx_.get());
-    builder.setInsertionPointToStart(&entryBlock);
-    size_t next = 0;
-    for (mlir::BlockArgument argument : entryBlock.getArguments()) {
-      if (!mlir::isa<mlir::FloatType>(argument.getType()))
-        continue;
-      if (next >= values.size())
-        throw std::invalid_argument(
-            "operator_program: not enough float arguments");
-      mlir::Value constant = mlir::arith::ConstantFloatOp::create(
-          builder, funcOp.getLoc(), builder.getF64Type(),
-          llvm::APFloat(values[next++]));
-      argument.replaceAllUsesWith(constant);
-    }
-    return bound;
+    return cudaq_pulse::simulation::programAt(found->second, {});
   }
 
   /// Merge a dictionary attribute, written in MLIR syntax, into the module
@@ -7355,69 +7252,11 @@ public:
     return false;
   }
 
-  /// Bind each qref argument of *module* to its slot's carrier, as a static
-  /// qudit is allocated, and give its lines the carrier's frequencies.
   static void bindSlots(mlir::ModuleOp module, const Slots &slots) {
-    auto funcOp = module.lookupSymbol<mlir::func::FuncOp>("main");
-    if (!funcOp)
-      throw std::runtime_error("specialize: no 'main' func in module");
-    auto &entryBlock = funcOp.getBody().front();
-    mlir::OpBuilder builder(module.getContext());
-    builder.setInsertionPointToStart(&entryBlock);
-    int64_t n = 0;
-    if (auto attr =
-            module->getAttrOfType<mlir::IntegerAttr>("pulse.qudit_count"))
-      n = attr.getInt();
-    // The names each line fetch is given, uniqued once, at the first.
-    mlir::StringAttr frequencyName, slotName;
-    for (unsigned i = 0; i < entryBlock.getNumArguments(); ++i) {
-      auto slot = funcOp.getArgAttrOfType<mlir::IntegerAttr>(i, "pulse.slot");
-      if (!slot)
-        continue;
-      int64_t k = slot.getInt();
-      if (k < 0 || k >= static_cast<int64_t>(slots.carriers.size()))
-        throw std::invalid_argument("specialize: no carrier for slot " +
-                                    std::to_string(k));
-      int64_t carrier = slots.carriers[k];
-      if (carrier < 0 || carrier >= static_cast<int64_t>(slots.count))
-        throw std::invalid_argument("specialize: carrier " +
-                                    std::to_string(carrier) +
-                                    " has no frequency");
-      n = std::max(n, carrier + 1);
-      auto arg = entryBlock.getArgument(i);
-      if (arg.use_empty())
-        continue;
-      auto qubit = builder.getI64IntegerAttr(carrier);
-      auto frequency = builder.getF64FloatAttr(slots.frequencies[carrier]);
-      auto readoutFrequency =
-          static_cast<size_t>(carrier) < slots.readoutCount
-              ? builder.getF64FloatAttr(slots.readoutFrequencies[carrier])
-              : frequency;
-      for (mlir::Operation *user : arg.getUsers())
-        if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(user)) {
-          if (!frequencyName) {
-            frequencyName = builder.getStringAttr("frequency_hz");
-            slotName = builder.getStringAttr("pulse.slot");
-          }
-          // Both set at once: one dictionary made, not two.
-          mlir::NamedAttrList attrs(user->getDiscardableAttrDictionary());
-          attrs.set(frequencyName, mlir::isa<pulse::GetReadoutLineOp>(user)
-                                       ? readoutFrequency
-                                       : frequency);
-          attrs.set(slotName, slot);
-          user->setDiscardableAttrs(attrs.getDictionary(module.getContext()));
-        }
-      auto alloc = pulse::QuditAllocOp::create(
-          builder, funcOp.getLoc(), pulse::QuditType::get(module.getContext()),
-          qubit);
-      arg.replaceAllUsesWith(alloc.getResult());
-    }
-    module->setAttr("pulse.qudit_count", builder.getI64IntegerAttr(n));
-    module->setAttr(
-        pulse::kQuantumSystemAttr,
-        pulse::quantumSystemAt(
-            module.getContext(),
-            llvm::ArrayRef<double>(slots.frequencies, static_cast<size_t>(n))));
+    cudaq_pulse::bindRuntimeQudits(
+        module, {slots.carriers,
+                 {slots.frequencies, slots.count},
+                 {slots.readoutFrequencies, slots.readoutCount}});
   }
 
   /// Make `main` take no arguments, once every use of them is replaced.
@@ -8482,30 +8321,9 @@ public:
   }
 
 private:
-  struct SymbolicParameter {
-    size_t slot;
-    size_t argument;
-    double coefficient;
-  };
-  struct TermTemplate {
-    Term term;
-    std::vector<SymbolicParameter> symbolic;
-  };
-  struct ProgramTemplate {
-    std::vector<int64_t> extents;
-    std::vector<TermTemplate> hamiltonian, collapse;
-    double tStart, tEnd;
-    int64_t steps;
-    std::string integrator;
-    size_t arguments = 0;
-  };
+  using ProgramTemplate = cudaq_pulse::simulation::ProgramTemplate;
+  using NeedsValues = cudaq_pulse::simulation::NeedsValues;
   static constexpr size_t kMaxPrograms = 64;
-
-  /// The lowering was refused at something that is a number once the float
-  /// arguments have their values (pulse::kNeedsValuesAttr).
-  struct NeedsValues : std::runtime_error {
-    using std::runtime_error::runtime_error;
-  };
 
   /// The lowerings kept per set of module attributes: with the float
   /// arguments left as parameters; and, for the sets whose lowering refused
@@ -8521,199 +8339,6 @@ private:
       bound.clear();
     }
   };
-
-  /// `program` evaluated at `arguments`.
-  OperatorProgram programAt(const ProgramTemplate &program,
-                            const std::vector<double> &arguments) {
-    if (program.arguments > arguments.size())
-      throw std::invalid_argument("operator_program: the drives depend on " +
-                                  std::to_string(program.arguments) +
-                                  " float arguments, got " +
-                                  std::to_string(arguments.size()));
-    auto bind = [&](const std::vector<TermTemplate> &terms) {
-      std::vector<Term> bound;
-      bound.reserve(terms.size());
-      for (const TermTemplate &term : terms) {
-        bound.push_back(term.term);
-        auto &parameters = std::get<3>(bound.back());
-        for (const SymbolicParameter &symbolic : term.symbolic)
-          parameters[symbolic.slot] +=
-              symbolic.coefficient * arguments[symbolic.argument];
-      }
-      return bound;
-    };
-    return {program.extents,        bind(program.hamiltonian),
-            bind(program.collapse), program.tStart,
-            program.tEnd,           program.steps,
-            program.integrator};
-  }
-
-  ProgramTemplate lowerOperatorProgram(mlir::ModuleOp module) {
-    // The conversion maps no pulse on a coupling line itself: it lowers
-    // one for whoever asked with pulse.simulate_coupling_lines.
-    if (saysCouplingLines()) [[unlikely]]
-      refuseUnaskedCouplingLines(module);
-    auto lowered = mlir::OwningOpRef<mlir::ModuleOp>(module.clone());
-    mlir::PassManager pm(ctx_.get());
-    pm.addPass(pulse::createPulseToQOpPass());
-    try {
-      runPipeline(pm, *lowered, "pulse-to-qop failed");
-    } catch (const std::runtime_error &error) {
-      if (lowered->getOperation()->hasAttr(pulse::kNeedsValuesAttr))
-        throw NeedsValues(error.what());
-      // Where the walk along the path stopped the lowering, it left what
-      // stopped it on the module.
-      if (auto failure =
-              lowered->getOperation()->getAttrOfType<mlir::StringAttr>(
-                  pulse::kWalkFailureAttr))
-        throw WalkError(failure.getValue().str());
-      if (auto refused =
-              lowered->getOperation()->getAttrOfType<mlir::StringAttr>(
-                  pulse::kInvalidValueAttr))
-        throw InvalidValue(refused.getValue().str());
-      // The program as written (a change that a drive at a coupling line's
-      // tone follows, made while it plays).
-      if (auto refused =
-              lowered->getOperation()->getAttrOfType<mlir::StringAttr>(
-                  pulse::kRefusalAttr))
-        throw Refused(refused.getValue().str());
-      throw;
-    }
-
-    size_t arguments = 0;
-    auto constantI64 = [](mlir::Value value) -> int64_t {
-      mlir::Attribute attr;
-      if (mlir::matchPattern(value, mlir::m_Constant(&attr)))
-        if (auto integer = mlir::dyn_cast<mlir::IntegerAttr>(attr))
-          return integer.getInt();
-      throw std::runtime_error("qop operator target is not a constant");
-    };
-    auto spinData = [](llvm::StringRef kind) -> std::vector<double> {
-      if (kind == "spin_x")
-        return {0, 0, 1, 0, 1, 0, 0, 0};
-      if (kind == "spin_y")
-        return {0, 0, 0, 1, 0, -1, 0, 0};
-      if (kind == "spin_z")
-        return {1, 0, 0, 0, 0, 0, -1, 0};
-      if (kind == "spin_i")
-        return {1, 0, 0, 0, 0, 0, 1, 0};
-      if (kind == "spin_lowering")
-        return {0, 0, 0, 0, 1, 0, 0, 0};
-      if (kind == "spin_raising")
-        return {0, 0, 1, 0, 0, 0, 0, 0};
-      throw std::runtime_error("unsupported qop spin kind " + kind.str());
-    };
-    auto term = [&](mlir::Value productValue) -> TermTemplate {
-      mlir::Operation *product = productValue.getDefiningOp();
-      if (!product || product->getName().getStringRef() != "qop.make_product")
-        throw std::runtime_error("qop sum term is not a qop.make_product");
-      TermTemplate result{{1.0, 0.0, 0, {}, {}}, {}};
-      Term &data = result.term;
-      mlir::Operation *scalar = product->getOperand(0).getDefiningOp();
-      if (scalar->getName().getStringRef() == "qop.const_scalar") {
-        std::get<0>(data) = mlir::cast<mlir::FloatAttr>(scalar->getAttr("real"))
-                                .getValueAsDouble();
-        std::get<1>(data) = mlir::cast<mlir::FloatAttr>(scalar->getAttr("imag"))
-                                .getValueAsDouble();
-      } else {
-        std::get<2>(data) =
-            mlir::cast<mlir::IntegerAttr>(scalar->getAttr("cudm.callback_kind"))
-                .getInt();
-        auto params = mlir::cast<mlir::DenseF64ArrayAttr>(
-            scalar->getAttr("cudm.callback_params"));
-        std::get<3>(data).assign(params.asArrayRef().begin(),
-                                 params.asArrayRef().end());
-        if (auto slots = scalar->getAttrOfType<mlir::DenseI64ArrayAttr>(
-                "cudm.callback_param_arguments")) {
-          auto coefficients = scalar->getAttrOfType<mlir::DenseF64ArrayAttr>(
-              "cudm.callback_param_coefficients");
-          for (size_t i = 0; i < coefficients.size(); ++i) {
-            auto argument = static_cast<size_t>(slots[2 * i + 1]);
-            result.symbolic.push_back(
-                {static_cast<size_t>(slots[2 * i]), argument, coefficients[i]});
-            arguments = std::max(arguments, argument + 1);
-          }
-        }
-      }
-      for (mlir::Value factor : product->getOperands().drop_front()) {
-        mlir::Operation *leaf = factor.getDefiningOp();
-        if (leaf->getName().getStringRef() == "qop.spin") {
-          std::string kind;
-          llvm::raw_string_ostream os(kind);
-          leaf->getAttr("kind").print(os);
-          llvm::StringRef name(kind);
-          name = name.substr(name.rfind(' ') + 1).rtrim('>');
-          std::get<4>(data).emplace_back(constantI64(leaf->getOperand(0)), 2,
-                                         spinData(name));
-        } else {
-          auto targets =
-              mlir::cast<mlir::DenseI64ArrayAttr>(leaf->getAttr("targets"));
-          auto dims =
-              mlir::cast<mlir::DenseI64ArrayAttr>(leaf->getAttr("dimensions"));
-          mlir::Attribute matrix;
-          if (!mlir::matchPattern(leaf->getOperand(0),
-                                  mlir::m_Constant(&matrix)))
-            throw std::runtime_error("qop matrix leaf data is not a constant");
-          auto values = mlir::cast<mlir::DenseFPElementsAttr>(matrix);
-          std::get<4>(data).emplace_back(
-              targets[0], dims[0],
-              std::vector<double>(values.getValues<double>().begin(),
-                                  values.getValues<double>().end()));
-        }
-      }
-      return result;
-    };
-
-    mlir::Operation *lindblad = nullptr;
-    lowered->walk([&](mlir::Operation *op) {
-      if (op->getName().getStringRef() == "qop.evolve")
-        lindblad = op->getOperand(0).getDefiningOp();
-    });
-    if (!lindblad || lindblad->getName().getStringRef() != "qop.lindblad")
-      throw std::runtime_error("pulse-to-qop produced no qop.evolve of a "
-                               "qop.lindblad");
-    auto sumTerms = [&](mlir::Value sum, std::vector<TermTemplate> &terms) {
-      for (mlir::Value product : sum.getDefiningOp()->getOperands())
-        terms.push_back(term(product));
-    };
-    ProgramTemplate program;
-    sumTerms(lindblad->getOperand(0), program.hamiltonian);
-    for (mlir::Value op : lindblad->getOperands().drop_front())
-      sumTerms(op, program.collapse);
-
-    mlir::Operation *top = lowered->getOperation();
-    if (auto attr =
-            top->getAttrOfType<mlir::DenseI64ArrayAttr>("qop.mode_extents"))
-      program.extents.assign(attr.asArrayRef().begin(),
-                             attr.asArrayRef().end());
-    else {
-      int64_t modes = 1;
-      if (auto attr = top->getAttrOfType<mlir::IntegerAttr>("qop.qudit_count"))
-        modes = attr.getInt();
-      else if (auto attr =
-                   top->getAttrOfType<mlir::IntegerAttr>("pulse.qudit_count"))
-        modes = attr.getInt();
-      for (const TermTemplate &t : program.hamiltonian)
-        for (const Factor &f : std::get<4>(t.term))
-          modes = std::max(modes, std::get<0>(f) + 1);
-      program.extents.assign(static_cast<size_t>(modes), 2);
-    }
-    auto number = [&](llvm::StringRef name, double fallback) {
-      if (auto attr = top->getAttrOfType<mlir::FloatAttr>(name))
-        return attr.getValueAsDouble();
-      return fallback;
-    };
-    program.tStart = number("qop.t_start", 0.0);
-    program.tEnd = number("qop.t_end", 0.0);
-    program.steps = 100;
-    if (auto attr = top->getAttrOfType<mlir::IntegerAttr>("qop.step_count"))
-      program.steps = attr.getInt();
-    program.integrator = "rk4";
-    if (auto attr = top->getAttrOfType<mlir::StringAttr>("qop.integrator"))
-      program.integrator = attr.getValue().str();
-    program.arguments = arguments;
-    return program;
-  }
 
   /// Schedule `module` with the schedule pass of `policy` and these
   /// resource limits, check its classical calls if `checkCalls` and it
@@ -9150,28 +8775,12 @@ private:
   }
 
   llvm::SmallVector<mlir::Operation *> readoutOps() {
-    llvm::SmallVector<mlir::Operation *> readouts;
-    module_->walk([&](mlir::Operation *op) {
-      if (mlir::isa<pulse::ReadoutOp, pulse::AcquireOp>(op) ||
-          op->getName().getStringRef() == "pulse.iq_acquire")
-        readouts.push_back(op);
-    });
-    return readouts;
+    return cudaq_pulse::simulationReadoutOps(*module_);
   }
 
   static pulse::Path toPath(const std::vector<std::vector<int64_t>> &entries,
                             llvm::ArrayRef<mlir::Operation *> readouts) {
-    pulse::Path path;
-    for (const auto &entry : entries) {
-      if (entry.size() < 2 || entry.front() < 0 ||
-          entry.front() >= static_cast<int64_t>(readouts.size()))
-        throw std::invalid_argument("path entries are [readout index, "
-                                    "iteration..., outcome]");
-      path[{readouts[entry.front()],
-            std::vector<int64_t>(entry.begin() + 1, entry.end() - 1)}] =
-          entry.back();
-    }
-    return path;
+    return cudaq_pulse::simulationPath(entries, readouts);
   }
 
   double clock() { return pulse::clockGHz(*module_); }
@@ -10092,124 +9701,8 @@ private:
 // -----------------------------------------------------------------------
 // JITModule: an LLVM-dialect module compiled in-process by ORC
 // -----------------------------------------------------------------------
-// Shared libraries a JIT module calls into, opened RTLD_LOCAL. MLIR's
-// sharedLibPaths opens them through llvm::sys::DynamicLibrary, which uses
-// RTLD_GLOBAL and so would add the GPU runtime and its CUDA dependencies to
-// the process's global symbol scope.
-class RuntimeLibraries {
-public:
-  explicit RuntimeLibraries(const std::vector<std::string> &paths) {
-    for (const auto &path : paths) {
-      void *handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-      if (!handle) {
-        const char *reason = dlerror();
-        close();
-        throw std::runtime_error("JIT could not load " + path + ": " +
-                                 (reason ? reason : "unknown error"));
-      }
-      handles_.push_back(handle);
-    }
-  }
-  ~RuntimeLibraries() { close(); }
-  RuntimeLibraries(const RuntimeLibraries &) = delete;
-  RuntimeLibraries &operator=(const RuntimeLibraries &) = delete;
-
-  void *lookup(const std::string &name) const {
-    for (void *handle : handles_)
-      if (void *symbol = dlsym(handle, name.c_str()))
-        return symbol;
-    return nullptr;
-  }
-
-private:
-  void close() {
-    for (void *handle : handles_)
-      dlclose(handle);
-    handles_.clear();
-  }
-
-  std::vector<void *> handles_;
-};
-
-class JITModule {
-public:
-  JITModule(std::unique_ptr<RuntimeLibraries> libraries,
-            std::unique_ptr<mlir::ExecutionEngine> engine,
-            std::vector<std::string> unresolved)
-      : libraries_(std::move(libraries)), engine_(std::move(engine)),
-        unresolved_(std::move(unresolved)) {}
-
-  uintptr_t lookup(const std::string &name) {
-    auto symbol = engine_->lookup(name);
-    if (!symbol) {
-      std::string message;
-      llvm::raw_string_ostream os(message);
-      os << symbol.takeError();
-      // The missing symbols themselves go to the session's error reporter;
-      // name the external functions no given library defines.
-      if (!unresolved_.empty()) {
-        os << "; external functions in none of the given libraries:";
-        for (const std::string &external : unresolved_)
-          os << " " << external;
-      }
-      throw std::runtime_error("JIT symbol lookup failed for '" + name +
-                               "': " + message);
-    }
-    return reinterpret_cast<uintptr_t>(*symbol);
-  }
-
-private:
-  // Declared first so the engine, whose code points into them, goes first.
-  std::unique_ptr<RuntimeLibraries> libraries_;
-  std::unique_ptr<mlir::ExecutionEngine> engine_;
-  std::vector<std::string> unresolved_;
-};
-
-JITModule createJITModule(mlir::ModuleOp module,
-                          const std::vector<std::string> &shared_libs) {
-  static const bool nativeTargetReady = [] {
-    return !llvm::InitializeNativeTarget() &&
-           !llvm::InitializeNativeTargetAsmPrinter();
-  }();
-  if (!nativeTargetReady)
-    throw std::runtime_error("LLVM native target initialization failed");
-
-  auto libraries = std::make_unique<RuntimeLibraries>(shared_libs);
-  std::vector<std::pair<std::string, void *>> resolved;
-  std::vector<std::string> unresolved;
-  module.walk([&](mlir::LLVM::LLVMFuncOp function) {
-    if (!function.isExternal())
-      return;
-    std::string name = function.getName().str();
-    if (void *address = libraries->lookup(name))
-      resolved.emplace_back(std::move(name), address);
-    else
-      unresolved.push_back(std::move(name));
-  });
-
-  // ExecutionEngineOptions::transformer is a function_ref: the
-  // std::function it refers to must outlive ExecutionEngine::create.
-  auto transformer = mlir::makeOptimizingTransformer(
-      /*optLevel=*/2, /*sizeLevel=*/0, /*targetMachine=*/nullptr);
-  mlir::ExecutionEngineOptions options;
-  options.transformer = transformer;
-  auto engine = mlir::ExecutionEngine::create(module, options);
-  if (!engine) {
-    std::string message;
-    llvm::raw_string_ostream os(message);
-    os << engine.takeError();
-    throw std::runtime_error("JIT compilation failed: " + message);
-  }
-  (*engine)->registerSymbols([&](llvm::orc::MangleAndInterner interner) {
-    llvm::orc::SymbolMap symbols;
-    for (const auto &[name, address] : resolved)
-      symbols[interner(name)] = {llvm::orc::ExecutorAddr::fromPtr(address),
-                                 llvm::JITSymbolFlags::Exported};
-    return symbols;
-  });
-  return JITModule(std::move(libraries), std::move(*engine),
-                   std::move(unresolved));
-}
+using cudaq_pulse::createJITModule;
+using cudaq_pulse::JITModule;
 
 // -----------------------------------------------------------------------
 // MLIRPipeline: the text-in, text-out lowerings and the JIT entry points of

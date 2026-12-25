@@ -381,6 +381,40 @@ impl Module {
         Ok(Self { raw })
     }
 
+    /// Evolve the density through one interval of this scheduled Pulse module.
+    pub fn propagate_cpu(
+        &self,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+    ) -> Result<crate::simulation::CpuSimulationResult, Error> {
+        // SAFETY: Borrowing this module keeps its native handle live.
+        unsafe { crate::simulation::propagate_cpu(self.raw.as_ptr(), options) }
+    }
+
+    pub(crate) fn next_measurement(
+        &self,
+        path: &[&[i64]],
+    ) -> Result<Option<crate::simulation::MeasurementStop>, Error> {
+        // SAFETY: Borrowing the module keeps the native handle live.
+        unsafe { crate::simulation::next_measurement(self.raw.as_ptr(), path) }
+    }
+
+    pub(crate) fn expectation_stops(
+        &self,
+    ) -> Result<(f64, Vec<crate::simulation::ExpectationStop>), Error> {
+        // SAFETY: Borrowing the module keeps the native handle live.
+        unsafe { crate::simulation::expectation_stops(self.raw.as_ptr()) }
+    }
+
+    /// Evolve the density through one interval using the loaded GPU runtime.
+    pub fn propagate_gpu(
+        &self,
+        runtime: &crate::gpu::GpuRuntime,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+    ) -> Result<crate::simulation::DensityResult, Error> {
+        // SAFETY: Borrowing this module keeps its native handle live.
+        unsafe { runtime.propagate_raw(self.raw.as_ptr(), options) }
+    }
+
     /// Merge a textual MLIR dictionary attribute into this module.
     pub fn set_attributes(&self, attributes: &str) -> Result<(), Error> {
         let attributes = c_string(attributes, "attributes")?;

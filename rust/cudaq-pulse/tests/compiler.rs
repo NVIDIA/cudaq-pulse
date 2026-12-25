@@ -3,8 +3,9 @@
 
 use cudaq_pulse::{
     Argument, BuildInputs, ClassicalAnswer, ClassicalFunction, ClassicalType, CompileError,
-    CompileOptions, Definition, DefinitionLines, EventKind, IrLevel, Kernel, KernelBuilder, Module,
-    NS, Param, ScheduleOptions, SiteMove, Target, Time, compile,
+    CompileOptions, Definition, DefinitionLines, EventKind, IrLevel, Kernel, KernelBuilder,
+    LineRole, Module, NS, Param, ScheduleOptions, SiteMove, Target, Time, compile,
+    export::{ControllerProgram, EventKind as ExportEvent, ExportOptions},
 };
 
 const TARGET: &str = include_str!("../../../tests/parity/targets/transmon_surface17.json");
@@ -50,6 +51,102 @@ fn compile_and_lower_reuses_a_concrete_schedule() {
     assert!(matches!(&events.root_events()[0].kind, EventKind::Timed {
         kind, qudit: Some(0), duration_cycles: Some(80), ..
     } if kind == "drive"));
+}
+
+#[test]
+fn one_compiled_kernel_places_and_exports_runtime_qudits() {
+    let target = Target::from_json(TARGET).unwrap();
+    let frequency = Param::<f64>::new(0, "f12_hz");
+    let kernel = Kernel::new("excite_to_two", &target, |builder| {
+        let runtime = builder.runtime_qudit(0)?;
+        let mut drive = builder.drive_line(&runtime)?;
+        let first = builder.gaussian(NS.checked_scale(40.0)?, 0.25, NS.checked_scale(10.0)?)?;
+        builder.drive(&mut drive, first)?;
+        builder.set_frequency(drive.tone(), frequency.expr())?;
+        let second = builder.gaussian(NS.checked_scale(40.0)?, 0.18, NS.checked_scale(10.0)?)?;
+        builder.drive(&mut drive, second)?;
+        let mut readout = builder.readout_line(&runtime)?;
+        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        let wave = builder.square(NS.checked_scale(400.0)?, 0.05)?;
+        builder.readout(&mut readout, wave)?;
+        Ok(())
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    assert!(compiled.mlir().unwrap().contains("pulse.slot"));
+    let argument = [Argument::Float(4.0e9)];
+    assert!(matches!(
+        compiled.lower(&argument),
+        Err(CompileError::CarrierCount {
+            expected: 1,
+            found: 0
+        })
+    ));
+    assert!(matches!(
+        compiled.lower_placed(&argument, &[-1]),
+        Err(CompileError::InvalidCarrier {
+            slot: 0,
+            carrier: -1
+        })
+    ));
+
+    let options = ExportOptions::new("transmon_surface17", &target);
+    for carrier in 0..4 {
+        let f12 = target
+            .line_tones(carrier, LineRole::Drive)
+            .unwrap()
+            .frequencies_hz[&[1, 2]];
+        let arguments = [Argument::Float(f12)];
+        let scheduled = compiled.lower_placed(&arguments, &[carrier]).unwrap();
+        let repeat = compiled.lower_placed(&arguments, &[carrier]).unwrap();
+        let exported = scheduled.export_v2(&options).unwrap();
+        assert_eq!(exported, repeat.export_v2(&options).unwrap());
+        let program = ControllerProgram::from_bytes(&exported).unwrap();
+        assert_eq!(program.qudits, [carrier]);
+        let drives: Vec<_> = program
+            .events
+            .iter()
+            .filter(|event| event.kind == ExportEvent::Drive)
+            .map(|event| event.tones[0].frequency_hz.unwrap())
+            .collect();
+        assert_eq!(drives.len(), 2);
+        let carrier = carrier as usize;
+        assert!((drives[0] - target.qudit_frequencies_hz()[carrier]).abs() < 1.0);
+        assert!((drives[1] - f12).abs() < 1.0);
+        let readout = program
+            .events
+            .iter()
+            .find(|event| event.kind == ExportEvent::Readout)
+            .unwrap();
+        let tone = readout.tones[0].frequency_hz.unwrap();
+        assert!((tone - target.readout_frequencies_hz()[carrier]).abs() < 1.0);
+    }
+
+    // Identical numerical arguments and different placements are different
+    // cache entries even when both qudits use the same schedule.
+    let one = compiled.lower_placed(&argument, &[0]).unwrap();
+    let two = compiled.lower_placed(&argument, &[1]).unwrap();
+    assert_ne!(
+        one.mlir(IrLevel::Pulse).unwrap(),
+        two.mlir(IrLevel::Pulse).unwrap()
+    );
+}
+
+#[test]
+fn places_runtime_qudits_without_numeric_arguments() {
+    let target = Target::from_json(TARGET).unwrap();
+    let kernel = Kernel::new("read_runtime_qudit", &target, |builder| {
+        let qudit = builder.runtime_qudit(0)?;
+        let mut readout = builder.readout_line(&qudit)?;
+        let wave = builder.square(NS.checked_scale(400.0)?, 0.05)?;
+        builder.readout(&mut readout, wave)?;
+        Ok(())
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    let lowered = compiled.lower_placed(&[], &[3]).unwrap();
+    assert!(matches!(&lowered.events(10).unwrap().root_events()[0].kind,
+        EventKind::Timed { kind, qudit: Some(3), .. } if kind == "readout"));
 }
 
 #[test]

@@ -3,10 +3,14 @@
 
 add_library(cudaq_pulse_c SHARED
   lib/Classical.cpp
+  lib/CpuSimulationModule.cpp
   lib/Errors.cpp
+  lib/GpuRuntime.cpp
+  lib/GpuSimulationModule.cpp
   lib/Limits.cpp
   lib/Load.cpp
   lib/Module.cpp
+  lib/Simulation.cpp
   lib/Status.cpp
   lib/Target.cpp
   lib/Version.cpp
@@ -14,6 +18,11 @@ add_library(cudaq_pulse_c SHARED
   "${CUDAQ_PULSE_BUILD_STAMP}")
 target_link_libraries(cudaq_pulse_c PRIVATE CudaqPulseCore)
 add_dependencies(cudaq_pulse_c CudaqPulseBuildStamp)
+target_include_directories(cudaq_pulse_c PRIVATE
+  "${CUDAQ_PULSE_SOURCE_DIR}/core/runtime/cudm")
+foreach(_major IN LISTS CUDAQ_PULSE_CUDA_MAJORS)
+  target_compile_definitions(cudaq_pulse_c PRIVATE CQP_BUILT_CUDA${_major}=1)
+endforeach()
 target_include_directories(cudaq_pulse_c PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")

@@ -1,0 +1,128 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+// All rights reserved. SPDX-License-Identifier: Apache-2.0
+
+#include "cudaq-pulse-c/simulate.h"
+
+#include "CpuOperatorEvolution.h"
+#include "Handle.h"
+#include "SimulationOptions.h"
+#include "Status.h"
+#include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
+#include "mlir/IR/BuiltinOps.h"
+
+#include <cmath>
+#include <limits>
+#include <span>
+
+using namespace cudaq_pulse;
+
+namespace {
+
+template <class T>
+std::span<const T> input(const T *data, size_t size) {
+  if (!size)
+    return {};
+  if (!data || size > std::numeric_limits<ptrdiff_t>::max() / sizeof(T))
+    throw InvalidValue("CPU simulation has an invalid input array");
+  return {data, size};
+}
+
+mlir::DenseI64ArrayAttr integers(mlir::MLIRContext *context,
+                                 cqp_span_i64 value) {
+  const auto data = input(value.data, value.size);
+  return mlir::DenseI64ArrayAttr::get(context, {data.data(), data.size()});
+}
+
+mlir::DenseF64ArrayAttr floats(mlir::MLIRContext *context, cqp_span_f64 value,
+                               mlir::DenseF64ArrayAttr fallback) {
+  if (!value.size)
+    return fallback;
+  const auto data = input(value.data, value.size);
+  return mlir::DenseF64ArrayAttr::get(context, {data.data(), data.size()});
+}
+
+} // namespace
+
+void cudaq_pulse::capi::applySimulationOptions(
+    mlir::ModuleOp program, const cqp_cpu_program_options &opts) {
+  auto *context = program.getContext();
+  if (opts.modes.size)
+    program->setAttr("pulse.modes", integers(context, opts.modes));
+  if (opts.path_count) {
+    llvm::SmallVector<mlir::Attribute> entries;
+    for (auto entry : input(opts.path, opts.path_count))
+      entries.push_back(integers(context, entry));
+    program->setAttr("pulse.path", mlir::ArrayAttr::get(context, entries));
+  }
+  if (opts.window) {
+    const auto [start, end] = *opts.window;
+    if (!std::isfinite(start) || !std::isfinite(end) || end < start)
+      throw InvalidValue("simulation has an invalid window");
+    auto f64 = mlir::Float64Type::get(context);
+    program->setAttr("qop.t_start", mlir::FloatAttr::get(f64, start));
+    program->setAttr("qop.t_end", mlir::FloatAttr::get(f64, end));
+  }
+  if (opts.step_count) {
+    if (opts.step_count > std::numeric_limits<int64_t>::max())
+      throw InvalidValue("simulation step count exceeds the scheduler's range");
+    program->setAttr(
+        "qop.step_count",
+        mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64),
+                               static_cast<int64_t>(opts.step_count)));
+  }
+  if (opts.level_counts.size || opts.anharmonicity_hz.size || opts.t1_ns.size ||
+      opts.t2_ns.size || opts.drive_scale_rad_per_ns.size) {
+    auto system = program->getAttrOfType<pulse::QuantumSystemAttr>(
+        pulse::kQuantumSystemAttr);
+    if (!system)
+      system = pulse::quantumSystemAt(context, {});
+    program->setAttr(
+        pulse::kQuantumSystemAttr,
+        pulse::QuantumSystemAttr::get(
+            context, system.getQuditFrequencyHz(),
+            opts.level_counts.size ? integers(context, opts.level_counts)
+                                   : system.getLevelCounts(),
+            floats(context, opts.anharmonicity_hz, system.getAnharmonicityHz()),
+            floats(context, opts.t1_ns, system.getT1Ns()),
+            floats(context, opts.t2_ns, system.getT2Ns()),
+            floats(context, opts.drive_scale_rad_per_ns,
+                   system.getDriveScaleRadPerNs()),
+            system.getStaticTerms()));
+  }
+}
+
+cqp_status cqp_module_simulate_cpu(cqp_module module,
+                                   const cqp_cpu_program_options *options,
+                                   cqp_complex_f64 *result, size_t result_count,
+                                   size_t *dimension) {
+  return capi::protect([&] {
+    if (!module || !options || !result || !dimension)
+      throw InvalidValue("CPU simulation needs its module, options and result");
+    if (options->size < sizeof(*options) ||
+        options->version != CQP_CPU_SIMULATION_VERSION)
+      throw capi::AbiError("unsupported CPU program simulation input layout");
+    if (options->initial_density.size >
+        CQP_CPU_MAX_DIMENSION * CQP_CPU_MAX_DIMENSION)
+      throw InvalidValue("CPU simulation initial density is too large");
+    simulation::DenseMatrix initial;
+    for (const auto &[real, imaginary] :
+         input(options->initial_density.data, options->initial_density.size))
+      initial.emplace_back(real, imaginary);
+
+    const auto program = [&] {
+      std::lock_guard guard(module->mutex);
+      auto lowered =
+          mlir::OwningOpRef<mlir::ModuleOp>(module->decoded.module->clone());
+      capi::applySimulationOptions(*lowered, *options);
+      return simulation::programAt(
+          simulation::lowerOperatorProgram(*lowered, true), {});
+    }();
+    const size_t n = simulation::cpuDimension(program);
+    if (result_count < n * n)
+      throw InvalidValue("CPU simulation result span is too small");
+    const auto state = simulation::evolveCpu(program, initial);
+    for (size_t i = 0; i < state.size(); ++i)
+      result[i] = {state[i].real(), state[i].imag()};
+    *dimension = n;
+  });
+}

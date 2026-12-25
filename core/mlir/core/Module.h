@@ -4,17 +4,13 @@
 #ifndef CUDAQ_PULSE_CORE_MODULE_H
 #define CUDAQ_PULSE_CORE_MODULE_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "mlir/IR/OwningOpRef.h"
 
 #include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
-
-namespace llvm {
-template <typename T>
-class ArrayRef;
-}
 
 namespace mlir {
 class Attribute;
@@ -59,10 +55,23 @@ mlir::OwningOpRef<mlir::ModuleOp>
 bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
                  const std::map<int64_t, std::vector<double>> &samples = {});
 
+/// The physical carrier of each runtime slot and the native frequency tables
+/// indexed by physical carrier. An absent readout entry uses the drive value.
+struct RuntimeQuditPlacement {
+  llvm::ArrayRef<int64_t> carriers;
+  llvm::ArrayRef<double> driveFrequencies;
+  llvm::ArrayRef<double> readoutFrequencies;
+};
+
+/// Bind the main function's runtime qudits to physical carriers in place.
+void bindRuntimeQudits(mlir::ModuleOp module,
+                       const RuntimeQuditPlacement &placement);
+
 /// Specialize and fold a copy before it is scheduled with concrete durations.
 mlir::OwningOpRef<mlir::ModuleOp>
-specializeNumericArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
-                           llvm::ArrayRef<int64_t> integers, bool verify);
+specializeModuleArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
+                          llvm::ArrayRef<int64_t> integers, bool verify,
+                          const RuntimeQuditPlacement *placement = nullptr);
 
 } // namespace cudaq_pulse
 
