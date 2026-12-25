@@ -3710,14 +3710,19 @@ private:
     return at;
   }
 
-  /// Where `line`, which a loop around `change` carries and its rounds
-  /// change, is free in every round (carriedAlike), where `change` retimes
-  /// and that is later than its round starts in every round; else none.
+  /// Where `line` is free in every round, through the rounds of a loop
+  /// that carries it and changes it (carriedAlike), where `change` retimes
+  /// and that is later than its round starts, by the same in every round;
+  /// else none.
   std::optional<Time> lineLater(mlir::Operation *change, mlir::Value line,
                                 size_t depth) {
     if (!depth || !line || !retimes(change))
       return std::nullopt;
-    std::optional<Time> reached = carriedAlike(line, depth);
+    std::optional<Time> reached = freeAt(line);
+    if (reached)
+      reached->periods.resize(depth, 0);
+    else
+      reached = carriedAlike(line, depth);
     if (!reached)
       return std::nullopt;
     std::optional<Time> start =
@@ -3725,7 +3730,7 @@ private:
     if (!start)
       return std::nullopt;
     start->periods.resize(depth, 0);
-    if (!notBefore(*reached, *start) || reached->base == start->base)
+    if (reached->periods != start->periods || reached->base <= start->base)
       return std::nullopt;
     return reached;
   }
@@ -3750,13 +3755,17 @@ private:
       trips.push_back(pulse::constantTripCount(loop));
     std::optional<Time> at;
     // Whether a tone or line is followed through its loop's rounds, or the
-    // change is met again, and the times found are of other periods: there
-    // the rounds are not followed far enough to know.
+    // change is met again, and the times found repeat with other periods in
+    // some loop (a time from before a loop repeats in none of its rounds):
+    // there the rounds are not followed far enough to know.
     bool followed = again, otherPeriods = false;
     // The later of what is found and `time`, in every round, where one is.
     auto take = [&](Time time) {
       time.periods.resize(depth, 0);
-      otherPeriods = otherPeriods || (at && at->periods != time.periods);
+      if (at)
+        for (size_t l = 0; l < depth; ++l)
+          otherPeriods = otherPeriods || (at->periods[l] && time.periods[l] &&
+                                          at->periods[l] != time.periods[l]);
       if (!at || notBeforeIn(time, *at, trips))
         at = std::move(time);
       else if (!notBeforeIn(*at, time, trips))
