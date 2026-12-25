@@ -18,25 +18,6 @@ elseif(SKBUILD AND Python_SOABI MATCHES "^cpython-[0-9]+t")
     "builds (if.abi-flags = \"t\") should have set it.")
 endif()
 
-# The stamp a pickled program records of the build that compiled it, from the
-# native sources and the LLVM they build with (see cmake/write_build_stamp.cmake).
-file(GLOB_RECURSE _cudaq_pulse_native_sources CONFIGURE_DEPENDS
-  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/*.cpp"
-  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/*.h"
-  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/*.td")
-set(_build_stamp_sources "${CMAKE_CURRENT_BINARY_DIR}/build_stamp_sources.txt")
-list(JOIN _cudaq_pulse_native_sources "\n" _build_stamp_list)
-file(CONFIGURE OUTPUT "${_build_stamp_sources}" CONTENT "${_build_stamp_list}\n")
-set(_build_stamp "${CMAKE_CURRENT_BINARY_DIR}/build_stamp.cpp")
-add_custom_command(
-  OUTPUT "${_build_stamp}"
-  COMMAND "${CMAKE_COMMAND}" "-DSOURCES=${_build_stamp_sources}"
-    "-DLLVM_VERSION=${LLVM_PACKAGE_VERSION}" "-DOUTPUT=${_build_stamp}"
-    -P "${CUDAQ_PULSE_SOURCE_DIR}/cmake/write_build_stamp.cmake"
-  DEPENDS ${_cudaq_pulse_native_sources} "${_build_stamp_sources}"
-    "${CUDAQ_PULSE_SOURCE_DIR}/cmake/write_build_stamp.cmake"
-  COMMENT "Stamping the native extension's build")
-
 set(_cudaq_pulse_nostrip)
 if(CUDAQ_PULSE_KEEP_SYMBOLS)
   set(_cudaq_pulse_nostrip NOSTRIP)
@@ -51,7 +32,7 @@ nanobind_add_module(
   ${_cudaq_pulse_nostrip}
   bindings.cpp
   bindingsCoupled.cpp
-  "${_build_stamp}"
+  "${CUDAQ_PULSE_BUILD_STAMP}"
   ContextDialects.cpp
   DetectorLeases.cpp
   HoldWaits.cpp
@@ -88,7 +69,7 @@ set_source_files_properties(InPlacePool.cpp PROPERTIES COMPILE_OPTIONS
   "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-rtti>")
 
 # The bytecode the extension writes states the dialect source.
-add_dependencies(_cudaq_pulse_native CudaqPulseDialectSourceInc)
+add_dependencies(_cudaq_pulse_native CudaqPulseDialectSourceInc CudaqPulseBuildStamp)
 
 target_link_libraries(_cudaq_pulse_native PRIVATE
   CudaqPulsePulse

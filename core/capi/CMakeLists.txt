@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+add_library(cudaq_pulse_c SHARED lib/Version.cpp "${CUDAQ_PULSE_BUILD_STAMP}")
+add_dependencies(cudaq_pulse_c CudaqPulseBuildStamp)
+target_include_directories(cudaq_pulse_c PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+set_target_properties(cudaq_pulse_c PROPERTIES
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN TRUE
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
+if(APPLE)
+  set(_exports "${CMAKE_CURRENT_SOURCE_DIR}/exports.darwin.txt")
+  target_link_options(cudaq_pulse_c PRIVATE "LINKER:-exported_symbols_list,${_exports}")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(_exports "${CMAKE_CURRENT_SOURCE_DIR}/exports.linux.map")
+  target_link_options(cudaq_pulse_c PRIVATE
+    "LINKER:--version-script=${_exports}" "LINKER:--exclude-libs,ALL")
+else()
+  message(FATAL_ERROR "CUDAQ_PULSE_BUILD_CAPI is supported on macOS and Linux")
+endif()
+set_property(TARGET cudaq_pulse_c APPEND PROPERTY LINK_DEPENDS "${_exports}")
+
+install(TARGETS cudaq_pulse_c
+  LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  COMPONENT CudaqPulseCAPI)
+install(DIRECTORY include/cudaq-pulse-c
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+  COMPONENT CudaqPulseCAPI)
