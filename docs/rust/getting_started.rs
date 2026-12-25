@@ -44,7 +44,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{kind:8} line {line}  cycles {start} to {}", start + length);
         }
     }
-    sweep(&program)?; // docs:hide
+    if std::env::var_os("CUDAQ_PULSE_DOCS_REGIONS").is_some() // docs:hide
+        || std::env::args_os().any(|argument| argument == "--sweep")
+    // docs:hide
+    {
+        // docs:hide
+        sweep(&program)?; // docs:hide
+    } // docs:hide
     Ok(())
 }
 // [/docs:hello_world]

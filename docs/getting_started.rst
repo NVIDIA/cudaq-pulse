@@ -208,6 +208,15 @@ At 0.16 the pulse is close to a π pulse, and at 0.32 close to a full turn.
 :ref:`simulation-first` continues from this kernel, and
 :ref:`simulation-sweeps` sweeps several parameters at once.
 
+.. lang-only:: rust
+
+   From a source checkout, run the complete
+   :download:`getting_started.rs <rust/getting_started.rs>` example with its sweep:
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets --example getting_started -- --sweep
+
 The Compiler Pipeline
 ---------------------
 
