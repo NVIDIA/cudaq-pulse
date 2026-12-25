@@ -412,7 +412,15 @@ it.
    for branch in result.branches:
        print(branch.levels, branch.probability, branch.answers("decode"))
 
-.. rust-code:: pending
+.. rust-code:: user_guide/classical_calls.rs
+   :region: simulate_timeout
+
+.. rust-output::
+
+   [0] 0.416667 Some(false)
+   [0] 0.083333 None
+   [1] 0.416667 Some(true)
+   [1] 0.083333 None
 
 - ``handlers={"decode": fn}`` replaces a function's body in every version
   of it, or provides one for a function declared with

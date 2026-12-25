@@ -1,0 +1,58 @@
+{
+  "branches": [
+    {
+      "answer": false,
+      "in_time": true,
+      "levels": [
+        0
+      ],
+      "probability": 0.41666666666666663,
+      "start_ns": 500.0
+    },
+    {
+      "answer": null,
+      "in_time": false,
+      "levels": [
+        0
+      ],
+      "probability": 0.0833333333333333,
+      "start_ns": 500.0
+    },
+    {
+      "answer": true,
+      "in_time": true,
+      "levels": [
+        1
+      ],
+      "probability": 0.4166666666666667,
+      "start_ns": 500.0
+    },
+    {
+      "answer": null,
+      "in_time": false,
+      "levels": [
+        1
+      ],
+      "probability": 0.0833333333333333,
+      "start_ns": 500.0
+    }
+  ],
+  "clock_ghz": 2.0,
+  "late_population": 0.0004263060513117491,
+  "mlir": "module @feed_forward attributes {classical.links = {\"0\" = {bytes_per_ns = 1.000000e+01 : f64, feedback_ns = 5.000000e+01 : f64, fixed_ns = 1.000000e+02 : f64, slot_bytes = 1024 : i64, slots = 64 : i64}}, pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  classical.callable @decode__1 {args = [\"bits:1\"], device = 0 : i64, dispatch_key = 2227868772 : i64, latency_max_ns = 4.500000e+03 : f64, latency_min_ns = 3.000000e+03 : f64, latency_nominal_ns = 3.500000e+03 : f64, mode = \"bounded\", results = [\"bits:1\"], submit = \"eager\"}\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 1.600000e-01 : f64\n    %c40_i64 = arith.constant 40 : i64\n    %cst_0 = arith.constant 0.000000e+00 : f64\n    %cst_1 = arith.constant 5.000000e-02 : f64\n    %c1000_i64 = arith.constant 1000 : i64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_drive_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %line_2, %tone_3 = pulse.get_readout_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)\n    %1 = pulse.square %c1000_i64, %cst_1, %cst_0 : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone, %result = pulse.readout %line_2, %1, %tone_3, iq <{duration_cycles = 1000 : i64, start_cycles = 0 : i64}> : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement\n    %2 = classical.get_link {device = 0 : i64} : !classical.link\n    %updated_link, %future = classical.submit %2, @decode__1(%result) <{duration_cycles = 205 : i64, start_cycles = 1000 : i64}> {classical.budget_cycles = 8100 : i64, classical.device = 0 : i64, classical.eager, classical.slots = 64 : i64, classical.submit_cycles = 205 : i64} : (!pulse.measurement) -> (!classical.link, !classical.future)\n    %3:2 = classical.wait %future, @decode__1 <{duration_cycles = 0 : i64, start_cycles = 9305 : i64, timeout_ns = 4.000000e+03 : f64}> {classical.device = 0 : i64} : i1, i1\n    %4:2 = pulse.sync %line, %updated_line : !pulse.drive_line, !pulse.readout_line -> !pulse.drive_line, !pulse.readout_line\n    %5:2 = scf.if %3#0 -> (!pulse.drive_line, !pulse.tone) {\n      %6:2 = scf.if %3#1 -> (!pulse.drive_line, !pulse.tone) {\n        %7 = pulse.square %c40_i64, %cst, %cst_0 : i64, f64, f64 -> !pulse.waveform\n        %updated_line_4, %updated_tone_5 = pulse.drive %4#0, %7, %tone <{duration_cycles = 40 : i64, start_cycles = 9305 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n        scf.yield %updated_line_4, %updated_tone_5 : !pulse.drive_line, !pulse.tone\n      } else {\n        scf.yield %4#0, %tone : !pulse.drive_line, !pulse.tone\n      }\n      scf.yield %6#0, %6#1 : !pulse.drive_line, !pulse.tone\n    } else {\n      %6 = pulse.is_set %result : !pulse.measurement -> i1\n      %7:2 = scf.if %6 -> (!pulse.drive_line, !pulse.tone) {\n        %8 = pulse.square %c40_i64, %cst, %cst_0 : i64, f64, f64 -> !pulse.waveform\n        %updated_line_4, %updated_tone_5 = pulse.drive %4#0, %8, %tone <{duration_cycles = 40 : i64, start_cycles = 9305 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n        scf.yield %updated_line_4, %updated_tone_5 : !pulse.drive_line, !pulse.tone\n      } else {\n        scf.yield %4#0, %tone : !pulse.drive_line, !pulse.tone\n      }\n      scf.yield %7#0, %7#1 : !pulse.drive_line, !pulse.tone\n    }\n    return\n  }\n}\n",
+  "nominal_latencies": [
+    true,
+    true
+  ],
+  "sampled_in_time_weight": 0.832,
+  "timeout_ns": 4000.0,
+  "times_ns": [
+    0.0,
+    4672.5
+  ],
+  "timing": {
+    "due_cycles": 9305,
+    "submit_cycles": 1000,
+    "taken_cycles": 9305
+  }
+}

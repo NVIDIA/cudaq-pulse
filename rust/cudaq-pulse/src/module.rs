@@ -23,7 +23,7 @@ pub use detail::{Acquisition, Detail, DetailLine, Pulse, PulseKind};
 pub(crate) use limits::TargetMemoryLimits;
 pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, ReadOptions};
-pub use readout::{ClassicalIqCall, IqInputSource, ReadoutSignal};
+pub use readout::{ClassicalCallTiming, ClassicalIqCall, IqInputSource, ReadoutSignal};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
 pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
@@ -551,7 +551,8 @@ impl Module {
     }
 
     /// Bind flattened reply values at a classical submit site on a new module.
-    /// IQ replies use interleaved I and Q components.
+    /// IQ replies use interleaved I and Q components. A timed reply starts
+    /// with an in-time flag of zero or one.
     pub fn bind_classical_call(&self, index: i64, values: &[f64]) -> Result<Self, Error> {
         let values = sys::cqp_span_f64 {
             data: values.as_ptr(),

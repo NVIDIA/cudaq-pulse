@@ -52,6 +52,42 @@ pub struct IqInputSource {
     pub iteration: Vec<i64>,
 }
 
+/// Service latency bounds and the scheduled take of a classical answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClassicalCallTiming {
+    /// Minimum service time in nanoseconds.
+    pub minimum_ns: f64,
+    /// Nominal service time in nanoseconds.
+    pub nominal_ns: f64,
+    /// Maximum service time in nanoseconds.
+    pub maximum_ns: f64,
+    /// Optional timeout measured against the service time.
+    pub timeout_ns: Option<f64>,
+    /// Scheduled time the answer is due, in nanoseconds from program start.
+    pub due_ns: f64,
+    /// Scheduled take in nanoseconds from program start, when present.
+    pub taken_ns: Option<f64>,
+}
+
+impl ClassicalCallTiming {
+    /// Probability the service time fits its timeout under the triangular model.
+    pub fn in_time_probability(self) -> f64 {
+        let Some(timeout) = self.timeout_ns else {
+            return 1.0;
+        };
+        let (lo, mode, hi) = (self.minimum_ns, self.nominal_ns, self.maximum_ns);
+        if timeout >= hi {
+            1.0
+        } else if timeout <= lo {
+            0.0
+        } else if timeout <= mode {
+            ((timeout - lo) / (hi - lo)) * ((timeout - lo) / (mode - lo))
+        } else {
+            1.0 - ((hi - timeout) / (hi - lo)) * ((hi - timeout) / (hi - mode))
+        }
+    }
+}
+
 /// A bounded classical call whose input values may include IQ placeholders.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassicalIqCall {
@@ -69,6 +105,8 @@ pub struct ClassicalIqCall {
     pub input_values: Vec<f64>,
     /// Measurement sources identifying the placeholders to fill.
     pub iq_inputs: Vec<IqInputSource>,
+    /// Service latency and scheduled answer timing.
+    pub timing: ClassicalCallTiming,
 }
 
 const SIGNAL: &str = "read path signals";
@@ -172,6 +210,19 @@ fn copy_classical(
     if !call.start_ns.is_finite() || call.index < 0 {
         return Err(invalid(CLASSICAL, "invalid classical call"));
     }
+    let timing = raw.timing;
+    if !(timing.minimum_ns.is_finite()
+        && timing.nominal_ns.is_finite()
+        && timing.maximum_ns.is_finite()
+        && 0.0 <= timing.minimum_ns
+        && timing.minimum_ns <= timing.nominal_ns
+        && timing.nominal_ns <= timing.maximum_ns
+        && timing.timeout_ns.is_finite()
+        && timing.due_ns.is_finite()
+        && timing.taken_ns.is_finite())
+    {
+        return Err(invalid(CLASSICAL, "invalid classical call timing"));
+    }
     // SAFETY: These views point into the native result storage.
     let (input, result, values, iq_sources) = unsafe {
         (
@@ -220,5 +271,13 @@ fn copy_classical(
         result_types: result.iter().copied().map(text).collect::<Result<_, _>>()?,
         input_values: values.to_vec(),
         iq_inputs,
+        timing: ClassicalCallTiming {
+            minimum_ns: timing.minimum_ns,
+            nominal_ns: timing.nominal_ns,
+            maximum_ns: timing.maximum_ns,
+            timeout_ns: (timing.timeout_ns >= 0.0).then_some(timing.timeout_ns),
+            due_ns: timing.due_ns,
+            taken_ns: (timing.taken_ns >= 0.0).then_some(timing.taken_ns),
+        },
     })
 }

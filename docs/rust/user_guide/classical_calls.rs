@@ -1,11 +1,55 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+use std::f64::consts::FRAC_1_SQRT_2;
+
 use cudaq_pulse::{
     BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, IrLevel, Kernel, KernelBuilder, NS, compile, system::QuantumSystem,
+    CompileOptions, IrLevel, Kernel, KernelBuilder, NS, compile,
+    simulation::{
+        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, SimOptions, simulate,
+    },
+    system::QuantumSystem,
+    wire::Value,
 };
+use serde::Deserialize;
 use serde_json::json;
+
+#[derive(Deserialize)]
+struct TimeoutReference {
+    clock_ghz: f64,
+    timeout_ns: f64,
+    timing: Timing,
+    branches: Vec<Branch>,
+    nominal_latencies: Vec<bool>,
+    sampled_in_time_weight: f64,
+    late_population: f64,
+    times_ns: [f64; 2],
+}
+
+#[derive(Deserialize)]
+struct Timing {
+    submit_cycles: i64,
+    due_cycles: i64,
+    taken_cycles: i64,
+}
+
+#[derive(Deserialize)]
+struct Branch {
+    levels: Vec<i64>,
+    probability: f64,
+    in_time: bool,
+    answer: Option<bool>,
+    start_ns: f64,
+}
+
+fn decoded(answer: &[Value]) -> Option<bool> {
+    match answer {
+        [] => None,
+        [Value::U8(bits)] => Some(bits[0] != 0),
+        _ => unreachable!("the decoder replies with one bit"),
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut declarations = KernelBuilder::new(2.0)?;
@@ -146,6 +190,118 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ir = scheduled.mlir(IrLevel::Pulse)?;
     assert!(ir.contains("classical.submit"));
     assert!(ir.contains("classical.wait"));
+
+    // [docs:simulate_timeout]
+    docs_snippets::region("simulate_timeout"); // docs:hide
+    let handler = |request: &[Value]| {
+        let [Value::U8(bits)] = request else {
+            return Err(cudaq_pulse::Error::InvalidSimulationInput(
+                "expected one bit field".into(),
+            ));
+        };
+        Ok(vec![Value::U8(vec![u8::from(bits[0] != 0)])])
+    };
+    let plus = [Complex64::new(FRAC_1_SQRT_2, 0.0); 2];
+    let handlers = [ClassicalHandler {
+        function: &decode.name,
+        handle: &handler,
+    }];
+    let options = SimOptions {
+        program: CpuProgramOptions {
+            modes: &[0],
+            level_counts: &[2],
+            ..Default::default()
+        },
+        initial_state_vector: Some(&plus),
+        dt_ns: Some(0.05),
+        handlers: &handlers,
+        latency_branching: true,
+        ..Default::default()
+    };
+    let result = simulate(&scheduled, &options)?;
+    for branch in &result.branches {
+        let call = &branch.calls[0];
+        println!(
+            "{:?} {:.6} {:?}",
+            branch.levels,
+            branch.probability,
+            decoded(&call.answer)
+        );
+    }
+    // [/docs:simulate_timeout]
+
+    let reference: TimeoutReference =
+        serde_json::from_str(include_str!("../../../tests/parity/classical_timeout.json"))?;
+    assert_eq!(result.branches.len(), reference.branches.len());
+    assert_eq!(result.times_ns, reference.times_ns);
+    for expected in &reference.branches {
+        let branch = result
+            .branches
+            .iter()
+            .find(|branch| {
+                branch.levels == expected.levels && branch.calls[0].in_time == expected.in_time
+            })
+            .ok_or("missing timeout branch")?;
+        let [call] = branch.calls.as_slice() else {
+            unreachable!("one decoder call")
+        };
+        assert!((branch.probability - expected.probability).abs() < 1e-12);
+        assert_eq!(decoded(&call.answer), expected.answer);
+        assert_eq!(call.start_ns, expected.start_ns);
+        assert_eq!(
+            call.start_ns,
+            reference.timing.submit_cycles as f64 / reference.clock_ghz
+        );
+        assert_eq!(
+            call.timing.due_ns,
+            reference.timing.due_cycles as f64 / reference.clock_ghz
+        );
+        assert_eq!(
+            call.timing.taken_ns,
+            Some(reference.timing.taken_cycles as f64 / reference.clock_ghz)
+        );
+        assert_eq!(call.timing.timeout_ns, Some(reference.timeout_ns));
+    }
+    let fallback = result.postselect(|branch| !branch.calls[0].in_time)?;
+    let late_population = fallback.level_population(0, 1).unwrap();
+    assert!(
+        (late_population - reference.late_population).abs() < 1e-6,
+        "Rust {late_population}, Python {}",
+        reference.late_population
+    );
+    let nominal = simulate(
+        &scheduled,
+        &SimOptions {
+            latency_branching: false,
+            ..options
+        },
+    )?;
+    assert_eq!(
+        nominal
+            .branches
+            .iter()
+            .map(|b| b.calls[0].in_time)
+            .collect::<Vec<_>>(),
+        reference.nominal_latencies
+    );
+    let sampled = simulate(
+        &scheduled,
+        &SimOptions {
+            latency_branching: false,
+            branches: BranchCoverage::Sampled,
+            shots_count: Some(2000),
+            seed: Some(19),
+            ..options
+        },
+    )?;
+    let sampled_in_time: f64 = sampled
+        .branches
+        .iter()
+        .filter(|branch| branch.calls[0].in_time)
+        .map(|branch| branch.probability)
+        .sum();
+    assert_eq!(sampled.records.as_ref().unwrap().len(), 2000);
+    assert!((sampled_in_time - reference.sampled_in_time_weight).abs() < 0.045);
 
     // [docs:variable_wait]
     docs_snippets::region("variable_wait"); // docs:hide

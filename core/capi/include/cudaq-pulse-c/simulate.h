@@ -225,11 +225,24 @@ typedef struct {
 } cqp_classical_iq_input;
 
 typedef struct {
+  double minimum_ns;
+  double nominal_ns;
+  double maximum_ns;
+  /* Negative when the wait has no timeout. */
+  double timeout_ns;
+  double due_ns;
+  /* Negative when the program does not take the answer. */
+  double taken_ns;
+} cqp_classical_call_timing;
+
+typedef struct {
   size_t size;
   /* All views, including iq_inputs, live in call.storage. */
   cqp_classical_call_stop call;
   const cqp_classical_iq_input *iq_inputs;
   size_t iq_count;
+  /* ABI 0.20. Callers supplying this field also receive calls with a timeout. */
+  cqp_classical_call_timing timing;
 } cqp_classical_call_iq_stop;
 
 /* Discover a bounded call, with IQ operands identified by readout and loop
@@ -243,6 +256,8 @@ CQP_API cqp_status cqp_module_next_classical_call_iq(
 /* Bind a timely answer to a distinct submit site, on a copy. Results are
  * flattened per declared descriptor. The magnitude of each integer must be
  * less than 2^53. IQ results are interleaved I and Q components in f32 range.
+ * A wait with a timeout takes an initial in-time flag of zero or one before
+ * the flattened results. Late answers bind zero for each result.
  * The module keeps its schedule and readout identities.
  * Schedule the copy again if the reply changes a variable wait, and
  * validate that the new schedule preserves any interval already evolved. */

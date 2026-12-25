@@ -7,6 +7,7 @@
 #include "llvm/ADT/STLExtras.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -216,17 +217,53 @@ readSimulationReadoutSignals(mlir::ModuleOp module,
 
 namespace {
 
+std::optional<double> timeoutOf(classical::CallableOp callable,
+                                classical::SubmitOp submit) {
+  if (auto timeout = classical::waitTimeoutNs(submit))
+    return timeout;
+  if (callable.getMode() == "timeout")
+    if (auto timeout = callable.getTimeoutNs())
+      return timeout->convertToDouble();
+  return std::nullopt;
+}
+
 classical::CallableOp fixedCallable(mlir::ModuleOp module,
-                                    classical::SubmitOp submit) {
+                                    classical::SubmitOp submit,
+                                    bool includeTimeouts) {
   auto callable =
       module.lookupSymbol<classical::CallableOp>(submit.getCallee());
   if (!callable)
     throw InvalidValue("classical call has no callable declaration");
-  if (callable.getMode() != "bounded" || classical::waitTimeoutNs(submit) ||
+  bool timed = timeoutOf(callable, submit).has_value();
+  bool bounded = callable.getMode() == "bounded" ||
+                 (includeTimeouts && timed && callable.getMode() == "timeout");
+  if (!bounded || (!includeTimeouts && timed) ||
       submit->getParentOfType<mlir::scf::ForOp>())
     throw Unsupported(
         "CPU host callbacks require bounded calls at distinct submit sites");
   return callable;
+}
+
+SimulationClassicalTiming classicalTiming(classical::CallableOp callable,
+                                          classical::SubmitOp submit,
+                                          const pulse::Occurrence &occurrence,
+                                          double clockGHz) {
+  std::optional<double> taken;
+  for (auto wait : classical::waitsOf(submit))
+    if (auto start = pulse::startCycles(wait)) {
+      double ns = static_cast<double>(*start) / clockGHz;
+      taken = taken ? std::min(*taken, ns) : ns;
+    }
+  double due = static_cast<double>(occurrence.startCycles) +
+               static_cast<double>(occurrence.durationCycles) +
+               static_cast<double>(
+                   classical::intAttr(submit, "classical.budget_cycles"));
+  return {callable.getLatencyMinNs().convertToDouble(),
+          callable.getLatencyNominalNs().convertToDouble(),
+          callable.getLatencyMaxNs().convertToDouble(),
+          timeoutOf(callable, submit),
+          due / clockGHz,
+          taken};
 }
 
 std::vector<std::string> descriptors(mlir::ArrayAttr array, bool includeIq) {
@@ -271,10 +308,10 @@ void checkResult(classical::Kind kind, double value) {
 
 std::optional<SimulationClassicalCall>
 readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
-                      bool includeIq) {
+                      bool includeIq, bool includeTimeouts) {
   llvm::DenseMap<mlir::Operation *, int64_t> indices;
   module.walk([&](classical::SubmitOp submit) {
-    fixedCallable(module, submit);
+    fixedCallable(module, submit, includeTimeouts);
     indices.try_emplace(submit, static_cast<int64_t>(indices.size()));
   });
   if (indices.empty())
@@ -296,7 +333,7 @@ readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
     const double start = occurrence.startCycles / clockGHz;
     if (submit->hasAttr("classical.bound") || (next && next->startNs <= start))
       return false;
-    auto callable = fixedCallable(module, submit);
+    auto callable = fixedCallable(module, submit, includeTimeouts);
     auto inputTypes = descriptors(callable.getArgs(), true);
     auto resultTypes = descriptors(callable.getResults(), true);
     std::vector<double> inputs;
@@ -344,11 +381,15 @@ readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
       descriptors(callable.getArgs(), false);
       descriptors(callable.getResults(), false);
     }
-    next =
-        SimulationClassicalCall{indices.lookup(submit),   start,
-                                submit.getCallee().str(), std::move(inputTypes),
-                                std::move(resultTypes),   std::move(inputs),
-                                std::move(iqInputs)};
+    next = SimulationClassicalCall{
+        indices.lookup(submit),
+        start,
+        submit.getCallee().str(),
+        std::move(inputTypes),
+        std::move(resultTypes),
+        std::move(inputs),
+        std::move(iqInputs),
+        classicalTiming(callable, submit, occurrence, clockGHz)};
     return false;
   };
   auto function = module.lookupSymbol<mlir::func::FuncOp>("main");
@@ -371,9 +412,14 @@ bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,
   });
   if (!found || found->hasAttr("classical.bound"))
     throw InvalidValue("classical call index is absent or already bound");
-  const auto types =
-      descriptors(fixedCallable(*copy, found).getResults(), true);
-  size_t offset = 0;
+  auto callable = fixedCallable(*copy, found, /*includeTimeouts=*/true);
+  const auto types = descriptors(callable.getResults(), true);
+  bool hasFlag = timeoutOf(callable, found).has_value();
+  if (hasFlag &&
+      (values.empty() || (values.front() != 0.0 && values.front() != 1.0)))
+    throw InvalidValue(
+        "classical timeout answer needs a zero or one in-time flag");
+  size_t offset = hasFlag ? 1 : 0;
   for (const auto &type : types) {
     const auto descriptor = *classical::parseDescriptor(type);
     const auto width = descriptor.kind == classical::Kind::IQ ? 2 : 1;
@@ -387,12 +433,15 @@ bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,
   if (offset != values.size())
     throw InvalidValue("classical answer has too many values");
   auto *context = copy->getContext();
+  auto answer = hasFlag && values.front() == 0.0
+                    ? mlir::DenseF64ArrayAttr::get(
+                          context, std::vector<double>(values.size()))
+                    : mlir::DenseF64ArrayAttr::get(context, values);
   found->setAttr("classical.bound", mlir::UnitAttr::get(context));
   for (auto wait : classical::waitsOf(found)) {
     if (wait.getValues().size() != values.size())
       throw InvalidValue("classical answer does not match its wait");
-    wait->setAttr("classical.answers",
-                  mlir::DenseF64ArrayAttr::get(context, values));
+    wait->setAttr("classical.answers", answer);
   }
   return copy;
 }

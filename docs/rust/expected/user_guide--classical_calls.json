@@ -24,6 +24,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "simulate_timeout": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[0] 0.416667 Some(false)\n[0] 0.083333 None\n[1] 0.416667 Some(true)\n[1] 0.083333 None"
+    },
     "variable_signature": {
       "gpu": false,
       "print_comments": []

@@ -80,6 +80,15 @@ struct SimulationIqInput {
   std::vector<int64_t> iteration;
 };
 
+struct SimulationClassicalTiming {
+  double minimumNs;
+  double nominalNs;
+  double maximumNs;
+  std::optional<double> timeoutNs;
+  double dueNs;
+  std::optional<double> takenNs;
+};
+
 struct SimulationClassicalCall {
   int64_t index;
   double startNs;
@@ -88,11 +97,12 @@ struct SimulationClassicalCall {
   std::vector<std::string> resultTypes;
   std::vector<double> inputs;
   std::vector<SimulationIqInput> iqInputs;
+  SimulationClassicalTiming timing;
 };
 
 std::optional<SimulationClassicalCall>
 readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
-                      bool includeIq = false);
+                      bool includeIq = false, bool includeTimeouts = false);
 
 mlir::OwningOpRef<mlir::ModuleOp>
 bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,

@@ -153,3 +153,58 @@ fn classical_iq_stop_identifies_each_wire_pair_and_binds_iq_results() {
     assert!(bound.next_classical_call_with_iq(path).unwrap().is_none());
     assert!(module.next_classical_call_with_iq(path).unwrap().is_some());
 }
+
+#[test]
+fn abi_019_classical_stop_prefix_keeps_its_timeout_behavior() {
+    use cudaq_pulse_sys as sys;
+
+    struct NativeModule(sys::cqp_module);
+    impl Drop for NativeModule {
+        fn drop(&mut self) {
+            // SAFETY: This test owns the module handle until it is dropped.
+            unsafe { sys::cqp_module_free(self.0) };
+        }
+    }
+
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/parity/classical_timeout.json")).unwrap();
+    let mlir = fixture["mlir"].as_str().unwrap();
+    let mut module = std::ptr::null_mut();
+    // SAFETY: The MLIR and writable module slot remain live during the load.
+    let status = unsafe {
+        sys::cqp_module_read(
+            mlir.as_ptr().cast(),
+            mlir.len(),
+            std::ptr::null(),
+            &mut module,
+        )
+    };
+    assert_eq!(status, sys::CQP_OK);
+    let module = NativeModule(module);
+    let entry = [0, 1];
+    let path = sys::cqp_span_i64 {
+        data: entry.as_ptr(),
+        size: entry.len(),
+    };
+    // SAFETY: All fields have a valid zero value, including the empty spans.
+    let mut stop: sys::cqp_classical_call_iq_stop = unsafe { std::mem::zeroed() };
+    stop.size = std::mem::offset_of!(sys::cqp_classical_call_iq_stop, timing);
+    stop.timing.minimum_ns = -321.0;
+    // SAFETY: The fixture, path and output are live. The size advertises only the old prefix.
+    let status = unsafe { sys::cqp_module_next_classical_call_iq(module.0, &path, 1, &mut stop) };
+    assert_eq!(status, sys::CQP_ERR_UNSUPPORTED);
+    assert_eq!(stop.timing.minimum_ns, -321.0);
+    assert!(stop.call.storage.data.is_null());
+
+    stop.size = std::mem::size_of::<sys::cqp_classical_call_iq_stop>();
+    // SAFETY: This call supplies the complete ABI 0.20 record.
+    let status = unsafe { sys::cqp_module_next_classical_call_iq(module.0, &path, 1, &mut stop) };
+    assert_eq!(status, sys::CQP_OK);
+    assert_eq!(
+        (stop.call.start_ns, stop.timing.timeout_ns),
+        (500.0, 4000.0)
+    );
+    assert_eq!((stop.timing.due_ns, stop.timing.taken_ns), (4652.5, 4652.5));
+    // SAFETY: The successful call returned a single allocation for all its views.
+    unsafe { sys::cqp_buffer_free(stop.call.storage) };
+}

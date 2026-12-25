@@ -32,8 +32,8 @@ pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
 mod module;
 
 pub use module::{
-    Acquisition, ClassicalIqCall, Detail, DetailLine, IqInputSource, Pulse, PulseKind,
-    ReadoutSignal,
+    Acquisition, ClassicalCallTiming, ClassicalIqCall, Detail, DetailLine, IqInputSource, Pulse,
+    PulseKind, ReadoutSignal,
 };
 pub use module::{
     BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,

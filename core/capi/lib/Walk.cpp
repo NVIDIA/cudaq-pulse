@@ -739,16 +739,33 @@ cqp_status cqp_module_next_classical_call_iq(cqp_module module,
                                              size_t path_count,
                                              cqp_classical_call_iq_stop *out) {
   return capi::protect([&] {
+    if (!out)
+      throw std::invalid_argument("out must be provided");
+    constexpr size_t original = offsetof(cqp_classical_call_iq_stop, timing);
+    const size_t capacity = out->size;
+    if (capacity < original)
+      throw capi::AbiError("classical call result struct is too small");
+    const bool timed = capacity >= sizeof(*out);
+    const size_t written = timed ? sizeof(*out) : original;
+    std::memset(out, 0, written);
+    out->size = capacity;
+    if (!module)
+      throw std::invalid_argument("module must be provided");
     cqp_classical_call_iq_stop view{};
-    view.size = prepare(module, out);
+    view.size = capacity;
     view.call.size = sizeof(view.call);
     const auto entries = simulationPathEntries(path, path_count);
     auto stop = readModule(module, [&](mlir::ModuleOp ir) {
-      return readClassicalCallStop(ir, entries, /*includeIq=*/true);
+      return readClassicalCallStop(ir, entries, /*includeIq=*/true, timed);
     });
-    if (stop)
+    if (stop) {
       collectClassicalCall(*stop, view.call, &view);
-    *out = view;
+      const auto &timing = stop->timing;
+      view.timing = {timing.minimumNs, timing.nominalNs,
+                     timing.maximumNs, timing.timeoutNs.value_or(-1.0),
+                     timing.dueNs,     timing.takenNs.value_or(-1.0)};
+    }
+    std::memcpy(out, &view, written);
   });
 }
 

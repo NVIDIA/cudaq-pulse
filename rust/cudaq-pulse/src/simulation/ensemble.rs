@@ -13,8 +13,8 @@ use super::{
     ExpectationStop, IqCallbackModel, MAX_PROGRAM_DIMENSION, MeasurementStop, iq::CallbackPoint,
 };
 use crate::{
-    Argument, ClassicalIqCall, CompileError, CompiledKernel, Detail, Error, Module, Scheduled,
-    gpu::GpuRuntime,
+    Argument, ClassicalCallTiming, ClassicalIqCall, CompileError, CompiledKernel, Detail, Error,
+    Module, Scheduled, gpu::GpuRuntime,
 };
 
 const NEGLIGIBLE: f64 = 1e-14;
@@ -78,6 +78,9 @@ pub struct SimOptions<'a> {
     pub handlers: &'a [ClassicalHandler<'a>],
     /// Resonator models for IQ-valued callback arguments. IQ callbacks use sampled shots.
     pub iq_callbacks: &'a [IqCallbackModel],
+    /// Branch on triangular service latency even when the simulation has no shots.
+    /// Otherwise, a simulation without shots uses the nominal latency.
+    pub latency_branching: bool,
 }
 
 /// One readout occurrence in a retained loop or in the root of the program.
@@ -103,9 +106,13 @@ pub struct CallRecord {
     pub function: String,
     /// Time at which this path submitted the call, in nanoseconds.
     pub start_ns: f64,
+    /// Service latency bounds and scheduled answer timing.
+    pub timing: ClassicalCallTiming,
+    /// Whether the answer met the wait's timeout.
+    pub in_time: bool,
     /// Decoded request values.
     pub arguments: Vec<crate::wire::Value>,
-    /// Decoded response values.
+    /// Decoded response values, empty for a late answer.
     pub answer: Vec<crate::wire::Value>,
 }
 
@@ -855,6 +862,8 @@ fn call_answers(
                 record: CallRecord {
                     function: call.function.clone(),
                     start_ns: call.start_ns,
+                    timing: call.timing,
+                    in_time: true,
                     arguments: decoded.arguments,
                     answer,
                 },
@@ -863,6 +872,66 @@ fn call_answers(
         }
     }
     Ok(replies)
+}
+
+fn reply_paths(
+    path: &Path,
+    call: &ClassicalIqCall,
+    replies: Vec<CallbackReply>,
+    options: &SimOptions<'_>,
+    sampled: bool,
+    iq: bool,
+    random: &mut Sampler,
+) -> Vec<Path> {
+    let timeout = call.timing.timeout_ns;
+    let total_shots = options.shots_count.unwrap_or_default();
+    let in_time_probability = match timeout {
+        Some(timeout) if !options.latency_branching && total_shots == 0 => {
+            f64::from(u8::from(call.timing.nominal_ns <= timeout))
+        }
+        _ => call.timing.in_time_probability(),
+    };
+    let mut paths = Vec::new();
+    for reply in replies.into_iter().rev() {
+        let draws = if iq { reply.draws } else { path.shots };
+        let received = if sampled && in_time_probability > 0.0 && in_time_probability < 1.0 {
+            (0..draws)
+                .filter(|_| random.unit() < in_time_probability)
+                .count()
+        } else {
+            draws * usize::from(in_time_probability == 1.0)
+        };
+        for (in_time, probability, count) in [
+            (false, 1.0 - in_time_probability, draws - received),
+            (true, in_time_probability, received),
+        ] {
+            let weight = if sampled {
+                count as f64 / total_shots as f64
+            } else {
+                path.probability * probability
+            };
+            if weight <= NEGLIGIBLE {
+                continue;
+            }
+            let mut next = path.clone();
+            next.probability = weight;
+            next.shots = count;
+            let mut reply = reply.clone();
+            if timeout.is_some() {
+                reply.values.insert(0, f64::from(u8::from(in_time)));
+                if !in_time {
+                    reply.record.in_time = false;
+                    reply.record.answer.clear();
+                }
+            }
+            next.pending_reply = Some(PendingReply {
+                submit: call.index,
+                reply,
+            });
+            paths.push(next);
+        }
+    }
+    paths
 }
 
 pub(super) struct Sampler(pub(super) u64);
@@ -1069,6 +1138,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .as_nanos() as u64
     }));
     let mut iq_random = Sampler(sampler.0 ^ 0x7c50_4598_4531_d3b5);
+    let mut latency_random = Sampler(sampler.0 ^ 0xca24_621d_54a8_ea61);
     let mut seen = BTreeMap::new();
     let mut leaves = Vec::new();
     let mut pending = vec![Path {
@@ -1144,18 +1214,15 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             evolve(program, options, &mut path, call.start_ns)?;
             let draws = if points.is_empty() { 1 } else { path.shots };
             let replies = call_answers(&call, *handler, &points, draws, &mut iq_random)?;
-            for reply in replies.into_iter().rev() {
-                let mut next = path.clone();
-                if !points.is_empty() {
-                    next.shots = reply.draws;
-                    next.probability = reply.draws as f64 / shots as f64;
-                }
-                next.pending_reply = Some(PendingReply {
-                    submit: call.index,
-                    reply,
-                });
-                pending.push(next);
-            }
+            pending.extend(reply_paths(
+                &path,
+                &call,
+                replies,
+                options,
+                sampled,
+                !points.is_empty(),
+                &mut latency_random,
+            ));
             continue;
         }
         while let Some(op) = operators.get(path.next_expectation) {
