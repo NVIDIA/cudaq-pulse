@@ -28,10 +28,17 @@ def fixture():
         reference_clock_ghz=control.reference_clock_ghz,
         links=control.links,
     )
+    local = dataclasses.replace(first, supports=["play", "readout", "wait", "sync", "branch"])
     looping = dataclasses.replace(first, supports=[*first.supports, "loop"])
     return {
         "clocked": export(qpu),
         "unclocked": export(qpu, ControlSystem(controllers=[first, second])),
+        "local_only": export(
+            qpu,
+            ControlSystem(
+                controllers=[local, second], reference_clock_ghz=control.reference_clock_ghz
+            ),
+        ),
         "single": export(qpu, single),
         "looping": export(qpu, dataclasses.replace(single, controllers=[looping])),
     }

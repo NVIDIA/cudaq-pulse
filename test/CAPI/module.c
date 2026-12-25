@@ -227,6 +227,111 @@ static void check_unclocked_alignment(void) {
   cqp_module_free(module);
 }
 
+static void check_outcome_forwarding(void) {
+  const char ir[] =
+      "module attributes {pulse.qudit_count = 2 : i64} {"
+      "  func.func @main() {"
+      "    %q0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit"
+      "    %q1 = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit"
+      "    %r, %tr = pulse.get_readout_line %q0 {frequency_hz = 7.0e9 : f64} : "
+      "      (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)"
+      "    %d, %td = pulse.get_drive_line %q1 {frequency_hz = 5.0e9 : f64} : "
+      "      (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)"
+      "    %duration = arith.constant 20 : i64"
+      "    %amp = arith.constant 5.0e-2 : f64"
+      "    %zero = arith.constant 0.0 : f64"
+      "    %wave = pulse.square %duration, %amp, %zero : "
+      "      i64, f64, f64 -> !pulse.waveform"
+      "    %r2, %tr2, %read = pulse.readout %r, %wave, %tr, iq : "
+      "      !pulse.readout_line, !pulse.waveform, !pulse.tone -> "
+      "      !pulse.readout_line, !pulse.tone, !pulse.measurement"
+      "    %sync:2 = pulse.sync %r2, %d : !pulse.readout_line, "
+      "!pulse.drive_line"
+      "      -> !pulse.readout_line, !pulse.drive_line"
+      "    %set = pulse.is_set %read : !pulse.measurement -> i1"
+      "    %out:2 = scf.if %set -> (!pulse.drive_line, !pulse.tone) {"
+      "      %d2, %td2 = pulse.drive %sync#1, %wave, %td : "
+      "        !pulse.drive_line, !pulse.waveform, !pulse.tone -> "
+      "        !pulse.drive_line, !pulse.tone"
+      "      scf.yield %d2, %td2 : !pulse.drive_line, !pulse.tone"
+      "    } else {"
+      "      scf.yield %sync#1, %td : !pulse.drive_line, !pulse.tone"
+      "    }"
+      "    return"
+      "  }"
+      "}";
+  cqp_module module = NULL;
+  assert(cqp_module_read(ir, sizeof(ir) - 1, NULL, &module) == CQP_OK);
+  cqp_control_line_input lines[] = {
+      {.kind = CQP_CONTROL_LINE_READOUT, .qudit = 0, .owner = 0},
+      {.kind = CQP_CONTROL_LINE_DRIVE, .qudit = 1, .owner = 1},
+  };
+  const cqp_control_controller_input controller = {
+      .grid_cycles = 1,
+      .clock_ratio_numerator = 1,
+      .clock_ratio_denominator = 1,
+      .feedback_latency_cycles = 80,
+      .peer_latency_cycles = 40,
+      .flags = CQP_CONTROL_PEER_LATENCY_STATED,
+  };
+  const cqp_control_controller_input controllers[] = {controller, controller};
+  const cqp_control_system_input target = {
+      .size = sizeof(target),
+      .version = CQP_CONTROL_SYSTEM_INPUT_VERSION,
+      .clock_ghz = 1.0,
+      .max_duration_cycles = -1,
+      .lines = lines,
+      .line_count = 2,
+      .controllers = controllers,
+      .controller_count = 2,
+  };
+  assert(cqp_control_system_attributes(module, &target) == CQP_OK);
+  const cqp_schedule_options schedule = {.size = sizeof(schedule),
+                                         .policy = "alap",
+                                         .max_drives = 2,
+                                         .max_readouts = 2};
+  assert(cqp_module_schedule(module, &schedule) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+
+  const char reader[] = "controllers[0] (reader)";
+  cqp_control_outcome_forwarding_refusal_input row = {
+      .controller = 0, .name = {reader, sizeof(reader) - 1}};
+  cqp_control_capabilities_input capabilities = {
+      .size = sizeof(capabilities),
+      .outcome_forwarding_refusals = &row,
+      .outcome_forwarding_refusal_count = 1,
+  };
+  assert(cqp_control_system_attributes_with_capabilities(
+             module, &target, &capabilities) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) ==
+         CQP_ERR_CONTROLLER_LIMIT);
+  const cqp_error *error = cqp_last_error();
+  assert(error->code == CQP_CODE_LIMIT_EXCEEDED);
+  assert(strstr(error->message, "controllers[0] (reader): the readout") !=
+         NULL);
+  assert(strstr(error->message, "at cycle 0 needs 'forward_outcome'") != NULL);
+
+  // A receiving controller can act on a remote outcome without forwarding it.
+  row.controller = 1;
+  assert(cqp_control_system_attributes_with_capabilities(
+             module, &target, &capabilities) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+
+  // An invalid replacement leaves the current control system intact.
+  row.controller = 2;
+  assert(cqp_control_system_attributes_with_capabilities(
+             module, &target, &capabilities) == CQP_ERR_INVALID_VALUE);
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+
+  // The source needs no forwarding capability when the branch stays local.
+  row.controller = 0;
+  lines[1].owner = 0;
+  assert(cqp_control_system_attributes_with_capabilities(
+             module, &target, &capabilities) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+  cqp_module_free(module);
+}
+
 static void check_loaded_arguments(void) {
   const char input[] = "module attributes {pulse.param_names = [\"alpha\", "
                        "\"width\", \"shape\"]} { "
@@ -313,6 +418,7 @@ int main(void) {
   check_modules();
   check_simulation_stops();
   check_unclocked_alignment();
+  check_outcome_forwarding();
   check_loaded_arguments();
   check_wire();
   puts("Module and classical wire checks passed");

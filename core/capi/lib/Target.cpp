@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-#include "cudaq-pulse-c/target.h"
+#include "cudaq-pulse-c/capabilities.h"
 
 #include "ControlSystemAttributes.h"
 #include "Handle.h"
@@ -111,6 +111,26 @@ cqp_control_system_attributes(cqp_module module,
       throw std::invalid_argument(
           "module and control-system input must be provided");
     auto facts = options(*input);
+    std::lock_guard guard(module->mutex);
+    applyControlSystemAttributes(*module->decoded.module, facts);
+  });
+}
+
+cqp_status cqp_control_system_attributes_with_capabilities(
+    cqp_module module, const cqp_control_system_input *control,
+    const cqp_control_capabilities_input *capabilities) {
+  return capi::protect([&] {
+    if (!module || !control || !capabilities)
+      throw std::invalid_argument(
+          "module, control-system input and capabilities must be provided");
+    if (capabilities->size < sizeof(*capabilities))
+      throw capi::AbiError("unsupported control capability input size");
+    auto facts = options(*control);
+    auto &refusals = facts.outcomeForwardingRefusals.emplace();
+    for (const auto &row : array(capabilities->outcome_forwarding_refusals,
+                                 capabilities->outcome_forwarding_refusal_count,
+                                 "outcome forwarding refusals"))
+      refusals.emplace_back(row.controller, text(row.name));
     std::lock_guard guard(module->mutex);
     applyControlSystemAttributes(*module->decoded.module, facts);
   });

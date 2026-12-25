@@ -7,7 +7,7 @@
 #include "types.h"
 
 #define CQP_ABI_MAJOR 0
-#define CQP_ABI_MINOR 10
+#define CQP_ABI_MINOR 11
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,5 +40,7 @@ CQP_API const cqp_error *cqp_last_error(void);
 #include "simulate.h"
 #include "target.h"
 #include "walk.h"
+
+#include "capabilities.h"
 
 #endif /* CUDAQ_PULSE_C_CUDAQ_PULSE_H */

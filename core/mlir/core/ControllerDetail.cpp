@@ -192,7 +192,9 @@ private:
 
 ControllerDetail readDetail(mlir::ModuleOp module,
                             const ControllerDetailOptions &options) {
-  ControllerWalk walk(module, ControllerWalk::Walk::Every);
+  ControllerWalk walk(module, options.sampleLoops
+                                  ? ControllerWalk::Walk::Sampled
+                                  : ControllerWalk::Walk::Every);
   walk.holdsProbe = holdsProbe(module);
   walk.runTime = options.runtime;
   walk.persistent = pulse::persistentFrames(module);

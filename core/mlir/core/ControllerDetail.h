@@ -122,9 +122,10 @@ struct ControllerDetail {
 struct ControllerDetailOptions {
   bool runtime = true;
   bool segments = false;
+  bool sampleLoops = false;
 };
 
-/// Walk every occurrence in program cycles. The caller holds the module's lock.
+/// Walk occurrences in program cycles. The caller holds the module's lock.
 /// All result fields are owned and remain valid independently of the module.
 ControllerDetail readControllerDetail(mlir::ModuleOp module,
                                       const ControllerDetailOptions &options);

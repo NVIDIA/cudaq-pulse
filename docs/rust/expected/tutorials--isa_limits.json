@@ -21,11 +21,20 @@
       "gpu": false,
       "print_comments": []
     },
+    "forwarding_refused": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers[0] (toy.sequencer): the readout on line 0 (qudit 0)\nat cycle 0 needs 'forward_outcome', which the controller does\nnot support; run that part of the program on a controller that\nsupports it, or write it without 'forward_outcome'"
+    },
     "hops": {
       "gpu": false,
       "print_comments": []
     },
     "joint": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "local_only": {
       "gpu": false,
       "print_comments": []
     },

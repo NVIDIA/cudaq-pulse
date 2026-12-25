@@ -180,13 +180,11 @@ impl Module {
             })
             .collect::<Vec<_>>();
         let control = target.export_control_system();
-        let unclocked_alignment_tolerances = control["controllers"]
+        let controller_rows = control["controllers"]
             .as_array()
-            .filter(|rows| {
-                control["reference_clock_ghz"].is_null()
-                    && rows.len() > 1
-                    && rows.len() == controllers.len()
-            })
+            .filter(|rows| rows.len() > 1 && rows.len() == controllers.len());
+        let unclocked_alignment_tolerances = controller_rows
+            .filter(|_| control["reference_clock_ghz"].is_null())
             .map(|rows| {
                 rows.iter()
                     .map(|row| {
@@ -197,6 +195,20 @@ impl Module {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
+        let outcome_forwarding_refusals = controller_rows
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let supports = row["limits"]["supports"].as_array()?;
+                (!supports.iter().any(|word| word == "forward_outcome")).then(|| {
+                    sys::cqp_control_outcome_forwarding_refusal_input {
+                        controller: index as i64,
+                        name: control_text(row["name"].as_str().unwrap_or_default()),
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
         let options = sys::cqp_control_system_input {
             size: mem::size_of::<sys::cqp_control_system_input>(),
             version: sys::CQP_CONTROL_SYSTEM_INPUT_VERSION,
@@ -217,8 +229,19 @@ impl Module {
                 size: unclocked_alignment_tolerances.len(),
             },
         };
+        let capabilities = sys::cqp_control_capabilities_input {
+            size: mem::size_of::<sys::cqp_control_capabilities_input>(),
+            outcome_forwarding_refusals: outcome_forwarding_refusals.as_ptr(),
+            outcome_forwarding_refusal_count: outcome_forwarding_refusals.len(),
+        };
         // SAFETY: The module and option record are live. Every pointer in the
         // option record borrows a slice or string kept alive until the call ends.
-        check_status(unsafe { sys::cqp_control_system_attributes(self.raw.as_ptr(), &options) })
+        check_status(unsafe {
+            sys::cqp_control_system_attributes_with_capabilities(
+                self.raw.as_ptr(),
+                &options,
+                &capabilities,
+            )
+        })
     }
 }

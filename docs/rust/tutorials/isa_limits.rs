@@ -31,10 +31,10 @@ fn show(message: &str) {
 // [/docs:show]
 
 // [docs:flip_other]
-fn flip_other(target: &Target) -> BuildResult<Kernel<'_>> {
+fn flip_other(target: &Target, other: i64) -> BuildResult<Kernel<'_>> {
     Kernel::new("flip_other", target, |kernel| {
         let measured = kernel.qudit(0)?;
-        let other = kernel.qudit(2)?;
+        let other = kernel.qudit(other)?;
         let mut readout = kernel.readout_line(&measured)?;
         let mut drive = kernel.drive_line(&other)?;
         let probe = kernel.square(200, 0.05)?;
@@ -225,7 +225,7 @@ fn main() -> ExampleResult {
     docs_snippets::region("flip_other"); // docs:hide
 
     // [docs:feedback_timing]
-    let split = lower(&flip_other(&qpu)?)?;
+    let split = lower(&flip_other(&qpu, 2)?)?;
     let timing = events(&split)?;
     let readout = timing.iter().find(|event| event.kind == "readout").unwrap();
     assert_eq!(readout.qudit, Some(0));
@@ -234,6 +234,30 @@ fn main() -> ExampleResult {
     assert_eq!(flip.qudit, Some(2));
     assert_eq!(flip.start, 320);
     // [/docs:feedback_timing]
+
+    // [docs:local_only]
+    docs_snippets::region("local_only"); // docs:hide
+    let local = Target::from_json(targets["local_only"].to_string())?;
+    let kernel = flip_other(&local, 2)?;
+    // [/docs:local_only]
+
+    // [docs:forwarding_refused]
+    docs_snippets::region("forwarding_refused"); // docs:hide
+    let error = lower(&kernel).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ControllerLimit);
+    let CompileError::Native {
+        error: Error::Native(native),
+        ..
+    } = error
+    else {
+        return Err(error.into());
+    };
+    show(native.message.as_deref().unwrap());
+    // [/docs:forwarding_refused]
+    let local_feedback = lower(&flip_other(&local, 1)?)?;
+    let timing = events(&local_feedback)?;
+    let flip = timing.iter().find(|event| event.kind == "drive").unwrap();
+    assert_eq!((flip.qudit, flip.start), (Some(1), 280));
 
     docs_snippets::region("joint"); // docs:hide
     // [docs:unclocked]

@@ -18,6 +18,8 @@ namespace cudaq_pulse {
 
 inline constexpr char kUnclockedAlignmentAttr[] =
     "pulse.unclocked_alignment_tolerances";
+inline constexpr char kOutcomeForwardingRefusalsAttr[] =
+    "pulse.outcome_forwarding_refusals";
 
 struct ControlLineInput {
   bool readout;
@@ -66,6 +68,8 @@ struct ControlSystemInputs {
   std::vector<int64_t> usedLinks;
   std::vector<ControlLinkInput> links;
   std::optional<std::vector<int64_t>> unclockedAlignmentTolerances;
+  std::optional<std::vector<std::pair<int64_t, std::string>>>
+      outcomeForwardingRefusals;
 };
 
 /// Apply derived scheduler facts using the Pulse and Classical attribute

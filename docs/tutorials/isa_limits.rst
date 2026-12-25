@@ -230,7 +230,8 @@ A controller without it is refused this program:
        control_system=system,
    )
 
-.. rust-code:: pending
+.. rust-code:: tutorials/isa_limits.rs
+   :region: local_only
 
 The refusal names the readout that needs it:
 
@@ -241,7 +242,8 @@ The refusal names the readout that needs it:
    except ControllerLimitError as error:
        show(error)
 
-.. rust-code:: pending
+.. rust-code:: tutorials/isa_limits.rs
+   :region: forwarding_refused
 
 .. code-block:: text
    :class: output
@@ -250,12 +252,6 @@ The refusal names the readout that needs it:
    at cycle 0 needs 'forward_outcome', which the controller does
    not support; run that part of the program on a controller that
    supports it, or write it without 'forward_outcome'
-
-.. lang-only:: rust
-
-   Capability-aware refusal requires a check of the source controller's
-   ``forward_outcome`` support when an operation on another controller uses
-   its readout. The shared schedule already includes the forwarding time.
 
 Every operation in a branch waits for the bit, a wait too: a backend may
 branch where the arm starts. Idle time that doesn't depend on the bit

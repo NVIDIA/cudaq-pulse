@@ -112,25 +112,8 @@ std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer) {
 
 namespace {
 
-void checkUnclockedAlignment(mlir::ModuleOp module) {
-  auto tolerances =
-      module->getAttrOfType<mlir::DenseI64ArrayAttr>(kUnclockedAlignmentAttr);
-  if (!tolerances)
-    return;
-  auto system = module->getAttrOfType<pulse::ControlSystemAttr>(
-      pulse::kControlSystemAttr);
-  if (!system ||
-      system.getControllers().size() != tolerances.asArrayRef().size())
-    throw InvalidValue(
-        "unclocked alignment needs one tolerance per controller");
-  auto controllers = system.getControllers();
-  auto limits = tolerances.asArrayRef();
-  if (llvm::none_of(llvm::enumerate(controllers), [&](auto indexed) {
-        auto [index, controller] = indexed;
-        return controller.getStartUncertaintyCycles() > limits[index];
-      }))
-    return;
-
+std::vector<int64_t> controllerOwners(const ControllerDetail &detail,
+                                      pulse::ControlSystemAttr system) {
   std::map<std::pair<std::string, int64_t>, int64_t> owner;
   for (auto line : system.getLines()) {
     const char *role =
@@ -138,13 +121,65 @@ void checkUnclockedAlignment(mlir::ModuleOp module) {
     for (int64_t qudit : line.getQudits())
       owner.emplace(std::pair{role, qudit}, line.getController());
   }
-  const auto detail = readControllerDetail(module, {});
   std::vector<int64_t> owners;
+  owners.reserve(detail.lines.size());
   for (const auto &line : detail.lines) {
     auto found = owner.find({std::get<0>(line), std::get<1>(line)});
     owners.push_back(found == owner.end() ? -1 : found->second);
   }
+  return owners;
+}
 
+void checkOutcomeForwarding(const ControllerDetail &detail,
+                            llvm::ArrayRef<int64_t> owners,
+                            mlir::ArrayAttr refusals) {
+  auto ownerOf = [&](int64_t line) {
+    return line >= 0 && static_cast<size_t>(line) < owners.size() ? owners[line]
+                                                                  : int64_t{-1};
+  };
+  for (const auto &event : detail.events) {
+    if (event.kind != "drive" && event.kind != "readout" &&
+        event.kind != "probe" && event.kind != "wait")
+      continue;
+    auto user = ownerOf(event.line);
+    if (user < 0)
+      continue;
+    for (const auto &condition : event.conditions) {
+      for (int64_t reference : condition.readouts) {
+        if (reference < 0 ||
+            static_cast<size_t>(reference) >= detail.events.size())
+          continue;
+        const auto &readout = detail.events[reference];
+        auto reader = ownerOf(readout.line);
+        if (reader < 0 || reader == user)
+          continue;
+        auto label = mlir::dyn_cast<mlir::StringAttr>(refusals[reader]);
+        if (!label)
+          continue;
+
+        std::string message;
+        llvm::raw_string_ostream out(message);
+        if (label.getValue().empty())
+          out << "controllers[" << reader << "]";
+        else
+          out << label.getValue();
+        out << ": the " << readout.kind << " on line " << readout.line
+            << " (qudit " << readout.qudit << ")";
+        if (readout.start)
+          out << " at cycle " << *readout.start;
+        out << " needs 'forward_outcome', which the controller does not "
+               "support; run that part of the program on a controller that "
+               "supports it, or write it without 'forward_outcome'";
+        throw ControllerLimitError(message);
+      }
+    }
+  }
+}
+
+void checkUnclockedAlignment(const ControllerDetail &detail,
+                             llvm::ArrayRef<int64_t> owners,
+                             llvm::ArrayRef<pulse::ControllerAttr> controllers,
+                             llvm::ArrayRef<int64_t> limits) {
   using Event = ControllerDetailEvent;
   std::vector<std::vector<const Event *>> played(owners.size());
   for (const Event &event : detail.events)
@@ -210,12 +245,50 @@ void checkUnclockedAlignment(mlir::ModuleOp module) {
   }
 }
 
+void checkControllerRestrictions(mlir::ModuleOp module) {
+  auto tolerances =
+      module->getAttrOfType<mlir::DenseI64ArrayAttr>(kUnclockedAlignmentAttr);
+  auto refusals =
+      module->getAttrOfType<mlir::ArrayAttr>(kOutcomeForwardingRefusalsAttr);
+  if (!tolerances && !refusals)
+    return;
+  auto system = pulse::controlSystemOf(module);
+  if (!system)
+    throw InvalidValue("controller restrictions need a control system");
+  auto controllers = system.getControllers();
+  auto limits =
+      tolerances ? tolerances.asArrayRef() : llvm::ArrayRef<int64_t>();
+  if (tolerances && limits.size() != controllers.size())
+    throw InvalidValue(
+        "unclocked alignment needs one tolerance per controller");
+  if (refusals && refusals.size() != controllers.size())
+    throw InvalidValue(
+        "outcome forwarding needs one capability per controller");
+  bool alignment =
+      tolerances &&
+      llvm::any_of(llvm::enumerate(controllers), [&](auto indexed) {
+        auto [index, controller] = indexed;
+        return controller.getStartUncertaintyCycles() > limits[index];
+      });
+  if (!alignment && !refusals)
+    return;
+
+  // A representative loop traversal suffices for capabilities. Alignment
+  // uses the exact first pulse following each individual sync.
+  const auto detail = readControllerDetail(module, {.sampleLoops = !alignment});
+  auto owners = controllerOwners(detail, system);
+  if (refusals)
+    checkOutcomeForwarding(detail, owners, refusals);
+  if (alignment)
+    checkUnclockedAlignment(detail, owners, controllers, limits);
+}
+
 } // namespace
 
 void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency) {
   DiagnosticCollector diagnostics(module.getContext());
   if (mlir::succeeded(pulse::checkScheduledLimits(module, readoutLatency))) {
-    checkUnclockedAlignment(module);
+    checkControllerRestrictions(module);
     return;
   }
   try {

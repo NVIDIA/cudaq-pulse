@@ -194,7 +194,7 @@ void applyControlSystemAttributes(mlir::ModuleOp module,
       (!std::isfinite(inputs.clockGHz) || inputs.clockGHz <= 0.0))
     throw std::invalid_argument("the control-system clock must be positive");
   mlir::Builder builder(module.getContext());
-  llvm::SmallVector<mlir::NamedAttribute, 4> entries;
+  llvm::SmallVector<mlir::NamedAttribute, 5> entries;
   if (!inputs.usedLinks.empty())
     entries.push_back(builder.getNamedAttr("classical.links",
                                            classicalLinks(builder, inputs)));
@@ -213,9 +213,25 @@ void applyControlSystemAttributes(mlir::ModuleOp module,
     entries.push_back(builder.getNamedAttr(
         kUnclockedAlignmentAttr, builder.getDenseI64ArrayAttr(*tolerances)));
   }
+  const auto &refusals = inputs.outcomeForwardingRefusals;
+  if (refusals && !refusals->empty()) {
+    llvm::SmallVector<mlir::Attribute> labels(inputs.controllers.size(),
+                                              builder.getUnitAttr());
+    for (const auto &[controller, name] : *refusals) {
+      if (controller < 0 || static_cast<size_t>(controller) >= labels.size() ||
+          mlir::isa<mlir::StringAttr>(labels[controller]))
+        throw std::invalid_argument(
+            "invalid or duplicate controller that refuses outcome forwarding");
+      labels[controller] = builder.getStringAttr(name);
+    }
+    entries.push_back(builder.getNamedAttr(kOutcomeForwardingRefusalsAttr,
+                                           builder.getArrayAttr(labels)));
+  }
   mergeModuleAttributes(module, builder.getDictionaryAttr(entries));
   if (tolerances && tolerances->empty())
     module->removeAttr(kUnclockedAlignmentAttr);
+  if (refusals && refusals->empty())
+    module->removeAttr(kOutcomeForwardingRefusalsAttr);
 }
 
 } // namespace cudaq_pulse
