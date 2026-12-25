@@ -99,6 +99,9 @@ it:
        sync(drive_a, drive_b)       # drive_a waits with drive_b
        drive(drive_a, square(20 * pulse.ns, 0.2))
 
+.. rust-code:: user_guide/timing.rs
+   :region: follow
+
 With the ``sync``, the last pulse on ``drive_a`` starts when the pulse on
 ``drive_b`` ends, however long the wait was. Without it, ``drive_a`` is not
 tied to the wait, and its pulse plays when the schedule places it, whatever
@@ -120,6 +123,9 @@ each such point is a *break*:
    print(scheduled)
    print(scheduled.timing)
 
+.. rust-code:: user_guide/timing.rs
+   :region: timing
+
 .. code-block:: text
    :class: output
 
@@ -131,6 +137,16 @@ each such point is a *break*:
    latest end: cycle 1544
    reserved for answers, part of the schedule:
      next_gap: 424 cycles from submit to answer
+
+.. rust-output::
+
+   exact: false
+   wait from next_gap at cycle 1225: 40 to 200 cycles
+   held back: q0.drive
+   held back: q1.drive
+   held back: q1.readout
+   latest end: cycle 1545
+   next_gap: 425 reserved cycles
 
 There is one row per kernel line, however often the line runs: a wait in a
 loop of a thousand rounds is one row that says so (``1000 times:``),
@@ -168,6 +184,20 @@ holds back and starts the next:
    for segment in scheduled.segments():
        print(segment.index, segment.opened_by, segment.start_cycles,
              segment.min_shift_cycles, segment.max_shift_cycles)
+
+.. rust-code:: user_guide/timing.rs
+   :region: segments
+
+.. code-block:: text
+   :class: output
+
+   0 start 0 0 0
+   1 wait 1264 0 160
+
+.. rust-output::
+
+   0 start 0 0 Some(0)
+   1 wait 1265 0 Some(160)
 
 ``start_cycles`` is the segment's start as scheduled, and at run time it
 starts between ``min_shift_cycles`` and ``max_shift_cycles`` later

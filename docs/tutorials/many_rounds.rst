@@ -55,6 +55,11 @@ choice, then shows that QPU's code.
       All the code of this tab is also one Python script,
       :download:`many_rounds-neutral-atoms.py <scripts/many_rounds-neutral-atoms.py>`.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/tutorials/many_rounds.rs>`
+   compiles a thousand rounds on all three targets.
+
 What you'll learn:
 
 - how a loop of a thousand rounds compiles to one loop, and what
@@ -94,6 +99,9 @@ if it read 1. The pulses' lengths are the target's own:
          rate = (math.pi / 2) / turn_ns / chip.drive_amplitude_scale(qubit.index)
          print(chip.name, chip.clock_ghz)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: transmon_target
+
       .. code-block:: text
          :class: output
 
@@ -115,6 +123,9 @@ if it read 1. The pulses' lengths are the target's own:
          # A drive of amplitude A for T ns turns the qubit by A * scale * T.
          rate = (math.pi / 2) / turn_ns / chip.drive_amplitude_scale(qubit.index)
          print(chip.name, chip.clock_ghz)
+
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: cat_target
 
       .. code-block:: text
          :class: output
@@ -138,12 +149,16 @@ if it read 1. The pulses' lengths are the target's own:
          rate = (math.pi / 2) / turn_ns / chip.drive_amplitude_scale(qubit.index)
          print(chip.name, chip.clock_ghz)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: atom_target
+
       .. code-block:: text
          :class: output
 
          atom_array:2 1.0
 
-The kernel is the same on every target:
+The kernel is the same on every target. Rust records the counted loop
+with ``KernelBuilder::repeat``.
 
 .. code-block:: python
 
@@ -157,6 +172,9 @@ The kernel is the same on every target:
            if readout(readout_line, square(probe_ns * pulse.ns, probe_amplitude)):
                drive(drive_line, square(2 * turn_ns * pulse.ns, rate))
            sync(drive_line, readout_line)
+
+.. rust-code:: tutorials/many_rounds.rs
+   :region: rounds
 
 A loop whose variable the body never reads stays one loop when it is
 longer than ``unroll_threshold`` (8 calls by default). ``timing.loops`` has
@@ -177,6 +195,9 @@ lines can ask more) and the period the loop states, if any:
          print(loop.trips, loop.held_cycles, loop.period_cycles)
          print(program.duration)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: transmon_free
+
       .. code-block:: text
          :class: output
 
@@ -193,6 +214,9 @@ lines can ask more) and the period the loop states, if any:
          print(loop.trips, loop.held_cycles, loop.period_cycles)
          print(program.duration)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: cat_free
+
       .. code-block:: text
          :class: output
 
@@ -208,6 +232,9 @@ lines can ask more) and the period the loop states, if any:
          loop = program.timing.loops[0]
          print(loop.trips, loop.held_cycles, loop.period_cycles)
          print(program.duration)
+
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: atom_free
 
       .. code-block:: text
          :class: output
@@ -242,6 +269,9 @@ the loop's body, states it:
                drive(drive_line, square(2 * turn_ns * pulse.ns, rate))
            sync(drive_line, readout_line)
 
+.. rust-code:: tutorials/many_rounds.rs
+   :region: held
+
 .. tab-set::
    :sync-group: target
 
@@ -254,6 +284,9 @@ the loop's body, states it:
          loop = program.timing.loops[0]
          print(loop.trips, loop.held_cycles, loop.period_cycles)
          print(program.duration)
+
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: transmon_held
 
       .. code-block:: text
          :class: output
@@ -271,6 +304,9 @@ the loop's body, states it:
          print(loop.trips, loop.held_cycles, loop.period_cycles)
          print(program.duration)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: cat_held
+
       .. code-block:: text
          :class: output
 
@@ -286,6 +322,9 @@ the loop's body, states it:
          loop = program.timing.loops[0]
          print(loop.trips, loop.held_cycles, loop.period_cycles)
          print(program.duration)
+
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: atom_held
 
       .. code-block:: text
          :class: output
@@ -325,12 +364,21 @@ takes:
              message = str(error)
              print(message[message.index("this loop") :])
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: transmon_short
+
       .. code-block:: text
          :class: output abridged
 
          this loop states a period of 400 cycles, and one round of it needs
            840 (440 more); raise its pulse.round_period() to at least 420 ns,
            or shorten the round
+
+      .. rust-output::
+         :class: abridged
+
+         this loop states a period of 400 cycles, and one round of it needs
+         840 (440 more); raise pulse.period_cycles or shorten the round
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -355,12 +403,21 @@ takes:
              message = str(error)
              print(message[message.index("this loop") :])
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: cat_short
+
       .. code-block:: text
          :class: output abridged
 
          this loop states a period of 100 cycles, and one round of it needs
            220 (120 more); raise its pulse.round_period() to at least 220 ns,
            or shorten the round
+
+      .. rust-output::
+         :class: abridged
+
+         this loop states a period of 100 cycles, and one round of it needs
+         220 (120 more); raise pulse.period_cycles or shorten the round
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -385,12 +442,21 @@ takes:
              message = str(error)
              print(message[message.index("this loop") :])
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: atom_short
+
       .. code-block:: text
          :class: output abridged
 
          this loop states a period of 5000 cycles, and one round of it needs
            10125 (5125 more); raise its pulse.round_period() to at least
            10125 ns, or shorten the round
+
+      .. rust-output::
+         :class: abridged
+
+         this loop states a period of 5000 cycles, and one round of it needs
+         10125 (5125 more); raise pulse.period_cycles or shorten the round
 
 Leave the loop on a readout
 ---------------------------
@@ -413,17 +479,30 @@ yet, so the kernel is refused until it says what to do instead:
                break
            sync(drive_line, readout_line)
 
+.. rust-code:: tutorials/many_rounds.rs
+   :region: until_one
+
+.. code-block:: python
 
    try:
        until_one.lower(qubit)
    except pulse.CompilationError as error:
        print(str(error).split(";")[0])
 
+.. rust-code:: tutorials/many_rounds.rs
+   :region: leave_refused
+
 .. code-block:: text
    :class: output abridged
 
    this loop is left when the program runs (line 8), and the control system cannot
      leave a counted loop early (it does not support "loop_exit")
+
+.. rust-output::
+   :class: abridged
+
+   a loop that is left at run time (pulse.leave_if) is not scheduled yet;
+   pulse-verify cannot take it
 
 With ``loop_exit="run_out"`` the loop runs its whole budget: once it is
 left, the rounds that remain do nothing and take the time they would have
@@ -442,6 +521,9 @@ taken, so the program always lasts as long:
          print(loop.trips, loop.held_cycles)
          print(program.duration)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: transmon_run_out
+
       .. code-block:: text
          :class: output
 
@@ -458,6 +540,9 @@ taken, so the program always lasts as long:
          print(loop.trips, loop.held_cycles)
          print(program.duration)
 
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: cat_run_out
+
       .. code-block:: text
          :class: output
 
@@ -473,6 +558,9 @@ taken, so the program always lasts as long:
          loop = program.timing.loops[0]
          print(loop.trips, loop.held_cycles)
          print(program.duration)
+
+      .. rust-code:: tutorials/many_rounds.rs
+         :region: atom_run_out
 
       .. code-block:: text
          :class: output

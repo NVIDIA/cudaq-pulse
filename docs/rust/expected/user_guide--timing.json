@@ -1,0 +1,19 @@
+{
+  "regions": {
+    "follow": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "segments": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 start 0 0 Some(0)\n1 wait 1265 0 Some(160)"
+    },
+    "timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "exact: false\nwait from next_gap at cycle 1225: 40 to 200 cycles\nheld back: q0.drive\nheld back: q1.drive\nheld back: q1.readout\nlatest end: cycle 1545\nnext_gap: 425 reserved cycles"
+    }
+  },
+  "source": "user_guide/timing.rs"
+}

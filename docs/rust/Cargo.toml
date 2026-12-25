@@ -63,6 +63,10 @@ name = "tutorials--flux_cz"
 path = "tutorials/flux_cz.rs"
 
 [[example]]
+name = "tutorials--many_rounds"
+path = "tutorials/many_rounds.rs"
+
+[[example]]
 name = "tutorials--measure_and_react-cat-qubits"
 path = "tutorials/measure_and_react-cat-qubits.rs"
 
@@ -94,4 +98,7 @@ path = "tutorials/several_qubits-transmons.rs"
 name = "user_guide--conventions"
 path = "user_guide/conventions.rs"
 
+[[example]]
+name = "user_guide--timing"
+path = "user_guide/timing.rs"
 # END GENERATED docs-rust examples
