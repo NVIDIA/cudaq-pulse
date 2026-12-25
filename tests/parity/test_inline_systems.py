@@ -8,8 +8,12 @@ import pytest
 from cudaq_pulse import QuantumSystem, QuantumSystemDefinitionError
 from cudaq_pulse._target import canonical_bytes, export
 
-from .make_system_goldens import SYSTEMS, system_data
+from .make_system_goldens import FRAME_FREQUENCIES, SYSTEMS, frame_frequency_data, system_data
 from .test_system_targets import _compare_derived
+
+
+def test_frame_frequencies_match_python():
+    assert json.loads(FRAME_FREQUENCIES.read_bytes()) == frame_frequency_data()
 
 
 @pytest.mark.parametrize("target_path", sorted(SYSTEMS.glob("*.target.json")))

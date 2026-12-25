@@ -98,6 +98,7 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::system::QuantumSystem::from_dict;
     let _: fn(std::path::PathBuf) -> _ = cudaq_pulse::system::QuantumSystem::load;
     let _ = cudaq_pulse::system::QuantumSystem::mlir_definitions;
+    let _ = cudaq_pulse::system::QuantumSystem::qudit_freq;
     let _ = cudaq_pulse::system::QuantumSystem::replace_mlir_definitions;
     let _ = cudaq_pulse::system::SystemError::Definition;
     let _ = cudaq_pulse::wire::Request::decode;

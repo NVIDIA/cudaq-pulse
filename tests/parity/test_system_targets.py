@@ -14,13 +14,9 @@ import pytest
 from cudaq_pulse._target import FORMAT, canonical_bytes, export
 from cudaq_pulse.controller import DriveLine
 
+from .make_system_goldens import SHIPPED
+
 TARGETS = Path(__file__).with_name("targets")
-SHIPPED = {
-    "atom_array.json": "atom_array:4:grid",
-    "cat_chain.json": "cat_chain:2",
-    "transmon_lattice.json": "transmon_lattice:4",
-    "transmon_surface17.json": "transmon_surface17",
-}
 
 
 def _compare_derived(actual, expected):

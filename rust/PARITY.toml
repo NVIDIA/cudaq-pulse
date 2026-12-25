@@ -236,7 +236,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.QuantumSystem.model" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan §1.4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.physical_qudits" = { status = "pending", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.qudit" = { status = "pending", milestone = "M4b" }
-"cudaq_pulse.QuantumSystem.qudit_freq" = { status = "pending", milestone = "M4b" }
+"cudaq_pulse.QuantumSystem.qudit_freq" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::qudit_freq", rust_kind = "value", test = "rust/cudaq-pulse/tests/system_corpus.rs::logical_frame_frequencies_match_python", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.readout_crosstalk" = { status = "waived", reason = "Readout crosstalk is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.replace" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::replace_mlir_definitions", test = "rust/cudaq-pulse/src/system.rs::checks_calibration_callees_and_replaces_definitions_atomically", rust_kind = "value", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.residual_zz" = { status = "pending", milestone = "M4b" }

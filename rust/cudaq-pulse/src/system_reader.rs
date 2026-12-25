@@ -1319,13 +1319,18 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
                 .keys()
                 .all(|key| matches!(key.as_str(), "name" | "format" | "written_by"))
         {
-            if let Some(data) = super::target::registered(&name) {
+            if let Some((data, frame_frequencies)) = super::target::registered(&name) {
                 let target = crate::Target::from_json(data).map_err(SystemError::Target)?;
                 let writer = fields
                     .get("written_by")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                return Ok(QuantumSystem::from_registered_target(name, writer, target));
+                return Ok(QuantumSystem::from_registered_target(
+                    name,
+                    writer,
+                    target,
+                    frame_frequencies,
+                ));
             }
         }
         reader.unsupported(

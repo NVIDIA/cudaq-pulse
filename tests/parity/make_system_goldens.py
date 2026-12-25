@@ -5,10 +5,17 @@
 import json
 from pathlib import Path
 
-from cudaq_pulse import QuantumSystem, QuantumSystemDefinitionError
+from cudaq_pulse import QuantumSystem, QuantumSystemDefinitionError, quantum_system
 from cudaq_pulse._target import canonical_bytes, export
 
 SYSTEMS = Path(__file__).with_name("systems")
+FRAME_FREQUENCIES = SYSTEMS / "frame_frequencies.json"
+SHIPPED = {
+    "atom_array.json": "atom_array:4:grid",
+    "cat_chain.json": "cat_chain:2",
+    "transmon_lattice.json": "transmon_lattice:4",
+    "transmon_surface17.json": "transmon_surface17",
+}
 
 
 def system_data(system, source):
@@ -21,9 +28,20 @@ def system_data(system, source):
     return data
 
 
+def frame_frequency_data():
+    registered = {name: quantum_system(name).qudit_freq.tolist() for name in SHIPPED.values()}
+    inline = {}
+    for target in sorted(SYSTEMS.glob("*.target.json")):
+        name = target.name.removesuffix(".target.json")
+        inline[name] = QuantumSystem.load(SYSTEMS / f"{name}.json").qudit_freq.tolist()
+    return {"registered": registered, "inline": inline}
+
+
 def main():
     for path in sorted(SYSTEMS.glob("*.json")):
-        if path.name == "problems.json" or path.name.endswith((".system.json", ".target.json")):
+        if path.name in {"problems.json", FRAME_FREQUENCIES.name} or path.name.endswith(
+            (".system.json", ".target.json")
+        ):
             continue
         source = json.loads(path.read_bytes())
         system = QuantumSystem.from_dict(source)
@@ -48,6 +66,9 @@ def main():
         else:
             raise ValueError(f"invalid system accepted: {case['name']}")
     path.write_text(json.dumps(problems, indent=2) + "\n", encoding="utf-8")
+    FRAME_FREQUENCIES.write_text(
+        json.dumps(frame_frequency_data(), indent=2) + "\n", encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

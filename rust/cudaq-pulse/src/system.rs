@@ -266,7 +266,10 @@ impl SystemModel {
 
 enum CompileData {
     Inline(Spectrum),
-    Registered(Box<crate::Target>),
+    Registered {
+        target: Box<crate::Target>,
+        frame_frequencies: &'static [f64],
+    },
 }
 
 /// A validated quantum-system input and its compiler-facing definitions.
@@ -306,6 +309,7 @@ impl QuantumSystem {
         name: String,
         written_by: Option<String>,
         target: crate::Target,
+        frame_frequencies: &'static [f64],
     ) -> Self {
         Self {
             name,
@@ -324,7 +328,10 @@ impl QuantumSystem {
             control_system: None,
             link_order: Vec::new(),
             definitions: BTreeMap::new(),
-            compile_data: CompileData::Registered(Box::new(target)),
+            compile_data: CompileData::Registered {
+                target: Box::new(target),
+                frame_frequencies,
+            },
         }
     }
 
@@ -400,7 +407,7 @@ impl QuantumSystem {
     pub fn mlir_definitions(&self) -> &BTreeMap<String, String> {
         match &self.compile_data {
             CompileData::Inline(_) => &self.definitions,
-            CompileData::Registered(target) => target.calibration_definitions(),
+            CompileData::Registered { target, .. } => target.calibration_definitions(),
         }
     }
 
@@ -410,7 +417,7 @@ impl QuantumSystem {
         &mut self,
         definitions: BTreeMap<String, String>,
     ) -> Result<(), SystemError> {
-        if matches!(self.compile_data, CompileData::Registered(_)) {
+        if matches!(self.compile_data, CompileData::Registered { .. }) {
             return Err(SystemError::Definition(vec![Problem {
                 path: "calibrations".into(),
                 kind: ProblemKind::Unsupported,
@@ -423,8 +430,15 @@ impl QuantumSystem {
         Ok(())
     }
 
-    /// The bare 0-1 frequencies available from the inline description, in layout order.
+    /// The bare 0-1 transition frequencies in Hz, in logical layout order.
+    #[doc = include_str!("python_links/system/QuantumSystem/qudit_freq.md")]
     pub fn qudit_freq(&self) -> Vec<f64> {
+        if let CompileData::Registered {
+            frame_frequencies, ..
+        } = &self.compile_data
+        {
+            return frame_frequencies.to_vec();
+        }
         self.layout
             .iter()
             .filter_map(|id| {
@@ -439,7 +453,7 @@ impl QuantumSystem {
     pub fn carrier_frequency(&self, id: i64) -> Option<f64> {
         match &self.compile_data {
             CompileData::Inline(spectrum) => spectrum.frequency(id),
-            CompileData::Registered(target) => {
+            CompileData::Registered { target, .. } => {
                 target.carrier_ids().binary_search(&id).ok()?;
                 target
                     .qudit_frequencies_hz()
@@ -453,7 +467,7 @@ impl QuantumSystem {
     pub fn line_tones(&self, id: i64) -> Result<BTreeMap<[usize; 2], f64>, SystemError> {
         match &self.compile_data {
             CompileData::Inline(spectrum) => spectrum.transition_frequencies(id),
-            CompileData::Registered(target) => target
+            CompileData::Registered { target, .. } => target
                 .line_tones(id, crate::LineRole::Drive)
                 .ok_or(dressing::SpectrumError::MissingCarrier(id))
                 .map(|tones| {
@@ -470,7 +484,7 @@ impl QuantumSystem {
     pub fn target(&self) -> Result<crate::Target, SystemError> {
         let spectrum = match &self.compile_data {
             CompileData::Inline(spectrum) => spectrum,
-            CompileData::Registered(target) => return Ok(target.as_ref().clone()),
+            CompileData::Registered { target, .. } => return Ok(target.as_ref().clone()),
         };
         let value = target::document(self, spectrum)?;
         let bytes = serde_json::to_vec(&value).map_err(SystemError::Json)?;
@@ -480,7 +494,7 @@ impl QuantumSystem {
     /// Return the inline definition or registered reference as system-file data.
     #[doc = include_str!("python_links/system/QuantumSystem/as_dict.md")]
     pub fn as_dict(&self) -> Value {
-        if matches!(self.compile_data, CompileData::Registered(_)) {
+        if matches!(self.compile_data, CompileData::Registered { .. }) {
             let mut fields = json!({"format": SYSTEM_FORMAT, "name": self.name});
             if let Some(writer) = &self.written_by {
                 fields["written_by"] = json!(writer);

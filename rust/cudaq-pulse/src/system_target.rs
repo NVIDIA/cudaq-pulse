@@ -10,11 +10,20 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
 use serde_json::{Map, Number, Value, json};
-use std::{collections::BTreeSet, f64::consts::PI};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    f64::consts::PI,
+    sync::LazyLock,
+};
 
 const PULSE_SHAPE_FIX: &str = "give finite pulse parameters or a published gate amplitude";
 
-pub(super) fn registered(name: &str) -> Option<&'static str> {
+#[derive(serde::Deserialize)]
+struct FrameFrequencies {
+    registered: BTreeMap<String, Vec<f64>>,
+}
+
+pub(super) fn registered(name: &str) -> Option<(&'static str, &'static [f64])> {
     let target = match name {
         "atom_array:4:grid" => include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -34,7 +43,14 @@ pub(super) fn registered(name: &str) -> Option<&'static str> {
         )),
         _ => return None,
     };
-    Some(target)
+    static FRAMES: LazyLock<FrameFrequencies> = LazyLock::new(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/systems/frame_frequencies.json"
+        )))
+        .expect("the published preset frame-frequency data is valid")
+    });
+    Some((target, FRAMES.registered.get(name)?.as_slice()))
 }
 
 fn fail(path: &str, message: &str) -> SystemError {

@@ -89,6 +89,25 @@ fn inline_systems_match_python() {
 }
 
 #[test]
+fn logical_frame_frequencies_match_python() {
+    let fixtures = Path::new(SYSTEMS);
+    let saved = read_json(&fixtures.join("frame_frequencies.json"));
+    for (name, expected) in saved["registered"].as_object().unwrap() {
+        let system = QuantumSystem::from_dict(&serde_json::json!({
+            "format": "cudaq-pulse.system/1", "name": name
+        }))
+        .unwrap();
+        let expected: Vec<f64> = serde_json::from_value(expected.clone()).unwrap();
+        assert_eq!(system.qudit_freq(), expected, "{name}");
+    }
+    for (name, expected) in saved["inline"].as_object().unwrap() {
+        let system = QuantumSystem::load(fixtures.join(format!("{name}.json"))).unwrap();
+        let expected: Vec<f64> = serde_json::from_value(expected.clone()).unwrap();
+        assert_eq!(system.qudit_freq(), expected, "{name}");
+    }
+}
+
+#[test]
 #[ignore = "nightly run supplies seeded Python oracle cases"]
 fn nightly_inline_systems_match_python() {
     let file =
