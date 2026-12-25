@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Controller format 2 BLAS dispatch replay
+
+on:
+  push:
+    branches: [test/controller-v2-fixed-blas]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [1, 2, 3]
+    env:
+      PYTHONPATH: ${{ github.workspace }}/build/dev/python
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_VERBOSE: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - name: Retrieve the production equivalence build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51846839626 --repo "$GITHUB_REPOSITORY" \
+            --name build-export-v2-equivalence --dir "$RUNNER_TEMP/build"
+          tar -xf "$RUNNER_TEMP/build/build.tar"
+      - name: Compare and record three BLAS dispatch modes
+        run: |
+          result="$RUNNER_TEMP/blas-replay"
+          mkdir -p "$result"
+          lscpu > "$result/cpu.txt"
+          for core in automatic HASWELL NEHALEM; do
+            if [[ "$core" == automatic ]]; then
+              unset OPENBLAS_CORETYPE
+            else
+              export OPENBLAS_CORETYPE="$core"
+            fi
+            directory="$result/$core"
+            mkdir -p "$directory"
+            uv run --no-sync python -c 'import numpy as np; np.linalg.eigh(np.eye(3)); np.show_runtime()' \
+              > "$directory/numpy.log" 2>&1
+            for mode in record compare; do
+              uv run --no-sync python -m pytest -p tests.export_v2.plugin \
+                --level 3 --export-v2-mode="$mode" --export-v2-goldens="$directory/goldens" \
+                tests/test_controller.py tests/test_named_lines.py -q \
+                2>&1 | tee "$directory/$mode.log"
+            done
+            find "$directory/goldens" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort > "$directory/manifest.txt"
+            while IFS= read -r fixture; do
+              if [[ ! -e "tests/export_v2/golden/$fixture" ]]; then
+                echo "$fixture"
+              fi
+            done < "$directory/manifest.txt" > "$directory/missing.txt"
+          done
+      - name: Upload exact reference evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: controller-v2-blas-replica-${{ matrix.replica }}
+          path: ${{ runner.temp }}/blas-replay
+          retention-days: 3
+          if-no-files-found: warn
