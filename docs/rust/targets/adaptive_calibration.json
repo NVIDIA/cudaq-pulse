@@ -1,0 +1,331 @@
+{
+  "aged_points": [
+    {
+      "frequency_hz": 3884968867.2938805,
+      "hour": 0,
+      "population": 0.5013672937995635,
+      "t1_ns": 29100.0,
+      "t2_ns": 35000.0,
+      "thermal": 0.021
+    },
+    {
+      "frequency_hz": 3884953885.2451663,
+      "hour": 1,
+      "population": 0.08200622086403624,
+      "t1_ns": 7275.0,
+      "t2_ns": 35000.0,
+      "thermal": 0.021
+    }
+  ],
+  "calls": [
+    {
+      "due_cycles": 101704,
+      "submit_cycles": 100680,
+      "taken_cycles": 101704
+    },
+    {
+      "due_cycles": 103528,
+      "submit_cycles": 102504,
+      "taken_cycles": 103528
+    },
+    {
+      "due_cycles": 105352,
+      "submit_cycles": 104328,
+      "taken_cycles": 105352
+    },
+    {
+      "due_cycles": 107176,
+      "submit_cycles": 106152,
+      "taken_cycles": 107176
+    },
+    {
+      "due_cycles": 109000,
+      "submit_cycles": 107976,
+      "taken_cycles": 109000
+    },
+    {
+      "due_cycles": 110824,
+      "submit_cycles": 109800,
+      "taken_cycles": 110824
+    },
+    {
+      "due_cycles": 112648,
+      "submit_cycles": 111624,
+      "taken_cycles": 112648
+    },
+    {
+      "due_cycles": 114472,
+      "submit_cycles": 113448,
+      "taken_cycles": 114472
+    },
+    {
+      "due_cycles": 116296,
+      "submit_cycles": 115272,
+      "taken_cycles": 116296
+    },
+    {
+      "due_cycles": 118120,
+      "submit_cycles": 117096,
+      "taken_cycles": 118120
+    },
+    {
+      "due_cycles": 119944,
+      "submit_cycles": 118920,
+      "taken_cycles": 119944
+    },
+    {
+      "due_cycles": 121768,
+      "submit_cycles": 120744,
+      "taken_cycles": 121768
+    },
+    {
+      "due_cycles": 123592,
+      "submit_cycles": 122568,
+      "taken_cycles": 123592
+    },
+    {
+      "due_cycles": 125416,
+      "submit_cycles": 124392,
+      "taken_cycles": 125416
+    },
+    {
+      "due_cycles": 127240,
+      "submit_cycles": 126216,
+      "taken_cycles": 127240
+    },
+    {
+      "due_cycles": 129064,
+      "submit_cycles": 128040,
+      "taken_cycles": 129064
+    },
+    {
+      "due_cycles": 130888,
+      "submit_cycles": 129864,
+      "taken_cycles": 130888
+    },
+    {
+      "due_cycles": 132712,
+      "submit_cycles": 131688,
+      "taken_cycles": 132712
+    },
+    {
+      "due_cycles": 134536,
+      "submit_cycles": 133512,
+      "taken_cycles": 134536
+    },
+    {
+      "due_cycles": 136360,
+      "submit_cycles": 135336,
+      "taken_cycles": 136360
+    },
+    {
+      "due_cycles": 138184,
+      "submit_cycles": 137160,
+      "taken_cycles": 138184
+    },
+    {
+      "due_cycles": 140008,
+      "submit_cycles": 138984,
+      "taken_cycles": 140008
+    },
+    {
+      "due_cycles": 141832,
+      "submit_cycles": 140808,
+      "taken_cycles": 141832
+    },
+    {
+      "due_cycles": 143656,
+      "submit_cycles": 142632,
+      "taken_cycles": 143656
+    },
+    {
+      "due_cycles": 145480,
+      "submit_cycles": 144456,
+      "taken_cycles": 145480
+    },
+    {
+      "due_cycles": 147304,
+      "submit_cycles": 146280,
+      "taken_cycles": 147304
+    },
+    {
+      "due_cycles": 149128,
+      "submit_cycles": 148104,
+      "taken_cycles": 149128
+    },
+    {
+      "due_cycles": 150952,
+      "submit_cycles": 149928,
+      "taken_cycles": 150952
+    },
+    {
+      "due_cycles": 152776,
+      "submit_cycles": 151752,
+      "taken_cycles": 152776
+    },
+    {
+      "due_cycles": 154600,
+      "submit_cycles": 153576,
+      "taken_cycles": 154600
+    },
+    {
+      "due_cycles": 156424,
+      "submit_cycles": 155400,
+      "taken_cycles": 156424
+    },
+    {
+      "due_cycles": 158248,
+      "submit_cycles": 157224,
+      "taken_cycles": 158248
+    },
+    {
+      "due_cycles": 160072,
+      "submit_cycles": 159048,
+      "taken_cycles": 160072
+    },
+    {
+      "due_cycles": 161896,
+      "submit_cycles": 160872,
+      "taken_cycles": 161896
+    },
+    {
+      "due_cycles": 163720,
+      "submit_cycles": 162696,
+      "taken_cycles": 163720
+    },
+    {
+      "due_cycles": 165544,
+      "submit_cycles": 164520,
+      "taken_cycles": 165544
+    },
+    {
+      "due_cycles": 167368,
+      "submit_cycles": 166344,
+      "taken_cycles": 167368
+    },
+    {
+      "due_cycles": 169192,
+      "submit_cycles": 168168,
+      "taken_cycles": 169192
+    },
+    {
+      "due_cycles": 171016,
+      "submit_cycles": 169992,
+      "taken_cycles": 171016
+    },
+    {
+      "due_cycles": 172840,
+      "submit_cycles": 171816,
+      "taken_cycles": 172840
+    },
+    {
+      "due_cycles": 174664,
+      "submit_cycles": 173640,
+      "taken_cycles": 174664
+    },
+    {
+      "due_cycles": 176488,
+      "submit_cycles": 175464,
+      "taken_cycles": 176488
+    },
+    {
+      "due_cycles": 178312,
+      "submit_cycles": 177288,
+      "taken_cycles": 178312
+    },
+    {
+      "due_cycles": 180136,
+      "submit_cycles": 179112,
+      "taken_cycles": 180136
+    },
+    {
+      "due_cycles": 181960,
+      "submit_cycles": 180936,
+      "taken_cycles": 181960
+    },
+    {
+      "due_cycles": 183784,
+      "submit_cycles": 182760,
+      "taken_cycles": 183784
+    },
+    {
+      "due_cycles": 185608,
+      "submit_cycles": 184584,
+      "taken_cycles": 185608
+    },
+    {
+      "due_cycles": 187432,
+      "submit_cycles": 186408,
+      "taken_cycles": 187432
+    },
+    {
+      "due_cycles": 189256,
+      "submit_cycles": 188232,
+      "taken_cycles": 189256
+    },
+    {
+      "due_cycles": 191080,
+      "submit_cycles": 190056,
+      "taken_cycles": 191080
+    }
+  ],
+  "control_system": {
+    "controllers": [],
+    "drive_lanes": 4,
+    "line_owners": [],
+    "line_switch_penalty_cycles": 0,
+    "links": [
+      {
+        "bytes_per_ns": 0.0,
+        "controllers": null,
+        "dispatch_keys": {},
+        "export_integer_costs": {
+          "feedback_ns": 8,
+          "fixed_ns": 4
+        },
+        "feedback_ns": 8.0,
+        "fixed_ns": 4.0,
+        "id": 0,
+        "name": "controller",
+        "per_controller": false,
+        "slot_bytes": 1024,
+        "slots": 64
+      }
+    ],
+    "max_concurrent_drives": null,
+    "max_concurrent_readouts": null,
+    "native": {
+      "controllers": [],
+      "lines": [],
+      "links": [
+        [
+          0,
+          4.0,
+          0.0,
+          8.0,
+          0.0,
+          64,
+          1024,
+          false,
+          ""
+        ]
+      ],
+      "program_limits": []
+    },
+    "readout_lanes": 2,
+    "readout_latency_cycles": 0,
+    "reference_clock_ghz": null
+  },
+  "one_update": [
+    [
+      3.484079502654003,
+      444949.8828047972,
+      65131.820343820094
+    ],
+    [
+      2.977183699682354,
+      485206.8755504149,
+      83117.3120278448
+    ]
+  ]
+}

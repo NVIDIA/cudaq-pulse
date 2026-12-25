@@ -1,0 +1,27 @@
+{
+  "regions": {
+    "aged_playback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "same calibrated program at both ages: true\nP(1) after 20 \u00b5s at 0 h: 0.501\nP(1) after 20 \u00b5s at 1 h: 0.082"
+    },
+    "compile": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "count_calls": {
+      "abridged": false,
+      "gpu": false,
+      "output": "calls to the estimator: 50"
+    },
+    "estimator": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "tracking_kernel": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/adaptive_calibration.rs"
+}

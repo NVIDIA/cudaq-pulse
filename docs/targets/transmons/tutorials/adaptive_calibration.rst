@@ -8,9 +8,6 @@ Adaptive Calibration in One Program
 .. meta::
    :description: Adaptive qubit calibration in one program: a Bayesian T1 tracker that picks each wait from earlier shots, running on the controller between shots.
 
-.. rust-page:: python-only
-   :reason: This tutorial runs classical estimators during simulation and uses usage reports.
-
 A qubit's T1 drifts over minutes to hours, and sweeping a fixed set of
 waits to recalibrate it wastes most of the shots. An adaptive measurement
 picks each wait from what the earlier shots found.
@@ -25,8 +22,19 @@ What you'll learn:
 - how to compile a whole adaptive run as one program;
 - how to follow its branches in simulation.
 
-All the code on this page is also one Python script,
-:download:`adaptive_calibration.py <../../../tutorials/scripts/adaptive_calibration.py>`.
+.. lang-only:: python
+
+   All the code on this page is also one Python script,
+   :download:`adaptive_calibration.py <../../../tutorials/scripts/adaptive_calibration.py>`.
+
+.. lang-only:: rust
+
+   Run the Rust example from the repository root.
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+          --example tutorials--adaptive_calibration
 
 .. _adaptive-calibration-estimator:
 
@@ -67,6 +75,9 @@ updated distribution and the next wait:
        next_wait_ns = cal.adaptive_t1_wait(shape, rate)
        next_wait_ns = min(max(next_wait_ns, 100.0), 200_000.0)
        return shape, rate, next_wait_ns
+
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: estimator
 
 What the arguments mean:
 
@@ -128,6 +139,15 @@ next wait, and resets the qubit:
            if outcome:
                drive(drive_line, flip)
 
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: tracking_kernel
+
+.. lang-only:: rust
+
+   The Rust builder emits one copy of the body per shot. Each linked
+   request carries the previous answer's shape, rate, and wait. The
+   compiled program keeps the bounded wait expressions.
+
 What to notice:
 
 - the wait's length comes from the estimator's answer, so it is known only
@@ -152,6 +172,9 @@ way out and 8 ns on the way back:
    control_system = pulse.ControlSystem(links=links)
    compiled = pulse.compile(track_t1, control_system=control_system)
 
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: compile
+
 Lower 50 shots from a prior of shape 3 and rate 450 µs, a first guess of
 T1 = 150 µs:
 
@@ -167,12 +190,20 @@ T1 = 150 µs:
    calls = scheduled.classical_report()
    print("calls to the estimator:", len(calls))
 
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: count_calls
+
 .. code-block:: text
    :class: output
 
    calls to the estimator: 50
 
 Each of the 50 calls has its own place in the schedule.
+
+.. lang-only:: rust
+
+   The controller ``/2`` call table provides the count and the planned
+   times of the submissions, due answers, and waits.
 
 What the annotations decide:
 
@@ -215,6 +246,8 @@ branch quicker to simulate:
    result = pulse.simulate(three_shots, levels=2)
    print("branches:", len(result.branches))
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -236,6 +269,8 @@ each shot:
        wait_us = wait_ns / 1000
        print(f"{t1_us:8.1f} µs  {wait_us:7.1f} µs")
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -243,6 +278,11 @@ each shot:
       127.7 µs     65.1 µs
       111.0 µs     56.6 µs
        98.1 µs     50.1 µs
+
+.. lang-only:: rust
+
+   These reads need path-specific rescheduling during simulation, so the
+   returned wait can move the later pulses on each branch.
 
 Along this branch, each readout found the qubit decayed. The estimate falls
 from the first guess of 150 µs toward the model qubit's 29 µs, and the next
@@ -333,6 +373,8 @@ frequency wanders by about 20 kHz over an hour:
            f"frequency {offset_khz:+5.1f} kHz"
        )
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -344,6 +386,12 @@ frequency wanders by about 20 kHz over an hour:
 What to notice: asked for 1 h again after 2 h, the drift gives the same
 values. Each parameter has one history, fixed by the seed and read at any
 age in any order. There is no clock: the age is a number you keep.
+
+.. lang-only:: rust
+
+   Reproducing the seeded histories needs random-access telegraph and
+   Ornstein–Uhlenbeck processes. The example below replays two parameter
+   snapshots from the Python drift model.
 
 The system at an age compiles as the calibrated one, and ``simulate`` plays
 its true values. A program compiled once is played at each age:
@@ -372,10 +420,19 @@ its true values. A program compiled once is played at each age:
        ).level_population(1)
        print(f"P(1) after 20 µs at {hours} h: {p1:.3f}")
 
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: aged_playback
+
 .. code-block:: text
    :class: output
 
    compiles as the calibrated system: True
+   P(1) after 20 µs at 0 h: 0.501
+   P(1) after 20 µs at 1 h: 0.082
+
+.. rust-output::
+
+   same calibrated program at both ages: true
    P(1) after 20 µs at 0 h: 0.501
    P(1) after 20 µs at 1 h: 0.082
 

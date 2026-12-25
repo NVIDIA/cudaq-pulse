@@ -36,6 +36,10 @@ name = "getting_started"
 path = "getting_started.rs"
 
 [[example]]
+name = "tutorials--adaptive_calibration"
+path = "tutorials/adaptive_calibration.rs"
+
+[[example]]
 name = "tutorials--calibration_database"
 path = "tutorials/calibration_database.rs"
 
