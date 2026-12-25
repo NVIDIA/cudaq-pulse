@@ -165,7 +165,7 @@ def test_hints_map_to_wire_types():
         ({"max_latency_ns": math.inf}, "finite number >= 0"),
         (
             {"min_latency_ns": 20, "max_latency_ns": 10},
-            r"min_latency_ns \(20\) must be at most nominal_latency_ns",
+            r"min_latency_ns \(20\) <= nominal_latency_ns",
         ),
         ({"latency_mode": "soon"}, "latency_mode must be"),
         ({"latency_mode": "timeout"}, "timeout_ns goes with"),
@@ -227,8 +227,8 @@ def test_the_latency_order_message_names_each_value():
     with pytest.raises(
         pulse.InvalidValueError,
         match=(
-            r"f: min_latency_ns \(50\) must be at most nominal_latency_ns \(10\), "
-            r"which is at most max_latency_ns \(10\)$"
+            r"f: the latencies must satisfy min_latency_ns \(50\) "
+            r"<= nominal_latency_ns \(10\) <= max_latency_ns \(10\)$"
         ),
     ):
         pulse.classical(f, name="f", max_latency_ns=10, min_latency_ns=50)

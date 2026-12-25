@@ -2410,8 +2410,8 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   latencies; a negative, nan or inf latency stays `InvalidValueError`.
   `InvalidTypeError` is a `TypeError`, so an `except ValueError` that caught a
   string latency before no longer catches it. The order check names each value:
-  "f: min_latency_ns (50) must be at most nominal_latency_ns (10), which is at
-  most max_latency_ns (10)".
+  "f: the latencies must satisfy min_latency_ns (50) <= nominal_latency_ns (10)
+  <= max_latency_ns (10)".
 
 - **A coupled quantum system is built without solving its couplings.**
   `transmon_lattice:1600` took about 2 s to build, most of it the dense

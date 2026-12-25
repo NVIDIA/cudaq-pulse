@@ -840,9 +840,8 @@ class ClassicalFunction[**P, R]:
                 raise InvalidValueError(message)
         if not min_latency_ns <= nominal <= max_latency_ns:
             raise InvalidValueError(
-                f"{name}: min_latency_ns ({min_latency_ns!r}) must be at most "
-                f"nominal_latency_ns ({nominal!r}), which is at most "
-                f"max_latency_ns ({max_latency_ns!r})"
+                f"{name}: the latencies must satisfy min_latency_ns ({min_latency_ns!r}) "
+                f"<= nominal_latency_ns ({nominal!r}) <= max_latency_ns ({max_latency_ns!r})"
             )
         self.min_latency_ns = float(min_latency_ns)
         self.nominal_latency_ns = float(nominal)
