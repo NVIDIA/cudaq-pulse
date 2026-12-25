@@ -7,6 +7,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/OwningOpRef.h"
 
 #include <cstdint>
 #include <map>
@@ -50,6 +51,22 @@ double simulationClockGHz(mlir::ModuleOp module);
 std::optional<SimulationMeasurement>
 readMeasurementStop(mlir::ModuleOp module, const SimulationPathEntries &path,
                     SimulationReadoutKey *kernelKey = nullptr);
+
+struct SimulationClassicalCall {
+  int64_t index;
+  double startNs;
+  std::string function;
+  std::vector<std::string> inputTypes;
+  std::vector<std::string> resultTypes;
+  std::vector<double> inputs;
+};
+
+std::optional<SimulationClassicalCall>
+readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path);
+
+mlir::OwningOpRef<mlir::ModuleOp>
+bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,
+                            llvm::ArrayRef<double> values);
 
 std::vector<SimulationExpectationStop>
 readExpectationStops(mlir::ModuleOp module);

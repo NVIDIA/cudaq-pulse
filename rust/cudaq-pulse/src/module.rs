@@ -407,8 +407,38 @@ impl Module {
         &self,
         options: &crate::simulation::CpuProgramOptions<'_>,
     ) -> Result<crate::simulation::CpuSimulationResult, Error> {
+        self.propagate_cpu_window(options, false)
+    }
+
+    pub(crate) fn propagate_cpu_window(
+        &self,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+        bounded_classical: bool,
+    ) -> Result<crate::simulation::CpuSimulationResult, Error> {
         // SAFETY: Borrowing this module keeps its native handle live.
-        unsafe { crate::simulation::propagate_cpu(self.raw.as_ptr(), options) }
+        unsafe { crate::simulation::propagate_cpu(self.raw.as_ptr(), options, bounded_classical) }
+    }
+
+    pub(crate) fn next_classical_call(
+        &self,
+        path: &[&[i64]],
+    ) -> Result<Option<crate::simulation::ClassicalStop>, Error> {
+        // SAFETY: The native module remains live for the duration of the walk.
+        unsafe { crate::simulation::next_classical_call(self.raw.as_ptr(), path) }
+    }
+
+    pub(crate) fn bind_classical_call(&self, index: i64, values: &[f64]) -> Result<Self, Error> {
+        let values = sys::cqp_span_f64 {
+            data: values.as_ptr(),
+            size: values.len(),
+        };
+        let mut out = ptr::null_mut();
+        // SAFETY: Both the input module and values stay live, and out is
+        // writable. The native API returns a separately owned module.
+        check_status(unsafe {
+            sys::cqp_module_bind_classical_call(self.raw.as_ptr(), index, values, &mut out)
+        })?;
+        Self::from_raw(out, "bind classical answer")
     }
 
     pub(crate) fn next_measurement(

@@ -154,6 +154,9 @@ typedef struct {
    * coupling lines. Each carrier with a flux pulse needs its own table. */
   const cqp_flux_tuning *flux_tunings;
   size_t flux_tuning_count;
+  /* A concrete window may end at a fixed-time classical submit before
+   * its answer is bound. Use with cqp_module_next_classical_call. */
+  uint8_t bounded_classical_window;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.
@@ -188,6 +191,38 @@ CQP_API cqp_status cqp_module_next_measurement(cqp_module module,
                                                const cqp_span_i64 *path,
                                                size_t path_count,
                                                cqp_measurement_stop *out);
+
+typedef struct {
+  size_t size;
+  /* All views point into storage. Free it with cqp_buffer_free. */
+  cqp_buffer storage;
+  uint8_t found;
+  int64_t index;
+  double start_ns;
+  const char *function;
+  const char *const *input_types;
+  size_t input_count;
+  const char *const *result_types;
+  size_t result_count;
+  /* Input fields flattened per descriptor. The host interprets bits
+   * from measurements as zero or nonzero. */
+  cqp_span_f64 input_values;
+} cqp_classical_call_stop;
+
+/* Find the earliest unbound, bounded call on this fixed schedule and
+ * reported path. At a tie, a measurement completes before a submit. */
+CQP_API cqp_status cqp_module_next_classical_call(cqp_module module,
+                                                  const cqp_span_i64 *path,
+                                                  size_t path_count,
+                                                  cqp_classical_call_stop *out);
+
+/* Bind a timely answer to a distinct submit site, on a copy. Results are
+ * flattened per declared descriptor. The magnitude of each integer must be
+ * less than 2^53. The module keeps its schedule and readout identities. */
+CQP_API cqp_status cqp_module_bind_classical_call(cqp_module module,
+                                                  int64_t index,
+                                                  cqp_span_f64 values,
+                                                  cqp_module *out);
 
 typedef struct {
   int64_t number;

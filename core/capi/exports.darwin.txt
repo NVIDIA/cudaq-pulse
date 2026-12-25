@@ -16,6 +16,7 @@ _cqp_gpu_runtime_free
 _cqp_gpu_runtime_load
 _cqp_last_error
 _cqp_module_bind
+_cqp_module_bind_classical_call
 _cqp_module_build_packed
 _cqp_module_check_program_limits
 _cqp_module_controller_check
@@ -30,6 +31,7 @@ _cqp_module_link_names
 _cqp_module_load_function
 _cqp_module_loaded_arguments
 _cqp_module_lower_selects
+_cqp_module_next_classical_call
 _cqp_module_next_measurement
 _cqp_module_print
 _cqp_module_read

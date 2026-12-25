@@ -602,6 +602,51 @@ cqp_status cqp_module_next_measurement(cqp_module module,
   });
 }
 
+cqp_status cqp_module_next_classical_call(cqp_module module,
+                                          const cqp_span_i64 *path,
+                                          size_t path_count,
+                                          cqp_classical_call_stop *out) {
+  return capi::protect([&] {
+    cqp_classical_call_stop view{};
+    view.size = prepare(module, out);
+    const auto entries = simulationPathEntries(path, path_count);
+    auto stop = readModule(module, [&](mlir::ModuleOp ir) {
+      return readClassicalCallStop(ir, entries);
+    });
+    if (stop) {
+      view.found = 1;
+      view.index = stop->index;
+      view.start_ns = stop->startNs;
+      view.input_count = stop->inputTypes.size();
+      view.result_count = stop->resultTypes.size();
+      view.input_values.size = stop->inputs.size();
+      std::vector<char> texts(stop->function.begin(), stop->function.end());
+      texts.push_back('\0');
+      std::vector<size_t> offsets;
+      for (const auto *types : {&stop->inputTypes, &stop->resultTypes})
+        for (const auto &type : *types) {
+          offsets.push_back(texts.size());
+          texts.insert(texts.end(), type.begin(), type.end());
+          texts.push_back('\0');
+        }
+      std::vector<const char *> pointers(offsets.size());
+      const char **packedTypes = nullptr;
+      TableStorage storage;
+      storage.add(view.function, texts);
+      storage.add(packedTypes, pointers);
+      storage.add(view.input_values.data, stop->inputs);
+      storage.finish(view.storage);
+      for (size_t i = 0; i < offsets.size(); ++i)
+        packedTypes[i] = view.function + offsets[i];
+      if (view.input_count)
+        view.input_types = packedTypes;
+      if (view.result_count)
+        view.result_types = packedTypes + view.input_count;
+    }
+    *out = view;
+  });
+}
+
 cqp_status cqp_module_expectation_stops(cqp_module module,
                                         cqp_expectation_stop_table *out) {
   return capi::protect([&] {

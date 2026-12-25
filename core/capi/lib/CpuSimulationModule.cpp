@@ -357,6 +357,16 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
       auto lowered =
           mlir::OwningOpRef<mlir::ModuleOp>(module->decoded.module->clone());
       capi::applySimulationOptions(*lowered, *options);
+      constexpr auto boundedClassicalSize =
+          offsetof(cqp_cpu_program_options, bounded_classical_window) +
+          sizeof(options->bounded_classical_window);
+      if (options->size >= boundedClassicalSize &&
+          options->bounded_classical_window) {
+        if (!options->window)
+          throw InvalidValue("a bounded classical interval needs a window");
+        (*lowered)->setAttr("pulse.bounded_classical_window",
+                            mlir::UnitAttr::get(lowered->getContext()));
+      }
       if (!tunings.empty())
         (*lowered)->setAttr("pulse.simulate_coupling_lines",
                             mlir::BoolAttr::get(lowered->getContext(), true));

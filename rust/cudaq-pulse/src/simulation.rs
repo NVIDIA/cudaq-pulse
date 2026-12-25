@@ -13,7 +13,11 @@ use crate::{
     system::{Coupling, ResidualZZ},
 };
 
+mod classical;
 mod ensemble;
+
+pub use classical::{CallHandler, ClassicalHandler};
+pub(crate) use classical::{ClassicalStop, next_classical_call};
 
 pub use ensemble::{
     Branch, BranchCoverage, CallRecord, Measurement, ReadoutAssignment, SimOptions,
@@ -269,6 +273,7 @@ pub fn simulate_cpu(simulation: &CpuSimulation<'_>) -> Result<CpuSimulationResul
 
 pub(crate) fn with_program_options<T>(
     options: &CpuProgramOptions<'_>,
+    bounded_classical_window: bool,
     call: impl FnOnce(&sys::cqp_cpu_program_options) -> T,
 ) -> T {
     let integers = |values: &[i64]| sys::cqp_span_i64 {
@@ -395,6 +400,7 @@ pub(crate) fn with_program_options<T>(
         qudit_frequency_hz: floats(options.qudit_frequency_hz),
         flux_tunings: flux_tunings.as_ptr(),
         flux_tuning_count: flux_tunings.len(),
+        bounded_classical_window: u8::from(bounded_classical_window),
     };
     call(&inputs)
 }
@@ -403,6 +409,7 @@ pub(crate) fn with_program_options<T>(
 pub(crate) unsafe fn propagate_cpu(
     module: sys::cqp_module,
     options: &CpuProgramOptions<'_>,
+    bounded_classical_window: bool,
 ) -> Result<CpuSimulationResult, Error> {
     let mut dimension = 0;
     let known_dimension = (!options.modes.is_empty())
@@ -422,7 +429,7 @@ pub(crate) unsafe fn propagate_cpu(
     let mut small = [Complex64::default().into(); MAX_MATRIX_SIZE];
     let mut large = (capacity > small.len()).then(|| vec![Complex64::default().into(); capacity]);
     let result = large.as_deref_mut().unwrap_or(&mut small);
-    let status = with_program_options(options, |inputs| {
+    let status = with_program_options(options, bounded_classical_window, |inputs| {
         // SAFETY: The caller borrows the module, the marshaller keeps all
         // buffers live for this call, and the outputs are writable.
         unsafe {

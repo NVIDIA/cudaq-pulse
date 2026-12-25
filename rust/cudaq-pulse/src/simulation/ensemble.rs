@@ -8,8 +8,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use super::{Complex64, CpuProgramOptions, DensityResult, ExpectationStop, MeasurementStop};
-use crate::{Argument, CompileError, CompiledKernel, Error, Scheduled, gpu::GpuRuntime};
+use super::{
+    ClassicalHandler, Complex64, CpuProgramOptions, DensityResult, ExpectationStop, MeasurementStop,
+};
+use crate::{Argument, CompileError, CompiledKernel, Error, Module, Scheduled, gpu::GpuRuntime};
 
 const NEGLIGIBLE: f64 = 1e-14;
 
@@ -67,6 +69,8 @@ pub struct SimOptions<'a> {
     pub expectations: &'a [(i64, &'a [Complex64])],
     /// Assignment errors applied after projection, by physical carrier.
     pub readout_assignments: &'a [ReadoutAssignment<'a>],
+    /// Callbacks for bounded classical calls on a fixed CPU schedule.
+    pub handlers: &'a [ClassicalHandler<'a>],
 }
 
 /// One readout occurrence in a retained loop or in the root of the program.
@@ -116,6 +120,17 @@ impl Branch {
     /// The projected levels before assignment errors, in measurement order.
     pub fn true_levels(&self) -> &[i64] {
         &self.true_levels
+    }
+
+    /// Answers recorded for the given callable, in execution order.
+    pub fn answers<'a>(
+        &'a self,
+        function: &'a str,
+    ) -> impl Iterator<Item = &'a [crate::wire::Value]> {
+        self.calls
+            .iter()
+            .filter(move |call| call.function == function)
+            .map(|call| call.answer.as_slice())
     }
 }
 
@@ -378,6 +393,8 @@ struct Path {
     entries: Vec<Vec<i64>>,
     true_levels: Vec<i64>,
     state: Arc<DensityResult>,
+    module: Option<Arc<Module>>,
+    calls: Vec<CallRecord>,
     time: f64,
     probability: f64,
     shots: usize,
@@ -676,7 +693,11 @@ fn evolve(
             ..options.program
         };
         let state = match options.backend {
-            SimulationBackend::Cpu => program.propagate_cpu(&settings)?,
+            SimulationBackend::Cpu => path
+                .module
+                .as_deref()
+                .unwrap_or_else(|| program.simulation_module())
+                .propagate_cpu_window(&settings, !options.handlers.is_empty())?,
             SimulationBackend::Gpu(runtime) => program.propagate_gpu(runtime, &settings)?,
         };
         if state.dimension != path.state.dimension {
@@ -734,6 +755,19 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     }
     if options.dt_ns.is_some() && options.program.steps != 0 {
         return Err(invalid("choose dt_ns or a fixed step count"));
+    }
+    let mut handlers = BTreeMap::new();
+    for handler in options.handlers {
+        if handler.function.is_empty()
+            || handlers.insert(handler.function, handler.handle).is_some()
+        {
+            return Err(invalid(
+                "classical handler names must be unique and nonempty",
+            ));
+        }
+    }
+    if !handlers.is_empty() && matches!(options.backend, SimulationBackend::Gpu(_)) {
+        return Err(invalid("classical host callbacks require CPU simulation"));
     }
     let assignments = assignment_tables(options.readout_assignments)?;
     let thermal = options.program.thermal_populations;
@@ -843,6 +877,11 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .then_with(|| (a.readouts_before, a.number).cmp(&(b.readouts_before, b.number)))
     });
     let has_expectations = !operators.is_empty();
+    if has_expectations && !handlers.is_empty() {
+        return Err(invalid(
+            "classical host callbacks cannot be combined with expectations",
+        ));
+    }
     operators.retain(|op| op.time <= times[1]);
     let sampled = options.branches == BranchCoverage::Sampled;
     let shots = options.shots_count.unwrap_or_default();
@@ -866,6 +905,8 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         entries: Vec::new(),
         true_levels: Vec::new(),
         state: Arc::new(DensityResult { dimension, density }),
+        module: None,
+        calls: Vec::new(),
         time: times[0],
         probability: 1.0,
         shots,
@@ -874,10 +915,51 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     }];
     while let Some(mut path) = pending.pop() {
         let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
-        let measurement = program
-            .simulation_module()
+        let module = path
+            .module
+            .as_deref()
+            .unwrap_or_else(|| program.simulation_module());
+        let measurement = module
             .next_measurement(&entries)?
             .filter(|stop| stop.measurement.end_ns <= times[1]);
+        let next_call = if handlers.is_empty() {
+            None
+        } else {
+            module.next_classical_call(&entries)?
+        };
+        if let Some(call) = next_call.filter(|call| {
+            call.start_ns <= times[1]
+                && measurement
+                    .as_ref()
+                    .is_none_or(|stop| call.start_ns < stop.measurement.end_ns)
+        }) {
+            if call.start_ns < path.time {
+                return Err(invalid(
+                    "classical call starts before its simulation interval",
+                ));
+            }
+            let handler = handlers.get(call.function.as_str()).ok_or_else(|| {
+                invalid(format!(
+                    "classical function {:?} has no handler",
+                    call.function
+                ))
+            })?;
+            evolve(program, options, &mut path, call.start_ns)?;
+            let answer = handler(&call.arguments)?;
+            let values = call.answer(&answer)?;
+            let module = path
+                .module
+                .as_deref()
+                .unwrap_or_else(|| program.simulation_module());
+            path.module = Some(Arc::new(module.bind_classical_call(call.index, &values)?));
+            path.calls.push(CallRecord {
+                function: call.function,
+                arguments: call.arguments,
+                answer,
+            });
+            pending.push(path);
+            continue;
+        }
         while let Some(op) = operators.get(path.next_expectation) {
             if measurement
                 .as_ref()
@@ -944,6 +1026,8 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                 entries,
                 true_levels,
                 state: Arc::clone(&projected[outcome.actual].1),
+                module: path.module.clone(),
+                calls: path.calls.clone(),
                 time: path.time,
                 probability,
                 shots: counts[index],
@@ -986,7 +1070,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             levels,
             true_levels,
             probability: path.probability,
-            calls: Vec::new(),
+            calls: path.calls,
             values: path.values,
             state: path.state,
         });

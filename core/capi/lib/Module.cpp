@@ -4,6 +4,7 @@
 #include "cudaq-pulse-c/module.h"
 #include "cudaq-pulse-c/export.h"
 #include "cudaq-pulse-c/schema.h"
+#include "cudaq-pulse-c/simulate.h"
 
 #include "CheckedArithmetic.h"
 #include "Contexts.h"
@@ -17,6 +18,7 @@
 #include "Packed.h"
 #include "PassPipeline.h"
 #include "Schedule.h"
+#include "SimulationStops.h"
 #include "Status.h"
 #include "cudaq-pulse/Dialect/Pulse/CouplingLineType.h"
 
@@ -613,6 +615,22 @@ cqp_status cqp_module_bind(cqp_module module, const double *values,
     result =
         derivedModule(handle, bindModuleValues(*handle.decoded.module,
                                                {span.data(), span.size()}));
+  });
+}
+
+cqp_status cqp_module_bind_classical_call(cqp_module module, int64_t index,
+                                          cqp_span_f64 values,
+                                          cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    const auto numbers =
+        inputSpan(values.data, values.size, "classical answers");
+    std::lock_guard guard(handle.mutex);
+    result = derivedModule(
+        handle, bindSimulationClassicalCall(*handle.decoded.module, index,
+                                            {numbers.data(), numbers.size()}));
   });
 }
 
