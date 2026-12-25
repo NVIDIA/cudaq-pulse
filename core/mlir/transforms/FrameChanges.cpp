@@ -828,14 +828,30 @@ public:
     // loop's first round taken off where that one makes it elsewhere. At
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
+    // A change of a tone a loop hands on is found from where the run of
+    // changes it is in begins, once (beforeChanges): each change kept.
+    if (depth && !valueChosen(change))
+      bare.try_emplace(change->getResult(0),
+                       beforeChanges(change->getOperand(0)));
     if (depth && !opensRounds && !outcomes.delayed() && retimes(change) &&
         (!chosenHere(change) || inArmOnly(change)) &&
-        (!time || unknownBefore(change) || (line && !freeAt(line))))
+        (!time || unknownBefore(change) || (line && !freeAt(line)))) {
+      // Right after a change placed so, with the same line, and the changes
+      // between made with it: made with it too, as carriedPlace would find.
+      if (std::optional<Time> with = withCarried(change, line)) {
+        finish(change, std::move(*with), nullptr, opener, depth);
+        pulledTo.insert(change);
+        carriedLines[change] = line;
+        return;
+      }
       if (std::optional<Time> carried = carriedPlace(change, line, depth)) {
         finish(change, std::move(*carried), nullptr, opener, depth);
         pullBack(change);
+        if (!chosenHere(change))
+          carriedLines[change] = line;
         return;
       }
+    }
     if (time) {
       source = sourceOf(change->getOperand(0));
       // Free after a change made once its value is in: that change, in
@@ -3127,11 +3143,8 @@ private:
     // where the line reaches them, which carriedPlace takes too.
     mlir::Value back = beforeChanges(
         loop.getBody()->getTerminator()->getOperand(index), argument);
-    // The change being placed, last in the round with only such changes
-    // before it on the tone: the round hands the tone on where it came in.
-    if (placing && back.getDefiningOp() == placing &&
-        beforeChanges(placing->getOperand(0), argument) == argument)
-      back = argument;
+    if (placing)
+      back = handedOn(back, argument);
     if (back == argument) {
       first->periods.resize(depth, 0);
       return first;
@@ -3155,6 +3168,71 @@ private:
     }
     after->periods.resize(depth, 0);
     return after;
+  }
+
+  /// Where `change`, whose value is not chosen, is made where the change
+  /// before it on its tone in its block is, placed by carriedPlace with the
+  /// same line, the changes between made there too: no pulse
+  /// is between, so carriedPlace would find that time again. None else.
+  std::optional<Time> withCarried(mlir::Operation *change, mlir::Value line) {
+    if (chosenHere(change))
+      return std::nullopt;
+    llvm::SmallVector<mlir::Operation *, 8> between;
+    mlir::Value tone = change->getOperand(0);
+    while (true) {
+      mlir::Operation *def = tone.getDefiningOp();
+      if (!def || def->getBlock() != change->getBlock() ||
+          !isFrameChange(def) || !pulse::hasStart(def))
+        return std::nullopt;
+      if (auto found = carriedLines.find(def); found != carriedLines.end()) {
+        if (found->second != line)
+          return std::nullopt;
+        Time at = timeOf(def, 0);
+        for (mlir::Operation *made : between) {
+          Time other = timeOf(made, 0);
+          if (other.base != at.base || other.periods != at.periods)
+            return std::nullopt;
+        }
+        return at;
+      }
+      // Between, only changes that do not retime: each is walked over once,
+      // by the change after it that retimes.
+      if (valueChosen(def) || retimes(def))
+        return std::nullopt;
+      between.push_back(def);
+      tone = def->getOperand(0);
+    }
+  }
+
+  /// `value`, found by beforeChanges back to `stop`, further back while
+  /// carriedPlace looks: through the change being placed, where only such
+  /// changes are before it in the round, and through a loop whose rounds
+  /// hand the tone on so, the change placed among them. Not kept: the change
+  /// placed is another each time.
+  mlir::Value handedOn(mlir::Value value, mlir::Value stop) {
+    while (value != stop) {
+      mlir::Operation *def = value.getDefiningOp();
+      if (!def)
+        break;
+      if (def == placing) {
+        mlir::Value before = beforeChanges(placing->getOperand(0), stop);
+        if (before != stop)
+          break;
+        value = before;
+      } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def);
+                 loop && loop->isAncestor(placing)) {
+        unsigned index = mlir::cast<mlir::OpResult>(value).getResultNumber();
+        mlir::Value inside = loop.getRegionIterArgs()[index];
+        mlir::Value yielded = beforeChanges(
+            loop.getBody()->getTerminator()->getOperand(index), inside);
+        if (handedOn(yielded, inside) != inside)
+          break;
+        value = beforeChanges(loop.getInitArgs()[index], stop);
+      } else {
+        break;
+      }
+    }
+    return value;
   }
 
   /// `tone` back through the tone changes made where it is free, which
@@ -4532,6 +4610,9 @@ private:
   llvm::DenseMap<std::pair<mlir::Operation *, unsigned>, bool> alone;
   /// The changes pullBack has pulled the changes before back to.
   llvm::SmallPtrSet<mlir::Operation *, 8> pulledTo;
+  /// The changes whose value is not chosen placed where carriedPlace
+  /// finds, by the line each was placed with.
+  llvm::DenseMap<mlir::Operation *, mlir::Value> carriedLines;
   /// While carriedPlace looks, the values read from changes not placed yet
   /// (freeAt), and whether the value being found is one.
   llvm::DenseSet<mlir::Value> tainted;
