@@ -261,6 +261,16 @@ impl Scheduled {
             .export_with_schedule(options, self.schedule_policy)
     }
 
+    /// Write canonical controller /1 bytes, with each loop iteration listed.
+    pub fn export_v1(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        controller: Option<usize>,
+    ) -> Result<Vec<u8>, Error> {
+        self.module
+            .export_flat_with_schedule(options, self.schedule_policy, controller)
+    }
+
     #[doc = include_str!("python_links/compiler/Scheduled/mlir.md")]
     pub fn mlir(&self, level: IrLevel) -> Result<String, Error> {
         self.module.print(level)

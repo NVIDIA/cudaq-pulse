@@ -16,6 +16,10 @@ namespace cudaq_pulse::controller_export {
 Value fromModule(mlir::ModuleOp module, bool runtime, Value metadata,
                  std::optional<SampleRatio> rate, uint8_t refusedTones);
 
+/// Build the /1 event stream of a concrete scheduled module, expanding loops.
+Value flatFromModule(mlir::ModuleOp module, bool runtime, Value metadata,
+                     std::optional<SampleRatio> rate, uint8_t refusedTones);
+
 /// Finish the controller /2 data for a rolled walk and resolved target
 /// metadata. The caller checks target capabilities and controller sharing.
 inline Value assemble(CompactProgram body,

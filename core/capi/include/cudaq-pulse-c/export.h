@@ -26,6 +26,14 @@ typedef struct {
 #define CQP_EXPORT_REFUSE_RUNTIME_FREQUENCY 1U
 #define CQP_EXPORT_REFUSE_RUNTIME_PHASE 2U
 
+/* Write canonical controller /1 JSON, expanding every loop iteration.
+ * A controller index of -1 leaves the selection implicit. Free the output
+ * with cqp_buffer_free. */
+CQP_API cqp_status cqp_export_controller_v1(cqp_module module,
+                                            const cqp_export_options *options,
+                                            int64_t controller_index,
+                                            cqp_buffer *out);
+
 /* Write canonical controller /2 JSON from a concrete scheduled module.
  * If line_places is provided, it receives the native int64 line places in
  * walk order. Inputs are borrowed for the call. Free both output buffers

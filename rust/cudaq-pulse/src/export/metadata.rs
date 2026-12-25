@@ -151,6 +151,45 @@ pub(crate) fn finish(
     Ok(text.into_bytes())
 }
 
+pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let Some(target) = options.target else {
+        return Ok(bytes.to_vec());
+    };
+    let own = controller(target)?;
+    let control = target.export_control_system();
+    let links = items(&control["links"]);
+    if own.is_none() && links.is_empty() {
+        return Ok(bytes.to_vec());
+    }
+    if needs_places(options) {
+        return Err(Error::InvalidExport(
+            "format /1 cannot yet select physical lines shared by carriers",
+        ));
+    }
+    let mut program: Value =
+        serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
+            operation: "export_v1",
+            reason: "the native writer returned invalid controller JSON",
+        })?;
+    if let Some(own) = own {
+        if let Some(reference) = control["reference_clock_ghz"].as_f64() {
+            program["reference_clock_ghz"] = json!(reference);
+        }
+        let mut limits = controller_limits(own)?;
+        if limits
+            .get("processors")
+            .is_none_or(|value| items(value).is_empty())
+        {
+            limits.remove("processors");
+        }
+        program["limits"] = Value::Object(limits);
+    }
+    annotate_links(&mut program, links);
+    let mut text = String::with_capacity(bytes.len());
+    write_json(&program, &mut text);
+    Ok(text.into_bytes())
+}
+
 fn controller_limits(own: &Value) -> Result<Map<String, Value>, Error> {
     let mut limits = own["limits"]
         .as_object()

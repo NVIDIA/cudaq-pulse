@@ -36,6 +36,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -142,6 +143,26 @@ controller_export::Value::Array exportSegments(mlir::ModuleOp module) {
     }
   }
   return segments;
+}
+
+controller_export::Value
+exportMetadata(mlir::ModuleOp module, const char *systemName,
+               const char *schedule, controller_export::Value sampleRate,
+               std::span<const double> depletion, bool compact) {
+  using controller_export::Value;
+  Value metadata = Value::Object{
+      {"quantum_system", Value(systemName)},
+      {"clock_ghz", Value(pulse::clockGHz(module))},
+      {"sample_rate_ghz", std::move(sampleRate)},
+      {"schedule", Value(schedule)},
+      {"segments", exportSegments(module)},
+      {"calls", Value::Array{}},
+      {"links", Value::Object{}},
+      {"manifest", Value::Object{{"format", "cudaq-pulse.call-manifest/1"},
+                                 {"functions", Value::Array{}}}},
+      {compact ? "controller" : "limits", Value{}}};
+  controller_export::addClassicalData(module, metadata, depletion);
+  return metadata;
 }
 
 cqp_module derivedModule(cqp_module_s &source,
@@ -401,6 +422,100 @@ cqp_status cqp_module_check_program_limits(cqp_module module,
   });
 }
 
+cqp_status cqp_export_controller_v1(cqp_module module,
+                                    const cqp_export_options *options,
+                                    int64_t controller_index, cqp_buffer *out) {
+  using namespace controller_export;
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = {};
+    auto &handle = require(module, "module");
+    const auto &input = require(options, "options");
+    if (input.size < sizeof(input))
+      throw capi::AbiError(
+          "cqp_export_options is smaller than this ABI requires");
+    const auto *systemName = &require(input.quantum_system, "quantum_system");
+    const auto *schedule = &require(input.schedule, "schedule");
+    auto qudits = inputSpan(input.qudits.data, input.qudits.size, "qudits");
+    auto drive =
+        inputSpan(input.drive_frequencies_hz.data,
+                  input.drive_frequencies_hz.size, "drive_frequencies_hz");
+    auto readout =
+        inputSpan(input.readout_frequencies_hz.data,
+                  input.readout_frequencies_hz.size, "readout_frequencies_hz");
+    auto depletion =
+        inputSpan(input.readout_depletion_ns.data,
+                  input.readout_depletion_ns.size, "readout_depletion_ns");
+    std::lock_guard guard(handle.mutex);
+    auto ir = *handle.decoded.module;
+    if (auto fn = ir.lookupSymbol<mlir::func::FuncOp>("main");
+        !fn || fn.getNumArguments())
+      throw InvalidValue(
+          "format /1 takes a scheduled module with concrete arguments");
+    if (pulse::holdsCouplingLine(ir))
+      throw cudaq_pulse::Unsupported(
+          "this program holds a coupling line, which is not exported");
+    auto control = pulse::controlSystemOf(ir);
+    size_t count = control ? control.getControllers().size() : 0;
+    if (controller_index < -1 ||
+        (controller_index >= 0 &&
+         static_cast<uint64_t>(controller_index) >= std::max<size_t>(1, count)))
+      throw InvalidValue("controller index is outside the control system");
+    if (count > 1)
+      throw cudaq_pulse::Unsupported("format /1 requires one controller");
+    if (control && (llvm::any_of(control.getControllers(),
+                                 [](auto row) {
+                                   return row.getClockRatioNumerator() !=
+                                          row.getClockRatioDenominator();
+                                 }) ||
+                    llvm::any_of(control.getLines(), [](auto row) {
+                      return row.getFineCycles() != 0 ||
+                             row.getDelayCycles() != 0;
+                    })))
+      throw cudaq_pulse::Unsupported(
+          "format /1 requires the program clock without line delays");
+    const double clock = pulse::clockGHz(ir);
+    std::optional<SampleRatio> rate;
+    if (input.sample) {
+      if (!(input.sample_rate_ghz > 0) || !std::isfinite(input.sample_rate_ghz))
+        throw InvalidValue("sample_rate_ghz must be positive and finite");
+      const double ratio = input.sample_rate_ghz / clock;
+      const double rounded = std::round(ratio);
+      if (rounded < 1 || rounded >= 0x1p63 || std::abs(ratio - rounded) > 1e-9)
+        throw InvalidValue(
+            "sample_rate_ghz must be a whole multiple of the clock");
+      rate = SampleRatio{static_cast<int64_t>(rounded), 1};
+    }
+    auto metadata = exportMetadata(
+        ir, systemName, schedule, rate ? Value(input.sample_rate_ghz) : Value(),
+        depletion, false);
+    auto program =
+        flatFromModule(ir, handle.decoded.runTime, std::move(metadata), rate,
+                       input.refused_tone_capabilities);
+    std::set<int64_t> used;
+    for (auto &line : std::get<Value::Array>(program.find("lines")->data)) {
+      const auto qudit = std::get<int64_t>(line.find("qudit")->data);
+      const auto &role = std::get<std::string>(line.find("role")->data);
+      const auto frequencies = role == "drive" ? drive : readout;
+      if (qudit < 0 || static_cast<size_t>(qudit) >= frequencies.size())
+        throw InvalidValue(
+            "native frequency table does not cover a program line");
+      line.set("native_frequency_hz",
+               Value(frequencies[static_cast<size_t>(qudit)]));
+      used.insert(qudit);
+    }
+    Value::Array carriers;
+    if (qudits.empty())
+      for (auto qudit : used)
+        carriers.emplace_back(qudit);
+    else
+      for (auto qudit : qudits)
+        carriers.emplace_back(qudit);
+    program.set("qudits", std::move(carriers));
+    giveBuffer(canonicalJson(program), result);
+  });
+}
+
 cqp_status cqp_export_controller_v2(cqp_module module,
                                     const cqp_export_options *options,
                                     cqp_buffer *out, cqp_buffer *line_places) {
@@ -456,18 +571,9 @@ cqp_status cqp_export_controller_v2(cqp_module module,
     const auto rate = input.sample
                           ? exportSampleRatio(input.sample_rate_ghz, clock)
                           : std::nullopt;
-    Value metadata = Value::Object{
-        {"quantum_system", Value(systemName)},
-        {"clock_ghz", Value(clock)},
-        {"sample_rate_ghz", Value(rate ? input.sample_rate_ghz : clock)},
-        {"schedule", Value(schedule)},
-        {"segments", exportSegments(ir)},
-        {"calls", Value::Array{}},
-        {"links", Value::Object{}},
-        {"manifest", Value::Object{{"format", "cudaq-pulse.call-manifest/1"},
-                                   {"functions", Value::Array{}}}},
-        {"controller", Value{}}};
-    addClassicalData(ir, metadata, depletion);
+    auto metadata = exportMetadata(ir, systemName, schedule,
+                                   Value(rate ? input.sample_rate_ghz : clock),
+                                   depletion, true);
     auto program = fromModule(ir, handle.decoded.runTime, std::move(metadata),
                               rate, input.refused_tone_capabilities);
     std::vector<int64_t> used;

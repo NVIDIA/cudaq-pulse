@@ -5498,7 +5498,7 @@ public:
       nb::gil_scoped_release release;
       std::lock_guard<std::recursive_mutex> guard(*lock_);
       body =
-          CompactEvents<ControllerWalk, ControllerWaveforms>(*walked, waveforms)
+          ExportEvents<ControllerWalk, ControllerWaveforms>(*walked, waveforms)
               .build(lines, slots);
       unknown = std::move(body.firstUnknown);
       const auto rate =

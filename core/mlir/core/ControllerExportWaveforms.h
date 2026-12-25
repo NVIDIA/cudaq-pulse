@@ -13,6 +13,9 @@
 namespace cudaq_pulse::controller_export {
 
 Value waveformTree(std::span<const ControllerWaveformNode> nodes);
+/// Format /1's overall amplitude and runtime values in the waveform tree.
+Value waveformAmplitude(const Value &tree);
+void attachWaveformRuntime(Value &tree, const Value::Array &runtime);
 
 std::string waveformParameterName(std::string_view name, size_t count,
                                   int64_t operand);

@@ -257,6 +257,51 @@ std::optional<double> parameter(const Value &node, std::string_view name) {
   return value ? number(*value) : std::nullopt;
 }
 
+// Match the reference writer's complex arithmetic through scale and neg.
+std::optional<std::pair<double, double>> amplitude(const Value &node) {
+  if (std::holds_alternative<std::monostate>(node.data))
+    return std::nullopt;
+  const auto &shape = stringField(node, "shape");
+  if (shape == "neg" || shape == "scale") {
+    const auto &children = arrayOrEmpty(node, "of");
+    if (children.empty())
+      return std::nullopt;
+    auto inner = amplitude(children.front());
+    if (!inner)
+      return std::nullopt;
+    auto [re, im] = *inner;
+    if (shape == "neg")
+      return std::pair(-re, -im);
+    auto scale = parameter(node, "factor");
+    if (!scale)
+      return std::nullopt;
+    return std::pair(re * *scale - im * 0.0, re * 0.0 + im * *scale);
+  }
+  if (shape == "custom_samples") {
+    const auto &samples = arrayOrEmpty(node, "samples");
+    if (samples.empty())
+      return std::nullopt;
+    auto peak = number(samples.front());
+    for (const auto &sample : samples) {
+      auto value = number(sample);
+      if (value && peak && std::abs(*value) > std::abs(*peak))
+        peak = value;
+    }
+    if (peak)
+      return std::pair(*peak, 0.0);
+    return std::nullopt;
+  }
+  const auto *info = findShape(shape);
+  if (!info || info->envelope == 0)
+    return std::nullopt;
+  auto re = parameter(node, "amplitude");
+  auto im = shape == "square" ? parameter(node, "amplitude_imag")
+                              : std::optional(0.0);
+  if (!re || !im)
+    return std::nullopt;
+  return std::pair(*re, *im);
+}
+
 class Sampler {
 public:
   Sampler(int64_t duration, size_t count, double rate)
@@ -384,7 +429,7 @@ void played(Array &events, Visit &visit) {
   }
 }
 
-void applyRuntime(Value &tree, const Value::Array &runtime) {
+void applyRuntime(Value &tree, const Value::Array &runtime, bool compact) {
   for (const auto &item : runtime) {
     auto *node = &tree;
     for (const auto &step : arrayOrEmpty(item, "path")) {
@@ -393,7 +438,7 @@ void applyRuntime(Value &tree, const Value::Array &runtime) {
     }
     for (const auto &[name, expression] : objectOrEmpty(item, "params")) {
       auto *params = node->find("params");
-      if (params && params->find(name)) {
+      if (compact && params && params->find(name)) {
         params->set(name, expression);
       } else {
         auto *values = node->find("runtime");
@@ -411,6 +456,17 @@ void applyRuntime(Value &tree, const Value::Array &runtime) {
 
 Value waveformTree(std::span<const ControllerWaveformNode> nodes) {
   return nodes.empty() ? Value() : treeAt(nodes, nodes.size() - 1);
+}
+
+Value waveformAmplitude(const Value &tree) {
+  if (auto value = amplitude(tree))
+    return Value::Object{{"re", Value(value->first)},
+                         {"im", Value(value->second)}};
+  return {};
+}
+
+void attachWaveformRuntime(Value &tree, const Value::Array &runtime) {
+  applyRuntime(tree, runtime, false);
 }
 
 std::string waveformParameterName(std::string_view name, size_t count,
@@ -474,7 +530,7 @@ void WaveformTable::inlineRuntimeOperands(Value::Array &events) {
     if (const auto *runtime = event.find("runtime")) {
       auto tree = entries.at(id).tree;
       if (!std::holds_alternative<std::monostate>(tree.data))
-        applyRuntime(tree, std::get<Value::Array>(runtime->data));
+        applyRuntime(tree, std::get<Value::Array>(runtime->data), true);
       auto &fields = std::get<Value::Object>(event.data);
       std::erase_if(fields,
                     [](const auto &field) { return field.first == "runtime"; });

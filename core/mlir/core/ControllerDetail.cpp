@@ -431,6 +431,17 @@ std::string checkPulseMemory(mlir::ModuleOp module, bool runtime,
   return PulseMemoryCount(walk, limits).violation();
 }
 
+void requireKnownTones(const controller_export::ExportedEvents &body,
+                       uint8_t refusedTones) {
+  for (size_t capability = 0; capability < body.firstUnknown.size();
+       ++capability)
+    if ((refusedTones & (1U << capability)) && body.firstUnknown[capability])
+      throw controller_export::Unsupported(
+          capability == 0
+              ? "the controller cannot set tone frequencies at runtime"
+              : "the controller cannot set tone phases at runtime");
+}
+
 controller_export::Value
 exportV2(mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
          std::optional<controller_export::SampleRatio> rate,
@@ -505,16 +516,9 @@ exportV2(mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
 
   try {
     auto body =
-        CompactEvents<ControllerWalk, ControllerWaveforms>(*walk, waveforms)
+        ExportEvents<ControllerWalk, ControllerWaveforms>(*walk, waveforms)
             .build(lines, {});
-    for (size_t capability = 0; capability < body.firstUnknown.size();
-         ++capability) {
-      if ((refusedTones & (1U << capability)) && body.firstUnknown[capability])
-        throw cudaq_pulse::Unsupported(
-            capability == 0
-                ? "the controller cannot set tone frequencies at runtime"
-                : "the controller cannot set tone phases at runtime");
-    }
+    requireKnownTones(body, refusedTones);
     return assemble(std::move(body), lines, std::move(metadata), rate);
   } catch (const controller_export::Unsupported &error) {
     throw cudaq_pulse::Unsupported(error.what());
@@ -560,6 +564,60 @@ ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
 std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
                                        const PulseMemorySpec &limits);
 } // namespace coupled_controller
+
+controller_export::Value controller_export::flatFromModule(
+    mlir::ModuleOp module, bool runtime, Value metadata,
+    std::optional<SampleRatio> rate, uint8_t refusedTones) {
+  if (holdsProbe(module))
+    throw cudaq_pulse::Unsupported(
+        "format /1 does not carry acquisition windows");
+  if (module->hasAttr("pulse.moves"))
+    throw cudaq_pulse::Unsupported("format /1 does not carry qudit moves");
+
+  ControllerWalk walk(module, ControllerWalk::Walk::Every);
+  walk.runTime = runtime;
+  walk.splitLoops = true;
+  walk.persistent = pulse::persistentFrames(module);
+  walk.recordLimit = ControllerEventWalk::kMaxEvents;
+  if (classical::declaresClassicalCalls(module)) {
+    walk.segments.emplace(module);
+    walk.followSegments();
+  }
+  std::vector<ControllerLine> lines;
+  ControllerWaveforms waveforms;
+  try {
+    walkControllerRecords(module, walk, lines, &waveforms);
+    if (module->hasAttr(pulse::kTransitionTonesAttr))
+      for (const auto &[root, state] : walk.frames)
+        if (root && root->hasAttr(pulse::kTransitionAttr))
+          throw cudaq_pulse::Unsupported(
+              "format /1 cannot identify the carrier of this transition tone");
+    auto body =
+        ExportEvents<ControllerWalk, ControllerWaveforms>(walk, waveforms)
+            .buildFlat(lines, rate);
+    requireKnownTones(body, refusedTones);
+    Value::Array channels;
+    channels.reserve(lines.size());
+    for (const auto &[role, qudit] : lines)
+      channels.emplace_back(
+          Value::Object{{"line", Value(static_cast<int64_t>(channels.size()))},
+                        {"role", role},
+                        {"qudit", Value(qudit)}});
+    metadata.set("format", "cudaq-pulse.controller/1");
+    metadata.set("lines", std::move(channels));
+    metadata.set("events", std::move(body.events));
+    if (!body.finalFrames.empty())
+      metadata.set("frame_state", std::move(body.finalFrames));
+    if (!std::get<Value::Object>(body.runtimeTones.data).empty())
+      metadata.set("runtime_tones", std::move(body.runtimeTones));
+    return metadata;
+  } catch (const ControllerWalk::TooLong &) {
+    throw cudaq_pulse::Unsupported(
+        "format /1 expands loops past the controller event limit");
+  } catch (const controller_export::Unsupported &error) {
+    throw cudaq_pulse::Unsupported(error.what());
+  }
+}
 
 controller_export::Value
 controller_export::fromModule(mlir::ModuleOp module, bool runtime,

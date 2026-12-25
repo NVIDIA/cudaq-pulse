@@ -323,6 +323,39 @@ unsafe impl Send for Module {}
 // requires exclusive ownership after every borrowed call has completed.
 unsafe impl Sync for Module {}
 
+fn controller_export_input(
+    options: &crate::export::ExportOptions<'_>,
+    system: &std::ffi::CStr,
+    schedule: &std::ffi::CStr,
+) -> sys::cqp_export_options {
+    let drive = options.drive_frequencies_hz;
+    let readout = options.readout_frequencies_hz;
+    sys::cqp_export_options {
+        size: mem::size_of::<sys::cqp_export_options>(),
+        quantum_system: system.as_ptr(),
+        schedule: schedule.as_ptr(),
+        qudits: sys::cqp_span_i64 {
+            data: options.qudits.as_ptr(),
+            size: options.qudits.len(),
+        },
+        drive_frequencies_hz: sys::cqp_span_f64 {
+            data: drive.as_ptr(),
+            size: drive.len(),
+        },
+        readout_frequencies_hz: sys::cqp_span_f64 {
+            data: readout.as_ptr(),
+            size: readout.len(),
+        },
+        readout_depletion_ns: sys::cqp_span_f64 {
+            data: options.readout_depletion_ns.as_ptr(),
+            size: options.readout_depletion_ns.len(),
+        },
+        sample: u8::from(options.sample_rate_ghz.is_some()),
+        sample_rate_ghz: options.sample_rate_ghz.unwrap_or_default(),
+        refused_tone_capabilities: crate::export::metadata::refused_tone_capabilities(options),
+    }
+}
+
 impl Module {
     /// Write the scheduled module as canonical controller /2 bytes.
     pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
@@ -338,32 +371,7 @@ impl Module {
         metadata::qualify(options)?;
         let system = c_string(options.quantum_system, "quantum system")?;
         let schedule = c_string(schedule, "schedule policy")?;
-        let drive = options.drive_frequencies_hz;
-        let readout = options.readout_frequencies_hz;
-        let native = sys::cqp_export_options {
-            size: mem::size_of::<sys::cqp_export_options>(),
-            quantum_system: system.as_ptr(),
-            schedule: schedule.as_ptr(),
-            qudits: sys::cqp_span_i64 {
-                data: options.qudits.as_ptr(),
-                size: options.qudits.len(),
-            },
-            drive_frequencies_hz: sys::cqp_span_f64 {
-                data: drive.as_ptr(),
-                size: drive.len(),
-            },
-            readout_frequencies_hz: sys::cqp_span_f64 {
-                data: readout.as_ptr(),
-                size: readout.len(),
-            },
-            readout_depletion_ns: sys::cqp_span_f64 {
-                data: options.readout_depletion_ns.as_ptr(),
-                size: options.readout_depletion_ns.len(),
-            },
-            sample: u8::from(options.sample_rate_ghz.is_some()),
-            sample_rate_ghz: options.sample_rate_ghz.unwrap_or_default(),
-            refused_tone_capabilities: metadata::refused_tone_capabilities(options),
-        };
+        let native = controller_export_input(options, &system, &schedule);
         let mut out = Buffer(sys::cqp_buffer {
             data: ptr::null(),
             size: 0,
@@ -388,6 +396,42 @@ impl Module {
             .map(|value| i64::from_ne_bytes(value.try_into().expect("native line place width")))
             .collect::<Vec<_>>();
         metadata::finish(options, out.bytes()?, &places)
+    }
+
+    /// Write every event occurrence as canonical controller /1 bytes.
+    pub fn export_v1(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        controller: Option<usize>,
+    ) -> Result<Vec<u8>, Error> {
+        self.export_flat_with_schedule(options, options.schedule.as_str(), controller)
+    }
+
+    pub(crate) fn export_flat_with_schedule(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        schedule: &str,
+        controller: Option<usize>,
+    ) -> Result<Vec<u8>, Error> {
+        use crate::export::metadata;
+        let system = c_string(options.quantum_system, "quantum system")?;
+        let schedule = c_string(schedule, "schedule policy")?;
+        let native = controller_export_input(options, &system, &schedule);
+        let selector = match controller {
+            Some(index) => i64::try_from(index)
+                .map_err(|_| Error::InvalidExport("controller index is too large"))?,
+            None => -1,
+        };
+        let mut out = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        // SAFETY: The borrowed module, strings and input slices are live
+        // through the call, which initializes the output buffer.
+        check_status(unsafe {
+            sys::cqp_export_controller_v1(self.raw.as_ptr(), &native, selector, &mut out.0)
+        })?;
+        metadata::finish_flat(options, out.bytes()?)
     }
 
     /// Acquire a context and build a module from the supplied packed words.

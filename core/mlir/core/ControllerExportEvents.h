@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <stdexcept>
 #include <type_traits>
 
@@ -22,12 +23,15 @@ struct UnknownTone {
   std::optional<int64_t> start;
 };
 
-struct CompactProgram {
+struct ExportedEvents {
   Value::Array events;
-  WaveformTable waveforms;
   Value::Array finalFrames;
   Value runtimeTones = Value::Object{};
   std::array<std::optional<UnknownTone>, 2> firstUnknown;
+};
+
+struct CompactProgram : ExportedEvents {
+  WaveformTable waveforms;
 };
 
 class Unsupported : public std::runtime_error {
@@ -59,10 +63,10 @@ inline Value expressionNumber(double value) {
   return Value(value);
 }
 
-/// Read compact export events from the existing rolled walk. This template
-/// lets the already-locked binding reuse its walk and its cached loop choice.
+/// Read controller events from an already-locked native walk. The binding
+/// can reuse the walk and its cached loop choice for compact exports.
 template <typename Walk, typename Waveforms>
-class CompactEvents {
+class ExportEvents {
   using Record = typename std::remove_cvref_t<
       decltype(std::declval<Walk>().result)>::value_type;
   using Expression = typename Walk::Expression;
@@ -72,7 +76,7 @@ class CompactEvents {
   using Operands = std::vector<std::tuple<int64_t, int64_t, int32_t>>;
 
 public:
-  CompactEvents(Walk &walk, const Waveforms &waveforms)
+  ExportEvents(Walk &walk, const Waveforms &waveforms)
       : walk(walk), waveforms(waveforms), made(waveforms.distinct.size()) {}
 
   CompactProgram build(const std::vector<ControllerLine> &lines,
@@ -80,6 +84,59 @@ public:
     size_t at = 0;
     out.events = range(at, walk.result.size());
     out.waveforms.inlineRuntimeOperands(out.events);
+    finishFrames(out, lines, slots);
+    return std::move(out);
+  }
+
+  ExportedEvents buildFlat(const std::vector<ControllerLine> &lines,
+                           std::optional<SampleRatio> rate) {
+    flat = true;
+    flatWaveforms.resize(waveforms.distinct.size());
+    ExportedEvents flatProgram;
+    flatProgram.events.reserve(walk.result.size());
+    for (size_t i = 0; i < walk.result.size(); ++i) {
+      const auto &record = walk.result[i];
+      auto event = flatRecord(record, i);
+      details(record, event);
+      if (record.known >= 0)
+        runtime(record, walk.known[record.known], event);
+      if (rate && record.played() && record.duration) {
+        const auto &tree = *event.find("waveform");
+        if (!std::holds_alternative<std::monostate>(tree.data)) {
+          auto key =
+              std::pair(waveforms.of.lookup(record.op), *record.duration);
+          try {
+            if (record.known >= 0 &&
+                !walk.known[record.known].waveform.empty()) {
+              event.set("samples",
+                        sampleWaveform(tree, *record.duration, *rate));
+            } else {
+              auto found = flatSamples.find(key);
+              if (found == flatSamples.end())
+                found =
+                    flatSamples
+                        .try_emplace(
+                            key, sampleWaveform(tree, *record.duration, *rate))
+                        .first;
+              event.set("samples", found->second);
+            }
+          } catch (const std::invalid_argument &error) {
+            throw std::invalid_argument("event " + std::to_string(i) + " (" +
+                                        record.kind + "): " + error.what());
+          }
+        }
+      }
+      flatProgram.events.push_back(std::move(event));
+    }
+    flatProgram.firstUnknown = std::move(out.firstUnknown);
+    finishFrames(flatProgram, lines, {});
+    return flatProgram;
+  }
+
+private:
+  void finishFrames(ExportedEvents &program,
+                    const std::vector<ControllerLine> &lines,
+                    std::span<const int64_t> slots) {
     if (walk.persistent) {
       int64_t end = 0;
       for (const auto &item : walk.result)
@@ -94,7 +151,7 @@ public:
           item.set("frequency_hz", numberOrNull(final.frequencyHz));
           item.set("phase_rad", numberOrNull(final.phase));
         }
-        out.finalFrames.push_back(std::move(item));
+        program.finalFrames.push_back(std::move(item));
       }
     }
     if (!walk.toneIds.empty()) {
@@ -117,13 +174,11 @@ public:
                             {"reset_frequency_hz",
                              Value::Array{slot + (drive ? ".f01" : ".f_ro")}}});
         }
-        out.runtimeTones.set(std::to_string(ordinal), std::move(item));
+        program.runtimeTones.set(std::to_string(ordinal), std::move(item));
       }
     }
-    return std::move(out);
   }
 
-private:
   Value leaf(int32_t index, const std::vector<int64_t> *readouts,
              const std::vector<int64_t> *answers) const {
     const Expression &value = walk.expressions[index];
@@ -214,9 +269,9 @@ private:
          all) {
       Value item = Value::Object{
           {"branch", Value(branch)}, {"arm", Value(arm != 0)}, {"test", test}};
-      if (!readouts.empty())
+      if (flat || !readouts.empty())
         item.set("readouts", integers(readouts));
-      if (!answers.empty())
+      if (flat || !answers.empty())
         item.set("answers", integers(answers));
       if (answer >= 0)
         item.set("result", Value(answer));
@@ -239,7 +294,7 @@ private:
                         {"op", update.op.str()},
                         {"start_cycles", optionalInteger(update.start)},
                         {"value", expression(update.value)}};
-      if (!update.conditions.empty())
+      if (flat || !update.conditions.empty())
         item.set("conditions", conditions(update.conditions));
       out.push_back(std::move(item));
     }
@@ -247,6 +302,11 @@ private:
   }
 
   void frame(const Record &record, Value &event) const {
+    if (flat) {
+      event.set("frequency_hz", numberOrNull(record.frequency));
+      event.set("phase_rad", numberOrNull(record.phase));
+      return;
+    }
     Value tone = Value::Object{{"frequency_hz", numberOrNull(record.frequency)},
                                {"phase_rad", numberOrNull(record.phase)}};
     if (!record.steps.empty()) {
@@ -289,7 +349,10 @@ private:
       Value::Array path, resolved;
       paths(nodes, static_cast<int64_t>(nodes.size()) - 1, path, resolved,
             operands);
-      event.set("runtime", std::move(resolved));
+      if (flat)
+        attachWaveformRuntime(*event.find("waveform"), resolved);
+      else
+        event.set("runtime", std::move(resolved));
     }
     if (known.tone >= 0) {
       event.set("tone", Value(known.tone));
@@ -299,9 +362,9 @@ private:
     }
     if (known.length >= 0) {
       event.set("length", expression(known.length));
-      if (known.minCycles)
+      if (flat || known.minCycles)
         event.set("min_cycles", optionalInteger(known.minCycles));
-      if (known.maxCycles)
+      if (flat || known.maxCycles)
         event.set("max_cycles", optionalInteger(known.maxCycles));
     }
     if (known.operands) {
@@ -311,6 +374,24 @@ private:
         terms.push_back(expression(operand));
       event.set("operands", std::move(terms));
     }
+  }
+
+  Value flatRecord(const Record &record, size_t index) const {
+    std::string_view kind = record.kind;
+    bool sync = kind == "sync";
+    bool call = kind == "submit" || kind == "answer";
+    bool noLine = sync || (kind == "frame_update" && record.line < 0);
+    return Value::Object{
+        {"index", Value(static_cast<int64_t>(index))},
+        {"kind", record.kind},
+        {"line", noLine ? Value() : Value(record.line)},
+        {"qudit", sync ? Value() : Value(call ? -1 : record.qudit)},
+        {"start_cycles", optionalInteger(record.start)},
+        {"duration_cycles", optionalInteger(record.duration)},
+        {"end_cycles", optionalInteger(record.stop())},
+        {"iteration", integers(record.iteration)},
+        {"segment", Value(record.start ? record.segment : 0)},
+        {"conditions", conditions(record.conditions)}};
   }
 
   Value common(const Record &record) const {
@@ -352,12 +433,24 @@ private:
     const std::string_view kind = record.kind;
     if (record.played()) {
       if (kind != "drive" && kind != "readout")
-        throw Unsupported("format /2 cannot export a probe's acquisitions");
+        throw Unsupported(
+            "controller export cannot carry a probe's acquisitions");
       const auto index = waveforms.of.lookup(record.op);
-      auto &id = made.at(index);
-      if (!id)
-        id = out.waveforms.add(waveforms.distinct[index]);
-      event.set("waveform", Value(*id));
+      if (flat) {
+        auto &shape = flatWaveforms.at(index);
+        if (!shape) {
+          auto tree = waveformTree(waveforms.distinct[index]);
+          auto amplitude = waveformAmplitude(tree);
+          shape.emplace(std::move(tree), std::move(amplitude));
+        }
+        event.set("waveform", shape->first);
+        event.set("amplitude", shape->second);
+      } else {
+        auto &id = made.at(index);
+        if (!id)
+          id = out.waveforms.add(waveforms.distinct[index]);
+        event.set("waveform", Value(*id));
+      }
       frame(record, event);
       if (!out.firstUnknown[0] && std::isnan(record.frequency))
         out.firstUnknown[0] =
@@ -380,8 +473,8 @@ private:
         event.set("measurements", integers(record.refs));
       } else {
         event.set("wait", record.mode);
-        if (!std::isnan(record.timeout))
-          event.set("timeout_ns", Value(record.timeout));
+        if (flat || !std::isnan(record.timeout))
+          event.set("timeout_ns", numberOrNull(record.timeout));
       }
     }
   }
@@ -411,6 +504,9 @@ private:
   const Waveforms &waveforms;
   std::vector<std::optional<int64_t>> made;
   CompactProgram out;
+  bool flat = false;
+  std::vector<std::optional<std::pair<Value, Value>>> flatWaveforms;
+  std::map<std::pair<int64_t, int64_t>, Value> flatSamples;
 };
 
 } // namespace cudaq_pulse::controller_export
