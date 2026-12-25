@@ -800,6 +800,9 @@ public:
   /// What chosenIn would find, known from a walk made anyway
   /// (LinesAtChanges::anyChosen).
   void knowChosen(bool any) { anyChosen = any; }
+  /// The line of each change's tone where it is made, for the changes
+  /// carriedPlace finds not placed yet.
+  void knowLines(const LinesAtChanges *at) { linesAt = at; }
 
   /// Places `change`, made where `line` (null if none) is the version of
   /// its tone's line, in the segment `opener` (null in the first) opens.
@@ -3579,6 +3582,49 @@ private:
   /// Where crossed notes its loops; none outside loopsAnswersCross.
   llvm::SmallVectorImpl<pulse::AnswerCrossing> *crossings = nullptr;
 
+  /// The lines of the changes' tones (knowLines); null where not known.
+  const LinesAtChanges *linesAt = nullptr;
+
+  /// Where `change`, made once its value is in and not placed yet while
+  /// carriedPlace looks, will be made, as place makes it: where its tone
+  /// is free, its line is free and its value is in, the latest of the three
+  /// in each round. None where one of them is not known.
+  std::optional<Time> chosenLands(mlir::Operation *change) {
+    size_t depth = pulse::enclosingLoops(change).size();
+    std::optional<Time> at = freeAt(change->getOperand(0));
+    if (!at)
+      return std::nullopt;
+    at->periods.resize(depth, 0);
+    llvm::SmallVector<std::optional<int64_t>, 2> trips;
+    for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
+      trips.push_back(pulse::constantTripCount(loop));
+    // The later of two in every round, where one is.
+    auto laterOf = [&](const Time &a, const Time &b) {
+      if (notBeforeIn(a, b, trips))
+        return a;
+      if (notBeforeIn(b, a, trips))
+        return b;
+      return inEveryRound(a, b, trips);
+    };
+    mlir::Value line = linesAt ? linesAt->at(change) : mlir::Value();
+    if (line) {
+      std::optional<Time> reached = freeAt(line);
+      if (!reached)
+        return std::nullopt;
+      reached->periods.resize(depth, 0);
+      at = laterOf(*at, *reached);
+    }
+    if (chosenHere(change)) {
+      mlir::Operation *readout = nullptr;
+      std::optional<Time> known = measured(change, line, depth, readout);
+      if (!known)
+        return std::nullopt;
+      known->periods.resize(depth, 0);
+      at = laterOf(*at, *known);
+    }
+    return at;
+  }
+
   /// Whether `change`'s value is not one known before the program runs.
   static bool valueChosenBy(mlir::Operation *change) {
     if (change->getNumOperands() < 2)
@@ -4194,8 +4240,10 @@ private:
       // made where its tone is free hands it on free where it came in.
       if (placing && !placedBefore(def, placing)) {
         taintedNow = true;
-        if (def == placing || valueChosen(def))
+        if (def == placing)
           return std::nullopt;
+        if (valueChosen(def))
+          return chosenLands(def);
         // A change after the one placed, on the same tone: the tone is
         // handed on through that one, which holds no time yet. Found from
         // where the run of changes began (beforeChanges, found once a
@@ -4846,6 +4894,7 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
               segments = classical::declaresClassicalCalls(module);
             lines.emplace(function, *segments, &FramePlacement::hasChosenValue);
             placement.knowChosen(lines->anyChosen);
+            placement.knowLines(&*lines);
           }
           placement.place(op, lines->at(op), lines->opener(op),
                           lines->inOpeningLoop(op));
@@ -5044,6 +5093,7 @@ pulse::loopsAnswersCross(mlir::Operation *op, int64_t latency) {
   LinesAtChanges lines(function, classical::declaresClassicalCalls(module),
                        &FramePlacement::hasChosenValue);
   placement.knowChosen(lines.anyChosen);
+  placement.knowLines(&lines);
   // The changes are placed as pulse-frame-changes places them, then given
   // back what they held: that pass places them once the schedule stands.
   llvm::SmallVector<std::pair<mlir::Operation *, mlir::DictionaryAttr>> held;
