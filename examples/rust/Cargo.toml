@@ -134,6 +134,12 @@ test = true
 harness = false
 
 [[example]]
+name = "neutral_atom_transition_carriers"
+path = "neutral_atom/transition_carriers.rs"
+test = true
+harness = false
+
+[[example]]
 name = "transmon_surface17_multiplexed_readout"
 path = "transmon/transmon_surface17_multiplexed_readout.rs"
 test = true

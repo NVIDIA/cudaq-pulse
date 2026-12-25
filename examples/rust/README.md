@@ -35,6 +35,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`transmon_surface17_multiplexed_readout`](transmon/transmon_surface17_multiplexed_readout.rs) | One feedline, four tone slots, and /2 export |
 | [`transmon_surface17_surface_code_cycle`](transmon/transmon_surface17_surface_code_cycle.rs) | Eight CZ slots and six calibrated single-qubit layers |
 | [`neutral_atom_drive_line_slew`](neutral_atom/drive_line_slew.rs) | Compare a square and Gaussian envelope against an optical drive slew limit |
+| [`neutral_atom_transition_carriers`](neutral_atom/transition_carriers.rs) | Select an independent carrier for each qutrit transition and compare CPU populations with Python |
 
 Each example checks its timing or operator count against the Python program.
 Run the full suite with Cargo.
