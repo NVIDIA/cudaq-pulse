@@ -95,3 +95,9 @@ name = "transmon_surface17_surface_code_cycle"
 path = "transmon/transmon_surface17_surface_code_cycle.rs"
 test = true
 harness = false
+
+[[example]]
+name = "transmon_surface17_flux_cz_call"
+path = "transmon/transmon_surface17_flux_cz_call.rs"
+test = true
+harness = false

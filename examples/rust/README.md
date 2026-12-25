@@ -28,6 +28,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`18_per_kernel_schedules`](18_per_kernel_schedules.rs) | Grouped ASAP and ALAP schedules beside flattened ALAP |
 | [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |
 | [`transmon_surface17_rabi`](transmon/transmon_surface17_rabi.rs) | Published D5 calibration and operator lowering |
+| [`transmon_surface17_flux_cz_call`](transmon/transmon_surface17_flux_cz_call.rs) | Compile the authored and shipped flux CZ and compare their schedules |
 | [`transmon_surface17_surface_code_cycle`](transmon/transmon_surface17_surface_code_cycle.rs) | Eight CZ slots and six calibrated single-qubit layers |
 
 Each example checks its timing or operator count against the Python program.
