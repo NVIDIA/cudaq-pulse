@@ -227,6 +227,10 @@ RELATED: dict[str, Entry] = {
         "start": None,
         "see": ["architecture/pipeline", "architecture/mlir_passes"],
     },
+    "architecture/compile_targets": {
+        "start": None,
+        "see": ["architecture/pipeline", "user_guide/quantum_systems"],
+    },
     # The dialect reference pages, which the build generates.
     "architecture/dialects/pulse": {
         "start": None,
