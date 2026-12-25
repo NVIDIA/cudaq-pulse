@@ -11,11 +11,13 @@ use crate::{
 use super::{Complex64, Measurement, SimulationResult, ensemble::Sampler};
 
 mod callback;
+mod receiver;
 mod relaxation;
 mod result;
 
+pub use callback::IqCallbackModel;
 pub(super) use callback::{CallbackPoint, DrawnIq};
-pub use callback::{IqCallbackModel, IqReceiver};
+pub use receiver::{IqAmplifier, IqReceiver};
 use relaxation::History;
 pub use relaxation::IqRelaxation;
 pub use result::IqTrace;
@@ -30,7 +32,7 @@ pub struct IqResonator {
     pub linewidth_hz: f64,
     /// Steady-state photon number for unit drive amplitude at the midpoint.
     pub photons_at_unit_amplitude: f64,
-    /// Measurement efficiency, between zero and one.
+    /// Measurement efficiency for the vacuum-noise model, between zero and one.
     pub efficiency: f64,
 }
 
@@ -39,7 +41,7 @@ pub type SquareIqModel = IqResonator;
 
 /// Select a readout window and describe its receiver.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct IqWindow {
+pub struct IqWindow<'a> {
     /// Index of the measurement in the simulation result.
     pub measurement: usize,
     /// Resonator frequency in Hz. Omit it to drive at the resonator frequency.
@@ -48,6 +50,10 @@ pub struct IqWindow {
     pub phase_rad: f64,
     /// Delay between the resonator and receiver in nanoseconds.
     pub delay_ns: f64,
+    /// Power loss from the resonator to the receiver, in decibels.
+    pub loss_db: f64,
+    /// Amplifier stages in signal order. A populated chain gives IQ in its output units.
+    pub amplifiers: &'a [IqAmplifier],
     /// A regular readout's integration length in cycles. Defaults to the pulse length.
     /// An acquisition takes its length from its weights.
     pub integration_cycles: Option<i64>,
@@ -62,6 +68,7 @@ pub struct ReadoutIq {
     weight_power: f64,
     cavities: Vec<Cavity>,
     receiver: Complex64,
+    noise_voltage: f64,
     responses: Vec<Response>,
     histories: Vec<History>,
     points: Vec<Complex64>,
@@ -93,12 +100,12 @@ impl IqResonator {
     /// The drive and weights must be supported by [`sample_waveform`]. Every
     /// shot must reach the selected measurement. Without a relaxation model,
     /// each shot holds its measured level throughout the window. The resonator
-    /// starts empty and the receiver adds vacuum noise.
+    /// starts empty. An amplifier chain adds power gain and its own noise.
     pub fn sample_window(
         &self,
         program: &Scheduled,
         result: &SimulationResult,
-        window: &IqWindow,
+        window: &IqWindow<'_>,
         seed: u64,
     ) -> Result<ReadoutIq, Error> {
         self.sample_with_detail(&program.detail()?, result, window, seed, false)
@@ -108,7 +115,7 @@ impl IqResonator {
         &self,
         detail: &Detail,
         result: &SimulationResult,
-        window: &IqWindow,
+        window: &IqWindow<'_>,
         seed: u64,
         square: bool,
     ) -> Result<ReadoutIq, Error> {
@@ -116,7 +123,16 @@ impl IqResonator {
             .measurements
             .get(window.measurement)
             .ok_or_else(|| invalid("IQ measurement index is out of range"))?;
-        let signal = Signal::new(detail, measurement, window, square)?;
+        let settings = IqReceiver {
+            resonator_frequency_hz: window.resonator_frequency_hz,
+            phase_rad: window.phase_rad,
+            delay_ns: window.delay_ns,
+            loss_db: window.loss_db,
+            amplifiers: window.amplifiers,
+            integration_cycles: window.integration_cycles,
+            relaxation: window.relaxation,
+        };
+        let signal = Signal::new(detail, measurement, &settings, square)?;
         let mode = result
             .qudits
             .iter()
@@ -139,7 +155,7 @@ impl IqResonator {
                     .ok_or_else(|| invalid("a shot has no valid readout level"))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let (cavities, receiver) = self.cavities(&signal, level_count)?;
+        let (cavities, receiver, noise_voltage) = self.cavities(&signal, level_count, &settings)?;
         let histories = match window.relaxation {
             Some(relaxation) => relaxation.histories(
                 result,
@@ -160,7 +176,7 @@ impl IqResonator {
             return Err(invalid("readout response is outside the finite range"));
         }
         let weight_power = signal.weight_power()?;
-        let noise_scale = (weight_power / signal.weights.len() as f64).sqrt();
+        let noise_scale = noise_voltage * (weight_power / signal.weights.len() as f64).sqrt();
         let mut random = Sampler(seed ^ 0xa41c_8f87_b8b1_67ec);
         let points = histories
             .iter()
@@ -179,6 +195,7 @@ impl IqResonator {
             weight_power,
             cavities,
             receiver,
+            noise_voltage,
             responses,
             histories,
             points,
@@ -189,7 +206,8 @@ impl IqResonator {
         &self,
         signal: &Signal,
         level_count: usize,
-    ) -> Result<(Vec<Cavity>, Complex64), Error> {
+        settings: &IqReceiver<'_>,
+    ) -> Result<(Vec<Cavity>, Complex64, f64), Error> {
         let kappa = TAU * self.linewidth_hz * 1e-9;
         let chi = TAU * self.dispersive_shift_hz * 1e-9;
         if !(kappa.is_finite()
@@ -202,14 +220,15 @@ impl IqResonator {
             return Err(invalid("invalid readout resonator parameters"));
         }
         let epsilon = self.photons_at_unit_amplitude.sqrt() * (kappa / 2.0).hypot(chi);
-        let receiver = scale(signal.rotation, (self.efficiency * kappa).sqrt());
+        let gain = settings.gain(self.efficiency, signal.frequency_hz)?;
+        let receiver = scale(signal.rotation, (gain.signal_power * kappa).sqrt());
         let cavities = (0..level_count)
             .map(|level| {
                 let detuning = (2.0 * level as f64 - 1.0) * chi - signal.detuning;
                 Cavity::new(epsilon, kappa / 2.0, detuning, signal.dt_ns)
             })
             .collect();
-        Ok((cavities, receiver))
+        Ok((cavities, receiver, gain.noise_voltage))
     }
 }
 
@@ -250,6 +269,7 @@ impl ReadoutIq {
             response,
             self.points[shot],
             self.weight_power,
+            self.noise_voltage,
             Sampler(seed),
         ))
     }
@@ -263,6 +283,7 @@ struct Signal {
     offset: i64,
     acquisition: bool,
     dt_ns: f64,
+    frequency_hz: Option<f64>,
     detuning: f64,
     rotation: Complex64,
 }
@@ -271,7 +292,7 @@ impl Signal {
     fn new(
         detail: &Detail,
         measurement: &Measurement,
-        window: &IqWindow,
+        receiver: &IqReceiver<'_>,
         square: bool,
     ) -> Result<Self, Error> {
         let dt_ns = 1.0 / detail.clock_ghz;
@@ -290,7 +311,7 @@ impl Signal {
                 && matches(pulse.start_cycles, pulse.duration_cycles)
         });
         let (pulse, offset, weights, acquisition) = if let Some(pulse) = regular {
-            let cycles = window
+            let cycles = receiver
                 .integration_cycles
                 .or(pulse.duration_cycles)
                 .ok_or_else(|| invalid("readout has no integration length"))?;
@@ -301,7 +322,7 @@ impl Signal {
                 false,
             )
         } else {
-            if square || window.integration_cycles.is_some() {
+            if square || receiver.integration_cycles.is_some() {
                 return Err(invalid("the regular readout is absent from the schedule"));
             }
             let acquisition = detail
@@ -329,13 +350,6 @@ impl Signal {
             )
         };
         let envelope = envelope(detail, pulse, square)?;
-        let receiver = IqReceiver {
-            resonator_frequency_hz: window.resonator_frequency_hz,
-            phase_rad: window.phase_rad,
-            delay_ns: window.delay_ns,
-            integration_cycles: window.integration_cycles,
-            relaxation: window.relaxation,
-        };
         Self::with_receiver(
             envelope,
             weights,
@@ -343,7 +357,7 @@ impl Signal {
             acquisition,
             dt_ns,
             pulse.frequency_hz,
-            &receiver,
+            receiver,
         )
     }
 
@@ -354,7 +368,7 @@ impl Signal {
         acquisition: bool,
         dt_ns: f64,
         tone: Option<f64>,
-        receiver: &IqReceiver,
+        receiver: &IqReceiver<'_>,
     ) -> Result<Self, Error> {
         if !(receiver.phase_rad.is_finite()
             && receiver.delay_ns.is_finite()
@@ -390,6 +404,7 @@ impl Signal {
             offset,
             acquisition,
             dt_ns,
+            frequency_hz: receiver.resonator_frequency_hz.or(tone),
             detuning,
             rotation: Complex64::new(cos, sin),
         })
@@ -439,12 +454,13 @@ impl Signal {
         response: &Response,
         point: Complex64,
         power: f64,
+        noise_voltage: f64,
         mut random: Sampler,
     ) -> Vec<Complex64> {
         if power == 0.0 {
             return response.means.clone();
         }
-        let noise_scale = 1.0 / self.dt_ns.sqrt();
+        let noise_scale = noise_voltage / self.dt_ns.sqrt();
         let mut trace = response
             .means
             .iter()

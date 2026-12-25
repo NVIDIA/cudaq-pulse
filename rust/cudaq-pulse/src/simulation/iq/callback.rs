@@ -6,34 +6,19 @@ use std::sync::Arc;
 use crate::ReadoutSignal;
 
 use super::{
-    Cavity, Complex64, Error, History, IqRelaxation, IqResonator, Response, Sampler, Signal, add,
-    cycle_count, invalid, relaxation::Ladder, scale, vacuum,
+    Cavity, Complex64, Error, History, IqReceiver, IqRelaxation, IqResonator, Response, Sampler,
+    Signal, add, cycle_count, invalid, relaxation::Ladder, scale, vacuum,
 };
-
-/// Receiver settings for dispersive readout IQ.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct IqReceiver {
-    /// Resonator frequency in Hz. The default is the initial readout tone.
-    pub resonator_frequency_hz: Option<f64>,
-    /// Receiver phase in radians.
-    pub phase_rad: f64,
-    /// Delay from resonator to receiver in nanoseconds.
-    pub delay_ns: f64,
-    /// Regular readout integration length in cycles. The default is its pulse length.
-    pub integration_cycles: Option<i64>,
-    /// Optional relaxation of the measured qudit.
-    pub relaxation: Option<IqRelaxation>,
-}
 
 /// Dispersive IQ model for one carrier in simulation results and callbacks.
 #[derive(Clone, Copy, Debug)]
-pub struct IqCallbackModel {
+pub struct IqCallbackModel<'a> {
     /// Physical carrier ID.
     pub qudit: i64,
     /// Resonator and measurement efficiency.
     pub resonator: IqResonator,
     /// Receiver and optional relaxation settings.
-    pub receiver: IqReceiver,
+    pub receiver: IqReceiver<'a>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -55,6 +40,7 @@ pub(super) struct PreparedIq {
     fixed: Vec<Response>,
     weight_power: f64,
     noise_scale: f64,
+    noise_voltage: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,7 +49,7 @@ pub(in crate::simulation) struct DrawnIq {
     history: History,
 }
 
-impl IqCallbackModel {
+impl IqCallbackModel<'_> {
     pub(in crate::simulation) fn point(
         &self,
         readout: &ReadoutSignal,
@@ -123,7 +109,8 @@ impl IqCallbackModel {
             readout.frequency_hz,
             &receiver,
         )?;
-        let (resonator, gain) = self.resonator.cavities(&signal, levels)?;
+        let (resonator, gain, noise_voltage) =
+            self.resonator.cavities(&signal, levels, &receiver)?;
         let fixed: Vec<_> = (0..levels)
             .map(|level| signal.response(&resonator, gain, &History::fixed(level)))
             .collect();
@@ -133,7 +120,7 @@ impl IqCallbackModel {
             return Err(invalid("readout response is outside the finite range"));
         }
         let weight_power = signal.weight_power()?;
-        let noise_scale = (weight_power / signal.weights.len() as f64).sqrt();
+        let noise_scale = noise_voltage * (weight_power / signal.weights.len() as f64).sqrt();
         Ok(PreparedIq {
             duration,
             relaxation: receiver.relaxation,
@@ -144,6 +131,7 @@ impl IqCallbackModel {
             fixed,
             weight_power,
             noise_scale,
+            noise_voltage,
         })
     }
 }
@@ -210,9 +198,13 @@ impl CallbackPoint {
             &model.fixed[draw.history.level]
         };
         super::IqTrace {
-            samples: model
-                .signal
-                .trace(response, draw.point, model.weight_power, random),
+            samples: model.signal.trace(
+                response,
+                draw.point,
+                model.weight_power,
+                model.noise_voltage,
+                random,
+            ),
             weights: &model.signal.weights,
             dt_ns: model.signal.dt_ns,
         }

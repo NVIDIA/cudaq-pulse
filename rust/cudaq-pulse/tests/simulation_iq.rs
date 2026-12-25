@@ -6,8 +6,8 @@ use std::f64::consts::FRAC_1_SQRT_2;
 use cudaq_pulse::{
     CompileOptions, Kernel, Target, compile,
     simulation::{
-        BranchCoverage, Complex64, CpuProgramOptions, IqCallbackModel, IqReceiver, IqRelaxation,
-        IqResonator, IqWindow, SimOptions, simulate,
+        BranchCoverage, Complex64, CpuProgramOptions, IqAmplifier, IqCallbackModel, IqReceiver,
+        IqRelaxation, IqResonator, IqWindow, SimOptions, simulate,
     },
 };
 use serde::Deserialize;
@@ -562,5 +562,136 @@ fn result_iq_keeps_skipped_windows_and_postselected_rows() {
         }
         assert!((32..96).contains(&kept_shot));
         assert_eq!(kept_shot, kept.iq().unwrap().len());
+    }
+}
+
+#[derive(Deserialize)]
+struct AmplifiedReference {
+    shots: usize,
+    cycles: usize,
+    frequency_hz: f64,
+    cases: Vec<AmplifiedCase>,
+}
+
+#[derive(Deserialize)]
+struct AmplifiedCase {
+    loss: f64,
+    efficiency: Option<f64>,
+    stages: Vec<(f64, f64)>,
+    grouped: [ByLevel; 2],
+}
+
+#[test]
+fn receiver_loss_and_amplifiers_match_python_points_and_traces() {
+    let reference: AmplifiedReference =
+        serde_json::from_str(include_str!("../../../tests/parity/amplified_iq.json")).unwrap();
+    let target = Target::from_json(include_bytes!(
+        "../../../docs/rust/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let kernel = Kernel::new("amplified_readout", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut line = builder.readout_line(&qudit)?;
+        builder.set_frequency(line.tone(), reference.frequency_hz)?;
+        let envelope = builder.square(400, 0.05)?;
+        builder.readout(&mut line, envelope)?;
+        Ok(())
+    })
+    .unwrap();
+    let program = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    for case in reference.cases {
+        let stages: Vec<_> = case
+            .stages
+            .iter()
+            .map(|&(gain_db, noise_temperature_k)| IqAmplifier {
+                gain_db,
+                noise_temperature_k,
+            })
+            .collect();
+        let resonator = IqResonator {
+            dispersive_shift_hz: -2.0e6,
+            linewidth_hz: 6.3e6,
+            photons_at_unit_amplitude: 1600.0,
+            efficiency: case.efficiency.unwrap_or(0.5),
+        };
+        let model = IqCallbackModel {
+            qudit: 0,
+            resonator,
+            receiver: IqReceiver {
+                resonator_frequency_hz: Some(reference.frequency_hz),
+                loss_db: case.loss,
+                amplifiers: &stages,
+                ..Default::default()
+            },
+        };
+        let result = simulate(
+            &program,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    level_counts: &[2],
+                    ..Default::default()
+                },
+                initial_state_vector: Some(&[Complex64::new(FRAC_1_SQRT_2, 0.0); 2]),
+                shots_count: Some(reference.shots),
+                seed: Some(83),
+                iq: true,
+                iq_callbacks: &[model],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let window = IqWindow {
+            resonator_frequency_hz: model.receiver.resonator_frequency_hz,
+            loss_db: case.loss,
+            amplifiers: &stages,
+            ..Default::default()
+        };
+        let standalone = resonator
+            .sample_window(&program, &result, &window, 83)
+            .unwrap();
+        let mut points: [Vec<_>; 2] = Default::default();
+        let mut standalone_points: [Vec<_>; 2] = Default::default();
+        let mut cycles = case
+            .grouped
+            .each_ref()
+            .map(|level| vec![Vec::new(); level.cycles.len()]);
+        for (shot, ((iq, trace), record)) in result
+            .iq()
+            .unwrap()
+            .iter()
+            .zip(result.iq_trace(0).unwrap())
+            .zip(result.true_records().unwrap())
+            .enumerate()
+        {
+            let point = iq[0].unwrap();
+            let trace = trace.unwrap();
+            assert_eq!(trace.samples.len(), reference.cycles);
+            let normalize = (trace.dt_ns / reference.cycles as f64).sqrt();
+            let i = trace.samples.iter().map(|value| value.real).sum::<f64>() * normalize;
+            let q = trace
+                .samples
+                .iter()
+                .map(|value| value.imaginary)
+                .sum::<f64>()
+                * normalize;
+            assert!((i - point.real).hypot(q - point.imaginary) < 1e-8);
+            let level = record[0] as usize;
+            points[level].push(point);
+            standalone_points[level].push(standalone.points()[shot]);
+            for (samples, at) in cycles[level].iter_mut().zip(&case.grouped[level].cycles) {
+                samples.push(trace.samples[at.cycle]);
+            }
+        }
+        for (level, group) in case.grouped.iter().enumerate() {
+            check_conditional_moments(&points[level], &group.points);
+            check_conditional_moments(&standalone_points[level], &group.points);
+            for (samples, at) in cycles[level].iter().zip(&group.cycles) {
+                check_conditional_moments(samples, &at.moments);
+            }
+        }
     }
 }

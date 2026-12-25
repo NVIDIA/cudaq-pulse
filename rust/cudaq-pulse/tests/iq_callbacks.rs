@@ -7,8 +7,8 @@ use cudaq_pulse::{
     ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType, CompileOptions, Kernel,
     Target, compile,
     simulation::{
-        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, IqCallbackModel,
-        IqResonator, ReadoutAssignment, SimOptions, simulate,
+        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, IqAmplifier,
+        IqCallbackModel, IqResonator, ReadoutAssignment, SimOptions, simulate,
     },
     wire::Value,
 };
@@ -36,7 +36,7 @@ fn target() -> Target {
     Target::from_json(data.to_string()).unwrap()
 }
 
-fn iq_model() -> IqCallbackModel {
+fn iq_model() -> IqCallbackModel<'static> {
     IqCallbackModel {
         qudit: 0,
         resonator: IqResonator {
@@ -312,6 +312,12 @@ fn timed_out_callbacks_keep_each_iq_argument() {
         seen.borrow_mut().push(pair.map(f32::to_bits));
         Ok(vec![Value::F64(vec![1.0])])
     };
+    let mut amplified = iq_model();
+    amplified.receiver.loss_db = 1.0;
+    amplified.receiver.amplifiers = &[IqAmplifier {
+        gain_db: 20.0,
+        noise_temperature_k: 0.3,
+    }];
     let options = SimOptions {
         program: CpuProgramOptions {
             modes: &[0],
@@ -325,7 +331,7 @@ fn timed_out_callbacks_keep_each_iq_argument() {
             function: "check",
             handle: &check,
         }],
-        iq_callbacks: &[iq_model()],
+        iq_callbacks: &[amplified],
         retain_callback_iq: true,
         iq: true,
         ..Default::default()

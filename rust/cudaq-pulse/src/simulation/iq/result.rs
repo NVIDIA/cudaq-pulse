@@ -36,7 +36,7 @@ impl IqSources {
     pub(in crate::simulation) fn point(
         &mut self,
         reading: &ReadoutSignal,
-        model: &IqCallbackModel,
+        model: &IqCallbackModel<'_>,
         clock: f64,
         level: usize,
         populations: &[f64],

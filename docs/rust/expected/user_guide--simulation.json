@@ -4,6 +4,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "amplified_iq": {
+      "gpu": false,
+      "print_comments": []
+    },
     "amplitude_sweep": {
       "abridged": false,
       "gpu": false,

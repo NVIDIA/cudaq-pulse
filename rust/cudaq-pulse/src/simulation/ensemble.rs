@@ -78,7 +78,7 @@ pub struct SimOptions<'a> {
     /// A bounded reply-driven wait can move pulses that have yet to start.
     pub handlers: &'a [ClassicalHandler<'a>],
     /// Dispersive readout models by carrier for IQ results and IQ-valued callbacks.
-    pub iq_callbacks: &'a [IqCallbackModel],
+    pub iq_callbacks: &'a [IqCallbackModel<'a>],
     /// Retain the sources for drawing IQ points and traces lazily from the result.
     /// Requires positive shots, per-carrier models, and a program without expectations.
     pub iq: bool,
@@ -883,7 +883,7 @@ fn prepare_call_points(
     module: &Module,
     path: &Path,
     call: &ClassicalIqCall,
-    models: &BTreeMap<i64, &IqCallbackModel>,
+    models: &BTreeMap<i64, &IqCallbackModel<'_>>,
     clock: f64,
 ) -> Result<Vec<CallPoint>, Error> {
     if call.iq_inputs.is_empty() {

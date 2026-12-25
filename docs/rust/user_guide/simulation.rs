@@ -6,8 +6,8 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, IrLevel, Kernel, NS, Param, Target, compile,
     simulation::{
-        Complex64, CpuProgramOptions, IqCallbackModel, IqRelaxation, IqResonator,
-        ReadoutAssignment, SimOptions, simulate, simulate_sweep,
+        Complex64, CpuProgramOptions, IqAmplifier, IqCallbackModel, IqReceiver, IqRelaxation,
+        IqResonator, ReadoutAssignment, SimOptions, simulate, simulate_sweep,
     },
 };
 use serde::Deserialize;
@@ -262,6 +262,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(relaxed.acceptance > 0.9);
     assert_eq!(trace.samples.len(), 1000);
     // [/docs:relaxing_qutrit_iq]
+
+    // [docs:amplified_iq]
+    docs_snippets::region("amplified_iq"); // docs:hide
+    let stages = [
+        IqAmplifier {
+            gain_db: 20.0,
+            noise_temperature_k: 0.3,
+        },
+        IqAmplifier {
+            gain_db: 40.0,
+            noise_temperature_k: 3.0,
+        },
+    ];
+    let amplified_model = IqCallbackModel {
+        receiver: IqReceiver {
+            resonator_frequency_hz: Some(6.7e9),
+            loss_db: 1.0,
+            amplifiers: &stages,
+            ..model.receiver
+        },
+        ..model
+    };
+    let amplified = simulate(
+        &scheduled,
+        &SimOptions {
+            iq_callbacks: &[amplified_model],
+            ..iq_options
+        },
+    )?;
+    let point = amplified.iq()?[0][0].expect("first readout");
+    let trace = amplified
+        .iq_trace(0)?
+        .next()
+        .flatten()
+        .expect("first trace");
+    let normalize = (trace.dt_ns / trace.samples.len() as f64).sqrt();
+    let integrated_i = trace.samples.iter().map(|sample| sample.real).sum::<f64>() * normalize;
+    assert!((integrated_i - point.real).abs() < 1e-8);
+    // [/docs:amplified_iq]
 
     // [docs:postselect]
     docs_snippets::region("postselect"); // docs:hide

@@ -667,6 +667,38 @@ measured level to examine the shots that relaxed to the ground level.
 .. rust-code:: user_guide/simulation.rs
    :region: relaxing_qutrit_iq
 
+Receiver loss attenuates the signal before it reaches the first amplifier.
+The stages are listed in signal order, with each stage's power gain and
+input-referred noise temperature. The integrated point and trace are in the
+chain's output units. The resonator frequency sets the conversion from
+noise temperature to photons.
+
+.. code-block:: python
+   :class: fragment
+
+   from cudaq_pulse.quantum_systems import Amplifier
+
+   amplified_readout = resonator.replace(
+       frequency_hz=6.7e9,
+       loss_db=1.0,
+       amplifiers=[
+           Amplifier(gain_db=20.0, noise_temperature_k=0.3),
+           Amplifier(gain_db=40.0, noise_temperature_k=3.0),
+       ],
+   )
+   qubit = read_qs.physical_qudits[0].replace(readout=amplified_readout)
+   amp_qs = read_qs.replace(qudits={0: qubit})
+   amplified = pulse.simulate(
+       active_reset.lower(amp_qs.qudits[0]), shots_count=2000, seed=11, iq=True
+   )
+   point = amplified.iq[0, 0]
+   trace = amplified.iq_trace(0)[0]
+   integrated_i = trace.real.sum(dtype="float64") / math.sqrt(len(trace) * amp_qs.clock_ghz)
+   assert math.isclose(integrated_i, point.real, abs_tol=0.001)
+
+.. rust-code:: user_guide/simulation.rs
+   :region: amplified_iq
+
 What is not modeled
 -------------------
 
