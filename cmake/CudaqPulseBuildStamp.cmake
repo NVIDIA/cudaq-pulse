@@ -7,7 +7,8 @@ file(GLOB_RECURSE _cudaq_pulse_native_sources CONFIGURE_DEPENDS
   "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/*.cpp"
   "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/*.h"
   "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/*.td"
-  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/include/cudaq-pulse/Packed/*.inc")
+  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/include/cudaq-pulse/Packed/*.inc"
+  "${CUDAQ_PULSE_SOURCE_DIR}/core/mlir/core/*.inc")
 set(_build_stamp_dir "${CUDAQ_PULSE_BINARY_DIR}/core/mlir/bindings")
 set(_build_stamp_sources "${_build_stamp_dir}/build_stamp_sources.txt")
 list(JOIN _cudaq_pulse_native_sources "\n" _build_stamp_list)

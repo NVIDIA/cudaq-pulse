@@ -33,7 +33,6 @@ nanobind_add_module(
   bindings.cpp
   bindingsCoupled.cpp
   "${CUDAQ_PULSE_BUILD_STAMP}"
-  DetectorLeases.cpp
   HoldWaits.cpp
   LengthInference.cpp
   Lines.cpp

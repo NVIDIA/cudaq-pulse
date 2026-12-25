@@ -13,8 +13,8 @@
 //
 //===----------------------------------------------------------------------===//
 
-#ifndef CUDAQ_PULSE_BINDINGS_DETECTORLEASES_H
-#define CUDAQ_PULSE_BINDINGS_DETECTORLEASES_H
+#ifndef CUDAQ_PULSE_CORE_DETECTORLEASES_H
+#define CUDAQ_PULSE_CORE_DETECTORLEASES_H
 
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include <cstddef>
@@ -80,4 +80,4 @@ void heldDetectors(const std::vector<DetectorReadout> &readouts,
 
 } // namespace cudaq_pulse
 
-#endif // CUDAQ_PULSE_BINDINGS_DETECTORLEASES_H
+#endif // CUDAQ_PULSE_CORE_DETECTORLEASES_H
