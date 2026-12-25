@@ -9,7 +9,7 @@
 namespace mlir {
 class ModuleOp;
 class Operation;
-}
+} // namespace mlir
 
 namespace cudaq_pulse::controller_export {
 
