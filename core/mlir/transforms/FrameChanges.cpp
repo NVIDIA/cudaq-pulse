@@ -3348,8 +3348,15 @@ private:
     // a coupling line), the first round would differ.
     if (!at || (pulse::kCoupled && !peeled.empty()))
       return std::nullopt;
+    // Compared over the rounds the loops make: a pulse after a loop inside
+    // comes after each of its rounds.
+    llvm::SmallVector<std::optional<int64_t>, 2> trips;
+    for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
+      trips.push_back(pulse::constantTripCount(loop));
+    if (trips.size() != depth)
+      return std::nullopt;
     std::optional<Time> next = nextPulse(change->getResult(0), depth);
-    if (next && !notBefore(*next, *at))
+    if (next && !notBeforeIn(*next, *at, trips))
       return std::nullopt;
     // A change in an arm is made once the outcome the arm waits for is in:
     // there only where that is no later than the time found, in every round.
@@ -3358,12 +3365,7 @@ private:
       std::optional<Time> known = measured(change, line, depth, readout);
       if (!known)
         return std::nullopt;
-      llvm::SmallVector<std::optional<int64_t>, 2> trips;
-      for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
-        trips.push_back(pulse::constantTripCount(loop));
       known->periods.resize(depth, 0);
-      if (trips.size() != depth)
-        return std::nullopt;
       // Where the outcome is in later in some round: made at the later of
       // the two in each, as the rounds written out make it.
       if (!notBeforeIn(*at, *known, trips)) {
@@ -3373,7 +3375,7 @@ private:
         } else {
           at = std::move(known);
         }
-        if (next && !notBefore(*next, *at))
+        if (next && !notBeforeIn(*next, *at, trips))
           return std::nullopt;
       }
     }
