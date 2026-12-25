@@ -1,0 +1,489 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Generated programs that leave loops at run time, against their rounds
+written out.
+
+Each seed makes a program of one or two loops left at a ``break`` on a
+readout (back to back, or one in a loop written out), with turns, retunes
+and phase and frequency sets of the lines' tones and of a second tone, before
+and after the break, before and after the loops, on lines the loops drive and
+lines they do not, for one or two controllers or a plain ``Controller()``.
+For every way out of the loops (each loop left in each of its rounds, or run
+out), the program with those rounds written out is the truth: every pulse it
+plays must be in ``detail()``, at the start and with the tone the records say
+for that way out (``Leave`` and ``Pulse``). The longest of them must be
+``timing.latest_end_cycles``, ``max_program_duration`` must refuse the
+program just below it and not at it, and a program whose ways out the
+controllers accept must not be refused. Programs with a coupling line are
+checked for their latest end and limits.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import random
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import cudaq_pulse as pulse
+import pytest
+from cudaq_pulse.compiler import Leave, Pulse
+
+QS = pulse.quantum_system("transmon_surface17")
+TRUTH = 100_000
+# Writes the outer loop of a nested shape out and keeps the inner one.
+NESTED = 40
+SEEDS = range(240)
+CHUNKS = 12
+
+_HEADER = """
+import cudaq_pulse as pulse
+from cudaq_pulse.ops import (
+    drive, get_drive_line, get_readout_line, readout, set_frequency, set_phase,
+    shift_frequency, shift_phase, sync,
+)
+"""
+_SETUP = """\
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    x0 = d0.get_calibration(pulse.gates.X)
+    ro0 = r0.get_calibration(pulse.gates.READOUT)
+    h1 = d1.get_calibration(pulse.gates.X90)
+    t12 = d0.tones[(1, 2)]
+"""
+_TONES = {"d0": "d0.tone", "d1": "d1.tone", "t12": "t12", "r0": "r0.tone"}
+_PULSES = {
+    "d0": "drive(d0, x0)",
+    "d1": "drive(d1, h1)",
+    "t12": "drive(d0, x0, tone=t12)",
+    "r0": "readout(r0, ro0)",
+}
+
+
+def _natives() -> dict[str, float]:
+    """The frequency each tone starts at, as the export gives it."""
+    scope: dict[str, Any] = {}
+    exec(  # noqa: S102 - this module's own source
+        _HEADER
+        + "def k(a, b):\n"
+        + _SETUP
+        + "    drive(d0, x0)\n    drive(d0, x0, tone=t12)\n    drive(d1, h1)\n"
+        + "    readout(r0, ro0)\n",
+        scope,
+    )
+    program = pulse.compile(pulse.kernel(scope["k"]), quantum_system=QS)
+    events = [e for e in program.lower(QS.qudits[0], QS.qudits[1]).detail().events]
+    found = [e.frequency_hz for e in events if isinstance(e, Pulse)]
+    return dict(zip(("d0", "t12", "d1", "r0"), found, strict=True))
+
+
+@dataclass
+class Shape:
+    """A generated program: its parts, and for each pulse it plays in
+    program order, the loop and round it is in and whether it comes after
+    the round's break (None for a pulse outside the loops)."""
+
+    seed: int
+    system: str
+    rounds: list[int]
+    nested: bool
+    test: list[str]
+    pre: list[str]
+    before: list[list[str]]
+    after: list[list[str]]
+    post: list[str]
+    final: list[str]
+    loop_lines: str
+    limit: bool = False
+    sources: dict[Any, str] = field(default_factory=dict)
+
+
+def _change(r: random.Random, tones: Sequence[str], natives: dict[str, float]) -> str:
+    tone = r.choice(tones)
+    kind = r.choice(("shift_phase", "shift_phase", "shift_frequency", "set_phase", "set_frequency"))
+    if kind == "shift_phase":
+        value = r.choice((0.3, -0.7, 1.1))
+    elif kind == "shift_frequency":
+        value = r.choice((1.0e6, -2.5e6, 3.0e6))
+    elif kind == "set_phase":
+        value = r.choice((0.4, 1.0))
+    else:
+        value = natives[tone] + r.choice((2.0e6, -1.0e6))
+    return f"{kind}({_TONES[tone]}, {value!r})"
+
+
+def shape(seed: int, natives: dict[str, float]) -> Shape:
+    r = random.Random(seed)
+    system = r.choice(("default", "one", "two", "plain"))
+    nested = system != "two" and r.random() < 0.12
+    loops = 1 if nested else r.choice((1, 1, 2))
+    rounds = [20] * 2 if nested else [r.choice((0, 1, 2, 3)) for _ in range(loops)]
+    # On two controllers a loop holds only the first qudit's lines, so that
+    # leaving it needs no outcome forwarded to the other controller.
+    inner = ("d0", "t12", "r0") if system == "two" else ("d0", "t12", "r0", "d1")
+    everywhere = ("d0", "t12", "r0", "d1")
+
+    def changes(pool: Sequence[str], most: int) -> list[str]:
+        return [_change(r, pool, natives) for _ in range(r.randrange(most + 1))]
+
+    def pulses(pool: Sequence[str], most: int) -> list[str]:
+        return [_PULSES[p] for p in r.sample(list(pool), r.randrange(most + 1))]
+
+    count = 1 if nested else loops
+    after = []
+    for _ in range(count):
+        body = changes(inner, 2) + pulses([p for p in inner if p != "r0"], 2)
+        r.shuffle(body)
+        after.append(body)
+    return Shape(
+        seed=seed,
+        system=system,
+        rounds=rounds,
+        nested=nested,
+        test=[r.choice(("not m", "m")) for _ in range(count)],
+        pre=changes(everywhere, 2),
+        before=[changes(inner, 1) for _ in range(count)],
+        after=after,
+        post=changes(everywhere, 2),
+        final=pulses(everywhere, 3) or [_PULSES["d0"]],
+        loop_lines="d0, r0" if system == "two" else "d0, r0, d1",
+        limit=system == "one" and r.random() < 0.5,
+    )
+
+
+def _lines(ops: Sequence[str], indent: int) -> str:
+    pad = " " * indent
+    return "".join(f"{pad}{op}\n" for op in ops) or f"{pad}pass\n"
+
+
+def _final_sync(s: Shape) -> str:
+    return f"    sync({s.loop_lines})\n"
+
+
+def kept_source(s: Shape) -> str:
+    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4)
+    out += f"    drive(d0, x0)\n    sync({s.loop_lines})\n"
+    loops = []
+    for j in range(len(s.after)):
+        loops.append(
+            f"    for _ in range({s.rounds[j]}):\n"
+            + _lines(s.before[j], 8)
+            + "        m = readout(r0, ro0)\n"
+            + f"        sync({s.loop_lines})\n"
+            + f"        if {s.test[j]}:\n            break\n"
+            + _lines(s.after[j], 8)
+            + f"        sync({s.loop_lines})\n"
+        )
+    if s.nested:
+        body = loops[0].replace("\n    ", "\n        ")
+        out += "    for _ in range(2):\n    " + body
+    else:
+        out += "".join(loops)
+    return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
+
+
+def written_source(s: Shape, path: Sequence[int]) -> str:
+    """The program `s` that leaves loop j in round path[j] (its rounds:
+    runs it out), its rounds written out."""
+    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4)
+    out += f"    drive(d0, x0)\n    sync({s.loop_lines})\n"
+    for j, k in enumerate(path):
+        n = s.rounds[j]
+        body = s.after[0 if s.nested else j]
+        before = s.before[0 if s.nested else j]
+        for _ in range(k):
+            out += _lines(before, 4)
+            out += f"    readout(r0, ro0)\n    sync({s.loop_lines})\n"
+            out += _lines(body, 4) + f"    sync({s.loop_lines})\n"
+        if k < n:
+            out += _lines(before, 4)
+            out += f"    readout(r0, ro0)\n    sync({s.loop_lines})\n"
+    return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
+
+
+def _controllers(system: str, **limits: Any) -> Any:
+    if system == "default":
+        return QS
+    if system == "one":
+        controllers = [pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], **limits)]
+    elif system == "two":
+        controllers = [
+            pulse.Controller(drive_lines=[0], readout_lines=[0], **limits),
+            pulse.Controller(drive_lines=[1], readout_lines=[1], **limits),
+        ]
+    else:
+        controllers = [pulse.Controller(**limits)]
+    return pulse.QuantumSystem.from_dict(
+        {
+            "name": "transmon_surface17",
+            "control_system": pulse.ControlSystem(controllers=controllers),
+        }
+    )
+
+
+def _lower(source: str, system: Any, threshold: int | None = None) -> Any:
+    scope: dict[str, Any] = {}
+    exec(_HEADER + source, scope)  # noqa: S102 - the generator's own source
+    options = {} if threshold is None else {"unroll_threshold": threshold}
+    kernel = pulse.kernel(scope["k"], **options)
+    compiled = pulse.compile(kernel, quantum_system=system, schedule="asap")
+    return compiled.lower(system.qudits[0], system.qudits[1])
+
+
+def _detail(lowered: Any, system: str) -> Any:
+    return lowered.detail(controller=0) if system == "two" else lowered.detail()
+
+
+def _labels(s: Shape, path: Sequence[int] | None) -> list[tuple[int | None, int, bool, int]]:
+    """Each pulse the program plays in program order: (loop, round, after
+    the break, how many loops come before it), for every round (``path``
+    None: as detail() lists a kept loop) or for the rounds of the way out
+    `path`."""
+
+    def kinds(ops: Sequence[str]) -> list[str]:
+        # On two controllers, detail(controller=0) lists the first qudit's.
+        other = s.system == "two"
+        return [
+            op
+            for op in ops
+            if op.startswith(("drive(", "readout(")) and not (other and op.startswith("drive(d1"))
+        ]
+
+    out: list[tuple[int | None, int, bool, int]] = []
+    out += [(None, 0, False, 0) for _ in kinds(s.pre)] + [(None, 0, False, 0)]
+    for j, n in enumerate(s.rounds):
+        body = s.after[0 if s.nested else j]
+        before = s.before[0 if s.nested else j]
+        last = n if path is None else path[j]
+        for k in range(min(last + 1, n)):
+            out += [(j, k, False, j) for _ in kinds(before)] + [(j, k, False, j)]
+            if path is None or k < last:
+                out += [(j, k, True, j) for _ in kinds(body)]
+    out += [(None, 0, False, len(s.rounds)) for _ in kinds(s.post) + kinds(s.final)]
+    return out
+
+
+def _wrapped(radians: float) -> float:
+    return math.remainder(radians, 2 * math.pi)
+
+
+def _same(a: tuple[Any, ...], b: tuple[Any, ...]) -> bool:
+    """Two pulses alike: start and line, frequency to a mHz, phase to 1e-7."""
+    if a[:2] != b[:2] or (a[2] is None) != (b[2] is None) or (a[3] is None) != (b[3] is None):
+        return False
+    if a[2] is not None and abs(a[2] - b[2]) > 1e-3:
+        return False
+    return a[3] is None or abs(_wrapped(a[3] - b[3])) < 1e-7
+
+
+Reader = Callable[[Any, list[list[Leave]], Pulse, int, dict[int, int]], tuple[Any, Any]]
+
+
+def read_tone(
+    detail: Any, groups: list[list[Leave]], event: Pulse, before: int, path: dict[int, int]
+):
+    """The (frequency, phase) `event` plays at on the way out `path` (loop
+    to leave round), by the records: listed for every loop left in its first
+    round; ``Pulse.tone_steps_rad`` or ``Pulse.tone_paths`` for the loops in
+    ``Pulse.tone_leaves``."""
+    if not event.tone_leaves:
+        return event.frequency_hz, event.phase_rad
+    first = {group[0].index: j for j, group in enumerate(groups)}
+    ks = tuple(path[first[index]] for index in event.tone_leaves)
+    if event.tone_steps_rad:
+        steps = sum(k * step for k, step in zip(ks, event.tone_steps_rad, strict=True))
+        return event.frequency_hz, event.phase_rad + steps
+    return event.tone_paths[ks]
+
+
+def _ways(s: Shape) -> list[tuple[int, ...]]:
+    every = list(itertools.product(*(range(n + 1) for n in s.rounds)))
+    if len(every) <= 16:
+        return every
+    picks = [tuple(min(k, n) for n in s.rounds) for k in (0, 1, 2)]
+    picks += [tuple(s.rounds), (0, s.rounds[-1]), (s.rounds[0], 0), (1, s.rounds[-1] - 1)]
+    return sorted(set(picks))
+
+
+def check(seed: int, natives: dict[str, float], reader: Reader = read_tone) -> list[str]:
+    """What program `seed` gets wrong, as lines of text (empty: nothing)."""
+    s = shape(seed, natives)
+    system = _controllers(s.system)
+    problems: list[str] = []
+    truths = {}
+    for path in _ways(s):
+        try:
+            truths[path] = _lower(written_source(s, path), system, TRUTH)
+            _detail(truths[path], s.system)
+        except pulse.PulseError:
+            return []  # a way out the controllers refuse: nothing to compare
+    try:
+        kept = _lower(kept_source(s), system, NESTED if s.nested else None)
+        detail = _detail(kept, s.system)
+    except pulse.PulseError as refused:
+        return [f"refused: {type(refused).__name__}: {' '.join(str(refused).split())[:200]}"]
+    leaves = [e for e in detail.events if isinstance(e, Leave)]
+    counts = list(s.rounds)
+    if len(leaves) != sum(counts):
+        return [f"{len(leaves)} leave records for loops of {s.rounds} rounds"]
+    groups, at = [], 0
+    for n in counts:
+        groups.append(leaves[at : at + n])
+        at += n
+    listed = [e for e in detail.events if isinstance(e, Pulse)]
+    labels = _labels(s, None)
+    if len(listed) != len(labels):
+        return [f"{len(listed)} pulses listed, {len(labels)} played"]
+    for j, group in enumerate(groups):
+        for leave in group[1:]:
+            if (leave.round_cycles, leave.ran_out_cycles) != (
+                group[0].round_cycles,
+                group[0].ran_out_cycles,
+            ):
+                problems.append(f"loop {j}: its leave records differ")
+    for path, truth in truths.items():
+        want = sorted(
+            (e.start_cycles, e.line, e.frequency_hz, e.phase_rad)
+            for e in _detail(truth, s.system).events
+            if isinstance(e, Pulse)
+        )
+        got = []
+        for event, (loop, k, after, before) in zip(listed, labels, strict=True):
+            if loop is not None and (k > path[loop] or (k == path[loop] and after)):
+                continue
+            start = event.start_cycles
+            for j in range(before):
+                if not groups[j]:
+                    continue
+                n, leave = s.rounds[j], groups[j][0]
+                start += leave.ran_out_cycles if path[j] == n else path[j] * leave.round_cycles
+            frequency, phase = reader(detail, groups, event, before, dict(enumerate(path)))
+            got.append((start, event.line, frequency, phase))
+        got.sort()
+        if len(got) != len(want):
+            problems.append(f"way out {path}: {len(got)} pulses, written out {len(want)}")
+            continue
+        for a, b in zip(got, want, strict=True):
+            if not _same(a, b):
+                problems.append(f"way out {path}: {a} where written out {b}")
+                break
+    longest = max(truth.timing.latest_end_cycles for truth in truths.values())
+    if kept.timing.latest_end_cycles != longest:
+        problems.append(f"latest end {kept.timing.latest_end_cycles}, written out {longest}")
+    if s.limit:
+        clock = QS.clock_ghz
+        for cycles, fits in ((longest, True), (longest - 1, False)):
+            limited = _controllers("one", max_program_duration=cycles / clock)
+            try:
+                _lower(kept_source(s), limited, NESTED if s.nested else None)
+                if not fits:
+                    problems.append(f"max_program_duration of {cycles} cycles is not refused")
+            except pulse.CompilationError:
+                if fits:
+                    problems.append(f"max_program_duration of {cycles} cycles is refused")
+    return problems
+
+
+def _report(found: dict[int, list[str]]) -> str:
+    return "\n".join(f"seed {seed}: {lines[0]}" for seed, lines in found.items())
+
+
+@pytest.fixture(scope="module")
+def natives() -> dict[str, float]:
+    return _natives()
+
+
+@pytest.mark.parametrize("chunk", range(CHUNKS))
+def test_generated_programs_leave_loops_as_written_out(chunk, natives):
+    found = {}
+    for seed in SEEDS[chunk::CHUNKS]:
+        problems = check(seed, natives)
+        if problems:
+            found[seed] = problems
+    assert not found, _report(found)
+
+
+def _coupled_system() -> Any:
+    from cudaq_pulse.quantum_systems import Coupling, PhysicalQudit
+    from cudaq_pulse.quantum_systems.tuning import ExchangeControl, FluxTuning
+
+    tuning = FluxTuning(ec_hz=1.65e8, ej_max_hz=2.6e10, asymmetry=0.47, idle_flux=0.0)
+    exchange = ExchangeControl(
+        unit="flux_quantum", amplitudes=(-0.4, 0.0, 0.4), exchange_hz=(9.0e6, 4.0e6, 9.0e6)
+    )
+    qudits = {
+        i: PhysicalQudit(i, 5.0e9 + 1.0e8 * i, 50.0, 30.0, anharmonicity_hz=-3.0e8, tuning=tuning)
+        for i in range(2)
+    }
+    return pulse.quantum_system(
+        name="tuned", qudits=qudits, couplings=[Coupling((0, 1), 4.0e6, control=exchange)]
+    )
+
+
+_COUPLED = """
+import cudaq_pulse as pulse
+from cudaq_pulse.ops import (
+    drive, get_coupling_line, get_drive_line, get_readout_line, readout, shift_frequency,
+    shift_phase, square, sync,
+)
+
+def k(a, b):
+    d = get_drive_line(a)
+    r = get_readout_line(a)
+    c = get_coupling_line(a, b)
+    drive(d, square(40, 0.1))
+    sync(d, r, c)
+{loop}    sync(d, r, c)
+    drive(c, square(40, 0.1))
+    drive(d, square({tail}, 0.1))
+"""
+
+
+def _coupled(rounds: int, path: int | None, body: str) -> str:
+    round_ = "    readout(r, square(400, 0.1))\n    sync(d, r, c)\n"
+    if path is None:
+        loop = (
+            f"    for _ in range({rounds}):\n        m = readout(r, square(400, 0.1))\n"
+            "        sync(d, r, c)\n        if not m:\n            break\n"
+            + "".join(f"        {op}\n" for op in body.split(";"))
+            + "        sync(d, r, c)\n"
+        )
+    else:
+        whole = round_ + "".join(f"    {op}\n" for op in body.split(";")) + "    sync(d, r, c)\n"
+        loop = whole * path + (round_ if path < rounds else "")
+    return loop
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_generated_programs_with_a_coupling_line_end_as_written_out(seed):
+    r = random.Random(seed)
+    system = _coupled_system()
+    rounds = r.choice((1, 2, 3))
+    body = ";".join(
+        r.sample(
+            [
+                f"shift_phase(c.tone, {r.choice((0.3, -0.5))})",
+                f"shift_frequency(c.tone, {r.choice((1.0e6, -2.0e6))})",
+                "drive(c, square(40, 0.1))",
+                "drive(d, square(40, 0.1))",
+            ],
+            r.randrange(1, 4),
+        )
+    )
+    tail = r.choice((40, 200))
+
+    def lowered(path: int | None, **options: Any) -> Any:
+        scope: dict[str, Any] = {}
+        source = _COUPLED.format(loop=_coupled(rounds, path, body), tail=tail)
+        exec(source, scope)  # noqa: S102 - the generator's own source
+        kernel = pulse.kernel(scope["k"], unroll_threshold=TRUTH) if path is not None else None
+        kernel = kernel or pulse.kernel(scope["k"])
+        compiled = pulse.compile(kernel, quantum_system=system, schedule="asap", **options)
+        return compiled.lower(system.qudits[0], system.qudits[1])
+
+    longest = max(lowered(k).timing.latest_end_cycles for k in range(rounds + 1))
+    assert lowered(None).timing.latest_end_cycles == longest
+    assert lowered(None, loop_exit="run_out").timing.latest_end_cycles == longest

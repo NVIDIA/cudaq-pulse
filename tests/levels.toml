@@ -221,6 +221,7 @@
 "tests/classical/test_calibration_protocol.py" = "calibration protocols simulated end to end"
 "tests/classical/test_infer_differential.py" = "generated functions checked against running them"
 "tests/classical/test_adaptive_t1_estimates.py" = "a committed benchmark report is reproduced: a numeric regression check"
+"tests/test_loop_exit_fuzz.py" = "generated early-exit programs against their rounds written out, for every way out of each loop"
 
 [level2.tests]
 "tests/test_rebind_definitions.py::test_the_swaps_hold_where_a_context_keeps_few_modules" = "the swap tests again in a subprocess, at a context of 3 modules"
