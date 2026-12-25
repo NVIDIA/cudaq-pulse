@@ -5,6 +5,9 @@
 Choose a Schedule
 =================
 
+.. meta::
+   :description: Choose a scheduling policy for a pulse program: ASAP, ALAP and the others, what each does to the same kernel, and how to read the start cycles.
+
 Scheduling gives every pulse, readout and wait of a kernel its start time.
 This page shows the scheduling policies, what each does to the same
 kernel, and how to read the result. It is for anyone who needs to know
@@ -510,29 +513,25 @@ level of the loop's body; in a branch, twice, in a function the loop calls
 or outside a loop it is refused. The loop must be kept as a loop: a short
 loop is written out round by round (see ``unroll_threshold`` in
 :doc:`kernels`), so this kernel keeps every loop with
-``unroll_threshold=0``. In Pulse MLIR the period is the
+``unroll_threshold=0``. In the program's Pulse MLIR the period is the
 ``pulse.period_cycles`` attribute of the ``scf.for``, in cycles of the
 program clock:
 
-.. code-block:: mlir
+.. code-block:: python
 
-   func.func @shot() {
-     %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
-     %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-     %n = arith.constant 40 : i64
-     %amp = arith.constant 0.25 : f64
-     %zero = arith.constant 0.0 : f64
-     %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
-     %c0 = arith.constant 0 : index
-     %c1 = arith.constant 1 : index
-     %c3 = arith.constant 3 : index
-     %o:2 = scf.for %i = %c0 to %c3 step %c1 iter_args(%d0 = %d, %t0 = %t)
-         -> (!pulse.drive_line, !pulse.tone) {
-       %d1, %t1 = pulse.drive %d0, %w, %t0 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
-       scf.yield %d1, %t1 : !pulse.drive_line, !pulse.tone
-     } {pulse.period_cycles = 72 : i64}
-     return
-   }
+   loop = [
+       line.strip()
+       for line in program.mlir().splitlines()
+       if "scf.for" in line or "{pulse.period_cycles" in line
+   ]
+   print(loop[0].split(" iter_args")[0])
+   print(loop[1])
+
+.. code-block:: text
+   :class: output
+
+   %2:4 = scf.for %arg0 = %c0 to %c3 step %c1
+   } {pulse.period_cycles = 72 : i64}
 
 Round k then starts ``period`` cycles after round k - 1, and each
 operation of the body repeats every period:
@@ -618,8 +617,10 @@ A loop that states its period is refused, naming the loop, where:
   lanes and switch penalty, a value one round hands the next) takes more,
   or its rounds do not start one period apart.
 
-``pulse.load(schedule=...)`` holds a loop to its period, and a function
-loaded as already scheduled is checked against it: each operation, read
+A program another compiler hands you (:doc:`compilation`, "Loading a
+scheduled function") keeps a stated period too: ``pulse.load(schedule=...)``
+holds a loop to its period, and a function loaded as already scheduled is
+checked against it: each operation, read
 before its line's delay, repeats every period, no round holds a line
 longer, and each line and tone the body uses leaves the loop no earlier
 than its last round is done with it.

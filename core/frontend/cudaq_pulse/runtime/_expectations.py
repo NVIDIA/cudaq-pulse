@@ -55,6 +55,7 @@ from .simulate import (
     Branch,
     Measurement,
     SimulationResult,
+    _arm_default_step,
     _columns,
     _CpuBackend,
     _initial_state,
@@ -240,6 +241,7 @@ def _simulated(
     handlers: Any,
     readout: Any,
     branches: Any,
+    accuracy: float | None = None,
 ) -> SimulationResult:
     """``simulate()`` of *lowered*, a program that takes expectations, on
     *target*, with the arguments ``_simulate_lowered`` gives its model."""
@@ -321,6 +323,11 @@ def _simulated(
     if initial_state is None:
         state = _thermal_state(target, qudits, dims, state)
     engine = _CpuBackend(module, dims, dt_ns, base, compiled._lock, arguments)
+    # Only when simulate() was given an accuracy.
+    if accuracy is not None:
+        _arm_default_step(
+            engine, target, qudits, levels, clock_ghz, dt_ns, t_end - t_start, accuracy
+        )
     state = engine.prepare(state)
 
     operators = operators_of(spec, {})

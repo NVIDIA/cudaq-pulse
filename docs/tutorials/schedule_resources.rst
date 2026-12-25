@@ -5,6 +5,9 @@
 What a Program Takes: Reading a Schedule's Resources
 ====================================================
 
+.. meta::
+   :description: Read what a compiled pulse program takes before it runs: its length, pulse count, line occupancy and parallel drives, for one round of a parity check.
+
 A compiled program already says what it takes, before it runs on a QPU or
 in a simulator: how long it lasts, how many pulses it holds, how busy each
 line is and how many drives run at once. This tutorial reads those

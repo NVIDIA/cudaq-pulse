@@ -2,8 +2,14 @@
    SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    SPDX-License-Identifier: Apache-2.0
 
-T-State Injection and a Heralded Repeat-Until-Success Loop
+.. The address this page's title had before it was shortened.
+.. _t-state-injection-and-a-heralded-repeat-until-success-loop:
+
+T-State Injection with Repeat-Until-Success
 ==========================================================
+
+.. meta::
+   :description: Prepare and inject a magic T state on transmons: a heralded repeat-until-success loop on the controller, then injection into a three-qubit repetition code.
 
 This tutorial prepares the magic state ``|T>`` on one transmon, measures how
 good it is, and makes it better with a herald: a readout, a decision on the

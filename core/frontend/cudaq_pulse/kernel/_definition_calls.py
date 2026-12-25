@@ -103,6 +103,22 @@ def _signature(name: str, text: str, lines: tuple[tuple[bool, bool], ...]) -> tu
     return found
 
 
+def _written_lengths(text: str) -> dict[str, int]:
+    """The length each int length of the definition *text* is written at,
+    by name (its module's ``pulse.length_defaults``), which a call that
+    leaves the length out gives it."""
+    import re
+
+    header = text[: text.find("\n")]
+    found = re.search(r"pulse\.length_defaults = \{([^}]*)\}", header)
+    if found is None:
+        return {}
+    entry = r'(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_][\w$.]*)) = (-?\d+) : i64'
+    return {
+        quoted or bare: int(cycles) for quoted, bare, cycles in re.findall(entry, found.group(1))
+    }
+
+
 def _lines(emitter: Any, carriers: list[int], target: Any) -> tuple[tuple[bool, bool], ...]:
     """Per qudit, whether the control system has a drive line and a
     readout line for it; empty where it has both for every qudit. With
@@ -148,11 +164,37 @@ def _line_of_call() -> str:
     """Where the call being traced is, as ``the call at line N``."""
     from ._emitter import tracing_frames
 
-    stack = tracing_frames()
+    stack = _callers(tracing_frames())
     if not stack:
         return "a call"
     prog, index = stack[0]
     return f"the call at line {prog.location(index)[1]}"
+
+
+def kernel_calls_error(name: str, text: str, builder: Any) -> CompilationError:
+    """The error of the kernel *name* whose calls cannot be written out,
+    *text* (``the kernel calls x ...``), naming the lines that call the
+    definition with numbers."""
+    words = text.split(" ", 4)
+    if len(words) > 3:
+        definition = words[3].split(".")
+        kept: dict[str, Any] = vars(builder).get("call_values", {})
+        where = sorted(
+            {held[1] for named, held in kept.items() if named.split(".")[1:-1] == definition}
+        )
+        if where:
+            text = " ".join(words[:4]) + f" ({', '.join(where)})" + text[len(" ".join(words[:4])) :]
+    return CompilationError(f"{name}(): {text}")
+
+
+def _callers(stack: list[Any]) -> list[Any]:
+    """*stack* without the frames of ``StoredGate.__call__``: a call of a
+    stored gate is where the kernel calls the gate."""
+    gate = sys.modules.get("cudaq_pulse._stored_gate")
+    if gate is None:
+        return stack
+    code = gate.CALL_CODE
+    return [frame for frame in stack if frame[0].code is not code]
 
 
 def _argument_named(value: Any) -> str | None:
@@ -379,6 +421,11 @@ def traced_call(
             code="wrong_argument",
         )
     missing = [n for n in names if n not in kwargs]
+    if missing:
+        # An int length left out is the one the definition is written at.
+        written = _written_lengths(text)
+        kwargs = {**kwargs, **{n: written[n] for n in missing if n in written}}
+        missing = [n for n in missing if n not in written]
     if missing:
         raise CompilationError(
             f"{_WHERE}: the definition {name} needs the value {missing[0]!r} "

@@ -7,6 +7,9 @@
 Call Classical Code During a Shot
 =================================
 
+.. meta::
+   :description: Call classical code during a shot: decoders, estimators and calibration services on a GPU, host or FPGA, with request and answer timed in the schedule.
+
 ``classical`` is a classical real-time dialect for co-processing at QPU
 runtime. A pulse program calls GPU, host or FPGA services while the QPU runs:
 a decoder turns syndromes into corrections, an estimator turns outcomes into

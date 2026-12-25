@@ -1,0 +1,49 @@
+# CUDA-Q Pulse
+
+> CUDA-Q Pulse is pulse-level quantum control in Python for NVIDIA CUDA-Q. You write pulses, readouts and the classical decisions between them as one `@pulse.kernel` function, describe your control electronics as data, and the compiler schedules the program, checks it against your controllers' limits and hands a controller backend a timed program. The same compiled program can be simulated on a CPU or an NVIDIA GPU. It is open source under Apache-2.0, a research preview, and gives no access to a QPU.
+
+Install with `pip install cudaq-pulse`. Inside a kernel the operations (`drive`, `readout`, `gaussian`, `get_drive_line`, ...) are used by bare name after `import cudaq_pulse as pulse`. Transmons run today; cat qubits and neutral atoms are in development.
+
+## Getting started
+
+- [Getting Started](https://nvidia.github.io/cudaq-pulse/getting_started.html): install CUDA-Q Pulse, compile one kernel and print the timed program a controller would run.
+- [Your First Pulse Program](https://nvidia.github.io/cudaq-pulse/tutorials/first_pulse_program.html): one pulse on one qudit, its simulated populations, an amplitude sweep, shots and the schedule.
+- [What Runs Today](https://nvidia.github.io/cudaq-pulse/status.html): what runs on your machine, what a backend receives, and what is not available yet.
+
+## Use cases
+
+- [Everything by Use Case](https://nvidia.github.io/cudaq-pulse/use_cases.html): every tutorial, guide and reference page under its use case, in reading order.
+- [Bring up control electronics](https://nvidia.github.io/cudaq-pulse/tutorials/control_electronics.html): take one kernel to the instruction list, waveform table and branch your sequencers execute.
+- [Calibrate a device](https://nvidia.github.io/cudaq-pulse/tutorials/by_use_case/calibration.html): Rabi, coherence (T1, Ramsey, echo), adaptive calibration and drift tracking.
+- [Run feedback and error correction](https://nvidia.github.io/cudaq-pulse/tutorials/by_use_case/feedback_and_error_correction.html): active reset, branches on readouts and real-time decoding with a deadline.
+- [Describe a QPU](https://nvidia.github.io/cudaq-pulse/tutorials/by_use_case/describe_a_qpu.html): your own qudits, couplings and calibrations, in Python or a system file.
+- [Estimate resources](https://nvidia.github.io/cudaq-pulse/tutorials/by_use_case/estimate_resources.html): a program's length, line use, controller limits, error budget and simulation size.
+- [Simulate a device](https://nvidia.github.io/cudaq-pulse/simulation/index.html): run a compiled program on a CPU or an NVIDIA GPU, or emulate its classical calls.
+- [Targets](https://nvidia.github.io/cudaq-pulse/targets/index.html): transmons, cat qubits and neutral atoms, each with its device, shipped system and tutorials.
+
+## User guide
+
+- [Write a Pulse Kernel](https://nvidia.github.io/cudaq-pulse/user_guide/kernels.html): the `@pulse.kernel` decorator and what a kernel may contain.
+- [Operations and Waveforms](https://nvidia.github.io/cudaq-pulse/user_guide/operations.html): every operation a kernel calls, and the waveform shapes, DRAG included.
+- [Describe Your Control System](https://nvidia.github.io/cudaq-pulse/user_guide/control_systems.html): controllers, lines, clocks, waveform memory and limits.
+- [Choose a Schedule](https://nvidia.github.io/cudaq-pulse/user_guide/scheduling.html): the scheduling policies and how to read the start times they give.
+- [Call Classical Code During a Shot](https://nvidia.github.io/cudaq-pulse/user_guide/classical_calls.html): decoders and estimators on a GPU, host or FPGA, with deadlines.
+- [Write and Validate a Backend](https://nvidia.github.io/cudaq-pulse/user_guide/writing_backends.html): a complete minimal controller backend and how to validate one.
+
+## API reference
+
+- [API Reference](https://nvidia.github.io/cudaq-pulse/api/index.html): every public name of `cudaq_pulse`.
+- [Kernel API](https://nvidia.github.io/cudaq-pulse/api/kernel.html): the `@pulse.kernel` decorator and the `Kernel` object.
+- [Pulse Operations API](https://nvidia.github.io/cudaq-pulse/api/ops.html): lines, scheduling, phase and frequency changes, waveforms.
+- [Compilation API](https://nvidia.github.io/cudaq-pulse/api/compile.html): `pulse.compile`, `pulse.load` and the compiled and scheduled kernels.
+- [Simulation API](https://nvidia.github.io/cudaq-pulse/api/simulation.html): `pulse.simulate` and its results: populations, density matrices, gate error and leakage.
+
+## Examples
+
+- [Examples](https://nvidia.github.io/cudaq-pulse/examples.html): runnable scripts from single-qubit Rabi oscillations to error-correction cycles and controller backends.
+
+## Optional
+
+- [Architecture](https://nvidia.github.io/cudaq-pulse/architecture/index.html): the compilation pipeline, the MLIR dialects and passes.
+- [Glossary](https://nvidia.github.io/cudaq-pulse/glossary.html): words with a specific meaning in CUDA-Q Pulse.
+- [Source code](https://github.com/NVIDIA/cudaq-pulse): the repository on GitHub.

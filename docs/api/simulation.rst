@@ -5,6 +5,9 @@
 Simulation API
 ==============
 
+.. meta::
+   :description: API reference for pulse.simulate and its results: populations, density matrices, gate error, leakage, sweeps, measurements and GPU runtime options.
+
 .. warning::
 
    Simulation is a research-preview interface with no stability or

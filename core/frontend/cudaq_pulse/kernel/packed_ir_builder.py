@@ -533,7 +533,7 @@ class PackedIRBuilder:
         if 2 * self._op_count > limit:
             # Near the limit, where the error may come: how far the widest
             # unrolled loop is, for its estimate of the ops per iteration.
-            from ._emitter import note_unrolled_progress
+            from ._unrolled_loops import note_unrolled_progress
 
             note_unrolled_progress(self._op_count, self._limit_checks)
         # A long loop being written out has its next rounds watched, so that

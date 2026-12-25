@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Idle Replacement: Echoing a Readout's Crosstalk: the code of the tutorial, as one script.
+"""Idle Replacement: Decoupling a Readout's Crosstalk: the code of the tutorial, as one script.
 
 https://nvidia.github.io/cudaq-pulse/targets/transmons/tutorials/idle_replacement.html
 

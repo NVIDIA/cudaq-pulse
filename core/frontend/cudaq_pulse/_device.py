@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     import numpy as np
     import numpy.typing as npt
 
+    from ._stored_gate import StoredGate
     from ._system import ControlSystem
     from .gates import Gate
     from .kernel._kernel import Kernel
@@ -816,6 +817,33 @@ class QuantumSystem:
         # Set after the module's other names (_mlir_definitions).
         @property
         def mlir_definitions(self) -> Mapping[str, str]: ...
+
+    def gate(self, name: str) -> StoredGate:
+        """The gate *name* of ``mlir_definitions``, to call from a kernel by
+        a name of its own::
+
+            x = qs.gate("x")
+
+            @pulse.kernel
+            def shot(q, amplitude: float):
+                x(q, amplitude=amplitude)   # as call("x", q, amplitude=amplitude)
+
+        The gate is its name: the definition it
+        runs is read when the kernel compiles, from the quantum system that
+        compile binds. A ``NotFoundError`` names the definitions there are
+        when this system has none of the name."""
+        from ._stored_gate import StoredGate
+
+        if not isinstance(name, str):
+            raise InvalidTypeError(f"QuantumSystem.gate takes a name, a str; got {name!r}")
+        definitions = self.mlir_definitions
+        if name not in definitions:
+            known = ", ".join(sorted(definitions)) or "none"
+            raise NotFoundError(
+                f"quantum system {self.name!r} has no definition {name!r} in its "
+                f"mlir_definitions (its definitions: {known})"
+            )
+        return StoredGate(name)
 
     # ``line.get_calibration(gate, transition)`` of the drive (or
     # readout) line of carrier *index*, while a kernel is traced.

@@ -5,6 +5,9 @@
 One QPU, Several Control Systems
 ================================
 
+.. meta::
+   :description: One transmon QPU under five control systems: active reset and an error-correction round compiled on each, with feedback latency and cross-box hops.
+
 The same chip can be wired to very different electronics. This tutorial
 keeps one QPU, the built-in ``transmon_surface17``, and puts five control
 systems under it. Two programs are compiled on each: an active reset of

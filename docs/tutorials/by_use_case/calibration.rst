@@ -5,6 +5,9 @@
 Calibrate a device
 ==================
 
+.. meta::
+   :description: Qubit calibration tutorials: Rabi, T1, Ramsey and echo coherence, dynamical decoupling of readout crosstalk, adaptive calibration and a flux CZ gate.
+
 For people who tune up and characterize qubits. Read first:
 :doc:`../../targets/transmons/tutorials/coherence`.
 
@@ -29,10 +32,10 @@ protects a qubit while a neighbour is read out.
 
          Transmons
 
-   .. grid-item-card:: Idle Replacement: Echoing a Readout's Crosstalk
+   .. grid-item-card:: Idle Replacement: Decoupling a Readout's Crosstalk
       :link: ../../targets/transmons/tutorials/idle_replacement
       :link-type: doc
-      :link-alt: Idle Replacement: Echoing a Readout's Crosstalk
+      :link-alt: Idle Replacement: Decoupling a Readout's Crosstalk
 
       Protect a qubit during a neighbour's readout with echo pulses
 

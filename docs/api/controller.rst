@@ -5,6 +5,9 @@
 Controller Backends API
 =======================
 
+.. meta::
+   :description: API reference for controller backends: exporting a scheduled pulse program, its drive, readout and coupling lines, events, and checking controller limits.
+
 See :doc:`../user_guide/backend_program` for the exported program,
 :doc:`../user_guide/writing_backends` for how backends are found,
 :doc:`../user_guide/control_systems` for the lines and limits of a

@@ -5,6 +5,9 @@
 The Classical Dialect
 =====================
 
+.. meta::
+   :description: The classical MLIR dialect for real-time co-processing: calls from a pulse program to decoders and services on a GPU, host or FPGA while the QPU runs.
+
 The ``classical`` dialect describes the classical services a pulse program
 calls while the QPU runs: functions on a GPU, a host or an FPGA that decode
 syndromes, update calibrations or receive bulk readout data, and whose

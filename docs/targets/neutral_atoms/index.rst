@@ -5,6 +5,9 @@
 Neutral Atoms
 =============
 
+.. meta::
+   :description: Pulse-level control of neutral atoms in optical tweezers: ground-level qubits, Rydberg interaction and blockade; what runs today and what comes next.
+
 Atoms held one by one in focused laser beams, a qubit in two of each
 atom's ground levels and a Rydberg level above them through which two atoms
 interact. The target is in development: an atom's levels and their
@@ -69,12 +72,19 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Measure and React
+   .. grid-item-card:: Measure and React: Active Qubit Reset
       :link: ../../tutorials/measure_and_react.html?target=neutral-atoms
       :link-type: url
-      :link-alt: Measure and React
+      :link-alt: Measure and React: Active Qubit Reset
 
       Image an atom, and drive it back to its ground level only if it was found in its Rydberg level
+
+   .. grid-item-card:: Many Rounds: Kept Loops, Periods and Early Exits
+      :link: ../../tutorials/many_rounds.html?target=neutral-atoms
+      :link-type: url
+      :link-alt: Many Rounds: Kept Loops, Periods and Early Exits
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
 Estimate resources
 ~~~~~~~~~~~~~~~~~~
@@ -97,6 +107,21 @@ All of this use case: :doc:`../../tutorials/by_use_case/estimate_resources`.
       :link-alt: Sizing a Simulation Before It Runs
 
       Work out the size, steps and branches of a simulation of atoms in a row, and time a few
+
+Simulation
+~~~~~~~~~~
+
+All of this use case: :doc:`../../tutorials/by_use_case/simulate`.
+
+.. grid:: 1 1 2 3
+   :gutter: 3
+
+   .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
+      :link: ../../tutorials/rabi_chevron.html?target=neutral-atoms
+      :link-type: url
+      :link-alt: A Rabi Chevron: Sweeping Two Values
+
+      Sweep an atom's laser pulse in amplitude against detuning in one call, read the grid and one member of it
 
 Examples
 --------

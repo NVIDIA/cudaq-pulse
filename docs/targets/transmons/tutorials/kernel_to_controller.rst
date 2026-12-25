@@ -5,6 +5,9 @@
 From Kernel to Controller
 =========================
 
+.. meta::
+   :description: From pulse kernel to quantum controller: the exported program a controller backend reads, and a teaching backend that turns it into per-channel instructions.
+
 A compiled pulse program doesn't depend on any one control system. A
 *controller backend* turns it into what a particular controller plays: its
 sequencer instructions and waveform memory.

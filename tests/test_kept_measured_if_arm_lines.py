@@ -572,14 +572,13 @@ def _program(rng: random.Random, condition: str) -> str:
     """The source of one kernel ``k(q, o)``: fetches, aliases, tuples and
     lists of drive lines, measured ifs whose arms rebind them, drives,
     before, in and after a loop with loops nested in it. Lines are fetched,
-    and lists made, outside the loops and ifs only (where else they are
-    is no matter of the arms' names; the shapes above fetch lines in loops)."""
+    and lists made, anywhere: in the loops, and in the arms of the ifs."""
     bound: set[str] = set()
 
     def statement(ind: str, depth: int, in_if: bool = False) -> list[str]:
         k = rng.random()
         have = [n for n in _DN if n in bound]
-        if k < 0.25 and depth == 0 and not in_if:
+        if k < 0.25:
             n = rng.choice(_DN)
             bound.add(n)
             return [f"{ind}{n} = get_drive_line({rng.choice('qo')})"]
@@ -587,7 +586,7 @@ def _program(rng: random.Random, condition: str) -> str:
             n = rng.choice(_DN)
             bound.add(n)
             return [f"{ind}{n} = {rng.choice(have)}"]
-        if k < 0.5 and depth == 0:
+        if k < 0.5:
             bound.add("ls")
             return [f"{ind}ls = [{rng.choice(have)}]"]
         if k < 0.55 and "ls" in bound:

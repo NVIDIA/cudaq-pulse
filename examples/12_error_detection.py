@@ -1,113 +1,80 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Verification error detection: intentionally bad programs.
+"""Error detection: kernels with mistakes, and what the compiler says.
 
-The kernel frontend rebinds every line and tone it advances, so most of
-these mistakes cannot be written as a ``@pulse.kernel``. They can be written
-as Pulse MLIR, though, by hand or by a custom pass, and the ``pulse-verify``
-pass rejects them with a diagnostic per violation:
+The kernel frontend rebinds every line and tone it advances, and the
+schedule places each operation after the one before it on its line, so a
+line consumed twice or a drive that starts before its predecessor ends
+cannot be written as a ``@pulse.kernel``. What a kernel can get wrong, the
+compiler refuses with a message that names the mistake and its fix:
 
-  - Linearity violations (a line consumed twice)
-  - Backward time travel and overlap on one physical line
-  - Non-positive waveform durations
-
-The hand-written programs go through ``cudaq-pulse-opt``, the MLIR driver
-installed with the package.
+  - A waveform that lasts no cycle, or a negative number of them
+  - A wait of negative length
+  - An amplitude that is not a finite number
+  - A loop that states a period shorter than its round
+  - A program longer than its controller can run
 """
-
-import shutil
-import subprocess
 
 import cudaq_pulse as pulse
-
-_PRELUDE = """
-  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
-  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-  %amp = arith.constant 0.1 : f64
-  %zero = arith.constant 0.0 : f64
-"""
-
-_SQUARE = "pulse.square {dur}, %amp, %zero : i64, f64, f64 -> !pulse.waveform"
-_DRIVE = (
-    "pulse.drive {line}, {wf}, {tone}{attrs} : !pulse.drive_line, !pulse.waveform, "
-    "!pulse.tone -> !pulse.drive_line, !pulse.tone"
-)
-
-programs = {
-    "linearity: one drive line consumed twice": f"""
-  %c40 = arith.constant 40 : i64
-  %wf = {_SQUARE.format(dur="%c40")}
-  %d1, %t1 = {_DRIVE.format(line="%d", wf="%wf", tone="%t", attrs="")}
-  %d2, %t2 = {_DRIVE.format(line="%d", wf="%wf", tone="%t1", attrs="")}
-""",
-    "timing: a drive starts before its predecessor ends": f"""
-  %c40 = arith.constant 40 : i64
-  %wf = {_SQUARE.format(dur="%c40")}
-  %d1, %t1 = {
-        _DRIVE.format(
-            line="%d",
-            wf="%wf",
-            tone="%t",
-            attrs=" <{start_cycles = 0 : i64, duration_cycles = 40 : i64}>",
-        )
-    }
-  %d2, %t2 = {
-        _DRIVE.format(
-            line="%d1",
-            wf="%wf",
-            tone="%t1",
-            attrs=" <{start_cycles = 20 : i64, duration_cycles = 40 : i64}>",
-        )
-    }
-""",
-    "waveform: non-positive duration": f"""
-  %c0 = arith.constant 0 : i64
-  %wf = {_SQUARE.format(dur="%c0")}
-  %d1, %t1 = {_DRIVE.format(line="%d", wf="%wf", tone="%t", attrs="")}
-""",
-}
-
-
-def check(body: str) -> str:
-    text = "func.func @main() {" + _PRELUDE + body + "  return\n}\n"
-    tool = shutil.which("cudaq-pulse-opt")
-    if tool is None:
-        raise SystemExit(
-            "cudaq-pulse-opt is not on PATH; it comes with cudaq-pulse, from the "
-            f"cudaq-pulse-tools wheel: pip install cudaq-pulse-tools=={pulse.__version__}"
-        )
-    # Op verifiers check each op on its own as the text is parsed;
-    # pulse-verify checks what needs more than one op, such as the value a
-    # waveform's duration has.
-    result = subprocess.run(
-        [tool, "--pulse-verify", "-o", "/dev/null"],
-        input=text,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return result.stderr.strip() if result.returncode else "verified"
+from cudaq_pulse.ops import drive, gaussian, get_drive_line, square, wait
 
 
 @pulse.kernel
-def zero_length(q0):
-    d0 = get_drive_line(q0)
-    duration = 0 * pulse.ns
-    sigma = 5 * pulse.ns
-    drive(d0, gaussian(duration, 0.1, sigma))
+def zero_length(q):
+    drive(get_drive_line(q), gaussian(0 * pulse.ns, 0.1, 5 * pulse.ns))
+
+
+@pulse.kernel
+def negative_width(q):
+    drive(get_drive_line(q), square(-8, 0.1))
+
+
+@pulse.kernel
+def negative_wait(q):
+    line = get_drive_line(q)
+    wait(line, -4)
+    drive(line, square(8, 0.1))
+
+
+@pulse.kernel
+def not_finite(q):
+    drive(get_drive_line(q), square(16, float("nan")))
+
+
+@pulse.kernel(unroll_threshold=0)
+def short_period(q):
+    line = get_drive_line(q)
+    for _ in range(3):
+        pulse.round_period(16)
+        drive(line, square(40, 0.1))
+
+
+@pulse.kernel
+def too_long(q):
+    drive(get_drive_line(q), square(4000, 0.1))
+
+
+def check(kernel, **options) -> str:
+    """What compiling *kernel* on qudit 0 says: the error, or that it compiled."""
+    try:
+        pulse.compile(kernel, quantum_system=qs, **options).lower(qs.qudits[0])
+    except pulse.CompilationError as error:
+        return str(error)
+    return "compiled"
 
 
 def main():
-    for title, body in programs.items():
-        print(f"=== {title} ===")
-        print(check(body))
+    for kernel in (zero_length, negative_width, negative_wait, not_finite, short_period):
+        print(f"=== {kernel.__name__} ===")
+        print(check(kernel))
         print()
 
-    print("=== the same check on a kernel ===")
-    try:
-        pulse.compile(zero_length, quantum_system=qs).lower(qs.qudits[0])
-    except RuntimeError as error:
-        print(error)
+    # A controller that runs programs of at most 1000 ns (2000 cycles).
+    short = pulse.ControlSystem(
+        controllers=[pulse.Controller(clock_ghz=2.0, max_program_duration=1000)]
+    )
+    print("=== too_long, on a controller of 1000 ns programs ===")
+    print(check(too_long, control_system=short))
 
 
 if __name__ == "__main__":

@@ -36,6 +36,9 @@ _REQUIRED = "CUDAQ_PULSE_REQUIRE_DOCS_SITE"
 # Folders of the site that hold no page of the docs: the theme's files, the
 # sources of the pages, the source listings and the files to download.
 _NOT_PAGES = frozenset({"_static", "_sources", "_modules", "_downloads"})
+# Files the build copies to the site's root as they are (html_extra_path),
+# such as search-engine verification files: no page of the docs.
+_AS_THEY_ARE = frozenset(path.name for path in (_ROOT / "docs" / "_extra").glob("*"))
 
 _GUIDES = "user_guide/"
 # The tutorials: those of tutorials/ and those of each target.
@@ -102,6 +105,7 @@ def _pages() -> tuple[str, ...]:
             page.relative_to(_SITE).as_posix()
             for page in _SITE.rglob("*.html")
             if not _NOT_PAGES.intersection(page.relative_to(_SITE).parts)
+            and page.relative_to(_SITE).as_posix() not in _AS_THEY_ARE
         )
     )
 

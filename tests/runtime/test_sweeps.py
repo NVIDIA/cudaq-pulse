@@ -27,6 +27,7 @@ import cudaq_pulse as pulse
 import numpy as np
 import pytest
 from cudaq_pulse.controller import CouplingLine
+from cudaq_pulse.ops import expectation
 from cudaq_pulse.quantum_systems import PhysicalQudit
 from cudaq_pulse.runtime import simulate as simulate_module
 from cudaq_pulse.runtime._trajectories import _TrajectoryOscillatorModel, _TrajectoryResult
@@ -245,6 +246,29 @@ def test_which_arguments_sweep():
     assert pulse.simulate(generic, np.array([0.1, 0.2])).shape == (2,)
 
 
+def test_an_array_for_an_int_parameter_is_refused_before_tracing():
+    @pulse.kernel
+    def ramsey(qudit, idle_cycles: int, amplitude: float):
+        drive_line = get_drive_line(qudit)
+        drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+        wait(drive_line, idle_cycles)
+        drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    q = _qubit()
+    for waits in (np.array([40, 80]), [40, 80], (40, 80)):
+        with pytest.raises(
+            pulse.InvalidTypeError, match="'idle_cycles' is an int parameter.*sweep"
+        ):
+            pulse.simulate(ramsey, q, waits, 0.08)
+    # Also refused alongside a swept float parameter and via pulse.compile().
+    with pytest.raises(pulse.InvalidTypeError, match="'idle_cycles' is an int parameter"):
+        pulse.simulate(ramsey, q, [40, 80], np.array([0.04, 0.08]))
+    with pytest.raises(pulse.InvalidTypeError, match="'idle_cycles' is an int parameter"):
+        pulse.simulate(pulse.compile(ramsey), q, np.array([40, 80]), 0.08)
+    # A single int still runs.
+    assert isinstance(pulse.simulate(ramsey, q, 40, 0.08), pulse.SimulationResult)
+
+
 def test_shapes_that_do_not_broadcast_are_refused():
     q = _qubit()
     with pytest.raises(pulse.InvalidValueError, match="do not broadcast together: amplitude"):
@@ -273,6 +297,37 @@ def test_values_a_float_argument_refuses_are_refused_in_a_sweep():
     # A list of lists for a list[float] parameter says how to sweep it.
     with pytest.raises(pulse.InvalidTypeError, match="list\\[float\\] parameter.*np.array"):
         pulse.simulate(train, q, [[0.05, 0.1], [0.1, 0.05]])
+
+
+@pytest.mark.parametrize(
+    "bad, shape, index",
+    [
+        (math.nan, (4,), (2,)),
+        (math.inf, (4,), (2,)),
+        (-math.inf, (4,), (2,)),
+        (math.nan, (2, 2), (1, 0)),
+        (math.inf, (2, 2), (1, 0)),
+        (-math.inf, (2, 2), (1, 0)),
+    ],
+)
+def test_a_nonfinite_sweep_value_names_its_kernel_and_index(bad, shape, index):
+    amplitudes = np.full(shape, 0.1)
+    amplitudes[index] = bad
+    with pytest.raises(pulse.InvalidValueError) as error:
+        pulse.simulate(rabi, _qubit(), amplitudes)
+    assert str(error.value) == (
+        f"rabi(): the sweep of 'amplitude' holds {bad!r} at index {index}; "
+        "a float argument must be a finite number"
+    )
+
+
+@pytest.mark.parametrize("bad", [math.inf, -math.inf])
+def test_a_scalar_infinity_names_its_kernel(bad):
+    with pytest.raises(pulse.InvalidValueError) as error:
+        pulse.simulate(rabi, _qubit(), bad)
+    assert str(error.value) == (
+        f"rabi(): argument 'amplitude' is {bad!r}; a float argument must be a finite number"
+    )
 
 
 def test_times_sweep_a_float_parameter_in_nanoseconds():
@@ -403,6 +458,67 @@ def test_the_process_readers_read_each_member():
     assert sweep.leakage().shape == (2,)
     pauli = sweep.pauli_error(pulse.gates.X)
     assert set(pauli) == {"X", "Y", "Z"} and pauli["X"].shape == (2,)
+
+
+def _number(a):
+    return a.conj().T @ a
+
+
+@pulse.kernel
+def drive_then_expect(qudit, amplitude: float):
+    drive(get_drive_line(qudit), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+    return expectation(qudit, _number)
+
+
+@pulse.classical(max_latency_ns=100)
+def _first_bit(outcome: pulse.Bits) -> bool:
+    return bool(outcome[0])
+
+
+@pulse.kernel
+def flip_on_a_call(qudit, amplitude: float):
+    drive_line = get_drive_line(qudit)
+    readout_line = get_readout_line(qudit)
+    drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+    sync(drive_line, readout_line)
+    answer = _first_bit.submit([readout(readout_line, square(200 * pulse.ns, 0.05))])
+    if answer.result():
+        drive(drive_line, gaussian(32 * pulse.ns, 0.16, 8 * pulse.ns))
+
+
+def test_members_that_take_an_expectation_simulate_one_by_one(monkeypatch):
+    q = _qubit()
+    amplitudes = np.linspace(0, 0.32, 5)
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(drive_then_expect, q, amplitudes)
+    assert counts == []
+    alone = [pulse.simulate(drive_then_expect, q, float(a)) for a in amplitudes]
+    _assert_members(sweep, alone)
+    returned = np.asarray(sweep.returned, dtype=float)
+    assert returned.shape == (5,)
+    assert returned == pytest.approx([r.returned for r in alone], abs=_ROUNDING)
+
+
+def test_members_that_call_a_classical_function_simulate_one_by_one(monkeypatch):
+    q = _qubit()
+    amplitudes = np.linspace(0, 0.32, 5)
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(flip_on_a_call, q, amplitudes)
+    assert counts == []
+    _assert_members(sweep, [pulse.simulate(flip_on_a_call, q, float(a)) for a in amplitudes])
+
+
+def test_members_stopped_by_t_end_during_a_called_readout_simulate_one_by_one(monkeypatch):
+    # The readout runs from 32 ns to 232 ns: t_end stops every member in it,
+    # before the classical function has its outcome.
+    q = _qubit()
+    amplitudes = np.linspace(0, 0.32, 5)
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(flip_on_a_call, q, amplitudes, t_end=100.0)
+    assert counts == []
+    alone = [pulse.simulate(flip_on_a_call, q, float(a), t_end=100.0) for a in amplitudes]
+    _assert_members(sweep, alone)
+    assert all(member.times_ns == (0.0, 100.0) for member in sweep)
 
 
 @pulse.kernel

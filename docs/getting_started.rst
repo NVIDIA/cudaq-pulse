@@ -5,6 +5,9 @@
 Getting Started
 ===============
 
+.. meta::
+   :description: Install CUDA-Q Pulse with pip, write a first @pulse.kernel, compile it and print the timed pulse program a quantum controller would run.
+
 .. note::
 
    CUDA-Q Pulse is a research preview: expect bugs and incompatible changes
@@ -316,3 +319,15 @@ Where to go next
 The next page is :doc:`tutorials/first_pulse_program`: it explains the
 kernel above line by line and simulates it. After it, choose what you are
 doing in the table on :doc:`the landing page <index>`.
+
+Kernels can also call classical functions while the QPU runs
+(``@pulse.classical``, ``fn.submit(...).result()``): decoders, estimators or
+calibration updates whose answers the same shot uses, scheduled with their
+latency budget; see :doc:`user_guide/classical_calls`. A compiled kernel
+exports to an out-of-tree controller backend with
+``ScheduledKernel.export_to_controller()``, and ``cudaq_pulse.backends``
+finds the backends installed beside cudaq-pulse; see
+:doc:`user_guide/writing_backends`. :doc:`examples` lists the runnable
+programs of the repository's ``examples/`` folder, ``examples/custom_passes/``
+among them (passes in Python and as C++ plugins), and the hands-on
+challenges you solve and score locally.

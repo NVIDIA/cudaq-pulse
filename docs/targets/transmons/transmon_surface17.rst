@@ -5,6 +5,9 @@
 The transmon_surface17 Quantum System
 =====================================
 
+.. meta::
+   :description: transmon_surface17, a 17-transmon model laid out for one surface-code logical qubit: layout, frequencies, coherence, calibrated gates and addressing.
+
 ``transmon_surface17`` is the quantum system that comes with CUDA-Q Pulse:
 a superconducting chip of |s17-qudits| transmons, laid out for one logical
 qubit of the surface code. This page shows its layout, its frequencies, its

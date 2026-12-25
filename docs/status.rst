@@ -5,6 +5,9 @@
 What Runs Today
 ===============
 
+.. meta::
+   :description: What CUDA-Q Pulse runs today: compiling, scheduling, controller checks, CPU and GPU simulation, what a backend receives, and what is not available yet.
+
 This page says, in one place, what CUDA-Q Pulse does on your machine today,
 what it hands to software you write, and what is not available yet. It is
 for anyone deciding whether the project fits their setup. The project gives

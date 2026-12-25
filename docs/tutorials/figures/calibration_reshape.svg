@@ -4,7 +4,7 @@
 -->
 <svg role="img" aria-labelledby="title desc" xmlns:xlink="http://www.w3.org/1999/xlink" width="480.41pt" height="232.73pt" viewBox="0 0 480.41 232.73" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <title id="title">The same shot on two versions of the X gate</title>
- <desc id="desc">The page's shot loaded on the device with x, a drive of 40 cycles, and with x_longer, a drive of 80 cycles, in its place. The readout of mz starts where the drive ends, at cycle 40 and then at cycle 80, for 64 cycles both times. The shot is the same; the device's gate changed.</desc>
+ <desc id="desc">The page's shot compiled on the device with x, a drive of 40 cycles, and with x_longer, a drive of 80 cycles, in its place. The readout of mz starts where the drive ends, at cycle 40 and then at cycle 80, for 64 cycles both times. The shot is the same; the device's gate changed.</desc>
  <defs>
   <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
  </defs>

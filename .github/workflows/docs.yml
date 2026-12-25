@@ -85,7 +85,7 @@ jobs:
         run: >-
           uv run --no-sync python -m pytest tests/test_waveform_explorer.py tests/test_toy_flow.py
           tests/test_pulse_visual.py tests/test_step_figure.py tests/test_docs_a11y.py
-          tests/test_docs_api_links.py
+          tests/test_docs_api_links.py tests/test_docs_page_meta.py
           tests/test_docs_dialect_pages.py tests/test_docs_related_pages.py tests/test_docs_search.py
           tests/test_docs_built_html.py tests/test_docs_published_links.py
           tests/test_api_docs.py tests/test_code_highlighting.py tests/test_calibrations_page.py

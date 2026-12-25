@@ -5,6 +5,9 @@
 Checking a Program Against Controller Limits
 ============================================
 
+.. meta::
+   :description: Check a QEC round against a controller's limits: pulses, instructions, waveform samples and tones per line, what fails past a limit, and what loops save.
+
 A controller holds a program in fixed memories and runs it within fixed
 limits: so many pulses, so many instructions, so many waveform samples per
 line, so many tones per line, a longest program. This tutorial describes a

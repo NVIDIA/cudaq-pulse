@@ -5,6 +5,9 @@
 The Transmon Target
 ===================
 
+.. meta::
+   :description: The transmon target: levels, drive and readout lines, single-qubit and CZ gates as pulses, a surface-code check, and how each maps onto CUDA-Q Pulse.
+
 A *transmon* is a superconducting circuit whose lowest levels are not
 evenly spaced, so a microwave pulse at one transition drives that
 transition alone. It is the first target CUDA-Q Pulse is built for: the

@@ -7,6 +7,9 @@
 Performance and Cost
 ====================
 
+.. meta::
+   :description: What CUDA-Q Pulse costs: compile time and how it grows, the cost of a second call, and of checking and exporting a pulse program for a controller.
+
 What CUDA-Q Pulse costs, for people who size a control stack or a workflow
 around it: how long a compile takes and what it grows with, what a second
 call costs, and what checking and exporting a program for a controller

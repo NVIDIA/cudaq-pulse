@@ -1361,14 +1361,15 @@ class ScheduledKernel:
 
     # The call's values as floats, or the error naming the first that is
     # not a real number or not finite.
-    def _checked_arguments(self) -> list[float]:
+    def _checked_arguments(self, *, caller: str = "") -> list[float]:
         generic = self._generic
         names = generic.parameters if generic is not None else ()
         values = _bind_checked(names, self.arguments)
         for name, v in zip(names, values, strict=False):
             if v.__class__ is not tuple and v - v != 0.0:
+                prefix = f"{caller}(): " if caller else ""
                 raise InvalidValueError(
-                    f"argument {name!r} is {v!r}; a float argument must be a finite number"
+                    f"{prefix}argument {name!r} is {v!r}; a float argument must be a finite number"
                 )
         return values
 
@@ -2502,7 +2503,9 @@ def _build(
         # past what a call may state, say): placed with every wait at its
         # lowest length, so with any values too.
         if builder.definition_calls and text.startswith("the kernel calls "):
-            raise CompilationError(f"{name}(): {text}") from None
+            from .kernel._definition_calls import kernel_calls_error
+
+            raise kernel_calls_error(name, text, builder) from None
         # A timing budget counts every wait at its highest length, so it
         # fails the same way with any values. The numbers calls name are
         # fixed: only the kernel's own values may change the schedule.

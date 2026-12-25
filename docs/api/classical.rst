@@ -5,6 +5,9 @@
 Classical Calls API
 ===================
 
+.. meta::
+   :description: API reference for classical calls: declaring decoders and other functions, their links and latencies, and calling them from a pulse kernel.
+
 See :doc:`../user_guide/classical_calls` for how calls are scheduled,
 simulated and emulated.
 

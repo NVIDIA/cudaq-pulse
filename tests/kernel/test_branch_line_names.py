@@ -119,32 +119,6 @@ _UPPER = ("t12 = a.tones[(1, 2)]", "u12 = b.tones[(1, 2)]")
             12,
         ),
         ((*_UPPER, "if m:", "    ta, t12 = t12, ta", "shift_phase(t12, 0.5)"), "t12", 12),
-        # First read in each arm; the second arm changes its own, which what
-        # reads the name after the if would not see.
-        (
-            (
-                "if m:",
-                "    upper = a.tones[(1, 2)]",
-                "else:",
-                "    upper = a.tones[(1, 2)]",
-                "    shift_phase(upper, 0.5)",
-                "drive(a, square(8, 0.5), tone=upper)",
-            ),
-            "upper",
-            10,
-        ),
-        (
-            (
-                "if m:",
-                "    upper = a.tones[(1, 2)]",
-                "else:",
-                "    upper = a.tones[(1, 2)]",
-                "    set_frequency(upper, 4.75e9)",
-                "drive(a, square(8, 0.5), tone=upper)",
-            ),
-            "upper",
-            10,
-        ),
     ],
 )
 @pytest.mark.parametrize("passes", [None, ()])
@@ -208,6 +182,24 @@ def test_a_tone_of_another_transition_the_arms_bind_differently_is_named(body, h
             "    shift_phase(upper, 0.5)",
             "else:",
             "    upper = a.tones[(1, 2)]",
+            "drive(a, square(8, 0.5), tone=upper)",
+        ),
+        # First read in each arm, one tone made before the if: the second
+        # arm's change holds after it on that arm's path.
+        (
+            "if m:",
+            "    upper = a.tones[(1, 2)]",
+            "else:",
+            "    upper = a.tones[(1, 2)]",
+            "    shift_phase(upper, 0.5)",
+            "drive(a, square(8, 0.5), tone=upper)",
+        ),
+        (
+            "if m:",
+            "    upper = a.tones[(1, 2)]",
+            "else:",
+            "    upper = a.tones[(1, 2)]",
+            "    set_frequency(upper, 4.75e9)",
             "drive(a, square(8, 0.5), tone=upper)",
         ),
         # First read in each arm; the second arm plays with its own in a loop
