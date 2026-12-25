@@ -56,22 +56,25 @@ rust_case = "compile_vqe_hea"
 note = "Hosted Callgrind run 51852575410 measured hardware-efficient VQE compilation after matching the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_tone_list]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python tone-list workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_tone_list"
+note = "Hosted Callgrind run 51853262129 measured tone-list compilation and verified the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_drifting_nest]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python nested feedback workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_drifting_nest"
+note = "Hosted Callgrind run 51853262129 measured nested feedback compilation and verified the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_surface_d5]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python distance-five syndrome workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_surface_d5"
+note = "Hosted Callgrind run 51853262129 measured distance-five syndrome compilation and verified the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_calls_small]
 status = "pending"
