@@ -3362,6 +3362,7 @@ private:
   /// were placed later than it (at a pulse after it): made with it, as the
   /// rounds written out make them, no later than it.
   void pullBack(mlir::Operation *change) {
+    pullAround.clear();
     pullBack(change, change->getOperand(0), nullptr, timeOf(change, 0));
     pulledTo.insert(change);
   }
@@ -3397,21 +3398,33 @@ private:
       // first round of `change`'s. Moved only where that is earlier in some
       // round and later in none, over the rounds its loops make.
       Time was = timeOf(def, 0);
-      llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(def);
-      llvm::SmallVector<std::optional<int64_t>, 2> trips;
-      size_t shared = 0;
-      for (mlir::scf::ForOp loop : loops) {
-        shared += loop->isAncestor(change);
-        trips.push_back(pulse::constantTripCount(loop));
+      // The loops around `def`'s block, and how many of them are around
+      // `change` too, found once a block (pullAround).
+      auto [around, first] = pullAround.try_emplace(def->getBlock());
+      AroundBlock &loops = around->second;
+      if (first) {
+        loops.loops = pulse::enclosingLoops(def);
+        for (mlir::scf::ForOp loop : loops.loops)
+          loops.shared += loop->isAncestor(change);
       }
       Time with{at.base, {}};
       with.periods.assign(was.periods.size(), 0);
       for (size_t l = 0;
-           l < shared && l < at.periods.size() && l < with.periods.size(); ++l)
+           l < loops.shared && l < at.periods.size() && l < with.periods.size();
+           ++l)
         with.periods[l] = at.periods[l];
-      if (trips.size() != was.periods.size())
+      if (loops.loops.size() != was.periods.size())
         return;
-      bool earlier = !notBeforeIn(with, was, trips);
+      // Over the rounds its loops make; where the two repeat alike, by
+      // their first round alone, without the loops' trips.
+      bool alike = with.periods == was.periods;
+      if (!alike && !loops.trips) {
+        loops.trips.emplace();
+        for (mlir::scf::ForOp loop : loops.loops)
+          loops.trips->push_back(pulse::constantTripCount(loop));
+      }
+      bool earlier =
+          alike ? with.base < was.base : !notBeforeIn(with, was, *loops.trips);
       // A change pulled back before is no later than it, and so are the
       // changes before it (each a run of changes is walked once).
       if (!earlier && pulledTo.contains(def))
@@ -3422,7 +3435,8 @@ private:
       // round (it was placed at a round's start, before its tone was free).
       // One that moves a phase is kept where it is in every round it would
       // be later in.
-      if (earlier && (!retimes(def) || notBeforeIn(was, with, trips))) {
+      if (earlier &&
+          (!retimes(def) || alike || notBeforeIn(was, with, *loops.trips))) {
         pulse::setTiming(def, with.base, 0, with.periods);
         free.erase(def->getResult(0));
       }
@@ -4754,6 +4768,15 @@ private:
   llvm::DenseMap<std::pair<mlir::Operation *, unsigned>, bool> alone;
   /// The changes pullBack has pulled the changes before back to.
   llvm::SmallPtrSet<mlir::Operation *, 8> pulledTo;
+  /// pullBack's loops around a block, how many of them are around the
+  /// change it pulls back to, and their trips once a comparison needs them:
+  /// found once a block in each pull back.
+  struct AroundBlock {
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops;
+    size_t shared = 0;
+    std::optional<llvm::SmallVector<std::optional<int64_t>, 2>> trips;
+  };
+  llvm::DenseMap<mlir::Block *, AroundBlock> pullAround;
   /// The changes whose value is not chosen placed where carriedPlace
   /// finds, by the line each was placed with.
   llvm::DenseMap<mlir::Operation *, mlir::Value> carriedLines;
