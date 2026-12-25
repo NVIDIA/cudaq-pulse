@@ -146,6 +146,8 @@ pub enum EventKind {
 pub struct ControllerEvent {
     pub kind: EventKind,
     pub line: Option<usize>,
+    /// The event's slot on a shared physical line, when present.
+    pub tone_slot: Option<usize>,
     #[serde(default)]
     pub lines: Vec<usize>,
     #[serde(default)]
