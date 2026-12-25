@@ -18,6 +18,7 @@
 #include "PassPipeline.h"
 #include "Schedule.h"
 #include "Status.h"
+#include "cudaq-pulse/Analysis/Variant.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Passes.h"
@@ -430,6 +431,9 @@ cqp_status cqp_export_controller_v2(cqp_module module,
         !fn || fn.getNumArguments())
       throw InvalidValue(
           "format /2 takes a scheduled module with concrete arguments");
+    if (pulse::holdsCouplingLine(ir)) [[unlikely]]
+      throw Unsupported(
+          "this program holds a coupling line, which is not exported");
     if (auto control = pulse::controlSystemOf(ir)) {
       if (control.getControllers().size() > 1 ||
           llvm::any_of(control.getControllers(),
