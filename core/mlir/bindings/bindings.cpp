@@ -131,6 +131,7 @@
 #include "ModuleLoader.h"
 #include "Packed.h"
 #include "PassPipeline.h"
+#include "Schedule.h"
 #include "SegmentBoundaries.h"
 #include "TimingBreaks.h"
 #include "WithoutCouplingLines.h"
@@ -6678,18 +6679,8 @@ public:
   void scheduleWithCalls(const std::string &policy, int64_t maxDrives,
                          int64_t maxReadouts, int64_t readoutLatency,
                          int64_t switchPenalty) {
-    bool limits = policy == "rcp" || policy == "alap_rcp";
-    if (!limits && policy != "asap" && policy != "alap")
-      throw std::invalid_argument("unknown schedule policy: " + policy);
-    mlir::PassManager pm(ctx_.get());
-    pm.addPass(pulse::createPulseScheduleModulePass(
-        limits, maxDrives, maxReadouts, readoutLatency, switchPenalty,
-        policy == "alap" || policy == "alap_rcp"));
-    if (classical::declaresClassicalCalls(*module_))
-      pm.addPass(pulse::createPulseClassicalCheckPass(readoutLatency));
-    addAfterSchedulePasses(pm, pulse::hasFrameChangeWork(*module_),
-                           readoutLatency);
-    runPipelineVerifyingOnce(pm, *module_, "pulse scheduling failed", true);
+    cudaq_pulse::scheduleModuleCalls(*module_, policy, maxDrives, maxReadouts,
+                                     readoutLatency, switchPenalty);
   }
 
   using Event = std::tuple<std::string, int64_t, int64_t,
@@ -12082,57 +12073,16 @@ private:
                    int64_t switchPenalty, const std::string &what,
                    std::optional<bool> frameChanges = std::nullopt,
                    bool verify = true) {
-    bool rcp = policy == "rcp" || policy == "alap_rcp";
-    ContextStore::Options options{
-        policy,
-        rcp ? maxDrives : 0,
-        rcp ? maxReadouts : 0,
-        readoutLatency,
-        rcp ? switchPenalty : 0,
-        checkCalls && classical::declaresClassicalCalls(module),
-        frameChanges ? *frameChanges : pulse::hasFrameChangeWork(module)};
+    auto options = cudaq_pulse::schedulePipelineOptions(
+        module, policy, maxDrives, maxReadouts, readoutLatency, switchPenalty,
+        checkCalls, frameChanges);
     auto passes = ContextStore::take(ctx_.get(), options);
     if (!passes) {
       passes = std::make_unique<mlir::PassManager>(ctx_.get());
-      addSchedule(*passes, options);
+      cudaq_pulse::addSchedulePasses(*passes, options);
     }
     runPipelineVerifyingOnce(*passes, module, what, verify);
     ContextStore::keep(ctx_.get(), std::move(options), std::move(passes));
-  }
-
-  /// Add to `pm` the passes runSchedule runs with `options`.
-  static void addSchedule(mlir::PassManager &pm,
-                          const ContextStore::Options &options) {
-    auto &[policy, maxDrives, maxReadouts, readoutLatency, switchPenalty,
-           checkCalls, frameChanges] = options;
-    if (policy == "asap")
-      pm.addNestedPass<mlir::func::FuncOp>(
-          pulse::createPulseScheduleAsapPass(readoutLatency));
-    else if (policy == "alap")
-      pm.addNestedPass<mlir::func::FuncOp>(
-          pulse::createPulseScheduleAlapPass(readoutLatency));
-    else if (policy == "rcp" || policy == "alap_rcp")
-      pm.addNestedPass<mlir::func::FuncOp>(pulse::createPulseScheduleRcpPass(
-          maxDrives, maxReadouts, readoutLatency, switchPenalty,
-          policy == "alap_rcp"));
-    else
-      throw std::invalid_argument("unknown schedule policy: " + policy);
-    if (checkCalls)
-      pm.addPass(pulse::createPulseClassicalCheckPass(readoutLatency));
-    addAfterSchedulePasses(pm, frameChanges, readoutLatency);
-  }
-
-  /// Passes that run on every module once it is scheduled and checked, by
-  /// schedule(), for a call's values (specialize) and for simulation: a
-  /// pass that needs the times of the ops, or that must see each binding,
-  /// goes here. A pass that would leave the module as it is is not added:
-  /// a pass manager's run of one costs more than the walk that finds out.
-  /// `readoutLatency`: the schedule's, which a change in a branch on a
-  /// readout waits as an op in the branch does.
-  static void addAfterSchedulePasses(mlir::PassManager &pm, bool frameChanges,
-                                     int64_t readoutLatency) {
-    if (frameChanges)
-      pm.addPass(pulse::createPulseFrameChangesPass(readoutLatency));
   }
 
   using ToneSeeds = llvm::DenseMap<mlir::Operation *, std::array<double, 4>>;
