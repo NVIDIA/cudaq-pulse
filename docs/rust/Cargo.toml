@@ -44,6 +44,14 @@ name = "targets--cat_qubits--target"
 path = "targets/cat_qubits/target.rs"
 
 [[example]]
+name = "targets--neutral_atoms--atom_array"
+path = "targets/neutral_atoms/atom_array.rs"
+
+[[example]]
+name = "targets--neutral_atoms--target"
+path = "targets/neutral_atoms/target.rs"
+
+[[example]]
 name = "targets--transmons--target"
 path = "targets/transmons/target.rs"
 
