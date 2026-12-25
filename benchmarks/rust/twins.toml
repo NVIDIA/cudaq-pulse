@@ -88,19 +88,19 @@ note = "The builder supports conditional regions that acquire a drive line in an
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Repeated lowering with the same numeric arguments has a Rust schedule cache."
+note = "The Rust harness measures cached lowering with the Python case's operation count. Hosted instruction counts are pending."
 
 [twins.bind_new_value]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can lower the wait kernel with a new numeric duration."
+note = "The Rust harness measures lowering a new duration with the Python case's operation count. Hosted instruction counts are pending."
 
 [twins.specialize_wait]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust specializes the duration before returning the schedule."
+note = "The Rust harness measures wait specialization with the Python case's schedule size and duration. Hosted instruction counts are pending."
 
 [twins.specialize_amplitude]
 status = "pending"

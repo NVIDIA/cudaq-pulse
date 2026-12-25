@@ -1,0 +1,32 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Rust performance twins
+
+The initial harness exercises cached bind, a new bind value, and wait
+specialization. It compiles one wait kernel per setup and warms the same
+range of arguments as the Python cases. The benchmark times the full batch
+of repetitions, including the schedule read for specialization. The Python
+fixture test checks the target, repetition counts, and program sizes against
+the live registry. The Rust tests check the same sizes and the cache behavior.
+
+With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
+set to its install prefix. Include that prefix’s `lib/` in the loader search
+path using `DYLD_LIBRARY_PATH` on macOS or `LD_LIBRARY_PATH` on Linux.
+
+```sh
+cargo test --locked -p cudaq-pulse-bench --lib
+cargo bench --locked -p cudaq-pulse-bench --bench wall
+```
+
+On the Linux x86-64 performance runner, use Valgrind and
+`iai-callgrind-runner` 0.16.2 from the runner environment.
+
+```sh
+cargo bench --locked -p cudaq-pulse-bench --bench instructions
+```
+
+The wall results are informational. The instruction harness emits raw
+measurements. CI artifacts supply the Rust gate’s baseline.

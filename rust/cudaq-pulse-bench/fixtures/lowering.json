@@ -1,0 +1,21 @@
+{
+  "bind_cached": {
+    "repetitions": 200,
+    "sizes": {
+      "op_count": 8
+    }
+  },
+  "bind_new_value": {
+    "repetitions": 200,
+    "sizes": {
+      "op_count": 8
+    }
+  },
+  "specialize_wait": {
+    "repetitions": 20,
+    "sizes": {
+      "schedule_events": 3,
+      "schedule_cycles": 145
+    }
+  }
+}
