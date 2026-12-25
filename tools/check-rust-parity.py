@@ -11,7 +11,8 @@ import re
 import sys
 import tomllib
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
+from importlib.util import resolve_name
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -19,6 +20,7 @@ from urllib.parse import quote
 PACKAGE = Path("core/frontend/cudaq_pulse")
 PARITY = Path("rust/PARITY.toml")
 SYSTEMS = Path("rust/systems_subset.toml")
+WAIVERS = Path("rust/WAIVERS_APPROVED.toml")
 RUST_SYMBOLS = Path("rust/cudaq-pulse/tests/parity_symbols.rs")
 PACKED_SCHEMA = Path("core/schema/packed.toml")
 RUST_DOCS = Path("rust/cudaq-pulse/src")
@@ -43,6 +45,7 @@ _RUST_ARG_TYPE = re.compile(
     rf"(?:{_RUST_TYPE_PATH}(?:<'static>)?"
     rf"|fn\((?:{_RUST_TYPE_PATH}(?:, {_RUST_TYPE_PATH})*)?\) -> {_RUST_TYPE_PATH})"
 )
+_FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def parse(path: Path) -> ast.Module:
@@ -168,6 +171,163 @@ def public_names(root: Path) -> set[str]:
     return names
 
 
+def source_index(root: Path) -> tuple[dict[str, ast.stmt], dict[str, str]]:
+    definitions: dict[str, ast.stmt] = {}
+    aliases: dict[str, str] = {}
+    for path in sorted((root / PACKAGE).rglob("*.py")):
+        parts = path.relative_to(root / PACKAGE).with_suffix("").parts
+        is_package = parts[-1] == "__init__"
+        module = ".".join(("cudaq_pulse", *(parts[:-1] if is_package else parts)))
+        package = module if is_package else module.rpartition(".")[0]
+        for item in conditional_statements(parse(path).body):
+            if isinstance(item, (*_FUNCTION, ast.ClassDef)):
+                definitions.setdefault(f"{module}.{item.name}", item)
+            elif isinstance(item, ast.ImportFrom):
+                source = item.module or ""
+                if item.level:
+                    source = resolve_name("." * item.level + source, package)
+                for imported in item.names:
+                    name = imported.asname or imported.name
+                    aliases.setdefault(f"{module}.{name}", f"{source}.{imported.name}")
+            elif isinstance(item, ast.Import):
+                for imported in item.names:
+                    name = imported.asname or imported.name.partition(".")[0]
+                    source = imported.name if imported.asname else name
+                    aliases.setdefault(f"{module}.{name}", source)
+            elif isinstance(item, ast.Assign) and isinstance(item.value, ast.Name):
+                for target in item.targets:
+                    if isinstance(target, ast.Name):
+                        aliases.setdefault(f"{module}.{target.id}", f"{module}.{item.value.id}")
+    return definitions, aliases
+
+
+def canonical_name(name: str, definitions: dict[str, ast.stmt], aliases: dict[str, str]) -> str:
+    seen_aliases = set()
+    while name not in definitions:
+        parts = name.split(".")
+        for end in range(len(parts), 0, -1):
+            prefix = ".".join(parts[:end])
+            if prefix in aliases:
+                if prefix in seen_aliases:
+                    return name
+                seen_aliases.add(prefix)
+                name = ".".join([aliases[prefix], *parts[end:]])
+                break
+        else:
+            break
+    return name
+
+
+def class_members(
+    name: str, definitions: dict[str, ast.stmt], aliases: dict[str, str], seen: set[str]
+) -> dict[str, ast.stmt]:
+    cls = definitions.get(name)
+    if not isinstance(cls, ast.ClassDef) or name in seen:
+        return {}
+    members = {}
+    module = name.rpartition(".")[0]
+    for base in reversed(cls.bases):
+        if isinstance(base, ast.Subscript):
+            base = base.value
+        base_name = canonical_name(f"{module}.{ast.unparse(base)}", definitions, aliases)
+        members.update(class_members(base_name, definitions, aliases, seen | {name}))
+    for member in conditional_statements(cls.body):
+        if isinstance(member, _FUNCTION):
+            members[member.name] = member
+        elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
+            members[member.target.id] = member
+        elif isinstance(member, ast.Assign) and isinstance(member.value, ast.Call):
+            if ast.unparse(member.value.func).rsplit(".", 1)[-1] == "property":
+                for target in member.targets:
+                    if isinstance(target, ast.Name):
+                        members[target.id] = member
+    return members
+
+
+def keyword_options(callable_node: ast.stmt) -> set[str]:
+    if not isinstance(callable_node, _FUNCTION):
+        return set()
+    return {
+        argument.arg
+        for argument in (*callable_node.args.args, *callable_node.args.kwonlyargs)
+        if argument.arg not in {"self", "cls"}
+    }
+
+
+def strict_inventory(root: Path, public: set[str]) -> dict[str, set[str]]:
+    definitions, aliases = source_index(root)
+    inventory = {key: set() for key in ("members", "options", "errors", "repr")}
+    inventory["errors"].update(
+        name
+        for name, definition in definitions.items()
+        if isinstance(definition, ast.ClassDef)
+        and definition.name.endswith(("Error", "Warning", "Notice"))
+    )
+    for name in sorted(public):
+        canonical = canonical_name(name, definitions, aliases)
+        definition = definitions.get(canonical)
+        if isinstance(definition, ast.ClassDef):
+            members = class_members(canonical, definitions, aliases, set())
+            if any(key in {"__repr__", "__str__"} or key.startswith("_repr_") for key in members):
+                inventory["repr"].add(name)
+            if constructor := members.get("__init__"):
+                inventory["options"].update(f"{name}.{key}" for key in keyword_options(constructor))
+            for key, member in members.items():
+                if not key.startswith("_"):
+                    qualified = f"{name}.{key}"
+                    inventory["members"].add(qualified)
+                    inventory["options"].update(
+                        f"{qualified}.{option}" for option in keyword_options(member)
+                    )
+        elif isinstance(definition, _FUNCTION):
+            inventory["options"].update(f"{name}.{key}" for key in keyword_options(definition))
+    return inventory
+
+
+def check_strict_inventory(
+    inventory: dict[str, set[str]], symbols: dict[str, Any], approvals: dict[str, Any]
+) -> list[str]:
+    errors = []
+    for name in sorted((inventory["members"] | inventory["errors"]) - symbols.keys()):
+        errors.append(f'{PARITY}: add [symbols."{name}"] with status = "pending"')
+    for name in sorted(inventory["options"]):
+        callable_name, _, option = name.rpartition(".")
+        entry = symbols.get(callable_name, {})
+        if not isinstance(entry, dict):
+            continue
+        options = entry.get("options", {})
+        value = options.get(option) if isinstance(options, dict) else None
+        if not isinstance(value, dict) or value.get("status") not in {"done", "pending", "waived"}:
+            errors.append(
+                f'{PARITY}: add [symbols."{callable_name}".options.{option}] with a status'
+            )
+        elif value["status"] == "waived":
+            errors.extend(check_language_waiver(name, value, approvals))
+    for name in sorted(inventory["repr"]):
+        entry = symbols.get(name, {})
+        if not isinstance(entry, dict) or entry.get("display") not in {"done", "pending", "waived"}:
+            errors.append(f'{PARITY}: [symbols."{name}"] needs a display status')
+    for name, entry in sorted(symbols.items()):
+        if isinstance(entry, dict) and entry.get("status") == "waived":
+            errors.extend(check_language_waiver(name, entry, approvals))
+    return errors
+
+
+def check_language_waiver(name: str, entry: dict[str, Any], approvals: dict[str, Any]) -> list[str]:
+    errors = []
+    approver = approvals.get(name)
+    if entry.get("category") != "language" or not isinstance(approver, str) or not approver.strip():
+        errors.append(f"{PARITY}: {name} must be a language waiver listed in {WAIVERS}")
+    alternative = entry.get("alternative")
+    if not isinstance(alternative, str) or _RUST_PATH.fullmatch(alternative) is None:
+        errors.append(f"{PARITY}: {name} needs a qualified Rust alternative")
+    if entry.get("alternative_kind", "item") not in {"item", "value"}:
+        errors.append(f'{PARITY}: {name} alternative_kind must be "item" or "value"')
+    if not isinstance(entry.get("test"), str) or not entry["test"].strip():
+        errors.append(f"{PARITY}: {name} needs a parity test for its alternative")
+    return errors
+
+
 def assignment(tree: ast.Module, name: str) -> ast.expr:
     values = assigned_values(tree, name)
     if len(values) != 1:
@@ -279,22 +439,29 @@ def check_systems(root: Path, data: dict[str, Any]) -> list[str]:
     return errors
 
 
-def check_symbols(names: set[str], data: dict[str, Any]) -> list[str]:
+def check_symbols(
+    names: set[str], data: dict[str, Any], *, additional_names: Set[str] = frozenset()
+) -> list[str]:
     errors = []
     for name in sorted(names - data.keys()):
         errors.append(
             f'{name} is public and has no Rust parity entry: add [symbols."{name}"] '
             f'with status = "pending" to {PARITY} (no Rust needed).'
         )
-    for name in sorted(data.keys() - names):
+    for name in sorted(data.keys() - names - additional_names):
         errors.append(f"{PARITY}: stale Python public name {name}")
-    for name in sorted(names & data.keys()):
+    for name in sorted((names | additional_names) & data.keys()):
         entry = data[name]
         if not isinstance(entry, dict) or entry.get("status") not in ("pending", "done", "waived"):
             errors.append(f'{PARITY}: {name} needs status = "pending", "done", or "waived"')
             continue
         if "milestone" in entry and not isinstance(entry["milestone"], str):
             errors.append(f"{PARITY}: {name} milestone must be a string")
+        options = entry.get("options", {})
+        if not isinstance(options, dict) or any(
+            not isinstance(row, dict) for row in options.values()
+        ):
+            errors.append(f"{PARITY}: {name} options must be a table of option entries")
         if "rust_arg_types" in entry:
             arguments = entry["rust_arg_types"]
             if entry["status"] != "done" or entry.get("rust_kind") != "value":
@@ -335,6 +502,15 @@ def render_rust_symbols(data: dict[str, Any]) -> str:
     imports = set()
     values = set()
     for entry in data.values():
+        for row in [entry, *entry.get("options", {}).values()]:
+            if row.get("status") == "waived" and row.get("category") == "language":
+                path = row.get("alternative")
+                if not isinstance(path, str) or _RUST_PATH.fullmatch(path) is None:
+                    continue
+                if row.get("alternative_kind") == "value":
+                    values.add((path, ()))
+                else:
+                    imports.add(path)
         if entry["status"] == "done":
             path = entry["rust"]
             if entry.get("rust_kind") == "value":
@@ -479,6 +655,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--write-symbols", action="store_true", help="regenerate the Rust check")
     parser.add_argument("--summary", action="store_true", help="print a Markdown status table")
+    parser.add_argument(
+        "--strict", action="store_true", help="include methods, options and waivers"
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
     pending_opcodes = []
@@ -486,8 +665,17 @@ def main(argv: list[str] | None = None) -> int:
         symbols = read_toml(root / PARITY).get("symbols")
         if not isinstance(symbols, dict):
             raise ValueError(f"{PARITY}: missing [symbols] table")
-        errors = check_symbols(public_names(root), symbols)
+        public = public_names(root)
+        inventory = strict_inventory(root, public)
+        errors = check_symbols(
+            public, symbols, additional_names=inventory["members"] | inventory["errors"]
+        )
         errors.extend(check_systems(root, read_toml(root / SYSTEMS)))
+        if args.strict:
+            approvals = read_toml(root / WAIVERS).get("approved", {})
+            if not isinstance(approvals, dict):
+                raise ValueError(f"{WAIVERS}: [approved] must be a table")
+            errors.extend(check_strict_inventory(inventory, symbols, approvals))
         if not errors:
             destination = root / RUST_SYMBOLS
             expected = render_rust_symbols(symbols)
@@ -502,11 +690,16 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, SyntaxError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+    if args.summary:
+        print_summary(symbols, pending_opcodes)
+        if args.strict:
+            print("\n### Strict API inventory\n")
+            print(f"- Public names: {len(public)}")
+            for kind, names in inventory.items():
+                print(f"- {kind.capitalize()}: {len(names)}")
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    if args.summary:
-        print_summary(symbols, pending_opcodes)
     return 0
 
 
