@@ -434,12 +434,12 @@ def k(a, b):
     d = get_drive_line(a)
     r = get_readout_line(a)
     c = get_coupling_line(a, b)
+    ct = c.tone
     drive(d, square(40, 0.1))
     sync(d, r, c)
 {loop}    sync(d, r, c)
     drive(c, square(40, 0.1))
-    drive(d, square({tail}, 0.1))
-"""
+{tail}"""
 
 
 def _coupled(rounds: int, path: int | None, body: str) -> str:
@@ -465,15 +465,17 @@ def test_generated_programs_with_a_coupling_line_end_as_written_out(seed):
     body = ";".join(
         r.sample(
             [
-                f"shift_phase(c.tone, {r.choice((0.3, -0.5))})",
-                f"shift_frequency(c.tone, {r.choice((1.0e6, -2.0e6))})",
+                f"shift_phase(ct, {r.choice((0.3, -0.5))})",
+                f"shift_frequency(ct, {r.choice((1.0e6, -2.0e6))})",
                 "drive(c, square(40, 0.1))",
                 "drive(d, square(40, 0.1))",
             ],
             r.randrange(1, 4),
         )
     )
-    tail = r.choice((40, 200))
+    # Without a drive after it on q0's drive line, the coupling line ends
+    # the program.
+    tail = r.choice(("", "    drive(d, square(40, 0.1))\n", "    drive(d, square(200, 0.1))\n"))
 
     def lowered(path: int | None, **options: Any) -> Any:
         scope: dict[str, Any] = {}

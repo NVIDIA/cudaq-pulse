@@ -372,15 +372,32 @@ def reset_twice_written(qudit, tries: int):
         sync(d, r)
 
 
+@pulse.kernel
+def reset_thrice(qudit, tries: int):
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    for _ in range(3):
+        for _ in range(tries):
+            m = readout(r, ro)
+            sync(d, r)
+            if not m:
+                break
+            drive(d, flip)
+            sync(d, r)
+    drive(d, flip)
+
+
 def test_a_short_loop_left_at_run_time_inside_another_is_told_to_grow_its_budget():
     # Keeping every loop one loop would keep the outer one too, which is
     # refused: the advice is the budget, and a budget over the threshold is
     # kept while the outer loop is written out.
     with pytest.raises(pulse.CompilationError, match="short enough") as e:
-        pulse.compile(reset_twice, quantum_system=QS, unroll_threshold=12).lower(Q0, 4)
+        pulse.compile(reset_thrice, quantum_system=QS, unroll_threshold=12).lower(Q0, 3)
     assert "unroll_threshold=0" not in str(e.value)
     assert "budget over the unroll threshold" in str(e.value)
-    kept = pulse.compile(reset_twice, quantum_system=QS, unroll_threshold=12).lower(Q0, 20)
+    kept = pulse.compile(reset_twice, quantum_system=QS, unroll_threshold=40).lower(Q0, 20)
     assert {point.cause for point in kept.timing.breaks} == {"loop_exit"}
 
 
