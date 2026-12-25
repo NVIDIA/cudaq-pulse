@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, json, value::RawValue};
 
 use super::ExportOptions;
 use crate::{Error, Target, target::write_json};
@@ -111,14 +111,21 @@ pub(crate) fn finish(
     let own = controller(target)?;
     let control = target.export_control_system();
     let links = items(&control["links"]);
-    if own.is_none() && links.is_empty() {
-        return Ok(bytes.to_vec());
+    if links.is_empty() {
+        let Some(own) = own else {
+            return Ok(bytes.to_vec());
+        };
+        if places.is_empty()
+            && control["reference_clock_ghz"].as_f64().is_none()
+            && own["limits"]["sample_rate_ghz"].as_f64().is_none()
+            && own["grid_cycles"].as_i64().unwrap_or(1) <= 1
+            && items(&own["limits"]["drive_lines"]).is_empty()
+            && items(&own["limits"]["readout_lines"]).is_empty()
+        {
+            return write_controller_limits(bytes, own);
+        }
     }
-    let mut program: Value =
-        serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
-            operation: "export_v2",
-            reason: "the native writer returned invalid controller JSON",
-        })?;
+    let mut program: Value = read_program(bytes)?;
     if let Some(own) = own {
         if let Some(reference) = control["reference_clock_ghz"].as_f64() {
             program["reference_clock_ghz"] = json!(reference);
@@ -191,6 +198,38 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
     annotate_links(&mut program, links, false);
     let mut text = String::with_capacity(bytes.len());
     write_json(&program, &mut text);
+    Ok(text.into_bytes())
+}
+
+fn read_program<'a, T: serde::Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, Error> {
+    serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
+        operation: "export_v2",
+        reason: "the native writer returned invalid controller JSON",
+    })
+}
+
+fn write_controller_limits(bytes: &[u8], own: &Value) -> Result<Vec<u8>, Error> {
+    // The native writer already emits canonical JSON. Keep the events and
+    // waveform samples borrowed and serialize only the controller limits.
+    let mut fields: BTreeMap<String, &RawValue> = read_program(bytes)?;
+    let limits = Value::Object(controller_limits(own)?);
+    fields.insert("controller".into(), RawValue::NULL);
+    let mut text = String::with_capacity(bytes.len());
+    text.push('{');
+    for (index, (key, value)) in fields.into_iter().enumerate() {
+        let is_controller = key == "controller";
+        if index != 0 {
+            text.push(',');
+        }
+        write_json(&Value::String(key), &mut text);
+        text.push(':');
+        if is_controller {
+            write_json(&limits, &mut text);
+        } else {
+            text.push_str(value.get());
+        }
+    }
+    text.push('}');
     Ok(text.into_bytes())
 }
 
