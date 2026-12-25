@@ -10701,7 +10701,8 @@ private:
     if (!holds && change->getNumOperands() >= 2) {
       mlir::Value value = change->getOperand(1);
       mlir::Operation *def = value.getDefiningOp();
-      holds = (!def || !def->hasTrait<mlir::OpTrait::ConstantLike>()) &&
+      holds = (!def || (!mlir::isa<mlir::arith::ConstantOp>(def) &&
+                        !def->hasTrait<mlir::OpTrait::ConstantLike>())) &&
               ready(value) > 0;
     }
     if (holds && !chosenRetune)
@@ -16288,8 +16289,11 @@ static bool walkPreOrder(mlir::Region &region, Fn &&fn) {
 /// its value is not a constant, or it is in an arm of a branch.
 [[gnu::noinline]] static bool toneChangeMayWait(mlir::Operation *op) {
   if (op->getNumOperands() >= 2) {
+    // arith.constant, a kernel's literal, is told by its class first:
+    // asking for the trait looks through every trait of the op.
     mlir::Operation *value = op->getOperand(1).getDefiningOp();
-    if (!value || !value->hasTrait<mlir::OpTrait::ConstantLike>())
+    if (!value || (!mlir::isa<mlir::arith::ConstantOp>(value) &&
+                   !value->hasTrait<mlir::OpTrait::ConstantLike>()))
       return true;
   }
   return op->getParentOfType<mlir::scf::IfOp>() != nullptr;
