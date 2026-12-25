@@ -3465,9 +3465,12 @@ private:
         // The line, free alike in every round and with the tone's period,
         // is free no earlier than the tone in the first round too: the
         // tone's first round, other than the rest, places the change in
-        // none, so no round is taken off.
-        if (linePeeled.empty() && peeled.size() == 1 && toneFirst &&
-            reached->periods == at->periods && notBefore(*reached, *toneFirst))
+        // none, so no round is taken off. Only in a loop inside no other:
+        // there the first round of one inside is also in each round of the
+        // loop around it.
+        if (depth == 1 && linePeeled.empty() && peeled.size() == 1 &&
+            toneFirst && reached->periods == at->periods &&
+            notBefore(*reached, *toneFirst))
           peeled.clear();
         at = std::move(reached);
       } else if (!notBefore(*at, *reached)) {
