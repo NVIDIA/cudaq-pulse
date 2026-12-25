@@ -894,7 +894,10 @@ one ``!pulse.qudit`` per qudit it plays on, gets its lines from the qudits
 and is scheduled: every timed operation has its ``start_cycles`` and
 ``duration_cycles``, in cycles of the quantum system's clock. ``qudits``
 gives the qudit of each ``!pulse.qudit`` argument, in order, and the lines
-get that system's frequencies.
+get that system's frequencies. To load a kernel's own module, annotate its
+qudit parameters ``pulse.Qudit`` and give ``program.generic.mlir()``: without
+the annotation, the function allocates its qudits instead of taking them,
+and ``load`` refuses it.
 
 ``load`` keeps the schedule as written and does not schedule again. It does
 check it: on its qudits and control system the function is verified as every

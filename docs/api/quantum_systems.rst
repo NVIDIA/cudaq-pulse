@@ -110,7 +110,8 @@ control system (one number for every receiver; a receiver not listed: 0).
 ``cudaq-pulse.system/1`` (``cudaq-pulse.system/2`` when it holds the gates'
 definitions, :doc:`../user_guide/calibrations`), which ``QuantumSystem.load`` reads back, raising a
 ``QuantumSystemDefinitionError`` that lists every problem with its line.
-``python -m cudaq_pulse.doctor --system FILE`` checks a system file.
+``python -m cudaq_pulse.doctor --system NAME|FILE`` checks a registered
+quantum system or a system file.
 
 A controller's ``processors`` run the classical functions called on their
 links. Compiling checks each function there (the operations it uses, its

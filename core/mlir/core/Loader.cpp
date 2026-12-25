@@ -1592,9 +1592,10 @@ public:
       if (taken == 0 && !found.getOps<pulse::QuditAllocOp>().empty())
         throw std::invalid_argument(
             "load: " + entry +
-            " takes no qudits: it allocates its own (pulse.qudit_alloc), as "
-            "the module of one call does; load program.generic.mlir(), whose "
-            "function takes them as arguments");
+            " takes no qudits: it allocates its own (pulse.qudit_alloc). A "
+            "module whose function takes its qudits as arguments comes from a "
+            "kernel whose qudit parameters are annotated pulse.Qudit: load "
+            "that kernel's program.generic.mlir()");
       const std::string takenNoun = taken == 1 ? " qudit" : " qudits";
       const std::string givenVerb = qudits == 1 ? " was given" : " were given";
       throw std::invalid_argument("load: " + entry + " takes " +
