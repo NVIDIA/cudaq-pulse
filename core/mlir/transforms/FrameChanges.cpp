@@ -949,7 +949,9 @@ public:
         source = readout;
         // Made once its value is in, and no earlier than the line that
         // plays its tone is free, as the rounds written out make it.
-        if (line && chosenHere(change) && playsOnlyOn(change, line)) {
+        // So is one after a leave point, which runs once the loop goes on.
+        if (line && (chosenHere(change) || afterLeave(change)) &&
+            playsOnlyOn(change, line)) {
           afterValue = true;
           llvm::SmallVector<std::optional<int64_t>, 2> trips;
           for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
@@ -3302,6 +3304,15 @@ private:
         }
       op = parent;
     }
+  }
+
+  /// Whether `change` follows a leave point in a round of a loop around it.
+  static bool afterLeave(mlir::Operation *change) {
+    if (!pulse::leaveIfVerified()) [[likely]]
+      return false;
+    bool found = false;
+    leaveFlags(change, [&](mlir::Value) { found = true; });
+    return found;
   }
 
   /// measured by a walk of the values back from the change, which counts
