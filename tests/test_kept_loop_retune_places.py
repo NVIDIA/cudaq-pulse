@@ -339,6 +339,19 @@ PROGRAMS = {
         set_phase(d.tone, 0.7)
         _two(d)
 """,
+    # In an arm, a phase set in a loop after a frequency set: the first
+    # round's set where the frequency set left the tone.
+    "phase_set_in_an_arm_after_a_frequency_set": """\
+    if readout(r, square(24, 0.05)):
+        set_frequency(r.tone, 5000200000.0)
+        for _ in range(2):
+            _two(d)
+            _two(d)
+            set_phase(r.tone, 0.7)
+            _read(r)
+    else:
+        wait(d, 20)
+""",
     # A phase shift before a loop whose rounds read out, retune and drive.
     "before_a_loop_that_retunes": """\
     for _ in range(2):

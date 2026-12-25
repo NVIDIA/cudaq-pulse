@@ -826,7 +826,7 @@ public:
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
     if (depth && !opensRounds && !outcomes.delayed() && retimes(change) &&
-        !chosenHere(change) &&
+        (!chosenHere(change) || inArmOnly(change)) &&
         (!time || unknownBefore(change) || (line && !freeAt(line))))
       if (std::optional<Time> carried = carriedPlace(change, line, depth)) {
         finish(change, std::move(*carried), nullptr, opener, depth);
@@ -3337,9 +3337,32 @@ private:
     std::optional<Time> next = nextPulse(change->getResult(0), depth);
     if (next && !notBefore(*next, *at))
       return std::nullopt;
+    // A change in an arm is made once the outcome the arm waits for is in:
+    // there only where that is no later than the time found, in every round.
+    if (chosenHere(change)) [[unlikely]] {
+      mlir::Operation *readout = nullptr;
+      std::optional<Time> known = measured(change, line, depth, readout);
+      if (!known)
+        return std::nullopt;
+      llvm::SmallVector<std::optional<int64_t>, 2> trips;
+      for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
+        trips.push_back(pulse::constantTripCount(loop));
+      known->periods.resize(depth, 0);
+      if (trips.size() != depth || !notBeforeIn(*at, *known, trips))
+        return std::nullopt;
+    }
     for (mlir::scf::ForOp loop : peeled)
       crossed(change, loop, /*front=*/1);
     return at;
+  }
+
+  /// Whether `change` is chosen only by the arm it is in: its value known
+  /// before the program runs.
+  static bool inArmOnly(mlir::Operation *change) {
+    if (change->getNumOperands() < 2)
+      return true;
+    mlir::Operation *def = change->getOperand(1).getDefiningOp();
+    return def && def->hasTrait<mlir::OpTrait::ConstantLike>();
   }
 
   /// Where `line`, which a loop carries from round to round (so freeAt
