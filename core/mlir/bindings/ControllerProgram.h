@@ -152,11 +152,27 @@ struct ControllerRecord {
   }
   bool frameUpdate() const { return !update.empty(); }
 #if PULSE_BINDINGS_LEAVES
-  /// A place a loop is left at run time: each line's own tone there (line,
-  /// frequency, phase in radians), and on the last round's, each where the
-  /// loop runs its rounds out instead (ControllerWalk::afterLeft).
-  using LineTone = std::tuple<int64_t, double, double>;
-  std::vector<LineTone> tones, ranOut;
+  /// A tone after a loop left at run time, by how it follows the state
+  /// the latest such loop leaves it in (ControllerWalk::Frame::follows):
+  /// the tone (`tone`, the walk's number of it), its frequency and phase in
+  /// radians, which of the two follow that state, and for how many cycles
+  /// the frequency it left the tone at runs on into the phase (`cycles`).
+  struct ToneFollows {
+    int64_t tone;
+    double frequency;
+    double phase;
+    int64_t cycles;
+    uint8_t follows;
+  };
+  /// A place a loop is left at run time: every tone there, and on the last
+  /// round's, every tone where the loop runs its rounds out instead
+  /// (ControllerWalk::afterLeft). A pulse after such a loop: its tone, with
+  /// the frequency and phase left out.
+  std::vector<ToneFollows> tones, ranOut;
+  /// A leave record's: the number of its loop among the loops the walk has
+  /// left at run time (ControllerWalk::leftLoops), whose latest before it
+  /// its tones follow. A pulse's: the number of the loop its tone follows.
+  int64_t leftLoop = -1;
 #endif
 };
 
@@ -189,6 +205,17 @@ struct ControllerWalk : ControllerExpressions {
     /// a later timed change that reads it is noted (readLoose). Cleared with
     /// `earlier`.
     bool loose = false;
+#if PULSE_BINDINGS_LEAVES
+    /// After a loop left at run time: whether the tone's frequency
+    /// (kFrequencyFollows) and its phase (kPhaseFollows) are still those the
+    /// latest such loop left it at, moved on by what came after, and
+    /// kMixedFollows where arms of a branch leave that apart. `since`: while
+    /// the frequency follows, the cycle from which it runs into the phase
+    /// (the leave point, or a later set_phase); after a set_frequency, the
+    /// cycles it ran.
+    uint8_t follows = 0;
+    int64_t since = 0;
+#endif
     /// A change of the tone at `start` cycles takes effect there, if that
     /// is later than `reach`: the tone runs at its old frequency until then.
     /// From `reach` on, it takes effect at its start on every path.
@@ -403,6 +430,8 @@ struct ControllerWalk : ControllerExpressions {
   /// Whether the module may leave a loop at run time: it runs one out, or
   /// the process has made a pulse.leave_if (exitStep, afterLeft).
   bool exits = false;
+  static constexpr uint8_t kFrequencyFollows = 1, kPhaseFollows = 2,
+                           kMixedFollows = 4;
 #endif
   /// Whether any event can have something known only at run time: a tracked
   /// tone, a classical call, or a measurement used other than as a branch
@@ -696,6 +725,14 @@ struct ControllerWalk : ControllerExpressions {
     Frame tone = initialFrame(root);
     if (root && root->getNumOperands() == 2) [[unlikely]]
       ownTone(root, tone);
+#if PULSE_BINDINGS_LEAVES
+    // A tone first met after a loop left at run time is alike on every way
+    // out of it.
+    if (leftAt) [[unlikely]] {
+      tone.follows = kFrequencyFollows | kPhaseFollows;
+      tone.since = *leftAt;
+    }
+#endif
     return tone;
   }
   LLVM_ATTRIBUTE_NOINLINE void ownTone(mlir::Operation *root, Frame &tone) {
@@ -854,6 +891,10 @@ struct ControllerWalk : ControllerExpressions {
             ours.earlier || other.earlier || ours.reach != other.reach;
         ours.loose = ours.loose || other.loose;
         ours.reach = std::max(ours.reach, other.reach);
+#if PULSE_BINDINGS_LEAVES
+        if (ours.follows != other.follows || ours.since != other.since)
+          ours.follows |= kMixedFollows;
+#endif
       }
       if (!has)
         return setFrame(theirs.root, ours);
@@ -1658,9 +1699,17 @@ struct ControllerWalk : ControllerExpressions {
     double frequency = kUnknown, phase = kUnknown;
     // A tone nothing has changed plays at phase 0.
     bool untouched = false;
+#if PULSE_BINDINGS_LEAVES
+    // After a loop left at run time: how the tone follows where it left it.
+    std::optional<ControllerRecord::ToneFollows> after;
+#endif
     if (!mlir::isa<pulse::WaitOp>(op)) {
       bool drive = mlir::isa<pulse::DriveOp>(op);
       Frame &frame = frameOf(op->getOperand(2), drive);
+#if PULSE_BINDINGS_LEAVES
+      if (leftAt && start) [[unlikely]]
+        after = followed(toneRoots(op->getOperand(2)), frame, *start, false);
+#endif
       double offset = 0.0;
       if (drive) {
         if (auto shift =
@@ -1717,6 +1766,12 @@ struct ControllerWalk : ControllerExpressions {
     r.frequency = frequency;
     r.phase = phase;
     r.known = knownIndex;
+#if PULSE_BINDINGS_LEAVES
+    if (after) [[unlikely]] {
+      r.tones.push_back(*after);
+      r.leftLoop = leftLoops - 1;
+    }
+#endif
     if (track && kind[0] != 'w')
       trackPlayed(op);
   }
@@ -2040,18 +2095,57 @@ struct ControllerWalk : ControllerExpressions {
   llvm::DenseMap<mlir::Operation *, Frame> leftFirst;
   std::optional<int64_t> leftFirstAt;
   size_t latestLeave = SIZE_MAX;
+  /// The leave records of the loop walked, which list every tone the walk
+  /// knows of where the loop is left (toFirstRound).
+  std::vector<size_t> loopLeaves;
+  /// The leave point of the latest loop left at run time in its first
+  /// round, once one is: the tones from there on follow (Frame::follows).
+  std::optional<int64_t> leftAt;
+  /// How many loops left at run time the walk has walked.
+  int64_t leftLoops = 0;
+  /// The walk's number of each tone (ToneFollows::tone).
+  llvm::DenseMap<mlir::Operation *, int64_t> toneNumbers;
 
-  /// Each line's own tone at cycle `at`: (line, frequency, phase in
-  /// radians), by line.
-  [[gnu::cold, gnu::noinline]] std::vector<ControllerRecord::LineTone>
-  lineTones(int64_t at) {
-    std::vector<ControllerRecord::LineTone> out;
+  /// A change of `tone` after a loop left at run time: a set_phase
+  /// (`phase`) or a set_frequency at the tone's reach, from where that part
+  /// of the tone no longer follows where the loop left it.
+  [[gnu::cold, gnu::noinline]] void follow(Frame &tone, bool phase) {
+    bool runs = tone.follows & kFrequencyFollows;
+    if (phase) {
+      tone.follows &= ~kPhaseFollows;
+      tone.since = runs ? tone.reach : 0;
+    } else if (runs) {
+      tone.follows &= ~kFrequencyFollows;
+      tone.since = tone.reach - tone.since;
+    }
+  }
+
+  /// `frame`, of the tone `root`, at cycle `at`, with how it follows where
+  /// the latest loop left at run time left it; its frequency and phase only
+  /// where `state`.
+  [[gnu::cold, gnu::noinline]] ControllerRecord::ToneFollows
+  followed(mlir::Operation *root, const Frame &frame, int64_t at, bool state) {
+    int64_t cycles =
+        frame.follows & kFrequencyFollows ? at - frame.since : frame.since;
+    if (!state)
+      return {toneNumber(root), kUnknown, kUnknown, cycles, frame.follows};
+    return {toneNumber(root), frame.frequencyHz,
+            turns().radians(phaseAt(frame, at)), cycles, frame.follows};
+  }
+  int64_t toneNumber(mlir::Operation *root) {
+    return toneNumbers
+        .try_emplace(root, static_cast<int64_t>(toneNumbers.size()))
+        .first->second;
+  }
+
+  /// Every tone the walk knows of at cycle `at`, by number.
+  [[gnu::cold, gnu::noinline]] std::vector<ControllerRecord::ToneFollows>
+  everyTone(int64_t at) {
+    std::vector<ControllerRecord::ToneFollows> out;
     for (auto &[root, frame] : frames)
-      if (mlir::isa_and_nonnull<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(
-              root))
-        out.emplace_back(lineOf(root), frame.frequencyHz,
-                         turns().radians(phaseAt(frame, at)));
-    std::sort(out.begin(), out.end());
+      out.push_back(followed(root, frame, at, true));
+    llvm::sort(out,
+               [](const auto &a, const auto &b) { return a.tone < b.tone; });
     return out;
   }
 
@@ -2076,10 +2170,12 @@ struct ControllerWalk : ControllerExpressions {
     r.duration = r.start ? std::optional<int64_t>(0) : std::nullopt;
     r.joined = std::move(lines);
     r.refs = std::move(readouts);
+    r.leftLoop = leftLoops;
     latestLeave = result.size() - 1;
     if (!r.start)
       return;
-    r.tones = lineTones(*r.start);
+    loopLeaves.push_back(latestLeave);
+    r.tones = everyTone(*r.start);
     if (!iteration.empty() && iteration.back() == 0) {
       leftFirst = frames;
       leftFirstAt = r.start;
@@ -2094,22 +2190,44 @@ struct ControllerWalk : ControllerExpressions {
   /// round's leave point and pulse.run_out_shift on), on its latest leave
   /// record; then the tones as the first round left them, for what follows.
   [[gnu::cold, gnu::noinline]] void toFirstRound(mlir::Operation *leaveIf) {
-    if (!leftFirstAt)
+    ++leftLoops;
+    if (!leftFirstAt) {
+      loopLeaves.clear();
       return;
+    }
     int64_t shift = 0;
     if (auto by =
             leaveIf->getAttrOfType<mlir::IntegerAttr>("pulse.run_out_shift"))
       shift = by.getInt();
     if (latestLeave < result.size())
-      result[latestLeave].ranOut = lineTones(*leftFirstAt + shift);
+      result[latestLeave].ranOut = everyTone(*leftFirstAt + shift);
     llvm::SmallVector<mlir::Operation *, 8> roots;
     for (auto &entry : frames)
       roots.push_back(entry.first);
+    // A tone first met after a leave point is there as it starts.
+    for (size_t at : loopLeaves) {
+      std::vector<ControllerRecord::ToneFollows> &listed = result[at].tones;
+      int64_t cycle = *result[at].start;
+      size_t known = listed.size();
+      for (mlir::Operation *root : roots) {
+        int64_t number = toneNumber(root);
+        if (std::none_of(listed.begin(), listed.begin() + known,
+                         [&](const auto &tone) { return tone.tone == number; }))
+          listed.push_back(followed(root, startTone(root), cycle, true));
+      }
+      llvm::sort(listed,
+                 [](const auto &a, const auto &b) { return a.tone < b.tone; });
+    }
+    loopLeaves.clear();
     for (mlir::Operation *root : roots) {
       auto first = leftFirst.find(root);
-      setFrame(root,
-               first != leftFirst.end() ? first->second : startTone(root));
+      Frame tone = first != leftFirst.end() ? first->second : startTone(root);
+      // From here on each tone follows where the loop left it.
+      tone.follows = kFrequencyFollows | kPhaseFollows;
+      tone.since = *leftFirstAt;
+      setFrame(root, tone);
     }
+    leftAt = leftFirstAt;
     leftFirst.clear();
     leftFirstAt.reset();
     latestLeave = SIZE_MAX;
@@ -2343,6 +2461,11 @@ struct ControllerWalk : ControllerExpressions {
             frame.frequencyHz = value;
         }
       }
+#if PULSE_BINDINGS_LEAVES
+      if (leftAt) [[unlikely]]
+        if (mlir::isa<pulse::SetPhaseOp, pulse::SetFrequencyOp>(op))
+          follow(frame, mlir::isa<pulse::SetPhaseOp>(op));
+#endif
       if (op->hasAttr("pulse.unconsumed") || op->hasAttr("pulse.carried"))
         pendingChange(op);
       return;
@@ -5373,6 +5496,15 @@ private:
       }
       if (r.kind[0] == 'p') [[unlikely]]
         put(event, nb::str("acquisitions").ptr(), acquisitions(r.op));
+#if PULSE_BINDINGS_LEAVES
+      // After a loop left at run time: the pulse's tone, how it follows.
+      if (!r.tones.empty()) [[unlikely]] {
+        const ControllerRecord::ToneFollows &tone = r.tones.front();
+        put(event, nb::str("follows").ptr(),
+            nb::make_tuple(integer(tone.tone), integer(tone.follows),
+                           integer(tone.cycles), integer(r.leftLoop)));
+      }
+#endif
     } else if (r.kind[0] == 'f') {
       put(event, key.op, text(r.update));
       put(event, key.value, expression(r.value));
@@ -5387,16 +5519,20 @@ private:
       // left do nothing and take their time.
       if (!r.mode.empty())
         put(event, nb::str("runs_out").ptr(), nb::bool_(true));
-      // Each line's own tone where the loop is left, and where it runs out.
+      else
+        put(event, nb::str("left").ptr(), integer(r.leftLoop));
+      // Every tone where the loop is left, and where it runs out.
       for (auto [name, all] : {std::pair{"tones", &r.tones},
                                std::pair{"ran_out_tones", &r.ranOut}}) {
         if (all->empty())
           continue;
         nb::list out = list(all->size());
         for (size_t i = 0; i < all->size(); ++i) {
-          auto &[line, frequency, phase] = (*all)[i];
+          const ControllerRecord::ToneFollows &tone = (*all)[i];
           set(out, i,
-              nb::make_tuple(integer(line), number(frequency), number(phase)));
+              nb::make_tuple(integer(tone.tone), number(tone.frequency),
+                             number(tone.phase), integer(tone.follows),
+                             integer(tone.cycles)));
         }
         put(event, nb::str(name).ptr(), out);
       }

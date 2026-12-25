@@ -36,12 +36,16 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `detail()` (a `compiler.Leave` record); `export_to_controller()` refuses
   such a program by name, and format /2 is unchanged. `detail()` lists what
   follows the loop as a shot that leaves it in its first round plays it,
-  and each `Leave` says what any other way out changes: `round_cycles` (the
-  later start per round), `ran_out_cycles` (the later start where the loop
-  runs its whole budget), `phase_shifts` (a tone each round turns by the
-  same phase) and `tones_by_round` (any other tone a round changes: its
-  frequency and phase where the loop is left in each round, and where it
-  runs out). A loop kept this way needs no `"runtime_phase"`: the
+  and each `Leave` says how any other way out moves those starts:
+  `round_cycles` (the later start per round) and `ran_out_cycles` (the
+  later start where the loop runs its whole budget). A pulse after such
+  loops whose tone differs on another way out says so itself:
+  `tone_leaves` names the loops, and either `tone_steps_rad` (the phase
+  steps by the same amount each round of each loop) or `tone_paths` (its
+  frequency and phase for every way out, keyed by the round each loop is
+  left in, the round count where it runs out) gives its tone there, for
+  the tone it plays at, a line's second tone included, and with any change
+  made after the loop. A loop kept this way needs no `"runtime_phase"`: the
   controller's phase register carries each round's change, while
   `loop_exit="run_out"` still needs it. `schedule="rcp"` and
   `schedule="alap_rcp"`, and a loop left this way inside another loop that

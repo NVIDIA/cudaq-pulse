@@ -106,18 +106,25 @@ shot that leaves the loop in its first round plays them: their starts, and
 the frequency and phase of each tone. When a shot leaves the loop in round
 ``k``, each of those events starts ``k * round_cycles`` later; a shot that
 runs the loop's whole budget without leaving it starts them
-``ran_out_cycles`` later. A line's tone that the rounds leave alike is the
-same on every path. A tone that each round only turns by the same phase is
-in ``phase_shifts``: ``k * phase_shifts[line]`` radians further on at every
-event after the loop, up to a ``set_phase`` of it (``k`` = the loop's rounds
-for a shot that runs it out). Any other tone, one a round retunes or sets,
-or one changed before the leave point, is in ``tones_by_round[line]``: its
-``(frequency_hz, phase_rad)`` where the loop is left in each round ``k``
-(entry ``k``) and, last, where it runs out. A backend indexes it by the
-round the shot left in and runs the tone on from there through what
-follows. That list holds one entry per round and one more for each such
-line, so a loop of 1,000 rounds that retunes one tone adds 1,001 pairs to
-the record (every ``Leave`` of the loop shares it).
+``ran_out_cycles`` later.
+
+The tone a pulse after the loop plays at can differ between those ways
+out too: a round may turn or retune it, and what comes after the loop acts
+on what the loop left. A pulse whose tone is the same on every way out
+carries nothing more. Any other names the loops it depends on in
+``tone_leaves``, each by the ``index`` of its first ``Leave``, in program
+order. A way out is then a tuple ``(k1, k2, ...)``: the round each of those
+loops is left in, the loop's number of rounds for a shot that runs it out.
+Where only the phase differs, by the same step for each round of each loop,
+``tone_steps_rad`` holds the steps, and the pulse plays at ``frequency_hz``
+and ``phase_rad + k1 * step1 + k2 * step2 + ...``. Otherwise ``tone_paths``
+maps every way out to the pulse's ``(frequency_hz, phase_rad)`` on it. Each
+pair is the pulse's own, at its own start on that path: a ``set_phase`` or
+``shift_frequency`` after the loop is already in it, and so is a line's
+second tone. Two loops in a row give keys of two rounds, one per loop; a
+loop that changes nothing the pulse plays at is not among them. A pulse
+lists at most 4,096 ways out; ``detail()`` refuses a program that needs more.
+Only pulses after a loop left this way carry these fields.
 ``program.timing.breaks`` gives the range of starts as a break of cause
 ``"loop_exit"``. A kept loop needs no ``runtime_phase`` for the phases its
 rounds change: the controller's own phase register carries each round's

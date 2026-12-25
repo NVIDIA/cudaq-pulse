@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What ``detail()`` says of the tones after a loop left at run time: the
 values listed are those of the path that leaves the loop in its first round,
-and the ``Leave`` gives what a backend needs for every other way out. Each
+and each pulse whose tone differs on another way out gives it there. Each
 shape is checked against the program that runs those rounds written out, for
 a leave in every round and for running the loop out.
 """
@@ -19,6 +19,7 @@ from cudaq_pulse.ops import (
     get_drive_line,
     get_readout_line,
     readout,
+    set_frequency,
     set_phase,
     shift_frequency,
     shift_phase,
@@ -206,11 +207,15 @@ def _wrapped(radians):
 
 
 def _after(program):
-    """The drives after the loops, as a backend reads them from detail():
-    (start, frequency, phase) of each, in program order, with the Leaves."""
+    """The drives after the first loop, as a backend reads them from
+    detail(), with the Leaves of each loop in program order."""
     detail = program.detail()
-    native = {line["line"]: line["native_frequency_hz"] for line in detail.lines}
     leaves = [event for event in detail.events if isinstance(event, Leave)]
+    groups: list[list[Leave]] = []
+    for leave in leaves:
+        if leave.iteration[-1] == 0:
+            groups.append([])
+        groups[-1].append(leave)
     drives = [
         event
         for event in detail.events
@@ -219,25 +224,25 @@ def _after(program):
         and not event.iteration
         and event.index > leaves[0].index
     ]
-    return drives, leaves, native, detail.clock_ghz
+    return drives, groups
 
 
-def _on_path(drive_event, leave, k, rounds, native, clock_ghz):
-    """`drive_event` (listed for a leave in round 0) for a leave in round
-    `k` (`rounds`: the loop run out), by the rule ``Leave`` states. No tone
-    changes between the loop and the drives here, so a listed tone runs on
-    at its frequency from the leave point."""
-    start = drive_event.start_cycles + (
-        leave.ran_out_cycles if k == rounds else k * leave.round_cycles
-    )
-    line = drive_event.line
-    frequency, phase = drive_event.frequency_hz, drive_event.phase_rad
-    if line in leave.phase_shifts:
-        phase += k * leave.phase_shifts[line]
-    elif line in leave.tones_by_round:
-        frequency, phase = leave.tones_by_round[line][k]
-        cycles = drive_event.start_cycles - leave.start_cycles
-        phase += 2 * math.pi * (frequency - native[line]) * cycles / (clock_ghz * 1e9)
+def _on_path(event, groups, ks):
+    """`event` (listed for every loop left in round 0) where loop j of
+    `groups` is left in round ``ks[j]`` (its rounds: run out), by the rules
+    ``Leave`` and ``Pulse`` state."""
+    start = event.start_cycles
+    for group, k in zip(groups, ks, strict=False):
+        if group[0].index < event.index:
+            start += group[0].ran_out_cycles if k == len(group) else k * group[0].round_cycles
+    frequency, phase = event.frequency_hz, event.phase_rad
+    if event.tone_leaves:
+        first = {group[0].index: k for group, k in zip(groups, ks, strict=False)}
+        way = tuple(first[index] for index in event.tone_leaves)
+        if event.tone_steps_rad:
+            phase += sum(k * step for k, step in zip(way, event.tone_steps_rad, strict=True))
+        else:
+            frequency, phase = event.tone_paths[way]
     return start, frequency, _wrapped(phase)
 
 
@@ -272,20 +277,14 @@ SHAPES = {
 def test_detail_gives_the_tones_after_a_loop_for_every_way_out(name):
     values = SHAPES[name]
     program = pulse.compile(kept, quantum_system=QS).lower(Q0, Q1, ROUNDS, *values)
-    drives, leaves, native, clock_ghz = _after(program)
-    assert len(leaves) == ROUNDS
-    first = leaves[0]
-    for leave in leaves:
-        assert (leave.phase_shifts, leave.tones_by_round) == (
-            first.phase_shifts,
-            first.tones_by_round,
-        )
+    drives, groups = _after(program)
+    assert [len(group) for group in groups] == [ROUNDS]
     for k in range(ROUNDS + 1):
         rounds, left = (ROUNDS, 0) if k == ROUNDS else (k, 1)
         truth = _drives(
             pulse.compile(written, quantum_system=QS).lower(Q0, Q1, rounds, left, *values)
         )[-2:]
-        rule = [_on_path(event, first, k, ROUNDS, native, clock_ghz) for event in drives]
+        rule = [_on_path(event, groups, (k,)) for event in drives]
         assert len(rule) == len(truth) == 2
         for one, other in zip(sorted(rule), sorted(truth), strict=True):
             assert _same(one, other), (k, one, other)
@@ -295,30 +294,27 @@ def test_a_retune_after_the_break_is_listed_for_each_way_out():
     program = pulse.compile(kept, quantum_system=QS).lower(
         Q0, Q1, ROUNDS, *SHAPES["retune_after_the_break"]
     )
-    drives, leaves, native, clock_ghz = _after(program)
-    (line,) = leaves[0].tones_by_round
-    assert len(leaves[0].tones_by_round[line]) == ROUNDS + 1
-    assert not leaves[0].phase_shifts
-    (after,) = [event for event in drives if event.line == line]
-    phases = [
-        round(_on_path(after, leaves[0], k, ROUNDS, native, clock_ghz)[2], 3)
-        for k in range(ROUNDS + 1)
-    ]
+    drives, groups = _after(program)
+    (after,) = [event for event in drives if event.tone_leaves]
+    assert after.tone_leaves == (groups[0][0].index,)
+    assert not after.tone_steps_rad
+    assert sorted(after.tone_paths) == [(k,) for k in range(ROUNDS + 1)]
+    phases = [round(_on_path(after, groups, (k,))[2], 3) for k in range(ROUNDS + 1)]
     assert phases == [0.0, 2.136, 0.126, 0.251, 1.257]
 
 
 def test_a_phase_set_in_the_rounds_is_listed_for_each_way_out():
     rounds = 3
     program = pulse.compile(kept_set, quantum_system=QS).lower(Q0, rounds)
-    drives, leaves, native, clock_ghz = _after(program)
+    drives, groups = _after(program)
     (after,) = drives
-    assert not leaves[0].phase_shifts
+    assert not after.tone_steps_rad
     for k in range(rounds + 1):
         rounds_run, left = (rounds, 0) if k == rounds else (k, 1)
         truth = _drives(pulse.compile(written_set, quantum_system=QS).lower(Q0, rounds_run, left))[
             -1
         ]
-        rule = _on_path(after, leaves[0], k, rounds, native, clock_ghz)
+        rule = _on_path(after, groups, (k,))
         assert _same(rule, truth), (k, rule, truth)
         assert truth[2] == pytest.approx(0.0 if k == 0 else 1.0)
 
@@ -326,23 +322,91 @@ def test_a_phase_set_in_the_rounds_is_listed_for_each_way_out():
 def test_two_loops_left_at_run_time_add_their_turns():
     rounds = 3
     program = pulse.compile(kept_two, quantum_system=QS).lower(Q0, rounds)
-    drives, leaves, native, clock_ghz = _after(program)
-    one = [
-        leave for leave in leaves if leave.phase_shifts.get(drives[0].line) == pytest.approx(0.3)
-    ]
-    two = [
-        leave for leave in leaves if leave.phase_shifts.get(drives[0].line) == pytest.approx(0.7)
-    ]
-    assert len(one) == len(two) == rounds
+    drives, groups = _after(program)
+    # Two loops back to back: two groups of Leaves, not one.
+    assert [len(group) for group in groups] == [rounds, rounds]
     middle, last = drives
+    assert middle.tone_steps_rad == (pytest.approx(0.3),)
+    assert last.tone_steps_rad == (pytest.approx(0.3), pytest.approx(0.7))
     for k1 in range(rounds + 1):
         for k2 in range(rounds + 1):
             r1, l1 = (rounds, 0) if k1 == rounds else (k1, 1)
             r2, l2 = (rounds, 0) if k2 == rounds else (k2, 1)
             truth = _drives(pulse.compile(written_two, quantum_system=QS).lower(Q0, r1, l1, r2, l2))
-            start, frequency, phase = _on_path(middle, one[0], k1, rounds, native, clock_ghz)
-            assert _same((start, frequency, phase), truth[1 + r1]), (k1, k2)
-            moved = start - middle.start_cycles
-            start2, _, phase2 = _on_path(last, two[0], k2, rounds, native, clock_ghz)
-            rule = (start2 + moved, frequency, _wrapped(phase2 + k1 * 0.3))
+            assert _same(_on_path(middle, groups, (k1, k2)), truth[1 + r1]), (k1, k2)
+            rule = _on_path(last, groups, (k1, k2))
             assert _same(rule, truth[-1]), (k1, k2, rule, truth[-1])
+
+
+@pulse.kernel
+def kept_then(a, tries: int, retune: float, then: int, target: float):
+    d = get_drive_line(a)
+    r = get_readout_line(a)
+    x = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    second = d.tones[(1, 2)]
+    drive(d, x)
+    sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        shift_frequency(d.tone, retune)
+        shift_phase(second, 0.25)
+        drive(d, x)
+        sync(d, r)
+    if then:
+        set_frequency(d.tone, target)
+    else:
+        shift_frequency(d.tone, 2e6)
+    drive(d, x)
+    drive(d, x, tone=second)
+
+
+@pulse.kernel
+def written_then(a, rounds: int, left: int, retune: float, then: int, target: float):
+    d = get_drive_line(a)
+    r = get_readout_line(a)
+    x = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    second = d.tones[(1, 2)]
+    drive(d, x)
+    sync(d, r)
+    for _ in range(rounds):
+        readout(r, ro)
+        sync(d, r)
+        shift_frequency(d.tone, retune)
+        shift_phase(second, 0.25)
+        drive(d, x)
+        sync(d, r)
+    for _ in range(left):
+        readout(r, ro)
+        sync(d, r)
+    if then:
+        set_frequency(d.tone, target)
+    else:
+        shift_frequency(d.tone, 2e6)
+    drive(d, x)
+    drive(d, x, tone=second)
+
+
+@pytest.mark.parametrize("then", [0, 1], ids=["shift_after", "set_after"])
+def test_a_change_after_the_loop_and_a_second_tone_are_in_each_pulse(then):
+    rounds = 3
+    plain = pulse.compile(kept_then, quantum_system=QS).lower(Q0, rounds, 1e6, 0, 0.0)
+    native = {line["line"]: line["native_frequency_hz"] for line in plain.detail().lines}
+    target = native[_after(plain)[0][0].line] + 2e6
+    program = pulse.compile(kept_then, quantum_system=QS).lower(Q0, rounds, 1e6, then, target)
+    drives, groups = _after(program)
+    assert len(drives) == 2
+    for k in range(rounds + 1):
+        rounds_run, left = (rounds, 0) if k == rounds else (k, 1)
+        truth = _drives(
+            pulse.compile(written_then, quantum_system=QS).lower(
+                Q0, rounds_run, left, 1e6, then, target
+            )
+        )[-2:]
+        rule = [_on_path(event, groups, (k,)) for event in drives]
+        for one, other in zip(rule, truth, strict=True):
+            assert _same(one, other), (k, one, other)

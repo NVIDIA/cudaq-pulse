@@ -291,7 +291,7 @@ def read_tone(
     ``Pulse.tone_leaves``."""
     if not event.tone_leaves:
         return event.frequency_hz, event.phase_rad
-    first = {group[0].index: j for j, group in enumerate(groups)}
+    first = {group[0].index: j for j, group in enumerate(groups) if group}
     ks = tuple(path[first[index]] for index in event.tone_leaves)
     if event.tone_steps_rad:
         steps = sum(k * step for k, step in zip(ks, event.tone_steps_rad, strict=True))
