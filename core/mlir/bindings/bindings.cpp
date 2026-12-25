@@ -6741,69 +6741,15 @@ public:
   std::vector<ReadoutDrive>
   readout_drives(const std::vector<std::vector<int64_t>> &path) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    auto readouts = readoutOps();
-    pulse::Path chosen = toPath(path, readouts);
     std::vector<ReadoutDrive> result;
-    double clockGHz = clock();
-    pulse::ExecutionWalker walker(clockGHz, chosen);
-    walker.readoutTones = true;
-    // Each waveform's samples over a length, sampled once per walk: a
-    // readout in a loop drives the same envelope every round.
-    std::map<std::pair<const void *, int64_t>,
-             std::optional<std::vector<std::complex<double>>>>
-        sampled;
-    auto samples = [&](mlir::Value waveform, int64_t cycles)
-        -> const std::optional<std::vector<std::complex<double>>> & {
-      auto key = std::make_pair(waveform.getAsOpaquePointer(), cycles);
-      auto found = sampled.find(key);
-      if (found == sampled.end())
-        found =
-            sampled
-                .emplace(key, pulse::sampleEnvelope(waveform, cycles, clockGHz))
-                .first;
-      return found->second;
-    };
-    walker.onReadout = [&](const pulse::Occurrence &occurrence,
-                           const pulse::MeasurementKey &key) {
-      int64_t index =
-          std::distance(readouts.begin(), llvm::find(readouts, occurrence.op));
-      auto number = [](const pulse::Affine &value) {
-        return value.isConstant() ? value.evaluate({})
-                                  : std::numeric_limits<double>::quiet_NaN();
-      };
-      mlir::Operation *driver = pulse::measurementAnchor(occurrence.op);
-      bool acquired = driver != occurrence.op;
-      int64_t offset = 0, cycles = occurrence.durationCycles,
-              window = occurrence.durationCycles;
-      std::vector<std::complex<double>> weights;
-      if (acquired) {
-        auto placed = walker.probes.find(driver);
-        if (placed != walker.probes.end()) {
-          offset = occurrence.startCycles - placed->second.startCycles;
-          cycles = placed->second.durationCycles;
-        }
-        auto acquire = mlir::cast<pulse::AcquireOp>(occurrence.op);
-        if (const auto &found = samples(acquire.getWeights(), window))
-          weights = *found;
-      }
-      mlir::Value waveform = driver ? driver->getOperand(1) : mlir::Value();
-      std::vector<std::complex<double>> envelope;
-      if (waveform)
-        if (const auto &found = samples(waveform, cycles))
-          envelope = *found;
-      result.emplace_back(
-          index, key.iteration, number(occurrence.tone.frequencyHz),
-          waveform ? peakAmplitude(waveform)
-                   : std::numeric_limits<double>::quiet_NaN(),
-          number(occurrence.tone.frameFrequencyHz), std::move(envelope), offset,
-          window, std::move(weights), acquired);
-      return false;
-    };
-    auto function = getFuncOp();
-    if (!function)
-      throw std::runtime_error("no 'main' func in module");
-    if (!walker.run(function))
-      walkFailed(walker);
+    auto signals = cudaq_pulse::readSimulationReadoutSignals(*module_, path);
+    result.reserve(signals.size());
+    for (auto &signal : signals)
+      result.emplace_back(signal.readout, std::move(signal.iteration),
+                          signal.frequencyHz, signal.peakAmplitude,
+                          signal.initialFrequencyHz, std::move(signal.envelope),
+                          signal.offsetCycles, signal.windowCycles,
+                          std::move(signal.weights), signal.acquisition);
     return result;
   }
 
@@ -6897,34 +6843,6 @@ public:
       });
     });
     return found;
-  }
-
-  /// The peak amplitude of a built-in waveform (its operand 1), through
-  /// `pulse.scale` by a real number and `pulse.neg`; the numbers may be
-  /// computed from constants and bound answers.
-  static double peakAmplitude(mlir::Value waveform) {
-    double factor = 1.0;
-    for (mlir::Operation *op = waveform.getDefiningOp(); op;) {
-      llvm::StringRef name = op->getName().getStringRef();
-      if (name == "pulse.neg") {
-        op = op->getOperand(0).getDefiningOp();
-        continue;
-      }
-      if (name == "pulse.scale") {
-        auto scale = pulse::boundNumber(op->getOperand(1));
-        if (!scale)
-          break;
-        factor *= *scale;
-        op = op->getOperand(0).getDefiningOp();
-        continue;
-      }
-      if (op->getNumOperands() < 2)
-        break;
-      if (auto amplitude = pulse::boundNumber(op->getOperand(1)))
-        return std::abs(*amplitude * factor);
-      break;
-    }
-    return std::numeric_limits<double>::quiet_NaN();
   }
 
   using OperatorProgram = cudaq_pulse::simulation::OperatorProgram;

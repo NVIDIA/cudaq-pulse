@@ -14,6 +14,7 @@ mod control;
 mod detail;
 mod limits;
 mod load;
+mod readout;
 mod schedule;
 mod timing;
 
@@ -22,6 +23,7 @@ pub use detail::{Acquisition, Detail, DetailLine, Pulse, PulseKind};
 pub(crate) use limits::TargetMemoryLimits;
 pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, ReadOptions};
+pub use readout::{ClassicalIqCall, IqInputSource, ReadoutSignal};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
 pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
@@ -556,7 +558,9 @@ impl Module {
         unsafe { crate::simulation::next_classical_call(self.raw.as_ptr(), path) }
     }
 
-    pub(crate) fn bind_classical_call(&self, index: i64, values: &[f64]) -> Result<Self, Error> {
+    /// Bind flattened reply values at a classical submit site on a new module.
+    /// IQ replies use interleaved I and Q components.
+    pub fn bind_classical_call(&self, index: i64, values: &[f64]) -> Result<Self, Error> {
         let values = sys::cqp_span_f64 {
             data: values.as_ptr(),
             size: values.len(),

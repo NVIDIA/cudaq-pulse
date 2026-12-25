@@ -39,9 +39,11 @@
     cqp_module_loaded_arguments;
     cqp_module_lower_selects;
     cqp_module_next_classical_call;
+    cqp_module_next_classical_call_iq;
     cqp_module_next_measurement;
     cqp_module_print;
     cqp_module_read;
+    cqp_module_readout_signals;
     cqp_module_resolve_definitions;
     cqp_module_run_passes;
     cqp_module_schedule;

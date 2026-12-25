@@ -147,6 +147,25 @@ static void check_simulation_stops(void) {
   assert(cqp_module_next_measurement(module, &path, 1, &measurement) == CQP_OK);
   assert(!measurement.found && !measurement.storage.data);
 
+  cqp_readout_signal_table signals = {.size = sizeof(signals)};
+  assert(cqp_module_readout_signals(module, &path, 1, &signals) == CQP_OK);
+  assert(signals.count == 1);
+  const cqp_readout_signal *signal = signals.signals;
+  assert(signal->readout_index == 0 && signal->qudit == 3);
+  assert(signal->start_cycles == 10 && signal->window_cycles == 20);
+  assert(signal->frequency_hz == 7.0e9 &&
+         signal->initial_frequency_hz == 7.0e9);
+  assert(signal->peak_amplitude == 0.05 && !signal->acquisition);
+  assert(signal->offset_cycles == 0 && signal->weights.size == 0);
+  assert(signal->envelope.size == 20);
+  assert(signal->envelope.data[0].real == 0.05 &&
+         signal->envelope.data[19].imaginary == 0.0);
+  cqp_buffer_free(signals.storage);
+
+  cqp_classical_call_iq_stop call = {.size = sizeof(call)};
+  assert(cqp_module_next_classical_call_iq(module, &path, 1, &call) == CQP_OK);
+  assert(!call.call.found && !call.call.storage.data && !call.iq_count);
+
   cqp_expectation_stop_table expectations = {.size = sizeof(expectations)};
   assert(cqp_module_expectation_stops(module, &expectations) == CQP_OK);
   cqp_module_free(module);

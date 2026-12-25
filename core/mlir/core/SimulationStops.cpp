@@ -31,6 +31,7 @@
 #include "cudaq-pulse/Analysis/ClassicalTiming.h"
 #include "cudaq-pulse/Analysis/Execution.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
+#include "cudaq-pulse/Transforms/Passes.h"
 // clang-format on
 
 namespace cudaq_pulse {
@@ -39,6 +40,40 @@ namespace {
 bool isSimulationReadout(mlir::Operation *op) {
   return mlir::isa<pulse::ReadoutOp, pulse::AcquireOp>(op) ||
          op->getName().getStringRef() == "pulse.iq_acquire";
+}
+
+int64_t readoutQudit(mlir::Operation *op, pulse::AllocationTracer &trace) {
+  auto made = mlir::dyn_cast<pulse::MeasurementProducer>(op);
+  mlir::Value line = made ? made.getReadoutLine() : op->getOperand(0);
+  if (auto *allocation = line ? trace(line) : nullptr)
+    return pulse::quditOf(allocation);
+  return -1;
+}
+
+/// Peak amplitude of a built-in waveform, including real scale and negation.
+double peakAmplitude(mlir::Value waveform) {
+  double factor = 1.0;
+  for (mlir::Operation *op = waveform.getDefiningOp(); op;) {
+    const auto name = op->getName().getStringRef();
+    if (name == "pulse.neg") {
+      op = op->getOperand(0).getDefiningOp();
+      continue;
+    }
+    if (name == "pulse.scale") {
+      auto scale = pulse::boundNumber(op->getOperand(1));
+      if (!scale)
+        break;
+      factor *= *scale;
+      op = op->getOperand(0).getDefiningOp();
+      continue;
+    }
+    if (op->getNumOperands() < 2)
+      break;
+    if (auto amplitude = pulse::boundNumber(op->getOperand(1)))
+      return std::abs(*amplitude * factor);
+    break;
+  }
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 } // namespace
@@ -93,14 +128,8 @@ readMeasurementStop(mlir::ModuleOp module, const SimulationPathEntries &path,
       return false;
     int64_t index =
         std::distance(readouts.begin(), llvm::find(readouts, occurrence.op));
-    int64_t qubit = -1;
-    // An acquisition's qudit is its probe's readout line's.
-    auto made = mlir::dyn_cast<pulse::MeasurementProducer>(occurrence.op);
-    mlir::Value line =
-        made ? made.getReadoutLine() : occurrence.op->getOperand(0);
-    if (auto *allocation = line ? trace(line) : nullptr)
-      qubit = pulse::quditOf(allocation);
-    next = SimulationMeasurement{index, key.iteration, qubit,
+    next = SimulationMeasurement{index, key.iteration,
+                                 readoutQudit(occurrence.op, trace),
                                  occurrence.startCycles / clockGHz, end};
     selected = occurrence.op;
     return false;
@@ -114,6 +143,75 @@ readMeasurementStop(mlir::ModuleOp module, const SimulationPathEntries &path,
     *kernelKey = pulse::kernelReadoutKey(selected, std::get<1>(*next),
                                          std::get<0>(*next));
   return next;
+}
+
+std::vector<SimulationReadoutSignal>
+readSimulationReadoutSignals(mlir::ModuleOp module,
+                             const SimulationPathEntries &path) {
+  const auto readouts = simulationReadoutOps(module);
+  const auto chosen = simulationPath(path, readouts);
+  const double clockGHz = simulationClockGHz(module);
+  pulse::ExecutionWalker walker(clockGHz, chosen);
+  walker.readoutTones = true;
+  pulse::AllocationTracer trace;
+  std::vector<SimulationReadoutSignal> result;
+
+  // A readout in a loop can use one envelope for all iterations.
+  using Envelope = std::vector<std::complex<double>>;
+  std::map<std::pair<const void *, int64_t>, std::optional<Envelope>> sampled;
+  auto samples = [&](mlir::Value waveform,
+                     int64_t cycles) -> const std::optional<Envelope> & {
+    const auto key = std::make_pair(waveform.getAsOpaquePointer(), cycles);
+    auto found = sampled.find(key);
+    if (found == sampled.end())
+      found =
+          sampled
+              .emplace(key, pulse::sampleEnvelope(waveform, cycles, clockGHz))
+              .first;
+    return found->second;
+  };
+  constexpr double unknown = std::numeric_limits<double>::quiet_NaN();
+  auto number = [](const pulse::Affine &value) {
+    return value.isConstant() ? value.evaluate({}) : unknown;
+  };
+  walker.onReadout = [&](const pulse::Occurrence &occurrence,
+                         const pulse::MeasurementKey &key) {
+    int64_t index =
+        std::distance(readouts.begin(), llvm::find(readouts, occurrence.op));
+    mlir::Operation *driver = pulse::measurementAnchor(occurrence.op);
+    bool acquired = driver != occurrence.op;
+    int64_t offset = 0, cycles = occurrence.durationCycles;
+    Envelope weights;
+    if (acquired) {
+      auto placed = walker.probes.find(driver);
+      if (placed != walker.probes.end()) {
+        offset = occurrence.startCycles - placed->second.startCycles;
+        cycles = placed->second.durationCycles;
+      }
+      auto acquire = mlir::cast<pulse::AcquireOp>(occurrence.op);
+      if (const auto &found =
+              samples(acquire.getWeights(), occurrence.durationCycles))
+        weights = *found;
+    }
+    const mlir::Value waveform = driver ? driver->getOperand(1) : mlir::Value();
+    Envelope envelope;
+    if (waveform)
+      if (const auto &found = samples(waveform, cycles))
+        envelope = *found;
+    result.push_back(
+        {index, key.iteration, readoutQudit(occurrence.op, trace),
+         occurrence.startCycles, number(occurrence.tone.frequencyHz),
+         waveform ? peakAmplitude(waveform) : unknown,
+         number(occurrence.tone.frameFrequencyHz), std::move(envelope), offset,
+         occurrence.durationCycles, std::move(weights), acquired});
+    return false;
+  };
+  auto function = module.lookupSymbol<mlir::func::FuncOp>("main");
+  if (!function)
+    throw std::runtime_error("no 'main' func in module");
+  if (!walker.run(function))
+    throw WalkError(pulse::walkFailure(walker.error, walker.errorOp));
+  return result;
 }
 
 namespace {
@@ -131,13 +229,13 @@ classical::CallableOp fixedCallable(mlir::ModuleOp module,
   return callable;
 }
 
-std::vector<std::string> descriptors(mlir::ArrayAttr array) {
+std::vector<std::string> descriptors(mlir::ArrayAttr array, bool includeIq) {
   std::vector<std::string> result;
   result.reserve(array.size());
   for (auto attr : array) {
     auto text = mlir::cast<mlir::StringAttr>(attr).getValue();
     const auto descriptor = classical::parseDescriptor(text);
-    if (!descriptor || descriptor->kind == classical::Kind::IQ)
+    if (!descriptor || (!includeIq && descriptor->kind == classical::Kind::IQ))
       throw Unsupported(
           "CPU host callbacks do not support this wire descriptor");
     result.push_back(text.str());
@@ -151,7 +249,7 @@ void checkResult(classical::Kind kind, double value) {
     throw InvalidValue("classical answer values must be finite");
   if (kind == Kind::F64 || kind == Kind::ArrayF64)
     return;
-  if (kind == Kind::F32 || kind == Kind::ArrayF32) {
+  if (kind == Kind::F32 || kind == Kind::ArrayF32 || kind == Kind::IQ) {
     if (std::abs(value) > std::numeric_limits<float>::max())
       throw InvalidValue("classical answer is outside the f32 range");
     return;
@@ -172,8 +270,8 @@ void checkResult(classical::Kind kind, double value) {
 } // namespace
 
 std::optional<SimulationClassicalCall>
-readClassicalCallStop(mlir::ModuleOp module,
-                      const SimulationPathEntries &path) {
+readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
+                      bool includeIq) {
   llvm::DenseMap<mlir::Operation *, int64_t> indices;
   module.walk([&](classical::SubmitOp submit) {
     fixedCallable(module, submit);
@@ -198,31 +296,59 @@ readClassicalCallStop(mlir::ModuleOp module,
     const double start = occurrence.startCycles / clockGHz;
     if (submit->hasAttr("classical.bound") || (next && next->startNs <= start))
       return false;
-    std::vector<double> inputs;
-    for (auto value : submit.getArgs()) {
-      if (auto key = walker.measurementKeyOf(value)) {
-        const auto result = chosen.find(*key);
-        if (result == chosen.end())
-          return false;
-        inputs.push_back(static_cast<double>(result->second));
-      } else if (auto number = pulse::ExecutionWalker::number(value)) {
-        if (!std::isfinite(*number))
-          throw InvalidValue("classical argument must be finite");
-        inputs.push_back(*number);
-      } else if (walker.waitsForOutcome(value)) {
-        return false;
-      } else {
-        throw Unsupported(
-            "classical argument is neither a known number nor a measurement");
-      }
-    }
     auto callable = fixedCallable(module, submit);
-    next = SimulationClassicalCall{indices.lookup(submit),
-                                   start,
-                                   submit.getCallee().str(),
-                                   descriptors(callable.getArgs()),
-                                   descriptors(callable.getResults()),
-                                   std::move(inputs)};
+    auto inputTypes = descriptors(callable.getArgs(), true);
+    auto resultTypes = descriptors(callable.getResults(), true);
+    std::vector<double> inputs;
+    std::vector<SimulationIqInput> iqInputs;
+    const auto args = submit.getArgs();
+    size_t operand = 0;
+    for (const auto &type : inputTypes) {
+      const auto descriptor = *classical::parseDescriptor(type);
+      const bool iq = descriptor.kind == classical::Kind::IQ;
+      const auto count = static_cast<size_t>(descriptor.values());
+      if (count > args.size() - operand)
+        throw InvalidValue(
+            "classical arguments do not match their descriptors");
+      for (auto value : args.slice(operand, count)) {
+        if (auto key = walker.measurementKeyOf(value)) {
+          const auto result = chosen.find(*key);
+          if (result == chosen.end())
+            return false;
+          if (iq) {
+            int64_t readout = std::distance(readouts.begin(),
+                                            llvm::find(readouts, key->readout));
+            iqInputs.push_back({inputs.size(), readout, key->iteration});
+            inputs.insert(inputs.end(), 2, 0.0);
+          } else {
+            inputs.push_back(static_cast<double>(result->second));
+          }
+        } else if (walker.waitsForOutcome(value)) {
+          return false;
+        } else if (iq) {
+          throw Unsupported("an IQ argument requires a measurement");
+        } else if (auto number = pulse::ExecutionWalker::number(value)) {
+          if (!std::isfinite(*number))
+            throw InvalidValue("classical argument must be finite");
+          inputs.push_back(*number);
+        } else {
+          throw Unsupported(
+              "classical argument is neither a known number nor a measurement");
+        }
+      }
+      operand += count;
+    }
+    if (operand != args.size())
+      throw InvalidValue("classical arguments do not match their descriptors");
+    if (!includeIq) {
+      descriptors(callable.getArgs(), false);
+      descriptors(callable.getResults(), false);
+    }
+    next =
+        SimulationClassicalCall{indices.lookup(submit),   start,
+                                submit.getCallee().str(), std::move(inputTypes),
+                                std::move(resultTypes),   std::move(inputs),
+                                std::move(iqInputs)};
     return false;
   };
   auto function = module.lookupSymbol<mlir::func::FuncOp>("main");
@@ -245,16 +371,18 @@ bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,
   });
   if (!found || found->hasAttr("classical.bound"))
     throw InvalidValue("classical call index is absent or already bound");
-  const auto types = descriptors(fixedCallable(*copy, found).getResults());
+  const auto types =
+      descriptors(fixedCallable(*copy, found).getResults(), true);
   size_t offset = 0;
   for (const auto &type : types) {
     const auto descriptor = *classical::parseDescriptor(type);
+    const auto width = descriptor.kind == classical::Kind::IQ ? 2 : 1;
     const auto count = static_cast<size_t>(descriptor.values());
-    if (count > values.size() - offset)
+    if (count > (values.size() - offset) / width)
       throw InvalidValue("classical answer has too few values");
-    for (double value : values.slice(offset, count))
+    for (double value : values.slice(offset, count * width))
       checkResult(descriptor.kind, value);
-    offset += count;
+    offset += count * width;
   }
   if (offset != values.size())
     throw InvalidValue("classical answer has too many values");

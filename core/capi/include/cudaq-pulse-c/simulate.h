@@ -217,15 +217,71 @@ CQP_API cqp_status cqp_module_next_classical_call(cqp_module module,
                                                   size_t path_count,
                                                   cqp_classical_call_stop *out);
 
+typedef struct {
+  /* Two consecutive placeholders, I then Q, in call.input_values. */
+  size_t value_offset;
+  int64_t readout_index;
+  cqp_span_i64 iteration;
+} cqp_classical_iq_input;
+
+typedef struct {
+  size_t size;
+  /* All views, including iq_inputs, live in call.storage. */
+  cqp_classical_call_stop call;
+  const cqp_classical_iq_input *iq_inputs;
+  size_t iq_count;
+} cqp_classical_call_iq_stop;
+
+/* Discover a bounded call, with IQ operands identified by readout and loop
+ * occurrence. Each IQ point reserves two zero placeholders in input_values.
+ * The host supplies the interleaved I and Q components before invoking the
+ * callable. Release call.storage with cqp_buffer_free. */
+CQP_API cqp_status cqp_module_next_classical_call_iq(
+    cqp_module module, const cqp_span_i64 *path, size_t path_count,
+    cqp_classical_call_iq_stop *out);
+
 /* Bind a timely answer to a distinct submit site, on a copy. Results are
  * flattened per declared descriptor. The magnitude of each integer must be
- * less than 2^53. The module keeps its schedule and readout identities.
+ * less than 2^53. IQ results are interleaved I and Q components in f32 range.
+ * The module keeps its schedule and readout identities.
  * Schedule the copy again if the reply changes a variable wait, and
  * validate that the new schedule preserves any interval already evolved. */
 CQP_API cqp_status cqp_module_bind_classical_call(cqp_module module,
                                                   int64_t index,
                                                   cqp_span_f64 values,
                                                   cqp_module *out);
+
+typedef struct {
+  int64_t readout_index;
+  cqp_span_i64 iteration;
+  int64_t qudit;
+  int64_t start_cycles;
+  double frequency_hz;
+  double peak_amplitude;
+  double initial_frequency_hz;
+  cqp_span_complex_f64 envelope;
+  int64_t offset_cycles;
+  int64_t window_cycles;
+  cqp_span_complex_f64 weights;
+  uint8_t acquisition;
+} cqp_readout_signal;
+
+typedef struct {
+  size_t size;
+  cqp_buffer storage;
+  const cqp_readout_signal *signals;
+  size_t count;
+} cqp_readout_signal_table;
+
+/* Read each signal on the scheduled path. Tone values that cannot be
+ * resolved are NaN. Envelopes and acquisition weights are at cycle
+ * midpoints, or empty if a sample cannot be resolved. A regular readout
+ * has unit weights, represented by an empty weights span. An acquisition
+ * offset is measured from the probe start. All views live in storage. */
+CQP_API cqp_status cqp_module_readout_signals(cqp_module module,
+                                              const cqp_span_i64 *path,
+                                              size_t path_count,
+                                              cqp_readout_signal_table *out);
 
 typedef struct {
   int64_t number;

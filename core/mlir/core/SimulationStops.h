@@ -9,6 +9,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OwningOpRef.h"
 
+#include <complex>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -52,6 +53,33 @@ std::optional<SimulationMeasurement>
 readMeasurementStop(mlir::ModuleOp module, const SimulationPathEntries &path,
                     SimulationReadoutKey *kernelKey = nullptr);
 
+struct SimulationReadoutSignal {
+  int64_t readout;
+  std::vector<int64_t> iteration;
+  int64_t qudit;
+  int64_t startCycles;
+  double frequencyHz;
+  double peakAmplitude;
+  double initialFrequencyHz;
+  std::vector<std::complex<double>> envelope;
+  int64_t offsetCycles;
+  int64_t windowCycles;
+  std::vector<std::complex<double>> weights;
+  bool acquisition;
+};
+
+/// Read the envelope, acquisition weights and tone for each readout on a
+/// scheduled path. Envelopes and weights are sampled at cycle midpoints.
+std::vector<SimulationReadoutSignal>
+readSimulationReadoutSignals(mlir::ModuleOp module,
+                             const SimulationPathEntries &path);
+
+struct SimulationIqInput {
+  size_t valueOffset;
+  int64_t readout;
+  std::vector<int64_t> iteration;
+};
+
 struct SimulationClassicalCall {
   int64_t index;
   double startNs;
@@ -59,10 +87,12 @@ struct SimulationClassicalCall {
   std::vector<std::string> inputTypes;
   std::vector<std::string> resultTypes;
   std::vector<double> inputs;
+  std::vector<SimulationIqInput> iqInputs;
 };
 
 std::optional<SimulationClassicalCall>
-readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path);
+readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
+                      bool includeIq = false);
 
 mlir::OwningOpRef<mlir::ModuleOp>
 bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,

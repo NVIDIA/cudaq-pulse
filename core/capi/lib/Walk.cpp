@@ -245,6 +245,121 @@ SimulationPathEntries simulationPathEntries(const cqp_span_i64 *path,
   return entries;
 }
 
+void collectClassicalCall(const SimulationClassicalCall &source,
+                          cqp_classical_call_stop &view,
+                          cqp_classical_call_iq_stop *iq = nullptr) {
+  view.found = 1;
+  view.index = source.index;
+  view.start_ns = source.startNs;
+  view.input_count = source.inputTypes.size();
+  view.result_count = source.resultTypes.size();
+  view.input_values.size = source.inputs.size();
+  std::vector<char> texts(source.function.begin(), source.function.end());
+  texts.push_back('\0');
+  std::vector<size_t> offsets;
+  for (const auto *types : {&source.inputTypes, &source.resultTypes})
+    for (const auto &type : *types) {
+      offsets.push_back(texts.size());
+      texts.insert(texts.end(), type.begin(), type.end());
+      texts.push_back('\0');
+    }
+
+  std::vector<const char *> pointers(offsets.size());
+  const char **packedTypes = nullptr;
+  std::vector<cqp_classical_iq_input> inputs;
+  std::vector<cqp_walk_range> ranges;
+  std::vector<int64_t> iterations;
+  cqp_classical_iq_input *packedIq = nullptr;
+  const int64_t *packedIterations = nullptr;
+  if (iq) {
+    inputs.reserve(source.iqInputs.size());
+    ranges.reserve(source.iqInputs.size());
+    for (const auto &input : source.iqInputs) {
+      inputs.push_back({input.valueOffset,
+                        input.readout,
+                        {nullptr, input.iteration.size()}});
+      ranges.push_back(append(iterations, input.iteration));
+    }
+  }
+  TableStorage storage;
+  storage.add(view.function, texts);
+  storage.add(packedTypes, pointers);
+  storage.add(view.input_values.data, source.inputs);
+  storage.add(packedIq, inputs);
+  storage.add(packedIterations, iterations);
+  storage.finish(view.storage);
+  for (size_t i = 0; i < offsets.size(); ++i)
+    packedTypes[i] = view.function + offsets[i];
+  if (view.input_count)
+    view.input_types = packedTypes;
+  if (view.result_count)
+    view.result_types = packedTypes + view.input_count;
+  if (iq) {
+    for (size_t i = 0; i < ranges.size(); ++i)
+      if (ranges[i].count)
+        packedIq[i].iteration.data = packedIterations + ranges[i].begin;
+    iq->iq_inputs = packedIq;
+    iq->iq_count = inputs.size();
+  }
+}
+
+void collectReadoutSignals(const std::vector<SimulationReadoutSignal> &source,
+                           cqp_readout_signal_table &out) {
+  struct Ranges {
+    cqp_walk_range iteration;
+    cqp_walk_range envelope;
+    cqp_walk_range weights;
+  };
+  std::vector<cqp_readout_signal> rows;
+  std::vector<Ranges> ranges;
+  std::vector<int64_t> iterations;
+  std::vector<cqp_complex_f64> samples;
+  auto appendSamples = [&](const auto &values) -> cqp_walk_range {
+    const size_t first = samples.size();
+    for (const auto value : values)
+      samples.push_back({value.real(), value.imag()});
+    return {first, values.size()};
+  };
+  rows.reserve(source.size());
+  ranges.reserve(source.size());
+  for (const auto &signal : source) {
+    rows.push_back({signal.readout,
+                    {nullptr, signal.iteration.size()},
+                    signal.qudit,
+                    signal.startCycles,
+                    signal.frequencyHz,
+                    signal.peakAmplitude,
+                    signal.initialFrequencyHz,
+                    {nullptr, signal.envelope.size()},
+                    signal.offsetCycles,
+                    signal.windowCycles,
+                    {nullptr, signal.weights.size()},
+                    static_cast<uint8_t>(signal.acquisition)});
+    ranges.push_back({append(iterations, signal.iteration),
+                      appendSamples(signal.envelope),
+                      appendSamples(signal.weights)});
+  }
+  cqp_readout_signal *packed = nullptr;
+  const int64_t *packedIterations = nullptr;
+  const cqp_complex_f64 *packedSamples = nullptr;
+  TableStorage storage;
+  storage.add(packed, rows);
+  storage.add(packedIterations, iterations);
+  storage.add(packedSamples, samples);
+  storage.finish(out.storage);
+  for (size_t i = 0; i < ranges.size(); ++i) {
+    const auto &[iteration, envelope, weights] = ranges[i];
+    if (iteration.count)
+      packed[i].iteration.data = packedIterations + iteration.begin;
+    if (envelope.count)
+      packed[i].envelope.data = packedSamples + envelope.begin;
+    if (weights.count)
+      packed[i].weights.data = packedSamples + weights.begin;
+  }
+  out.signals = packed;
+  out.count = rows.size();
+}
+
 void collectExpectationStops(
     const std::vector<SimulationExpectationStop> &source,
     cqp_expectation_stop_table &out) {
@@ -613,36 +728,42 @@ cqp_status cqp_module_next_classical_call(cqp_module module,
     auto stop = readModule(module, [&](mlir::ModuleOp ir) {
       return readClassicalCallStop(ir, entries);
     });
-    if (stop) {
-      view.found = 1;
-      view.index = stop->index;
-      view.start_ns = stop->startNs;
-      view.input_count = stop->inputTypes.size();
-      view.result_count = stop->resultTypes.size();
-      view.input_values.size = stop->inputs.size();
-      std::vector<char> texts(stop->function.begin(), stop->function.end());
-      texts.push_back('\0');
-      std::vector<size_t> offsets;
-      for (const auto *types : {&stop->inputTypes, &stop->resultTypes})
-        for (const auto &type : *types) {
-          offsets.push_back(texts.size());
-          texts.insert(texts.end(), type.begin(), type.end());
-          texts.push_back('\0');
-        }
-      std::vector<const char *> pointers(offsets.size());
-      const char **packedTypes = nullptr;
-      TableStorage storage;
-      storage.add(view.function, texts);
-      storage.add(packedTypes, pointers);
-      storage.add(view.input_values.data, stop->inputs);
-      storage.finish(view.storage);
-      for (size_t i = 0; i < offsets.size(); ++i)
-        packedTypes[i] = view.function + offsets[i];
-      if (view.input_count)
-        view.input_types = packedTypes;
-      if (view.result_count)
-        view.result_types = packedTypes + view.input_count;
-    }
+    if (stop)
+      collectClassicalCall(*stop, view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_next_classical_call_iq(cqp_module module,
+                                             const cqp_span_i64 *path,
+                                             size_t path_count,
+                                             cqp_classical_call_iq_stop *out) {
+  return capi::protect([&] {
+    cqp_classical_call_iq_stop view{};
+    view.size = prepare(module, out);
+    view.call.size = sizeof(view.call);
+    const auto entries = simulationPathEntries(path, path_count);
+    auto stop = readModule(module, [&](mlir::ModuleOp ir) {
+      return readClassicalCallStop(ir, entries, /*includeIq=*/true);
+    });
+    if (stop)
+      collectClassicalCall(*stop, view.call, &view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_readout_signals(cqp_module module,
+                                      const cqp_span_i64 *path,
+                                      size_t path_count,
+                                      cqp_readout_signal_table *out) {
+  return capi::protect([&] {
+    cqp_readout_signal_table view{};
+    view.size = prepare(module, out);
+    const auto entries = simulationPathEntries(path, path_count);
+    auto signals = readModule(module, [&](mlir::ModuleOp ir) {
+      return readSimulationReadoutSignals(ir, entries);
+    });
+    collectReadoutSignals(signals, view);
     *out = view;
   });
 }
