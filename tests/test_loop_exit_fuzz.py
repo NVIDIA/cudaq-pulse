@@ -198,6 +198,15 @@ def _loop_lines(s: Shape, j: int) -> str:
     return "d1, r1" if s.apart and j == 1 else s.loop_lines
 
 
+def _between(s: Shape) -> str:
+    """What comes between two loops. A second loop apart from the first
+    starts its lines together, as the first's do: a rolled loop entered on
+    lines that are not (with a tone change in its rounds) is not this
+    test's."""
+    out = _lines(s.between, 4) if s.between else ""
+    return out + ("    sync(d1, r1)\n" if s.apart else "")
+
+
 def _read(s: Shape, j: int) -> str:
     return "readout(r1, ro1)" if s.apart and j == 1 else "readout(r0, ro0)"
 
@@ -221,7 +230,7 @@ def kept_source(s: Shape) -> str:
         body = loops[0].replace("\n    ", "\n        ")
         out += "    for _ in range(2):\n    " + body
     else:
-        out += loops[0] + (_lines(s.between, 4) if s.between else "") + "".join(loops[1:])
+        out += loops[0] + _between(s) + "".join(loops[1:])
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
 
 
@@ -248,8 +257,8 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
             out += f"    {read}\n    sync({lines})\n"
         if n:
             out += first
-        if j == 0 and s.between:
-            out += _lines(s.between, 4)
+        if j == 0:
+            out += _between(s)
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
 
 
