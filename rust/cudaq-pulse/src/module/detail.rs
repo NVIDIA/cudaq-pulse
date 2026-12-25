@@ -13,6 +13,7 @@ use crate::{
 
 /// An owned snapshot of pulses and acquisitions in a scheduled program.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/Detail.md")]
 pub struct Detail {
     pub clock_ghz: f64,
     pub lines: Vec<DetailLine>,
@@ -46,6 +47,7 @@ pub enum PulseKind {
 
 /// A pulse occurrence in the schedule, with the tone at its start.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/Pulse.md")]
 pub struct Pulse {
     /// Original event index in the controller walk.
     pub index: usize,
@@ -62,6 +64,7 @@ pub struct Pulse {
 
 /// An acquisition window anchored to a probe occurrence.
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("../python_links/Acquisition.md")]
 pub struct Acquisition {
     /// Index into `Detail::pulses`.
     pub probe: usize,

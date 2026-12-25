@@ -168,6 +168,7 @@ impl Time {
     }
 
     /// Round this duration onto a grid of program cycles.
+    #[doc = include_str!("python_links/units/Time/round_cycles.md")]
     pub fn round_cycles(
         &self,
         clock_ghz: f64,

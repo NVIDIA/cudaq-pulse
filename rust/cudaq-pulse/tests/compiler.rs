@@ -24,6 +24,7 @@ fn compile_and_lower_reuses_a_concrete_schedule() {
     let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
     assert_eq!(compiled.metrics().parameter_count, 1);
     assert_eq!(compiled.parameters()[0].name.as_ref(), "amplitude");
+    assert!(!compiled.mlir().unwrap().is_empty());
     assert!(matches!(
         compiled.lower(&[]),
         Err(CompileError::ArgumentCount { .. })

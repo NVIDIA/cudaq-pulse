@@ -200,6 +200,7 @@ impl From<Error> for CompileError {
 
 /// Operation and parameter counts for a recorded or loaded program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[doc = include_str!("python_links/compiler/CompileMetrics.md")]
 pub struct CompileMetrics {
     pub op_count: usize,
     pub parameter_count: usize,
@@ -293,6 +294,7 @@ impl Scheduled {
     }
 
     /// Read the scheduled pulses, envelope trees and acquisition windows.
+    #[doc = include_str!("python_links/compiler/Scheduled/detail.md")]
     pub fn detail(&self) -> Result<crate::Detail, Error> {
         let mut detail = self.module.detail()?;
         if let Some(detectors) = &self.detectors {
@@ -386,6 +388,7 @@ impl Scheduled {
 /// options. The loader folds lengths into the schedule and binds remaining
 /// floating-point values by name. Classical link IDs and declaration
 /// overrides can also be supplied explicitly.
+#[doc = include_str!("python_links/compiler/load.md")]
 pub fn load(
     bytes: &[u8],
     target: &Target,
@@ -679,6 +682,7 @@ impl CompiledKernel {
     /// Return a snapshot of the bounded cache keyed by numeric arguments and
     /// physical carrier IDs. Calls that reuse the original concrete module
     /// directly bypass the cache.
+    #[doc = include_str!("python_links/compiler/CompiledKernel/cache_info.md")]
     pub fn cache_info(&self) -> CacheInfo {
         let cache = self.specialization_cache();
         CacheInfo {
@@ -701,6 +705,7 @@ impl CompiledKernel {
     }
 
     /// Print the generic Pulse IR before binding numeric arguments.
+    #[doc = include_str!("python_links/compiler/CompiledKernel/mlir.md")]
     pub fn mlir(&self) -> Result<String, Error> {
         self.source.print(IrLevel::Pulse)
     }

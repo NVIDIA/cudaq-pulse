@@ -349,6 +349,7 @@ impl QuantumSystem {
         &self.model
     }
 
+    #[doc = include_str!("python_links/system/QuantumSystem/qudits.md")]
     pub fn qudits(&self) -> &BTreeMap<i64, PhysicalQudit> {
         &self.qudits
     }
@@ -390,12 +391,14 @@ impl QuantumSystem {
         })
     }
 
+    #[doc = include_str!("python_links/system/QuantumSystem/coupling.md")]
     pub fn coupling(&self, a: i64, b: i64) -> Option<&Coupling> {
         self.couplings
             .iter()
             .find(|c| c.qudits == [a, b] || c.qudits == [b, a])
     }
 
+    #[doc = include_str!("python_links/system/QuantumSystem/residual_zz.md")]
     pub fn residual_zz(&self) -> &[ResidualZZ] {
         &self.residual_zz
     }

@@ -379,6 +379,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/probe.md")]
     pub fn probe(&mut self, line: &mut ReadoutLine, waveform: Waveform) -> BuildResult<Probe> {
         let tone = line.tone();
         self.measure_on_line(packed::write_probe, line.0, waveform, tone)
@@ -386,6 +387,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/acquire.md")]
     pub fn acquire(
         &mut self,
         probe: Probe,
