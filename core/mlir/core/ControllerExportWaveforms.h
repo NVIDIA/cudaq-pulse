@@ -29,6 +29,10 @@ struct SampleRatio {
 Value sampleWaveform(const Value &waveform, int64_t duration,
                      SampleRatio ratio);
 
+/// Envelope peak at eight midpoint samples per program cycle.
+/// A waveform requiring run-time values or a host callback has no peak yet.
+std::optional<double> waveformPeak(const Value &waveform);
+
 /// Sample selected flat events after converting their times to the
 /// controller's clock.
 void sampleFlatEvents(Value::Array &events, SampleRatio ratio);

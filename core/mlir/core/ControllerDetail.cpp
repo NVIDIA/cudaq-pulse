@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -59,6 +60,7 @@
 #include "CheckedArithmetic.h"
 #include "Contexts.h"
 #include "ControllerExport.h"
+#include "ControllerExportWaveforms.h"
 #include "DetectorLeases.h"
 #include "Errors.h"
 #include "EventReadout.h"
@@ -256,6 +258,52 @@ ControllerDetail readDetail(mlir::ModuleOp module,
   return out;
 }
 
+void checkAmplitudes(ControllerWalk &walk, llvm::ArrayRef<ControllerLine> lines,
+                     const ControllerLimitSpec &limits, bool resolve,
+                     ControllerLimitResult &out) {
+  ControllerWaveforms waveforms;
+  std::map<int64_t, std::vector<std::string>> violations;
+  llvm::DenseMap<int64_t, std::optional<double>> peaks;
+  char most[32];
+  std::snprintf(most, sizeof most, "%g", *limits.maxAmplitude);
+  for (const ControllerRecord &event : walk.result) {
+    const bool readout = isKind(event.kind, "readout");
+    if ((!readout && !isKind(event.kind, "drive")) || !event.start ||
+        event.line < 0 || static_cast<size_t>(event.line) >= lines.size() ||
+        (!limits.memoryLines.empty() &&
+         !limits.memoryLines.contains({readout, event.qudit})))
+      continue;
+    const auto &[role, qudit] = lines[event.line];
+    if (role == "coupling")
+      continue;
+    waveforms.add(event.op, &walk.played);
+    const auto index = waveforms.of.lookup(event.op);
+    auto [it, inserted] = peaks.try_emplace(index);
+    if (inserted) {
+      const auto tree =
+          controller_export::waveformTree(waveforms.distinct[index]);
+      it->second = controller_export::waveformPeak(tree);
+      if (!it->second && resolve)
+        out.unresolved.push_back("line " + std::to_string(event.line) +
+                                 ": amplitude");
+    }
+    if (!it->second || *it->second <= *limits.maxAmplitude)
+      continue;
+    char peak[32];
+    std::snprintf(peak, sizeof peak, "%.6g", *it->second);
+    violations[event.line].push_back(
+        "line " + std::to_string(event.line) + " (" + role + " of qudit " +
+        std::to_string(qudit) + "): the " + event.kind + " at " +
+        std::to_string(*event.start) + " peaks at amplitude " + peak +
+        "; the controller plays at most " + most +
+        " (Controller.max_amplitude)");
+  }
+  for (auto &[line, messages] : violations)
+    out.violations.insert(out.violations.end(),
+                          std::make_move_iterator(messages.begin()),
+                          std::make_move_iterator(messages.end()));
+}
+
 ControllerLimitResult checkLimits(mlir::ModuleOp module,
                                   ControllerLimitSpec limits, bool resolve) {
   ControllerWalk walk(module, ControllerWalk::Walk::Sampled);
@@ -274,7 +322,10 @@ ControllerLimitResult checkLimits(mlir::ModuleOp module,
         " events of a loop that does not "
         "repeat; give the loop fewer iterations");
   }
-  return limitsOfControllerWalk(walk, limits, resolve);
+  auto result = limitsOfControllerWalk(walk, limits, resolve);
+  if (limits.maxAmplitude && !result.needsSummary)
+    checkAmplitudes(walk, lines, limits, resolve, result);
+  return result;
 }
 
 // The Python check counts every timed pulse, including copies represented

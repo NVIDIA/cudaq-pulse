@@ -557,13 +557,18 @@ controller does not lower; the error names the line and the limit:
    except ControllerLimitError as error:
        print(error)
 
-.. rust-code:: pending
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: amplitude_limit
 
 .. code-block:: text
    :class: output
 
    the program does not fit the control system:
      line 0 (drive of qudit 1): the drive at 0 peaks at amplitude 0.8; the controller plays at most 0.5 (Controller.max_amplitude)
+
+.. rust-output::
+
+   controllers[0]: line 0 (drive of qudit 1): the drive at 0 peaks at amplitude 0.8; the controller plays at most 0.5 (Controller.max_amplitude)
 
 A backend reads the scheduled program through
 ``program.export_to_controller()``, as :doc:`../../user_guide/backend_program`

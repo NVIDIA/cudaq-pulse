@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -126,6 +127,30 @@ static void check_simulation_stops(void) {
       "}";
   cqp_module module = NULL;
   assert(cqp_module_read(ir, sizeof(ir) - 1, NULL, &module) == CQP_OK);
+
+  cqp_controller_limits limits = {
+      .size = offsetof(cqp_controller_limits, max_amplitude),
+      .samples_num = 1,
+      .samples_den = 1,
+      .granule = 1,
+      .waveform_samples = -1,
+      .max_frequencies_per_line = -1,
+      .flags = CQP_LIMIT_MEMORY_ONLY,
+  };
+  cqp_controller_limit_result report = {.size = sizeof(report)};
+  assert(cqp_module_controller_check(module, &limits, &report) == CQP_OK);
+  assert(report.violation_count == 0 && report.unresolved_count == 0);
+  limits.flags |= CQP_LIMIT_MAX_AMPLITUDE;
+  assert(cqp_module_controller_check(module, &limits, &report) == CQP_ERR_ABI);
+  limits.size = sizeof(limits);
+  limits.max_amplitude = 0.01;
+  assert(cqp_module_controller_check(module, &limits, &report) == CQP_OK);
+  assert(report.violation_count == 1 && report.unresolved_count == 0);
+  assert(strcmp(report.messages.data,
+                "line 0 (readout of qudit 3): the readout at 10 peaks at "
+                "amplitude 0.05; the controller plays at most 0.01 "
+                "(Controller.max_amplitude)") == 0);
+  cqp_buffer_free(report.messages);
 
   cqp_measurement_stop measurement = {.size = sizeof(measurement)};
   assert(cqp_module_next_measurement(module, NULL, 0, &measurement) == CQP_OK);

@@ -5801,6 +5801,21 @@ public:
     return {std::move(result.violations), std::move(result.unresolved)};
   }
 
+  std::tuple<std::vector<std::string>, std::vector<std::string>, bool>
+  controller_amplitude_check(double maximum) {
+    if (!std::isfinite(maximum) || maximum <= 0.0)
+      throw std::invalid_argument(
+          "maximum amplitude must be positive and finite");
+    ControllerLimitSpec limits;
+    limits.memoryOnly = true;
+    limits.maxAmplitude = maximum;
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    auto result =
+        cudaq_pulse::checkControllerProgram(*module_, std::move(limits), true);
+    return {std::move(result.violations), std::move(result.unresolved),
+            result.needsSummary};
+  }
+
   /// What each float argument of `main` reaches, in argument order: a
   /// sorted subset of amplitude (an overall factor of a waveform), phase,
   /// frequency, shape (another waveform parameter), timing (a length) and
@@ -10573,6 +10588,11 @@ NB_MODULE(_cudaq_pulse_native, m) {
            nb::arg("detector_late") = std::map<int64_t, int64_t>{},
            "The controller limits the schedule exceeds; `detector_late`: by "
            "qudit, the cycles after their offsets its windows open")
+      .def("controller_amplitude_check",
+           &PulseModule::controller_amplitude_check,
+           nb::call_guard<nb::gil_scoped_release>(), nb::arg("maximum"),
+           "Check concrete drive and readout envelopes against their amplitude "
+           "limit")
       .def("parameter_roles", &PulseModule::parameter_roles,
            "What each float argument of main reaches")
       .def("keep_unscheduled", &PulseModule::keep_unscheduled,

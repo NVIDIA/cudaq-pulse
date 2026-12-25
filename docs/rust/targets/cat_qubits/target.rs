@@ -4,7 +4,7 @@
 use std::f64::consts::PI;
 
 use cudaq_pulse::{
-    Argument, CompileOptions, EventKind, Kernel, NS, Param, Scheduled, Target,
+    Argument, CompileError, CompileOptions, Error, EventKind, Kernel, NS, Param, Scheduled, Target,
     builder::{CouplingPlacement, CouplingPump},
     compile,
 };
@@ -90,6 +90,30 @@ fn main() -> ExampleResult {
     }
     print_schedule(&program)?;
     // [/docs:flip_and_check]
+
+    // [docs:amplitude_limit]
+    docs_snippets::region("amplitude_limit"); // docs:hide
+    let too_strong = Kernel::new("too_strong", &cat, |builder| {
+        let buffer = builder.qudit(1)?;
+        let mut line = builder.drive_line(&buffer)?;
+        let pulse = builder.square(NS.checked_scale(200.0)?, 0.8)?;
+        builder.drive(&mut line, pulse)
+    })?;
+    let result =
+        compile(&too_strong, &CompileOptions::default()).and_then(|kernel| kernel.lower(&[]));
+    match result {
+        Err(CompileError::Native {
+            error: Error::ControllerLimit { violations },
+            ..
+        }) => {
+            for violation in violations {
+                println!("{violation}");
+            }
+        }
+        Err(error) => return Err(error.into()),
+        Ok(_) => return Err("the controller accepted a pulse above its amplitude limit".into()),
+    }
+    // [/docs:amplitude_limit]
 
     // [docs:pump]
     docs_snippets::region("pump"); // docs:hide

@@ -19,6 +19,8 @@ pub struct ControllerLimits<'a> {
     pub waveform_samples: Option<i64>,
     pub max_frequencies_per_line: Option<i64>,
     pub max_events: Option<i64>,
+    /// Maximum envelope magnitude on a drive or readout line.
+    pub max_amplitude: Option<f64>,
     pub detector_recovery_cycles: i64,
     pub feedback_latency_cycles: i64,
     pub shared_waveform_memory: bool,
@@ -45,6 +47,7 @@ impl Default for ControllerLimits<'_> {
             waveform_samples: None,
             max_frequencies_per_line: None,
             max_events: None,
+            max_amplitude: None,
             detector_recovery_cycles: 0,
             feedback_latency_cycles: 0,
             shared_waveform_memory: false,
@@ -106,18 +109,22 @@ impl TargetMemoryLimits {
                 let limits = &row["limits"];
                 let waveform_samples = limits["waveform_memory_samples"].as_i64();
                 let max_frequencies_per_line = limits["max_frequencies_per_line"].as_i64();
-                let waveform_and_tones =
-                    if waveform_samples.is_some() || max_frequencies_per_line.is_some() {
-                        ratio(&row["sample_rate"]).map(|samples_per_cycle| ControllerLimits {
-                            samples_per_cycle,
-                            waveform_samples,
-                            max_frequencies_per_line,
-                            shared_waveform_memory: limits["waveform_memory"] == "shared",
-                            ..ControllerLimits::default()
-                        })
-                    } else {
-                        None
-                    };
+                let max_amplitude = limits["max_amplitude"].as_f64();
+                let waveform_and_tones = if waveform_samples.is_some()
+                    || max_frequencies_per_line.is_some()
+                    || max_amplitude.is_some()
+                {
+                    ratio(&row["sample_rate"]).map(|samples_per_cycle| ControllerLimits {
+                        samples_per_cycle,
+                        waveform_samples,
+                        max_frequencies_per_line,
+                        max_amplitude,
+                        shared_waveform_memory: limits["waveform_memory"] == "shared",
+                        ..ControllerLimits::default()
+                    })
+                } else {
+                    None
+                };
                 let pulse_memory = limits["max_pulses"].as_i64().and_then(|max_pulses| {
                     Some(PulseMemory {
                         max_pulses,
@@ -254,6 +261,7 @@ impl Module {
             u32::from(!limits.supports_answer_timeouts) * sys::CQP_LIMIT_NO_ANSWER_TIMEOUTS;
         let resolve = u32::from(limits.resolve) * sys::CQP_LIMIT_RESOLVE;
         let memory_only = u32::from(memory_lines.is_some()) * sys::CQP_LIMIT_MEMORY_ONLY;
+        let amplitude = u32::from(limits.max_amplitude.is_some()) * sys::CQP_LIMIT_MAX_AMPLITUDE;
         let memory_lines = memory_lines.unwrap_or_default();
         let raw = sys::cqp_controller_limits {
             size: mem::size_of::<sys::cqp_controller_limits>(),
@@ -267,7 +275,7 @@ impl Module {
             max_events: limits.max_events.unwrap_or(-1),
             detector_recovery_cycles: limits.detector_recovery_cycles,
             feedback_latency_cycles: limits.feedback_latency_cycles,
-            flags: shared | scaling | hold | timeout | resolve | memory_only,
+            flags: shared | scaling | hold | timeout | resolve | memory_only | amplitude,
             detectors: detectors.as_ptr(),
             detector_count: detectors.len(),
             detector_late: delays.as_ptr(),
@@ -278,6 +286,7 @@ impl Module {
             timeout_function_count: timeouts.len(),
             memory_lines: memory_lines.as_ptr(),
             memory_line_count: memory_lines.len(),
+            max_amplitude: limits.max_amplitude.unwrap_or_default(),
         };
         let mut out = empty_limit_result();
         // SAFETY: The handle, input record and every borrowed pointer stay

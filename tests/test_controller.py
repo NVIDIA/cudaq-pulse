@@ -1023,6 +1023,8 @@ def test_only_the_controller_limits_the_amplitude():
         "drive at 16",
         "drive at 32",
     ]
+    assert lowered._concrete().controller_amplitude_check(1.0) == (found, [], False)
+    assert lowered._concrete().controller_amplitude_check(3.0) == ([], [], False)
     assert check(lowered, Controller(max_amplitude=3.0)) == []
     assert "max_amplitude" not in Controller(clock_ghz=1.0).as_dict()
     machine = ControlSystem(controllers=[Controller(max_amplitude=2.0)])

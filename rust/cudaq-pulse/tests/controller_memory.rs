@@ -60,6 +60,31 @@ fn target_fixture(fixture: &str) -> Value {
     targets[fixture].clone()
 }
 
+#[test]
+fn concrete_waveforms_use_the_targets_envelope_limit() {
+    let mut document = target_fixture("single");
+    document["control_system"]["controllers"][0]["limits"]["max_amplitude"] = json!(0.5);
+    let target = Target::from_json(document.to_string()).unwrap();
+    let kernel = Kernel::new("envelope_limit", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut line = builder.drive_line(&qudit)?;
+        let scale = Param::<f64>::new(0, "scale").expr();
+        let waveform = builder.square_complex(8, scale.clone() * 0.6, scale * 0.8)?;
+        builder.drive(&mut line, waveform)
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    compiled.lower(&[Argument::Float(0.5)]).unwrap();
+    let message = limit_message(compiled.lower(&[Argument::Float(1.0)]).unwrap_err());
+    assert_eq!(
+        message,
+        concat!(
+            "controllers[0] (toy.sequencer): line 0 (drive of qudit 0): the drive at 0 ",
+            "peaks at amplitude 1; the controller plays at most 0.5 (Controller.max_amplitude)"
+        )
+    );
+}
+
 fn pulse_target(fixture: &str, limits: &[(i64, bool)]) -> Target {
     let mut target = target_fixture(fixture);
     for (controller, &(max_pulses, runs_loops)) in target["control_system"]["controllers"]

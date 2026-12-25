@@ -161,6 +161,8 @@ struct ControllerLimitSpec {
   // selects all lines, else each pair selects (readout, qudit).
   bool memoryOnly = false;
   std::set<std::pair<bool, int64_t>> memoryLines;
+  // Maximum envelope magnitude for drive and readout lines, in native units.
+  std::optional<double> maxAmplitude;
 };
 
 struct ControllerLimitResult {

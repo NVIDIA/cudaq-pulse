@@ -304,8 +304,8 @@ std::optional<std::pair<double, double>> amplitude(const Value &node) {
 
 class Sampler {
 public:
-  Sampler(int64_t duration, size_t count, double rate)
-      : duration(duration), count(count), rate(rate) {}
+  Sampler(int64_t duration, size_t count, double rate, int64_t offset = 0)
+      : duration(duration), count(count), rate(rate), offset(offset) {}
 
   Samples evaluate(const Value &node, bool derivative = false) const {
     const auto &shape = stringField(node, "shape");
@@ -394,8 +394,8 @@ private:
     auto parts = constant(count, 0.0, 0.0);
     for (size_t k = 0; k < count; ++k)
       if (evaluateEnvelope(kind, params.data(), kWaveformHeader, params.size(),
-                           static_cast<double>(k) / rate, parts.first[k],
-                           parts.second[k]))
+                           static_cast<double>(offset + k) / rate,
+                           parts.first[k], parts.second[k]))
         throw std::invalid_argument("unknown envelope kind");
     return parts;
   }
@@ -403,6 +403,7 @@ private:
   int64_t duration;
   size_t count;
   double rate;
+  int64_t offset;
 };
 
 std::string shortFloat(double value) {
@@ -500,6 +501,55 @@ Value sampleWaveform(const Value &waveform, int64_t duration,
     throw std::overflow_error("controller waveform sample count is too large");
   const auto [re, im] = Sampler(duration, *count, rate).evaluate(waveform);
   return Value::Object{{"re", numbers(re)}, {"im", numbers(im)}};
+}
+
+static std::optional<double> waveformSpan(const Value &waveform) {
+  if (auto duration = parameter(waveform, "duration"))
+    return *duration;
+  if (stringField(waveform, "shape") == "custom_samples")
+    return static_cast<double>(
+        std::max<size_t>(1, arrayOrEmpty(waveform, "samples").size()));
+  for (const Value &child : arrayOrEmpty(waveform, "of"))
+    if (auto duration = waveformSpan(child))
+      return *duration;
+  return std::nullopt;
+}
+
+std::optional<double> waveformPeak(const Value &waveform) {
+  if (std::holds_alternative<std::monostate>(waveform.data))
+    return std::nullopt;
+  try {
+    const auto span = waveformSpan(waveform);
+    if (!span || !std::isfinite(*span) || *span < 0.0 || *span >= 0x1p60)
+      return std::nullopt;
+    const auto cycles = static_cast<int64_t>(std::ceil(*span));
+    if (stringField(waveform, "shape") == "square") {
+      const auto real = parameter(waveform, "amplitude");
+      const auto imag = parameter(waveform, "amplitude_imag");
+      if (real && imag)
+        return cycles ? std::hypot(*real, *imag) : 0.0;
+    }
+    const auto count = checkedMul(cycles, int64_t{8});
+    if (!count)
+      return std::nullopt;
+    double peak = 0.0;
+    constexpr int64_t batchSize = 4096;
+    for (int64_t offset = 0; offset < *count;) {
+      const auto size = std::min(batchSize, *count - offset);
+      const auto [real, imag] =
+          Sampler(cycles, size, 8.0, offset).evaluate(waveform);
+      for (size_t i = 0; i < real.size(); ++i) {
+        const double magnitude = std::hypot(real[i], imag[i]);
+        if (!std::isfinite(magnitude))
+          return std::nullopt;
+        peak = std::max(peak, magnitude);
+      }
+      offset += size;
+    }
+    return peak;
+  } catch (const std::invalid_argument &) {
+    return std::nullopt;
+  }
 }
 
 void sampleFlatEvents(Value::Array &events, SampleRatio ratio) {

@@ -7,6 +7,7 @@
 #include "Handle.h"
 #include "Status.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <memory>
@@ -41,7 +42,7 @@ ControllerLimitSpec nativeLimits(const cqp_controller_limits &input) {
   constexpr uint32_t flags = CQP_LIMIT_SHARED_MEMORY | CQP_LIMIT_NO_SCALING |
                              CQP_LIMIT_SYNTHESIZES_HOLD |
                              CQP_LIMIT_NO_ANSWER_TIMEOUTS | CQP_LIMIT_RESOLVE |
-                             CQP_LIMIT_MEMORY_ONLY;
+                             CQP_LIMIT_MEMORY_ONLY | CQP_LIMIT_MAX_AMPLITUDE;
   if (input.flags & ~flags)
     throw std::invalid_argument("unknown controller limit flags");
   if (input.samples_num < 1 || input.samples_den < 1 || input.granule < 1 ||
@@ -51,10 +52,19 @@ ControllerLimitSpec nativeLimits(const cqp_controller_limits &input) {
   ControllerLimitSpec limits;
   limits.memoryOnly = (input.flags & CQP_LIMIT_MEMORY_ONLY) != 0;
   if (limits.memoryOnly) {
-    if (input.size < sizeof(input))
+    if (input.size < offsetof(cqp_controller_limits, max_amplitude))
       throw capi::AbiError("cqp_controller_limits lacks memory line selection");
     limits.memoryLines =
         memoryLines(input.memory_lines, input.memory_line_count);
+  }
+  if (input.flags & CQP_LIMIT_MAX_AMPLITUDE) {
+    if (input.size < offsetof(cqp_controller_limits, max_amplitude) +
+                         sizeof(input.max_amplitude))
+      throw capi::AbiError("cqp_controller_limits lacks an amplitude limit");
+    if (!std::isfinite(input.max_amplitude) || input.max_amplitude <= 0.0)
+      throw std::invalid_argument(
+          "maximum amplitude must be positive and finite");
+    limits.maxAmplitude = input.max_amplitude;
   }
   limits.samplesNum = input.samples_num;
   limits.samplesDen = input.samples_den;

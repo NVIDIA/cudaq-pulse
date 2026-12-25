@@ -16,6 +16,7 @@ extern "C" {
 #define CQP_LIMIT_NO_ANSWER_TIMEOUTS 8U
 #define CQP_LIMIT_RESOLVE 16U
 #define CQP_LIMIT_MEMORY_ONLY 32U
+#define CQP_LIMIT_MAX_AMPLITUDE 64U
 
 typedef struct {
   int64_t qudit;
@@ -57,6 +58,9 @@ typedef struct {
    * are ignored in that mode. */
   const cqp_pulse_memory_line *memory_lines;
   size_t memory_line_count;
+  /* Positive finite envelope limit when CQP_LIMIT_MAX_AMPLITUDE is set. In
+   * memory-only mode, memory_lines also selects the lines to check. */
+  double max_amplitude;
 } cqp_controller_limits;
 
 typedef struct {

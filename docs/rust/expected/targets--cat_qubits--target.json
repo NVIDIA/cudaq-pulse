@@ -1,5 +1,10 @@
 {
   "regions": {
+    "amplitude_limit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers[0]: line 0 (drive of qudit 1): the drive at 0 peaks at amplitude 0.8; the controller plays at most 0.5 (Controller.max_amplitude)"
+    },
     "controller": {
       "abridged": false,
       "gpu": false,
