@@ -1,0 +1,197 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Kernel-language constructs for the P20 builder, macro, and refusal corpus.
+# Mark a row done with its verified P20 test path.
+
+[constructs.kernel_calls]
+python = "A decorated function is a kernel; calling it runs one shot"
+source = "kernel/decorator.py:25, kernel/_kernel.py:941"
+rust = "Kernel::new(|k, args| ..); #[pulse::kernel] fn f(k: &mut K, ..); kernel.call(args)"
+status = "pending"
+
+[constructs.qudit_registers]
+python = "Qudit arguments, registers, qs.qudits[0:4], qs.qudits[[0, 2]]"
+source = "kernels.rst:64-79"
+rust = "Qudit, Register, qs.qudits(0..4), qs.qudits_at(&[0, 2])"
+status = "pending"
+
+[constructs.variadic_arguments]
+python = "*qudits variadic parameter; keyword-only parameters after it"
+source = "kernels.rst:80-109"
+rust = "qudits: &[Qudit] / Register; keyword-only becomes an options struct"
+status = "pending"
+
+[constructs.runtime_carriers]
+python = "Annotated Qudit or Register parameters are runtime; unannotated qudits specialize"
+source = "kernels.rst:105-109, kernel/_placing.py"
+rust = "RtQudit / RtRegister types (runtime) versus Qudit (specializing)"
+status = "pending"
+
+[constructs.target_inference]
+python = "The quantum system comes from passed handles, captured handles, or compile(quantum_system=); mismatch errors"
+source = "kernels.rst:111-176, kernel/_captured.py"
+rust = "Inferred from the first Qudit used; compile(.., quantum_system); Error::QuantumSystemMismatch. Captured HashMap<Qudit, Qudit> works like BUFFER."
+status = "pending"
+
+[constructs.capture_guards]
+python = "A changed global is seen on the next call (guards re-specialize)"
+source = "kernels.rst:1033-1035, kernel/_guard.py"
+rust = "Not expressible: Rust closures capture by value or borrow"
+status = "pending"
+
+[constructs.durations]
+python = "Durations in cycles (int) or Time; plain floats refused; unit warnings"
+source = "kernels.rst:183-268"
+rust = "impl Into<Duration> for i64 (cycles) and Time, **not** for f64 (a type error); unit_warnings collected in Compiled::warnings()"
+status = "pending"
+
+[constructs.time_arithmetic]
+python = "Time arithmetic rules (time × time is an error; time + cycles is an error)"
+source = "kernels.rst:225-237"
+rust = "No Mul<Time> for Time, no Add<i64> for Time: compile-time errors"
+status = "pending"
+
+[constructs.numeric_parameters]
+python = "A runtime float parameter through + - * / and negation; any other use makes it static, with a PulseWarning"
+source = "kernels.rst:841-853, :924-928"
+rust = "Param<f64> implements only the runtime operations. Param::static_value() asks for specialization explicitly."
+status = "pending"
+
+[constructs.runtime_lengths]
+python = "Runtime wait and waveform lengths, with bounds="
+source = "kernels.rst:857-986"
+rust = "k.wait(&d, expr, Bounds(lo, hi)); waveform lengths from Expr"
+status = "pending"
+
+[constructs.counted_loops]
+python = "for i in range(n): rolled unless small; unrolled when the index or carried state is read"
+source = "kernels.rst:276-311, :487-526"
+rust = "k.repeat(n, Fn) (no index; rolled per threshold); k.for_range(n, |k, i|) (unrolled); a macro for picks by syntax, as Python does by bytecode"
+status = "pending"
+
+[constructs.iterator_loops]
+python = "for over Python values (lists, dicts, enumerate, zip, reversed, any finite iterable), unrolled, with break, continue, else"
+source = "kernels.rst:563-580"
+rust = "Plain Rust loops over iterators at build time"
+status = "pending"
+
+[constructs.rolled_helpers]
+python = "Python helper calls in a rolled body: rolled only if the helper is pure"
+source = "kernels.rst:432-486, kernel/_host_helpers.py"
+rust = "Fn closure bodies; interior mutability (Cell) is the documented escape, and unrolls in the macro"
+status = "pending"
+
+[constructs.static_conditions]
+python = "if on build-time values"
+source = "kernels.rst:582-593"
+rust = "Plain Rust if"
+status = "pending"
+
+[constructs.kept_branches]
+python = "if result: / if not result: keeps a region; both arms traced; names joined after the if"
+source = "kernels.rst:595-669"
+rust = "k.if_(m, |k| .., |k| ..) returning the joined values; the macro threads let bindings assigned in either arm"
+status = "pending"
+
+[constructs.boolean_conditions]
+python = "Conditions combined with and, or, not, &, |, ^, any(), all(); kept in a name and tested later"
+source = "kernels.rst:671-691, kernel/_conditions.py, _kept.py"
+rust = "Cond with &, |, ^, !; Cond::any(iter), Cond::all(iter); Cond is Copy"
+status = "pending"
+
+[constructs.settled_arms]
+python = "Tests settled inside arms; unreachable elif arms not traced"
+source = "kernels.rst:693-721, kernel/_settled.py"
+rust = "The builder tracks settled results per arm and skips dead arms"
+status = "pending"
+
+[constructs.chosen_numbers]
+python = "Numbers chosen by results; arithmetic per outcome combination; if on them; at most 64 combinations"
+source = "kernels.rst:723-807, kernel/_chosen_numbers.py"
+rust = "Chosen<T> with std::ops traits, .map(f) for \"pure functions such as math.sqrt\", .contains(&[..]); k.if_(chosen.eq(2), ..); limit_exceeded past 64"
+status = "pending"
+
+[constructs.match_patterns]
+python = "match with literal and | patterns"
+source = "kernels.rst:1019-1020"
+rust = "Rust match on build-time values; k.match_(chosen, [(1, ..), ..]) on chosen numbers; the macro maps match"
+status = "pending"
+
+[constructs.early_loop_exit]
+python = "Leaving a loop on a result or an answer (if flag: break); loop_exit= modes; records padded with -1"
+source = "kernels.rst:313-431"
+rust = "k.repeat_until(budget, |k| -> Cond); CompileOptions::loop_exit(LoopExit::RunOut); the macro maps break"
+status = "pending"
+
+[constructs.comprehensions]
+python = "Comprehensions, generator expressions, starred and slice assignment"
+source = "kernels.rst:813-826"
+rust = "Iterators and collect, slice patterns, splice"
+status = "pending"
+
+[constructs.tracing_assertions]
+python = "assert and raise while tracing give a CompilationError(\"assertion failed in kernel: …\")"
+source = "kernels.rst:827-828"
+rust = "k.check(cond, \"msg\")? gives Error::Compilation with the same text; pulse::ensure! in the macro"
+status = "pending"
+
+[constructs.nested_sync]
+python = "sync() over nested lists and tuples of lines; *args and **kwargs unpacking"
+source = "kernels.rst:829-834"
+rust = "k.sync(lines!(...)) over IntoIterator of line refs; option structs"
+status = "pending"
+
+[constructs.line_containers]
+python = "Lines and tones in containers; append, pop, del on lists of lines; an op uses the line as it is now"
+source = "kernels.rst:835-839"
+rust = "Line handles are Copy ids; the builder holds tone state, so any copy is the current line"
+status = "pending"
+
+[constructs.arm_local_lines]
+python = "Lines first fetched in an arm are the arm's own"
+source = "kernel/_arm_lines.py"
+rust = "Closure scope of the arm"
+status = "pending"
+
+[constructs.inline_helpers]
+python = "Helpers, methods, functools.partial and decorators are inlined; kernel calls kernel"
+source = "kernels.rst:1035-1044"
+rust = "Ordinary Rust functions taking &mut K; k.inline(&other, args) for a Kernel value"
+status = "pending"
+
+[constructs.returned_values]
+python = "Values a kernel returns (results, records)"
+source = "compilation.rst:79-147, kernel/_returned.py"
+rust = "The closure's return type (Readout, tuples, Vec), surfaced as records"
+status = "pending"
+
+[constructs.waveform_area]
+python = "area= waveforms (gaussian(40*ns, area=pi, tone=d.tone))"
+source = "kernel/_area.py, operations.rst:577-730"
+rust = "gaussian(dur).area(PI, &tone)"
+status = "pending"
+
+[constructs.classical_calls]
+python = "Classical calls: list lengths, fixed lengths, dispatch keys, external, timeouts, random_index, between-shot loops"
+source = "classical_calls.rst:68-200, :632-700"
+rust = "ClassicalFn builder with Bits<N>, Length<T, N>, .external(), Pending::result(timeout), random_index(n)"
+status = "pending"
+
+[constructs.source_diagnostics]
+python = "Errors carry kernel source lines; misspelled ops get suggestions"
+source = "kernels.rst:1000-1006"
+rust = "#[track_caller] on every builder op gives the kernel line; misspellings are rustc errors"
+status = "pending"
+
+[constructs.refused_patterns]
+python = "Unsupported: while, lambdas and inner def, generators, try/with, assignments to globals or attributes, async, eval/exec, ordering comparisons of results"
+source = "kernels.rst:1008-1032"
+rust = "The macro refuses the same list with spans (while, loop, async, return in one arm only). The builder makes the last row a type error (Cond has no PartialOrd)."
+status = "pending"
+
+[constructs.interpreter]
+python = "Bytecode tracing itself; UnsupportedInterpreterError"
+source = "compiler.py:83, kernel/_bytecode_normalize.py"
+rust = "No counterpart"
+status = "pending"

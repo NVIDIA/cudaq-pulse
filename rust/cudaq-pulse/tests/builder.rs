@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::{
+    collections::BTreeSet,
+    f64::consts::{FRAC_PI_2, PI},
+};
 
 use cudaq_pulse::{
     BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
@@ -9,6 +12,28 @@ use cudaq_pulse::{
     KernelBuilder, Line, LoopExit, NumericType, Param, SiteMove, Target, units::NS,
 };
 use serde_json::Value;
+
+fn report_opcodes(case: &str, mut words: &[i64]) {
+    use cudaq_pulse_sys::packed_schema::{
+        EXTENDED_PAYLOAD, OPCODE_MASK, PAYLOAD_LEN_MASK, PAYLOAD_LEN_SHIFT,
+    };
+
+    let mut opcodes = BTreeSet::new();
+    while let Some((&header, payload)) = words.split_first() {
+        opcodes.insert(header & OPCODE_MASK);
+        let length = ((header >> PAYLOAD_LEN_SHIFT) & PAYLOAD_LEN_MASK) as usize;
+        words = if length == EXTENDED_PAYLOAD {
+            let (&extended, payload) = payload.split_first().expect("extended record size");
+            &payload[usize::try_from(extended).expect("nonnegative record size")..]
+        } else {
+            &payload[length..]
+        };
+    }
+    println!(
+        "packed-opcodes {case} {}",
+        serde_json::to_string(&opcodes).unwrap()
+    );
+}
 
 fn check(case: &str, builder: KernelBuilder<'_>) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -45,6 +70,9 @@ fn compare(case: &str, reference: &Value, builder: KernelBuilder<'_>) {
         .as_i64()
         .unwrap();
     assert_eq!(builder.qudit_count(), qudit_count, "{case} qudit count");
+    if std::env::var_os("CUDAQ_PULSE_REPORT_PACKED_OPCODES").is_some() {
+        report_opcodes(case, actual);
+    }
 }
 
 fn check_additional(case: &str, builder: KernelBuilder<'_>) {
