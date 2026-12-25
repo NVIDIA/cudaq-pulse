@@ -128,3 +128,101 @@ fn flat_parts_keep_global_indices_and_use_controller_clocks() {
         }
     }
 }
+
+#[test]
+fn flat_validation_exports_match_python_with_original_roles() {
+    use cudaq_pulse::export::{ExportRole, ExportSymbol, ExportSymbolValue};
+
+    #[derive(Deserialize)]
+    struct Provenance {
+        arguments: Vec<f64>,
+        program_id: String,
+        slot_carriers: Vec<i64>,
+        symbols: Vec<(String, String, String, Option<usize>)>,
+        symbolic_mlir: String,
+    }
+
+    let index: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/parity/controller_v1_abi.json")).unwrap();
+    let parity = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity");
+    let mut failures = Vec::new();
+    let mut validation_programs = 0;
+    for (name, case) in index["cases"].as_object().unwrap() {
+        if !name.starts_with("validation--") {
+            continue;
+        }
+        let source = &index["validation_programs"][case["source"].as_str().unwrap()];
+        let target = Target::from_json(source["target"].to_string()).unwrap();
+        let read = |mlir: &str| Module::read(mlir.as_bytes(), &ReadOptions::default()).unwrap();
+        let module = read(source["mlir"].as_str().unwrap());
+        let role: Provenance = serde_json::from_value(source["role"].clone()).unwrap();
+        let symbolic = read(&role.symbolic_mlir);
+        let mut arguments = role.arguments.into_iter();
+        let symbols = role
+            .symbols
+            .iter()
+            .map(|(name, kind, parameter, position)| {
+                let value = match kind.as_str() {
+                    "slot" => ExportSymbolValue::Slot(name[1..].parse().unwrap()),
+                    "float" => ExportSymbolValue::Float(arguments.next().unwrap()),
+                    "vector" => ExportSymbolValue::VectorElement(arguments.next().unwrap()),
+                    _ => panic!("{name}: unexpected symbol type {kind}"),
+                };
+                ExportSymbol {
+                    name,
+                    parameter,
+                    position: *position,
+                    value,
+                }
+            })
+            .collect::<Vec<_>>();
+        let role = ExportRole {
+            symbolic_module: &symbolic,
+            program_id: &role.program_id,
+            slot_carriers: &role.slot_carriers,
+            symbols: &symbols,
+        };
+        let qudits = source["qudits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|carrier| carrier.as_i64().unwrap())
+            .collect::<Vec<_>>();
+        let options = ExportOptions {
+            qudits: &qudits,
+            sample_rate_ghz: case["sample_rate_ghz"].as_f64(),
+            ..ExportOptions::new(source["quantum_system"].as_str().unwrap(), &target)
+        };
+        let selector = usize::try_from(case["controller"].as_i64().unwrap()).ok();
+        let actual = match module.export_v1_with_role(&options, selector, &role) {
+            Ok(actual) => actual,
+            Err(error) => {
+                failures.push(format!("{name}: {error}"));
+                continue;
+            }
+        };
+        let golden = case["golden"].as_str().unwrap();
+        let expected = fs::read(parity.join(golden)).unwrap();
+        if actual != expected {
+            let first = actual
+                .iter()
+                .zip(&expected)
+                .position(|(actual, expected)| actual != expected)
+                .unwrap_or(actual.len().min(expected.len()));
+            let excerpt = |bytes: &[u8]| {
+                String::from_utf8_lossy(
+                    &bytes[first.saturating_sub(24)..(first + 100).min(bytes.len())],
+                )
+                .into_owned()
+            };
+            failures.push(format!(
+                "{name} differs at byte {first}\nRust: {}\nPython: {}",
+                excerpt(&actual),
+                excerpt(&expected)
+            ));
+        }
+        validation_programs += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert_eq!(validation_programs, 21);
+}
