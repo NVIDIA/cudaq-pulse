@@ -91,7 +91,7 @@ def export(
         rate = sample_rate_ghz
     base = emulation(lowered, False)
     metadata = {"quantum_system": lowered.quantum_system.name, "clock_ghz": clock}
-    if clocks is not None:
+    if clocks is not None and own is not None:
         metadata.update(_clocks.clock_keys(clocks, own))
     metadata.update(
         sample_rate_ghz=rate,
@@ -114,6 +114,7 @@ def export(
         }
     module = lowered._concrete()
     tied = _tied(lowered)
+    program: dict[str, Any]
     with lowered._lock:
         program, slots, unknown = module.controller_export_v2(
             lowered.classical != (), metadata, ratio, role is not None, tied
