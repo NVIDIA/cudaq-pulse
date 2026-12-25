@@ -3358,20 +3358,8 @@ private:
       for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
         trips.push_back(pulse::constantTripCount(loop));
       known->periods.resize(depth, 0);
-      if (trips.size() != depth)
+      if (trips.size() != depth || !notBeforeIn(*at, *known, trips))
         return std::nullopt;
-      // Where the outcome is in later in some round: made at the later of
-      // the two in each, as the rounds written out make it.
-      if (!notBeforeIn(*at, *known, trips)) {
-        if (!notBeforeIn(*known, *at, trips)) {
-          crossed(change, *at, *known, trips);
-          at = inEveryRound(*at, *known, trips);
-        } else {
-          at = std::move(known);
-        }
-        if (next && !notBefore(*next, *at))
-          return std::nullopt;
-      }
     }
     for (mlir::scf::ForOp loop : peeled)
       crossed(change, loop, /*front=*/1);
