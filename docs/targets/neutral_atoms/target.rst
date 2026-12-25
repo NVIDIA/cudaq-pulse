@@ -298,6 +298,14 @@ steps faster, naming the line, the step and the limit:
    line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
    the Gaussian, amplitude 0.199: compiled, 320 ns
 
+.. lang-only:: rust
+
+   :example:`The Rust example <rust/neutral_atom/drive_line_slew.rs>` samples
+   each scheduled envelope at 1 GHz and checks the largest change per
+   nanosecond, including the transitions to and from idle. It finds 0.100
+   per ns for the square and 0.003 per ns for the Gaussian. Automatic
+   compiler enforcement of this limit is pending in Rust.
+
 How each step is read, on a line several qudits share and across branches
 and loops, is in "How fast a line's output may change" of
 :doc:`../../user_guide/control_systems`.
