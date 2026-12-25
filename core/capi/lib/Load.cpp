@@ -91,8 +91,8 @@ struct ForeignModule {
   mlir::OwningOpRef<mlir::ModuleOp> module;
 };
 
-ForeignModule readIn(std::shared_ptr<mlir::MLIRContext> context,
-                     const std::string &data, bool verify) {
+ForeignModule readWithContext(std::shared_ptr<mlir::MLIRContext> context,
+                              const std::string &data, bool verify) {
   auto parse = [&] {
     auto program = loader::read(context.get(), data, verify);
     return ForeignModule{context, std::move(program)};
@@ -117,8 +117,8 @@ ForeignModule readForeign(const std::string &data, const Reading &options) {
   const bool coupled = data.find("coupling_line") != std::string::npos ||
                        data.find("move_line") != std::string::npos;
   auto load = [&](bool requireCoupled) {
-    auto program = readIn(SharedContextPool::acquireForLoad(requireCoupled),
-                          data, !resolve);
+    auto program = readWithContext(
+        SharedContextPool::acquireForLoad(requireCoupled), data, !resolve);
     if (resolve && !resolveDefinitionsIn(*program.module, options.definitions,
                                          options.entry, options.lines))
       loader::verify(*program.module);
