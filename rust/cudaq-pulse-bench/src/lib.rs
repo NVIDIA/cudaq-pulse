@@ -8,6 +8,10 @@ use cudaq_pulse::{
 };
 use std::hint::black_box;
 
+mod controller;
+
+pub use controller::{ControllerExportCase, PreparedControllerExport};
+
 // Exported from benchmarks/perf_gate/cases.py's _DEVICE by cudaq_pulse._target.
 const TARGET: &str = include_str!("../fixtures/target.json");
 const WARMUP: usize = 60;

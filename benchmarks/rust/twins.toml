@@ -247,10 +247,10 @@ note = "Rust can replace validated MLIR definitions on an inline system. Replaci
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust has the structured feedback export. The twin must match the rolled structure and JSON size of the Python feedback workload."
+note = "The Rust harness matches all 41,043 Python bytes for the 64-round feedback export. Hosted instruction counts are pending."
 
 [twins.export_to_controller_v2_sampled]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can sample the structured feedback export at twice the program clock. The twin must compare samples and JSON size."
+note = "The Rust harness matches all 12,954 Python bytes for the 16-round sampled feedback export. Hosted instruction counts are pending."

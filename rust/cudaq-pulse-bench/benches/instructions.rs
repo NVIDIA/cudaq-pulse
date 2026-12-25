@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use cudaq_pulse_bench::{Case, Prepared};
+use cudaq_pulse_bench::{Case, ControllerExportCase, Prepared, PreparedControllerExport};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
 
@@ -20,9 +20,21 @@ fn lower(prepared: Prepared) -> Prepared {
 library_benchmark_group!(name = lowering; benchmarks = lower);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedControllerExport::new)]
+#[bench::export_to_controller_v2(args = (ControllerExportCase::Structured,))]
+#[bench::export_to_controller_v2_sampled(args = (ControllerExportCase::Sampled,))]
+fn controller_export(prepared: PreparedControllerExport) -> PreparedControllerExport {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = controller; benchmarks = controller_export);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering
+    library_benchmark_groups = lowering, controller
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

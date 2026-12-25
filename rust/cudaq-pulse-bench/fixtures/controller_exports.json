@@ -1,0 +1,16 @@
+{
+  "export_to_controller_v2": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 41043
+    },
+    "golden": "export_to_controller_v2.json"
+  },
+  "export_to_controller_v2_sampled": {
+    "repetitions": 3,
+    "sizes": {
+      "export_bytes": 12954
+    },
+    "golden": "export_to_controller_v2_sampled.json"
+  }
+}

@@ -45,3 +45,30 @@ def test_the_rust_lowering_fixtures_match_the_python_performance_gate():
             assert case.sizes is not None
             observed[case.name] = {"repetitions": case.reps, "sizes": case.sizes(case.setup()(0))}
     assert observed == expected
+
+
+def test_the_rust_controller_exports_match_the_python_performance_gate():
+    from cudaq_pulse._target import canonical_bytes, export
+
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    expected = json.loads((FIXTURES / "controller_exports.json").read_bytes())
+    assert set(expected) == {"export_to_controller_v2", "export_to_controller_v2_sampled"}
+    compiled = cases._feedback_program(64)
+    machine = compiled.options.machine
+    control = machine._system if machine._system is not None else machine.controller
+    target = export(compiled.quantum_system, control)
+    assert (FIXTURES / "feedback-target.json").read_bytes() == canonical_bytes(target)
+    observed = set()
+    for case in cases.CASES:
+        if case.name not in expected:
+            continue
+        row = expected[case.name]
+        assert case.sizes is not None
+        program = case.setup()(0)
+        assert case.reps == row["repetitions"]
+        assert case.sizes(program) == row["sizes"]
+        assert (FIXTURES / row["golden"]).read_bytes() == canonical(program)
+        observed.add(case.name)
+    assert observed == set(expected)
