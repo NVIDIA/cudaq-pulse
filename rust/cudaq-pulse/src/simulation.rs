@@ -20,6 +20,7 @@ mod qubit_gate;
 
 pub(crate) use classical::ClassicalStop;
 pub use classical::{CallHandler, ClassicalHandler};
+pub(crate) use ensemble::Sampler;
 
 pub use ensemble::{
     Branch, BranchCoverage, CallRecord, CallbackIqSample, CallbackIqShot, Measurement,

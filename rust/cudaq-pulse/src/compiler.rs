@@ -248,12 +248,17 @@ pub struct Scheduled {
     schedule: ScheduleOptions<'static>,
     clock_ghz: f64,
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
+    link_names: Arc<BTreeMap<i64, String>>,
     cpu_only_model: Option<&'static str>,
 }
 
 impl Scheduled {
     pub(crate) fn simulation_module(&self) -> &Module {
         &self.module
+    }
+
+    pub(crate) fn link_names(&self) -> &BTreeMap<i64, String> {
+        &self.link_names
     }
 
     pub(crate) fn simulation_schedule(&self) -> &ScheduleOptions<'static> {
@@ -505,8 +510,20 @@ pub fn load(
         schedule,
         clock_ghz: target.clock_ghz(),
         detectors: target.single_controller_detectors().map(Arc::new),
+        link_names: link_names(target),
         cpu_only_model: target.cpu_only_model(),
     })
+}
+
+fn link_names(target: &Target) -> Arc<BTreeMap<i64, String>> {
+    Arc::new(
+        target.export_control_system()["links"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|link| Some((link["id"].as_i64()?, link["name"].as_str()?.to_owned())))
+            .collect(),
+    )
 }
 
 fn load_compilation_error(error: Error, code: ErrorCode) -> Error {
@@ -539,6 +556,7 @@ pub struct CompiledKernel {
     schedule: ScheduleOptions<'static>,
     clock_ghz: f64,
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
+    link_names: Arc<BTreeMap<i64, String>>,
     cpu_only_model: Option<&'static str>,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
@@ -672,6 +690,7 @@ pub fn compile(
         schedule,
         clock_ghz: kernel.target.clock_ghz(),
         detectors: kernel.target.single_controller_detectors().map(Arc::new),
+        link_names: link_names(kernel.target),
         cpu_only_model: kernel.target.cpu_only_model(),
         passes,
         parameters: kernel.parameters().to_vec(),
@@ -764,6 +783,7 @@ impl CompiledKernel {
                 schedule: self.schedule,
                 clock_ghz: self.clock_ghz,
                 detectors: self.detectors.clone(),
+                link_names: Arc::clone(&self.link_names),
                 cpu_only_model: self.cpu_only_model,
             });
         }
@@ -828,6 +848,7 @@ impl CompiledKernel {
             schedule: self.schedule,
             clock_ghz: self.clock_ghz,
             detectors: self.detectors.clone(),
+            link_names: Arc::clone(&self.link_names),
             cpu_only_model: self.cpu_only_model,
         })
     }

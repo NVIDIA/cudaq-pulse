@@ -97,6 +97,16 @@ impl Field<'_> {
 }
 
 impl Value {
+    pub(crate) fn as_field(&self) -> Field<'_> {
+        match self {
+            Self::U8(values) => Field::U8(values),
+            Self::I32(values) => Field::I32(values),
+            Self::I64(values) => Field::I64(values),
+            Self::F32(values) => Field::F32(values),
+            Self::F64(values) => Field::F64(values),
+        }
+    }
+
     fn zeroes(kind: Scalar, count: usize) -> Self {
         match kind {
             Scalar::U8 => Self::U8(vec![0; count]),

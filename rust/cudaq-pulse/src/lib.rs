@@ -127,6 +127,8 @@ pub enum Error {
     InvalidWireInput(&'static str),
     /// Invalid options for loading an MLIR entry.
     InvalidLoadInput(&'static str),
+    /// A classical service could not execute a request.
+    ClassicalExecution(String),
     /// A simulation option is inconsistent with the scheduled program.
     InvalidSimulationInput(String),
     /// The target model requires CPU simulation.
@@ -153,6 +155,7 @@ impl fmt::Display for Error {
             Self::InvalidNativeOutput { operation, reason } => write!(f, "{operation}: {reason}"),
             Self::InvalidWireInput(reason) => write!(f, "classical wire input: {reason}"),
             Self::InvalidLoadInput(reason) => write!(f, "load: {reason}"),
+            Self::ClassicalExecution(reason) => write!(f, "classical execution: {reason}"),
             Self::InvalidSimulationInput(reason) => write!(f, "simulation: {reason}"),
             Self::CpuOnlySimulationModel(model) => write!(f, "{model} simulates on the CPU only"),
             Self::InvalidExport(reason) => write!(f, "controller format /2: {reason}"),
@@ -180,6 +183,7 @@ impl Error {
             Self::Native(error) => error.kind(),
             Self::Compilation { .. } => ErrorKind::Compilation,
             Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
+            Self::ClassicalExecution(_) => ErrorKind::Execution,
             Self::CpuOnlySimulationModel(_) => ErrorKind::Unsupported,
             Self::InteriorNul { .. }
             | Self::InvalidWireInput(_)

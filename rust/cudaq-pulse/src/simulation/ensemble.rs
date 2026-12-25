@@ -1093,10 +1093,10 @@ fn reply_paths(
     paths
 }
 
-pub(super) struct Sampler(pub(super) u64);
+pub(crate) struct Sampler(pub(crate) u64);
 
 impl Sampler {
-    pub(super) fn unit(&mut self) -> f64 {
+    pub(crate) fn unit(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut value = self.0;
         value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
