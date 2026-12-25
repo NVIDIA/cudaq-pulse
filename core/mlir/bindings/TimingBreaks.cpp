@@ -170,6 +170,10 @@ struct Read {
     for (mlir::Operation &op : block) {
       bool timed = pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
                                   pulse::ProbeOp, pulse::WaitOp>(op);
+      // A drive on a coupling line, an op this compilation does not
+      // declare (see Read).
+      if (!timed && !couplings.empty()) [[unlikely]]
+        timed = op.getName().getStringRef() == "pulse.drive_baseband";
       if (timed)
         if (int64_t line = lineOf(&op); line >= 0) {
           places[line].push_back(place);
