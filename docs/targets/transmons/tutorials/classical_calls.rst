@@ -8,9 +8,6 @@ Calling Classical Code During Quantum Runtime
 .. meta::
    :description: Call classical code during quantum runtime: a decoder or estimator on a GPU, host or controller, with a latency, a deadline and a fallback, in one shot.
 
-.. rust-page:: python-only
-   :reason: This tutorial runs classical callbacks during simulation and emulation.
-
 Some decisions need more than an ``if`` on a readout. A decoder turns
 syndromes into a correction; an estimator picks the next pulse from what
 was just measured.
@@ -25,8 +22,15 @@ What you'll learn:
 - how to read the timing the compiler works out;
 - how to simulate the loop, late answers included.
 
-All the code on this page is also one Python script,
-:download:`classical_calls.py <../../../tutorials/scripts/classical_calls.py>`.
+.. lang-only:: python
+
+   All the code on this page is also one script,
+   :download:`classical_calls.py <../../../tutorials/scripts/classical_calls.py>`.
+
+.. lang-only:: rust
+
+   All the code on this page is also one example,
+   :download:`classical_calls.rs <../../../rust/tutorials/classical_calls.rs>`.
 
 Declare the function
 --------------------
@@ -48,6 +52,9 @@ type hints say what goes in and what comes back:
    def decode(syndrome: pulse.Bits) -> bool:
        return bool(syndrome[0])
 
+.. rust-code:: tutorials/classical_calls.rs
+   :region: declare
+
 What the declaration says:
 
 - ``pulse.Bits`` takes measurement results as bits;
@@ -65,8 +72,16 @@ What the declaration says:
 What to notice: the answer can come any time in a 1.6 µs window. A
 deadline inside it, as the next section sets, means some answers are late.
 
-In simulation, the Python body gives the answer. On hardware, the control
-system's service implements the same declaration.
+.. lang-only:: python
+
+   In simulation, the Python body gives the answer.
+
+.. lang-only:: rust
+
+   In the CPU simulation, a handler registered under the declaration's
+   name gives the answer.
+
+On hardware, the control system's service implements the same declaration.
 
 Call it with a deadline
 -----------------------
@@ -96,6 +111,9 @@ falls back to the raw outcome:
        if needs_flip:
            drive(drive_line, flip)
 
+.. rust-code:: tutorials/classical_calls.rs
+   :region: deadline
+
 What to notice: the kernel never stalls. If the answer is late, it uses the
 readout itself, and either way the π pulse plays only when the decision
 says so.
@@ -122,8 +140,15 @@ each service. This one adds 50 ns of feedback on the way back:
    )
    scheduled = compiled.lower(qubit)
 
-The classical report lists each call with its times in clock cycles.
-Convert them to nanoseconds:
+.. rust-code:: tutorials/classical_calls.rs
+   :region: link_and_compile
+
+The schedule records call times in clock cycles. Convert them to nanoseconds.
+
+.. lang-only:: rust
+
+   Read the submission, due, and first-use cycles from
+   ``ControllerProgram::calls``. Slack is the first-use cycle minus the due cycle.
 
 .. code-block:: python
 
@@ -135,6 +160,9 @@ Convert them to nanoseconds:
    print(f"request sent:  {submit_ns} ns")
    print(f"answer due:    {due_ns} ns")
    print(f"slack:         {call.slack_cycles} cycles")
+
+.. rust-code:: tutorials/classical_calls.rs
+   :region: timing
 
 .. code-block:: text
    :class: output
@@ -168,8 +196,7 @@ What to notice: almost all of the shot is the wait for the answer.
 Simulate the loop
 -----------------
 
-Simulating the program runs ``decode``'s Python body where the call is
-taken.
+The simulator runs the decoder when the program takes the call.
 
 Start the qubit in an equal superposition, so both outcomes happen. With
 ``latency_branching``, the simulator also branches on whether each answer
@@ -192,6 +219,9 @@ arrives in time. Then add up the branches whose answer arrived in time:
    ground = result.level_population(0)
    print(f"answers in time:    {in_time:.3f}")
    print(f"ground state after: {ground:.3f}")
+
+.. rust-code:: tutorials/classical_calls.rs
+   :region: simulate
 
 .. code-block:: text
    :class: output

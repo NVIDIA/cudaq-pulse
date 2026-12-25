@@ -80,6 +80,10 @@ name = "tutorials--calibration_database_readouts"
 path = "tutorials/calibration_database_readouts.rs"
 
 [[example]]
+name = "tutorials--classical_calls"
+path = "tutorials/classical_calls.rs"
+
+[[example]]
 name = "tutorials--coherence"
 path = "tutorials/coherence.rs"
 
