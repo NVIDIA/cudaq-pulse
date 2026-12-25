@@ -30,6 +30,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`23_define_a_qpu`](23_define_a_qpu.rs) | Cross-controller feedback scheduling, single-controller /2 export, and inline wiring validation |
 | [`24_pipelined_calibration`](24_pipelined_calibration.rs) | Overlap Gaussian-process calibration suggestions and worker preparation with a CPU QPU stand-in |
 | [`25_precompiled_branches`](25_precompiled_branches.rs) | Prepare 15 calibration branches and check a simulated drift against Python |
+| [`28_t_state_injection`](28_t_state_injection.rs) | Herald a physical T state, calibrate two cross-resonance gates, and measure the encoded state |
 | [`30_control_systems_compared`](30_control_systems_compared.rs) | Compare active reset, syndrome-round timing, and idle error on five control systems |
 | [`31_pair_level_shift`](31_pair_level_shift.rs) | Compare a level-selective shift with the usual residual ZZ interaction in two qutrits |
 | [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |

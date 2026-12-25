@@ -179,6 +179,19 @@ fn fidelity([x, y, z]: [f64; 3]) -> f64 {
 }
 // [/docs:bloch]
 
+fn tone_bloch(result: &SimulationResult, phase: f64) -> [f64; 3] {
+    let rho = result.density.density();
+    let stride = result.density.dimension() + 1;
+    let (sin, cos) = phase.sin_cos();
+    let x = 2.0 * rho[1].real;
+    let y = -2.0 * rho[1].imaginary;
+    [
+        cos * x - sin * y,
+        sin * x + cos * y,
+        rho[0].real - rho[stride].real,
+    ]
+}
+
 fn measured_fidelity(programs: &[Scheduled; 3], options: SimOptions<'_>) -> Result<f64> {
     let mut bloch = [0.0; 3];
     for (axis, program) in bloch.iter_mut().zip(programs) {
@@ -529,6 +542,21 @@ fn main() -> Result {
     println!("same state with and without T: {same}");
     // [/docs:frame]
     assert!(same);
+
+    let one_pulse = Kernel::new("prepare_t_one_pulse", &target, |builder| {
+        let qudit = builder.qudit(carrier)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        let x90 = drive.calibration(builder, Gate::X90, [0, 1])?;
+        let phase = 3.0 * FRAC_PI_4;
+        builder.shift_phase(drive.tone(), -phase)?;
+        builder.drive_calibrated(&mut drive, x90)?;
+        builder.shift_phase(drive.tone(), phase)
+    })?;
+    let one_pulse = compile(&one_pulse, &options)?.lower(&[])?;
+    let result = simulate(&one_pulse, &ground_options)?;
+    let from_virtual_t = tone_bloch(&with_t, FRAC_PI_4);
+    check_values(tone_bloch(&result, 0.0), from_virtual_t, 1e-4);
+    assert!(fidelity(from_virtual_t) > 0.999);
 
     docs_snippets::region("tomography");
     let settings = [Axis::X, Axis::Y, Axis::Z];
