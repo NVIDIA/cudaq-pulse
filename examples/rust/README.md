@@ -24,7 +24,10 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`09_compilation_pipeline`](09_compilation_pipeline.rs) | Passes, scheduling and lowering to LLVM |
 | [`13_dynamical_decoupling`](13_dynamical_decoupling.rs) | XY4, Uhrig, CPMG and Knill refocusing |
 | [`17_ghz_state_prep`](17_ghz_state_prep.rs) | Cross-resonance and counted gate loops |
+| [`18_per_kernel_schedules`](18_per_kernel_schedules.rs) | Grouped ASAP and ALAP schedules beside flattened ALAP |
+| [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |
 | [`transmon_surface17_rabi`](transmon/transmon_surface17_rabi.rs) | Published D5 calibration and operator lowering |
+| [`transmon_surface17_surface_code_cycle`](transmon/transmon_surface17_surface_code_cycle.rs) | Eight CZ slots and six calibrated single-qubit layers |
 
 Each example checks its timing or operator count against the Python program.
 Run the full suite with Cargo.
@@ -32,3 +35,19 @@ Run the full suite with Cargo.
 ```bash
 cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 ```
+
+## Python-only examples
+
+- `10_scheduling_comparison.py`, `16_visualization.py` and
+  `29_waveform_envelopes.py` use plotting and waveform visualization.
+- `19_classical_calls.py`, `21_calibration_protocol.py`,
+  `27_realtime_decoding.py` and `28_t_state_injection.py` use Python
+  emulation, usage reports or CUDA-Q QEC.
+- `20_adaptive_calibration.py` and `26_drift_following.py` simulate
+  classical host functions.
+- `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`
+  compose control electronics in Python.
+- The three examples in `controller_backend/`, plus
+  `isa_lowering/toy_isa.py` and `custom_passes/python_pass.py`, implement
+  Python backends or plugins.
+- `cat/stabilized_cat.py` uses idle replacement.

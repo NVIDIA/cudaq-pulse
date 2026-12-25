@@ -67,7 +67,25 @@ test = true
 harness = false
 
 [[example]]
+name = "18_per_kernel_schedules"
+path = "18_per_kernel_schedules.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_memory_gadgets"
+path = "transmon/transmon_surface17_memory_gadgets.rs"
+test = true
+harness = false
+
+[[example]]
 name = "transmon_surface17_rabi"
 path = "transmon/transmon_surface17_rabi.rs"
+test = true
+harness = false
+
+[[example]]
+name = "transmon_surface17_surface_code_cycle"
+path = "transmon/transmon_surface17_surface_code_cycle.rs"
 test = true
 harness = false
