@@ -32,6 +32,10 @@ workspace = true
 # BEGIN GENERATED docs-rust examples
 
 [[example]]
+name = "architecture--pipeline"
+path = "architecture/pipeline.rs"
+
+[[example]]
 name = "getting_started"
 path = "getting_started.rs"
 

@@ -8,8 +8,7 @@ Compilation Pipeline
 .. meta::
    :description: The CUDA-Q Pulse compilation pipeline: Python kernel to MLIR, passes, scheduling in clock cycles, then control electronics or a simulator.
 
-CUDA-Q Pulse compiles ``@pulse.kernel`` functions through a multi-stage pipeline
-that goes from Python source to a scheduled program: every operation with
+CUDA-Q Pulse compiles pulse kernels into a scheduled program: every operation with
 its line and its start in clock cycles. From there the program goes one of
 two ways: to control electronics, checked against a control system and
 handed to a controller backend, or to a simulator.
@@ -33,6 +32,9 @@ the bytecode and writes each operation into a flat ``numpy.ndarray``
 of ``int64`` values. This packed buffer encodes operation types,
 arguments, and waveform attributes in a compact binary format.
 
+In Rust, ``Kernel::new`` runs a builder closure that writes the same packed
+operation records. A branch on a measurement is traced with ``KernelBuilder::if_``.
+
 Stage 2: FFI to C++
 --------------------
 
@@ -40,6 +42,9 @@ The packed buffer is sent to the C++ ``PulseModuleBuilder`` in a single
 zero-copy FFI call via nanobind. The builder iterates the buffer and
 constructs typed MLIR operations (``pulse.drive``, ``pulse.gaussian``,
 etc.) directly into an ``mlir::ModuleOp``.
+
+Rust passes its packed buffer through the C API. Both frontends use the
+same native decoder and subsequent MLIR passes.
 
 A module another compiler wrote enters here instead: ``pulse.load`` reads
 its Pulse MLIR, as text or bytecode, runs the quantum system's calibration
@@ -152,6 +157,15 @@ system, checks it, and reads the timed program a backend receives:
        print(event.kind, event.line, event.start, event.end)
    # readout 1 0 200
    # drive 0 400 440
+
+.. rust-code:: architecture/pipeline.rs
+   :region: measure_and_flip
+
+.. rust-output::
+
+   []
+   readout 1 0 200
+   drive 0 400 440
 
 The drive starts at cycle 400: the readout's end plus the box's feedback
 latency. :doc:`../tutorials/control_electronics` goes on from here to the
