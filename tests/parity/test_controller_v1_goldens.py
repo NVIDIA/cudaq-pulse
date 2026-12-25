@@ -8,7 +8,9 @@ import pytest
 
 from tests.export_v2.plugin import canonical
 from tests.parity.make_controller_v1_goldens import (
+    ABI_CASES,
     GOLDENS,
+    abi_fixture,
     compare,
     export_cases,
     golden_path,
@@ -28,6 +30,10 @@ def test_every_controller_format_1_golden_names_a_case():
     names = [path.name.split(".json", 1)[0] for path in GOLDENS.iterdir()]
     assert len(names) == len(CASES)
     assert set(names) == set(CASES)
+
+
+def test_controller_format_1_abi_inputs_and_statuses_match_the_python_oracle():
+    assert abi_fixture() == ABI_CASES.read_bytes()
 
 
 def test_a_deliberately_changed_controller_field_fails_byte_comparison(tmp_path):
