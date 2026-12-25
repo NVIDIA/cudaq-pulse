@@ -90,6 +90,7 @@
 // frame changes, loops and branches carry, each change staying where it is
 // written.
 
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include <algorithm>
 #include <functional>
@@ -3151,39 +3152,57 @@ private:
   /// `tone` back through the tone changes made where it is free, which
   /// take no time: those before a change are made no later than it.
   /// So too through a loop whose rounds change it with such changes
-  /// only: it hands the tone on where it came in.
-  static mlir::Value beforeChanges(mlir::Value tone,
-                                   mlir::Value stop = nullptr) {
+  /// only: it hands the tone on where it came in. Each value's is found
+  /// once (`bare`), so a run of changes is walked once, not once a change.
+  mlir::Value beforeChanges(mlir::Value tone, mlir::Value stop = nullptr) {
+    llvm::SmallVector<mlir::Value, 8> seen;
     while (tone != stop) {
+      if (!stop)
+        if (auto known = bare.find(tone); known != bare.end()) {
+          tone = known->second;
+          break;
+        }
+      mlir::Value from = tone;
       // A round given the tone by a loop whose rounds hand it on so: where
       // it came into the loop.
       if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(tone)) {
         auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
             argument.getOwner()->getParentOp());
-        if (!loop || argument.getArgNumber() == 0)
+        if (!loop || argument.getArgNumber() == 0 ||
+            !handsOnAlone(loop, argument.getArgNumber() - 1))
           break;
-        unsigned index = argument.getArgNumber() - 1;
-        if (beforeChanges(loop.getBody()->getTerminator()->getOperand(index),
-                          argument) != argument)
-          break;
-        tone = loop.getInitArgs()[index];
-        continue;
-      }
-      mlir::Operation *def = tone.getDefiningOp();
-      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
+        tone = loop.getInitArgs()[argument.getArgNumber() - 1];
+      } else if (auto loop = tone.getDefiningOp<mlir::scf::ForOp>()) {
         unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
-        mlir::Value inside = loop.getRegionIterArgs()[index];
-        if (beforeChanges(loop.getBody()->getTerminator()->getOperand(index),
-                          inside) != inside)
+        if (!handsOnAlone(loop, index))
           break;
         tone = loop.getInitArgs()[index];
-        continue;
+      } else {
+        mlir::Operation *def = tone.getDefiningOp();
+        if (!isFrameChange(def) || valueChosen(def))
+          break;
+        tone = def->getOperand(0);
       }
-      if (!isFrameChange(def) || valueChosen(def))
-        break;
-      tone = def->getOperand(0);
+      if (!stop)
+        seen.push_back(from);
     }
+    for (mlir::Value value : seen)
+      bare[value] = tone;
     return tone;
+  }
+
+  /// Whether the rounds of `loop` change its value `index` with tone
+  /// changes made where it is free only (beforeChanges), found once.
+  bool handsOnAlone(mlir::scf::ForOp loop, unsigned index) {
+    std::pair<mlir::Operation *, unsigned> key{loop.getOperation(), index};
+    if (auto known = alone.find(key); known != alone.end())
+      return known->second;
+    mlir::Value inside = loop.getRegionIterArgs()[index];
+    bool only =
+        beforeChanges(loop.getBody()->getTerminator()->getOperand(index),
+                      inside) == inside;
+    alone[key] = only;
+    return only;
   }
 
   /// Whether the tone `change` changes is free at a time known only from
@@ -3191,8 +3210,8 @@ private:
   /// start of a round, where the rounds written out make them elsewhere.
   bool unknownBefore(mlir::Operation *change) {
     mlir::Value tone = change->getOperand(0);
-    mlir::Value bare = beforeChanges(tone);
-    return bare != tone && !freeAt(bare);
+    mlir::Value before = beforeChanges(tone);
+    return before != tone && !freeAt(before);
   }
 
   /// The tone changes just before `change` on its tone (in its block, in
@@ -3202,6 +3221,7 @@ private:
   /// rounds written out make them, no later than it.
   void pullBack(mlir::Operation *change) {
     pullBack(change, change->getOperand(0), nullptr, timeOf(change, 0));
+    pulledTo.insert(change);
   }
 
   /// pullBack, from `tone` back to `stop`, the changes made no later than
@@ -3222,28 +3242,39 @@ private:
       mlir::Operation *def = tone.getDefiningOp();
       if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
         unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
-        mlir::Value inside = loop.getRegionIterArgs()[index];
-        mlir::Value back = loop.getBody()->getTerminator()->getOperand(index);
-        if (beforeChanges(back, inside) != inside)
+        if (!handsOnAlone(loop, index))
           return;
-        pullBack(change, back, inside, at);
+        pullBack(change, loop.getBody()->getTerminator()->getOperand(index),
+                 loop.getRegionIterArgs()[index], at);
         tone = loop.getInitArgs()[index];
         continue;
       }
       if (!isFrameChange(def) || valueChosen(def) || !pulse::hasStart(def))
         return;
       // In the loops around both at `change`'s period, in the rest at the
-      // first round of `change`'s: no later than it in every round.
+      // first round of `change`'s. Moved only where that is earlier in some
+      // round and later in none, over the rounds its loops make.
       Time was = timeOf(def, 0);
+      llvm::SmallVector<mlir::scf::ForOp, 2> loops = pulse::enclosingLoops(def);
+      llvm::SmallVector<std::optional<int64_t>, 2> trips;
       size_t shared = 0;
-      for (mlir::scf::ForOp loop : pulse::enclosingLoops(def))
+      for (mlir::scf::ForOp loop : loops) {
         shared += loop->isAncestor(change);
+        trips.push_back(pulse::constantTripCount(loop));
+      }
       Time with{at.base, {}};
       with.periods.assign(was.periods.size(), 0);
       for (size_t l = 0;
            l < shared && l < at.periods.size() && l < with.periods.size(); ++l)
         with.periods[l] = at.periods[l];
-      if (!notBefore(with, was)) {
+      if (trips.size() != was.periods.size())
+        return;
+      bool earlier = !notBeforeIn(with, was, trips);
+      // A change pulled back before is no later than it, and so are the
+      // changes before it (each a run of changes is walked once).
+      if (!earlier && pulledTo.contains(def))
+        return;
+      if (earlier && notBeforeIn(was, with, trips)) {
         pulse::setTiming(def, with.base, 0, with.periods);
         free.erase(def->getResult(0));
       }
@@ -3279,6 +3310,7 @@ private:
     llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
     fresh = &found;
     placing = change;
+    unplacedLeft = kMostUnplacedRead;
     std::optional<Time> at =
         carriedFree(beforeChanges(change->getOperand(0)), depth, peeled);
     if (at && line) {
@@ -3292,11 +3324,13 @@ private:
     }
     fresh = nullptr;
     placing = nullptr;
-    // Those times read values later in the round than the change, the
-    // change itself or tone changes after it, which are not placed yet:
-    // each is found again once they are.
+    // Those times that read values later in the round than the change,
+    // the change itself or tone changes after it, which are not placed
+    // yet: each is found again once they are.
     for (mlir::Value value : found)
-      free.erase(value);
+      if (tainted.contains(value))
+        free.erase(value);
+    tainted.clear();
     // Without the schedule passes taking a first round off (a module with
     // a coupling line), the first round would differ.
     if (!at || (pulse::kCoupled && !peeled.empty()))
@@ -3974,8 +4008,12 @@ private:
   /// The values findFree reads are found first, from a stack: a run of
   /// branches as long as the program is no deeper than one.
   std::optional<Time> freeAt(mlir::Value tone) {
-    if (auto found = free.find(tone); found != free.end())
+    if (auto found = free.find(tone); found != free.end()) {
+      if (fresh && tainted.contains(tone)) [[unlikely]]
+        taintedNow = true;
       return found->second;
+    }
+    bool outer = taintedNow;
     llvm::SmallVector<mlir::Value, 8> work{tone};
     llvm::SmallVector<mlir::Value, 2> reads;
     while (!work.empty()) {
@@ -3995,11 +4033,21 @@ private:
       if (!ready)
         continue;
       work.pop_back();
+      // While carriedPlace looks, a value read from a change not placed
+      // yet, or from such a value, is tainted: found again after.
+      taintedNow = false;
+      if (fresh) [[unlikely]]
+        for (mlir::Value read : reads)
+          taintedNow = taintedNow || tainted.contains(read);
       std::optional<Time> time = findFree(value);
       free.try_emplace(value, std::move(time));
-      if (fresh) [[unlikely]]
+      if (fresh) [[unlikely]] {
         fresh->push_back(value);
+        if (taintedNow)
+          tainted.insert(value);
+      }
     }
+    taintedNow = outer || (fresh && tainted.contains(tone));
     return free.find(tone)->second;
   }
 
@@ -4084,7 +4132,10 @@ private:
       // one it places, or one after it) holds no time of this pass: one
       // made where its tone is free hands it on free where it came in.
       if (placing && !placedBefore(def, placing)) {
-        if (def == placing || valueChosen(def))
+        taintedNow = true;
+        // So many of them, it looks no further (a long run of changes
+        // after the one placed would be walked again for each change).
+        if (def == placing || valueChosen(def) || --unplacedLeft < 0)
           return std::nullopt;
         return freeAt(def->getOperand(0));
       }
@@ -4099,6 +4150,27 @@ private:
       std::optional<Time> time;
       if (trips == 0 || passesThrough(loop, index)) {
         time = freeAt(loop.getInitArgs()[index]);
+        // Rounds that end with a change made once its value is in hold the
+        // tone until it is made in the last round: no change after the
+        // loop comes before it.
+        mlir::Value yielded =
+            loop.getBody()->getTerminator()->getOperand(index);
+        mlir::Operation *last = yielded.getDefiningOp();
+        if (trips > 0 && time && last && isFrameChange(last) &&
+            valueChosen(last)) [[unlikely]] {
+          std::optional<Time> held = freeAt(yielded);
+          if (held && held->periods.size() == depth + 1) {
+            held->base += (trips - 1) * held->periods.back();
+            held->periods.pop_back();
+            time->periods.resize(depth, 0);
+            if (notBefore(*held, *time))
+              time = std::move(held);
+            else if (!notBefore(*time, *held))
+              time.reset();
+          } else {
+            time.reset();
+          }
+        }
       } else {
         time = freeAt(loop.getBody()->getTerminator()->getOperand(index));
         if (time && time->periods.size() == depth + 1) {
@@ -4280,6 +4352,20 @@ private:
   llvm::SmallVectorImpl<mlir::Value> *fresh = nullptr;
   /// The change carriedPlace places, while it looks.
   mlir::Operation *placing = nullptr;
+  /// beforeChanges's value by value, and handsOnAlone's answer by loop and
+  /// value; found once.
+  llvm::DenseMap<mlir::Value, mlir::Value> bare;
+  llvm::DenseMap<std::pair<mlir::Operation *, unsigned>, bool> alone;
+  /// The changes pullBack has pulled the changes before back to.
+  llvm::SmallPtrSet<mlir::Operation *, 8> pulledTo;
+  /// While carriedPlace looks, the values read from changes not placed yet
+  /// (freeAt), and whether the value being found is one.
+  llvm::DenseSet<mlir::Value> tainted;
+  bool taintedNow = false;
+  /// While carriedPlace looks, how many more changes not placed yet it
+  /// reads through.
+  int64_t unplacedLeft = 0;
+  static constexpr int64_t kMostUnplacedRead = 32;
   struct ReadoutNode {
     mlir::Operation *readout;
     llvm::SmallVector<unsigned, 2> from;

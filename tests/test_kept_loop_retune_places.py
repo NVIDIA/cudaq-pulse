@@ -29,10 +29,12 @@ from cudaq_pulse.ops import (
     get_drive_line,
     get_readout_line,
     readout,
+    set_frequency,
     set_phase,
     shift_frequency,
     shift_phase,
     square,
+    wait,
 )
 from cudaq_pulse.quantum_systems import PhysicalQudit
 
@@ -58,6 +60,13 @@ def _two(d):
     drive(d, square(8, 0.2))
 
 
+# The same on a second tone of the line.
+@pulse.kernel
+def _two12(d, t):
+    drive(d, square(12, 0.3), tone=t)
+    drive(d, square(8, 0.35), tone=t)
+
+
 @pulse.kernel
 def _read(r):
     readout(r, square(24, 0.05))
@@ -66,15 +75,18 @@ def _read(r):
 
 NAMES: dict[str, Any] = {
     "_two": _two,
+    "_two12": _two12,
     "_read": _read,
     "drive": drive,
     "get_drive_line": get_drive_line,
     "get_readout_line": get_readout_line,
     "readout": readout,
+    "set_frequency": set_frequency,
     "set_phase": set_phase,
     "shift_frequency": shift_frequency,
     "shift_phase": shift_phase,
     "square": square,
+    "wait": wait,
 }
 
 
@@ -83,8 +95,11 @@ def _kernel(body: str) -> Any:
         "def k(q):\n"
         "    r = get_readout_line(q)\n"
         "    d = get_drive_line(q)\n"
-        f"{body}"
+        # A second tone of the drive line, where the body plays it.
+        + ("    t12 = d.tones[(1, 2)]\n" if "t12" in body else "")
+        + f"{body}"
         "    drive(get_drive_line(q), square(16, 0.45))\n"
+        + ("    drive(d, square(16, 0.45), tone=t12)\n" if "t12" in body else "")
     )
     names = dict(NAMES)
     exec(compile(source, "<retuned>", "exec"), names)  # noqa: S102
@@ -102,7 +117,7 @@ def _events(lowered: Any) -> list[dict]:
     pulses = [
         {key: event[key] for key in SAID}
         for event in lowered.export_to_controller()["events"]
-        if event["kind"] != "frame_update"
+        if event["kind"] in ("drive", "readout")
     ]
     return sorted(pulses, key=lambda e: (e["start_cycles"], e["line"], e["kind"]))
 
@@ -266,6 +281,64 @@ PROGRAMS = {
         if readout(r, square(24, 0.05)):
             _two(d)
 """,
+    # A loop of retunes while the line waits, before a retune: the earlier
+    # loop's retunes stay where the line reaches them.
+    "retunes_while_the_line_waits": """\
+    for _ in range(2):
+        for _ in range(2):
+            shift_frequency(d.tone, -3e5)
+            wait(d, 20)
+        shift_frequency(d.tone, -3e5)
+        _two(d)
+""",
+    # The same, the two loops one after the other.
+    "loops_of_retunes_one_after_the_other": """\
+    for _ in range(2):
+        shift_frequency(d.tone, -3e5)
+        wait(d, 20)
+    for _ in range(2):
+        shift_frequency(d.tone, -3e5)
+        _two12(d, t12)
+""",
+    # A loop that retunes after the second tone plays, then one that sets
+    # the frequency before it plays.
+    "retune_then_set_frequency": """\
+    for _ in range(2):
+        _two12(d, t12)
+        shift_frequency(d.tone, 1e5)
+    for _ in range(2):
+        set_frequency(d.tone, 5000200000.0)
+        _two12(d, t12)
+""",
+    # The second tone retuned in an inner loop while the first plays.
+    "second_tone_in_an_inner_loop": """\
+    wait(d, 20)
+    for _ in range(2):
+        set_frequency(d.tone, 5000200000.0)
+        for _ in range(2):
+            shift_frequency(t12, 1e5)
+            _two(d)
+""",
+    # The second tone retuned, then set, in two loops.
+    "second_tone_shifted_then_set": """\
+    for _ in range(2):
+        shift_frequency(t12, -3e5)
+        _two(d)
+    for _ in range(2):
+        set_frequency(t12, 4700200000.0)
+        _two(d)
+""",
+    # A loop's first round taken off after a measured if whose arm sets the
+    # phase: the round's phase set is no earlier than the arm's.
+    "first_round_after_an_arm_that_sets_the_phase": """\
+    set_frequency(d.tone, 4999900000.0)
+    if readout(r, square(24, 0.05)):
+        for _ in range(2):
+            set_phase(d.tone, 0.7)
+    for _ in range(2):
+        set_phase(d.tone, 0.7)
+        _two(d)
+""",
     # A phase shift before a loop whose rounds read out, retune and drive.
     "before_a_loop_that_retunes": """\
     for _ in range(2):
@@ -284,6 +357,9 @@ def test_kept_loop_retunes_as_written_out(name: str, policy: str) -> None:
     body = PROGRAMS[name]
     kept = _events(_lowered(body, KEPT, policy))
     written = _events(_lowered(body, WRITTEN_OUT, policy))
+    # Each phase is known written out: an unknown phase on both sides would
+    # compare equal.
+    assert all(event["phase_rad"] is not None for event in written)
     assert written_out_differs(written, kept) == []
 
 
@@ -349,6 +425,8 @@ def test_generated_kept_loops_retune_as_written_out(policy: str) -> None:
         written = _outcome(body, WRITTEN_OUT, policy)
         if isinstance(written, str):
             continue
+        # No change in an arm of an if here: each phase is known.
+        assert all(event["phase_rad"] is not None for event in written), body
         kept = _outcome(body, KEPT, policy)
         if isinstance(kept, str) or written_out_differs(written, kept):
             wrong.append(seed)

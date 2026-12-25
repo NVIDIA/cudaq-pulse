@@ -947,6 +947,25 @@ def _constant_tone_chains() -> Op:
     return _compile(chains, (Q[0],), schedule="asap")()
 
 
+def _kept_retunes() -> Op:
+    # A kept loop of 3 rounds, each 40 blocks of a phase shift, a frequency
+    # shift and a measured if that drives the shifted tone: placing
+    # frequency changes as the rounds written out make them. Made here, as
+    # _kept_requests is.
+    @pulse.kernel(unroll_threshold=0)
+    def retunes(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        for _ in range(3):
+            for _ in range(40):
+                shift_phase(d.tone, 0.1)
+                shift_frequency(d.tone, 1e5)
+                if readout(r, square(24, 0.05)):
+                    drive(d, square(16, 0.1))
+
+    return _compile(retunes, (Q[0],), schedule="asap")()
+
+
 def _replace_definition_kernels() -> Op:
     # QuantumSystem.replace(mlir_definitions=...) of three kernels, as a
     # recalibration that keeps its gates as kernels does each time: an x
@@ -1275,6 +1294,13 @@ CASES: tuple[Case, ...] = (
         "QuantumSystem.replace(mlir_definitions=...) of three kernels, one with an int length",
         _replace_definition_kernels,
         10,
+    ),
+    Case(
+        "compile_kept_retunes",
+        "compile a kept loop of 3 rounds of 40 phase and frequency shifts, each before a measured if",
+        _kept_retunes,
+        5,
+        sizes=_op_count,
     ),
 )
 
