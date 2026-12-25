@@ -142,6 +142,8 @@
 "tests/runtime/test_sweeps.py::test_a_call_without_a_sweep_loads_nothing_of_it" = "a call without a sweep is the call it was"
 
 [level1.tests]
+"tests/test_tutorial_scripts.py::test_the_script_runs[coherence-cat-qubits]" = "fit photon loss and Ramsey contrast in a storage mode"
+"tests/test_tutorial_scripts.py::test_the_script_runs[coherence-neutral-atoms]" = "fit Rydberg decay and Ramsey contrast and check the spin echo"
 "tests/runtime/test_simulate.py::test_levels_that_are_not_ints_are_refused" = "the other refused kinds of levels"
 "tests/runtime/test_simulate.py::test_levels_that_are_ints_are_accepted" = "the other accepted kinds of levels"
 "tests/runtime/test_simulate.py::test_a_levels_key_that_names_no_qudit_of_the_system_is_refused" = "which keys of levels are refused"

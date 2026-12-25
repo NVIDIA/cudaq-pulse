@@ -114,6 +114,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   tutorials and examples that looped over a value now sweep it.
   `benchmarks/simulation/sweep_batching.py` times a sweep against a loop of
   single calls on registers of dimension 3 to 27.
+- **The coherence tutorial now covers cat qubits and neutral atoms.**
+  New tabs measure T1 and Ramsey T2* from a storage mode's photon
+  populations and an atom's Rydberg population. The atom tab also
+  shows a Hahn echo. Each tab has a runnable script (#1288).
 - **`pulse.electronics`: control hardware composed from parts.** Sequencers,
   DACs and ADCs, `Tones` banks, waveform `Memory`, a `FineDelay`, a
   `Discriminator`, a `Reference` clock and `DigitalLink`s make `Output` and

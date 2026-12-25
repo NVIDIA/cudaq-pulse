@@ -585,7 +585,7 @@ so the kernel gives the idle error of the time it waits.
 Where to go next
 ----------------
 
-- :doc:`../targets/transmons/tutorials/coherence` measures T1, Ramsey
+- :doc:`coherence` measures T1, Ramsey
   fringes and an echo on a simulated qubit: the times this budget reads.
 - :doc:`../targets/transmons/tutorials/idle_replacement` fills a qudit's
   idle window with echo pulses during a neighbour's readout.

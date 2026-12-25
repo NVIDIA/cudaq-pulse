@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Coherence: T1, Ramsey and Echo: the code of the tutorial, as one script.
+"""Coherence: T1, Ramsey and Echo (Transmons): the code of the tutorial, as one script.
 
-https://nvidia.github.io/cudaq-pulse/targets/transmons/tutorials/coherence.html
+https://nvidia.github.io/cudaq-pulse/tutorials/coherence.html?target=transmons
 
-Generated from docs/targets/transmons/tutorials/coherence.rst by tools/tutorial-scripts.py: edit
+Generated from docs/tutorials/coherence.rst by tools/tutorial-scripts.py: edit
 the page, not this file.
 """
 
@@ -15,12 +15,12 @@ import cudaq_pulse as pulse
 
 system = pulse.quantum_system("transmon_surface17")
 qubit = system.qudits[0]
-d1 = system.physical_qudits[0]
+physical = system.physical_qudits[0]
 
-print(f"qubit:   {d1.label}")
-print(f"T1:      {d1.t1_us} µs")
-print(f"T2*:     {d1.t2_star_us} µs")
-print(f"T2 echo: {d1.t2_echo_us} µs")
+print(f"qubit:   {physical.label}")
+print(f"T1:      {physical.t1_us} µs")
+print(f"T2*:     {physical.t2_star_us} µs")
+print(f"T2 echo: {physical.t2_echo_us} µs")
 
 # Prints:
 #   qubit:   D1
@@ -71,9 +71,16 @@ print("compilations:", t1.cache_info().compiled)
 
 
 # %% Fit T1
-excess = populations - d1.thermal_population
-slope, intercept = np.polyfit(waits, np.log(excess), 1)
-fitted_t1_us = -1 / slope / 1000
+def fit_us(waits_ns, signal):
+    slope, _ = np.polyfit(waits_ns, np.log(signal), 1)
+    return -1 / slope / 1000
+
+
+excess = populations - physical.thermal_population
+fitted_t1_us = fit_us(waits, excess)
+assert np.isclose(fitted_t1_us, physical.t1_us, rtol=0.1)
+
+
 print(f"fitted T1: {fitted_t1_us:.1f} µs")
 
 # Prints:
@@ -83,10 +90,10 @@ print(f"fitted T1: {fitted_t1_us:.1f} µs")
 leaked = pulse.simulate(t1, qubit, 20_000.0).level_population(2)
 print(f"level 2 after 20 µs:   {leaked:.3f}")
 
-two_level = pulse.simulate(t1, qubit, waits, levels=2).level_population(1)
-excess = two_level - d1.thermal_population
-slope, intercept = np.polyfit(waits, np.log(excess), 1)
-print(f"fitted T1, two levels: {-1 / slope / 1000:.1f} µs")
+two_level = pulse.simulate(t1, qubit, waits, levels=2)
+excess = two_level.level_population(1) - physical.thermal_population
+two_level_us = fit_us(waits, excess)
+print(f"fitted T1, two levels: {two_level_us:.1f} µs")
 
 # Prints:
 #   level 2 after 20 µs:   0.011
@@ -95,22 +102,24 @@ print(f"fitted T1, two levels: {-1 / slope / 1000:.1f} µs")
 
 # %% Ramsey fringes
 @pulse.kernel
-def ramsey(qudit, tau_ns: float):
+def ramsey(qudit, tau_ns: float, detuning_hz: float, last: int):
     drive_line = get_drive_line(qudit)
     readout_line = get_readout_line(qudit)
     half_flip = drive_line.get_calibration(pulse.gates.X90)
     measurement = readout_line.get_calibration(pulse.gates.READOUT)
 
-    shift_frequency(drive_line.tone, 1e6)
+    shift_frequency(drive_line.tone, detuning_hz)
     drive(drive_line, half_flip)
     wait(drive_line, tau_ns * pulse.ns)
-    drive(drive_line, half_flip)
+    final = half_flip.replace(amplitude=last * half_flip.amplitude)
+    drive(drive_line, final)
     sync(drive_line, readout_line)
     return readout(readout_line, measurement)
 
 
 taus = np.linspace(0, 4_000, 41)
-fringes = pulse.simulate(ramsey, qubit, taus).level_population(1)
+result = pulse.simulate(ramsey, qubit, taus, 1e6, 1)
+fringes = result.level_population(1)
 
 # The first revival lies between the 5th and the 15th wait.
 first_peak = 5 + int(np.argmax(fringes[5:15]))
@@ -118,6 +127,26 @@ print(f"first revival at {taus[first_peak]:.0f} ns")
 
 # Prints:
 #   first revival at 1000 ns
+
+
+ramsey_waits = waits
+plus, minus = (
+    pulse.simulate(ramsey, qubit, ramsey_waits, 0.0, last)
+    .level_population(1)
+    for last in (1, -1)
+)
+contrast = plus - minus
+
+
+# %% Fit the Ramsey contrast
+fitted_t2_us = fit_us(ramsey_waits, contrast)
+assert np.isclose(fitted_t2_us, physical.t2_star_us, rtol=0.1)
+
+
+print(f"fitted T2*: {fitted_t2_us:.1f} µs")
+
+# Prints:
+#   fitted T2*: 34.1 µs
 
 
 # %% Cancel the detuning with an echo
@@ -178,9 +207,8 @@ def detuned(
     if refocus:
         drive(drive_line, flip)
     wait(drive_line, tau_ns / 2 * pulse.ns)
-    drive(
-        drive_line, half_flip.replace(amplitude=last * half_flip.amplitude)
-    )
+    final = half_flip.replace(amplitude=last * half_flip.amplitude)
+    drive(drive_line, final)
     sync(drive_line, readout_line)
     return readout(readout_line, measurement)
 
@@ -212,12 +240,12 @@ def echo_t2_us(**options):
         for last in (-1, 1)
     )
     contrast = minus - plus
-    slope, intercept = np.polyfit(waits, np.log(contrast), 1)
-    return -1 / slope / 1000
+    return fit_us(waits, contrast)
 
 
 print(f"default dephasing:     {echo_t2_us():.1f} µs")
-print(f"dephasing='t2_echo':   {echo_t2_us(dephasing='t2_echo'):.1f} µs")
+fitted_echo = echo_t2_us(dephasing="t2_echo")
+print(f"dephasing='t2_echo':   {fitted_echo:.1f} µs")
 two_level = echo_t2_us(dephasing="t2_echo", levels=2)
 print(f"the same, two levels:  {two_level:.1f} µs")
 
@@ -249,7 +277,7 @@ for label, p in x_result.pauli_error(pulse.gates.X).items():
 #   Z: 2.68e-04
 
 
-moved_d1 = d1.replace(frequency_hz=d1.frequency_hz + 100e3)
+moved_d1 = physical.replace(frequency_hz=physical.frequency_hz + 100e3)
 moved = system.replace(qudits={**system.physical_qudits, 0: moved_d1})
 
 
@@ -265,7 +293,8 @@ reported = pulse.simulate(
 phase = np.angle(reported.density_matrix[0, 1])
 print(f"as simulate reports it: {round(phase, 3) + 0.0:+.3f} rad")
 waited = pulse.simulate(idle, qubit, quantum_system=moved)
-print(f"the wait against the identity: error {waited.gate_error(np.eye(2)):.2e}")
+error = waited.gate_error(np.eye(2))
+print(f"the wait against the identity: error {error:.2e}")
 x_moved = pulse.simulate(x_gate, qubit, quantum_system=moved)
 print(f"X at +100 kHz: error {x_moved.gate_error(pulse.gates.X):.2e}")
 
