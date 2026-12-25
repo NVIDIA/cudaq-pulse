@@ -35,22 +35,25 @@ rust_case = "compile_qaoa4"
 note = "Hosted Callgrind run 51851908738 measured QAOA4 compilation and verified the Python workload's packed size, operation count, and controller bytes."
 
 [twins.compile_syndrome]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python syndrome workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_syndrome"
+note = "Hosted Callgrind run 51852575410 measured syndrome compilation after matching the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_dd_cpmg8]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python CPMG-8 workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_dd_cpmg8"
+note = "Hosted Callgrind run 51852575410 measured CPMG-8 compilation after matching the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_vqe_hea]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the Python VQE workload's packed size, operation count, and canonical controller export. Hosted instruction counts are pending."
+rust_case = "compile_vqe_hea"
+note = "Hosted Callgrind run 51852575410 measured hardware-efficient VQE compilation after matching the Python workload's packed size, operation count, and canonical controller export."
 
 [twins.compile_tone_list]
 status = "pending"

@@ -68,11 +68,11 @@ jobs:
         with:
           step: setup
           key: rust-callgrind
-      - name: Build the C API
+      - name: Build the C API and Python bindings
         run: |
           uv run --no-sync cmake --preset dev -DCUDAQ_PULSE_BUILD_CAPI=ON \
             -DCUDAQ_PULSE_BUILD_TESTS=OFF -DCUDAQ_PULSE_KEEP_SYMBOLS=ON
-          uv run --no-sync cmake --build build/dev --target cudaq_pulse_c --parallel 2
+          uv run --no-sync cmake --build build/dev --target pulse --parallel 2
       - uses: ./.github/actions/ccache
         with:
           step: save
@@ -97,6 +97,10 @@ jobs:
           export IAI_CALLGRIND_HOME="$result/callgrind"
           setarch "$(uname -m)" -R cargo bench --locked -p cudaq-pulse-bench \
             --bench instructions -- --save-summary=json |& tee "$result/instructions.log"
+      - name: Observe complete Python binding and export operations
+        run: |
+          uv run --no-sync python benchmarks/rust/complete_frontend.py \
+            --capture "$RUNNER_TEMP/rust-callgrind/python" |& tee "$RUNNER_TEMP/rust-callgrind/python.log"
       - name: Upload measurement logs and Callgrind reports
         if: ${{ !cancelled() && (steps.measure.outcome == 'success' || steps.measure.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
