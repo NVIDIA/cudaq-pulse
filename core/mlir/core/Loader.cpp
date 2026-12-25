@@ -237,7 +237,7 @@ private:
 /// parser's and the verifier's diagnostics on failure. `bound`, if given, sees
 /// the module before anything verifies or walks it, and may refuse it.
 mlir::OwningOpRef<mlir::ModuleOp>
-parseModule(const std::string &text, mlir::MLIRContext *ctx,
+parseModule(llvm::StringRef text, mlir::MLIRContext *ctx,
             const std::string &what, bool verify = true,
             llvm::function_ref<void(mlir::ModuleOp)> bound = nullptr) {
   DiagnosticCollector diagnostics(ctx);
@@ -513,7 +513,7 @@ public:
   /// text may nest: twice the regions, so that attributes and types inside the
   /// deepest region still load.
   static constexpr int kMostTextNesting = 2 * kMostNesting;
-  static mlir::OwningOpRef<mlir::ModuleOp> parseForeign(const std::string &text,
+  static mlir::OwningOpRef<mlir::ModuleOp> parseForeign(llvm::StringRef text,
                                                         mlir::MLIRContext *ctx,
                                                         bool verify = true) {
     const bool bytecode = mlir::isBytecode(llvm::MemoryBufferRef(text, ""));
@@ -660,10 +660,17 @@ public:
 
     /// Measures the attribute (or type, if `type`) `at`.
     void measure(const void *at, bool type) {
-      if (!at || at == last_ || leaf(Open{at, type, false}) ||
-          nesting_.count(at))
+      // Repeated operations share uniqued attributes and types. Remember
+      // completed checks, including the common leaf types.
+      const auto index =
+          llvm::DenseMapInfo<const void *>::getHashValue(at) % checked_.size();
+      const void *&cached = checked_[index];
+      if (!at || cached == at)
         return;
-      last_ = at;
+      if (leaf(Open{at, type, false}) || nesting_.count(at)) {
+        cached = at;
+        return;
+      }
       open_.push_back(Open{at, type, false});
       while (!open_.empty()) {
         Open node = open_.back();
@@ -693,6 +700,7 @@ public:
               std::to_string(kMostAttributeNesting) +
               " levels; write it with less nesting");
       }
+      cached = at;
     }
 
   private:
@@ -757,7 +765,7 @@ public:
     // what it holds is measured.
     llvm::DenseMap<const void *, int> nesting_;
     llvm::SmallVector<Open> open_;
-    const void *last_ = nullptr;    // the last measured, met again most often
+    std::array<const void *, 32> checked_{};
     mlir::Operation *at_ = nullptr; // what is measured is met on
   };
 
@@ -1469,7 +1477,7 @@ public:
   /// constant it is or nothing; and whether its future goes anywhere but
   /// into a wait (it is yielded from a branch or a loop, or passed on), so
   /// that the wait that takes its answer does not name it directly.
-  std::vector<LoadedSubmission> load_submissions(const std::string &text) {
+  std::vector<LoadedSubmission> load_submissions(llvm::StringRef text) {
     auto source = parseForeign(text, ctx_);
     std::vector<LoadedSubmission> out;
     source->walk([&](classical::SubmitOp submit) {
@@ -3043,7 +3051,7 @@ private:
 } // namespace
 
 mlir::OwningOpRef<mlir::ModuleOp> read(mlir::MLIRContext *ctx,
-                                       const std::string &text, bool verify) {
+                                       llvm::StringRef text, bool verify) {
   return Loader::parseForeign(text, ctx, verify);
 }
 
@@ -3062,7 +3070,7 @@ std::map<int64_t, std::string> linkNameData(mlir::ModuleOp module) {
 }
 
 std::vector<LoadedSubmission> submissionData(mlir::MLIRContext *ctx,
-                                             const std::string &text) {
+                                             llvm::StringRef text) {
   return Loader(ctx).load_submissions(text);
 }
 
