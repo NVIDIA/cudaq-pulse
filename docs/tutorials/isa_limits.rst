@@ -455,24 +455,13 @@ Give the controller the ``loop`` capability, and the train compiles:
    flat = rolled.export_to_controller()
    print(len(flat["events"]), "events")
 
-.. rust-code:: waived
-   :reason: Current v2 waiver for flat /1 export. This block counts serialized executions in /1.
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train_kept
 
 .. code-block:: text
    :class: output
 
    2000 events
-
-.. lang-only:: rust
-
-   The Rust schedule walk counts 2,000 executions. The structured
-   export below shows how many operations the loop stores.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:train_kept]
-      :end-before: // [/docs:train_kept]
-      :dedent: 4
 
 The default format, ``/1``, lists all 2,000 executions. The structured
 format keeps the train as one loop:

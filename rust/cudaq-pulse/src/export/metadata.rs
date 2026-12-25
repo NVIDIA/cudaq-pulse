@@ -161,17 +161,27 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
     if own.is_none() && links.is_empty() {
         return Ok(bytes.to_vec());
     }
-    if needs_places(options) {
-        return Err(Error::InvalidExport(
-            "format /1 cannot yet select physical lines shared by carriers",
-        ));
-    }
     let mut program: Value =
         serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
             operation: "export_v1",
             reason: "the native writer returned invalid controller JSON",
         })?;
     if let Some(own) = own {
+        let needs_places = items(&program["lines"]).iter().any(|line| {
+            let role = line["role"].as_str().unwrap_or_default();
+            let key = format!("{role}_lines");
+            items(&own["limits"][&key]).iter().any(|physical| {
+                items(&physical["qudits"]).contains(&line["qudit"])
+                    || (role == "drive"
+                        && physical["name"].is_string()
+                        && physical["qudit"] == line["qudit"])
+            })
+        });
+        if needs_places {
+            return Err(Error::InvalidExport(
+                "format /1 cannot yet select physical lines shared by carriers",
+            ));
+        }
         if let Some(reference) = control["reference_clock_ghz"].as_f64() {
             program["reference_clock_ghz"] = json!(reference);
         }

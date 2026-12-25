@@ -61,6 +61,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "train_kept": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2000 events"
+    },
     "train_refused": {
       "abridged": false,
       "gpu": false,

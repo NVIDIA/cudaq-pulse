@@ -305,9 +305,12 @@ fn main() -> ExampleResult {
     );
 
     // [docs:train_kept]
+    docs_snippets::region("train_kept"); // docs:hide
     let looping = Target::from_json(targets["looping"].to_string())?;
     let rolled = lower(&train(&looping)?)?;
-    assert_eq!(events(&rolled)?.len(), 2000);
+    let flat = rolled.export_v1(&ExportOptions::new("toy-qpu", &looping), None)?;
+    let flat: Value = serde_json::from_slice(&flat)?;
+    println!("{} events", flat["events"].as_array().unwrap().len());
     // [/docs:train_kept]
 
     // [docs:train_structured]
