@@ -14,6 +14,7 @@ autoexamples = false
 [dependencies]
 cudaq-pulse = { path = "../../rust/cudaq-pulse" }
 cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [lints]
@@ -195,6 +196,12 @@ harness = false
 [[example]]
 name = "25_precompiled_branches"
 path = "25_precompiled_branches.rs"
+test = true
+harness = false
+
+[[example]]
+name = "30_control_systems_compared"
+path = "30_control_systems_compared.rs"
 test = true
 harness = false
 
