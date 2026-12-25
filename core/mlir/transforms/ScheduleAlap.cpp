@@ -17304,7 +17304,9 @@ static int64_t waitedLatency(mlir::Operation *root, int64_t latency) {
 /// left at run time run longest (leftLoopShift).
 static int64_t addSaturating(int64_t a, int64_t b) {
   int64_t sum;
-  return __builtin_add_overflow(a, b, &sum) ? INT64_MAX : sum;
+  if (__builtin_add_overflow(a, b, &sum))
+    return INT64_MAX;
+  return sum;
 }
 
 /// The length of a program in an error: `length`, the end on its longest
@@ -17425,9 +17427,9 @@ static bool playsElsewhere(mlir::Operation *op,
     llvm::ArrayRef<int64_t> periods =
         pulse::LeaveIfTiming{&inner}.getPeriodCycles();
     int64_t most = 0;
-    if (!periods.empty() && trips > 1 &&
-        __builtin_mul_overflow(trips - 1, periods.back(), &most))
-      most = INT64_MAX;
+    if (!periods.empty() && trips > 1)
+      if (__builtin_mul_overflow(trips - 1, periods.back(), &most))
+        most = INT64_MAX;
     if (auto shift = inner.getAttrOfType<mlir::IntegerAttr>(kRunOutShiftAttr))
       most = std::max(most, shift.getInt());
     return std::max<int64_t>(most, 0);
