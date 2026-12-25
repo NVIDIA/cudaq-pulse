@@ -16,6 +16,8 @@ from tests.parity.make_controller_v1_goldens import (
     golden_path,
     payload,
 )
+from tests.parity.make_toy_backend_validation import GOLDEN as TOY_BACKEND_GOLDEN
+from tests.parity.make_toy_backend_validation import payload as toy_backend_payload
 
 CASES = export_cases()
 
@@ -34,6 +36,10 @@ def test_every_controller_format_1_golden_names_a_case():
 
 def test_controller_format_1_abi_inputs_and_statuses_match_the_python_oracle():
     assert abi_fixture() == ABI_CASES.read_bytes()
+
+
+def test_toy_backend_validation_inputs_match_the_python_oracle():
+    assert toy_backend_payload() == TOY_BACKEND_GOLDEN.read_bytes()
 
 
 def test_the_abi_target_keeps_the_controller_limits_used_by_the_python_export():
