@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+[package]
+name = "cudaq-pulse-docs-snippets"
+workspace = "../../rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autoexamples = false
+
+[lib]
+name = "docs_snippets"
+
+[dependencies]
+cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
+
+[dev-dependencies]
+cudaq-pulse = { path = "../../rust/cudaq-pulse" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+gpu = []
+
+[lints]
+workspace = true
+
+# BEGIN GENERATED docs-rust examples
+
+[[example]]
+name = "getting_started"
+path = "getting_started.rs"
+
+[[example]]
+name = "tutorials--calibration_database"
+path = "tutorials/calibration_database.rs"
+
+[[example]]
+name = "tutorials--calibration_database_limits"
+path = "tutorials/calibration_database_limits.rs"
+
+[[example]]
+name = "tutorials--calibration_database_qudits"
+path = "tutorials/calibration_database_qudits.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-cat-qubits"
+path = "tutorials/first_pulse_program-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-neutral-atoms"
+path = "tutorials/first_pulse_program-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--first_pulse_program-transmons"
+path = "tutorials/first_pulse_program-transmons.rs"
+
+[[example]]
+name = "tutorials--flux_cz"
+path = "tutorials/flux_cz.rs"
+
+[[example]]
+name = "tutorials--many_rounds"
+path = "tutorials/many_rounds.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-cat-qubits"
+path = "tutorials/measure_and_react-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-neutral-atoms"
+path = "tutorials/measure_and_react-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--measure_and_react-transmons"
+path = "tutorials/measure_and_react-transmons.rs"
+
+[[example]]
+name = "tutorials--own_quantum_system"
+path = "tutorials/own_quantum_system.rs"
+
+[[example]]
+name = "tutorials--several_qubits-cat-qubits"
+path = "tutorials/several_qubits-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--several_qubits-neutral-atoms"
+path = "tutorials/several_qubits-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--several_qubits-transmons"
+path = "tutorials/several_qubits-transmons.rs"
+
+[[example]]
+name = "user_guide--conventions"
+path = "user_guide/conventions.rs"
+
+[[example]]
+name = "user_guide--timing"
+path = "user_guide/timing.rs"
+# END GENERATED docs-rust examples

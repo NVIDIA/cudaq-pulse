@@ -14,11 +14,13 @@ mod control;
 mod limits;
 mod load;
 mod schedule;
+mod timing;
 
 pub(crate) use control::ControlAttributes;
 pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, ReadOptions};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
+pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
 /// Owned diagnostic from a failing native call.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,7 +100,7 @@ pub(crate) fn check_status(status: sys::cqp_status) -> Result<(), Error> {
     Err(Error::Native(error))
 }
 
-fn c_string(text: &str, argument: &'static str) -> Result<CString, Error> {
+pub(crate) fn c_string(text: &str, argument: &'static str) -> Result<CString, Error> {
     CString::new(text).map_err(|error| Error::InteriorNul {
         argument,
         position: error.nul_position(),
@@ -300,6 +302,72 @@ unsafe impl Send for Module {}
 unsafe impl Sync for Module {}
 
 impl Module {
+    /// Write the scheduled module as canonical controller /2 bytes.
+    pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
+        self.export_with_schedule(options, options.schedule.as_str())
+    }
+
+    pub(crate) fn export_with_schedule(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        schedule: &str,
+    ) -> Result<Vec<u8>, Error> {
+        use crate::export::metadata;
+        metadata::qualify(options)?;
+        let system = c_string(options.quantum_system, "quantum system")?;
+        let schedule = c_string(schedule, "schedule policy")?;
+        let drive = options.drive_frequencies_hz;
+        let readout = options.readout_frequencies_hz;
+        let native = sys::cqp_export_options {
+            size: mem::size_of::<sys::cqp_export_options>(),
+            quantum_system: system.as_ptr(),
+            schedule: schedule.as_ptr(),
+            qudits: sys::cqp_span_i64 {
+                data: options.qudits.as_ptr(),
+                size: options.qudits.len(),
+            },
+            drive_frequencies_hz: sys::cqp_span_f64 {
+                data: drive.as_ptr(),
+                size: drive.len(),
+            },
+            readout_frequencies_hz: sys::cqp_span_f64 {
+                data: readout.as_ptr(),
+                size: readout.len(),
+            },
+            readout_depletion_ns: sys::cqp_span_f64 {
+                data: options.readout_depletion_ns.as_ptr(),
+                size: options.readout_depletion_ns.len(),
+            },
+            sample: u8::from(options.sample_rate_ghz.is_some()),
+            sample_rate_ghz: options.sample_rate_ghz.unwrap_or_default(),
+            refused_tone_capabilities: metadata::refused_tone_capabilities(options),
+        };
+        let mut out = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        let mut places = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        let place_out = if metadata::needs_places(options) {
+            &raw mut places.0
+        } else {
+            ptr::null_mut()
+        };
+        // SAFETY: The borrowed module and all the input slices and strings
+        // outlive the call. The native function initializes the output guard.
+        check_status(unsafe {
+            sys::cqp_export_controller_v2(self.raw.as_ptr(), &native, &mut out.0, place_out)
+        })?;
+        let places = places
+            .bytes()?
+            .chunks_exact(8)
+            .map(|value| i64::from_ne_bytes(value.try_into().expect("native line place width")))
+            .collect::<Vec<_>>();
+        metadata::finish(options, out.bytes()?, &places)
+    }
+
     /// Acquire a context and build a module from the supplied packed words.
     pub fn from_packed(words: &[i64], inputs: &BuildInputs<'_>) -> Result<Self, Error> {
         Context::acquire()?.build(words, inputs)
@@ -335,13 +403,6 @@ impl Module {
     ) -> Result<(f64, Vec<crate::simulation::ExpectationStop>), Error> {
         // SAFETY: Borrowing the module keeps the native handle live.
         unsafe { crate::simulation::expectation_stops(self.raw.as_ptr()) }
-    }
-
-    pub fn duration_cycles(&self) -> Result<i64, Error> {
-        let mut cycles = 0;
-        // SAFETY: The module is live and the output is writable.
-        check_status(unsafe { sys::cqp_module_duration_cycles(self.raw.as_ptr(), &mut cycles) })?;
-        Ok(cycles)
     }
 
     /// Evolve the density through one interval using the loaded GPU runtime.
@@ -448,6 +509,65 @@ impl Drop for Module {
 pub(crate) struct Buffer(pub(crate) sys::cqp_buffer);
 
 impl Buffer {
+    /// Read a table column whose storage is owned by this buffer.
+    ///
+    /// SAFETY: `pointer` comes from the native table and points to initialized
+    /// values of `T` for the supplied length. This checks its byte extent and
+    /// alignment and ties the borrow to the allocation.
+    unsafe fn column<T>(
+        &self,
+        pointer: *const T,
+        len: usize,
+        operation: &'static str,
+    ) -> Result<&[T], Error> {
+        if len == 0 {
+            return Ok(&[]);
+        }
+        let bytes = len
+            .checked_mul(mem::size_of::<T>())
+            .filter(|&bytes| bytes <= isize::MAX as usize)
+            .ok_or(Error::InvalidNativeOutput {
+                operation,
+                reason: "invalid column length",
+            })?;
+        let within_storage = pointer
+            .addr()
+            .checked_sub(self.0.data.addr())
+            .and_then(|offset| offset.checked_add(bytes))
+            .is_some_and(|end| end <= self.0.size);
+        if self.0.data.is_null() || pointer.is_null() || !pointer.is_aligned() || !within_storage {
+            return Err(Error::InvalidNativeOutput {
+                operation,
+                reason: "column outside the owned allocation",
+            });
+        }
+        // SAFETY: The caller supplies the initialized column. The checks
+        // above bound the borrowed values to the owned allocation.
+        Ok(unsafe { slice::from_raw_parts(pointer, len) })
+    }
+
+    /// Read the packed UTF-8 string table owned by this buffer.
+    ///
+    /// SAFETY: `raw` is a native string table view into this allocation.
+    unsafe fn table_strings(
+        &self,
+        raw: sys::cqp_walk_strings,
+        operation: &'static str,
+    ) -> Result<TableStrings<'_>, Error> {
+        // SAFETY: The caller supplies the table view from the native API.
+        let (bytes, offsets) = unsafe {
+            (
+                self.column(raw.bytes.cast::<u8>(), raw.byte_count, operation)?,
+                self.column(raw.offsets, raw.count, operation)?,
+            )
+        };
+        Ok(TableStrings {
+            bytes,
+            offsets,
+            operation,
+        })
+    }
+
     pub(crate) fn bytes(&self) -> Result<&[u8], Error> {
         if self.0.size == 0 {
             return Ok(&[]);
@@ -472,5 +592,33 @@ impl Drop for Buffer {
             // and no slice borrows survive this guard's Drop.
             unsafe { sys::cqp_buffer_free(self.0) };
         }
+    }
+}
+
+struct TableStrings<'a> {
+    bytes: &'a [u8],
+    offsets: &'a [usize],
+    operation: &'static str,
+}
+
+impl TableStrings<'_> {
+    fn get(&self, index: usize) -> Result<&str, Error> {
+        let invalid = |reason| Error::InvalidNativeOutput {
+            operation: self.operation,
+            reason,
+        };
+        let offset = self
+            .offsets
+            .get(index)
+            .ok_or_else(|| invalid("invalid string index"))?;
+        let tail = self
+            .bytes
+            .get(*offset..)
+            .ok_or_else(|| invalid("invalid string offset"))?;
+        let end = tail
+            .iter()
+            .position(|&byte| byte == 0)
+            .ok_or_else(|| invalid("unterminated table string"))?;
+        str::from_utf8(&tail[..end]).map_err(|_| invalid("table string is not UTF-8"))
     }
 }

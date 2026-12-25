@@ -35,6 +35,12 @@ once; and ``late``, 16 cycles after a wait of one cycle. Each is a kernel,
 named for its pulse, and ``device.gate(name)`` gives the program each gate
 under a Python name of its own.
 
+.. lang-only:: rust
+
+   Rust loads a compile target exported from the Python device and describes
+   each gate signature with ``Definition``. ``KernelBuilder::call`` records the
+   call, and ``CompiledKernel::lower`` supplies the numeric arguments.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -69,6 +75,9 @@ under a Python name of its own.
    both = device.gate("both")
    late = device.gate("late")
    print(device.clock_ghz)
+
+.. rust-code:: tutorials/calibration_database_limits.rs
+   :region: definitions
 
 .. code-block:: text
    :class: output
@@ -110,6 +119,9 @@ drives:
 
    show(run(shot))
 
+.. rust-code:: tutorials/calibration_database_limits.rs
+   :region: parallel
+
 .. code-block:: text
    :class: output
 
@@ -129,6 +141,9 @@ readouts at once:
        max_concurrent_drives=1, max_concurrent_readouts=1
    )
    show(run(shot, one_drive, schedule="rcp"))
+
+.. rust-code:: tutorials/calibration_database_limits.rs
+   :region: one_drive
 
 .. code-block:: text
    :class: output
@@ -167,6 +182,9 @@ shot applies ``late`` to qudit 0, then ``x``:
 
    show(run(late_shot, one_controller(2.0)))
 
+.. rust-code:: tutorials/calibration_database_limits.rs
+   :region: clock_2
+
 .. code-block:: text
    :class: output
 
@@ -180,6 +198,9 @@ where it ends. On the 1 GHz controller cycle 1 is off the grid:
 .. code-block:: python
 
    show(run(late_shot, one_controller(1.0)))
+
+.. rust-code:: tutorials/calibration_database_limits.rs
+   :region: clock_1
 
 .. code-block:: text
    :class: output

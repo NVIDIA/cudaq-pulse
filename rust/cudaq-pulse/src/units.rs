@@ -14,12 +14,16 @@ const MAX_DURATION_CYCLES: i64 = 1 << 53;
 const GRID_TOLERANCE: f64 = 1e-9;
 
 /// One nanosecond.
+#[doc = include_str!("python_links/units/NS.md")]
 pub const NS: Time = Time(Nanoseconds::Whole(1));
 /// One microsecond.
+#[doc = include_str!("python_links/units/US.md")]
 pub const US: Time = Time(Nanoseconds::Whole(1_000));
 /// One millisecond.
+#[doc = include_str!("python_links/units/MS.md")]
 pub const MS: Time = Time(Nanoseconds::Whole(1_000_000));
 /// One second.
+#[doc = include_str!("python_links/units/S.md")]
 pub const S: Time = Time(Nanoseconds::Whole(1_000_000_000));
 
 /// A time or duration conversion error.
@@ -63,6 +67,7 @@ impl std::error::Error for UnitError {}
 
 /// Which way a duration rounds to a line's cycle grid.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[doc = include_str!("python_links/units/RoundDirection.md")]
 pub enum RoundDirection {
     /// The next grid point, with tolerance at a whole cycle.
     #[default]
@@ -84,12 +89,21 @@ enum Nanoseconds {
 /// A floating-point input contributes its shortest decimal spelling. For
 /// example, `US.checked_scale(0.1)` is exactly 100 nanoseconds.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[doc = include_str!("python_links/units/Time.md")]
 pub struct Time(Nanoseconds);
 
 impl Time {
     /// Construct a time from a finite number of nanoseconds.
     pub fn from_nanoseconds(nanoseconds: f64) -> Result<Self, UnitError> {
         Self::from_exact(decimal_ratio(nanoseconds)?)
+    }
+
+    /// Convert compiled cycle counts with the clock's exact binary ratio.
+    pub(crate) fn from_program_cycles(cycles: i64, clock_ghz: f64) -> Result<Self, UnitError> {
+        let clock = BigRational::from_float(clock_ghz)
+            .filter(|clock| clock.numer() > &BigInt::ZERO)
+            .ok_or(UnitError::InvalidClock)?;
+        Self::from_exact(BigRational::from_integer(cycles.into()) / clock)
     }
 
     /// Construct a time from an exact ratio of nanoseconds.

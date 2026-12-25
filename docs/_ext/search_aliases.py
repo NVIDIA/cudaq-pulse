@@ -27,6 +27,8 @@ Sphinx reads the pages again when the map changes.
 
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sphinx import addnodes
@@ -58,6 +60,24 @@ def alias_entries(words: Iterable[str]) -> addnodes.index:
     return node
 
 
+def _rust_aliases(app: Sphinx, doctree: nodes.document) -> tuple[str, ...]:
+    if not app.env.docname.startswith("api/"):
+        return ()
+    parity = Path(app.srcdir).parent / "rust/PARITY.toml"
+    if not parity.is_file():
+        return ()
+    app.env.note_dependency(str(parity))
+    symbols = tomllib.loads(parity.read_text(encoding="utf-8")).get("symbols", {})
+    aliases = set()
+    for signature in doctree.findall(addnodes.desc_signature):
+        for name in signature["ids"]:
+            row = symbols.get(name, {})
+            rust = row.get("rust")
+            if row.get("status") == "done" and isinstance(rust, str):
+                aliases.update((rust, rust.rsplit("::", 1)[-1]))
+    return tuple(sorted(aliases))
+
+
 def _add_aliases(app: Sphinx, doctree: nodes.document) -> None:
     # A glossary term's index entry is for the general index, which Sphinx
     # has already collected; as a "main" entry in the search index it would
@@ -69,7 +89,8 @@ def _add_aliases(app: Sphinx, doctree: nodes.document) -> None:
             ]
     # The entries are part of the page as read, where the search index finds
     # them. They go last, clear of the title and of the fields that open a page.
-    words = app.config.search_aliases.get(app.env.docname)
+    words = tuple(app.config.search_aliases.get(app.env.docname, ()))
+    words += _rust_aliases(app, doctree)
     if words:
         doctree.append(alias_entries(words))
 

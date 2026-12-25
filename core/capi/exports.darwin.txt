@@ -10,6 +10,7 @@ _cqp_context_release
 _cqp_control_system_attributes
 _cqp_dispatch_key
 _cqp_error_code_name
+_cqp_export_controller_v2
 _cqp_gpu_runtime_free
 _cqp_gpu_runtime_load
 _cqp_last_error
@@ -40,6 +41,7 @@ _cqp_module_simulate_cpu
 _cqp_module_simulate_gpu
 _cqp_module_specialize
 _cqp_module_timing
+_cqp_sample_waveform
 _cqp_simulate_cpu
 _cqp_wire_decode_request
 _cqp_wire_decode_response

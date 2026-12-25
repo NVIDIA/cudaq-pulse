@@ -1,0 +1,97 @@
+{
+  "regions": {
+    "atom_free": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 10375 None\n10.375 ms"
+    },
+    "atom_held": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 10375 20000\n19.990375 ms"
+    },
+    "atom_run_out": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 10000\n10.125 ms"
+    },
+    "atom_short": {
+      "abridged": true,
+      "gpu": false,
+      "output": "this loop states a period of 5000 cycles, and one round of it needs\n10125 (5125 more); raise pulse.period_cycles or shorten the round"
+    },
+    "atom_target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "atom_array:2 1.0"
+    },
+    "cat_free": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 260 None\n260 us"
+    },
+    "cat_held": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 260 1000\n999.26 us"
+    },
+    "cat_run_out": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 200\n220 us"
+    },
+    "cat_short": {
+      "abridged": true,
+      "gpu": false,
+      "output": "this loop states a period of 100 cycles, and one round of it needs\n220 (120 more); raise pulse.period_cycles or shorten the round"
+    },
+    "cat_target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cat_chain:2 1.0"
+    },
+    "held": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "leave_refused": {
+      "abridged": true,
+      "gpu": false,
+      "output": "a loop that is left at run time (pulse.leave_if) is not scheduled yet;\npulse-verify cannot take it"
+    },
+    "rounds": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "transmon_free": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 920 None\n460 us"
+    },
+    "transmon_held": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 920 2000\n999.46 us"
+    },
+    "transmon_run_out": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1000 800\n420 us"
+    },
+    "transmon_short": {
+      "abridged": true,
+      "gpu": false,
+      "output": "this loop states a period of 400 cycles, and one round of it needs\n840 (440 more); raise pulse.period_cycles or shorten the round"
+    },
+    "transmon_target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "transmon_surface17 2.0"
+    },
+    "until_one": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/many_rounds.rs"
+}

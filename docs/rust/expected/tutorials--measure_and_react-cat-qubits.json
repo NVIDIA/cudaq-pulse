@@ -1,0 +1,28 @@
+{
+  "regions": {
+    "feedback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "feedback latency: 200 cycles\nkind     qudit  start length\ndrive        0      0     40\ndrive        4     40     20\nwait         4     60    480\ndrive        4    540     20\nreadout      4    560    200\ndrive        4    960     40\nreadout      4   1000    200"
+    },
+    "measurement": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind     qudit  start length\ndrive        0      0     40\ndrive        4     40     20\nwait         4     60    480\ndrive        4    540     20\nreadout      4    560    200\ndrive        4    760     40\nreadout      4    800    200"
+    },
+    "target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "storage C0: qudit 0\nancilla A01: qudit 4\nclock: 1.0 GHz"
+    }
+  },
+  "source": "tutorials/measure_and_react-cat-qubits.rs"
+}

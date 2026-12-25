@@ -10,6 +10,9 @@ Write Your Own Passes
 .. meta::
    :description: Extend the CUDA-Q Pulse compiler with your own passes: checks written in Python and C++ MLIR passes on the Pulse-dialect module, with examples.
 
+.. rust-page:: python-only
+   :reason: The frontend examples register and load custom passes from Python.
+
 Compiling a kernel runs the built-in pipeline (the passes of ``passes=`` and
 a schedule) on an in-memory Pulse-dialect MLIR module. You can extend it in
 two ways, each shown by a runnable example in ``examples/custom_passes/``.

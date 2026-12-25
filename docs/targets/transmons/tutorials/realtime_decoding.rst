@@ -8,6 +8,9 @@ Real-Time Decoding with a Deadline
 .. meta::
    :description: Real-time QEC decoding with a deadline: extract a repetition-code syndrome with pulses, ask a decoder for corrections, and fall back to a lookup table.
 
+.. rust-page:: python-only
+   :reason: This tutorial uses real-time decoding, usage reports, and CUDA-Q QEC.
+
 Quantum error correction measures syndromes, decodes them into corrections,
 and applies them, round after round. In real time, the decoder must answer
 while the qubits wait, and the program needs a plan for when it doesn't.

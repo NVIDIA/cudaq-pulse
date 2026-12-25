@@ -434,6 +434,7 @@ impl KernelBuilder<'_> {
         let key = line.into().key();
         let input = self.line_state(key)?.id;
         let result = self.reserve(1)?;
+        let runtime = duration.contains_runtime_choice();
         let rounded = (duration + 0.5).cast(NumericType::I64);
         let length = self.numeric(&rounded, NumericType::I64)?;
         self.op(
@@ -444,7 +445,7 @@ impl KernelBuilder<'_> {
                 length,
                 lowest_cycles,
                 highest_cycles.unwrap_or(-1),
-                0,
+                i64::from(runtime),
             ],
             0,
         )?;

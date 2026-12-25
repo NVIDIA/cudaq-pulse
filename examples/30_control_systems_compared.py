@@ -27,6 +27,7 @@ a data qubit in a superposition, held for the round's length with one
 echo, and brought back.
 """
 
+import itertools
 import json
 import textwrap
 from importlib.resources import files
@@ -174,6 +175,7 @@ def idle_error(round_ns: float) -> float:
 
 
 print(f"{'':31}  {'reset':>6}  {'P(0)':>6}  {'round':>7}  {'idle':>5}")
+rows = {}
 for name, (control_system, schedule) in setups.items():
     system = base.replace(control_system=control_system)
     reset = pulse.compile(active_reset, quantum_system=system, schedule=schedule)
@@ -181,11 +183,27 @@ for name, (control_system, schedule) in setups.items():
     ground = pulse.simulate(reset, readout="model").level_population(0)
     cycle = pulse.compile(qec_round, quantum_system=system, schedule=schedule)
     round_ns = cycle.lower(system.qudits[: len(index)], cz_ns).duration / pulse.ns
-    print(
-        f"{name:31}  {reset.duration / pulse.ns:3.0f} ns  {ground:.4f}  "
-        f"{round_ns:4.0f} ns  {idle_error(round_ns):.2%}"
-    )
+    reset_ns, idle = reset.duration / pulse.ns, idle_error(round_ns)
+    rows[name] = reset_ns, ground, round_ns, idle
+    print(f"{name:31}  {reset_ns:3.0f} ns  {ground:.4f}  {round_ns:4.0f} ns  {idle:.2%}")
 print(f"the three pulses of the hold alone, with no wait: {idle_error(0):.2%}")
+
+# What the table shows: the reset waits out the feedback latency and decays
+# meanwhile, a second controller costs nothing where no feedback crosses to
+# it, and a longer round idles the data qubits for longer.
+fast_row = rows["one controller, 100 ns feedback"]
+slow_row = rows["one controller, 400 ns feedback"]
+longer_ns = slow_row[0] - fast_row[0]
+assert abs(longer_ns - 300) < 1e-6, f"300 ns more feedback made the reset {longer_ns} ns longer"
+assert slow_row[1] < fast_row[1], "the longer reset does not leave less population in 0"
+assert np.allclose(rows["a controller per feedline"], fast_row, rtol=1e-9, atol=0), (
+    "a controller per feedline gives another row than one controller"
+)
+by_round = sorted((round_ns, idle) for _, _, round_ns, idle in rows.values())
+for (shorter, less), (longer, more) in itertools.pairwise(by_round):
+    assert longer == shorter or more > less, (
+        f"a round of {longer:.0f} ns idles with no more error than one of {shorter:.0f} ns"
+    )
 
 # Two modules without a shared reference clock: the compiler refuses the
 # reset, because its sync cannot line the two boxes up, and says what to do.
@@ -197,3 +215,6 @@ try:
 except ControllerLimitError as error:
     print("\nwithout a reference clock, the drive and readout modules are refused:")
     print(textwrap.fill(str(error.violations[0]), width=88, initial_indent="  "))
+    assert "reference_clock_ghz" in str(error), "the refusal does not name reference_clock_ghz"
+else:
+    raise AssertionError("two modules without a shared reference clock were not refused")

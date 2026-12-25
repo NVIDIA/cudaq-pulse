@@ -50,14 +50,18 @@ import inspect
 import re
 import sys
 import textwrap
+import tomllib
 from functools import cache, partial, reduce
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode
 
 from docutils import nodes
 from sphinx import addnodes
 from sphinx.transforms.post_transforms import SphinxPostTransform
 from sphinx.util.inspect import safe_getattr, signature_from_str, stringify_signature
 from sphinx.util.nodes import find_pending_xref_condition
+from sphinx.util.osutil import relative_uri
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
@@ -290,8 +294,61 @@ def drop_empty_field_lists(body: str) -> str:
     return _NO_FIELDS.sub("", body)
 
 
+def _parity_file(app: Sphinx) -> Path:
+    return Path(app.srcdir).parent / "rust/PARITY.toml"
+
+
+def _note_rust_parity(app: Sphinx, doctree: nodes.document) -> None:
+    if app.env.docname.startswith("api/"):
+        path = _parity_file(app)
+        if path.is_file():
+            app.env.note_dependency(str(path))
+
+
+def add_rust_api_links(
+    doctree: nodes.document,
+    symbols: dict[str, Any],
+    rustdoc_index: str,
+    aliases: dict[str, set[str]] | None = None,
+) -> None:
+    """Add a Rust reference to each documented Python object at parity."""
+    for entry in doctree.findall(addnodes.desc):
+        if entry.get("domain") != "py":
+            continue
+        signatures = (node for node in entry if isinstance(node, addnodes.desc_signature))
+        anchors = {anchor for signature in signatures for anchor in signature["ids"]}
+        names = anchors | {name for anchor in anchors for name in (aliases or {}).get(anchor, ())}
+        rust_paths = set()
+        for name in names:
+            row = symbols.get(name, {})
+            rust = row.get("rust")
+            if row.get("status") == "done" and isinstance(rust, str):
+                rust_paths.add(rust)
+        content = next((node for node in entry if isinstance(node, addnodes.desc_content)), None)
+        if content is None:
+            continue
+        for rust in sorted(rust_paths, reverse=True):
+            uri = f"{rustdoc_index}?{urlencode({'search': rust})}"
+            line = nodes.paragraph("", "Rust: ", classes=["rust-api-counterpart"])
+            reference = nodes.reference("", "", refuri=uri)
+            reference += nodes.literal("", rust)
+            line += reference
+            content.insert(0, line)
+
+
 def _resolved(app: Sphinx, doctree: nodes.document, docname: str) -> None:
     head_entries(doctree)
+    if app.builder.format != "html" or not docname.startswith("api/"):
+        return
+    path = _parity_file(app)
+    if path.is_file():
+        symbols = tomllib.loads(path.read_text(encoding="utf-8")).get("symbols", {})
+        index = relative_uri(app.builder.get_target_uri(docname), "api/rust/cudaq_pulse/index.html")
+        aliases: dict[str, set[str]] = {}
+        for name, _, _, page, anchor, _ in app.env.get_domain("py").get_objects():
+            if page == docname and name in symbols and anchor != name:
+                aliases.setdefault(anchor, set()).add(name)
+        add_rust_api_links(doctree, symbols, index, aliases)
 
 
 def _page_context(
@@ -340,8 +397,9 @@ def setup(app: Sphinx) -> dict[str, Any]:
     # priority.
     app.connect("autodoc-process-signature", _signature, priority=600)
     app.add_post_transform(_NoGuessedTypes)
+    app.connect("doctree-read", _note_rust_parity)
     app.connect("doctree-resolved", _resolved)
     app.connect("html-page-context", _page_context)
     # Raise env_version when what is written into the entries changes: a build
     # directory from before then reads every page again.
-    return {"env_version": 2, "parallel_read_safe": True, "parallel_write_safe": True}
+    return {"env_version": 3, "parallel_read_safe": True, "parallel_write_safe": True}

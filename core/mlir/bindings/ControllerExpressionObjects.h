@@ -12,7 +12,8 @@ LLVM_ATTRIBUTE_NOINLINE nb::object writeControllerExpression(
     llvm::function_ref<nb::object(int32_t)> leaf,
     llvm::function_ref<nb::object(int)> reference,
     llvm::function_ref<nb::object(const ControllerExpressions::Expression &,
-                                  nb::handle, nb::handle)> node) {
+                                  nb::handle, nb::handle)>
+        node) {
   using Expression = ControllerExpressions::Expression;
   const auto &expressions = walk.expressions;
   if (expressions[root].kind != Expression::Op)

@@ -31,6 +31,7 @@ CQP_API const cqp_error *cqp_last_error(void);
 #endif
 
 #include "classical.h"
+#include "export.h"
 #include "gpu.h"
 #include "limits.h"
 #include "load.h"

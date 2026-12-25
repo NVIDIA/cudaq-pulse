@@ -4,7 +4,9 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use cudaq_pulse::{
-    BuildInputs, EventKind, EventLayout, IrLevel, Module, PackedParameter, ScheduleOptions,
+    BuildInputs, EventKind, EventLayout, IrLevel, Module, PackedParameter, Schedule,
+    ScheduleOptions,
+    export::{ControllerProgram, ExportOptions},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -103,6 +105,58 @@ fn compare_events(case: &str, module: &Module, expected: &ReferenceEvents) {
     );
 }
 
+fn compare_export(case: &str, module: &Module, inputs: &BuildInputs<'_>, schedule: &str) {
+    let index = include_str!("../../../tests/export_v2/parity_cases.tsv");
+    let Some((_, hash)) = index
+        .lines()
+        .filter_map(|row| row.split_once('\t'))
+        .find(|(name, _)| *name == case)
+    else {
+        return;
+    };
+    let schedule = match schedule {
+        "asap" => Schedule::Asap,
+        "alap" => Schedule::Alap,
+        "rcp" => Schedule::Rcp,
+        "alap_rcp" => Schedule::AlapRcp,
+        other => panic!("unknown scheduling policy {other}"),
+    };
+    let options = ExportOptions {
+        quantum_system: "ladder:256",
+        drive_frequencies_hz: inputs.qudit_frequencies_hz,
+        readout_frequencies_hz: inputs.readout_frequencies_hz.unwrap_or_default(),
+        readout_depletion_ns: &[],
+        target: None,
+        qudits: &[],
+        sample_rate_ghz: None,
+        schedule,
+    };
+    let actual = module
+        .export_v2(&options)
+        .unwrap_or_else(|error| panic!("{case} /2: {error}"));
+    let expected = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../tests/export_v2/golden/{hash}.json"));
+    let expected = fs::read(expected).unwrap();
+    if actual != expected {
+        let start = actual
+            .iter()
+            .zip(&expected)
+            .position(|(a, b)| a != b)
+            .unwrap_or(actual.len().min(expected.len()));
+        let excerpt = |bytes: &[u8]| {
+            String::from_utf8_lossy(&bytes[start.saturating_sub(24)..(start + 80).min(bytes.len())])
+                .into_owned()
+        };
+        panic!(
+            "{case} /2 differs at byte {start}\nRust: {}\nPython: {}",
+            excerpt(&actual),
+            excerpt(&expected)
+        );
+    }
+    ControllerProgram::from_bytes(&actual)
+        .unwrap_or_else(|error| panic!("{case} typed /2: {error}"));
+}
+
 fn check_program(case: &str, reference: ReferenceProgram) {
     let inputs = reference.build_inputs;
     assert_eq!(inputs.param_names.len(), inputs.param_types.len(), "{case}");
@@ -186,6 +240,7 @@ fn check_program(case: &str, reference: ReferenceProgram) {
         .unwrap_or_else(|error| panic!("{case} scheduling: {error}"));
     compare_ir(case, "pulse", &pulse(), &reference.mlir["pulse"]);
     compare_events(case, &module, &reference.schedule.events);
+    compare_export(case, &module, &inputs, schedule.policy);
 
     if !reference.lowering_attributes.is_empty() {
         module

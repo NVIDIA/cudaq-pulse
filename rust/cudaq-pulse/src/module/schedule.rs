@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{mem, ops::Range, ptr, slice, str};
+use std::{mem, ops::Range, ptr};
 
 use cudaq_pulse_sys as sys;
 
@@ -197,34 +197,8 @@ fn invalid(reason: &'static str) -> Error {
     }
 }
 
-/// Borrow an initialized native column for the allocation's lifetime.
-///
-/// SAFETY: `column` must identify a column supplied by the event table that
-/// owns `storage`, with element type `T`. This checks the returned extent
-/// but cannot prove that the C library initialized the requested elements.
-unsafe fn column<T>(storage: &Buffer, column: *const T, len: usize) -> Result<&[T], Error> {
-    if len == 0 {
-        return Ok(&[]);
-    }
-    let bytes = len
-        .checked_mul(mem::size_of::<T>())
-        .filter(|&bytes| bytes <= isize::MAX as usize)
-        .ok_or_else(|| invalid("invalid column length"))?;
-    let start = column.addr();
-    let base = storage.0.data.addr();
-    let within_storage = start
-        .checked_sub(base)
-        .and_then(|offset| offset.checked_add(bytes))
-        .is_some_and(|end| end <= storage.0.size);
-    if storage.0.data.is_null() || column.is_null() || !column.is_aligned() || !within_storage {
-        return Err(invalid("column outside the owned allocation"));
-    }
-    // SAFETY: The caller guarantees the element type and initialization.
-    // The checks above bound the slice to the live allocation.
-    Ok(unsafe { slice::from_raw_parts(column, len) })
-}
-
 fn copy_event_table(raw: &sys::cqp_event_table, storage: &Buffer) -> Result<EventTable, Error> {
+    const OPERATION: &str = "read module events";
     // The event codes are uint8_t macros in walk.h, which bindgen 0.72 does
     // not emit in the generated declarations.
     let layout = match raw.layout {
@@ -258,28 +232,22 @@ fn copy_event_table(raw: &sys::cqp_event_table, storage: &Buffer) -> Result<Even
         definitions,
         qudits_by_line,
         strings,
-        string_offsets,
     ) = unsafe {
         (
-            column(storage, raw.nodes, raw.count)?,
-            column(storage, raw.subtree_ends, raw.count)?,
-            column(storage, raw.names, raw.count)?,
-            column(storage, raw.lines, raw.count)?,
-            column(storage, raw.qudits, raw.count)?,
-            column(storage, raw.starts, raw.count)?,
-            column(storage, raw.durations, raw.count)?,
-            column(storage, raw.present, raw.count)?,
-            column(storage, raw.trips, raw.count)?,
-            column(storage, raw.shift_offsets, offset_count)?,
-            column(storage, raw.call_line_offsets, offset_count)?,
-            column(storage, raw.definitions, raw.definition_count)?,
-            column(storage, raw.qudits_by_line.data, raw.qudits_by_line.size)?,
-            column(
-                storage,
-                raw.strings.bytes.cast::<u8>(),
-                raw.strings.byte_count,
-            )?,
-            column(storage, raw.strings.offsets, raw.strings.count)?,
+            storage.column(raw.nodes, raw.count, OPERATION)?,
+            storage.column(raw.subtree_ends, raw.count, OPERATION)?,
+            storage.column(raw.names, raw.count, OPERATION)?,
+            storage.column(raw.lines, raw.count, OPERATION)?,
+            storage.column(raw.qudits, raw.count, OPERATION)?,
+            storage.column(raw.starts, raw.count, OPERATION)?,
+            storage.column(raw.durations, raw.count, OPERATION)?,
+            storage.column(raw.present, raw.count, OPERATION)?,
+            storage.column(raw.trips, raw.count, OPERATION)?,
+            storage.column(raw.shift_offsets, offset_count, OPERATION)?,
+            storage.column(raw.call_line_offsets, offset_count, OPERATION)?,
+            storage.column(raw.definitions, raw.definition_count, OPERATION)?,
+            storage.column(raw.qudits_by_line.data, raw.qudits_by_line.size, OPERATION)?,
+            storage.table_strings(raw.strings, OPERATION)?,
         )
     };
     let shift_count = shift_offsets[offset_count - 1];
@@ -288,27 +256,11 @@ fn copy_event_table(raw: &sys::cqp_event_table, storage: &Buffer) -> Result<Even
     // the terminal offsets read from the same live event table above.
     let (shifts, shift_presence, call_lines) = unsafe {
         (
-            column(storage, raw.shifts, shift_count)?,
-            column(storage, raw.shift_present, shift_count)?,
-            column(storage, raw.call_lines, line_count)?,
+            storage.column(raw.shifts, shift_count, OPERATION)?,
+            storage.column(raw.shift_present, shift_count, OPERATION)?,
+            storage.column(raw.call_lines, line_count, OPERATION)?,
         )
     };
-    let name_at = |index: usize| {
-        let offset = string_offsets
-            .get(index)
-            .ok_or_else(|| invalid("string index outside the table"))?;
-        let tail = strings
-            .get(*offset..)
-            .ok_or_else(|| invalid("string offset outside the table"))?;
-        let end = tail
-            .iter()
-            .position(|&byte| byte == 0)
-            .ok_or_else(|| invalid("unterminated event name"))?;
-        str::from_utf8(&tail[..end])
-            .map(str::to_owned)
-            .map_err(|_| invalid("event name is not UTF-8"))
-    };
-
     let mut events = Vec::with_capacity(raw.count);
     for row in 0..raw.count {
         let subtree_end = ends[row];
@@ -327,14 +279,14 @@ fn copy_event_table(raw: &sys::cqp_event_table, storage: &Buffer) -> Result<Even
         let present = presence[row];
         let kind = match nodes[row] {
             0 => EventKind::Timed {
-                kind: name_at(names[row])?,
+                kind: strings.get(names[row])?.to_owned(),
                 line: lines[row],
                 qudit: (present & 1 != 0).then_some(qudits[row]),
                 duration_cycles: (present & 4 != 0).then_some(durations[row]),
             },
             1 if names[row] == usize::MAX => EventKind::Loop { trips: trips[row] },
             2 => EventKind::Call {
-                callee: name_at(names[row])?,
+                callee: strings.get(names[row])?.to_owned(),
                 lines: call_lines
                     .get(call_offsets[row]..call_offsets[row + 1])
                     .ok_or_else(|| invalid("invalid call line range"))?
@@ -360,7 +312,7 @@ fn copy_event_table(raw: &sys::cqp_event_table, storage: &Buffer) -> Result<Even
                 return Err(invalid("invalid definition range"));
             }
             Ok(EventDefinition {
-                name: name_at(definition.name)?,
+                name: strings.get(definition.name)?.to_owned(),
                 events: definition.begin..definition.end,
             })
         })

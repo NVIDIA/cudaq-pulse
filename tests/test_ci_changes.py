@@ -107,6 +107,8 @@ META, DOCS, PYTHON, RUST, NATIVE = (
         (["tools/perf-gate.py", "benchmarks/perf_gate/cases.py"], PYTHON),
         (["tools/build-mlir-toolchain.sh", "tests/runtime/test_simulate.py"], PYTHON),
         (["rust/cudaq-pulse/src/lib.rs"], RUST),
+        (["docs/rust/getting_started.rs"], DOCS | {"rust": True}),
+        (["examples/rust/02_two_qubit_cross_resonance.rs"], PYTHON | {"rust": True}),
         (["core/capi/abi/cqp-0.symbols", "core/schema/packed.toml"], RUST),
         (["tests/parity/cases.toml"], PYTHON | {"rust": True}),
         (["core/capi/lib/Version.cpp"], NATIVE),
@@ -219,6 +221,7 @@ _CI = {
     "old-compilers": "native == 'true'",
     "test-docs": "docs == 'true'",
     "rust": "rust == 'true'",
+    "export-v2-equivalence": "docs == 'true'",
 }
 
 
@@ -426,6 +429,7 @@ _ALL = (
     "test-free-threaded",
     "old-compilers",
     "rust",
+    "export-v2-equivalence",
 )
 
 
@@ -445,9 +449,10 @@ _PYTHON_JOBS = (
     "perf-gate-base",
     "build-free-threaded",
     "test-free-threaded",
+    "export-v2-equivalence",
 )
 _NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers", "rust")
-_DOCS_JOBS = ("changes", "lint", "test-docs")
+_DOCS_JOBS = ("changes", "lint", "test-docs", "export-v2-equivalence")
 
 
 @pytest.mark.parametrize(

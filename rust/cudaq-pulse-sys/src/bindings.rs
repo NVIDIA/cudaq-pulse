@@ -20,6 +20,8 @@ pub const CQP_WIRE_ARRAY_FLOAT64: u32 = 35;
 pub const CQP_WIRE_BIT_PACKED: u32 = 48;
 pub const CQP_WIRE_ARGUMENTS: u32 = 0;
 pub const CQP_WIRE_RESULTS: u32 = 1;
+pub const CQP_EXPORT_REFUSE_RUNTIME_FREQUENCY: u32 = 1;
+pub const CQP_EXPORT_REFUSE_RUNTIME_PHASE: u32 = 2;
 pub const CQP_CPU_SIMULATION_VERSION: u32 = 1;
 pub const CQP_CPU_MAX_DIMENSION: u32 = 4;
 pub const CQP_GPU_RUNTIME_OPTIONS_VERSION: u32 = 1;
@@ -243,6 +245,55 @@ unsafe extern "C" {
         slot: *const ::std::os::raw::c_void,
         slot_size: usize,
         out: *mut cqp_wire_packet,
+    ) -> cqp_status;
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cqp_export_options {
+    pub size: usize,
+    pub quantum_system: *const ::std::os::raw::c_char,
+    pub schedule: *const ::std::os::raw::c_char,
+    pub qudits: cqp_span_i64,
+    pub drive_frequencies_hz: cqp_span_f64,
+    pub readout_frequencies_hz: cqp_span_f64,
+    pub readout_depletion_ns: cqp_span_f64,
+    pub sample: u8,
+    pub sample_rate_ghz: f64,
+    pub refused_tone_capabilities: u8,
+}
+unsafe extern "C" {
+    pub fn cqp_export_controller_v2(
+        module: cqp_module,
+        options: *const cqp_export_options,
+        out: *mut cqp_buffer,
+        line_places: *mut cqp_buffer,
+    ) -> cqp_status;
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cqp_waveform_parameter {
+    pub name: *const ::std::os::raw::c_char,
+    pub value: f64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cqp_waveform_input_node {
+    pub shape: *const ::std::os::raw::c_char,
+    pub name: *const ::std::os::raw::c_char,
+    pub parameters: *const cqp_waveform_parameter,
+    pub parameter_count: usize,
+    pub values: cqp_span_f64,
+    pub samples: cqp_span_f64,
+    pub children: cqp_span_i64,
+}
+unsafe extern "C" {
+    pub fn cqp_sample_waveform(
+        nodes: *const cqp_waveform_input_node,
+        node_count: usize,
+        duration: i64,
+        rate_num: i64,
+        rate_den: i64,
+        out: *mut cqp_buffer,
     ) -> cqp_status;
 }
 #[repr(C)]

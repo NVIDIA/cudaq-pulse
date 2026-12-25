@@ -1,0 +1,23 @@
+{
+  "regions": {
+    "policies": {
+      "abridged": false,
+      "gpu": false,
+      "output": "alap: second atom's pulse at cycle [500]\nasap: second atom's pulse at cycle [0]"
+    },
+    "register": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind   qudit  start\ndrive      0      0\ndrive      1      0\ndrive      2      0"
+    },
+    "sync": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/several_qubits-neutral-atoms.rs"
+}

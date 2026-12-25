@@ -1,0 +1,46 @@
+{
+  "regions": {
+    "amplitudes": {
+      "abridged": false,
+      "gpu": false,
+      "output": "data -0.3015 flux quanta, auxiliary +0.2003 flux quanta\nauxiliary 1-2 transition at 5.2749 GHz"
+    },
+    "constants": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "definition": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "imports": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "new_length": {
+      "abridged": false,
+      "gpu": false,
+      "output": "gate length: 92.5 ns, then 94.5 ns"
+    },
+    "same_schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "plateau 51: same schedule true\nplateau 53: same schedule true"
+    },
+    "shot": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "system": {
+      "abridged": false,
+      "gpu": false,
+      "output": "X2 idles at 5.885 GHz\nD4 idles at 3.878 GHz\nX2-D4: interaction at 5.276 GHz\nprogram clock 2.0 GHz; gates kept: [\"cz\"]"
+    },
+    "values": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 8 32\ndrive 40 51\ndrive 91 2\ndrive 93 2\ndrive 95 50\ndrive 145 32\ndrive 8 32\ndrive 40 53\ndrive 93 52\ndrive 145 32\ngate length: 92.5 ns"
+    }
+  },
+  "source": "tutorials/flux_cz.rs"
+}

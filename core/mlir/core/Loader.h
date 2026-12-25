@@ -15,6 +15,7 @@
 #ifndef CUDAQ_PULSE_CORE_LOADER_H
 #define CUDAQ_PULSE_CORE_LOADER_H
 
+#include "llvm/ADT/StringRef.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OwningOpRef.h"
 #include <array>
@@ -86,9 +87,10 @@ struct LoadedSubmission {
 };
 
 /// Parses an external module from assembly or bytecode. The depth and symbol
-/// table limits of load() apply even when the caller defers verification.
+/// table limits of load() apply even when the caller defers verification. The
+/// assembly or bytecode is borrowed only for the duration of the call.
 mlir::OwningOpRef<mlir::ModuleOp> read(mlir::MLIRContext *ctx,
-                                       const std::string &text, bool verify);
+                                       llvm::StringRef text, bool verify);
 
 /// Verifies a module that read() returned unverified.
 void verify(mlir::ModuleOp module);
@@ -96,7 +98,7 @@ void verify(mlir::ModuleOp module);
 std::vector<LoadedCallable> callableData(mlir::ModuleOp module);
 std::map<int64_t, std::string> linkNameData(mlir::ModuleOp module);
 std::vector<LoadedSubmission> submissionData(mlir::MLIRContext *ctx,
-                                             const std::string &text);
+                                             llvm::StringRef text);
 
 /// The distinct names of the module's calls, in order of first occurrence.
 std::vector<std::string> heldCalls(mlir::ModuleOp module);

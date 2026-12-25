@@ -850,6 +850,9 @@ from the ``Processor`` of a controller that runs the functions on its
    scheduled = pulse.compile(chain, quantum_system=qs, control_system=system).lower(q)
    print(scheduled.controller_usage)
 
+.. rust-code:: waived
+   :reason: This report uses Python’s controller-usage analysis.
+
 .. :spellcheck-enable:
 
 The report is a table: for the chain's adaptive T1 update, 96 operations,

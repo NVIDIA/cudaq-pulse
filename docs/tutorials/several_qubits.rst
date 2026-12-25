@@ -27,8 +27,24 @@ choice, then shows that QPU's code.
       the coupled pair. :doc:`../targets/transmons/target` describes the
       target.
 
-      All the code of this tab is also one Python script,
-      :download:`several_qubits-transmons.py <scripts/several_qubits-transmons.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`several_qubits-transmons.py <scripts/several_qubits-transmons.py>`.
+
+      .. lang-only:: rust
+
+         Run the Rust example with its exported target from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--several_qubits-transmons
+
+         Source files for the example are the
+         :download:`Rust kernel <../rust/tutorials/several_qubits-transmons.rs>`,
+         :download:`schedule helpers <../rust/tutorials/support/several_qubits.rs>`
+         and :download:`compile target <../rust/targets/transmon_surface17.json>`.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -39,8 +55,24 @@ choice, then shows that QPU's code.
       target is in development: :doc:`../targets/cat_qubits/target` says
       what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`several_qubits-cat-qubits.py <scripts/several_qubits-cat-qubits.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`several_qubits-cat-qubits.py <scripts/several_qubits-cat-qubits.py>`.
+
+      .. lang-only:: rust
+
+         Run the Rust example with its exported target from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--several_qubits-cat-qubits
+
+         Source files for the example are the
+         :download:`Rust kernel <../rust/tutorials/several_qubits-cat-qubits.rs>`,
+         :download:`schedule helpers <../rust/tutorials/support/several_qubits.rs>`
+         and :download:`compile target <../rust/targets/cat_chain_3.json>`.
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -50,8 +82,24 @@ choice, then shows that QPU's code.
       global laser are the coupled pair. The target is in development:
       :doc:`../targets/neutral_atoms/target` says what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`several_qubits-neutral-atoms.py <scripts/several_qubits-neutral-atoms.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`several_qubits-neutral-atoms.py <scripts/several_qubits-neutral-atoms.py>`.
+
+      .. lang-only:: rust
+
+         Run the Rust example with its exported target from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--several_qubits-neutral-atoms
+
+         Source files for the example are the
+         :download:`Rust kernel <../rust/tutorials/several_qubits-neutral-atoms.rs>`,
+         :download:`schedule helpers <../rust/tutorials/support/several_qubits.rs>`
+         and :download:`compile target <../rust/targets/three_atoms.json>`.
 
 What you'll learn:
 
@@ -90,6 +138,9 @@ iterates like a list.
                  flip = drive_line.get_calibration(pulse.gates.X)
                  drive(drive_line, flip)
 
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: register
+
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -118,10 +169,17 @@ iterates like a list.
          storages = system.qudits[0:6:2]
          print([system.physical_qudits[q.index].label for q in storages])
 
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: target
+
       .. code-block:: text
          :class: output
 
          ['C0', 'C1', 'C2']
+
+      .. rust-output::
+
+         storage carrier IDs: [0, 2, 4]
 
       A kernel that displaces each mode of the register by one photon on
       average, ``|beta| = A s T / 2 = 1`` at the drive scale ``s``:
@@ -137,6 +195,9 @@ iterates like a list.
              for qudit in storages:
                  drive_line = get_drive_line(qudit)
                  drive(drive_line, square(20 * pulse.ns, amplitude))
+
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: register
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -187,6 +248,9 @@ iterates like a list.
              for qudit in qudits:
                  drive(get_drive_line(qudit), square(250 * pulse.ns, 1.0))
 
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: register
+
 The loop runs while the kernel compiles, once per qudit. Lower it to see
 when each pulse is driven:
 
@@ -204,6 +268,9 @@ when each pulse is driven:
          for event in scheduled.schedule:
              start = event.start_cycles
              print(f"{event.kind:6} {event.qudit:>5} {start:>6}")
+
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -233,6 +300,8 @@ when each pulse is driven:
              excited = result.level_populations(qudit)[1]
              print(f"{label} excited: {excited:.3f}")
 
+      .. rust-code:: pending
+
       .. code-block:: text
          :class: output
 
@@ -255,6 +324,9 @@ when each pulse is driven:
          for event in scheduled.schedule:
              start = event.start_cycles
              print(f"{event.kind:6} {event.qudit:>5} {start:>6}")
+
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -285,6 +357,8 @@ when each pulse is driven:
              photons = sum(n * population for n, population in enumerate(levels))
              print(f"{label} mean photon number: {photons:.3f}")
 
+      .. rust-code:: pending
+
       .. code-block:: text
          :class: output
 
@@ -307,6 +381,9 @@ when each pulse is driven:
          for event in scheduled.schedule:
              start = event.start_cycles
              print(f"{event.kind:6} {event.qudit:>5} {start:>6}")
+
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: schedule
 
       .. code-block:: text
          :class: output
@@ -334,6 +411,8 @@ when each pulse is driven:
              label = system.physical_qudits[qudit.index].label
              rydberg = result.level_populations(qudit)[1]
              print(f"{label} Rydberg: {rydberg:.3f}")
+
+      .. rust-code:: pending
 
       .. code-block:: text
          :class: output
@@ -390,6 +469,9 @@ pulses, lines everything up, and reads both qudits:
              readout(first_readout, first_measure)
              readout(second_readout, second_measure)
 
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: sync
+
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -415,6 +497,9 @@ pulses, lines everything up, and reads both qudits:
              readout(first_readout, count)
              readout(second_readout, count)
 
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: sync
+
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
@@ -439,6 +524,9 @@ pulses, lines everything up, and reads both qudits:
              sync(first_drive, second_drive, first_readout, second_readout)
              readout(first_readout, image)
              readout(second_readout, image)
+
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: sync
 
 Two scheduling policies
 -----------------------
@@ -468,6 +556,9 @@ Compile with each and find the second qudit's pulse:
                  if event.qudit == 1 and event.kind == "drive":
                      starts.append(event.start_cycles)
              print(f"{policy}: second qubit's pulse at cycle {starts}")
+
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: policies
 
       .. code-block:: text
          :class: output
@@ -503,6 +594,9 @@ Compile with each and find the second qudit's pulse:
                      starts.append(event.start_cycles)
              print(f"{policy}: second mode's pulse at cycle {starts}")
 
+      .. rust-code:: tutorials/several_qubits-cat-qubits.rs
+         :region: policies
+
       .. code-block:: text
          :class: output
 
@@ -537,6 +631,9 @@ Compile with each and find the second qudit's pulse:
                  if event.qudit == 1 and event.kind == "drive":
                      starts.append(event.start_cycles)
              print(f"{policy}: second atom's pulse at cycle {starts}")
+
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: policies
 
       .. code-block:: text
          :class: output
@@ -574,6 +671,9 @@ Two coupled qubits
 
          print(f"g / 2π:  {coupling.strength_hz / 1e6:.2f} MHz")
          print(f"idle ZZ: {idle_zz_hz / 1e3:.2f} kHz")
+
+      .. rust-code:: waived
+         :reason: This example reads the interaction parameters of the Python simulation model.
 
       .. code-block:: text
          :class: output
@@ -613,6 +713,9 @@ Two coupled qubits
              print(f"{a} shifts {b}: {entry.rate_hz / 1e6:g} MHz per photon")
          chi = system.residual_zz[0].rate_hz
 
+      .. rust-code:: waived
+         :reason: This example reads the interaction parameters of the Python simulation model.
+
       .. code-block:: text
          :class: output
 
@@ -640,6 +743,9 @@ Two coupled qubits
          :start-after: # [start system]
          :end-before: # [end system]
 
+      .. rust-code:: waived
+         :reason: This block constructs the Python neutral-atom model and derives its blockade radius.
+
       .. code-block:: text
          :class: output
 
@@ -658,6 +764,8 @@ Two coupled qubits
          :language: python
          :start-after: # [start blockade]
          :end-before: # [end blockade]
+
+      .. rust-code:: pending
 
       .. code-block:: text
          :class: output
@@ -714,6 +822,9 @@ neighbour in its ground state and excited.
              sync(qubit_drive, qubit_readout)
              return readout(qubit_readout, measurement)
 
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: ramsey
+
       The ``excite`` argument is an integer, so the kernel compiles once
       for each value, and the ``if`` is decided while compiling, not during
       the shot.
@@ -742,6 +853,8 @@ neighbour in its ground state and excited.
              excited = result.level_populations(data[0])[1]
              neighbour = "X2 excited" if excite else "X2 in ground"
              print(f"{neighbour:12}  D1 excited: {excited:.3f}")
+
+      .. rust-code:: pending
 
       .. code-block:: text
          :class: output
@@ -806,6 +919,8 @@ neighbour in its ground state and excited.
          print(f"chi, simulated Ramsey: {chi_ramsey / 1e6:.4f} MHz")
          assert abs(chi_ramsey / chi - 1) < 1e-3
 
+      .. rust-code:: pending
+
       .. code-block:: text
          :class: output
 
@@ -828,6 +943,8 @@ neighbour in its ground state and excited.
          :language: python
          :start-after: # [start rate]
          :end-before: # [end rate]
+
+      .. rust-code:: pending
 
       .. code-block:: text
          :class: output
