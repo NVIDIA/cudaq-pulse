@@ -376,15 +376,15 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.GpuRuntimeError" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.SimulationResult" = { status = "done", rust = "cudaq_pulse::SimulationResult", test = "rust/cudaq-pulse/tests/simulation_ensemble.rs::expectation_stops_and_readout_match_the_python_ensemble", milestone = "M6" }
 "cudaq_pulse.SweepResult" = { status = "done", rust = "cudaq_pulse::SweepResult", test = "examples/rust/01_single_qubit_rabi.rs::main", milestone = "M6" }
-"cudaq_pulse.runtime.GpuDeviceUnavailableError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuDeviceUnavailableError" = { status = "done", rust = "cudaq_pulse::gpu::GpuRuntimeError::DeviceUnavailable", rust_kind = "value", test = "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda", milestone = "M6" }
 "cudaq_pulse.runtime.GpuRuntime" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.GpuRuntimeError" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.GpuRuntimeLoadError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.GpuRuntimeLoadError" = { status = "done", rust = "cudaq_pulse::gpu::GpuRuntimeError::Load", rust_kind = "value", test = "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda", milestone = "M6" }
 "cudaq_pulse.runtime.GpuSupportNotBuiltError" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.gpu.GpuDeviceUnavailableError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuDeviceUnavailableError" = { status = "done", rust = "cudaq_pulse::gpu::GpuRuntimeError::DeviceUnavailable", rust_kind = "value", test = "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda", milestone = "M6" }
 "cudaq_pulse.runtime.gpu.GpuRuntime" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.gpu.GpuRuntimeError" = { status = "pending", milestone = "M6" }
-"cudaq_pulse.runtime.gpu.GpuRuntimeLoadError" = { status = "pending", milestone = "M6" }
+"cudaq_pulse.runtime.gpu.GpuRuntimeLoadError" = { status = "done", rust = "cudaq_pulse::gpu::GpuRuntimeError::Load", rust_kind = "value", test = "rust/cudaq-pulse/tests/gpu_runtime.rs::runtime_abi_and_device_checks_do_not_require_cuda", milestone = "M6" }
 "cudaq_pulse.runtime.gpu.GpuSupportNotBuiltError" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.gpu.require_gpu_runtime" = { status = "pending", milestone = "M6" }
 "cudaq_pulse.runtime.require_gpu_runtime" = { status = "pending", milestone = "M6" }

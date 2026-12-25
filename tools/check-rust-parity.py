@@ -32,7 +32,8 @@ _CORE_CLASSES = {
     "kernel/_kernel.py": ("Kernel", "CompiledKernel"),
 }
 _AUTODOC = re.compile(
-    r"^\s*\.\.\s+(?P<directive>autofunction|autoclass|automethod|autodata|currentmodule|module)"
+    r"^\s*\.\.\s+(?P<directive>autofunction|autoclass|automethod|autodata|autoexception|"
+    r"currentmodule|module)"
     r"::\s+~?(?P<name>[\w.]+)",
     re.MULTILINE,
 )

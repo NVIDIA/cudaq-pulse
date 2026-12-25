@@ -24,7 +24,11 @@ use crate::{
 #[non_exhaustive]
 pub enum GpuRuntimeError {
     SupportNotBuilt(Error),
+    /// The runtime or one of its dependencies could not be loaded, or the cuDensityMat ABI differed.
+    #[doc = include_str!("python_links/gpu/GpuRuntimeError/Load.md")]
     Load(Error),
+    /// The runtime reported no usable NVIDIA device.
+    #[doc = include_str!("python_links/gpu/GpuRuntimeError/DeviceUnavailable.md")]
     DeviceUnavailable(Error),
     Native(Error),
 }
