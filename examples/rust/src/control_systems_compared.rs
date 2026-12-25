@@ -16,7 +16,7 @@ use serde_json::Value;
 
 #[derive(Deserialize)]
 pub struct Fixture {
-    cz_layers: [Vec<(usize, usize)>; 8],
+    pub cz_layers: [Vec<(usize, usize)>; 8],
     pub cz_ns: f64,
     pub z4: i64,
     z4_confusion: Vec<Vec<f64>>,
@@ -327,15 +327,20 @@ pub fn idle_error(
     Ok(error / data.len() as f64)
 }
 
-pub fn reset_ground(reset: &Scheduled, fixture: &Fixture, physics: &Physics) -> ExampleResult<f64> {
+/// Simulate a program on Z4 with its calibrated thermal, coherence and readout model.
+pub fn simulate_z4(
+    scheduled: &Scheduled,
+    fixture: &Fixture,
+    physics: &Physics,
+) -> ExampleResult<cudaq_pulse::SimulationResult> {
     let carrier = fixture.z4;
     let assignment = fixture
         .z4_confusion
         .iter()
         .map(Vec::as_slice)
         .collect::<Vec<_>>();
-    let result = simulate(
-        reset,
+    Ok(simulate(
+        scheduled,
         &SimOptions {
             program: physics.program(&[carrier], &physics.t2_star_ns),
             readout_assignments: &[ReadoutAssignment {
@@ -345,8 +350,11 @@ pub fn reset_ground(reset: &Scheduled, fixture: &Fixture, physics: &Physics) -> 
             dt_ns: Some(0.05),
             ..Default::default()
         },
-    )?;
-    result
-        .level_population(carrier, 0)
+    )?)
+}
+
+pub fn reset_ground(reset: &Scheduled, fixture: &Fixture, physics: &Physics) -> ExampleResult<f64> {
+    simulate_z4(reset, fixture, physics)?
+        .level_population(fixture.z4, 0)
         .ok_or_else(|| "missing reset population".into())
 }

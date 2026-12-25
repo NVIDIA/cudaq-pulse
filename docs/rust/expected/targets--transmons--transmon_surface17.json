@@ -1,0 +1,30 @@
+{
+  "regions": {
+    "address": {
+      "abridged": false,
+      "gpu": false,
+      "output": "16\nZ4\n6.037 GHz"
+    },
+    "calibrations": {
+      "abridged": false,
+      "gpu": false,
+      "output": "DragPulse 40.0 ns\nFluxCZ 98.0 ns"
+    },
+    "cycle": {
+      "abridged": false,
+      "gpu": false,
+      "output": "CZ step 1: Z1-D1, Z2-D5, Z3-D3\nCZ step 2: Z1-D4, Z2-D8, Z3-D5\nCZ step 3: Z2-D4, Z3-D2, Z4-D6\nCZ step 4: Z2-D7, Z3-D6, Z4-D9\nCZ step 5: X2-D1, X3-D5, X4-D7\nCZ step 6: X2-D2, X3-D6, X4-D8\nCZ step 7: X1-D3, X2-D5, X3-D9\nCZ step 8: X1-D2, X2-D4, X3-D8\nScheduled 100 pulse events\n1.024 us"
+    },
+    "flip_and_measure": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 80\nreadout 80 400\nP(1) = 0.983"
+    },
+    "source": {
+      "abridged": true,
+      "gpu": false,
+      "output": "S. Krinner, N. Lacroix et al., 'Realizing repeated quantum error\ncorrection in a distance-three surface code', Nature 605, 669\n(2022). arXiv:2112.03708\ntransmon_surface17 2022-main"
+    }
+  },
+  "source": "targets/transmons/transmon_surface17.rs"
+}

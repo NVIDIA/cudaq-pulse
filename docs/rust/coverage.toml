@@ -49,3 +49,6 @@ getting_started = "M3"
 "user_guide/custom_passes" = "M8"
 "user_guide/hardware_composition" = "Waived"
 "user_guide/writing_backends" = "Waived"
+
+"targets/transmons/target" = "M4b / M6"
+"targets/transmons/transmon_surface17" = "M4b / M6"

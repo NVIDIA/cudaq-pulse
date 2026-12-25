@@ -213,7 +213,11 @@ def example_manifest(manifest: Path) -> str:
         raise ValueError(f"{manifest.name} needs the generated docs-rust examples markers")
     _, _, after = rest.partition(EXAMPLES_END)
     rust = manifest.parent
-    sources = [*rust.glob("tutorials/*.rs"), *rust.glob("user_guide/*.rs")]
+    sources = [
+        *rust.glob("targets/**/*.rs"),
+        *rust.glob("tutorials/*.rs"),
+        *rust.glob("user_guide/*.rs"),
+    ]
     if (rust / "getting_started.rs").is_file():
         sources.append(rust / "getting_started.rs")
     examples = []

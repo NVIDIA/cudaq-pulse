@@ -1,0 +1,30 @@
+{
+  "regions": {
+    "definition": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"cz\"]"
+    },
+    "gate_set": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 80\ndrive 0 80\nwait 80 196\nwait 80 196\nreadout 276 400\n338 ns"
+    },
+    "model": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Transmon\n3 levels simulated"
+    },
+    "transitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0-1: 3.895 GHz\n1-2: 3.709 GHz\n2-3: 3.523 GHz"
+    },
+    "z_check": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"D5\", \"D8\", \"D4\", \"D7\"]\n672 ns"
+    }
+  },
+  "source": "targets/transmons/target.rs"
+}
