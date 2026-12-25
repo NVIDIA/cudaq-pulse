@@ -34,7 +34,19 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   when its round holds such a `break`. Backends read the place a loop is
   left from the program tree (a `("leave", ...)` node) and from
   `detail()` (a `compiler.Leave` record); `export_to_controller()` refuses
-  such a program by name, and format /2 is unchanged.
+  such a program by name, and format /2 is unchanged. `detail()` lists what
+  follows the loop as a shot that leaves it in its first round plays it,
+  and each `Leave` says what any other way out changes: `round_cycles` (the
+  later start per round), `ran_out_cycles` (the later start where the loop
+  runs its whole budget), `phase_shifts` (a tone each round turns by the
+  same phase) and `tones_by_round` (any other tone a round changes: its
+  frequency and phase where the loop is left in each round, and where it
+  runs out). A loop kept this way needs no `"runtime_phase"`: the
+  controller's phase register carries each round's change, while
+  `loop_exit="run_out"` still needs it. `schedule="rcp"` and
+  `schedule="alap_rcp"`, and a loop left this way inside another loop that
+  stays a loop, are refused at the `break` with a `CompilationError`
+  (code `"unsupported_construct"`).
 - **`QuantumSystem.gate(name)`: a stored gate bound to a Python name.**
   `x = device.gate("x")` returns a handle for the gate, and a kernel
   that calls `x(q, amplitude=a)` runs the definition `x` as

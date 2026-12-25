@@ -345,11 +345,39 @@ def test_a_schedule_by_the_limits_refuses_a_loop_left_at_run_time(schedule):
     assert e.value.location.line == _break_line(reset_until_zero)
 
 
+@pulse.kernel
+def reset_twice_written(qudit, tries: int):
+    # reset_twice as its refusal says: the inner loop's code once for each
+    # round of the outer loop.
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        drive(d, flip)
+        sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        drive(d, flip)
+        sync(d, r)
+
+
 def test_a_loop_left_at_run_time_inside_a_kept_loop_is_refused():
     with pytest.raises(pulse.CompilationError, match="inside another loop that stays a loop") as e:
         pulse.compile(reset_twice, quantum_system=QS).lower(Q0, 4)
     assert e.value.code == "unsupported_construct"
     assert e.value.location.line == _break_line(reset_twice)
+    # Its advice works: the loop moved out of the other one is kept.
+    assert "write its code once for each round" in str(e.value)
+    written = pulse.compile(reset_twice_written, quantum_system=QS).lower(Q0, 4)
+    assert [point.cause for point in written.timing.breaks] == ["loop_exit", "loop_exit"]
     # Run out, the inner loop is a loop of rounds that run as waits once left.
     run_out = pulse.compile(reset_twice, quantum_system=QS, loop_exit="run_out")
     assert run_out.lower(Q0, 4).timing.exact
@@ -404,7 +432,7 @@ def test_detail_lists_what_follows_a_left_loop_for_its_first_round():
     assert (after.start_cycles, after.phase_rad) == (600, 0.0)
     assert {(leave.round_cycles, leave.ran_out_cycles) for leave in leaves} == {(680, 1440)}
     assert all(leave.phase_shifts == {after.line: pytest.approx(0.3)} for leave in leaves)
-    assert all(not leave.frequency_shifts_hz for leave in leaves)
+    assert all(not leave.tones_by_round for leave in leaves)
     # Left in round k, a backend moves it by k rounds: as the program that
     # runs those rounds written out plays it.
     shifts = leaves[0]
@@ -430,3 +458,54 @@ def test_a_kept_loop_needs_no_runtime_phase_and_a_loop_run_out_does():
         pulse.compile(turn_until_zero, quantum_system=without, loop_exit="run_out").lower(
             without.qudits[0], 3
         )
+
+
+@pytest.mark.parametrize("loop_exit", [None, "run_out"])
+def test_a_controller_that_names_no_lines_compiles_a_loop_left_at_run_time(loop_exit):
+    # Its limits are checked by a walk that runs without the GIL.
+    system = _on(pulse.Controller())
+    options = {} if loop_exit is None else {"loop_exit": loop_exit}
+    program = pulse.compile(reset_until_zero, quantum_system=system, **options)
+    assert program.lower(system.qudits[0], 8).timing.latest_end_cycles == 5520
+
+
+def test_walks_of_a_loop_left_at_run_time_run_beside_other_threads():
+    import threading
+
+    module = pulse.compile(turn_until_zero, quantum_system=QS).lower(Q0, 16)._module
+    assert module.leaves_loops()
+    stop = threading.Event()
+
+    def walk():
+        for _ in range(100):
+            module.rolled_again(False)
+            module.rolled_again(True)
+
+    def read():
+        while not stop.is_set():
+            module.event_tree(10**6)
+            module.event_count(10**6)
+
+    walkers = [threading.Thread(target=walk, daemon=True) for _ in range(2)]
+    readers = [threading.Thread(target=read, daemon=True) for _ in range(2)]
+    for thread in walkers + readers:
+        thread.start()
+    for thread in walkers:
+        thread.join(timeout=120)
+    stop.set()
+    for thread in readers:
+        thread.join(timeout=120)
+    assert not any(thread.is_alive() for thread in walkers + readers)
+
+
+def test_what_follows_a_loop_left_at_once_is_not_spaced_from_the_rest_of_its_round():
+    # With loop_exit_cycles=0 the drive after the loop starts where the
+    # break is, as does the rest of the round it skips: never on one path.
+    system = _on(_controller(loop_exit_cycles=0))
+    program = pulse.compile(reset_until_zero, quantum_system=system).lower(system.qudits[0], 3)
+    starts = [
+        event.start_cycles
+        for event in program.detail().events
+        if isinstance(event, Pulse) and event.kind == "drive" and not event.iteration
+    ]
+    assert starts == [600]
