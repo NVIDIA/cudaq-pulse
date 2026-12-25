@@ -225,9 +225,7 @@ def _controllers(system: str, **limits: Any) -> Any:
     )
 
 
-def _lower(
-    source: str, system: Any, threshold: int | None = None, schedule: str = "asap"
-) -> Any:
+def _lower(source: str, system: Any, threshold: int | None = None, schedule: str = "asap") -> Any:
     scope: dict[str, Any] = {}
     exec(_HEADER + source, scope)  # noqa: S102 - the generator's own source
     options = {} if threshold is None else {"unroll_threshold": threshold}
