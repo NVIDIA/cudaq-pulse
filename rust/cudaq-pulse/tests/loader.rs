@@ -146,7 +146,7 @@ fn loaded_calibration_calls_use_the_module_scheduler() {
     ];
     for (policy, lanes, second_start) in [("asap", 4, 0), ("rcp", 1, 24)] {
         target["control_system"]["drive_lanes"] = serde_json::json!(lanes);
-        let target = Target::from_json(&target.to_string()).unwrap();
+        let target = Target::from_json(target.to_string()).unwrap();
         for copy_called_functions in [false, true] {
             let options = LoadOptions {
                 copy_called_functions,
