@@ -4,8 +4,12 @@
 #ifndef CUDAQ_PULSE_CORE_MODULE_H
 #define CUDAQ_PULSE_CORE_MODULE_H
 
+#include "mlir/IR/OwningOpRef.h"
+
 #include <cstdint>
+#include <map>
 #include <string>
+#include <vector>
 
 namespace llvm {
 template <typename T>
@@ -16,6 +20,9 @@ namespace mlir {
 class Attribute;
 class ModuleOp;
 class PassManager;
+namespace func {
+class FuncOp;
+}
 } // namespace mlir
 
 namespace cudaq_pulse {
@@ -44,6 +51,13 @@ void mergeModuleAttributes(mlir::ModuleOp module, mlir::Attribute attribute);
 std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer);
 
 void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency);
+
+void dropModuleArguments(mlir::func::FuncOp function);
+
+/// Bind a copy of a scheduled module. Its timing stays as it was.
+mlir::OwningOpRef<mlir::ModuleOp>
+bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
+                 const std::map<int64_t, std::vector<double>> &samples = {});
 
 } // namespace cudaq_pulse
 

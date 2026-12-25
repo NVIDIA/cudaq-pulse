@@ -110,4 +110,57 @@ void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency) {
     diagnostics.fail("pulse scheduling failed");
 }
 
+void dropModuleArguments(mlir::func::FuncOp funcOp) {
+  auto &entryBlock = funcOp.getBody().front();
+  while (entryBlock.getNumArguments() > 0)
+    entryBlock.eraseArgument(entryBlock.getNumArguments() - 1);
+  funcOp.setType(mlir::FunctionType::get(funcOp.getContext(), {}, {}));
+  if (funcOp.getArgAttrsAttr())
+    funcOp.removeArgAttrsAttr();
+}
+
+mlir::OwningOpRef<mlir::ModuleOp>
+bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
+                 const std::map<int64_t, std::vector<double>> &samples) {
+  auto owning = mlir::OwningOpRef<mlir::ModuleOp>(module.clone());
+  auto funcOp = owning->lookupSymbol<mlir::func::FuncOp>("main");
+  if (!funcOp || funcOp.isExternal())
+    throw std::runtime_error("with_values: no 'main' func in module");
+  mlir::Block &entryBlock = funcOp.getBody().front();
+  // One f64 per value, and for a waveform value its samples (`samples`,
+  // by argument; its f64 is not read).
+  if (entryBlock.getNumArguments() != f64_args.size() ||
+      !llvm::all_of(
+          llvm::enumerate(entryBlock.getArgumentTypes()), [&](auto indexed) {
+            auto [index, type] = indexed;
+            return type.isF64() || (mlir::isa<pulse::WaveformType>(type) &&
+                                    samples.count(static_cast<int64_t>(index)));
+          }))
+    throw std::invalid_argument(
+        "with_values: main takes other arguments than one f64 or one "
+        "waveform's samples per value");
+  mlir::OpBuilder builder(module.getContext());
+  builder.setInsertionPointToStart(&entryBlock);
+  for (auto [index, arg, value] :
+       llvm::enumerate(entryBlock.getArguments(), f64_args)) {
+    if (mlir::isa<pulse::WaveformType>(arg.getType())) {
+      const std::vector<double> &given =
+          samples.at(static_cast<int64_t>(index));
+      llvm::SmallVector<mlir::Attribute> numbers;
+      numbers.reserve(given.size());
+      for (double sample : given)
+        numbers.push_back(builder.getF64FloatAttr(sample));
+      auto made = pulse::CustomSamplesOp::create(
+          builder, funcOp.getLoc(), arg.getType(),
+          builder.getArrayAttr(numbers), mlir::DenseI64ArrayAttr());
+      arg.replaceAllUsesWith(made.getResult());
+      continue;
+    }
+    arg.replaceAllUsesWith(mlir::arith::ConstantFloatOp::create(
+        builder, funcOp.getLoc(), builder.getF64Type(), llvm::APFloat(value)));
+  }
+  dropModuleArguments(funcOp);
+  return owning;
+}
+
 } // namespace cudaq_pulse
