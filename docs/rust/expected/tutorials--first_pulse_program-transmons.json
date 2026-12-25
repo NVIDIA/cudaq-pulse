@@ -33,6 +33,10 @@
       "abridged": false,
       "gpu": false,
       "output": "qudit: 0\ndressed transition: 3.884968867 GHz\nclock: 2.0 GHz"
+    },
+    "timeline": {
+      "gpu": false,
+      "print_comments": []
     }
   },
   "source": "tutorials/first_pulse_program-transmons.rs"

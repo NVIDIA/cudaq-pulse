@@ -33,6 +33,10 @@
       "abridged": false,
       "gpu": false,
       "output": "atom: qudit 0\ndrive offset: 0 Hz\nclock: 1.0 GHz"
+    },
+    "timeline": {
+      "gpu": false,
+      "print_comments": []
     }
   },
   "source": "tutorials/first_pulse_program-neutral-atoms.rs"

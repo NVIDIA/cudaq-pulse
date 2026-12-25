@@ -53,6 +53,10 @@
       "gpu": false,
       "output": "alap: 40 ns, starts [0, 0, 0, 0, 0, 0]\nrcp: 120 ns, starts [0, 0, 80, 80, 160, 160]"
     },
+    "timeline": {
+      "gpu": false,
+      "print_comments": []
+    },
     "unlimited": {
       "abridged": false,
       "gpu": false,

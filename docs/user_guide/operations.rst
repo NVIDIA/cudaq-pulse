@@ -481,6 +481,13 @@ frame (see :ref:`conventions-frames`).
    (20 ns) long, as ``sample_waveform`` samples them. With JavaScript on,
    the explorer replaces this figure.
 
+.. lang-only:: rust
+
+   :example:`29_waveform_envelopes.rs <rust/29_waveform_envelopes.rs>`
+   compiles all eight envelopes, samples them with
+   ``cudaq_pulse::export::sample_waveform`` and can save the I and Q traces
+   as an SVG.
+
 ``custom(duration, f)`` calls ``f`` once per sample of the lines it plays on
 while the kernel is traced, at the middle of each sample, and holds each
 value until the next: the IR records the ``custom_samples`` of those values,

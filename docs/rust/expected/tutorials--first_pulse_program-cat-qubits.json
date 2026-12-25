@@ -43,6 +43,10 @@
       "abridged": false,
       "gpu": false,
       "output": "storage mode C0: qudit 0\ndrive frequency: 4.0 GHz\nclock: 1.0 GHz"
+    },
+    "timeline": {
+      "gpu": false,
+      "print_comments": []
     }
   },
   "source": "tutorials/first_pulse_program-cat-qubits.rs"

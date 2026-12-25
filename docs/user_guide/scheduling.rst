@@ -1116,8 +1116,15 @@ waits has one segment, and all of its start cycles are fixed.
 
 .. _schedule-timeline:
 
-``program.timeline()`` draws the schedule with matplotlib (the ``[viz]``
-extra), one row per line:
+.. lang-only:: python
+
+   ``program.timeline()`` draws the schedule with matplotlib (the ``[viz]``
+   extra), one row per line.
+
+.. lang-only:: rust
+
+   ``Timeline::from_schedule`` lays out one row per line. The event limit
+   bounds how far it can expand repeated schedules before drawing the SVG.
 
 .. code-block:: python
    :class: viz
@@ -1125,8 +1132,8 @@ extra), one row per line:
    figure = program.timeline(title="prepare_and_reset, as late as possible")
    figure.savefig("prepare_and_reset.svg")
 
-.. rust-code:: waived
-   :reason: This schedule plot uses the Python matplotlib helper.
+.. rust-code:: user_guide/scheduling.rs
+   :region: timeline
 
 What the control electronics receive
 ------------------------------------

@@ -1201,14 +1201,19 @@ See what was compiled
 Draw it
 -------
 
-``timeline()`` draws the schedule with matplotlib. Install it with the
-``[viz]`` extra:
+.. lang-only:: python
 
-.. code-block:: bash
+   ``timeline()`` draws the schedule with matplotlib. Install it with the
+   ``[viz]`` extra.
 
-   pip install "cudaq-pulse[viz]"
+   .. code-block:: bash
 
-Then draw and save the schedule:
+      pip install "cudaq-pulse[viz]"
+
+.. lang-only:: rust
+
+   ``Timeline::from_schedule`` lays out the scheduled pulses in clock cycles
+   and ``save_schedule`` writes the SVG.
 
 .. tab-set::
    :sync-group: target
@@ -1222,8 +1227,8 @@ Then draw and save the schedule:
          figure = scheduled.timeline()
          figure.savefig("rabi_schedule.svg")
 
-      .. rust-code:: waived
-         :reason: This example uses the Python matplotlib plotting helper.
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: timeline
 
       .. themed-figure:: figures/rabi_schedule.svg
          :alt: Timeline of one call of the Rabi kernel on D1: a 32 ns Gaussian drive pulse, then, where sync puts it, a 300 ns square readout pulse on the readout line.
@@ -1242,8 +1247,8 @@ Then draw and save the schedule:
          figure = scheduled.timeline()
          figure.savefig("displace_schedule.svg")
 
-      .. rust-code:: waived
-         :reason: This example uses the Python matplotlib plotting helper.
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: timeline
 
       .. themed-figure:: figures/displace_schedule.svg
          :alt: Timeline of one call of the displace kernel on the storage mode: a 40 ns square drive pulse, then, where sync puts it, a 200 ns square readout pulse on the readout line.
@@ -1262,8 +1267,8 @@ Then draw and save the schedule:
          figure = scheduled.timeline()
          figure.savefig("atom_rabi_schedule.svg")
 
-      .. rust-code:: waived
-         :reason: This example uses the Python matplotlib plotting helper.
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: timeline
 
       .. themed-figure:: figures/atom_rabi_schedule.svg
          :alt: Timeline of one call of the rabi kernel on the atom: a 250 ns square laser pulse on its drive line, then, where sync puts it, the image on its readout line, shown for its first 1500 ns of 10 microseconds.

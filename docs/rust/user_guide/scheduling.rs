@@ -345,5 +345,20 @@ fn main() -> AnyResult<()> {
     println!("duration: {:.0} ns", program.duration()?.as_nanoseconds());
     println!("segments: {}", program.segments()?.len());
     // [/docs:read_schedule]
+
+    // [docs:timeline]
+    docs_snippets::region("timeline"); // docs:hide
+    use cudaq_pulse::viz::Timeline;
+
+    let timeline = Timeline::from_schedule(&program, 10_000)?;
+    let path = "prepare_and_reset.svg";
+    let path = std::env::temp_dir().join(format!("cudaq-pulse-{}-{path}", std::process::id())); // docs:hide
+    timeline.save_schedule(&path, "prepare_and_reset, as late as possible")?;
+    // [/docs:timeline]
+    let svg = std::fs::read_to_string(&path)?;
+    std::fs::remove_file(path)?;
+    assert!(svg.starts_with("<svg"));
+    assert_eq!(timeline.rows().len(), 4);
+    assert_eq!(timeline.marks().len(), 6);
     Ok(())
 }

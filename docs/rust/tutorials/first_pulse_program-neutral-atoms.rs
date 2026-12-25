@@ -117,6 +117,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     // [/docs:shots]
 
+    // [docs:timeline]
+    docs_snippets::region("timeline"); // docs:hide
+    use cudaq_pulse::viz::Timeline;
+
+    let timeline = Timeline::from_schedule(&scheduled, 10_000)?;
+    let path = "atom_rabi_schedule.svg";
+    let path = std::env::temp_dir().join(format!("cudaq-pulse-{}-{path}", std::process::id())); // docs:hide
+    timeline.save_schedule(&path, "Neutral-atom Rabi schedule")?;
+    // [/docs:timeline]
+    let svg = std::fs::read_to_string(&path)?;
+    std::fs::remove_file(path)?;
+    assert!(svg.starts_with("<svg"));
+    assert_eq!(timeline.rows().len(), 2);
+    assert_eq!(timeline.marks().len(), 2);
+
     // [docs:mlir]
     docs_snippets::region("mlir"); // docs:hide
     print!("{}", scheduled.mlir(IrLevel::Pulse)?);
