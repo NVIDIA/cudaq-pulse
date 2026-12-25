@@ -55,7 +55,9 @@ ControlControllerInput controller(const cqp_control_controller_input &row) {
 }
 
 ControlSystemInputs options(const cqp_control_system_input &input) {
-  if (input.size < sizeof(input) ||
+  constexpr size_t baseSize =
+      offsetof(cqp_control_system_input, unclocked_alignment_tolerances);
+  if (input.size < baseSize ||
       input.version != CQP_CONTROL_SYSTEM_INPUT_VERSION)
     throw capi::AbiError("unsupported control-system input size or version");
   if (input.max_duration_cycles < -1)
@@ -88,6 +90,13 @@ ControlSystemInputs options(const cqp_control_system_input &input) {
         {row.id, row.fixed_ns, row.bytes_per_ns, row.feedback_ns,
          row.start_uncertainty_ns, row.slots, row.slot_bytes,
          (row.flags & CQP_CONTROL_PER_CONTROLLER_LINK) != 0, text(row.name)});
+  }
+  if (input.size >= sizeof(input)) {
+    auto alignment = input.unclocked_alignment_tolerances;
+    auto values = array(alignment.data, alignment.size, "alignment tolerances");
+    out.unclockedAlignmentTolerances.emplace();
+    if (!values.empty())
+      out.unclockedAlignmentTolerances->assign(values.begin(), values.end());
   }
   return out;
 }

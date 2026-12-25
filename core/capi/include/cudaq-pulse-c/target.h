@@ -83,6 +83,10 @@ typedef struct {
   size_t used_link_count;
   const cqp_control_link_input *links;
   size_t link_count;
+  /* Optional ABI 0.10 field. For an unclocked system, one nonnegative
+   * alignment tolerance in each controller's own cycles, in index order.
+   * An empty span disables the unclocked alignment check. */
+  cqp_span_i64 unclocked_alignment_tolerances;
 } cqp_control_system_input;
 
 /* Set size and version. The input carries derived scheduler facts, with

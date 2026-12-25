@@ -179,6 +179,24 @@ impl Module {
                 }
             })
             .collect::<Vec<_>>();
+        let control = target.export_control_system();
+        let unclocked_alignment_tolerances = control["controllers"]
+            .as_array()
+            .filter(|rows| {
+                control["reference_clock_ghz"].is_null()
+                    && rows.len() > 1
+                    && rows.len() == controllers.len()
+            })
+            .map(|rows| {
+                rows.iter()
+                    .map(|row| {
+                        row["limits"]["alignment_tolerance_cycles"]
+                            .as_i64()
+                            .unwrap_or(0)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         let options = sys::cqp_control_system_input {
             size: mem::size_of::<sys::cqp_control_system_input>(),
             version: sys::CQP_CONTROL_SYSTEM_INPUT_VERSION,
@@ -194,6 +212,10 @@ impl Module {
             used_link_count: used_links.len(),
             links: links.as_ptr(),
             link_count: links.len(),
+            unclocked_alignment_tolerances: sys::cqp_span_i64 {
+                data: unclocked_alignment_tolerances.as_ptr(),
+                size: unclocked_alignment_tolerances.len(),
+            },
         };
         // SAFETY: The module and option record are live. Every pointer in the
         // option record borrows a slice or string kept alive until the call ends.

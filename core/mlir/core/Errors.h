@@ -57,6 +57,11 @@ struct ProgramLimitError : Refused {
   using Refused::Refused;
 };
 
+/// A scheduled operation exceeds a controller's hardware limits.
+struct ControllerLimitError : Refused {
+  using Refused::Refused;
+};
+
 /// What a program asks that is not available yet.
 struct Unsupported : std::runtime_error {
   using std::runtime_error::runtime_error;

@@ -16,6 +16,9 @@ class ModuleOp;
 
 namespace cudaq_pulse {
 
+inline constexpr char kUnclockedAlignmentAttr[] =
+    "pulse.unclocked_alignment_tolerances";
+
 struct ControlLineInput {
   bool readout;
   int64_t qudit;
@@ -62,6 +65,7 @@ struct ControlSystemInputs {
   std::vector<ControlProgramLimitInput> programLimits;
   std::vector<int64_t> usedLinks;
   std::vector<ControlLinkInput> links;
+  std::optional<std::vector<int64_t>> unclockedAlignmentTolerances;
 };
 
 /// Apply derived scheduler facts using the Pulse and Classical attribute

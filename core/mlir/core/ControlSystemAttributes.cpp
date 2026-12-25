@@ -194,7 +194,7 @@ void applyControlSystemAttributes(mlir::ModuleOp module,
       (!std::isfinite(inputs.clockGHz) || inputs.clockGHz <= 0.0))
     throw std::invalid_argument("the control-system clock must be positive");
   mlir::Builder builder(module.getContext());
-  llvm::SmallVector<mlir::NamedAttribute, 3> entries;
+  llvm::SmallVector<mlir::NamedAttribute, 4> entries;
   if (!inputs.usedLinks.empty())
     entries.push_back(builder.getNamedAttr("classical.links",
                                            classicalLinks(builder, inputs)));
@@ -204,7 +204,18 @@ void applyControlSystemAttributes(mlir::ModuleOp module,
   if (hasPulse)
     entries.push_back(builder.getNamedAttr("pulse.control_system",
                                            pulseControlSystem(module, inputs)));
+  const auto &tolerances = inputs.unclockedAlignmentTolerances;
+  if (tolerances && !tolerances->empty()) {
+    if (tolerances->size() < 2 ||
+        tolerances->size() != inputs.controllers.size() ||
+        llvm::any_of(*tolerances, [](int64_t cycles) { return cycles < 0; }))
+      throw std::invalid_argument("invalid unclocked alignment tolerances");
+    entries.push_back(builder.getNamedAttr(
+        kUnclockedAlignmentAttr, builder.getDenseI64ArrayAttr(*tolerances)));
+  }
   mergeModuleAttributes(module, builder.getDictionaryAttr(entries));
+  if (tolerances && tolerances->empty())
+    module->removeAttr(kUnclockedAlignmentAttr);
 }
 
 } // namespace cudaq_pulse

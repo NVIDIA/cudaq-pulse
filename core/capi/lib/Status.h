@@ -45,6 +45,9 @@ cqp_status protect(F &&call) noexcept {
                     CQP_CODE_WRONG_ARGUMENT);
   } catch (const ProgramLimitError &error) {
     return setError(CQP_ERR_COMPILATION, error.what(), CQP_CODE_LIMIT_EXCEEDED);
+  } catch (const ControllerLimitError &error) {
+    return setError(CQP_ERR_CONTROLLER_LIMIT, error.what(),
+                    CQP_CODE_LIMIT_EXCEEDED);
   } catch (const KernelRefused &error) {
     return setError(CQP_ERR_COMPILATION, error.what());
   } catch (const Refused &error) {

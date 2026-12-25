@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "Module.h"
+#include "ControlSystemAttributes.h"
+#include "ControllerDetail.h"
 #include "Diagnostics.h"
+#include "Errors.h"
 #include "Packed.h"
 #include "PassPipeline.h"
 #include "cudaq-pulse/Transforms/Passes.h"
@@ -37,6 +40,8 @@
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
 
+#include <algorithm>
+#include <map>
 #include <stdexcept>
 
 namespace cudaq_pulse {
@@ -105,10 +110,113 @@ std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer) {
   return bytes;
 }
 
+namespace {
+
+void checkUnclockedAlignment(mlir::ModuleOp module) {
+  auto tolerances =
+      module->getAttrOfType<mlir::DenseI64ArrayAttr>(kUnclockedAlignmentAttr);
+  if (!tolerances)
+    return;
+  auto system = module->getAttrOfType<pulse::ControlSystemAttr>(
+      pulse::kControlSystemAttr);
+  if (!system || system.getControllers().size() != tolerances.size())
+    throw InvalidValue(
+        "unclocked alignment needs one tolerance per controller");
+  auto controllers = system.getControllers();
+  auto limits = tolerances.asArrayRef();
+  if (llvm::none_of(llvm::enumerate(controllers), [&](auto indexed) {
+        auto [index, controller] = indexed;
+        return controller.getStartUncertaintyCycles() > limits[index];
+      }))
+    return;
+
+  std::map<std::pair<std::string, int64_t>, int64_t> owner;
+  for (auto line : system.getLines()) {
+    const char *role =
+        line.getKind() == pulse::LineKind::Drive ? "drive" : "readout";
+    for (int64_t qudit : line.getQudits())
+      owner.emplace(std::pair{role, qudit}, line.getController());
+  }
+  const auto detail = readControllerDetail(module, {});
+  std::vector<int64_t> owners;
+  for (const auto &line : detail.lines) {
+    auto found = owner.find({std::get<0>(line), std::get<1>(line)});
+    owners.push_back(found == owner.end() ? -1 : found->second);
+  }
+
+  using Event = ControllerDetailEvent;
+  std::vector<std::vector<const Event *>> played(owners.size());
+  for (const Event &event : detail.events)
+    if (event.start && event.line >= 0 &&
+        (event.kind == "drive" || event.kind == "readout"))
+      played.at(event.line).push_back(&event);
+  for (auto &pulses : played)
+    std::stable_sort(
+        pulses.begin(), pulses.end(),
+        [](const Event *a, const Event *b) { return *a->start < *b->start; });
+
+  // A sync needs a shared start only when pulses follow it on at least
+  // two controllers. Use the first scheduled pulse on each joined line.
+  for (const Event &sync : detail.events) {
+    if (sync.kind != "sync" || !sync.start)
+      continue;
+    std::map<int64_t, llvm::SmallVector<const Event *, 2>> paired;
+    for (int64_t line : sync.joined) {
+      if (line < 0 || owners.at(line) < 0)
+        continue;
+      const auto &pulses = played[line];
+      auto first = std::lower_bound(pulses.begin(), pulses.end(), *sync.start,
+                                    [](const Event *pulse, int64_t start) {
+                                      return *pulse->start < start;
+                                    });
+      if (first != pulses.end())
+        paired[owners[line]].push_back(*first);
+    }
+    if (paired.size() < 2)
+      continue;
+
+    for (const auto &[index, pulses] : paired) {
+      int64_t uncertainty = controllers[index].getStartUncertaintyCycles();
+      if (uncertainty <= limits[index])
+        continue;
+      std::string message;
+      llvm::raw_string_ostream out(message);
+      out << "controllers[" << index << "]: the sync at " << *sync.start
+          << " lines up ";
+      llvm::interleaveComma(pulses, out, [&](const Event *pulse) {
+        out << "the " << pulse->kind << " on line " << pulse->line;
+      });
+      out << " with the pulses of ";
+      bool first = true;
+      for (const auto &peer : paired) {
+        if (peer.first == index)
+          continue;
+        if (!first)
+          out << ", ";
+        first = false;
+        out << "controllers[" << peer.first << "]";
+      }
+      out << ", but they land within " << uncertainty
+          << " of its cycles of where they are meant to (";
+      if (uncertainty > 1)
+        out << uncertainty - 1 << " of clock_skew_cycles, ";
+      out << "1 without a shared reference_clock_ghz), more than its "
+          << "alignment_tolerance_cycles of " << limits[index]
+          << "; share a reference_clock_ghz between them, or raise its "
+          << "alignment_tolerance_cycles to " << uncertainty;
+      throw ControllerLimitError(message);
+    }
+  }
+}
+
+} // namespace
+
 void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency) {
   DiagnosticCollector diagnostics(module.getContext());
-  if (mlir::succeeded(pulse::checkScheduledLimits(module, readoutLatency)))
+  if (mlir::succeeded(pulse::checkScheduledLimits(module, readoutLatency))) {
+    checkUnclockedAlignment(module);
     return;
+  }
   try {
     diagnostics.fail("pulse scheduling failed");
   } catch (const std::runtime_error &error) {

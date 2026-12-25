@@ -148,6 +148,85 @@ static void check_simulation_stops(void) {
   cqp_buffer_free(expectations.storage);
 }
 
+static void check_unclocked_alignment(void) {
+  const char ir[] =
+      "module attributes {pulse.qudit_count = 1 : i64} {"
+      "  func.func @main() {"
+      "    %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit"
+      "    %d, %td = pulse.get_drive_line %q {frequency_hz = 5.0e9 : f64} : "
+      "      (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)"
+      "    %r, %tr = pulse.get_readout_line %q {frequency_hz = 7.0e9 : f64} : "
+      "      (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)"
+      "    %sync:2 = pulse.sync %d, %r : !pulse.drive_line, !pulse.readout_line"
+      "      -> !pulse.drive_line, !pulse.readout_line"
+      "    %duration = arith.constant 20 : i64"
+      "    %amp = arith.constant 5.0e-2 : f64"
+      "    %zero = arith.constant 0.0 : f64"
+      "    %wave = pulse.square %duration, %amp, %zero : "
+      "      i64, f64, f64 -> !pulse.waveform"
+      "    %d2, %td2 = pulse.drive %sync#0, %wave, %td : "
+      "      !pulse.drive_line, !pulse.waveform, !pulse.tone -> "
+      "      !pulse.drive_line, !pulse.tone"
+      "    %r2, %tr2, %read = pulse.readout %sync#1, %wave, %tr, iq : "
+      "      !pulse.readout_line, !pulse.waveform, !pulse.tone -> "
+      "      !pulse.readout_line, !pulse.tone, !pulse.measurement"
+      "    return"
+      "  }"
+      "}";
+  cqp_module module = NULL;
+  assert(cqp_module_read(ir, sizeof(ir) - 1, NULL, &module) == CQP_OK);
+  const cqp_control_line_input lines[] = {
+      {.kind = CQP_CONTROL_LINE_DRIVE, .qudit = 0, .owner = 0},
+      {.kind = CQP_CONTROL_LINE_READOUT, .qudit = 0, .owner = 1},
+  };
+  const cqp_control_controller_input controller = {
+      .grid_cycles = 1,
+      .clock_ratio_numerator = 1,
+      .clock_ratio_denominator = 1,
+      .start_uncertainty_cycles = 1,
+  };
+  const cqp_control_controller_input controllers[] = {controller, controller};
+  const int64_t strict[] = {0, 0};
+  cqp_control_system_input facts = {
+      .size =
+          offsetof(cqp_control_system_input, unclocked_alignment_tolerances),
+      .version = CQP_CONTROL_SYSTEM_INPUT_VERSION,
+      .clock_ghz = 2.0,
+      .max_duration_cycles = -1,
+      .lines = lines,
+      .line_count = 2,
+      .controllers = controllers,
+      .controller_count = 2,
+      .unclocked_alignment_tolerances = {strict, 2},
+  };
+  assert(cqp_control_system_attributes(module, &facts) == CQP_OK);
+  cqp_schedule_options schedule = {.size = sizeof(schedule),
+                                   .policy = "alap",
+                                   .max_drives = 2,
+                                   .max_readouts = 2};
+  assert(cqp_module_schedule(module, &schedule) == CQP_OK);
+  // A caller with the older input size has no alignment policy.
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+
+  facts.size = sizeof(facts);
+  assert(cqp_control_system_attributes(module, &facts) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) ==
+         CQP_ERR_CONTROLLER_LIMIT);
+  assert(cqp_last_error()->code == CQP_CODE_LIMIT_EXCEEDED);
+  assert(strstr(cqp_last_error()->message, "the sync at 0") != NULL);
+  assert(strstr(cqp_last_error()->message, "reference_clock_ghz") != NULL);
+  assert(strstr(cqp_last_error()->message, "alignment_tolerance_cycles to 1") !=
+         NULL);
+  const int64_t tolerant[] = {1, 1};
+  facts.unclocked_alignment_tolerances = (cqp_span_i64){tolerant, 2};
+  assert(cqp_control_system_attributes(module, &facts) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+  facts.unclocked_alignment_tolerances = (cqp_span_i64){0};
+  assert(cqp_control_system_attributes(module, &facts) == CQP_OK);
+  assert(cqp_module_check_program_limits(module, 0) == CQP_OK);
+  cqp_module_free(module);
+}
+
 static void check_loaded_arguments(void) {
   const char input[] = "module attributes {pulse.param_names = [\"alpha\", "
                        "\"width\", \"shape\"]} { "
@@ -233,6 +312,7 @@ static void check_wire(void) {
 int main(void) {
   check_modules();
   check_simulation_stops();
+  check_unclocked_alignment();
   check_loaded_arguments();
   check_wire();
   puts("Module and classical wire checks passed");
