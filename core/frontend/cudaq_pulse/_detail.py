@@ -313,6 +313,15 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
     if leaves:
         exits = [point for point in lowered.timing.breaks if point.cause == "loop_exit"]
         events = _left_in_first_round(events, exits, left, float(program["clock_ghz"]))
+        if controller is not None:
+            # A loop of another controller's lines does not move this one's:
+            # its leave points are that controller's.
+            own = {line["line"] for line in program["lines"]}
+            events = [
+                event
+                for event in events
+                if not isinstance(event, Leave) or own.intersection(event.lines)
+            ]
     return Detail(
         float(program["clock_ghz"]), tuple(program["lines"]), tuple(events), tuple(acquisitions)
     )
@@ -422,6 +431,9 @@ class _Ways:
         self.states: dict[int, list[dict[int, tuple[Any, ...]]]] = {}
         # Per (loop number, tone): its loops and its value on each way out.
         self.known: dict[tuple[int, int], tuple[tuple[int, ...], _Values] | None] = {}
+        # Per (loop number, tone, state): a pulse's tone on each way out, so
+        # that pulses alike after the loops pass through a table once.
+        self.passed: dict[tuple[Any, ...], tuple[tuple[int, ...], _Values]] = {}
 
     def loop(self, number: int, first: int, leaves: list[int]) -> None:
         records = [self.found[index] for index in leaves]
@@ -471,7 +483,12 @@ class _Ways:
         found = self.tone(latest, tone)
         if found is None:
             return replace(event, frequency_hz=None, phase_rad=None)
-        loops, values = self._through(found, (event.frequency_hz, event.phase_rad, how, cycles))
+        state = (event.frequency_hz, event.phase_rad, how, cycles)
+        key = (latest, tone, *state)
+        passed = self.passed.get(key)
+        if passed is None:
+            passed = self.passed[key] = self._through(found, state)
+        loops, values = passed
         if not loops:
             return event
         leaves = tuple(self.first[n] for n in loops)
@@ -482,7 +499,7 @@ class _Ways:
             return replace(event, tone_leaves=leaves, tone_steps_rad=steps)
         if len(values) > _MOST_WAYS:
             self._too_many()
-        return replace(event, tone_leaves=leaves, tone_paths=values)
+        return replace(event, tone_leaves=leaves, tone_paths=dict(values))
 
     def _rounds(self, loops: tuple[int, ...]) -> list[int]:
         return [len(self.states[n]) - 1 for n in loops]
@@ -494,8 +511,13 @@ class _Ways:
         loops before it are left in their first rounds, on each way out of
         the loops of *found*: a tone after them on each of theirs."""
         loops, values = found
+        frequency, phase, how, cycles = state
+        if not how & (_FOLLOWS_FREQUENCY | _FOLLOWS_PHASE | _FOLLOWS_MIXED) and (
+            phase is None or cycles == 0
+        ):
+            # Set anew since the loops: the same on every way out.
+            return (), {(): (frequency, phase)}
         if isinstance(values, _Stepped):
-            frequency, phase, how, _ = state
             if not how & _FOLLOWS_MIXED:
                 # The frequency is the same on every way out, so only the
                 # phase it follows moves.
