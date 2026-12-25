@@ -1027,6 +1027,12 @@ public:
             }
           }
         }
+      } else if (depth && retimes(change) &&
+                 (time = nextPulse(change->getResult(0), depth))) {
+        // One that retimes, whose next pulse is in a loop inside: made
+        // there, as with that loop written out. At the start of each round,
+        // its tone would play with another phase there.
+        source = change;
       } else {
         time = Time{};
         unanchored = true;
@@ -3723,9 +3729,14 @@ private:
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
       trips.push_back(pulse::constantTripCount(loop));
     std::optional<Time> at;
+    // Whether a tone or line is followed through its loop's rounds, or the
+    // change is met again, and the times found are of other periods: there
+    // the rounds are not followed far enough to know.
+    bool followed = again, otherPeriods = false;
     // The later of what is found and `time`, in every round, where one is.
     auto take = [&](Time time) {
       time.periods.resize(depth, 0);
+      otherPeriods = otherPeriods || (at && at->periods != time.periods);
       if (!at || notBeforeIn(time, *at, trips))
         at = std::move(time);
       else if (!notBeforeIn(*at, time, trips))
@@ -3739,8 +3750,8 @@ private:
     if (!again && (!placing || beforeChanges(tone) !=
                                    beforeChanges(placing->getOperand(0)))) {
       std::optional<Time> free = freeAt(tone);
-      if (!free)
-        free = carriedAlike(tone, depth);
+      if (!free && (free = carriedAlike(tone, depth)))
+        followed = true;
       if (!free)
         return std::nullopt;
       take(*free);
@@ -3748,8 +3759,8 @@ private:
     mlir::Value line = linesAt ? linesAt->at(change) : mlir::Value();
     if (line) {
       std::optional<Time> reached = freeAt(line);
-      if (!reached)
-        reached = carriedAlike(line, depth);
+      if (!reached && (reached = carriedAlike(line, depth)))
+        followed = true;
       if (!reached)
         return std::nullopt;
       take(*reached);
@@ -3761,6 +3772,8 @@ private:
         return std::nullopt;
       take(*known);
     }
+    if (followed && otherPeriods)
+      return std::nullopt;
     return at;
   }
 
