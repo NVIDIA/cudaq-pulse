@@ -1485,13 +1485,13 @@ public:
                             ? std::optional<int64_t>(word.getSExtValue())
                             : std::nullopt);
       }
-      out.emplace_back(
+      out.push_back(LoadedSubmission{
           submit.getCallee().str(), pulse::durationCycles(submit).value_or(-1),
           needed ? needed.getInt() : int64_t(-1), std::move(words),
           !llvm::all_of(submit.getFuture().getUsers(),
                         [](mlir::Operation *user) {
                           return mlir::isa<classical::WaitOp>(user);
-                        }));
+                        })});
     });
     return out;
   }
@@ -1516,7 +1516,7 @@ public:
     std::vector<LoadedCallable> out;
     for (mlir::Operation &op : *source.getBody())
       if (auto fn = mlir::dyn_cast<classical::CallableOp>(op))
-        out.emplace_back(
+        out.push_back(LoadedCallable{
             fn.getSymName().str(), static_cast<int64_t>(fn.getDispatchKey()),
             static_cast<int64_t>(fn.getDevice()), strings(fn.getArgs()),
             strings(fn.getResults()),
@@ -1524,7 +1524,7 @@ public:
                                   fn.getLatencyNominalNs().convertToDouble(),
                                   fn.getLatencyMaxNs().convertToDouble()},
             fn.getMode().str(), fn.getSubmit().str(), number(fn.getTimeoutNs()),
-            number(fn.getDeadlineNs()), number(fn.getReactionDeadlineNs()));
+            number(fn.getDeadlineNs()), number(fn.getReactionDeadlineNs())});
     return out;
   }
 
