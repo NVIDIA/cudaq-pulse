@@ -413,7 +413,8 @@ when each pulse is driven:
              rydberg = result.level_populations(qudit)[1]
              print(f"{label} Rydberg: {rydberg:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-neutral-atoms.rs
+         :region: rydberg
 
       .. code-block:: text
          :class: output

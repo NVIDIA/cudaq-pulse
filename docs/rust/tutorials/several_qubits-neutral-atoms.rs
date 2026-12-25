@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use cudaq_pulse::{KernelBuilder, NS, Target, US};
+use std::f64::consts::TAU;
+
+use cudaq_pulse::{
+    KernelBuilder, NS, Target, US, simulation::CpuProgramOptions, system::ResidualZZ,
+};
 
 #[path = "support/several_qubits.rs"]
 mod support;
@@ -26,6 +30,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let program = compile(&target, &flip_all, "alap", &[])?;
     print_drive_schedule(&program.events(10_000)?);
     // [/docs:schedule]
+
+    // [docs:rydberg]
+    docs_snippets::region("rydberg"); // docs:hide
+    let c6_hz_um6 = 862.69e9;
+    let pairs: [([i64; 2], f64); 3] = [([0, 1], 20.0), ([1, 2], 20.0), ([0, 2], 40.0)];
+    let interactions = pairs.map(|(qudits, distance)| ResidualZZ {
+        qudits,
+        levels: Some([1, 1]),
+        rate_hz: c6_hz_um6 / distance.powi(6),
+    });
+    let result = program.propagate_cpu(&CpuProgramOptions {
+        modes: &data,
+        level_counts: &[2; 3],
+        drive_scale_rad_per_ns: &[TAU * 2.0e-3; 3],
+        t1_ns: &[150_000.0; 3],
+        t2_ns: &[4_000.0; 3],
+        residual_zz: &interactions,
+        steps: 1000,
+        ..Default::default()
+    })?;
+    for mode in 0..data.len() {
+        let rydberg: f64 = (0..result.dimension())
+            .filter(|basis| basis & (1 << mode) != 0)
+            .filter_map(|basis| result.probability(basis))
+            .sum();
+        println!("A{} Rydberg: {rydberg:.3}", mode + 1);
+    }
+    // [/docs:rydberg]
 
     // [docs:sync]
     docs_snippets::region("sync"); // docs:hide

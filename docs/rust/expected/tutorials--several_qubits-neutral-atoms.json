@@ -9,6 +9,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "rydberg": {
+      "abridged": false,
+      "gpu": false,
+      "output": "A1 Rydberg: 0.984\nA2 Rydberg: 0.984\nA3 Rydberg: 0.984"
+    },
     "schedule": {
       "abridged": false,
       "gpu": false,
