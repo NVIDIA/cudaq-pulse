@@ -10094,25 +10094,14 @@ public:
                       const std::string &then = {}) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     changed();
-    auto merge = [&](const std::string &text) {
-      auto attr = ContextStore::parsed(ctx_.get(), text);
-      auto entries = mlir::dyn_cast_or_null<mlir::DictionaryAttr>(attr);
-      if (!entries)
-        throw std::invalid_argument("expected an MLIR dictionary attribute");
-      // An attribute is uniqued: one the module holds already is not set
-      // again, which would rebuild the module's attributes for nothing (a
-      // simulation writes every attribute it may write at each interval).
-      mlir::Operation *op = module_->getOperation();
-      for (mlir::NamedAttribute entry : entries)
-        if (op->getAttr(entry.getName()) != entry.getValue())
-          op->setAttr(entry.getName(), entry.getValue());
-    };
     // The attributes change: whether the module says it holds a coupling
     // line is asked of it again by the next walk.
     __atomic_store_n(&saysCouplingLines_, -1, __ATOMIC_RELAXED);
-    merge(dictionary);
+    cudaq_pulse::mergeModuleAttributes(
+        *module_, ContextStore::parsed(ctx_.get(), dictionary));
     if (!then.empty())
-      merge(then);
+      cudaq_pulse::mergeModuleAttributes(
+          *module_, ContextStore::parsed(ctx_.get(), then));
   }
 
   std::vector<std::string> param_names() {

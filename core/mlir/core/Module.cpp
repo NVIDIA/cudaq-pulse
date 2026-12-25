@@ -10,6 +10,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Pass/PassManager.h"
@@ -80,6 +81,16 @@ bool runLowerSelectsPass(mlir::PassManager &pm, mlir::ModuleOp module,
   });
   runsAtRuntime = kept || runTime;
   return kept;
+}
+
+void mergeModuleAttributes(mlir::ModuleOp module, mlir::Attribute attribute) {
+  auto entries = mlir::dyn_cast_or_null<mlir::DictionaryAttr>(attribute);
+  if (!entries)
+    throw std::invalid_argument("expected an MLIR dictionary attribute");
+  // An attribute is uniqued. Values the module already holds require no write.
+  for (mlir::NamedAttribute entry : entries)
+    if (module->getAttr(entry.getName()) != entry.getValue())
+      module->setAttr(entry.getName(), entry.getValue());
 }
 
 } // namespace cudaq_pulse

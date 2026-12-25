@@ -12,6 +12,7 @@ class ArrayRef;
 }
 
 namespace mlir {
+class Attribute;
 class ModuleOp;
 class PassManager;
 } // namespace mlir
@@ -35,6 +36,9 @@ void addLowerSelectsPass(mlir::PassManager &pm,
 /// values or changes tone state at run time.
 bool runLowerSelectsPass(mlir::PassManager &pm, mlir::ModuleOp module,
                          bool &runsAtRuntime);
+
+/// Merge a parsed dictionary attribute into the module or reject it.
+void mergeModuleAttributes(mlir::ModuleOp module, mlir::Attribute attribute);
 
 } // namespace cudaq_pulse
 
