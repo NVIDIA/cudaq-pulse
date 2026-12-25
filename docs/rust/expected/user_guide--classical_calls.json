@@ -24,10 +24,20 @@
       "gpu": false,
       "print_comments": []
     },
+    "parameter_store": {
+      "abridged": false,
+      "gpu": false,
+      "output": "wait: 2000 ns\nwait: 3000 ns"
+    },
     "simulate_timeout": {
       "abridged": false,
       "gpu": false,
       "output": "[0] 0.416667 Some(false)\n[0] 0.083333 None\n[1] 0.416667 Some(true)\n[1] 0.083333 None"
+    },
+    "t1_estimator": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0 6000.0 3000.0"
     },
     "variable_signature": {
       "gpu": false,

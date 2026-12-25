@@ -683,6 +683,13 @@ function's arguments are numbers, so in its body they are taken as they are.
        alpha, beta = cal.t1_update(alpha, beta, bool(survived[0]), wait_ns)
        return alpha, beta, min(max(cal.t1_wait(alpha, beta), 100), 10000)
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: t1_estimator
+
+.. rust-output::
+
+   2.0 6000.0 3000.0
+
 **The converged pattern.** A kernel's trip counts are fixed when it
 compiles. To stop early, the estimator carries a converged flag in its state,
 keeps answering with its final point once converged, and the kernel gates its
@@ -738,6 +745,14 @@ when it is known.
        scheduled = compiled.lower(q, amplitude)  # no compiling after the first
        ...
        store.set("wait_ns", next_wait, iteration=i)
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: parameter_store
+
+.. rust-output::
+
+   wait: 2000 ns
+   wait: 3000 ns
 
 **A drifting quantum system.** A ``Drift``
 (``cudaq_pulse.quantum_systems.drift``) is a function from time to quantum

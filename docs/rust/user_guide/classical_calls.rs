@@ -5,7 +5,12 @@ use std::f64::consts::FRAC_1_SQRT_2;
 
 use cudaq_pulse::{
     BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, IrLevel, Kernel, KernelBuilder, NS, compile,
+    CompileOptions, IrLevel, Kernel, KernelBuilder, NS,
+    classical::{
+        calibration::{t1_update, t1_wait},
+        calibration_loop::ParameterStore,
+    },
+    compile,
     simulation::{
         BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, SimOptions, simulate,
     },
@@ -343,5 +348,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .mlir(IrLevel::Pulse)?
             .contains("pulse.variable_wait")
     );
+
+    let controller = links
+        .iter()
+        .position(|link| link["name"] == "controller")
+        .ok_or("no controller link")?;
+    let controller = u32::try_from(controller)?;
+    // [docs:t1_estimator]
+    docs_snippets::region("t1_estimator"); // docs:hide
+    let mut t1 = ClassicalFunction::new("t1_estimator", 200.0);
+    t1.link = controller;
+    t1.args = vec![
+        ClassicalType::Bits(1),
+        ClassicalType::F64,
+        ClassicalType::F64,
+        ClassicalType::F64,
+    ];
+    t1.results = vec![ClassicalType::F64; 3];
+    declarations.declare_classical(&t1)?;
+    let estimate_t1 = |survived, alpha, beta, wait_ns| {
+        let (alpha, beta) = t1_update(alpha, beta, survived, wait_ns)?;
+        let next_wait = t1_wait(alpha, beta, 1.0).clamp(100.0, 10_000.0);
+        Ok::<_, cudaq_pulse::classical::calibration::CalibrationError>([alpha, beta, next_wait])
+    };
+    let [alpha, beta, wait] = estimate_t1(true, 2.0, 4000.0, 2000.0)?;
+    println!("{alpha:.1} {beta:.1} {wait:.1}");
+    // [/docs:t1_estimator]
+
+    // [docs:parameter_store]
+    docs_snippets::region("parameter_store"); // docs:hide
+    let mut store = ParameterStore::new([("wait_ns", 2000.0)])?;
+    let reader = store.reader("wait_ns", controller, 20.0, Some([0.0, 20_000.0]))?;
+    let shot = Kernel::new("read_a_wait", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        let mut submitted = builder.submit_classical(reader.function(), &[])?;
+        let reply = builder.wait_classical(&mut submitted, None)?;
+        let [ClassicalAnswer::Number(wait_ns)] = reply.answers.as_slice() else {
+            return Err(BuildError::InvalidInput("expected one wait duration"));
+        };
+        let clock = target.clock_ghz();
+        builder.variable_wait(&mut drive, wait_ns.clone() * clock, 0, Some(40_000))
+    })?;
+    let program = compile(&shot, &CompileOptions::default())?.lower(&[])?;
+    for (iteration, next_wait) in [3000.0, 1000.0].into_iter().enumerate() {
+        let handle = |_: &[Value]| {
+            reader
+                .answer(&store)
+                .map(|answer| vec![answer])
+                .map_err(|error| cudaq_pulse::Error::InvalidSimulationInput(error.to_string()))
+        };
+        let result = simulate(
+            &program,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    level_counts: &[2],
+                    ..Default::default()
+                },
+                handlers: &[ClassicalHandler {
+                    function: &reader.function().name,
+                    handle: &handle,
+                }],
+                ..Default::default()
+            },
+        )?;
+        let call = &result.branches[0].calls[0];
+        let [Value::F64(wait_ns)] = call.answer.as_slice() else {
+            return Err("expected one wait duration".into());
+        };
+        println!("wait: {:.0} ns", wait_ns[0]);
+        store.set("wait_ns", next_wait, Some(i64::try_from(iteration)?))?;
+    }
+    // [/docs:parameter_store]
     Ok(())
 }
