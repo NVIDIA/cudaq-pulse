@@ -2368,14 +2368,15 @@ def _build(
         if cause is None:
             raise
         raise cause from None
-    if plain and max_duration_cycles is None:
-        fine_delays = None
-        if links:
-            _set_classical_link_attributes(module, machine, links, target.clock_ghz)
-    else:
-        fine_delays = machine._clocked_module(
-            module, target, clocks, max_duration_cycles, links or ()
+    if plain and links:
+        module.set_attributes(machine.links_attribute(links))
+    fine_delays = (
+        None
+        if plain and max_duration_cycles is None
+        else machine._clocked_module(
+            module, target, clocks, max_duration_cycles, () if plain else links
         )
+    )
     metrics.ffi_ms = (time.perf_counter() - t0) * 1000
 
     t0 = time.perf_counter()
@@ -3048,20 +3049,6 @@ def _control_link_facts(
         )
         for index, link, uncertainty, name in rows
     ]
-
-
-def _set_classical_link_attributes(
-    module: Any, machine: _MachineModel, used: Sequence[int], program_ghz: float
-) -> None:
-    module.set_control_system_attributes(
-        program_ghz,
-        None,
-        (),
-        (),
-        (),
-        sorted(set(used)),
-        _control_link_facts(machine, used, program_ghz),
-    )
 
 
 # Methods of the model, so that the model of a control system with a
