@@ -4,6 +4,7 @@
 [package]
 name = "cudaq-pulse-sys"
 description = "Raw bindings to the CUDA-Q Pulse C API"
+links = "cudaq_pulse_c"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

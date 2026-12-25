@@ -2,3 +2,101 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Rust frontend for CUDA-Q Pulse.
+
+use std::{ffi::CStr, fmt};
+
+use cudaq_pulse_sys as sys;
+
+/// Major and minor version of the C ABI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AbiVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl fmt::Display for AbiVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+/// C ABI version expected by these bindings.
+pub const EXPECTED_ABI: AbiVersion = AbiVersion {
+    major: sys::CQP_ABI_MAJOR,
+    minor: sys::CQP_ABI_MINOR,
+};
+
+/// Errors returned by the Rust frontend.
+#[derive(Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The linked library and the checked-in bindings disagree on the ABI version.
+    AbiMismatch {
+        expected: AbiVersion,
+        found: AbiVersion,
+    },
+    /// The library returned a missing or invalid build stamp.
+    InvalidBuildStamp,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AbiMismatch { expected, found } => {
+                write!(f, "CUDA-Q Pulse requires C ABI {expected}, found {found}")
+            }
+            Self::InvalidBuildStamp => f.write_str("invalid CUDA-Q Pulse build stamp"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Returns the C ABI version reported by the linked library.
+pub fn abi_version() -> AbiVersion {
+    // SAFETY: This version query takes no inputs and is stable across ABI versions.
+    let encoded = unsafe { sys::cqp_abi_version() };
+    AbiVersion {
+        major: encoded >> 16,
+        minor: encoded & 0xffff,
+    }
+}
+
+/// Verifies that the linked library satisfies this crate's ABI requirements.
+pub fn check_abi() -> Result<(), Error> {
+    let found = abi_version();
+    if found == EXPECTED_ABI {
+        Ok(())
+    } else {
+        Err(Error::AbiMismatch {
+            expected: EXPECTED_ABI,
+            found,
+        })
+    }
+}
+
+/// Returns the native compiler's build stamp after verifying the ABI.
+pub fn build_stamp() -> Result<&'static str, Error> {
+    check_abi()?;
+    // SAFETY: The ABI has been verified and this function takes no inputs.
+    let ptr = unsafe { sys::cqp_build_stamp() };
+    if ptr.is_null() {
+        return Err(Error::InvalidBuildStamp);
+    }
+    // SAFETY: The C API returns a static NUL-terminated string.
+    unsafe { CStr::from_ptr(ptr) }
+        .to_str()
+        .map_err(|_| Error::InvalidBuildStamp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linked_library_reports_its_version_and_stamp() {
+        assert_eq!(abi_version(), EXPECTED_ABI);
+        check_abi().unwrap();
+        assert!(!build_stamp().unwrap().is_empty());
+    }
+}
