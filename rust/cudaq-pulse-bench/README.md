@@ -5,7 +5,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Rust performance twins
 
-The harness exercises cached bind, a new bind value, and wait
+The lowering harness exercises cached bind, a new bind value, and wait
 specialization. It compiles one wait kernel per setup and warms the same
 range of arguments as the Python cases. The benchmark times the full batch
 of repetitions, including the schedule read for specialization. The Python
@@ -15,6 +15,10 @@ the live registry. The Rust tests check the same sizes and the cache behavior.
 The two controller /2 cases export the 64-round feedback program and the
 16-round feedback program sampled at twice its clock. The Rust shape check
 compares every byte with the Python writer, including the sample data.
+
+The amplitude cases specialize and print Pulse MLIR for a new amplitude,
+with the second case alternating between two lengths. The shape checks
+compare the printed size and the resulting controller program with Python.
 
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix. Include that prefix’s `lib/` in the loader search

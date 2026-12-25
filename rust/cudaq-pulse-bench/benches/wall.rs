@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use cudaq_pulse_bench::{Case, ControllerExportCase, Prepared, PreparedControllerExport};
+use cudaq_pulse_bench::{
+    Case, ControllerExportCase, Prepared, PreparedControllerExport, PreparedSpecialization,
+    SpecializationCase,
+};
 use divan::{Bencher, counter::ItemsCount};
 
 fn main() {
@@ -21,5 +24,13 @@ fn controller_export(bencher: Bencher, case: ControllerExportCase) {
     bencher
         .counter(ItemsCount::new(case.repetitions()))
         .with_inputs(|| PreparedControllerExport::new(case))
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(args = [SpecializationCase::Amplitude, SpecializationCase::LengthAndAmplitude], sample_size = 1)]
+fn specialize(bencher: Bencher, case: SpecializationCase) {
+    bencher
+        .counter(ItemsCount::new(case.repetitions()))
+        .with_inputs(|| PreparedSpecialization::new(case))
         .bench_local_refs(|prepared| prepared.run());
 }

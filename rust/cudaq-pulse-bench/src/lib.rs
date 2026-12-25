@@ -9,8 +9,10 @@ use cudaq_pulse::{
 use std::hint::black_box;
 
 mod controller;
+mod specialization;
 
 pub use controller::{ControllerExportCase, PreparedControllerExport};
+pub use specialization::{PreparedSpecialization, SpecializationCase};
 
 // Exported from benchmarks/perf_gate/cases.py's _DEVICE by cudaq_pulse._target.
 const TARGET: &str = include_str!("../fixtures/target.json");

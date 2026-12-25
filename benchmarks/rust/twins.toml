@@ -109,13 +109,13 @@ note = "Hosted Callgrind run 51848413234 measured wait specialization with the P
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can specialize an amplitude and print the resulting Pulse MLIR."
+note = "The Rust harness matches the Python case's Pulse MLIR size and controller bytes at the first amplitude. Hosted instruction counts are pending."
 
 [twins.specialize_length_and_amplitude]
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "Rust can specialize alternating lengths and new amplitudes. The timed-cache work must be measured on these inputs."
+note = "The Rust harness matches Python's Pulse MLIR sizes and controller bytes for both alternating lengths. Hosted instruction counts are pending."
 
 [twins.submit]
 status = "pending"
@@ -244,13 +244,15 @@ capability = "partial"
 note = "Rust can replace validated MLIR definitions on an inline system. Replacing the registered system's definitions directly from kernels needs M12."
 
 [twins.export_to_controller_v2]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches all 41,043 Python bytes for the 64-round feedback export. Hosted instruction counts are pending."
+rust_case = "export_to_controller_v2"
+note = "Hosted Callgrind run 51850042296 measured the 64-round feedback export and verified all 41,043 Python bytes."
 
 [twins.export_to_controller_v2_sampled]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches all 12,954 Python bytes for the 16-round sampled feedback export. Hosted instruction counts are pending."
+rust_case = "export_to_controller_v2_sampled"
+note = "Hosted Callgrind run 51850042296 measured the sampled 16-round feedback export and verified all 12,954 Python bytes."

@@ -11,6 +11,12 @@ SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. Al
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = "rust/cudaq-pulse-bench/fixtures/*.json"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
 path = ["docs/_extra/*.html", "docs/_extra/*.xml", "docs/_extra/llms.txt", "docs/_static/cudaq-pulse-card.png"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."

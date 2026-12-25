@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use cudaq_pulse_bench::{Case, ControllerExportCase, Prepared, PreparedControllerExport};
+use cudaq_pulse_bench::{
+    Case, ControllerExportCase, Prepared, PreparedControllerExport, PreparedSpecialization,
+    SpecializationCase,
+};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
 
@@ -32,9 +35,21 @@ fn controller_export(prepared: PreparedControllerExport) -> PreparedControllerEx
 library_benchmark_group!(name = controller; benchmarks = controller_export);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedSpecialization::new)]
+#[bench::specialize_amplitude(args = (SpecializationCase::Amplitude,))]
+#[bench::specialize_length_and_amplitude(args = (SpecializationCase::LengthAndAmplitude,))]
+fn specialize(prepared: PreparedSpecialization) -> PreparedSpecialization {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = specialization; benchmarks = specialize);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering, controller
+    library_benchmark_groups = lowering, controller, specialization
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

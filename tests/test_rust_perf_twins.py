@@ -35,16 +35,25 @@ def test_the_rust_lowering_fixtures_match_the_python_performance_gate():
 
     from benchmarks.perf_gate import cases
 
-    names = {"bind_cached", "bind_new_value", "specialize_wait"}
+    mlir_cases = {"specialize_amplitude", "specialize_length_and_amplitude"}
+    names = {"bind_cached", "bind_new_value", "specialize_wait"} | mlir_cases
     expected = json.loads((FIXTURES / "lowering.json").read_bytes())
     assert set(expected) == names
     assert (FIXTURES / "target.json").read_bytes() == canonical_bytes(export(cases._DEVICE))
-    observed = {}
+    observed = set()
     for case in cases.CASES:
-        if case.name in names:
-            assert case.sizes is not None
-            observed[case.name] = {"repetitions": case.reps, "sizes": case.sizes(case.setup()(0))}
-    assert observed == expected
+        if case.name not in names:
+            continue
+        row = expected[case.name]
+        assert case.sizes is not None
+        operation = case.setup()
+        result = operation(0)
+        assert case.reps == row["repetitions"]
+        assert case.sizes(result) == row["sizes"]
+        if case.name in mlir_cases:
+            assert row["mlir"] == [result, *(operation(i) for i in range(1, len(row["mlir"])))]
+        observed.add(case.name)
+    assert observed == names
 
 
 def test_the_rust_controller_exports_match_the_python_performance_gate():
