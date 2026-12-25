@@ -3,10 +3,10 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use super::{Error, Measurement, Sampler, Signal, SimulationResult, invalid};
+use super::{Error, Sampler, Signal, SimulationResult, invalid};
 
-mod ladder;
-pub(super) use ladder::Ladder;
+mod population;
+use population::PopulationRelaxation;
 
 /// Reconstruct a qudit's state history under scalar T1 and thermal excitation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -19,6 +19,27 @@ pub struct IqRelaxation {
     pub thermal_population: f64,
     /// Change level partway through the window when its inferred start and end
     /// levels differ. Otherwise, hold the inferred start level throughout.
+    pub during_window: bool,
+}
+
+/// Relaxation time for one directed transition between energy levels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IqTransition {
+    /// Source level.
+    pub from: usize,
+    /// Destination level.
+    pub to: usize,
+    /// Transition time constant in nanoseconds. Zero omits the transition.
+    pub t1_ns: f64,
+}
+
+/// Per-transition relaxation used to reconstruct IQ from simulated populations.
+#[derive(Clone, Copy, Debug)]
+pub struct IqTransitionRelaxation<'a> {
+    /// Directed transitions used by the simulation's collapse operators.
+    /// Only levels included in the simulated register participate.
+    pub transitions: &'a [IqTransition],
+    /// Draw changes between inferred starting and measured levels.
     pub during_window: bool,
 }
 
@@ -52,26 +73,81 @@ impl History {
     }
 }
 
-impl IqRelaxation {
+#[derive(PartialEq)]
+pub(super) enum PreparedRelaxation {
+    Pair {
+        settings: IqRelaxation,
+        duration: f64,
+    },
+    Population(PopulationRelaxation),
+}
+
+impl PreparedRelaxation {
+    pub(super) fn new(
+        scalar: Option<IqRelaxation>,
+        transitions: Option<IqTransitionRelaxation<'_>>,
+        levels: usize,
+        duration: f64,
+    ) -> Result<Option<Self>, Error> {
+        if let Some(transitions) = transitions {
+            if scalar.is_some() {
+                return Err(invalid("choose scalar or per-transition IQ relaxation"));
+            }
+            if !(duration.is_finite() && duration > 0.0) {
+                return Err(invalid(
+                    "IQ relaxation needs a positive finite window duration",
+                ));
+            }
+            return Ok(
+                PopulationRelaxation::with_transitions(transitions, levels, duration)?
+                    .map(Self::Population),
+            );
+        }
+        let Some(settings) = scalar else {
+            return Ok(None);
+        };
+        settings.validate(duration)?;
+        Ok(match levels {
+            0 | 1 => None,
+            2 => Some(Self::Pair { settings, duration }),
+            _ => Some(Self::Population(PopulationRelaxation::new(
+                settings, levels, duration,
+            )?)),
+        })
+    }
+
+    pub(super) fn starts(&self, end: usize, populations: &[f64]) -> Vec<f64> {
+        match self {
+            Self::Pair { .. } => Vec::new(),
+            Self::Population(model) => model.starts(end, populations),
+        }
+    }
+
+    pub(super) fn draw(
+        &self,
+        signal: &Signal,
+        end: usize,
+        excited_at_end: f64,
+        starts: &[f64],
+        random: &mut Sampler,
+    ) -> History {
+        match self {
+            Self::Pair { settings, duration } => {
+                settings.draw(signal, *duration, excited_at_end, end, random)
+            }
+            Self::Population(model) => model.draw(signal, end, starts, random),
+        }
+    }
+
     pub(super) fn histories(
         &self,
         result: &SimulationResult,
-        measurement: &Measurement,
         column: usize,
         signal: &Signal,
         levels: &[usize],
         seed: u64,
+        level_count: usize,
     ) -> Result<Vec<History>, Error> {
-        let duration = measurement.end_ns - measurement.start_ns;
-        let level_count = result
-            .qudits
-            .iter()
-            .zip(&result.dims)
-            .find(|(qudit, _)| **qudit == measurement.qudit)
-            .map(|(_, &count)| count)
-            .ok_or_else(|| invalid("the readout qudit has no level count"))?;
-        let ladder = self.ladder(level_count, duration)?;
-
         // Branch probabilities before projection at this readout, conditioned
         // on earlier reported and true outcomes. Later outcomes sum out.
         let mut populations = BTreeMap::new();
@@ -106,32 +182,23 @@ impl IqRelaxation {
                 .get(&key)
                 .filter(|p| p[end] > 0.0)
                 .ok_or_else(|| invalid("IQ shot has no corresponding measurement branch"))?;
-            let history = if let Some(model) = &ladder {
-                model.draw(signal, end, &model.starts(end, end_population), &mut random)
-            } else if level_count == 2 {
-                self.draw(
-                    signal,
-                    duration,
-                    end_population[1] / end_population.iter().sum::<f64>(),
-                    end,
-                    &mut random,
-                )
-            } else {
-                History::fixed(end)
-            };
+            let excited =
+                end_population.get(1).copied().unwrap_or(0.0) / end_population.iter().sum::<f64>();
+            let history = self.draw(
+                signal,
+                end,
+                excited,
+                &self.starts(end, end_population),
+                &mut random,
+            );
             histories.push(history);
         }
         Ok(histories)
     }
+}
 
-    pub(super) fn ladder(&self, levels: usize, duration: f64) -> Result<Option<Ladder>, Error> {
-        self.validate(duration)?;
-        (levels > 2)
-            .then(|| Ladder::new(*self, levels, duration))
-            .transpose()
-    }
-
-    pub(super) fn validate(&self, duration: f64) -> Result<(), Error> {
+impl IqRelaxation {
+    fn validate(&self, duration: f64) -> Result<(), Error> {
         if !(self.t1_ns.is_finite()
             && self.t1_ns > 0.0
             && (0.0..=1.0).contains(&self.thermal_population)
@@ -143,7 +210,7 @@ impl IqRelaxation {
         Ok(())
     }
 
-    pub(super) fn draw(
+    fn draw(
         &self,
         signal: &Signal,
         duration: f64,

@@ -6,8 +6,9 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, IrLevel, Kernel, NS, Param, Target, compile,
     simulation::{
-        Complex64, CpuProgramOptions, IqAmplifier, IqCallbackModel, IqReceiver, IqRelaxation,
-        IqResonator, ReadoutAssignment, SimOptions, simulate, simulate_sweep,
+        CollapseEntry, CollapseOperator, Complex64, CpuProgramOptions, IqAmplifier,
+        IqCallbackModel, IqReceiver, IqRelaxation, IqResonator, IqTransition,
+        IqTransitionRelaxation, ReadoutAssignment, SimOptions, simulate, simulate_sweep,
     },
 };
 use serde::Deserialize;
@@ -262,6 +263,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(relaxed.acceptance > 0.9);
     assert_eq!(trace.samples.len(), 1000);
     // [/docs:relaxing_qutrit_iq]
+
+    // [docs:transition_iq]
+    docs_snippets::region("transition_iq"); // docs:hide
+    let transition = IqTransition {
+        from: 2,
+        to: 0,
+        t1_ns: 100.0,
+    };
+    let collapse = CollapseOperator {
+        carrier: 0,
+        entries: &[CollapseEntry {
+            row: transition.to as i64,
+            column: transition.from as i64,
+            amplitude: transition.t1_ns.sqrt().recip(),
+        }],
+    };
+    let relaxation_model = IqCallbackModel {
+        receiver: IqReceiver {
+            transition_relaxation: Some(IqTransitionRelaxation {
+                transitions: &[transition],
+                during_window: true,
+            }),
+            ..model.receiver
+        },
+        ..model
+    };
+    let transition_result = simulate(
+        &scheduled,
+        &SimOptions {
+            program: CpuProgramOptions {
+                t1_ns: &[0.0],
+                t2_ns: &[0.0],
+                collapse_operators: &[collapse],
+                ..iq_options.program
+            },
+            initial_state_vector: Some(&[
+                Complex64::default(),
+                Complex64::default(),
+                Complex64::new(1.0, 0.0),
+            ]),
+            iq_callbacks: &[relaxation_model],
+            ..iq_options
+        },
+    )?;
+    let directly_relaxed = transition_result.postselect(|branch| branch.true_levels()[0] == 0)?;
+    assert!(directly_relaxed.acceptance > 0.98);
+    let trace = directly_relaxed
+        .iq_trace(0)?
+        .next()
+        .flatten()
+        .expect("readout trace");
+    assert_eq!(trace.samples.len(), 1000);
+    // [/docs:transition_iq]
 
     // [docs:amplified_iq]
     docs_snippets::region("amplified_iq"); // docs:hide

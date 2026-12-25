@@ -27,8 +27,8 @@ pub use ensemble::{
     simulate_sweep,
 };
 pub use iq::{
-    IqAmplifier, IqCallbackModel, IqReceiver, IqRelaxation, IqResonator, IqTrace, IqWindow,
-    ReadoutIq, SquareIq, SquareIqModel,
+    IqAmplifier, IqCallbackModel, IqReceiver, IqRelaxation, IqResonator, IqTrace, IqTransition,
+    IqTransitionRelaxation, IqWindow, ReadoutIq, SquareIq, SquareIqModel,
 };
 pub use qubit_gate::{QubitGateMetrics, qubit_gate_metrics};
 

@@ -667,6 +667,31 @@ measured level to examine the shots that relaxed to the ground level.
 .. rust-code:: user_guide/simulation.rs
    :region: relaxing_qutrit_iq
 
+The decay times can describe individual directed transitions. A qudit with
+only a ``|2>`` to ``|0>`` decay rings through one transition. In Rust, specify
+the same transition in the collapse operator and the IQ receiver model.
+
+.. code-block:: python
+   :class: fragment
+
+   direct = read_qs.physical_qudits[0].replace(t1_us={(2, 0): 0.1}, t2_star_us={})
+   direct_qs = read_qs.replace(qudits={0: direct})
+   result = pulse.simulate(
+       active_reset.lower(direct_qs.qudits[0]),
+       initial_state=[0.0, 0.0, 1.0],
+       levels=3,
+       shots_count=2000,
+       seed=11,
+       readout="model_with_decay",
+       iq=True,
+   )
+   directly_relaxed = result.postselect(lambda branch: branch.levels[0] == 0)
+   assert directly_relaxed.acceptance > 0.98
+   assert len(directly_relaxed.iq_trace(0)[0]) == 1000
+
+.. rust-code:: user_guide/simulation.rs
+   :region: transition_iq
+
 Receiver loss attenuates the signal before it reaches the first amplifier.
 The stages are listed in signal order, with each stage's power gain and
 input-referred noise temperature. The integrated point and trace are in the

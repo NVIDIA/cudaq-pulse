@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::ReadoutSignal;
 
 use super::{
-    Cavity, Complex64, Error, History, IqReceiver, IqRelaxation, IqResonator, Response, Sampler,
-    Signal, add, cycle_count, invalid, relaxation::Ladder, scale, vacuum,
+    Cavity, Complex64, Error, History, IqReceiver, IqResonator, Response, Sampler, Signal, add,
+    cycle_count, invalid, relaxation::PreparedRelaxation, scale, vacuum,
 };
 
 /// Dispersive IQ model for one carrier in simulation results and callbacks.
@@ -31,9 +31,7 @@ pub(in crate::simulation) struct CallbackPoint {
 
 #[derive(PartialEq)]
 pub(super) struct PreparedIq {
-    duration: f64,
-    relaxation: Option<IqRelaxation>,
-    ladder: Option<Ladder>,
+    relaxation: Option<PreparedRelaxation>,
     signal: Signal,
     resonator: Vec<Cavity>,
     receiver: Complex64,
@@ -95,11 +93,12 @@ impl IqCallbackModel<'_> {
             ..self.receiver
         };
         let duration = readout.window_cycles as f64 / clock;
-        let ladder = receiver
-            .relaxation
-            .map(|relaxation| relaxation.ladder(levels, duration))
-            .transpose()?
-            .flatten();
+        let relaxation = PreparedRelaxation::new(
+            receiver.relaxation,
+            receiver.transition_relaxation,
+            levels,
+            duration,
+        )?;
         let signal = Signal::with_receiver(
             readout.envelope.clone(),
             weights,
@@ -122,9 +121,7 @@ impl IqCallbackModel<'_> {
         let weight_power = signal.weight_power()?;
         let noise_scale = noise_voltage * (weight_power / signal.weights.len() as f64).sqrt();
         Ok(PreparedIq {
-            duration,
-            relaxation: receiver.relaxation,
-            ladder,
+            relaxation,
             signal,
             resonator,
             receiver: gain,
@@ -146,9 +143,9 @@ impl CallbackPoint {
             return Err(invalid("the IQ readout level is out of range"));
         }
         let start_chances = response
-            .ladder
+            .relaxation
             .as_ref()
-            .map_or_else(Vec::new, |ladder| ladder.starts(level, populations));
+            .map_or_else(Vec::new, |relaxation| relaxation.starts(level, populations));
         Ok(Self {
             response,
             level,
@@ -159,14 +156,12 @@ impl CallbackPoint {
 
     pub(in crate::simulation) fn sample(&self, random: &mut Sampler) -> DrawnIq {
         let model = &self.response;
-        let history = if let Some(ladder) = &model.ladder {
-            ladder.draw(&model.signal, self.level, &self.start_chances, random)
-        } else if let Some(relaxation) = model.relaxation.filter(|_| model.fixed.len() == 2) {
+        let history = if let Some(relaxation) = &model.relaxation {
             relaxation.draw(
                 &model.signal,
-                model.duration,
-                self.excited_at_end,
                 self.level,
+                self.excited_at_end,
+                &self.start_chances,
                 random,
             )
         } else {

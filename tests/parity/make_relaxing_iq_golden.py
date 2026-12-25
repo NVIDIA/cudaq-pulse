@@ -14,6 +14,7 @@ from cudaq_pulse.quantum_systems import DispersiveReadout, PhysicalQudit
 
 GOLDEN = Path(__file__).with_name("relaxing_iq.json")
 QUTRIT_GOLDEN = Path(__file__).with_name("relaxing_qutrit_iq.json")
+TRANSITION_GOLDEN = Path(__file__).with_name("relaxing_transition_iq.json")
 
 
 @pulse.kernel
@@ -36,7 +37,7 @@ def moments(samples, sampling=False):
     return result
 
 
-def fixture(initial=(0.0, 1.0), thermal=0.0, shots=5000):
+def fixture(initial=(0.0, 1.0), thermal=0.0, shots=5000, t1_us=0.15):
     qs = pulse.quantum_system(
         name="relaxing-iq-demo",
         qudits={
@@ -44,8 +45,8 @@ def fixture(initial=(0.0, 1.0), thermal=0.0, shots=5000):
                 index=0,
                 frequency_hz=5.0e9,
                 anharmonicity_hz=-200.0e6,
-                t1_us=0.15,
-                t2_star_us=0.0,
+                t1_us=t1_us,
+                t2_star_us={} if isinstance(t1_us, dict) else 0.0,
                 thermal_population=thermal,
                 readout=DispersiveReadout(
                     dispersive_shift_hz=-2.0e6,
@@ -86,7 +87,13 @@ def fixture(initial=(0.0, 1.0), thermal=0.0, shots=5000):
                 }
             )
         cases.append({"readout_model": readout_model, "grouped": grouped})
-    return {"shots": len(points), "cycles": traces.shape[1], "cases": cases}
+    data = {"shots": len(points), "cycles": traces.shape[1], "cases": cases}
+    if isinstance(t1_us, dict):
+        data["probability_by_level"] = [
+            sum(branch.probability for branch in result.branches if branch.levels[0] == level)
+            for level in range(len(initial))
+        ]
+    return data
 
 
 def qutrit_fixture():
@@ -97,6 +104,26 @@ def qutrit_fixture():
     ]
 
 
+def transition_fixture():
+    initial = tuple(np.sqrt([0.10, 0.25, 0.65]))
+    return [
+        {
+            "initial": initial,
+            "t1_ns": transitions,
+            "readout": fixture(
+                initial,
+                shots=6000,
+                t1_us={(source, target): t / 1000 for source, target, t in transitions},
+            ),
+        }
+        for transitions in (
+            ((2, 1, 80.0), (1, 0, 220.0), (0, 1, 900.0)),
+            ((2, 0, 100.0), (0, 2, 480.0)),
+        )
+    ]
+
+
 if __name__ == "__main__":
     GOLDEN.write_text(json.dumps(fixture(), sort_keys=True, indent=2) + "\n")
     QUTRIT_GOLDEN.write_text(json.dumps(qutrit_fixture(), sort_keys=True, indent=2) + "\n")
+    TRANSITION_GOLDEN.write_text(json.dumps(transition_fixture(), sort_keys=True, indent=2) + "\n")

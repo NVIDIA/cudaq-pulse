@@ -18,8 +18,8 @@ mod result;
 pub use callback::IqCallbackModel;
 pub(super) use callback::{CallbackPoint, DrawnIq};
 pub use receiver::{IqAmplifier, IqReceiver};
-use relaxation::History;
-pub use relaxation::IqRelaxation;
+use relaxation::{History, PreparedRelaxation};
+pub use relaxation::{IqRelaxation, IqTransition, IqTransitionRelaxation};
 pub use result::IqTrace;
 pub(super) use result::{IqResult, IqSources};
 
@@ -59,6 +59,8 @@ pub struct IqWindow<'a> {
     pub integration_cycles: Option<i64>,
     /// Optional relaxation model for the measured qudit.
     pub relaxation: Option<IqRelaxation>,
+    /// Transition-specific relaxation of the measured qudit.
+    pub transition_relaxation: Option<IqTransitionRelaxation<'a>>,
 }
 
 /// Seeded IQ points for a readout window, with traces drawn one shot at a time.
@@ -131,6 +133,7 @@ impl IqResonator {
             amplifiers: window.amplifiers,
             integration_cycles: window.integration_cycles,
             relaxation: window.relaxation,
+            transition_relaxation: window.transition_relaxation,
         };
         let signal = Signal::new(detail, measurement, &settings, square)?;
         let mode = result
@@ -156,14 +159,20 @@ impl IqResonator {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let (cavities, receiver, noise_voltage) = self.cavities(&signal, level_count, &settings)?;
-        let histories = match window.relaxation {
+        let relaxation = PreparedRelaxation::new(
+            window.relaxation,
+            window.transition_relaxation,
+            level_count,
+            measurement.end_ns - measurement.start_ns,
+        )?;
+        let histories = match relaxation {
             Some(relaxation) => relaxation.histories(
                 result,
-                measurement,
                 window.measurement,
                 &signal,
                 &levels,
                 seed,
+                level_count,
             )?,
             None => levels.into_iter().map(History::fixed).collect(),
         };

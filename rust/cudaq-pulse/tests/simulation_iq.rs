@@ -4,10 +4,11 @@
 use std::f64::consts::FRAC_1_SQRT_2;
 
 use cudaq_pulse::{
-    CompileOptions, Kernel, Target, compile,
+    CompileOptions, Kernel, Scheduled, Target, compile,
     simulation::{
-        BranchCoverage, Complex64, CpuProgramOptions, IqAmplifier, IqCallbackModel, IqReceiver,
-        IqRelaxation, IqResonator, IqWindow, SimOptions, simulate,
+        BranchCoverage, CollapseEntry, CollapseOperator, Complex64, CpuProgramOptions, IqAmplifier,
+        IqCallbackModel, IqReceiver, IqRelaxation, IqResonator, IqTransition,
+        IqTransitionRelaxation, IqWindow, ReadoutIq, SimOptions, SimulationResult, simulate,
     },
 };
 use serde::Deserialize;
@@ -222,6 +223,7 @@ struct RelaxationReference {
     shots: usize,
     cycles: usize,
     cases: Vec<RelaxationCase>,
+    probability_by_level: Option<Vec<f64>>,
 }
 
 #[derive(Deserialize)]
@@ -362,12 +364,7 @@ struct QutritReference {
     readout: RelaxationReference,
 }
 
-#[test]
-fn qutrit_iq_relaxation_follows_the_python_cascade() {
-    let reference: Vec<QutritReference> = serde_json::from_str(include_str!(
-        "../../../tests/parity/relaxing_qutrit_iq.json"
-    ))
-    .unwrap();
+fn qutrit_readout() -> (Scheduled, IqResonator) {
     let target = Target::from_json(include_bytes!(
         "../../../docs/rust/targets/transmon_surface17.json"
     ))
@@ -390,6 +387,65 @@ fn qutrit_iq_relaxation_follows_the_python_cascade() {
         photons_at_unit_amplitude: 1600.0,
         efficiency: 0.5,
     };
+    (program, resonator)
+}
+
+fn check_qutrit_readout(
+    result: &SimulationResult,
+    standalone: &ReadoutIq,
+    window_cycles: usize,
+    grouped: &[ByLevel],
+) {
+    let mut points: [Vec<_>; 3] = Default::default();
+    let mut standalone_groups: [Vec<_>; 3] = Default::default();
+    let mut cycles: Vec<_> = grouped
+        .iter()
+        .map(|level| vec![Vec::new(); level.cycles.len()])
+        .collect();
+    for (shot, ((row, trace), record)) in result
+        .iq()
+        .unwrap()
+        .iter()
+        .zip(result.iq_trace(0).unwrap())
+        .zip(result.true_records().unwrap())
+        .enumerate()
+    {
+        let level = record[0] as usize;
+        let point = row[0].unwrap();
+        let trace = trace.unwrap();
+        assert_eq!(trace.samples.len(), window_cycles);
+        let scale = (trace.dt_ns / trace.samples.len() as f64).sqrt();
+        let i = trace.samples.iter().map(|value| value.real).sum::<f64>() * scale;
+        let q = trace
+            .samples
+            .iter()
+            .map(|value| value.imaginary)
+            .sum::<f64>()
+            * scale;
+        assert!((i - point.real).hypot(q - point.imaginary) < 1e-11);
+        points[level].push(point);
+        standalone_groups[level].push(standalone.points()[shot]);
+        for (samples, at) in cycles[level].iter_mut().zip(&grouped[level].cycles) {
+            samples.push(trace.samples[at.cycle]);
+        }
+    }
+    for (level, group) in grouped.iter().enumerate() {
+        assert!(points[level].len() > 250);
+        check_conditional_moments(&points[level], &group.points);
+        check_conditional_moments(&standalone_groups[level], &group.points);
+        for (samples, at) in cycles[level].iter().zip(&group.cycles) {
+            check_conditional_moments(samples, &at.moments);
+        }
+    }
+}
+
+#[test]
+fn qutrit_iq_relaxation_follows_the_python_cascade() {
+    let reference: Vec<QutritReference> = serde_json::from_str(include_str!(
+        "../../../tests/parity/relaxing_qutrit_iq.json"
+    ))
+    .unwrap();
+    let (program, resonator) = qutrit_readout();
     for preset in reference {
         for case in preset.readout.cases {
             let relaxation = Some(IqRelaxation {
@@ -437,48 +493,97 @@ fn qutrit_iq_relaxation_follows_the_python_cascade() {
                     73,
                 )
                 .unwrap();
-            let mut points: [Vec<_>; 3] = Default::default();
-            let mut standalone_groups: [Vec<_>; 3] = Default::default();
-            let mut cycles: Vec<_> = case
-                .grouped
-                .iter()
-                .map(|level| vec![Vec::new(); level.cycles.len()])
-                .collect();
-            for (shot, ((row, trace), record)) in result
-                .iq()
-                .unwrap()
-                .iter()
-                .zip(result.iq_trace(0).unwrap())
-                .zip(result.true_records().unwrap())
-                .enumerate()
-            {
-                let level = record[0] as usize;
-                let point = row[0].unwrap();
-                let trace = trace.unwrap();
-                assert_eq!(trace.samples.len(), preset.readout.cycles);
-                let scale = (trace.dt_ns / trace.samples.len() as f64).sqrt();
-                let i = trace.samples.iter().map(|value| value.real).sum::<f64>() * scale;
-                let q = trace
-                    .samples
-                    .iter()
-                    .map(|value| value.imaginary)
-                    .sum::<f64>()
-                    * scale;
-                assert!((i - point.real).hypot(q - point.imaginary) < 1e-11);
-                points[level].push(point);
-                standalone_groups[level].push(standalone.points()[shot]);
-                for (samples, at) in cycles[level].iter_mut().zip(&case.grouped[level].cycles) {
-                    samples.push(trace.samples[at.cycle]);
-                }
+            check_qutrit_readout(&result, &standalone, preset.readout.cycles, &case.grouped);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct TransitionReference {
+    initial: [f64; 3],
+    t1_ns: Vec<(usize, usize, f64)>,
+    readout: RelaxationReference,
+}
+
+#[test]
+fn explicit_transition_iq_matches_python_for_a_ladder_and_a_direct_jump() {
+    let reference: Vec<TransitionReference> = serde_json::from_str(include_str!(
+        "../../../tests/parity/relaxing_transition_iq.json"
+    ))
+    .unwrap();
+    let (program, resonator) = qutrit_readout();
+    for preset in reference {
+        let transitions: Vec<_> = preset
+            .t1_ns
+            .iter()
+            .map(|&(from, to, t1_ns)| IqTransition { from, to, t1_ns })
+            .collect();
+        let entries: Vec<_> = transitions
+            .iter()
+            .map(|transition| {
+                [CollapseEntry {
+                    row: transition.to as i64,
+                    column: transition.from as i64,
+                    amplitude: transition.t1_ns.sqrt().recip(),
+                }]
+            })
+            .collect();
+        let operators: Vec<_> = entries
+            .iter()
+            .map(|entries| CollapseOperator {
+                carrier: 0,
+                entries,
+            })
+            .collect();
+        for case in preset.readout.cases {
+            let relaxation = Some(IqTransitionRelaxation {
+                transitions: &transitions,
+                during_window: case.readout_model == "model_with_decay",
+            });
+            let result = simulate(
+                &program,
+                &SimOptions {
+                    program: CpuProgramOptions {
+                        modes: &[0],
+                        level_counts: &[3],
+                        collapse_operators: &operators,
+                        ..Default::default()
+                    },
+                    initial_state_vector: Some(
+                        &preset.initial.map(|value| Complex64::new(value, 0.0)),
+                    ),
+                    shots_count: Some(preset.readout.shots),
+                    seed: Some(73),
+                    iq: true,
+                    iq_callbacks: &[IqCallbackModel {
+                        qudit: 0,
+                        resonator,
+                        receiver: IqReceiver {
+                            transition_relaxation: relaxation,
+                            ..Default::default()
+                        },
+                    }],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            for branch in &result.branches {
+                let true_level = branch.true_levels()[0] as usize;
+                let expected = preset.readout.probability_by_level.as_ref().unwrap()[true_level];
+                assert!((branch.probability - expected).abs() < 1e-9);
             }
-            for (level, group) in case.grouped.iter().enumerate() {
-                assert!(points[level].len() > 250);
-                check_conditional_moments(&points[level], &group.points);
-                check_conditional_moments(&standalone_groups[level], &group.points);
-                for (samples, at) in cycles[level].iter().zip(&group.cycles) {
-                    check_conditional_moments(samples, &at.moments);
-                }
-            }
+            let standalone = resonator
+                .sample_window(
+                    &program,
+                    &result,
+                    &IqWindow {
+                        transition_relaxation: relaxation,
+                        ..Default::default()
+                    },
+                    73,
+                )
+                .unwrap();
+            check_qutrit_readout(&result, &standalone, preset.readout.cycles, &case.grouped);
         }
     }
 }

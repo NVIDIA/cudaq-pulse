@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Error, IqRelaxation, invalid};
+use super::{Error, IqRelaxation, IqTransitionRelaxation, invalid};
 
 /// One stage of a dispersive readout's amplifier chain.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +30,8 @@ pub struct IqReceiver<'a> {
     pub integration_cycles: Option<i64>,
     /// Optional relaxation of the measured qudit.
     pub relaxation: Option<IqRelaxation>,
+    /// Transition-specific relaxation of the measured qudit.
+    pub transition_relaxation: Option<IqTransitionRelaxation<'a>>,
 }
 
 pub(super) struct ReceiverGain {

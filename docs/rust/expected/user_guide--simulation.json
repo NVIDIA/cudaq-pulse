@@ -64,6 +64,10 @@
     "sweep_assignment": {
       "gpu": false,
       "print_comments": []
+    },
+    "transition_iq": {
+      "gpu": false,
+      "print_comments": []
     }
   },
   "source": "user_guide/simulation.rs"
