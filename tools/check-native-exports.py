@@ -5,6 +5,7 @@
 
 Usage:
     python tools/check-native-exports.py PACKAGE_ROOT [--max-exports N] [--samples N]
+        [--core ARCHIVE]
 
 PACKAGE_ROOT contains the ``cudaq_pulse`` package (``build/dev/python`` or
 ``site-packages``). For the two Python extensions (the main one and the
@@ -12,7 +13,8 @@ walk's, which a program loads on first use) and every runtime library under
 ``cudaq_pulse/lib`` it prints the file size and the number of exported
 (dynamic, defined) symbols, then the median time of ``import cudaq_pulse``
 in ``--samples`` fresh interpreters (default 5). With ``--max-exports``,
-exits 1 if an extension exports more symbols than that.
+exits 1 if an extension exports more symbols than that. With ``--core``,
+also exits 1 if the native core archive has Python or nanobind symbols.
 """
 
 from __future__ import annotations
@@ -36,6 +38,13 @@ def exported_symbols(library: Path) -> list[str]:
     return [line.split()[-1] for line in output.splitlines() if line.strip()]
 
 
+def python_symbols(archive: Path) -> list[str]:
+    command = ["nm", "-g", "-j", str(archive)]
+    output = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    names = {line.strip() for line in output.splitlines()}
+    return sorted(name for name in names if name.lstrip("_").startswith("Py") or "nanobind" in name)
+
+
 def import_ms(root: Path, module: str, samples: int) -> float:
     env = dict(os.environ, PYTHONPATH=str(root), PYTHONDONTWRITEBYTECODE="1")
     times = []
@@ -56,6 +65,7 @@ def main() -> int:
     parser.add_argument("root", type=Path)
     parser.add_argument("--max-exports", type=int)
     parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--core", type=Path, metavar="ARCHIVE")
     args = parser.parse_args()
 
     package = args.root / "cudaq_pulse"
@@ -80,6 +90,13 @@ def main() -> int:
             if args.max_exports is not None and len(symbols) > args.max_exports:
                 print(f"  FAIL: {len(symbols)} exports, more than {args.max_exports}")
                 failed = True
+
+    if args.core is not None:
+        if symbols := python_symbols(args.core):
+            print(f"  FAIL: {args.core.name} has Python symbols " + ", ".join(symbols))
+            failed = True
+        else:
+            print(f"{args.core.name} has no Python or nanobind symbols")
 
     for module in (
         "cudaq_pulse._native._cudaq_pulse_native",

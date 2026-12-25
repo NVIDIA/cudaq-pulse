@@ -7,6 +7,7 @@ and where the native module reads them, as their sources say."""
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 import tomllib
 from copy import deepcopy
@@ -57,6 +58,11 @@ def sources():
 
 def _copy(sources, tmp_path, path, old, new, count=1):
     """The sources under *tmp_path*, with *old* replaced by *new* in *path*."""
+    if path == check.PACKED_CPP:
+        # The extracted decoder is a free function with a builder local.
+        old, new = (
+            re.sub(r"(?m)^ {2}", "", part).replace("*builder_", "*builder") for part in (old, new)
+        )
     assert sources[path].count(old) == count, f"{old!r} is not {count} time(s) in {path}"
     for name, text in sources.items():
         target = tmp_path / name

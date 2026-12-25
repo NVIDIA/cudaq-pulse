@@ -5,8 +5,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// bindings.cpp compiled for a program that holds a coupling line: its packed
-// decoder and its event walks, behind the functions of BindingsCoupled.h.
+// The event walks in bindings.cpp compiled for a program that holds a
+// coupling line, behind the functions of BindingsCoupled.h.
 // Nothing else of bindings.cpp is reached from them, so nothing else of it
 // is in this unit's object, and it defines no Python module.
 //

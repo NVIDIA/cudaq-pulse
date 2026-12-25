@@ -335,7 +335,9 @@ jobs:
 
       - name: Native exports, sizes and import time
         if: env.PART == 'checks' || env.PART == 'all'
-        run: uv run --no-sync python tools/check-native-exports.py build/dev/python --max-exports 8
+        run: >-
+          uv run --no-sync python tools/check-native-exports.py build/dev/python --max-exports 8
+          --core build/dev/core/mlir/core/libCudaqPulseCore.a
 
       - name: mypy
         if: env.PART == 'checks' || env.PART == 'all'

@@ -47,7 +47,6 @@ nanobind_add_module(
   InPlacePool.cpp
   # The pulse-broadcast-lines pass, which registers itself (transforms/).
   $<TARGET_OBJECTS:CudaqPulseBroadcastLines>
-  $<TARGET_OBJECTS:CudaqPulseRunOutLoops>
   # Last, so that the code before them keeps its place in the module: makeCallee
   # and pulse-make-callees, which registers itself, and what calls makeCallee.
   $<TARGET_OBJECTS:CudaqPulseDefinitions>
@@ -72,6 +71,7 @@ set_source_files_properties(InPlacePool.cpp PROPERTIES COMPILE_OPTIONS
 add_dependencies(_cudaq_pulse_native CudaqPulseDialectSourceInc CudaqPulseBuildStamp)
 
 target_link_libraries(_cudaq_pulse_native PRIVATE
+  CudaqPulseCore
   CudaqPulsePulse
   CudaqPulseClassical
   CudaqPulseSimulation

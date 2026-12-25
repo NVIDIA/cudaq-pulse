@@ -5,19 +5,14 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// What the bindings do for a program that holds a coupling line: decode its
-// packed stream and list its events. It is bindings.cpp compiled a second
-// time (bindingsCoupled.cpp), as the passes that know a coupling line are
-// their sources compiled a second time (Variant.h), so that what
-// bindings.cpp compiles to for a program without one is what it compiled to
-// before coupling lines existed.
+// The event walks of a program that holds a coupling line. bindingsCoupled.cpp
+// compiles their variant, as the passes that know a coupling line compile
+// theirs (Variant.h). The packed decoder is in the native core.
 //
-// Each unit has its own PulseModule and its own exception types (they are
-// in an anonymous namespace), so nothing of those crosses: a module crosses
-// as its MLIR module and plain fields, a failure as a CoupledFailure, which
-// the unit that asked throws as its own type.
+// The two bindings units have distinct PulseModule types. A walk borrows the
+// MLIR module and passes back a plain CoupledFailure for an expected refusal.
 //
-//===----------------------------------------------------------------------===//
+////===----------------------------------------------------------------------===//
 
 #ifndef CUDAQ_PULSE_BINDINGS_BINDINGSCOUPLED_H
 #define CUDAQ_PULSE_BINDINGS_BINDINGSCOUPLED_H
@@ -26,7 +21,7 @@
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/OwningOpRef.h"
 
-#include <nanobind/ndarray.h>
+#include <Python.h>
 
 #include <cstdint>
 #include <memory>
@@ -54,40 +49,9 @@ struct CoupledFailure {
   size_t word = 0;
 };
 
-/// A decoded program: its module and what the builder says of it.
-struct DecodedModule {
-  mlir::OwningOpRef<mlir::ModuleOp> module;
-  bool runTime = true, loops = true;
-  /// Of a module with waits whose length floats set (PulseModule::Length).
-  bool hasLength = false;
-  /// Whether the program calls a definition by name (kOpCallDefinition).
-  bool kernelCalls = false;
-  int64_t cycles = 0, most = 0, controller = 0;
-  std::vector<int64_t> repeats, excess;
-};
-
 /// PulseModule::Event.
 using CoupledEvent = std::tuple<std::string, int64_t, int64_t,
                                 std::optional<int64_t>, std::optional<int64_t>>;
-
-/// PulseModuleBuilder::build_from_packed for a stream that holds the record
-/// of a coupling line, in the builder's context `context`; `lost` is what
-/// the builder was told to expect lost (expectLost); `definitionCalls`,
-/// whether it takes calls of definitions by name (allowDefinitionCalls).
-DecodedModule decodeCoupled(
-    const std::shared_ptr<mlir::MLIRContext> &context,
-    const std::vector<int64_t> &lost, bool definitionCalls,
-    const nanobind::ndarray<int64_t, nanobind::ndim<1>, nanobind::c_contig>
-        &stream,
-    double clockGHz, int64_t quditCount,
-    const nanobind::ndarray<double, nanobind::ndim<1>, nanobind::c_contig>
-        &qubitFreqs,
-    const std::vector<std::string> &paramNames,
-    const std::vector<std::string> &paramTypes, const std::string &name,
-    int64_t slotCount,
-    const std::optional<nanobind::ndarray<const double, nanobind::ndim<1>,
-                                          nanobind::c_contig>> &readoutFreqs,
-    CoupledFailure &failure);
 
 /// The following of the tones of the coupling lines of `module`, a loaded
 /// function bound to its qudits whose lines' tones are given
