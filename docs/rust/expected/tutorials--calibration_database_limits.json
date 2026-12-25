@@ -1,0 +1,30 @@
+{
+  "regions": {
+    "clock_1": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 2 16\ndrive 0 18 40"
+    },
+    "clock_2": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 1 16\ndrive 0 17 40"
+    },
+    "definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0"
+    },
+    "one_drive": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 0 40\ndrive 1 40 40\ndrive 1 80 40"
+    },
+    "parallel": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 0 40\ndrive 1 0 40\ndrive 1 40 40"
+    }
+  },
+  "source": "tutorials/calibration_database_limits.rs"
+}
