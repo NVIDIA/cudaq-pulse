@@ -5,6 +5,9 @@
 Compile targets
 ===============
 
+.. meta::
+   :description: Export the quantum-system data that the Rust frontend uses to compile Pulse kernels.
+
 The Rust frontend reads the compilation data of a Python quantum system
 from the internal ``cudaq-pulse.target/1`` format. To write a target, use a
 registered system name or a system file.
