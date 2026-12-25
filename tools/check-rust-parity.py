@@ -320,7 +320,9 @@ def render_rust_symbols(data: dict[str, Any]) -> str:
             (values if entry.get("rust_kind") == "value" else imports).add(entry["rust"])
     if imports:
         lines.append("")
-        lines.extend(f"pub use {path} as _;" for path in sorted(imports))
+        lines.extend(
+            f"pub use {path} as Symbol{index};" for index, path in enumerate(sorted(imports))
+        )
     if values:
         lines.extend(["", "#[test]", "fn parity_value_symbols() {"])
         lines.extend(f"    let _ = {path};" for path in sorted(values))

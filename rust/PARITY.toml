@@ -43,8 +43,8 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.Kernel.lower" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.Kernel.runtime_parameters" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.Kernel.static_parameters" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.RoundDirection" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.Time" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.RoundDirection" = { status = "done", rust = "cudaq_pulse::units::RoundDirection", test = "rust/cudaq-pulse/tests/units.rs::line_grid_rounding_matches_python_oracle", milestone = "M3" }
+"cudaq_pulse.Time" = { status = "done", rust = "cudaq_pulse::units::Time", test = "rust/cudaq-pulse/tests/units.rs::exact_cycles_match_python_oracle", milestone = "M3" }
 "cudaq_pulse.UnitWarning" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.gates" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.gates.CZ" = { status = "pending", milestone = "M3" }
@@ -59,8 +59,8 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.gates.Z" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.kernel" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.kernel.kernel" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ms" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.ns" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.ms" = { status = "done", rust = "cudaq_pulse::units::MS", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
+"cudaq_pulse.ns" = { status = "done", rust = "cudaq_pulse::units::NS", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
 "cudaq_pulse.ops.acquire" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.ops.call" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.ops.cosine" = { status = "pending", milestone = "M3" }
@@ -94,8 +94,8 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.ops.wf_sub" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.round_duration" = { status = "pending", milestone = "M3" }
 "cudaq_pulse.round_period" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.s" = { status = "pending", milestone = "M3" }
-"cudaq_pulse.us" = { status = "pending", milestone = "M3" }
+"cudaq_pulse.s" = { status = "done", rust = "cudaq_pulse::units::S", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
+"cudaq_pulse.us" = { status = "done", rust = "cudaq_pulse::units::US", test = "rust/cudaq-pulse/tests/units.rs::time_arithmetic_preserves_exact_nanoseconds", milestone = "M3" }
 
 # M4
 "cudaq_pulse.Bits" = { status = "pending", milestone = "M4" }
