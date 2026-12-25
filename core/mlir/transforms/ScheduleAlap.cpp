@@ -17300,6 +17300,28 @@ static int64_t waitedLatency(mlir::Operation *root, int64_t latency) {
   return used ? latency : 0;
 }
 
+/// `a` + `b`, at INT64_MAX past it: the lengths of a program whose loops
+/// left at run time run longest (leftLoopShift).
+static int64_t addSaturating(int64_t a, int64_t b) {
+  int64_t sum;
+  return __builtin_add_overflow(a, b, &sum) ? INT64_MAX : sum;
+}
+
+/// The length of a program in an error: `length`, the end on its longest
+/// path, and where that is past `scheduled`, the end as scheduled (each
+/// loop left at run time left in its first round), which it is not.
+static void nameLongest(mlir::InFlightDiagnostic &diagnostic, int64_t length,
+                        int64_t scheduled) {
+  if (length <= scheduled) {
+    diagnostic << length << " cycles";
+    return;
+  }
+  diagnostic << "up to " << length << " cycles (" << scheduled
+             << " as scheduled, for each loop left at run time left in its "
+                "first round; "
+             << length << " where they run longest)";
+}
+
 /// The clause of a budget's error that names `latency`, if any.
 static void nameLatency(mlir::InFlightDiagnostic &diagnostic, int64_t latency) {
   if (latency > 0)
@@ -17387,20 +17409,99 @@ static bool playsElsewhere(mlir::Operation *op,
   return owners[qudit] >= 0 && owners[qudit] != controller;
 }
 
+/// Where `op` is a loop left at run time (it holds a pulse.leave_if): the
+/// most cycles later than the schedule places them (for the loop left in
+/// its first round) that what follows it ends, the loop left in its last
+/// round or run to the end of its budget (kRunOutShiftAttr), as the timing
+/// report counts it; else 0. Walked after the ops in it.
+[[gnu::cold, gnu::noinline]] static int64_t leftLoopShift(mlir::Operation *op) {
+  auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op);
+  if (!loop)
+    return 0;
+  for (mlir::Operation &inner : loop.getBody()->without_terminator()) {
+    if (!pulse::isLeaveIf(&inner))
+      continue;
+    int64_t trips = pulse::constantTripCount(loop).value_or(1);
+    llvm::ArrayRef<int64_t> periods =
+        pulse::LeaveIfTiming{&inner}.getPeriodCycles();
+    int64_t most = 0;
+    if (!periods.empty() && trips > 1 &&
+        __builtin_mul_overflow(trips - 1, periods.back(), &most))
+      most = INT64_MAX;
+    if (auto shift = inner.getAttrOfType<mlir::IntegerAttr>(kRunOutShiftAttr))
+      most = std::max(most, shift.getInt());
+    return std::max<int64_t>(most, 0);
+  }
+  return 0;
+}
+
+/// The cycles the loops left at run time walked so far move each line on
+/// their longest path (leftLoopShift): a line a loop carries moves by what
+/// the loop adds, a sync's lines by the most any of them has moved. A line
+/// no such loop holds keeps its time. Walked in program order, each loop
+/// after the ops in it (as function.walk visits them).
+struct LeftShifts {
+  llvm::DenseMap<mlir::Operation *, int64_t> byLine;
+
+  [[gnu::cold, gnu::noinline]] void note(mlir::Operation *op,
+                                         pulse::AllocationTracer &trace) {
+    if (auto sync = mlir::dyn_cast<pulse::SyncOp>(op)) {
+      if (byLine.empty())
+        return;
+      int64_t most = 0;
+      llvm::SmallVector<mlir::Operation *, 4> lines;
+      for (mlir::Value line : sync->getOperands())
+        if (mlir::Operation *allocation = trace(line)) {
+          lines.push_back(allocation);
+          most = std::max(most, byLine.lookup(allocation));
+        }
+      if (most > 0)
+        for (mlir::Operation *allocation : lines)
+          byLine[allocation] = most;
+      return;
+    }
+    int64_t shift = leftLoopShift(op);
+    if (shift <= 0)
+      return;
+    for (mlir::Value result : op->getResults())
+      if (isLineType(result.getType()))
+        if (mlir::Operation *allocation = trace(result))
+          byLine[allocation] = addSaturating(byLine.lookup(allocation), shift);
+  }
+
+  /// What moves `op`, a timed op: what moved its line.
+  [[gnu::cold, gnu::noinline]] int64_t of(mlir::Operation *op,
+                                          pulse::AllocationTracer &trace) {
+    if (byLine.empty() || op->getNumOperands() == 0 ||
+        !isLineType(op->getOperand(0).getType()))
+      return 0;
+    mlir::Operation *allocation = trace(op->getOperand(0));
+    return allocation ? byLine.lookup(allocation) : 0;
+  }
+};
+
 /// The end of the last execution of the last op of the scheduled
 /// `function`, with each line delayed as `clocks` (its module's; none when
 /// null) delays it, unless its starts hold the delays already (`placed`);
 /// with `controller`, of the ops on its lines and on lines of no known
-/// controller.
+/// controller. With `longest`, on the longest path through the loops left
+/// at run time (leftLoopShift): what follows each ends as late as it can;
+/// else as scheduled, each left in its first round.
 static int64_t programLength(mlir::func::FuncOp function,
                              const pulse::ClockAttributes *clocks = nullptr,
-                             int64_t controller = -1, bool placed = false) {
+                             int64_t controller = -1, bool placed = false,
+                             bool longest = true) {
   std::optional<pulse::LineDelays> lines;
   if (clocks && clocks->delayed() && !placed)
     lines.emplace(*clocks);
   pulse::AllocationTracer trace;
   int64_t length = 0;
+  // What the loops left at run time walked so far add to what follows them.
+  bool leaves = longest && pulse::leaveIfVerified();
+  LeftShifts shifts;
   function.walk([&](mlir::Operation *op) {
+    if (leaves) [[unlikely]]
+      shifts.note(op, trace);
     if (!isTimedOp(op) ||
         (clocks && playsElsewhere(op, *clocks, controller, trace)))
       return;
@@ -17421,6 +17522,8 @@ static int64_t programLength(mlir::func::FuncOp function,
     end += pulse::scheduledDuration(op).value_or(0);
     if (lines)
       end += lines->of(op);
+    if (leaves) [[unlikely]]
+      end = addSaturating(end, shifts.of(op, trace));
     length = std::max(length, end);
   });
   return length;
@@ -17508,10 +17611,13 @@ checkProgramLimits(mlir::func::FuncOp function,
       continue;
     auto diagnostic = function->emitError()
                       << "kernel '" << module.getSymName().value_or("main")
-                      << "' lasts " << length << " cycles, more than "
-                      << name.getValue() << "'s max_program_duration of "
-                      << duration.getValue() << " (" << cycles.getInt()
-                      << " cycles)";
+                      << "' lasts ";
+    nameLongest(diagnostic, length,
+                programLength(function, &clocks, controller.getInt(), placed,
+                              /*longest=*/false));
+    diagnostic << ", more than " << name.getValue()
+               << "'s max_program_duration of " << duration.getValue() << " ("
+               << cycles.getInt() << " cycles)";
     nameLatency(diagnostic, latency);
     diagnostic << "; let its operations overlap, shorten them or raise "
                   "max_program_duration";
@@ -19568,7 +19674,13 @@ static ControllerLengths controllerLengths(mlir::func::FuncOp function,
     lines.emplace(clocks);
   pulse::AllocationTracer trace;
   ControllerLengths lengths;
+  // What the loops left at run time walked so far add to what follows them
+  // (programLength).
+  bool leaves = pulse::leaveIfVerified();
+  LeftShifts shifts;
   function.walk([&](mlir::Operation *op) {
+    if (leaves) [[unlikely]]
+      shifts.note(op, trace);
     if (!isTimedOp(op))
       return;
     std::optional<int64_t> start = pulse::startCycles(op);
@@ -19588,6 +19700,8 @@ static ControllerLengths controllerLengths(mlir::func::FuncOp function,
     end += pulse::scheduledDuration(op).value_or(0);
     if (lines)
       end += lines->of(op);
+    if (leaves) [[unlikely]]
+      end = addSaturating(end, shifts.of(op, trace));
     // The controller of the line's allocation, where the op plays on a line
     // and the control system gives the line one (as playsElsewhere).
     int64_t owner = -1;
@@ -19656,10 +19770,13 @@ checkListedLimits(mlir::func::FuncOp function, mlir::ModuleOp module,
       continue;
     auto diagnostic = function->emitError()
                       << "kernel '" << module.getSymName().value_or("main")
-                      << "' lasts " << length << " cycles, more than "
-                      << name.getValue() << "'s max_program_duration of "
-                      << duration.getValue() << " (" << cycles.getInt()
-                      << " cycles)";
+                      << "' lasts ";
+    nameLongest(diagnostic, length,
+                programLength(function, &clocks, controller.getInt(), placed,
+                              /*longest=*/false));
+    diagnostic << ", more than " << name.getValue()
+               << "'s max_program_duration of " << duration.getValue() << " ("
+               << cycles.getInt() << " cycles)";
     nameLatency(diagnostic, latency);
     diagnostic << "; let its operations overlap, shorten them or raise "
                   "max_program_duration";
