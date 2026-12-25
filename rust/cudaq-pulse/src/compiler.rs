@@ -5,7 +5,7 @@ use std::{
     collections::VecDeque,
     fmt,
     panic::Location,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use crate::{
@@ -190,7 +190,30 @@ enum ArgumentKey {
 }
 
 type CachedCall = (Vec<ArgumentKey>, Arc<Module>);
-const CACHE_SIZE: usize = 8;
+const CACHE_CAPACITY: usize = 8;
+
+/// Statistics for the concrete schedules cached by a compiled Rust kernel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CacheInfo {
+    /// The number of schedules currently held.
+    pub size: usize,
+    /// Calls that reused a cached schedule.
+    pub hits: usize,
+    /// Concrete specializations built successfully on cache misses.
+    pub misses: usize,
+    /// Schedules removed to make space for more recent calls.
+    pub evictions: usize,
+    /// The maximum number of schedules held.
+    pub capacity: usize,
+}
+
+#[derive(Debug, Default)]
+struct SpecializationCache {
+    calls: VecDeque<CachedCall>,
+    hits: usize,
+    misses: usize,
+    evictions: usize,
+}
 
 /// An owned native module with concrete arguments and scheduling applied.
 #[derive(Clone, Debug)]
@@ -309,7 +332,7 @@ pub struct CompiledKernel {
     runtime_qudits: Option<RuntimeQudits>,
     metrics: CompileMetrics,
     check_program_limits: bool,
-    calls: Mutex<VecDeque<CachedCall>>,
+    cache: Mutex<SpecializationCache>,
 }
 
 fn optimize_and_schedule(
@@ -402,7 +425,7 @@ pub fn compile(
         runtime_qudits,
         metrics,
         check_program_limits: options.check_program_limits,
-        calls: Mutex::new(VecDeque::new()),
+        cache: Mutex::default(),
     })
 }
 
@@ -414,6 +437,30 @@ impl CompiledKernel {
 
     pub const fn metrics(&self) -> CompileMetrics {
         self.metrics
+    }
+
+    /// Return a snapshot of the bounded cache keyed by numeric arguments and
+    /// physical carrier IDs. Calls that reuse the original concrete module
+    /// directly bypass the cache.
+    pub fn cache_info(&self) -> CacheInfo {
+        let cache = self.specialization_cache();
+        CacheInfo {
+            size: cache.calls.len(),
+            hits: cache.hits,
+            misses: cache.misses,
+            evictions: cache.evictions,
+            capacity: CACHE_CAPACITY,
+        }
+    }
+
+    /// Drop cached schedules. Counters are cumulative, and previously returned
+    /// schedules retain their native modules.
+    pub fn cache_clear(&self) {
+        self.specialization_cache().calls.clear();
+    }
+
+    fn specialization_cache(&self) -> MutexGuard<'_, SpecializationCache> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Print the generic Pulse IR before binding numeric arguments.
@@ -486,12 +533,11 @@ impl CompiledKernel {
         }
 
         key.extend(carriers.iter().copied().map(ArgumentKey::Carrier));
-        let mut calls = self
-            .calls
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let module = if let Some(index) = calls.iter().position(|(cached, _)| cached == &key) {
-            calls.remove(index).expect("cached index in range").1
+        let mut cache = self.specialization_cache();
+        let cached_index = cache.calls.iter().position(|(cached, _)| cached == &key);
+        let module = if let Some(index) = cached_index {
+            cache.hits = cache.hits.saturating_add(1);
+            cache.calls.remove(index).expect("cached index in range").1
         } else {
             let specialized = match &self.runtime_qudits {
                 Some(slots) => self.source.specialize_placed(
@@ -509,10 +555,14 @@ impl CompiledKernel {
                 &self.schedule,
                 self.check_program_limits,
             )?;
+            cache.misses = cache.misses.saturating_add(1);
+            if cache.calls.len() == CACHE_CAPACITY {
+                cache.calls.pop_back();
+                cache.evictions = cache.evictions.saturating_add(1);
+            }
             Arc::new(specialized)
         };
-        calls.push_front((key, Arc::clone(&module)));
-        calls.truncate(CACHE_SIZE);
+        cache.calls.push_front((key, Arc::clone(&module)));
         Ok(Scheduled {
             module,
             metrics: self.metrics,

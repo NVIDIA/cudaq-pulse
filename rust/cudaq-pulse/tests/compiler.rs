@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, BuildInputs, ClassicalAnswer, ClassicalFunction, ClassicalType, CompileError,
-    CompileOptions, Definition, DefinitionLines, EventKind, IrLevel, Kernel, KernelBuilder,
-    LineRole, Module, NS, Param, ScheduleOptions, SiteMove, Target, Time, compile,
+    Argument, BuildInputs, CacheInfo, ClassicalAnswer, ClassicalFunction, ClassicalType,
+    CompileError, CompileOptions, Definition, DefinitionLines, EventKind, IrLevel, Kernel,
+    KernelBuilder, LineRole, Module, NS, Param, ScheduleOptions, SiteMove, Target, Time, compile,
     export::{ControllerProgram, EventKind as ExportEvent, ExportOptions},
 };
 
@@ -51,6 +51,102 @@ fn compile_and_lower_reuses_a_concrete_schedule() {
     assert!(matches!(&events.root_events()[0].kind, EventKind::Timed {
         kind, qudit: Some(0), duration_cycles: Some(80), ..
     } if kind == "drive"));
+}
+
+#[test]
+fn specialization_cache_tracks_numeric_values_placements_and_evictions() {
+    let target = Target::from_json(TARGET).unwrap();
+    let amplitude = Param::<f64>::new(0, "amplitude");
+    let kernel = Kernel::new("cached_rabi", &target, |builder| {
+        let carrier = builder.runtime_qudit(0)?;
+        let mut line = builder.drive_line(&carrier)?;
+        let waveform = builder.square(40, amplitude.expr())?;
+        builder.drive(&mut line, waveform)
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    let lower = |carrier, value| {
+        compiled
+            .lower_placed(&[Argument::Float(value)], &[carrier])
+            .unwrap()
+    };
+    let initial = CacheInfo {
+        size: 0,
+        hits: 0,
+        misses: 0,
+        evictions: 0,
+        capacity: 8,
+    };
+    assert_eq!(compiled.cache_info(), initial);
+    assert!(
+        compiled
+            .lower_placed(&[Argument::Float(0.125)], &[-1])
+            .is_err()
+    );
+    assert!(
+        compiled
+            .lower_placed(&[Argument::Integer(1)], &[0])
+            .is_err()
+    );
+    assert_eq!(compiled.cache_info(), initial);
+
+    let first = lower(0, 0.125);
+    lower(1, 0.125);
+    lower(0, 0.25);
+    lower(0, 0.125);
+    assert_eq!(
+        compiled.cache_info(),
+        CacheInfo {
+            size: 3,
+            misses: 3,
+            hits: 1,
+            ..initial
+        }
+    );
+
+    for index in 0..5 {
+        lower(2, 0.01 * f64::from(index + 1));
+    }
+    let full = CacheInfo {
+        size: 8,
+        misses: 8,
+        hits: 1,
+        ..initial
+    };
+    assert_eq!(compiled.cache_info(), full);
+
+    lower(2, 0.375);
+    lower(0, 0.125);
+    let first_eviction = CacheInfo {
+        misses: 9,
+        hits: 2,
+        evictions: 1,
+        ..full
+    };
+    assert_eq!(compiled.cache_info(), first_eviction);
+    // The earlier hit refreshed the first key, so the carrier 1 entry was evicted.
+    lower(1, 0.125);
+    let cleared = CacheInfo {
+        size: 0,
+        misses: 10,
+        evictions: 2,
+        ..first_eviction
+    };
+    compiled.cache_clear();
+    assert_eq!(compiled.cache_info(), cleared);
+    let recompiled = lower(0, 0.125);
+    assert_eq!(
+        compiled.cache_info(),
+        CacheInfo {
+            size: 1,
+            misses: 11,
+            ..cleared
+        }
+    );
+    assert_eq!(
+        first.mlir(IrLevel::Pulse).unwrap(),
+        recompiled.mlir(IrLevel::Pulse).unwrap()
+    );
 }
 
 #[test]

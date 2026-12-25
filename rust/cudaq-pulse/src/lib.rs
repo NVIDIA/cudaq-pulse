@@ -18,8 +18,8 @@ pub mod wire;
 
 pub use builder::*;
 pub use compiler::{
-    Argument, CompileError, CompileMetrics, CompileOptions, CompiledKernel, DEFAULT_PASSES, Pass,
-    Schedule, Scheduled, compile,
+    Argument, CacheInfo, CompileError, CompileMetrics, CompileOptions, CompiledKernel,
+    DEFAULT_PASSES, Pass, Schedule, Scheduled, compile,
 };
 pub use gates::{DragCalibration, DriveCalibration, Gate, GateCalibration, ReadoutCalibration};
 pub use simulation::{SimOptions, SimulationResult, SweepResult, simulate, simulate_sweep};
