@@ -4283,11 +4283,43 @@ private:
         mlir::Operation *first = firstPulse(value, /*intoLoops=*/true);
         return first && playing.isAncestor(first->getParentRegion());
       };
+      // An arm with no pulse, whose tone changes are not placed yet, hands
+      // on the value from before them: each is made once the outcome is in
+      // and where the tone and its line are free, which the other arm's
+      // first pulse with that value waits for too.
+      auto beforeArmChanges = [&](mlir::Value value, mlir::Region &arm) {
+        mlir::Value before = value;
+        while (mlir::Operation *change = before.getDefiningOp()) {
+          if (!isFrameChange(change) ||
+              !arm.isAncestor(change->getParentRegion()))
+            break;
+          // A value from elsewhere can be in later than the outcome.
+          if (change->getNumOperands() >= 2) {
+            mlir::Operation *amount = change->getOperand(1).getDefiningOp();
+            if (!amount || !amount->hasTrait<mlir::OpTrait::ConstantLike>())
+              return value;
+          }
+          before = change->getOperand(0);
+        }
+        if (before == value)
+          return value;
+        bool pulses = false;
+        arm.walk([&](mlir::Operation *op) {
+          if (isPulse(op) || mlir::isa<pulse::WaitOp>(op)) {
+            pulses = true;
+            return mlir::WalkResult::interrupt();
+          }
+          return mlir::WalkResult::advance();
+        });
+        return pulses ? value : before;
+      };
       if (then && !otherwise && plays(thenValue) &&
-          handsOn(elseValue, branch.getThenRegion()))
+          handsOn(beforeArmChanges(elseValue, branch.getElseRegion()),
+                  branch.getThenRegion()))
         otherwise = then;
       else if (otherwise && !then && plays(elseValue) &&
-               handsOn(thenValue, branch.getElseRegion()))
+               handsOn(beforeArmChanges(thenValue, branch.getThenRegion()),
+                       branch.getElseRegion()))
         then = otherwise;
       if (!then || !otherwise)
         return std::nullopt;
