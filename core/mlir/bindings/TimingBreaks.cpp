@@ -128,8 +128,11 @@ struct Read {
 
   /// The line of `op`, a drive, readout or wait, or -1.
   int64_t lineOf(mlir::Operation *op) {
-    if (!couplings.empty() && mlir::isa<pulse::CouplingLineType>(
-                                  op->getOperand(0).getType())) [[unlikely]] {
+    // By the type the acquisition gives: the coupling line's type is
+    // registered by the compilation that knows its ops.
+    if (!couplings.empty() && op->getOperand(0).getType() ==
+                                  couplings.front()->getResult(0).getType())
+        [[unlikely]] {
       mlir::Operation *coupling = couplings.size() == 1
                                       ? couplings.front()
                                       : couplingOf(op->getOperand(0));
