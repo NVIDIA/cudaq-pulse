@@ -35,6 +35,10 @@ name = "getting_started"
 path = "getting_started.rs"
 
 [[example]]
+name = "tutorials--calibration_database"
+path = "tutorials/calibration_database.rs"
+
+[[example]]
 name = "tutorials--calibration_database_limits"
 path = "tutorials/calibration_database_limits.rs"
 
@@ -55,6 +59,10 @@ name = "tutorials--first_pulse_program-transmons"
 path = "tutorials/first_pulse_program-transmons.rs"
 
 [[example]]
+name = "tutorials--flux_cz"
+path = "tutorials/flux_cz.rs"
+
+[[example]]
 name = "tutorials--measure_and_react-cat-qubits"
 path = "tutorials/measure_and_react-cat-qubits.rs"
 
@@ -65,6 +73,10 @@ path = "tutorials/measure_and_react-neutral-atoms.rs"
 [[example]]
 name = "tutorials--measure_and_react-transmons"
 path = "tutorials/measure_and_react-transmons.rs"
+
+[[example]]
+name = "tutorials--own_quantum_system"
+path = "tutorials/own_quantum_system.rs"
 
 [[example]]
 name = "tutorials--several_qubits-cat-qubits"
@@ -81,4 +93,5 @@ path = "tutorials/several_qubits-transmons.rs"
 [[example]]
 name = "user_guide--conventions"
 path = "user_guide/conventions.rs"
+
 # END GENERATED docs-rust examples

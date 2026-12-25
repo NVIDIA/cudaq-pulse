@@ -34,6 +34,12 @@ All the code on this page is also one Python script,
 :download:`flux_cz.py <../../../tutorials/scripts/flux_cz.py>`; it is the
 example :example:`transmon/transmon_surface17_flux_cz.py`.
 
+.. lang-only:: rust
+
+   Rust loads the exported compile targets with the authored and shipped
+   definitions. The compilations and schedule checks below use those
+   definitions and the calibrated flux offsets for X2–D4.
+
 The gate on the chip
 --------------------
 
@@ -81,10 +87,16 @@ The pair and its interaction point
    :start-after: # [start imports]
    :end-before: # [end imports]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: imports
+
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start constants]
    :end-before: # [end constants]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: constants
 
 The numbers a call of the gate gives are named after the pair,
 ``X2__D4.cz.<name>``, as the calibration values of other devices are named
@@ -127,6 +139,9 @@ other lengths runs the gate timed for them.
    :start-after: # [start cz definition]
    :end-before: # [end cz definition]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: definition
+
 ``replace(mlir_definitions=...)`` compiles the kernel on the quantum
 system to the gate's definition, Pulse MLIR, which the system keeps under
 the gate's name and a system file keeps in its ``"calibrations"`` block
@@ -138,6 +153,9 @@ checks nothing more:
    :start-after: # [start system]
    :end-before: # [end system]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: system
+
 .. code-block:: text
    :class: output
 
@@ -145,6 +163,13 @@ checks nothing more:
    D4 idles at 3.878 GHz
    X2-D4: interaction at 5.276 GHz
    program clock 2.0 GHz; gates kept: ['cz']
+
+.. rust-output::
+
+   X2 idles at 5.885 GHz
+   D4 idles at 3.878 GHz
+   X2-D4: interaction at 5.276 GHz
+   program clock 2.0 GHz; gates kept: ["cz"]
 
 The interaction frequency is the pair's, from the chip's calibrated CZ. The
 two flux amplitudes follow from the qudits' tunings: the data qubit's puts
@@ -156,6 +181,9 @@ gate picked (below):
    :language: python
    :start-after: # [start amplitudes]
    :end-before: # [end amplitudes]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: amplitudes
 
 .. code-block:: text
    :class: output
@@ -181,10 +209,16 @@ which states no defaults:
    :start-after: # [start shot]
    :end-before: # [end shot]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: shot
+
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start values]
    :end-before: # [end values]
+
+.. rust-code:: tutorials/flux_cz.rs
+   :region: values
 
 .. code-block:: text
    :class: output
@@ -220,11 +254,19 @@ written at and at others, and the simulator ends in the same state:
    :start-after: # [start same as shipped]
    :end-before: # [end same as shipped]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: same_schedule
+
 .. code-block:: text
    :class: output
 
    plateau 51: same schedule True, largest difference of the simulated states 0.0e+00
    plateau 53: same schedule True, largest difference of the simulated states 0.0e+00
+
+.. rust-output::
+
+   plateau 51: same schedule true
+   plateau 53: same schedule true
 
 What the simulator says
 -----------------------
@@ -240,6 +282,8 @@ ends outside the four states of the qubits; and the swap from a start in
    :language: python
    :start-after: # [start measure]
    :end-before: # [end measure]
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -268,6 +312,8 @@ counted, which it reads from the gate simulated again from 81 states (its
    :start-after: # [start corrections]
    :end-before: # [end corrections]
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -283,6 +329,8 @@ error of the pulses themselves:
    :language: python
    :start-after: # [start without decay]
    :end-before: # [end without decay]
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -305,6 +353,8 @@ leakage small:
    :start-after: # [start sweep transition]
    :end-before: # [end sweep transition]
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -319,6 +369,8 @@ off, the conditional phase moves, and the swap no longer closes:
    :language: python
    :start-after: # [start sweep park]
    :end-before: # [end sweep park]
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -343,6 +395,9 @@ where it was:
    :start-after: # [start rebind length]
    :end-before: # [end rebind length]
 
+.. rust-code:: tutorials/flux_cz.rs
+   :region: new_length
+
 .. code-block:: text
    :class: output
 
@@ -355,6 +410,8 @@ longer, make a pulse of the same length that jumps, and the qubits swap:
    :language: python
    :start-after: # [start sudden]
    :end-before: # [end sudden]
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output

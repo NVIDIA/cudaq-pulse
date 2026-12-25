@@ -71,6 +71,9 @@ pulse, and the second sits 200 MHz higher, with shorter coherence times:
        calibrations=x_pulse,
    )
 
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: qudits
+
 Build the pair with a 3 MHz coupling between them:
 
 .. code-block:: python
@@ -81,6 +84,9 @@ Build the pair with a 3 MHz coupling between them:
        couplings=[Coupling((0, 1), strength_hz=3.0e6)],
    )
    print(pair)
+
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: pair
 
 .. code-block:: text
    :class: output
@@ -114,6 +120,9 @@ from the shape and the qudit's drive strength:
 
    x_cal = pair.qudits[0].get_calibration(pulse.gates.X)
    print(f"{x_cal.duration_ns} ns DRAG, amplitude {x_cal.amplitude:.4f}")
+
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: calibrated
 
 .. code-block:: text
    :class: output
@@ -159,6 +168,8 @@ other change. Run this one on each qudit of the pair:
        print(f"qudit {qudit.index} excited: {excited:.3f}")
 
    print("compilations:", excite.cache_info().compiled)
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -221,6 +232,8 @@ amplitude in:
 
    print("compilations:", excite_any.cache_info().compiled)
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -263,6 +276,8 @@ systems and compare the drive's frequency:
                frequency_ghz = event["frequency_hz"] / 1e9
                print(f"{label:6} drive at {frequency_ghz:.3f} GHz")
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -297,10 +312,18 @@ JSON can hold, and ``QuantumSystem.load`` reads the file back:
    print("same system:", loaded == pair)
    print("format:", json.loads(text)["format"])
 
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: save
+
 .. code-block:: text
    :class: output
 
    same system: True
+   format: cudaq-pulse.system/1
+
+.. rust-output::
+
+   same system: true
    format: cudaq-pulse.system/1
 
 Mistakes, all at once
@@ -320,11 +343,19 @@ A ``layout`` picks which of a quantum system's qudits a program numbers 0,
        for problem in error.problems:
            print(f"{problem.path}: {problem.message}")
 
+.. rust-code:: tutorials/own_quantum_system.rs
+   :region: validation
+
 .. code-block:: text
    :class: output
 
    layout[1]: carrier 99 is not in quantum system 'transmon_surface17' (it has 0..16)
    layout[2]: carrier 99 is not in quantum system 'transmon_surface17' (it has 0..16)
+
+.. rust-output::
+
+   layout[1]: carrier is not in the system
+   layout[2]: carrier is not in the system
 
 A layout is how a program written for a few qubits is placed on a larger
 quantum system. A file with problems reports the line and column of each.
