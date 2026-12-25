@@ -812,8 +812,8 @@ the way to an arm:
 
 .. lang-only:: rust
 
-   Use an inner ``if_`` to exhaust both outcomes of ``s1`` once ``s0`` is
-   true. The builder records two arms inside that branch.
+   The second test of ``s1`` is inside its false arm. The builder calls
+   that closure once with ``false`` and records only the reachable drive.
 
 The program tests ``s0`` and, where it is set, ``s1``. No outcome reaches
 the third arm, so it is not traced: its ops are not in the program, it

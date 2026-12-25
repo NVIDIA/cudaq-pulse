@@ -402,7 +402,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         kernel.if_(s0, |kernel, first| {
             if first {
                 kernel.if_(s1, |kernel, second| {
-                    kernel.drive(&mut drive, if second { x } else { y })
+                    if second {
+                        kernel.drive(&mut drive, x)
+                    } else {
+                        kernel.if_(s1, |kernel, second_again| {
+                            if second_again {
+                                // No outcome reaches this arm.
+                                let z = kernel.square(4000, 0.5)?;
+                                kernel.drive(&mut drive, z)
+                            } else {
+                                kernel.drive(&mut drive, y)
+                            }
+                        })
+                    }
                 })?;
             }
             Ok(())

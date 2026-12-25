@@ -242,6 +242,8 @@ impl KernelBuilder<'_> {
             period: false,
             leave: None,
         });
+        // The entering ID can stand for a different value on each iteration.
+        let fact = before.and_then(|id| self.branch_facts.remove_entry(&id));
         let outcome = self.in_scope(|builder| {
             body(builder)?
                 .map(|condition| {
@@ -256,6 +258,7 @@ impl KernelBuilder<'_> {
                 })
                 .transpose()
         });
+        self.branch_facts.extend(fact);
         let frame = self.loops.pop().expect("recorded loop");
         let retained = outcome?;
         let leave_value = match frame.leave.as_ref().zip(retained) {
@@ -390,6 +393,9 @@ impl KernelBuilder<'_> {
 
     /// Record a branch on a runtime condition. The authoring closure receives `true`
     /// for the then arm and `false` for the else arm.
+    ///
+    /// Inside an arm that already tested the same condition, the closure runs
+    /// once with the known outcome and records directly in the enclosing arm.
     #[track_caller]
     pub fn if_(
         &mut self,
@@ -397,17 +403,33 @@ impl KernelBuilder<'_> {
         mut arm: impl FnMut(&mut Self, bool) -> BuildResult<()>,
     ) -> BuildResult<()> {
         let condition = self.condition_id(condition.into())?;
+        if let Some(&known) = self.branch_facts.get(&condition) {
+            return self.in_scope(|builder| arm(builder, known));
+        }
         let initial = self.snapshot();
         self.op(packed::write_if_begin, &[condition], 0)?;
-        self.in_scope(|builder| arm(builder, true))?;
+        self.in_branch_arm(condition, true, &mut arm)?;
         let then_values = self.snapshot();
         self.restore(&initial);
         self.op(packed::write_else, &[], 0)?;
-        self.in_scope(|builder| arm(builder, false))?;
+        self.in_branch_arm(condition, false, &mut arm)?;
         let else_values = self.snapshot();
         let changed = self.changed(&initial, &then_values, &else_values);
         let (payload, _) = self.rejoin(&changed, &then_values, &else_values, None)?;
         self.op(packed::write_if_end, &payload, 0)
+    }
+
+    #[track_caller]
+    fn in_branch_arm(
+        &mut self,
+        condition: i64,
+        reached: bool,
+        arm: impl FnOnce(&mut Self, bool) -> BuildResult<()>,
+    ) -> BuildResult<()> {
+        self.branch_facts.insert(condition, reached);
+        let result = self.in_scope(|builder| arm(builder, reached));
+        self.branch_facts.remove(&condition);
+        result
     }
 
     /// Give the body's operations their own scheduling policy.

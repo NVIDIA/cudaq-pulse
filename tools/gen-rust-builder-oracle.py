@@ -159,6 +159,39 @@ def aliased_condition(q):
         drive(d, square(20, 0.3))
 
 
+def unreachable_arm():
+    raise AssertionError("a settled condition reached the wrong arm")
+
+
+@pulse.kernel
+def settled_arms(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    first = readout(r, square(40, 0.05))
+    second = readout(r, square(40, 0.06))
+    if first:
+        if first:
+            drive(d, square(20, 0.1))
+        else:
+            unreachable_arm()
+        if second:
+            drive(d, square(20, 0.2))
+        elif first and not second:
+            drive(d, square(20, 0.3))
+        elif first:
+            unreachable_arm()
+        else:
+            unreachable_arm()
+    elif first:
+        unreachable_arm()
+    else:
+        drive(d, square(20, 0.4))
+    if first:
+        drive(d, square(20, 0.5))
+    if first:
+        drive(d, square(20, 0.6))
+
+
 @pulse.kernel
 def retune_and_wait(q, gap: float):
     line = get_drive_line(q)
@@ -345,6 +378,7 @@ def timed_period(q0, q1):
         ),
         "loop_leave": oracle(loop_leave, [target.qudits[0]], target, loop_exit=True),
         "aliased_condition": oracle(aliased_condition, [target.qudits[0]], target),
+        "settled_arms": oracle(settled_arms, [target.qudits[0]], target),
         "retune_and_wait": oracle(
             retune_and_wait,
             [target.qudits[0], larger(rounded_up(Parameter("gap", 0, "f64")), 1.0)],

@@ -489,6 +489,144 @@ fn an_aliased_condition_keeps_its_distinct_loop_entry() -> BuildResult<()> {
 }
 
 #[test]
+fn settled_measurement_arms_match_python_words() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut d = k.drive_line(&q)?;
+    let mut r = k.readout_line(&q)?;
+    let probe = k.square(40, 0.05)?;
+    let first = k.readout(&mut r, probe)?;
+    let probe = k.square(40, 0.06)?;
+    let second = k.readout(&mut r, probe)?;
+
+    k.if_(first, |k, first_arm| {
+        if first_arm {
+            k.if_(first, |k, reached| {
+                assert!(reached, "the first outcome is true in this arm");
+                let x = k.square(20, 0.1)?;
+                k.drive(&mut d, x)
+            })?;
+            k.if_(second, |k, second_arm| {
+                if second_arm {
+                    let x = k.square(20, 0.2)?;
+                    k.drive(&mut d, x)
+                } else {
+                    k.if_(first, |k, reached| {
+                        assert!(reached, "the first outcome is still true");
+                        k.if_(second, |k, reached| {
+                            assert!(!reached, "the second outcome is false in this arm");
+                            let x = k.square(20, 0.3)?;
+                            k.drive(&mut d, x)
+                        })
+                    })
+                }
+            })
+        } else {
+            k.if_(first, |k, reached| {
+                assert!(!reached, "the first outcome is false in this arm");
+                let x = k.square(20, 0.4)?;
+                k.drive(&mut d, x)
+            })
+        }
+    })?;
+    for amplitude in [0.5, 0.6] {
+        k.if_(first, |k, reached| {
+            if reached {
+                let x = k.square(20, amplitude)?;
+                k.drive(&mut d, x)?;
+            }
+            Ok(())
+        })?;
+    }
+    check_additional("settled_arms", k);
+    Ok(())
+}
+
+#[test]
+fn loop_facts_exclude_the_condition_carried_between_iterations() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut d = k.drive_line(&q)?;
+    let mut r = k.readout_line(&q)?;
+    let probe = k.square(40, 0.05)?;
+    let fixed = k.readout(&mut r, probe)?;
+    let probe = k.square(40, 0.06)?;
+    let carried = k.readout(&mut r, probe)?;
+    let mut loop_arms = Vec::new();
+    k.if_(fixed, |k, reached| {
+        if !reached {
+            return Ok(());
+        }
+        k.if_(carried, |k, reached| {
+            if !reached {
+                return Ok(());
+            }
+            k.repeat_condition(0, 3, 1, carried.into(), None, |k, carried| {
+                k.if_(carried, |k, reached| {
+                    loop_arms.push(reached);
+                    if reached {
+                        let x = k.square(20, 0.1)?;
+                        k.drive(&mut d, x)?;
+                    }
+                    Ok(())
+                })?;
+                k.if_(fixed, |k, reached| {
+                    assert!(reached, "the loop never changes the fixed outcome");
+                    let x = k.square(20, 0.2)?;
+                    k.drive(&mut d, x)
+                })?;
+                let probe = k.square(40, 0.07)?;
+                k.readout(&mut r, probe).map(Into::into)
+            })?;
+            k.if_(carried, |_, reached| {
+                assert!(
+                    reached,
+                    "the loop restores the fact about its entering outcome"
+                );
+                Ok(())
+            })
+        })
+    })?;
+    assert_eq!(loop_arms, [true, false]);
+    k.words()?;
+    Ok(())
+}
+
+#[test]
+fn settled_arms_validate_conditions_and_propagate_recording_failure() -> BuildResult<()> {
+    fn measurement(k: &mut KernelBuilder<'_>) -> BuildResult<cudaq_pulse::Measurement> {
+        let q = k.qudit(0)?;
+        let mut r = k.readout_line(&q)?;
+        let probe = k.square(40, 0.05)?;
+        k.readout(&mut r, probe)
+    }
+
+    let mut other = KernelBuilder::new(2.0)?;
+    let foreign = measurement(&mut other)?;
+    let mut k = KernelBuilder::new(2.0)?;
+    let local = measurement(&mut k)?;
+    assert!(matches!(
+        k.if_(local, |k, reached| {
+            assert!(reached);
+            assert!(matches!(
+                k.if_(foreign, |_, _| panic!(
+                    "a foreign condition passed validation"
+                )),
+                Err(BuildError::WrongBuilder)
+            ));
+            assert!(matches!(
+                k.if_(local, |_, _| Err(BuildError::InvalidInput("failed arm"))),
+                Err(BuildError::InvalidInput("failed arm"))
+            ));
+            Ok(())
+        }),
+        Err(BuildError::Aborted)
+    ));
+    assert!(matches!(k.words(), Err(BuildError::Aborted)));
+    Ok(())
+}
+
+#[test]
 fn trace_sites_and_legacy_callback_keep_their_packed_layout() -> BuildResult<()> {
     let mut k = KernelBuilder::new(2.0)?;
     let q = k.qudit(0)?;
