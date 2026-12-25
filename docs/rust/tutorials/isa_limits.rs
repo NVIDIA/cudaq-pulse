@@ -7,6 +7,7 @@ use cudaq_pulse::{
     Scheduled, Target, compile,
     export::{ControllerProgram, EventKind as ExportEventKind, ExportOptions, Scalar, shape_key},
 };
+use cudaq_pulse_examples::toy_isa;
 use serde_json::Value;
 
 type ExampleResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -224,8 +225,20 @@ fn main() -> ExampleResult {
     docs_snippets::region("show"); // docs:hide
     docs_snippets::region("flip_other"); // docs:hide
 
-    // [docs:feedback_timing]
+    // [docs:feedback_acquire]
+    docs_snippets::region("feedback_acquire"); // docs:hide
     let split = lower(&flip_other(&qpu, 2)?)?;
+    let options = ExportOptions::new("toy-qpu", &qpu);
+    let acquire = split.export_v1(&options, Some(0))?;
+    println!("{}", toy_isa::lower(&acquire)?);
+    // [/docs:feedback_acquire]
+
+    // [docs:feedback_branch]
+    docs_snippets::region("feedback_branch"); // docs:hide
+    let branch = split.export_v1(&options, Some(1))?;
+    println!("{}", toy_isa::lower(&branch)?);
+    // [/docs:feedback_branch]
+
     let timing = events(&split)?;
     let readout = timing.iter().find(|event| event.kind == "readout").unwrap();
     assert_eq!(readout.qudit, Some(0));
@@ -233,7 +246,6 @@ fn main() -> ExampleResult {
     let flip = timing.iter().find(|event| event.kind == "drive").unwrap();
     assert_eq!(flip.qudit, Some(2));
     assert_eq!(flip.start, 320);
-    // [/docs:feedback_timing]
 
     // [docs:local_only]
     docs_snippets::region("local_only"); // docs:hide
@@ -352,8 +364,14 @@ fn main() -> ExampleResult {
     assert_eq!(parity([true, true]), [false]);
 
     docs_snippets::region("deadline_round"); // docs:hide
-    // [docs:deadline_schedule]
+    // [docs:deadline_listing]
+    docs_snippets::region("deadline_listing"); // docs:hide
     let qec = lower(&deadline_round(&single, &decode, 0)?)?;
+    let part = qec.export_v1(&ExportOptions::new("toy-qpu", &single), None)?;
+    for line in toy_isa::lower(&part)?.code {
+        println!("{line}");
+    }
+    // [/docs:deadline_listing]
     check_timing(
         &events(&qec)?,
         &[
@@ -365,12 +383,10 @@ fn main() -> ExampleResult {
             ("drive", Some(1), 352),
         ],
     );
-    // [/docs:deadline_schedule]
 
     // [docs:answer_results]
     docs_snippets::region("answer_results"); // docs:hide
-    let bytes = qec.export_v2(&ExportOptions::new("toy-qpu", &single))?;
-    let program: Value = serde_json::from_slice(&bytes)?;
+    let program: Value = serde_json::from_slice(&part)?;
     let instructions = program["events"].as_array().unwrap();
     for event in instructions {
         if let Some(conditions) = event["conditions"].as_array() {
@@ -388,14 +404,23 @@ fn main() -> ExampleResult {
         .filter(|event| event["kind"] == "readout")
         .map(|event| (event["line"].as_i64(), event["tone_slot"].as_i64()))
         .collect();
-    assert_eq!(feedline, [(Some(0), Some(0)), (Some(0), Some(1))]);
+    assert_eq!(feedline, [(Some(0), Some(0)), (Some(1), Some(1))]);
 
     // [docs:across]
     docs_snippets::region("across"); // docs:hide
     let correction = deadline_round(&qpu, &decode, 2)?;
     // [/docs:across]
-    // [docs:across_schedule]
+    // [docs:across_listing]
+    docs_snippets::region("across_listing"); // docs:hide
     let across = lower(&correction)?;
+    for number in 0..2 {
+        let part = across.export_v1(&options, Some(number))?;
+        println!("; controller {number}");
+        for line in toy_isa::lower(&part)?.code {
+            println!("{line}");
+        }
+    }
+    // [/docs:across_listing]
     check_timing(
         &events(&across)?,
         &[
@@ -407,7 +432,6 @@ fn main() -> ExampleResult {
             ("drive", Some(1), 352),
         ],
     );
-    // [/docs:across_schedule]
 
     // [docs:sweep]
     docs_snippets::region("sweep"); // docs:hide

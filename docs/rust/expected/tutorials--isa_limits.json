@@ -4,6 +4,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "across_listing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "; controller 0\nset_freq ch0.0 5000000000\nacquire ch0.0 w0 0.05 m0\nset_freq ch0.1 5300000000\nacquire ch0.1 w0 0.05 m1\nwait 70\nsubmit L0 m0 m1\nwait 18\npoll L0 a3\nbranch a3.ok end1\nset_freq ch1 5300000000\nplay ch1 w1 0.5\nend1:\n; controller 1\nwait 88\npoll L0 a3\nbranch !a3 end0\nset_freq ch0 5600000000\nplay ch0 w0 0.5\nend0:"
+    },
     "aligned": {
       "abridged": false,
       "gpu": false,
@@ -12,7 +17,12 @@
     "answer_results": {
       "abridged": false,
       "gpu": false,
-      "output": "line 1: answer 3, result 1\nline 2: answer 3, result 0"
+      "output": "line 2: answer 3, result 1\nline 3: answer 3, result 0"
+    },
+    "deadline_listing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "set_freq ch0.0 5000000000\nacquire ch0.0 w0 0.05 m0\nset_freq ch0.1 5300000000\nacquire ch0.1 w0 0.05 m1\nwait 70\nsubmit L0 m0 m1\nwait 18\npoll L0 a3\nbranch !a3 end0\nset_freq ch1 5000000000\nplay ch1 w1 0.5\nend0:\nbranch a3.ok end1\nset_freq ch2 5300000000\nplay ch2 w1 0.5\nend1:"
     },
     "deadline_round": {
       "gpu": false,
@@ -21,6 +31,16 @@
     "decoder": {
       "gpu": false,
       "print_comments": []
+    },
+    "feedback_acquire": {
+      "abridged": false,
+      "gpu": false,
+      "output": ".chan ch0.0 readout q0\n.wave w0 200\nset_freq ch0.0 5000000000\nacquire ch0.0 w0 0.05 m0"
+    },
+    "feedback_branch": {
+      "abridged": false,
+      "gpu": false,
+      "output": ".chan ch0 drive q2\n.wave w0 40\nwait 80\nbranch !m0 end0\nset_freq ch0 5600000000\nplay ch0 w0 0.5\nend0:"
     },
     "flip_other": {
       "gpu": false,

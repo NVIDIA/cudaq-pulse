@@ -148,8 +148,8 @@ starts it at cycle 320. Each controller's part then lowers on its own:
    for line in str(lower(part)).splitlines():
        print(line)
 
-.. rust-code:: waived
-   :reason: Current v2 waiver for per-controller /1 export. Reproducing this acquisition listing requires that export and the toy ISA lowering pass.
+.. rust-code:: tutorials/isa_limits.rs
+   :region: feedback_acquire
 
 .. code-block:: text
    :class: output
@@ -168,8 +168,8 @@ branches on it:
    for line in str(lower(part)).splitlines():
        print(line)
 
-.. rust-code:: waived
-   :reason: Current v2 waiver for per-controller /1 export. Reproducing this branch listing requires that export and the toy ISA lowering pass.
+.. rust-code:: tutorials/isa_limits.rs
+   :region: feedback_branch
 
 .. code-block:: text
    :class: output
@@ -181,16 +181,6 @@ branches on it:
    set_freq ch0 5600000000
    play ch0 w0 0.5
    end0:
-
-.. lang-only:: rust
-
-   Readout q0 ends at cycle 200. The drive on q2 starts at cycle 320.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:feedback_timing]
-      :end-before: // [/docs:feedback_timing]
-      :dedent: 4
 
 .. toy-flow:: figures/toy_flow.json
    :scene: flip_other
@@ -580,8 +570,8 @@ feedline:
    for line in listing.code:
        print(line)
 
-.. rust-code:: waived
-   :reason: Current v2 waiver for /1 export. Reproducing this toy ISA listing requires the flat export and the toy lowering pass.
+.. rust-code:: tutorials/isa_limits.rs
+   :region: deadline_listing
 
 .. code-block:: text
    :class: output
@@ -602,17 +592,6 @@ feedline:
    set_freq ch2 5300000000
    play ch2 w1 0.5
    end1:
-
-.. lang-only:: rust
-
-   The Rust schedule places both readouts at cycle 0, the request at
-   cycle 280, and the answer and both conditional pulses at cycle 352.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:deadline_schedule]
-      :end-before: // [/docs:deadline_schedule]
-      :dedent: 4
 
 What to notice:
 
@@ -654,17 +633,7 @@ condition says which one:
    line 2: answer 3, result 1
    line 3: answer 3, result 0
 
-.. rust-output::
-
-   line 1: answer 3, result 1
-   line 2: answer 3, result 0
-
 Result 0 is the in-time flag. Result 1 is the decoder's first value.
-
-.. lang-only:: rust
-
-   The structured export uses one line for the shared readout feedline.
-   The correction and fallback drives are on lines 1 and 2.
 
 .. _isa-limits-decoder-across:
 
@@ -714,8 +683,8 @@ then print each controller's listing:
        for line in lower(part).code:
            print(line)
 
-.. rust-code:: waived
-   :reason: Current v2 waiver for per-controller /1 export. Reproducing both listings requires partitioning the decoder submit and answer and lowering each part.
+.. rust-code:: tutorials/isa_limits.rs
+   :region: across_listing
 
 .. code-block:: text
    :class: output
@@ -740,17 +709,6 @@ then print each controller's listing:
    set_freq ch0 5600000000
    play ch0 w0 0.5
    end0:
-
-.. lang-only:: rust
-
-   The Rust schedule places the correction on q2 and the fallback on q1.
-   Both start when the decoder answer is due, at cycle 352.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:across_schedule]
-      :end-before: // [/docs:across_schedule]
-      :dedent: 4
 
 What to notice:
 

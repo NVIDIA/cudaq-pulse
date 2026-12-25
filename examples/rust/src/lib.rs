@@ -4,6 +4,7 @@
 //! Helpers for running the standalone Rust examples.
 
 pub mod control_systems_compared;
+pub mod toy_isa;
 pub mod van_der_waals_blockade;
 
 use cudaq_pulse::{
