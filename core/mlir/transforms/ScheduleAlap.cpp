@@ -2582,7 +2582,7 @@ public:
   [[gnu::cold, gnu::noinline]] mlir::LogicalResult
   backwardAfterLeaves(mlir::Block &block) {
     // The latest end of what follows the loop, forward: no earlier than
-    // the loop's own end (where it is left in its first round), so that
+    // where the loop gives its values left in its first round, so that
     // what follows it, a sync of its lines with nothing after it say, is
     // placed there and not at the end of the whole program.
     int64_t tailEnd = -1;
@@ -2593,9 +2593,10 @@ public:
           // What follows the last such loop.
           past = true;
           tailEnd = -1;
-          for (mlir::Value result : loop.getResults())
-            if (auto it = leftLoopEnds.find(result); it != leftLoopEnds.end())
-              tailEnd = std::max(tailEnd, it->second);
+          if (auto ready = leave->getAttrOfType<mlir::DenseI64ArrayAttr>(
+                  kLeaveReadyAttr))
+            for (int64_t there : ready.asArrayRef())
+              tailEnd = std::max(tailEnd, there);
         }
       if (past && op.getNumRegions() == 0 && isTimedOp(&op) &&
           forwardStarts.contains(&op))
