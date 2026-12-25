@@ -285,9 +285,9 @@ def exits_end(module: Any, latest: int) -> int:
     time: each line ends later by the most each such loop that holds it
     moves what follows it (left in its last round, or run to the end of its
     budget), as ``Timing.latest_end_cycles`` counts it. The window a
-    simulation evolves the program in ends there."""
-    if not module.leaves_loops():
-        return latest
+    simulation evolves the program in ends there. The caller asks
+    ``module.leaves_loops()`` first, which keeps this import off the common
+    path."""
     lines, found, _ = module.timing_breaks()
     added = [0] * len(lines)
     for kind, _, _, _, lowest, highest, trips, _, _, _, moved in found:
