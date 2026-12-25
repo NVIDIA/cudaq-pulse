@@ -118,9 +118,11 @@ jobs:
       # with the rest of this job: a module is made from a kernel, checked,
       # specialized, scheduled and lowered to the LLVM dialect; one is parsed
       # from text and lowered to qop and cudm; a pass and a parse fail with
-      # their diagnostics, and a loaded module fails its verification; a child
-      # interpreter imports the package, compiles, lowers and exits, and so
-      # does this one, which is what tears the extension down.
+      # their diagnostics, and a loaded module fails its verification; modules
+      # nested deep load on a stack of their own and are refused there, the
+      # refusal thrown back across the switch of stacks; a child interpreter
+      # imports the package, compiles, lowers and exits, and so does this one,
+      # which is what tears the extension down.
       # tests/test_ci_changes.py holds the list against the tests.
       #
       # The interpreter is not instrumented, so the sanitizer runtimes are
@@ -141,6 +143,9 @@ jobs:
             tests/test_native_bindings.py::test_pipeline_methods_return_results \
             tests/test_native_bindings.py::test_pass_failures_carry_the_diagnostics \
             tests/test_load.py::test_overlap_on_a_line_fails_verification \
+            tests/test_load.py::test_text_nested_past_the_region_bound_is_refused_after_parsing \
+            tests/test_load.py::test_nesting_built_of_aliases_is_refused \
+            tests/test_load.py::test_an_attribute_bytecode_holds_as_text_is_parsed_on_a_deep_stack \
             tests/test_import.py::test_import_and_compile_do_not_load_numpy_or_the_gpu_runtime \
             -q -p no:cacheprovider --capture=sys
 

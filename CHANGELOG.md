@@ -3821,6 +3821,31 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   Passing a program, `None` or a string used to raise an `AttributeError`.
   It now raises `InvalidTypeError` naming the type and value given; for a
   string it points to `backends.get(name)`, which loads a backend by name.
+- **A coupling line both arms of a measured `if` fetch compiles.** Where each
+  arm fetched one coupling line as its own and bound one name to it, the
+  name, or a fetch of the line again, after the `if` stopped the trace with
+  `AssertionError: no fetch of ('0_1', 'get_coupling_line') in the log`: the
+  line is now fetched again after the `if` as a qudit's line is, and the
+  program schedules as one that fetches the line before the `if` (#1310).
+- **`pulse.load` refuses a module nested too deep instead of crashing.**
+  Text nested 5,000 levels deep ended the process with a segmentation
+  fault, since MLIR's parser recurses once per level, and so did a type
+  such as `tuple<` nested as deep. Text is now parsed on a stack deep
+  enough for any nesting a text of its length can hold, reserved as
+  address space so that only the stack a parse reaches is used, and the
+  module is then measured without recursion: regions nested deeper than
+  256, or attributes, types or locations nested deeper than 1,024 levels,
+  are refused with `CompilationError`, nesting built of aliases
+  (`#a1 = [#a0]`) included. So is an affine map or integer set
+  (`affine_map`, `affine_set`), or a memref, whose layout is one, in what
+  the loaded program keeps, which a pulse program never uses and which MLIR
+  prints with recursion as deep as its expression; an error in a load names
+  the operation it is on without printing it. Bytecode is parsed on such a stack too, since it holds some
+  attributes as their text, and is measured before it is verified: the
+  verifier's dominance check cost the square of the depth, 12 s for
+  bytecode 20,000 levels deep, and a bytecode module nested too deep is now
+  refused before it is verified. A refused module is taken apart without
+  recursion. Modules within the bounds load as before.
 
 - **A tone first taken in an arm of a measured if keeps its changes after
   the if.** A coupling line's tone (`c.tone`) or a drive line's tone of

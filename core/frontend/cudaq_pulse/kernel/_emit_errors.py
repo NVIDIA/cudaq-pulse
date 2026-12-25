@@ -345,6 +345,21 @@ def envelope_number(value: Any, t: float) -> complex:
     )
 
 
+def envelope_value(number: complex, t: float) -> CompilationError:
+    """The error of a custom() envelope that returned *number*, complex or
+    not finite, at time *t*."""
+    if number.imag != 0.0:
+        return CompilationError(
+            f"custom(): the envelope returned {number} at t={t}; complex envelopes "
+            "are not supported yet, so return real values",
+            code="invalid_waveform",
+        )
+    return CompilationError(
+        f"custom(): the envelope returned {number.real} at t={t}",
+        code="invalid_waveform",
+    )
+
+
 def host_call(function: Any) -> CompilationError:
     """A classical function called in a kernel, not submitted."""
     from ._classical import overrides_submit
@@ -805,4 +820,25 @@ def sync_error(fname: str, value: Any, where: str = "") -> CompilationError:
         f"{fname}(): lines {first} and {place} are the same line; a line is in "
         "step with itself, so pass it once",
         code="wrong_argument",
+    )
+
+
+def arm_changed_a_container(emitter: Any, header: int, containers: Any) -> CompilationError:
+    """The error of an arm of a measurement-conditioned branch that changed
+    a container other than by rebinding a list entry to a line or a tone;
+    *header* is the loop header of a comprehension the arm is in (-1 for
+    none)."""
+    from ._conditions import filtered
+
+    if header >= 0 and filtered(emitter, containers):
+        return CompilationError(
+            "a comprehension or generator expression cannot filter on a condition "
+            "known only when the program runs: which items it has would be decided "
+            "as the program runs; loop with a for statement and branch with an if "
+            "statement in its body instead",
+            code="runtime_value",
+        )
+    return CompilationError(
+        "a measurement-conditioned branch may only change list entries that hold lines or tones",
+        code="runtime_value",
     )

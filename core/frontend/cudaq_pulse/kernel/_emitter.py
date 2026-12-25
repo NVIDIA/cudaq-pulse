@@ -1099,17 +1099,10 @@ def _sample_envelope(
             from ._emit_errors import envelope_number
 
             number = envelope_number(value, t * scale)
-        if number.imag != 0.0:
-            raise CompilationError(
-                f"custom(): the envelope returned {number} at t={t * scale}; complex envelopes "
-                "are not supported yet, so return real values",
-                code="invalid_waveform",
-            )
-        if not math.isfinite(number.real):
-            raise CompilationError(
-                f"custom(): the envelope returned {number.real} at t={t * scale}",
-                code="invalid_waveform",
-            )
+        if number.imag != 0.0 or not math.isfinite(number.real):
+            from ._emit_errors import envelope_value
+
+            raise envelope_value(number, t * scale)
         samples.append(number.real)
     return samples
 
@@ -2587,7 +2580,7 @@ class PulseIREmitter:
                             continue
                     # lines.restore_container, inline for lists, dicts and sets.
                     if isinstance(obj, list):
-                        obj[:] = copy
+                        list.__setitem__(obj, slice(None), copy)
                         n = len(copy)
                         if (
                             n > 8
@@ -3118,21 +3111,9 @@ class PulseIREmitter:
                     slots = None
                     break
         if slots is None:
-            from ._conditions import filtered
+            from ._emit_errors import arm_changed_a_container
 
-            if header >= 0 and filtered(self, containers):
-                raise CompilationError(
-                    "a comprehension or generator expression cannot filter on a condition "
-                    "known only when the program runs: which items it has would be decided "
-                    "as the program runs; loop with a for statement and branch with an if "
-                    "statement in its body instead",
-                    code="runtime_value",
-                )
-            raise CompilationError(
-                "a measurement-conditioned branch may only change list entries that "
-                "hold lines or tones",
-                code="runtime_value",
-            )
+            raise arm_changed_a_container(self, header, containers)
         return dict(self.locals), slots, copies
 
     # Return the jump target, or -1 when a rolled iteration completes.
@@ -3191,7 +3172,7 @@ class PulseIREmitter:
                 del self.locals[n]
         saved_locals = dict(self.locals)
         containers = [
-            (v, list(v) if isinstance(v, list) else dict(v))
+            (v, list.copy(v) if isinstance(v, list) else dict(v))
             for v in saved_locals.values()
             if isinstance(v, (list, dict))
         ]
@@ -3398,6 +3379,11 @@ class PulseIREmitter:
                 originals.setdefault(id(h), [None, None])[cell.index] = before
             else:
                 aliases.append((cell, alias))
+                old = saved_locals.get(alias)
+                if old is not before and old.__class__ is IRValue and old.chan is cell:
+                    # The name entered on an old value of the channel: it
+                    # enters with the channel's.
+                    saved_locals[alias] = before
         if delta or slot_changes:
             names = sorted(delta)
             order: list[Any] = (
@@ -4548,7 +4534,7 @@ class PulseIREmitter:
             for i, value in enumerate(copy):
                 obj[i] = value
         elif isinstance(obj, list):
-            obj[:] = copy
+            list.__setitem__(obj, slice(None), copy)
             self._track_slots(obj, 0)
         elif isinstance(obj, (dict, set)):
             obj.clear()
@@ -4636,6 +4622,8 @@ def _slot_changes(
                 return None
             continue
         if obj.__class__ is not list:
+            from ._kept_slots import _subclass_slot_changes
+
             if not _subclass_slot_changes(obj, copy, changes):
                 return None
             continue
@@ -4652,23 +4640,6 @@ def _slot_changes(
                 return None
             changes.append((obj, i, new))
     return changes
-
-
-# ``_slot_changes`` of a list subclass, read as it iterates, once: False
-# for any change but a linear value replaced.
-def _subclass_slot_changes(obj: list[Any], copy: list[Any], changes: list[Any]) -> bool:
-    for i, (new, old) in enumerate(zip(obj, copy, strict=False)):
-        if new is old:
-            continue
-        if not (
-            isinstance(new, IRValue)
-            and isinstance(old, IRValue)
-            and new.vtype == old.vtype
-            and new.vtype in LINEAR_TYPES
-        ):
-            return False
-        changes.append((obj, i, new))
-    return True
 
 
 # The names a rolled loop body left on an old value of a channel, and
@@ -4780,7 +4751,8 @@ def _contents(obj: Any) -> Any:
         return dict(obj)
     if isinstance(obj, set):
         return set(obj)
-    return list(obj)
+    # (A list subclass's places, as list's own methods read them.)
+    return list.copy(obj) if isinstance(obj, list) else list(obj)
 
 
 # Whether the container *obj* holds what its *copy* does: the same

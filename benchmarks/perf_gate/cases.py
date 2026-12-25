@@ -727,6 +727,32 @@ def _load_kept_loop() -> Op:
     return lambda i: pulse.load(text, entry="shot", qudits=qudits, schedule="asap", values=values)
 
 
+# 300 rounds of a drive on one qudit and a wait and a drive on another,
+# written out: 900 events.
+_BYTECODE_ROUNDS = 300
+
+
+def _load_bytecode() -> Op:
+    # A compiled program's module as the package writes it in bytecode (a
+    # pickled program's): bytecode can hold an attribute, type or location
+    # nested to any depth without recursion, so all of a bytecode module's
+    # are measured as it loads.
+    from cudaq_pulse._native import _cudaq_pulse_native as native
+
+    @pulse.kernel
+    def rounds(a: pulse.Qudit, b: pulse.Qudit):
+        for _ in range(_BYTECODE_ROUNDS):
+            drive(get_drive_line(a), gaussian(32, 0.1, 8.0))
+            wait(get_drive_line(b), 16)
+            drive(get_drive_line(b), gaussian(32, 0.2, 8.0))
+
+    compiled = pulse.compile(rounds, quantum_system=_DEVICE, unroll_threshold=100_000)
+    text = compiled.lower(Q[0], Q[1]).generic.mlir()
+    bytecode = native.MLIRPipeline().parse_to_module(text).serialize()[0]
+    qudits = (Q[0], Q[1])
+    return lambda i: pulse.load(bytecode, entry="main", qudits=qudits)
+
+
 def _rebind_amplitude() -> Op:
     program = _load_calls_asap()(0)
     # A new amplitude in every repetition: nothing is scheduled again.
@@ -1162,6 +1188,13 @@ CASES: tuple[Case, ...] = (
         "load_kept_loop",
         "load a loop of 1000 rounds kept as a loop, with a measured if (asap)",
         _load_kept_loop,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
+        "load_bytecode",
+        "load a compiled program of 300 rounds written out, given as bytecode",
+        _load_bytecode,
         3,
         sizes=_op_count,
     ),
