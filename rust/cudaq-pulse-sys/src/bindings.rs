@@ -526,11 +526,22 @@ pub struct cqp_classical_iq_input {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct cqp_classical_call_timing {
+    pub minimum_ns: f64,
+    pub nominal_ns: f64,
+    pub maximum_ns: f64,
+    pub timeout_ns: f64,
+    pub due_ns: f64,
+    pub taken_ns: f64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct cqp_classical_call_iq_stop {
     pub size: usize,
     pub call: cqp_classical_call_stop,
     pub iq_inputs: *const cqp_classical_iq_input,
     pub iq_count: usize,
+    pub timing: cqp_classical_call_timing,
 }
 unsafe extern "C" {
     pub fn cqp_module_next_classical_call_iq(
