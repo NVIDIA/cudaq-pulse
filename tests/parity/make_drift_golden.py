@@ -1,19 +1,45 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Record Python telegraph and Ornstein–Uhlenbeck histories for Rust."""
+"""Record named Python drift histories for Rust."""
 
 import json
+import math
 from pathlib import Path
 
 import cudaq_pulse as pulse
-from cudaq_pulse.quantum_systems.drift import OrnsteinUhlenbeck, Telegraph, _key
+from cudaq_pulse.ops import drive, get_drive_line, square, wait
+from cudaq_pulse.quantum_systems import MicrowaveDrive, PhysicalQudit
+from cudaq_pulse.quantum_systems.drift import (
+    ConstantRate,
+    Drift,
+    LogWalk,
+    OrnsteinUhlenbeck,
+    RandomWalk,
+    Telegraph,
+    _key,
+)
+from cudaq_pulse.systems import transmon_surface17
 
 GOLDEN = Path(__file__).with_name("drift.json")
+NESTED_GOLDEN = Path(__file__).with_name("nested_drift.json")
+
+
+@pulse.kernel
+def drifted_ramsey(qubit):
+    line = get_drive_line(qubit)
+    half_pi = square(40, math.pi / 40)
+    drive(line, half_pi)
+    wait(line, 2000)
+    drive(line, half_pi)
 
 
 def sample(seed, qudit, field, calibrated, law, ages):
-    path = law._path(_key(seed, (qudit, field)))
+    return named_samples(seed, (qudit, field), calibrated, law, ages)
+
+
+def named_samples(seed, name, calibrated, law, ages):
+    path = law._path(_key(seed, name))
     return [[age, law._value(calibrated, age, path)] for age in ages]
 
 
@@ -77,5 +103,87 @@ def fixture():
     }
 
 
+def nested_fixture():
+    qs = transmon_surface17()
+    (coupling,) = [coupling for coupling in qs.couplings if coupling.qudits == (14, 4)]
+    frequency = qs.physical_qudits[0].frequency_hz
+    shift = qs.physical_qudits[3].readout.dispersive_shift_hz
+    drift = Drift(
+        {
+            0: {"frequency_hz": OrnsteinUhlenbeck(200e3, 10 * pulse.s)},
+            3: {"readout": {"dispersive_shift_hz": RandomWalk(20e3, 3600 * pulse.s)}},
+            (4, 14): {"strength_hz": OrnsteinUhlenbeck(5e4, 3600 * pulse.s)},
+        },
+        seed=5,
+    )
+    probe_qudit = PhysicalQudit(
+        index=0,
+        frequency_hz=frequency,
+        anharmonicity_hz=-184e6,
+        t1_us=0.0,
+        t2_star_us=0.0,
+        drive=MicrowaveDrive(amplitude_scale_rad_per_ns=1.0),
+    )
+    probe = pulse.quantum_system(name="drift-probe", qudits={0: probe_qudit})
+    fixed_program = drifted_ramsey.lower(probe.qudits[0])
+    points = []
+    age = 0 * pulse.s
+    for _ in range(100):
+        true = drift(qs, age)
+        (true_coupling,) = [c for c in true.true_couplings if c.qudits == coupling.qudits]
+        true_frequency = true.true_qudits[0].frequency_hz
+        true_probe = probe.replace(qudits={0: probe_qudit.replace(frequency_hz=true_frequency)})
+        result = pulse.simulate(
+            fixed_program,
+            quantum_system=true_probe,
+            initial_state=[1.0, 0.0],
+            levels=2,
+            dt_ns=0.25,
+            shots_count=400,
+            seed=5,
+        )
+        points.append(
+            [
+                age / pulse.s,
+                true_frequency,
+                true.true_qudits[3].readout.dispersive_shift_hz,
+                true_coupling.strength_hz,
+                result.level_population(1),
+            ]
+        )
+        age += 20 * pulse.ms
+    step = 2**16 * 0.5
+    return {
+        "guide": {
+            "calibrated": [frequency, shift, coupling.strength_hz],
+            "points": points,
+        },
+        "walk": named_samples(
+            17,
+            (3, "readout", "dispersive_shift_hz"),
+            -4000.0,
+            RandomWalk(12.5, 0.5 * pulse.s),
+            [0.01, 0.0, step, step + 0.125, step * 256 - 0.01, step * 259 + 0.125, 0.01],
+        ),
+        "log_walk": named_samples(
+            71,
+            (3, "readout", "amplifiers", 1, "noise_temperature_k"),
+            3.0,
+            LogWalk(0.15, 3600 * pulse.s),
+            [3600.0, 1800.25, 0.0, 7200.0, 1800.25],
+        ),
+        "constant_rate": named_samples(
+            71,
+            (3, "readout", "amplifiers", 0, "gain_db"),
+            20.0,
+            ConstantRate(0.3, 3600 * pulse.s),
+            [3600.0, 1800.25, 0.0, 7200.0, 1800.25],
+        ),
+    }
+
+
 if __name__ == "__main__":
     GOLDEN.write_text(json.dumps(fixture(), sort_keys=True, indent=2, allow_nan=False) + "\n")
+    NESTED_GOLDEN.write_text(
+        json.dumps(nested_fixture(), sort_keys=True, indent=2, allow_nan=False) + "\n"
+    )

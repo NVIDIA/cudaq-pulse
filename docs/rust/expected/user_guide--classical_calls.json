@@ -24,6 +24,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "nested_drift": {
+      "gpu": false,
+      "print_comments": []
+    },
     "parameter_store": {
       "abridged": false,
       "gpu": false,

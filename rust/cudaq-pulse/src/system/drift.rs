@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Seeded drift histories for qudit frequencies and T1.
+//! Seeded drift histories for calibrated system parameters.
 
 use std::fmt;
 
@@ -10,9 +10,11 @@ use blake2::{Blake2b, Digest, digest::consts::U16};
 use crate::Time;
 
 mod numpy_rng;
+mod walk;
 mod ziggurat;
 
 use numpy_rng::Generator;
+pub use walk::{ConstantRate, LogWalk, RandomWalk};
 
 const GRID: u64 = 1;
 const BRIDGE: u64 = 2;
@@ -33,6 +35,54 @@ pub enum QuditParameter {
     FrequencyHz,
     /// Qudit T1 in microseconds.
     T1Us,
+    /// Ramsey dephasing time in microseconds.
+    T2StarUs,
+    /// Echo dephasing time in microseconds.
+    T2EchoUs,
+    /// Anharmonicity in Hz.
+    AnharmonicityHz,
+    /// Thermal excited-level population.
+    ThermalPopulation,
+}
+
+/// The field of a dispersive readout that names a drift history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadoutParameter {
+    /// Resonator frequency in Hz.
+    FrequencyHz,
+    /// Dispersive shift in Hz.
+    DispersiveShiftHz,
+    /// Resonator linewidth in Hz.
+    LinewidthHz,
+    /// Measurement efficiency.
+    Efficiency,
+    /// Propagation delay in nanoseconds.
+    DelayNs,
+    /// Receiver phase in radians.
+    PhaseRad,
+    /// Receiver loss in dB.
+    LossDb,
+    /// Steady-state photons at unit drive amplitude.
+    PhotonsAtUnitAmplitude,
+    /// Resonator depletion time in nanoseconds.
+    DepletionNs,
+}
+
+/// A calibrated parameter that names an independent, reproducible drift history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DriftParameter {
+    /// A qudit field.
+    Qudit(i64, QuditParameter),
+    /// Microwave drive amplitude scale of a qudit.
+    DriveAmplitudeScale(i64),
+    /// A field of a qudit's readout receiver.
+    Readout(i64, ReadoutParameter),
+    /// Power gain of an amplifier, indexed by qudit and stage.
+    AmplifierGain(i64, usize),
+    /// Input noise temperature of an amplifier, indexed by qudit and stage.
+    AmplifierNoiseTemperature(i64, usize),
+    /// Coupling strength in Hz. Give the pair in its calibrated order.
+    CouplingStrength([i64; 2]),
 }
 
 /// An invalid parameter or age for a drift history.
@@ -47,13 +97,47 @@ impl fmt::Display for DriftError {
 
 impl std::error::Error for DriftError {}
 
-fn key(seed: u128, qudit: i64, parameter: QuditParameter) -> [u64; 2] {
-    let field = match parameter {
-        QuditParameter::FrequencyHz => "frequency_hz",
-        QuditParameter::T1Us => "t1_us",
+fn key(seed: u128, parameter: DriftParameter) -> [u64; 2] {
+    // Match Python's repr of the argument pair that identifies each history.
+    let named = match parameter {
+        DriftParameter::Qudit(qudit, field) => {
+            let field = match field {
+                QuditParameter::FrequencyHz => "frequency_hz",
+                QuditParameter::T1Us => "t1_us",
+                QuditParameter::T2StarUs => "t2_star_us",
+                QuditParameter::T2EchoUs => "t2_echo_us",
+                QuditParameter::AnharmonicityHz => "anharmonicity_hz",
+                QuditParameter::ThermalPopulation => "thermal_population",
+            };
+            format!("({seed}, ({qudit}, '{field}'))")
+        }
+        DriftParameter::DriveAmplitudeScale(qudit) => {
+            format!("({seed}, ({qudit}, 'drive', 'amplitude_scale_rad_per_ns'))")
+        }
+        DriftParameter::Readout(qudit, field) => {
+            let field = match field {
+                ReadoutParameter::FrequencyHz => "frequency_hz",
+                ReadoutParameter::DispersiveShiftHz => "dispersive_shift_hz",
+                ReadoutParameter::LinewidthHz => "linewidth_hz",
+                ReadoutParameter::Efficiency => "efficiency",
+                ReadoutParameter::DelayNs => "delay_ns",
+                ReadoutParameter::PhaseRad => "phase_rad",
+                ReadoutParameter::LossDb => "loss_db",
+                ReadoutParameter::PhotonsAtUnitAmplitude => "photons_at_unit_amplitude",
+                ReadoutParameter::DepletionNs => "depletion_ns",
+            };
+            format!("({seed}, ({qudit}, 'readout', '{field}'))")
+        }
+        DriftParameter::AmplifierGain(qudit, stage) => {
+            format!("({seed}, ({qudit}, 'readout', 'amplifiers', {stage}, 'gain_db'))")
+        }
+        DriftParameter::AmplifierNoiseTemperature(qudit, stage) => {
+            format!("({seed}, ({qudit}, 'readout', 'amplifiers', {stage}, 'noise_temperature_k'))")
+        }
+        DriftParameter::CouplingStrength([a, b]) => {
+            format!("({seed}, (({a}, {b}), 'strength_hz'))")
+        }
     };
-    // Python's repr of (seed, (qudit, field)), with exactly these ASCII fields.
-    let named = format!("({seed}, ({qudit}, '{field}'))");
     let digest = Blake2b::<U16>::digest(named.as_bytes());
     [
         u64::from_le_bytes(digest[..8].try_into().unwrap()),
@@ -68,6 +152,16 @@ fn positive_seconds(time: Time) -> Result<f64, DriftError> {
     } else {
         Err(DriftError(
             "a drift time constant must be positive and finite",
+        ))
+    }
+}
+
+fn validate_sigma(sigma: f64) -> Result<(), DriftError> {
+    if sigma.is_finite() && sigma >= 0.0 {
+        Ok(())
+    } else {
+        Err(DriftError(
+            "the drift standard deviation must be finite and nonnegative",
         ))
     }
 }
@@ -112,11 +206,26 @@ impl Telegraph {
         low_fraction: f64,
         dwell: Time,
     ) -> Result<Self, DriftError> {
+        Self::seeded_for(
+            seed,
+            DriftParameter::Qudit(qudit, parameter),
+            low_fraction,
+            dwell,
+        )
+    }
+
+    /// Create a history for a qudit, drive, readout, amplifier or coupling parameter.
+    pub fn seeded_for(
+        seed: u128,
+        parameter: DriftParameter,
+        low_fraction: f64,
+        dwell: Time,
+    ) -> Result<Self, DriftError> {
         if !(low_fraction > 0.0 && low_fraction <= 1.0) {
             return Err(DriftError("the telegraph low fraction must be in (0, 1]"));
         }
         Ok(Self {
-            key: key(seed, qudit, parameter),
+            key: key(seed, parameter),
             dwell: positive_seconds(dwell)?,
             low_fraction,
         })
@@ -195,11 +304,22 @@ impl OrnsteinUhlenbeck {
         sigma: f64,
         correlation_time: Time,
     ) -> Result<Self, DriftError> {
-        if !sigma.is_finite() || sigma < 0.0 {
-            return Err(DriftError(
-                "the drift standard deviation must be finite and nonnegative",
-            ));
-        }
+        Self::seeded_for(
+            seed,
+            DriftParameter::Qudit(qudit, parameter),
+            sigma,
+            correlation_time,
+        )
+    }
+
+    /// Create a history for a qudit, drive, readout, amplifier or coupling parameter.
+    pub fn seeded_for(
+        seed: u128,
+        parameter: DriftParameter,
+        sigma: f64,
+        correlation_time: Time,
+    ) -> Result<Self, DriftError> {
+        validate_sigma(sigma)?;
         let tau = positive_seconds(correlation_time)?;
         let theta = 1.0 / tau;
         let step = (tau / 64.0) * 2.0_f64.powi(COARSE);
@@ -210,7 +330,7 @@ impl OrnsteinUhlenbeck {
             ));
         }
         Ok(Self {
-            key: key(seed, qudit, parameter),
+            key: key(seed, parameter),
             scale,
             theta,
             step,
@@ -224,37 +344,15 @@ impl OrnsteinUhlenbeck {
             return Ok(calibrated);
         }
         let k = interval(seconds, self.step)?;
-        let (mut a, mut b) = (k as f64 * self.step, (k + 1) as f64 * self.step);
-        let (mut xa, mut xb) = (self.grid(k), self.grid(k + 1));
-        let mut index = 0;
-        for level in 0..DEPTH {
-            if seconds == a {
-                return Ok(self.apply(calibrated, xa));
-            }
-            let middle = (a + b) / 2.0;
-            if middle <= a || middle >= b {
-                break;
-            }
-            let z = Generator::new(self.key, BRIDGE, k, (level << 56) | index).normal();
-            let r1 = (-self.theta * (middle - a)).exp();
-            let r = r1 * r1;
-            let weight = 1.0 - r1 * r1;
-            let divisor = 1.0 - r * r;
-            let mean = r1 * weight * (xa + xb) / divisor;
-            let variance = weight * weight / divisor / (2.0 * self.theta);
-            let xm = mean + variance.sqrt() * z;
-            if seconds < middle {
-                (b, xb, index) = (middle, xm, 2 * index);
-            } else {
-                (a, xa, index) = (middle, xm, 2 * index + 1);
-            }
-        }
-        let value = if b > a {
-            xa + (seconds - a) / (b - a) * (xb - xa)
-        } else {
-            xa
-        };
-        Ok(self.apply(calibrated, value))
+        let value = bridge(
+            self.key,
+            k,
+            seconds,
+            self.step,
+            [self.grid(k), self.grid(k + 1)],
+            self.theta,
+        );
+        Ok(calibrated + self.scale * value)
     }
 
     fn grid(&self, index: u64) -> f64 {
@@ -270,8 +368,49 @@ impl OrnsteinUhlenbeck {
         }
         (1.0 / (2.0 * self.theta)).sqrt() * rng.normal()
     }
+}
 
-    fn apply(&self, calibrated: f64, value: f64) -> f64 {
-        calibrated + self.scale * value
+fn bridge(
+    key: [u64; 2],
+    k: u64,
+    age: f64,
+    step: f64,
+    [mut xa, mut xb]: [f64; 2],
+    theta: f64,
+) -> f64 {
+    let (mut a, mut b) = (k as f64 * step, (k + 1) as f64 * step);
+    let mut index = 0;
+    for level in 0..DEPTH {
+        if age == a {
+            return xa;
+        }
+        let middle = (a + b) / 2.0;
+        if middle <= a || middle >= b {
+            break;
+        }
+        let z = Generator::new(key, BRIDGE, k, (level << 56) | index).normal();
+        let (mean, variance) = if theta == 0.0 {
+            ((xa + xb) / 2.0, (b - a) / 4.0)
+        } else {
+            let r1 = (-theta * (middle - a)).exp();
+            let r = r1 * r1;
+            let weight = 1.0 - r1 * r1;
+            let divisor = 1.0 - r * r;
+            (
+                r1 * weight * (xa + xb) / divisor,
+                weight * weight / divisor / (2.0 * theta),
+            )
+        };
+        let xm = mean + variance.sqrt() * z;
+        if age < middle {
+            (b, xb, index) = (middle, xm, 2 * index);
+        } else {
+            (a, xa, index) = (middle, xm, 2 * index + 1);
+        }
+    }
+    if b > a {
+        xa + (age - a) / (b - a) * (xb - xa)
+    } else {
+        xa
     }
 }

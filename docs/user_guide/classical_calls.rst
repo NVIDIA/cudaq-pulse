@@ -795,6 +795,17 @@ the age as a name of its own:
        offset_hz = qpu.true_qudits[0].frequency_hz - qs.physical_qudits[0].frequency_hz
        age += 20 * pulse.ms                                  # the batch's shots and resets
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: nested_drift
+
+.. lang-only:: rust
+
+   ``DriftParameter`` identifies an independent history. Read each history
+   with ``at(calibrated, &age)``. The Rust example plays the same compiled
+   Ramsey program each batch with the drifted frame frequency of qudit 0.
+   The readout and coupling values are available to programs that use those
+   carriers.
+
 Laws are keyed as ``replace`` names the values: a qudit by its index, then
 its fields (``"frequency_hz"``, ``"t1_us"``, ``"t2_star_us"``,
 ``"t2_echo_us"``, ``"thermal_population"``, ...), its drive's and readout's

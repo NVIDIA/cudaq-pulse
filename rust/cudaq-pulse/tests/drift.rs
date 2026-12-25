@@ -3,7 +3,10 @@
 
 use cudaq_pulse::{
     S,
-    system::drift::{OrnsteinUhlenbeck, QuditParameter, Telegraph},
+    system::drift::{
+        ConstantRate, DriftParameter, LogWalk, OrnsteinUhlenbeck, QuditParameter, RandomWalk,
+        ReadoutParameter, Telegraph,
+    },
 };
 use serde::Deserialize;
 
@@ -111,4 +114,93 @@ fn invalid_drift_parameters_are_rejected() {
         )
         .is_err()
     );
+}
+
+#[derive(Deserialize)]
+struct NestedFixture {
+    guide: GuideReference,
+    walk: Vec<[f64; 2]>,
+    log_walk: Vec<[f64; 2]>,
+    constant_rate: Vec<[f64; 2]>,
+}
+
+#[derive(Deserialize)]
+struct GuideReference {
+    calibrated: [f64; 3],
+    points: Vec<[f64; 5]>,
+}
+
+fn nested_fixture() -> NestedFixture {
+    serde_json::from_str(include_str!("../../../tests/parity/nested_drift.json")).unwrap()
+}
+
+#[test]
+fn named_readout_and_coupling_histories_match_python() {
+    let reference = nested_fixture().guide;
+    let frequency = OrnsteinUhlenbeck::seeded(
+        5,
+        0,
+        QuditParameter::FrequencyHz,
+        200e3,
+        S.checked_scale(10.0).unwrap(),
+    )
+    .unwrap();
+    let shift = RandomWalk::seeded(
+        5,
+        DriftParameter::Readout(3, ReadoutParameter::DispersiveShiftHz),
+        20e3,
+        S.checked_scale(3600.0).unwrap(),
+    )
+    .unwrap();
+    let coupling = OrnsteinUhlenbeck::seeded_for(
+        5,
+        DriftParameter::CouplingStrength([14, 4]),
+        5e4,
+        S.checked_scale(3600.0).unwrap(),
+    )
+    .unwrap();
+    let [f0, chi, g] = reference.calibrated;
+    for &[seconds, true_f0, true_chi, true_g, _] in reference.points.iter().rev() {
+        let age = S.checked_scale(seconds).unwrap();
+        assert!((frequency.at(f0, &age).unwrap() - true_f0).abs() < 2e-6);
+        assert!((shift.at(chi, &age).unwrap() - true_chi).abs() < 1e-7);
+        assert!((coupling.at(g, &age).unwrap() - true_g).abs() < 1e-7);
+    }
+}
+
+#[test]
+fn brownian_walks_and_constant_rate_match_python_in_any_order() {
+    let reference = nested_fixture();
+    let walk = RandomWalk::seeded(
+        17,
+        DriftParameter::Readout(3, ReadoutParameter::DispersiveShiftHz),
+        12.5,
+        S.checked_scale(0.5).unwrap(),
+    )
+    .unwrap();
+    let noise = LogWalk::seeded(
+        71,
+        DriftParameter::AmplifierNoiseTemperature(3, 1),
+        0.15,
+        S.checked_scale(3600.0).unwrap(),
+    )
+    .unwrap();
+    let gain = ConstantRate::seeded(
+        71,
+        DriftParameter::AmplifierGain(3, 0),
+        0.3,
+        S.checked_scale(3600.0).unwrap(),
+    )
+    .unwrap();
+    for [age, expected] in reference.walk {
+        assert!(
+            (walk.at(-4000.0, &S.checked_scale(age).unwrap()).unwrap() - expected).abs() < 1e-8
+        );
+    }
+    for [age, expected] in reference.log_walk {
+        assert!((noise.at(3.0, &S.checked_scale(age).unwrap()).unwrap() - expected).abs() < 1e-12);
+    }
+    for [age, expected] in reference.constant_rate {
+        assert!((gain.at(20.0, &S.checked_scale(age).unwrap()).unwrap() - expected).abs() < 1e-12);
+    }
 }

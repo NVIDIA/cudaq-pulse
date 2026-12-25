@@ -1,20 +1,24 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::f64::consts::FRAC_1_SQRT_2;
+use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use cudaq_pulse::{
     BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, IrLevel, Kernel, KernelBuilder, NS,
+    CompileOptions, IrLevel, Kernel, KernelBuilder, MS, NS, S,
     classical::{
         calibration::{t1_update, t1_wait},
         calibration_loop::ParameterStore,
     },
     compile,
     simulation::{
-        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, SimOptions, simulate,
+        BranchCoverage, ClassicalHandler, Complex64, CpuProgramOptions, SimOptions,
+        SimulationResult, simulate,
     },
-    system::QuantumSystem,
+    system::{
+        QuantumSystem,
+        drift::{DriftParameter, OrnsteinUhlenbeck, QuditParameter, RandomWalk, ReadoutParameter},
+    },
     wire::Value,
 };
 use serde::Deserialize;
@@ -54,6 +58,25 @@ fn decoded(answer: &[Value]) -> Option<bool> {
         [Value::U8(bits)] => Some(bits[0] != 0),
         _ => unreachable!("the decoder replies with one bit"),
     }
+}
+
+fn check_drift_batch(
+    fixture: &serde_json::Value,
+    batch: usize,
+    truth: [f64; 3],
+    result: &SimulationResult,
+) {
+    let expected = &fixture["guide"]["points"][batch];
+    for (field, (actual, tolerance)) in truth.into_iter().zip([2e-6, 1e-7, 1e-7]).enumerate() {
+        let python = expected[field + 1].as_f64().unwrap();
+        assert!((actual - python).abs() < tolerance);
+    }
+    let python = expected[4].as_f64().unwrap();
+    let excited = result.level_population(0, 1).unwrap();
+    assert!(
+        (excited - python).abs() < 1e-5,
+        "batch {batch}: Rust P(1) {excited}, Python {python}"
+    );
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -456,5 +479,78 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         store.set("wait_ns", next_wait, Some(i64::try_from(iteration)?))?;
     }
     // [/docs:parameter_store]
+
+    let drift_gold: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/parity/nested_drift.json"))?;
+    let system = QuantumSystem::from_dict(&json!({
+        "format": "cudaq-pulse.system/1",
+        "name": "drift-probe",
+        "model": {"kind": "transmon"},
+        "qudits": [{
+            "index": 0, "frequency_hz": 3_885_000_000.0, "anharmonicity_hz": -184.0e6,
+            "t1_us": 0.0, "t2_star_us": 0.0,
+            "drive": {"kind": "microwave", "amplitude_scale_rad_per_ns": 1.0}
+        }],
+    }))?;
+    let target = system.target()?;
+    let fringe = Kernel::new("drifted_ramsey", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        let half_pi = builder.square(40, PI / 40.0)?;
+        builder.drive(&mut drive, half_pi)?;
+        builder.wait(&mut drive, 2000)?;
+        builder.drive(&mut drive, half_pi)
+    })?;
+    let scheduled = compile(&fringe, &CompileOptions::default())?.lower(&[])?;
+
+    // [docs:nested_drift]
+    docs_snippets::region("nested_drift"); // docs:hide
+    let hour = S.checked_scale(3600.0)?;
+    let frequency = OrnsteinUhlenbeck::seeded(
+        5,
+        0,
+        QuditParameter::FrequencyHz,
+        200e3,
+        S.checked_scale(10.0)?,
+    )?;
+    let shift = RandomWalk::seeded(
+        5,
+        DriftParameter::Readout(3, ReadoutParameter::DispersiveShiftHz),
+        20e3,
+        hour.clone(),
+    )?;
+    let coupling =
+        OrnsteinUhlenbeck::seeded_for(5, DriftParameter::CouplingStrength([14, 4]), 5e4, hour)?;
+    let bare_calibration = 3_885_000_000.0;
+    let calibrated_frame = target.qudit_frequencies_hz()[0];
+    let mut age = S.checked_scale(0.0)?;
+    let batch_time = MS.checked_scale(20.0)?;
+    for batch in 0..100 {
+        let true_frequency = frequency.at(bare_calibration, &age)?;
+        let true_shift = shift.at(-1_600_000.0, &age)?;
+        let true_coupling = coupling.at(5_899_389.739_822_938, &age)?;
+        let offset_hz = true_frequency - bare_calibration;
+        let result = simulate(
+            &scheduled,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    level_counts: &[2],
+                    qudit_frequency_hz: &[calibrated_frame + offset_hz],
+                    drive_scale_rad_per_ns: &[1.0],
+                    ..Default::default()
+                },
+                dt_ns: Some(0.25),
+                shots_count: Some(400),
+                seed: Some(5),
+                ..Default::default()
+            },
+        )?;
+        let snapshot = [true_frequency, true_shift, true_coupling];
+        check_drift_batch(&drift_gold, batch, snapshot, &result); // docs:hide
+        let _batch = (result, snapshot);
+        age = age.checked_add(&batch_time)?;
+    }
+    // [/docs:nested_drift]
     Ok(())
 }
