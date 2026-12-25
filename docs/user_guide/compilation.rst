@@ -146,13 +146,28 @@ in place of each number:
    print(returned["levels"].shape, returned["levels"][:4].tolist())
    print(returned["ones"][:8], np.bincount(returned["ones"]))
 
-.. rust-code:: pending
+.. rust-code:: user_guide/compilation.rs
+   :region: shot_records
 
 .. code-block:: text
+   :class: output
 
    {'levels': [0, 1], 'ones': 1}
    (2000, 2) [[0, 0], [0, 0], [0, 0], [0, 1]]
    [0 0 0 1 2 0 2 1] [ 524 1002  474]
+
+.. rust-output::
+
+   2000 shots, 2 readouts per shot
+   first four shots: [[0, 1], [0, 0], [1, 1], [1, 0]]
+   ones in the first eight shots: [1, 0, 2, 1, 1, 0, 1, 1]
+   counts for zero, one, and two ones: [535, 998, 467]
+
+.. lang-only:: rust
+
+   Rust forms the result from each row of ``SimulationResult::records``.
+   The Rust and Python samplers use different random streams, so their
+   counts agree statistically for the same input program.
 
 The call's dict is one shot's (another call may print other levels). A tuple
 or dict the kernel returns stays a tuple or dict, so ``first, second =

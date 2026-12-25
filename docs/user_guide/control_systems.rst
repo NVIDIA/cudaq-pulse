@@ -730,7 +730,15 @@ beside each controller for example, is declared per controller:
 
    links = {"decoder": pulse.Link(fixed_ns=10, slots=1, per_controller=True)}
 
-.. rust-code:: pending
+.. rust-code:: user_guide/control_systems.rs
+   :region: per_controller_link
+
+.. lang-only:: rust
+
+   The :download:`two-controller target <../rust/targets/per_controller_decoder.json>`
+   declares this decoder link. The example schedules a call on each
+   controller, then checks that both calls submit at cycle 40 and each
+   controller's export contains its own call.
 
 or ``per_controller = true`` in the link's table of a system file
 (``[control_system.links.decoder]``). Each controller's calls over it then

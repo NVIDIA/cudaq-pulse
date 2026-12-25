@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, BuildResult, CompileOptions, ControllerLimits, EventKind, Kernel, NS, Param, Target,
-    Time, compile, system::QuantumSystem,
+    Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
+    ClassicalType, CompileOptions, ControllerLimits, EventKind, Kernel, NS, Param, Schedule,
+    Target, Time, compile, export::ExportOptions, system::QuantumSystem,
 };
 use serde_json::json;
 
@@ -134,5 +135,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..smaller
     };
     assert!(scheduled.check_limits(&per_line)?.violations.is_empty());
+
+    // [docs:per_controller_link]
+    docs_snippets::region("per_controller_link"); // docs:hide
+    let target = Target::from_json(include_str!("../targets/per_controller_decoder.json"))?;
+    // [/docs:per_controller_link]
+    let decoder = Kernel::new("two_decoders", &target, |builder| {
+        let mut function = ClassicalFunction::new("decode", 200.0);
+        function.args = vec![ClassicalType::Bits(1)];
+        function.results = vec![ClassicalType::F64];
+        for carrier in [0, 1] {
+            let qudit = builder.qudit(carrier)?;
+            let mut readout = builder.readout_line(&qudit)?;
+            let mut drive = builder.drive_line(&qudit)?;
+            let probe = builder.square(40, 0.1)?;
+            let outcome = builder.readout(&mut readout, probe)?;
+            let mut call = builder
+                .submit_classical(&function, &[ClassicalArgument::Measurements(&[outcome])])?;
+            let reply = builder.wait_classical(&mut call, None)?;
+            let [ClassicalAnswer::Number(amplitude)] = reply.answers.as_slice() else {
+                return Err(BuildError::InvalidInput("decoder returns one amplitude"));
+            };
+            let pulse = builder.square(8, amplitude.clone())?;
+            builder.drive(&mut drive, pulse)?;
+        }
+        Ok(())
+    })?;
+    let compile_options = CompileOptions {
+        schedule: Schedule::Asap,
+        ..Default::default()
+    };
+    let scheduled = compile(&decoder, &compile_options)?.lower(&[])?;
+    let export = ExportOptions::new("per-controller-decoder", &target);
+    let mut submit_cycles = [0; 2];
+    for (controller, cycles) in submit_cycles.iter_mut().enumerate() {
+        let bytes = scheduled.export_v1(&export, Some(controller))?;
+        let program: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let calls = program["calls"]
+            .as_array()
+            .ok_or("export needs a calls table")?;
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["controller"], controller);
+        *cycles = calls[0]["submit_cycles"]
+            .as_i64()
+            .ok_or("call needs a submission cycle")?;
+    }
+    assert_eq!(submit_cycles, [40, 40]);
     Ok(())
 }

@@ -35,6 +35,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "shot_records": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2000 shots, 2 readouts per shot\nfirst four shots: [[0, 1], [0, 0], [1, 1], [1, 0]]\nones in the first eight shots: [1, 0, 2, 1, 1, 0, 1, 1]\ncounts for zero, one, and two ones: [535, 998, 467]"
+    },
     "sweep": {
       "gpu": false,
       "print_comments": []

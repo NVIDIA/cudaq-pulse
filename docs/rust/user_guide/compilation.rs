@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, BlockPolicy, CompileOptions, EventKind, IrLevel, Kernel, LoadOptions, LoadValue,
-    Module, NS, Param, ReadOptions, Schedule, Scheduled, Target, compile,
+    Argument, BlockPolicy, CompileOptions, EventKind, Gate, IrLevel, Kernel, LoadOptions,
+    LoadValue, Module, NS, Param, ReadOptions, Schedule, Scheduled, Target, compile,
     export::{ControllerProgram, ExportOptions},
     load,
-    simulation::{CpuProgramOptions, SimOptions, simulate_sweep},
+    simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -81,6 +81,72 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     assert_eq!(results.shape(), [3]);
     // [/docs:sweep]
+
+    // [docs:shot_records]
+    docs_snippets::region("shot_records"); // docs:hide
+    let two_readouts = Kernel::new("two_readouts", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        let mut readout = builder.readout_line(&qudit)?;
+        let half = drive.calibration(builder, Gate::X90, [0, 1])?;
+        let ro = readout.calibration(builder, [0, 1])?;
+        for _ in 0..2 {
+            builder.drive_calibrated(&mut drive, half)?;
+            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+            builder.readout_calibrated(&mut readout, ro)?;
+            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        }
+        Ok(())
+    })?;
+    let program = compile(&two_readouts, &CompileOptions::default())?.lower(&[])?;
+    let shots = simulate(
+        &program,
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[2],
+                qudit_frequency_hz: &target.qudit_frequencies_hz()[..1],
+                t1_ns: &[29_100.0],
+                t2_ns: &[35_000.0],
+                thermal_populations: &[0.021],
+                ..Default::default()
+            },
+            shots_count: Some(2000),
+            seed: Some(7),
+            dt_ns: Some(0.05),
+            ..Default::default()
+        },
+    )?;
+    let records = shots
+        .records
+        .as_deref()
+        .ok_or("the simulation needs shot records")?;
+    let mut counts = [0; 3];
+    let mut ones = Vec::with_capacity(records.len());
+    for row in records {
+        let [first, second] = row.as_slice() else {
+            return Err("a shot should hold two readouts".into());
+        };
+        let count = usize::from(*first == 1) + usize::from(*second == 1);
+        ones.push(count);
+        counts[count] += 1;
+    }
+    println!(
+        "{} shots, {} readouts per shot",
+        records.len(),
+        shots.measurements.len()
+    );
+    println!("first four shots: {:?}", &records[..4]);
+    println!("ones in the first eight shots: {:?}", &ones[..8]);
+    println!("counts for zero, one, and two ones: {counts:?}");
+    // [/docs:shot_records]
+    assert_eq!(records.len(), 2000);
+    assert!(
+        counts
+            .into_iter()
+            .zip([524_i64, 1002, 474])
+            .all(|(rust, python)| (rust - python).abs() < 100)
+    );
 
     // [docs:rebind]
     docs_snippets::region("rebind"); // docs:hide
