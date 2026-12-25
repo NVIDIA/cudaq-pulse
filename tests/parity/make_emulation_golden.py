@@ -46,9 +46,8 @@ def blocking_reply(q):
 
 
 def blocking_traces(system, controls):
-    program = pulse.compile(
-        blocking_reply, quantum_system=system, control_system=controls
-    ).lower(system.qudits[0])
+    compiled = pulse.compile(blocking_reply, quantum_system=system, control_system=controls)
+    program = compiled.lower(system.qudits[0])
     cases = []
     for fixed_ns in (0.0, 5000.0):
         result = emulation.emulate(
