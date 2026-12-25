@@ -1,0 +1,27 @@
+{
+  "regions": {
+    "policies": {
+      "abridged": false,
+      "gpu": false,
+      "output": "alap: second qubit's pulse at cycle [160]\nasap: second qubit's pulse at cycle [0]"
+    },
+    "ramsey": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "register": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind   qudit  start\ndrive      0      0\ndrive      1      0\ndrive      2      0"
+    },
+    "sync": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/several_qubits-transmons.rs"
+}

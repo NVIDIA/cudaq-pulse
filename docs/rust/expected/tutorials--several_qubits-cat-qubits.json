@@ -1,0 +1,28 @@
+{
+  "regions": {
+    "policies": {
+      "abridged": false,
+      "gpu": false,
+      "output": "alap: second mode's pulse at cycle [40]\nasap: second mode's pulse at cycle [0]"
+    },
+    "register": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind   qudit  start\ndrive      0      0\ndrive      2      0\ndrive      4      0"
+    },
+    "sync": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "storage carrier IDs: [0, 2, 4]"
+    }
+  },
+  "source": "tutorials/several_qubits-cat-qubits.rs"
+}

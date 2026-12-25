@@ -47,6 +47,18 @@ name = "tutorials--first_pulse_program-transmons"
 path = "tutorials/first_pulse_program-transmons.rs"
 
 [[example]]
+name = "tutorials--several_qubits-cat-qubits"
+path = "tutorials/several_qubits-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--several_qubits-neutral-atoms"
+path = "tutorials/several_qubits-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--several_qubits-transmons"
+path = "tutorials/several_qubits-transmons.rs"
+
+[[example]]
 name = "user_guide--conventions"
 path = "user_guide/conventions.rs"
 # END GENERATED docs-rust examples
