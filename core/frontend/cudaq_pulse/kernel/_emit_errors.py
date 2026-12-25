@@ -12,7 +12,7 @@ import sys
 import types
 from typing import Any
 
-from .._errors import _closest, _hide
+from .._errors import _closest, _hide, _RecoveryKind
 from ._emitter import (
     _LINE_TYPES,
     _OPERAND_TYPES,
@@ -217,7 +217,12 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
             )
         else:
             fix = "pass one of the kernel's qudit arguments"
-    return CompilationError(message, code="wrong_argument", fix=fix)
+
+    error = CompilationError(message, code="wrong_argument", fix=fix)
+    if fname == "drive" and index == 1:
+        error._recovery_kind = _RecoveryKind.INVALID_WAVEFORM_TYPE
+    return error
+
 
 
 # The waveform constructors whose wrong arguments name their parameters.
@@ -295,7 +300,9 @@ def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> Com
     if missing:
         names = " and ".join((", ".join(missing[:-1]), missing[-1])) if missing[1:] else missing[0]
         message += f": {names} {'are' if missing[1:] else 'is'} missing"
-    return CompilationError(message, code="wrong_argument")
+    error = CompilationError(message, code="wrong_argument")
+    error._recovery_kind = _RecoveryKind.WAVEFORM_ARITY
+    return error
 
 
 def unexpected_keyword(
@@ -308,14 +315,18 @@ def unexpected_keyword(
             message = f"{fname}() got an unexpected keyword argument {key!r}"
             close = _closest(key, list(params))
             if close is None:
-                return CompilationError(message, code="wrong_argument")
-            return CompilationError(
+                error = CompilationError(message, code="wrong_argument")
+                error._recovery_kind = _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD
+                return error
+            error = CompilationError(
                 message,
                 code="wrong_argument",
                 fix=f"did you mean {close!r}?",
                 did_you_mean=close,
                 misspelled=key,
             )
+            error._recovery_kind = _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD
+            return error
     return None
 
 

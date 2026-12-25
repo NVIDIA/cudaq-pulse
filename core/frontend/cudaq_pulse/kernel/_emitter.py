@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import compress, count
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from .._errors import NotFoundError, PulseError, _hide
+from .._errors import NotFoundError, Problem, PulseError, _hide, _RecoveryKind
 from ..classical import _ATTRIBUTES_NOT_KEPT, _CLASSES, ClassicalFunction
 from . import _bytecode_normalize as bc
 from ._bytecode_normalize import (
@@ -107,6 +107,14 @@ if TYPE_CHECKING:
 _WAVEFORMS = frozenset(
     {"gaussian", "square", "drag", "cosine", "tanh_ramp", "gaussian_square", "custom"}
 )
+_RECOVERABLE_WAVEFORMS = frozenset(
+    {"square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"}
+)
+_RECOVERABLE_OPERATIONS = {
+    _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD: _RECOVERABLE_WAVEFORMS,
+    _RecoveryKind.INVALID_WAVEFORM_TYPE: frozenset({"drive"}),
+    _RecoveryKind.WAVEFORM_ARITY: _RECOVERABLE_WAVEFORMS
+}
 _WAVEFORM_ARITHMETIC = frozenset({"wf_add", "wf_sub", "wf_mul", "wf_scale", "wf_neg", "derivative"})
 _MAKES_WAVEFORM = _WAVEFORMS | _WAVEFORM_ARITHMETIC | {"custom_samples"}
 # The names of the kernel language: KERNEL_OPS's, and get_move_line and
@@ -856,7 +864,8 @@ class _Unrolled:
         # such as sum(), as well as by loops that the tracer runs.
         return self.it
 
-
+# Marks a value unavailable because an earlier operation failed.
+_FAILED_OPERATION = object()
 _MISSING = object()
 # What a comprehension saves for an iteration variable that was unbound.
 _UNBOUND = object()
@@ -1671,6 +1680,7 @@ class PulseIREmitter:
         "_fn_closures",
         "_can_roll",
         "_slots",
+        "_errors",
         "_durations",
         "_mutated",
         "_depth",
@@ -1721,6 +1731,7 @@ class PulseIREmitter:
             self._dict_items = caller._dict_items
             self._can_roll = caller._can_roll
             self._slots = caller._slots
+            self._errors = caller._errors
             self._durations = caller._durations
             self._mutated = caller._mutated
             self._depth = caller._depth + 1
@@ -1736,6 +1747,7 @@ class PulseIREmitter:
         # id(line or tone) -> (list, index, value) for values read out of a
         # list, so the op that consumes one can rebind the list slot.
         self._slots = {}
+        self._errors = list()
         # Waveform vid -> duration in clock cycles, when known at trace time.
         self._durations = {}
         # While a rolled loop body or a branch arm is traced: id -> (container,
@@ -1766,12 +1778,39 @@ class PulseIREmitter:
         prog = decode(code)
         return self._loop(prog, 0, -1, len(prog.instrs), -1)
 
+    def _raise_collected_errors(self, kernel_name: str) -> None:
+        """Raise collected errors together, preserving the original exception
+        when only one error was collected."""
+        if len(self._errors) <= 0:
+            return
+
+        if(len(self._errors) == 1):
+            raise self._errors[0]
+
+        from ._emit_errors import add_source_note
+        problems = list()
+        for error in self._errors:
+            add_source_note(error)
+            problem = error.location
+            if problem is None:
+                problem = Problem(error.args[0])
+            problems.append(problem)
+        first_error = self._errors[0]
+        aggregated_error = CompilationError(first_error.args[0], code = first_error.code, problems = problems)
+        aggregated_error.trace_kernel_name=kernel_name
+        raise aggregated_error
+
+
     def trace(self, prog: bc.DecodedCode) -> StackVal:
         """Trace a whole kernel, as ``run`` traces a helper. A name read
         before it is bound raises a plain ``CompilationError``: the private
         error is how a loop being rolled learns that, and stops here."""
         try:
-            return self._loop(prog, 0, -1, len(prog.instrs), -1)
+            result = self._loop(prog, 0, -1, len(prog.instrs), -1)
+            if self._errors:
+                self._raise_collected_errors(prog.code.co_name)
+
+            return result
         except _UndefinedLocalError as e:
             from ._emit_errors import unassigned
 
@@ -1868,7 +1907,17 @@ class PulseIREmitter:
                         and not (fn[1] in _PLAYS and arg > 2)
                         and fn[1] in KERNEL_OPS
                     ):
-                        self._push_pulse_results(fn[1], call_args)
+                        if self._errors:
+                            if self._has_failed_waveform(fn[1], call_args):
+                                if (pc < len(instrs)) and instrs[pc][0] == POP_TOP:
+                                    push(None)
+                                    continue
+
+                        try:
+                            self._push_pulse_results(fn[1], call_args)
+                        except CompilationError as error:
+                            if not self._try_recover(fn[1], error, prog, pc):
+                                raise
                     else:
                         self._dispatch_call(fn, call_args, None)
 
@@ -1959,7 +2008,22 @@ class PulseIREmitter:
                         del stack[-arg:]
                         positional_count = arg - len(names)
                         kwargs = dict(zip(names, values[positional_count:], strict=False))
-                        self._dispatch_call(pop(), values[:positional_count], kwargs)
+                        fn = pop()
+
+                        try:
+                            self._dispatch_call(fn, values[:positional_count], kwargs)
+                        except CompilationError as error:
+                            if error._recovery_kind is not _RecoveryKind.UNEXPECTED_WAVEFORM_KEYWORD:
+                                raise
+                            if fn.__class__ is tuple and len(fn) == 2 and fn[0] is _UNRESOLVED:
+                                fname = fn[1]
+                            elif fn.__class__ is types.FunctionType:
+                                fname = _PULSE_FUNCTIONS.get(fn)
+                            else:
+                                raise
+
+                            if fname is None or not self._try_recover(fname, error, prog, pc):
+                                raise
 
                 elif op is _jif or op is _jit:
                     cond = pop()
@@ -4264,6 +4328,86 @@ class PulseIREmitter:
                     first, second = keys(caller, original, original)
 
         self.stack.append(result)
+
+    # Recognize a drive whose waveform already failed so we can avoid a second diagnostic.
+    def _has_failed_waveform(self, fname: str, call_args: list[StackVal]) -> bool:
+        if fname != "drive" or len(call_args) != 2:
+            return False
+
+        return call_args[1] is _FAILED_OPERATION and call_args[0] is not _FAILED_OPERATION
+
+    # After square fails, check whether drive would consume the missing
+    # waveform and discard its own result. Leave the stack untouched.
+    def _can_skip_pending_drive(
+        self,
+        instrs: tuple[bc.Instr, ...],
+        pc: int,
+    ) -> bool:
+        if pc + 1 >= len(instrs):
+            return False
+
+        if instrs[pc][0] != CALL or instrs[pc][1] != 2 or instrs[pc + 1][0] != POP_TOP:
+            return False
+
+        if len(self.stack) < 2:
+            return False
+        pending_fn = self.stack[-2]
+
+        if (
+            pending_fn.__class__ is tuple
+            and len(pending_fn) == 2
+            and pending_fn[0] is _UNRESOLVED
+            and pending_fn[1] == "drive"
+        ):
+            return True
+
+        return False
+
+    def _try_recover(
+        self,
+        fname: str,
+        error: CompilationError,
+        prog: bc.DecodedCode,
+        pc: int,
+    ) -> bool:
+        instrs = prog.instrs
+        if not self._is_recovery_candidate(fname, error):
+            return False
+
+        skip_drive = (
+            True
+            if fname in _RECOVERABLE_WAVEFORMS
+               and self._can_skip_pending_drive(instrs, pc)
+            else False
+        )
+
+        if not skip_drive and not (
+                pc < len(instrs) and instrs[pc][0] == POP_TOP
+        ):
+            return False
+
+        _note_source(error, prog, pc - 1)
+        self._errors.append(error)
+        if skip_drive == True:
+            self.stack.append(_FAILED_OPERATION)
+        else:
+            self.stack.append(None)
+
+        return True
+
+    def _is_recovery_candidate(
+        self,
+        fname: str,
+        error: CompilationError,
+    ) -> bool:
+        """Identify argument errors that may allow tracing to continue."""
+        if fname == "wait" and error.code == "invalid_duration" and error.pulse_rolled_back == True:
+            return True
+        allowed_ops = _RECOVERABLE_OPERATIONS.get(error._recovery_kind,())
+        if error.code == "wrong_argument" and fname in allowed_ops:
+            return True
+
+        return False
 
     def _push_pulse_results(
         self,

@@ -115,6 +115,188 @@ def test_wrong_waveform_arguments_name_the_parameters(body, message):
     assert caught.value.code == "wrong_argument"
 
 
+# A failed square should let tracing reach wait without a second error from drive.
+def test_failed_square_reports_later_wait_without_drive_error():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        drive(dl, square(20, 0.1, 3))
+        drive(dl, square(20))
+        wait(dl, 1.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    problems = caught.value.problems
+    assert len(problems) == 3
+    assert "square(duration, amplitude) takes 2 arguments, got 3" in problems[0].message
+    assert "amplitude is missing" in problems[1].message
+    assert "wait(): duration is a float" in problems[2].message
+
+    assert problems[0].source == "drive(dl, square(20, 0.1, 3))"
+    assert problems[2].source == "wait(dl, 1.5)"
+    assert problems[1].source == "drive(dl, square(20))"
+
+
+# Each failed waveform should produce one error and let tracing reach wait.
+def test_other_waveform_arity_errors_reach_later_wait():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        drive(dl, gaussian(20))
+        drive(dl, drag(20))
+        drive(dl, cosine(20))
+        drive(dl, tanh_ramp(20))
+        drive(dl, gaussian_square(20))
+        wait(dl, 1.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    problems = caught.value.problems
+
+    assert len(problems) == 6
+    expected_names = ["gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"]
+    for index, name in enumerate(expected_names):
+        assert problems[index].message.startswith(f"{name}(")
+        assert "missing" in problems[index].message
+
+    assert "wait(): duration is a float" in problems[5].message
+
+
+def test_waveform_keyword_errors_preserve_suggestions():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        drive(dl, gaussian(20, 0.1, sgima=5))
+        drive(dl, gaussian(20, 0.1, xyz=5))
+        wait(dl, 1.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    problems = caught.value.problems
+    assert len(problems) == 3
+
+    assert "unexpected keyword argument 'sgima'" in problems[0].message
+    assert "unexpected keyword argument 'xyz'" in problems[1].message
+    assert "wait(): duration is a float" in problems[2].message
+
+    assert problems[0].fix == "did you mean 'sigma'?"
+    assert problems[1].fix == ""
+
+    assert problems[0].source == "drive(dl, gaussian(20, 0.1, sgima=5))"
+    assert problems[1].source == "drive(dl, gaussian(20, 0.1, xyz=5))"
+    assert problems[2].source == "wait(dl, 1.5)"
+
+
+# An invalid waveform argument should not hide a later invalid wait.
+@pytest.mark.parametrize(
+    ("argument", "expected_type"),
+    [
+        pytest.param("dl", "a drive line", id="line"),
+        pytest.param("0.5", "float", id="float"),
+        pytest.param('"hello"', "str", id="string"),
+    ],
+)
+def test_invalid_drive_waveform_reports_later_wait(argument, expected_type):
+    namespace: dict = {}
+    exec(
+        f"def k(q):\n    dl = get_drive_line(q)\n    drive(dl, {argument})\n    wait(dl, 1.5)\n",
+        namespace,
+    )
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+
+    problems = caught.value.problems
+
+    assert len(problems) == 2
+    assert f"drive(): argument 2 must be a waveform, got {expected_type}" in problems[0].message
+    assert "wait(): duration is a float" in problems[1].message
+
+
+# Storing a failed waveform would let later instructions reuse it.
+def _store_failed_square(q):
+    dl = get_drive_line(q)
+    _waveform = square(20, 0.1, 3)
+    wait(dl, 1.5)
+
+
+# The tracer only knows how to skip a dependent drive call.
+def _readout_failed_square(q):
+    dl = get_drive_line(q)
+    ro = get_readout_line(q)
+    readout(ro, square(20, 0.1, 3))
+    wait(dl, 1.5)
+
+
+def _store_failed_gaussian(q):
+    dl = get_drive_line(q)
+    _waveform = gaussian(20, 0.1, sgima=5)
+    wait(dl, 1.5)
+
+
+def _readout_failed_gaussian(q):
+    dl = get_drive_line(q)
+    ro = get_readout_line(q)
+    readout(ro, gaussian(20, 0.1, sgima=5))
+    wait(dl, 1.5)
+
+
+_SQUARE_ARITY_MESSAGE = "square(duration, amplitude) takes 2 arguments, got 3"
+_GAUSSIAN_KEYWORD_MESSAGE = (
+    "gaussian() got an unexpected keyword argument 'sgima'; did you mean 'sigma'?"
+)
+
+
+@pytest.mark.parametrize(
+    ("fn", "expected_message"),
+    [
+        pytest.param(_store_failed_square, _SQUARE_ARITY_MESSAGE, id="stored-arity"),
+        pytest.param(_readout_failed_square, _SQUARE_ARITY_MESSAGE, id="readout-arity"),
+        pytest.param(
+            _store_failed_gaussian,
+            _GAUSSIAN_KEYWORD_MESSAGE,
+            id="stored-keyword",
+        ),
+        pytest.param(
+            _readout_failed_gaussian,
+            _GAUSSIAN_KEYWORD_MESSAGE,
+            id="readout-keyword",
+        ),
+    ],
+)
+def test_failed_waveform_stops_before_invalid_wait(fn, expected_message):
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(pulse.kernel(fn)).lower(Q[0])
+
+    error = caught.value
+
+    assert error.code == "wrong_argument"
+    assert str(error) == expected_message
+    assert len(error.problems) == 0
+
+
+# A single invalid wait should keep its original diagnostic and source line.
+def test_single_invalid_wait_preserves_original_error():
+    @pulse.kernel
+    def k(q):
+        dl = get_drive_line(q)
+        wait(dl, 2.5)
+
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(k).lower(Q[0])
+
+    error = caught.value
+
+    assert error.code == "invalid_duration"
+    assert  "wait(): duration is a float (2.5)" in str(error)
+    assert not error.problems
+    assert error.location is not None
+    assert error.location.source == "wait(dl, 2.5)"
+
+
+
 @pytest.mark.parametrize(
     ("name", "form", "missing"),
     [
