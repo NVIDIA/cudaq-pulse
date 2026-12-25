@@ -611,10 +611,12 @@ result. The qubit needs a resonator to read out through:
 
 .. lang-only:: rust
 
-   ``SquareIqModel`` draws points for one constant square readout at the
-   resonator frequency. It uses the simulation's true shot levels and assumes
-   each qudit held its level throughout the pulse. Each trace is drawn a
-   shot at a time, integrating to the point for that shot.
+   ``SimOptions::iq`` retains the simulated readout windows and uses the
+   dispersive models in ``SimOptions::iq_callbacks``. ``result.iq()`` draws
+   the points in shot and measurement order. ``result.iq_trace(m)`` streams
+   traces for measurement ``m`` one shot at a time. Skipped measurements
+   give ``None``. Trace rows carry their integration weights and the cycle
+   duration, so a path with a different window uses its own weights.
 
 ``iq=True`` asks the simulation to keep what the points are drawn from;
 without it a result keeps nothing for them, pickles as before, and

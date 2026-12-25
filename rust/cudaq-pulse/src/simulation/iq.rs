@@ -12,11 +12,14 @@ use super::{Complex64, Measurement, SimulationResult, ensemble::Sampler};
 
 mod callback;
 mod relaxation;
+mod result;
 
-pub(super) use callback::CallbackPoint;
+pub(super) use callback::{CallbackPoint, DrawnIq};
 pub use callback::{IqCallbackModel, IqReceiver};
 use relaxation::History;
 pub use relaxation::IqRelaxation;
+pub use result::IqTrace;
+pub(super) use result::{IqResult, IqSources};
 
 /// Physical parameters of a dispersive resonator and receiver.
 #[derive(Clone, Copy, Debug)]
@@ -242,31 +245,18 @@ impl ReadoutIq {
         } else {
             &self.responses[history.level]
         };
-        if self.weight_power == 0.0 {
-            return Ok(response.means.clone());
-        }
-        let mut random = Sampler(
-            self.seed ^ 0xfe62_51ac_8069_35db ^ (shot as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        );
-        let noise_scale = 1.0 / self.signal.dt_ns.sqrt();
-        let mut trace = response
-            .means
-            .iter()
-            .map(|&mean| add(mean, scale(vacuum(&mut random), noise_scale)))
-            .collect::<Vec<_>>();
-        let normalization = (self.signal.dt_ns / self.cycles() as f64).sqrt();
-        let raw = scale(weighted(&trace, self.weights()), normalization);
-        let correction = scale(
-            sub(self.points[shot], raw),
-            1.0 / (normalization * self.weight_power),
-        );
-        for (value, &weight) in trace.iter_mut().zip(self.weights()) {
-            *value = add(*value, multiply(correction, weight));
-        }
-        Ok(trace)
+        let seed =
+            self.seed ^ 0xfe62_51ac_8069_35db ^ (shot as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Ok(self.signal.trace(
+            response,
+            self.points[shot],
+            self.weight_power,
+            Sampler(seed),
+        ))
     }
 }
 
+#[derive(PartialEq)]
 struct Signal {
     envelope: Vec<Complex64>,
     weights: Vec<Complex64>,
@@ -444,6 +434,31 @@ impl Signal {
         }
     }
 
+    fn trace(
+        &self,
+        response: &Response,
+        point: Complex64,
+        power: f64,
+        mut random: Sampler,
+    ) -> Vec<Complex64> {
+        if power == 0.0 {
+            return response.means.clone();
+        }
+        let noise_scale = 1.0 / self.dt_ns.sqrt();
+        let mut trace = response
+            .means
+            .iter()
+            .map(|&mean| add(mean, scale(vacuum(&mut random), noise_scale)))
+            .collect::<Vec<_>>();
+        let normalization = (self.dt_ns / self.weights.len() as f64).sqrt();
+        let raw = scale(weighted(&trace, &self.weights), normalization);
+        let correction = scale(sub(point, raw), 1.0 / (normalization * power));
+        for (value, &weight) in trace.iter_mut().zip(&self.weights) {
+            *value = add(*value, multiply(correction, weight));
+        }
+        trace
+    }
+
     fn advance(
         &self,
         cavity: &Cavity,
@@ -480,6 +495,7 @@ impl Signal {
     }
 }
 
+#[derive(PartialEq)]
 struct Cavity {
     drive: Complex64,
     decay: Complex64,
@@ -503,6 +519,7 @@ impl Cavity {
     }
 }
 
+#[derive(PartialEq)]
 struct Response {
     means: Vec<Complex64>,
     point: Complex64,

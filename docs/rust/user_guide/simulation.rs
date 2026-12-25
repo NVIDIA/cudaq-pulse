@@ -6,8 +6,8 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, IrLevel, Kernel, NS, Param, Target, compile,
     simulation::{
-        Complex64, CpuProgramOptions, ReadoutAssignment, SimOptions, SquareIqModel, simulate,
-        simulate_sweep,
+        Complex64, CpuProgramOptions, IqCallbackModel, IqResonator, ReadoutAssignment, SimOptions,
+        simulate, simulate_sweep,
     },
 };
 use serde::Deserialize;
@@ -158,39 +158,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:square_iq]
     docs_snippets::region("square_iq"); // docs:hide
-    let resonator = SquareIqModel {
-        dispersive_shift_hz: -2.0e6,
-        linewidth_hz: 6.3e6,
-        photons_at_unit_amplitude: 1600.0,
-        efficiency: 0.5,
-    };
-    let iq_result = simulate(
-        &scheduled,
-        &SimOptions {
-            initial_state_vector: None,
-            shots_count: Some(2000),
-            seed: Some(11),
-            ..reset_options
+    let model = IqCallbackModel {
+        qudit: 0,
+        resonator: IqResonator {
+            dispersive_shift_hz: -2.0e6,
+            linewidth_hz: 6.3e6,
+            photons_at_unit_amplitude: 1600.0,
+            efficiency: 0.5,
         },
-    )?;
-    let iq = resonator.sample(&scheduled, &iq_result, 11)?;
-    let first_trace = iq.trace(0)?;
-    println!("IQ points: ({}, 1)", iq.points().len());
-    println!("Trace samples per shot: {}", first_trace.len());
+        receiver: Default::default(),
+    };
+    let iq_options = SimOptions {
+        initial_state_vector: None,
+        shots_count: Some(2000),
+        seed: Some(11),
+        iq: true,
+        iq_callbacks: &[model],
+        ..reset_options
+    };
+    let iq_result = simulate(&scheduled, &iq_options)?;
+    let iq = iq_result.iq()?;
+    let first_trace = iq_result
+        .iq_trace(0)?
+        .next()
+        .flatten()
+        .expect("first shot measured");
+    println!(
+        "IQ points: ({}, {})",
+        iq.len(),
+        iq_result.measurements.len()
+    );
+    println!("Trace samples per shot: {}", first_trace.samples.len());
     // [/docs:square_iq]
 
     let reference: IqReference =
         serde_json::from_str(include_str!("../../../tests/parity/square_iq.json"))?;
-    assert_eq!(iq.points().len(), reference.shots);
-    assert_eq!(iq.cycles(), reference.cycles);
-    assert_eq!(iq.trace(0)?, first_trace);
-    assert_eq!(
-        resonator.sample(&scheduled, &iq_result, 11)?.points(),
-        iq.points()
-    );
+    assert_eq!(iq.len(), reference.shots);
+    assert_eq!(first_trace.samples.len(), reference.cycles);
+    assert_eq!(iq_result.iq_trace(0)?.next().flatten(), Some(first_trace));
+    assert_eq!(simulate(&scheduled, &iq_options)?.iq()?, iq);
     assert_ne!(
-        resonator.sample(&scheduled, &iq_result, 12)?.points(),
-        iq.points()
+        simulate(
+            &scheduled,
+            &SimOptions {
+                seed: Some(12),
+                ..iq_options
+            }
+        )?
+        .iq()?,
+        iq,
     );
     assert!(
         iq_result
@@ -203,15 +219,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weight = dt_ns / (reference.cycles as f64 * dt_ns).sqrt();
     let mut first_cycles = Vec::new();
     let mut last_cycles = Vec::new();
-    for (shot, point) in iq.points().iter().enumerate() {
-        let trace = iq.trace(shot)?;
+    let points: Vec<_> = iq.iter().map(|row| row[0].unwrap()).collect();
+    for (trace, point) in iq_result.iq_trace(0)?.zip(&points) {
+        let trace = trace.unwrap().samples;
         first_cycles.push(trace[0]);
         last_cycles.push(*trace.last().unwrap());
         let i = weight * trace.iter().map(|z| z.real).sum::<f64>();
         let q = weight * trace.iter().map(|z| z.imaginary).sum::<f64>();
         assert!((i - point.real).hypot(q - point.imaginary) < 1e-11);
     }
-    compare_moments(iq.points(), &reference.points, 0.07);
+    compare_moments(&points, &reference.points, 0.07);
     compare_moments(&first_cycles, &reference.first_cycle, 0.12);
     compare_moments(&last_cycles, &reference.last_cycle, 0.12);
 

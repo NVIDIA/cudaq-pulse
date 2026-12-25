@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::{Error, Measurement, Sampler, Signal, SimulationResult, invalid};
 
 /// Reconstruct a two-level qudit's state history during a readout.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IqRelaxation {
     /// The qudit's T1 in nanoseconds, as used by the simulation.
     pub t1_ns: f64,
@@ -17,7 +17,7 @@ pub struct IqRelaxation {
     pub during_window: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct History {
     pub(super) level: usize,
     /// The probe cycle of a jump and the level held from that boundary.

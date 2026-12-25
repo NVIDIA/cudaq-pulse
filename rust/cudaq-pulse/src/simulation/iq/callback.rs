@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+
 use crate::ReadoutSignal;
 
 use super::{
@@ -8,7 +10,7 @@ use super::{
     cycle_count, invalid, scale, vacuum,
 };
 
-/// Receiver settings for drawing IQ operands of classical callbacks.
+/// Receiver settings for dispersive readout IQ.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IqReceiver {
     /// Resonator frequency in Hz. The default is the initial readout tone.
@@ -23,7 +25,7 @@ pub struct IqReceiver {
     pub relaxation: Option<IqRelaxation>,
 }
 
-/// Model to use when a classical callback asks for IQ from a given carrier.
+/// Dispersive IQ model for one carrier in simulation results and callbacks.
 #[derive(Clone, Copy, Debug)]
 pub struct IqCallbackModel {
     /// Physical carrier ID.
@@ -34,16 +36,29 @@ pub struct IqCallbackModel {
     pub receiver: IqReceiver,
 }
 
+#[derive(Clone, PartialEq)]
 pub(in crate::simulation) struct CallbackPoint {
+    response: Arc<PreparedIq>,
     level: usize,
     excited_at_end: f64,
+}
+
+#[derive(PartialEq)]
+pub(super) struct PreparedIq {
     duration: f64,
     relaxation: Option<IqRelaxation>,
     signal: Signal,
     resonator: Vec<Cavity>,
     receiver: Complex64,
     fixed: Vec<Response>,
+    weight_power: f64,
     noise_scale: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::simulation) struct DrawnIq {
+    pub(in crate::simulation) point: Complex64,
+    history: History,
 }
 
 impl IqCallbackModel {
@@ -54,10 +69,18 @@ impl IqCallbackModel {
         level: usize,
         populations: &[f64],
     ) -> Result<CallbackPoint, Error> {
-        if readout.envelope.is_empty() || level >= populations.len() {
-            return Err(invalid(
-                "the IQ argument's readout envelope or level is unresolved",
-            ));
+        let prepared = Arc::new(self.prepare(readout, clock, populations.len())?);
+        CallbackPoint::new(prepared, level, populations)
+    }
+
+    pub(super) fn prepare(
+        &self,
+        readout: &ReadoutSignal,
+        clock: f64,
+        levels: usize,
+    ) -> Result<PreparedIq, Error> {
+        if readout.envelope.is_empty() {
+            return Err(invalid("the IQ readout envelope is unresolved"));
         }
         let weights = if readout.acquisition {
             if self.receiver.integration_cycles.is_some() {
@@ -85,7 +108,7 @@ impl IqCallbackModel {
         };
         let duration = readout.window_cycles as f64 / clock;
         if let Some(relaxation) = receiver.relaxation {
-            if populations.len() != 2 {
+            if levels != 2 {
                 return Err(invalid("IQ relaxation needs a two-level qudit"));
             }
             relaxation.validate(duration)?;
@@ -99,33 +122,54 @@ impl IqCallbackModel {
             readout.frequency_hz,
             &receiver,
         )?;
-        let (resonator, gain) = self.resonator.cavities(&signal, populations.len())?;
-        let fixed = (0..populations.len())
+        let (resonator, gain) = self.resonator.cavities(&signal, levels)?;
+        let fixed: Vec<_> = (0..levels)
             .map(|level| signal.response(&resonator, gain, History::fixed(level)))
             .collect();
-        let noise_scale = (signal.weight_power()? / signal.weights.len() as f64).sqrt();
-        Ok(CallbackPoint {
-            level,
-            excited_at_end: populations.get(1).copied().unwrap_or(0.0),
+        if fixed.iter().any(|response| {
+            !(response.point.real.is_finite() && response.point.imaginary.is_finite())
+        }) {
+            return Err(invalid("readout response is outside the finite range"));
+        }
+        let weight_power = signal.weight_power()?;
+        let noise_scale = (weight_power / signal.weights.len() as f64).sqrt();
+        Ok(PreparedIq {
             duration,
             relaxation: receiver.relaxation,
             signal,
             resonator,
             receiver: gain,
             fixed,
+            weight_power,
             noise_scale,
         })
     }
 }
 
 impl CallbackPoint {
-    pub(in crate::simulation) fn sample(&self, random: &mut Sampler) -> Complex64 {
-        let history = self.relaxation.map_or_else(
+    pub(super) fn new(
+        response: Arc<PreparedIq>,
+        level: usize,
+        populations: &[f64],
+    ) -> Result<Self, Error> {
+        if level >= populations.len() || level >= response.fixed.len() {
+            return Err(invalid("the IQ readout level is out of range"));
+        }
+        Ok(Self {
+            response,
+            level,
+            excited_at_end: populations.get(1).copied().unwrap_or(0.0),
+        })
+    }
+
+    pub(in crate::simulation) fn sample(&self, random: &mut Sampler) -> DrawnIq {
+        let model = &self.response;
+        let history = model.relaxation.map_or_else(
             || History::fixed(self.level),
             |relaxation| {
                 relaxation.draw(
-                    &self.signal,
-                    self.duration,
+                    &model.signal,
+                    model.duration,
                     self.excited_at_end,
                     self.level,
                     random,
@@ -133,12 +177,36 @@ impl CallbackPoint {
             },
         );
         let point = if history.change.is_some() {
-            self.signal
-                .response(&self.resonator, self.receiver, history)
+            model
+                .signal
+                .response(&model.resonator, model.receiver, history)
                 .point
         } else {
-            self.fixed[history.level].point
+            model.fixed[history.level].point
         };
-        add(point, scale(vacuum(random), self.noise_scale))
+        DrawnIq {
+            point: add(point, scale(vacuum(random), model.noise_scale)),
+            history,
+        }
+    }
+
+    pub(super) fn trace(&self, draw: DrawnIq, random: Sampler) -> super::IqTrace<'_> {
+        let model = &self.response;
+        let changed;
+        let response = if draw.history.change.is_some() {
+            changed = model
+                .signal
+                .response(&model.resonator, model.receiver, draw.history);
+            &changed
+        } else {
+            &model.fixed[draw.history.level]
+        };
+        super::IqTrace {
+            samples: model
+                .signal
+                .trace(response, draw.point, model.weight_power, random),
+            weights: &model.signal.weights,
+            dt_ns: model.signal.dt_ns,
+        }
     }
 }

@@ -136,6 +136,7 @@ fn sampled_iq_callback_retimes_the_following_readout() {
     let plain_points = seen.take();
     let options = SimOptions {
         retain_callback_iq: true,
+        iq: true,
         ..options
     };
     let result = simulate(&program, &options).unwrap();
@@ -193,10 +194,11 @@ fn sampled_iq_callback_retimes_the_following_readout() {
     let reported = result.records.as_ref().unwrap();
     let actual = result.true_records().unwrap();
     let shots = result.callback_iq().unwrap();
+    let iq = result.iq().unwrap();
     assert_eq!(shots.len(), reference.shots);
     let mut retained = Vec::new();
     let mut correlations: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for ((shot, actual), reported) in shots.iter().zip(actual).zip(reported) {
+    for (((shot, actual), reported), iq) in shots.iter().zip(actual).zip(reported).zip(iq) {
         let [sample] = shot.samples.as_slice() else {
             panic!("expected one stored callback IQ argument per shot")
         };
@@ -208,6 +210,8 @@ fn sampled_iq_callback_retimes_the_following_readout() {
         assert_eq!(&branch.levels, reported);
         assert_eq!(branch.true_levels(), actual);
         let [i, q] = sample.point.map(f64::from);
+        assert_eq!(iq[0], Some(Complex64::new(i, q)));
+        assert!(iq[1].is_some());
         let delay = if q > 0.0 { 240.0 } else { 100.0 };
         assert_eq!(branch.calls[0].answer, [Value::F64(vec![delay])]);
         retained.push([i, q]);
@@ -267,6 +271,13 @@ fn sampled_iq_callback_retimes_the_following_readout() {
             postselected.true_records().unwrap()[index],
             actual[original]
         );
+        assert_eq!(postselected.iq().unwrap()[index], iq[original]);
+        if index < 8 {
+            assert_eq!(
+                postselected.iq_trace(0).unwrap().nth(index),
+                result.iq_trace(0).unwrap().nth(original),
+            );
+        }
     }
 }
 
@@ -316,12 +327,18 @@ fn timed_out_callbacks_keep_each_iq_argument() {
         }],
         iq_callbacks: &[iq_model()],
         retain_callback_iq: true,
+        iq: true,
         ..Default::default()
     };
     let result = simulate(&program, &options).unwrap();
     assert_eq!(result.branches.len(), 2);
     let mut retained = Vec::new();
-    for shot in result.callback_iq().unwrap() {
+    for (shot, measurement) in result
+        .callback_iq()
+        .unwrap()
+        .iter()
+        .zip(result.iq().unwrap())
+    {
         let [first, second] = shot.samples.as_slice() else {
             panic!("expected a stored pair for both positions of the repeated readout")
         };
@@ -335,6 +352,10 @@ fn timed_out_callbacks_keep_each_iq_argument() {
         );
         let [i0, q0] = first.point;
         let [i1, q1] = second.point;
+        assert_eq!(
+            measurement[0],
+            Some(Complex64::new(f64::from(i1), f64::from(q1)))
+        );
         retained.push([i0, q0, i1, q1].map(f32::to_bits));
     }
     let mut points = seen.take();

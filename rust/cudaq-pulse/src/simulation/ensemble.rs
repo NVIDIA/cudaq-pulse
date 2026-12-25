@@ -10,7 +10,8 @@ use std::{
 
 use super::{
     CallHandler, ClassicalHandler, ClassicalStop, Complex64, CpuProgramOptions, DensityResult,
-    ExpectationStop, IqCallbackModel, MAX_PROGRAM_DIMENSION, MeasurementStop, iq::CallbackPoint,
+    ExpectationStop, IqCallbackModel, IqTrace, MAX_PROGRAM_DIMENSION, MeasurementStop,
+    iq::{CallbackPoint, DrawnIq, IqResult, IqSources},
 };
 use crate::{
     Argument, ClassicalCallTiming, ClassicalIqCall, CompileError, CompiledKernel, Detail, Error,
@@ -76,8 +77,11 @@ pub struct SimOptions<'a> {
     /// Callbacks for bounded classical calls at distinct submit sites on CPU.
     /// A bounded reply-driven wait can move pulses that have yet to start.
     pub handlers: &'a [ClassicalHandler<'a>],
-    /// Resonator models for IQ-valued callback arguments. IQ callbacks use sampled shots.
+    /// Dispersive readout models by carrier for IQ results and IQ-valued callbacks.
     pub iq_callbacks: &'a [IqCallbackModel],
+    /// Retain the sources for drawing IQ points and traces lazily from the result.
+    /// Requires positive shots, per-carrier models, and a program without expectations.
+    pub iq: bool,
     /// Keep the IQ pairs supplied to host callbacks on each sampled shot.
     pub retain_callback_iq: bool,
     /// Branch on triangular service latency even when the simulation has no shots.
@@ -218,6 +222,7 @@ pub struct SimulationResult {
     pub acceptance: f64,
     true_records: Option<Vec<Vec<i64>>>,
     callback_iq: Option<Vec<CallbackIqShot>>,
+    iq: Option<IqResult>,
 }
 
 impl SimulationResult {
@@ -226,7 +231,7 @@ impl SimulationResult {
     /// ensemble, and each kept measurement record retains its original columns.
     ///
     /// This returns an error if the selected branches have no probability.
-    /// Without callback IQ retention, records are omitted when their levels cannot
+    /// Without IQ retention, records are omitted when their levels cannot
     /// identify which branches were kept.
     pub fn postselect(&self, keep: impl FnMut(&Branch) -> bool) -> Result<Self, Error> {
         let kept = self.branches.iter().map(keep).collect::<Vec<_>>();
@@ -272,26 +277,35 @@ impl SimulationResult {
         }
 
         let mut callback_iq = self.callback_iq.as_ref().map(|_| Vec::new());
+        let mut iq_selection = self.iq.as_ref().map(|_| Vec::new());
         let selected_shots =
             self.records
                 .as_ref()
                 .zip(self.true_records())
                 .and_then(|(records, true_records)| {
                     let rows = records.iter().zip(true_records);
-                    if let Some((source, target)) =
-                        self.callback_iq.as_ref().zip(callback_iq.as_mut())
-                    {
+                    if self.callback_iq.is_some() || self.iq.is_some() {
                         let mut indices = (0..branches.len()).peekable();
                         let branch_map: Vec<_> =
                             kept.iter().map(|&keep| indices.next_if(|_| keep)).collect();
                         return Some(
-                            rows.zip(source)
-                                .filter_map(|((reported, actual), shot)| {
-                                    let branch = branch_map.get(shot.branch).copied().flatten()?;
-                                    target.push(CallbackIqShot {
-                                        branch,
-                                        samples: shot.samples.clone(),
-                                    });
+                            rows.enumerate()
+                                .filter_map(|(row, (reported, actual))| {
+                                    let shot =
+                                        self.callback_iq.as_ref().and_then(|shots| shots.get(row));
+                                    let previous = shot
+                                        .map(|shot| shot.branch)
+                                        .or_else(|| self.iq.as_ref()?.branch(row))?;
+                                    let branch = branch_map.get(previous).copied().flatten()?;
+                                    if let Some((shot, target)) = shot.zip(callback_iq.as_mut()) {
+                                        target.push(CallbackIqShot {
+                                            branch,
+                                            samples: shot.samples.clone(),
+                                        });
+                                    }
+                                    if let Some(selection) = &mut iq_selection {
+                                        selection.push((row, branch));
+                                    }
                                     Some((reported.clone(), actual.clone()))
                                 })
                                 .unzip(),
@@ -323,6 +337,12 @@ impl SimulationResult {
             records,
             true_records: true_records.filter(|_| self.true_records.is_some()),
             callback_iq: callback_iq.filter(|_| self.records.is_some()),
+            iq: self
+                .iq
+                .as_ref()
+                .zip(iq_selection.as_ref())
+                .filter(|_| self.records.is_some())
+                .map(|(iq, rows)| iq.select(rows)),
             times_ns: self.times_ns,
             acceptance: self.acceptance * accepted,
         })
@@ -338,6 +358,28 @@ impl SimulationResult {
     /// the IQ arguments sampled for that shot, including calls whose replies timed out.
     pub fn callback_iq(&self) -> Option<&[CallbackIqShot]> {
         self.callback_iq.as_deref()
+    }
+
+    /// Lazily draw the IQ point of each measurement, in shot record order.
+    /// A skipped measurement has no point. IQ arguments already used by a callback
+    /// keep the pair delivered to its handler, using the last pair for a repeated source.
+    pub fn iq(&self) -> Result<&[Vec<Option<Complex64>>], Error> {
+        self.iq
+            .as_ref()
+            .map(IqResult::points)
+            .ok_or_else(|| invalid("simulate with iq enabled and a positive shot count"))
+    }
+
+    /// Stream the shot traces of a measurement in record order.
+    /// A skipped measurement has no trace. Each trace integrates to that shot's IQ point.
+    pub fn iq_trace(
+        &self,
+        measurement: usize,
+    ) -> Result<impl ExactSizeIterator<Item = Option<IqTrace<'_>>> + '_, Error> {
+        self.iq
+            .as_ref()
+            .ok_or_else(|| invalid("simulate with iq enabled and a positive shot count"))?
+            .traces(measurement)
     }
 
     /// Populations of one physical carrier, ordered by level.
@@ -897,12 +939,18 @@ struct PendingReply {
     reply: CallbackReply,
 }
 
+#[derive(Clone, Copy)]
+struct FedIq {
+    sample: CallbackIqSample,
+    draw: DrawnIq,
+}
+
 fn call_answers(
     call: &ClassicalIqCall,
     handler: &CallHandler<'_>,
     points: &[CallPoint],
     path: &Path,
-    mut retained: Option<&mut [Vec<CallbackIqSample>]>,
+    mut retained: Option<&mut [Vec<FedIq>]>,
     random: &mut Sampler,
 ) -> Result<Vec<ReplyGroup>, Error> {
     let mut groups: BTreeMap<Vec<u64>, usize> = BTreeMap::new();
@@ -912,10 +960,24 @@ fn call_answers(
     let draws = if points.is_empty() { 1 } else { path.shots };
     let shot_ids = path.shot_ids.as_deref().filter(|_| !points.is_empty());
     for draw in 0..draws {
+        let id = shot_ids.map(|ids| ids[draw]);
         for point in points {
-            let sample = point.model.sample(random);
-            input[point.offset] = sample.real;
-            input[point.offset + 1] = sample.imaginary;
+            let mut drawn = point.model.sample(random);
+            input[point.offset] = drawn.point.real;
+            input[point.offset + 1] = drawn.point.imaginary;
+            if let Some((retained, id)) = retained.as_deref_mut().zip(id) {
+                let wire = [drawn.point.real as f32, drawn.point.imaginary as f32];
+                drawn.point = Complex64::new(f64::from(wire[0]), f64::from(wire[1]));
+                retained[id].push(FedIq {
+                    sample: CallbackIqSample {
+                        measurement: point.measurement,
+                        call: path.calls.len(),
+                        value_offset: point.offset,
+                        point: wire,
+                    },
+                    draw: drawn,
+                });
+            }
         }
         let decoded = ClassicalStop::decode(&schema, &input)?;
         let answer = handler(&decoded.arguments)?;
@@ -945,16 +1007,8 @@ fn call_answers(
         });
         let group = &mut replies[group];
         group.draws += 1;
-        if let Some((retained, shot_ids)) = retained.as_deref_mut().zip(shot_ids) {
-            let id = shot_ids[draw];
+        if let Some(id) = id {
             group.shot_ids.push(id);
-            retained[id].extend(points.iter().map(|point| CallbackIqSample {
-                measurement: point.measurement,
-                call: path.calls.len(),
-                value_offset: point.offset,
-                // The decoder converts each IQ component to the wire's f32.
-                point: [input[point.offset] as f32, input[point.offset + 1] as f32],
-            }));
         }
     }
     Ok(replies)
@@ -1228,6 +1282,11 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     operators.retain(|op| op.time <= times[1]);
     let sampled = options.branches == BranchCoverage::Sampled;
     let shots = options.shots_count.unwrap_or_default();
+    if options.iq && (shots == 0 || has_expectations) {
+        return Err(invalid(
+            "IQ results require positive shots and no expectation stops",
+        ));
+    }
     if options.retain_callback_iq && (!sampled || shots == 0) {
         return Err(invalid(
             "retaining callback IQ requires sampled branches and positive shots",
@@ -1247,11 +1306,14 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .unwrap_or_default()
             .as_nanos() as u64
     }));
+    let result_iq_seed = sampler.0;
     let mut iq_random = Sampler(sampler.0 ^ 0x7c50_4598_4531_d3b5);
     let mut latency_random = Sampler(sampler.0 ^ 0xca24_621d_54a8_ea61);
     let mut seen = BTreeMap::new();
     let mut leaves = Vec::new();
-    let mut retained = options.retain_callback_iq.then(|| vec![Vec::new(); shots]);
+    let mut retained = (options.retain_callback_iq
+        || options.iq && sampled && !handlers.is_empty())
+    .then(|| vec![Vec::new(); shots]);
     let mut pending = vec![Path {
         entries: Vec::new(),
         true_levels: Vec::new(),
@@ -1468,7 +1530,15 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     let mut density = vec![Complex64::default(); cells];
     let mut branches = Vec::new();
     let mut counts = Vec::new();
-    let mut callback_iq = retained.as_ref().map(|_| Vec::with_capacity(shots));
+    let mut callback_iq = options
+        .retain_callback_iq
+        .then(|| Vec::with_capacity(shots));
+    let mut fed_iq = retained
+        .as_ref()
+        .filter(|_| options.iq)
+        .map(|_| Vec::with_capacity(shots));
+    let mut iq_sources = options.iq.then(IqSources::default);
+    let mut iq_paths = options.iq.then(Vec::new);
     let end = leaves.iter().map(|path| path.end).fold(times[0], f64::max);
     for path in leaves {
         add_density(&mut density, &path.state, path.probability);
@@ -1478,28 +1548,70 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .shot_ids
             .as_ref()
             .map(|_| Vec::with_capacity(path.entries.len()));
-        for (entry, actual) in path.entries.into_iter().zip(path.true_levels) {
-            let column = index[&Readout(entry[0], entry[1..entry.len() - 1].to_vec())];
+        let mut iq_windows = options.iq.then(|| vec![None; measurements.len()]);
+        let signals = if options.iq && !path.entries.is_empty() {
+            let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
+            path.module
+                .as_deref()
+                .unwrap_or_else(|| program.simulation_module())
+                .readout_signals(&entries)?
+        } else {
+            Vec::new()
+        };
+        for (position, (entry, actual)) in
+            path.entries.into_iter().zip(path.true_levels).enumerate()
+        {
+            let iteration = &entry[1..entry.len() - 1];
+            let column = index[&Readout(entry[0], iteration.to_vec())];
             levels[column] = entry[entry.len() - 1];
             true_levels[column] = actual;
             if let Some(columns) = &mut path_columns {
                 columns.push(column);
             }
+            if let Some((windows, sources)) = iq_windows.as_mut().zip(iq_sources.as_mut()) {
+                let signal = signals
+                    .iter()
+                    .find(|signal| signal.readout == entry[0] && signal.iteration == iteration)
+                    .ok_or_else(|| {
+                        invalid("a measured IQ source has no readout signal on its path")
+                    })?;
+                let model = iq_models
+                    .get(&measurements[column].qudit)
+                    .ok_or_else(|| invalid("a measured carrier has no IQ model"))?;
+                windows[column] = Some(sources.point(
+                    signal,
+                    model,
+                    clock,
+                    actual as usize,
+                    &path.iq_populations[position],
+                )?);
+            }
         }
-        if let Some(((retained, rows), (columns, ids))) = retained
-            .as_mut()
-            .zip(callback_iq.as_mut())
-            .zip(path_columns.zip(path.shot_ids))
+        if let Some((paths, windows)) = iq_paths.as_mut().zip(iq_windows) {
+            paths.push(windows);
+        }
+        if let Some((retained, (columns, ids))) =
+            retained.as_mut().zip(path_columns.zip(path.shot_ids))
         {
             for &id in ids.iter() {
                 let mut samples = std::mem::take(&mut retained[id]);
-                for sample in &mut samples {
-                    sample.measurement = columns[sample.measurement];
+                for fed in &mut samples {
+                    fed.sample.measurement = columns[fed.sample.measurement];
                 }
-                rows.push(CallbackIqShot {
-                    branch: branches.len(),
-                    samples,
-                });
+                if let Some(rows) = &mut fed_iq {
+                    rows.push(
+                        samples
+                            .iter()
+                            .map(|fed| (fed.sample.measurement, fed.draw))
+                            .collect(),
+                    );
+                }
+                if let Some(rows) = &mut callback_iq {
+                    rows.push(CallbackIqShot {
+                        branch: branches.len(),
+                        samples: samples.into_iter().map(|fed| fed.sample).collect(),
+                    });
+                }
             }
         }
         branches.push(Branch {
@@ -1512,6 +1624,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         });
         counts.push(path.shots);
     }
+    drop(iq_sources);
     if branches.is_empty() {
         return Err(invalid("no measurement branch retained probability"));
     }
@@ -1527,6 +1640,9 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                 if let Some(iq) = &mut callback_iq {
                     iq.swap(i, j);
                 }
+                if let Some(iq) = &mut fed_iq {
+                    iq.swap(i, j);
+                }
             }
         } else {
             let probabilities: Vec<_> = branches.iter().map(|branch| branch.probability).collect();
@@ -1540,6 +1656,11 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .map(|&index| branches[index].levels.clone())
             .collect()
     });
+    let iq = iq_paths
+        .zip(shot_outcomes.as_deref())
+        .map(|(paths, outcomes)| {
+            IqResult::new(result_iq_seed, measurements.len(), paths, outcomes, fed_iq)
+        });
     let true_records = shot_outcomes
         .filter(|_| !assignments.is_empty())
         .map(|outcomes| {
@@ -1557,6 +1678,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         records,
         true_records,
         callback_iq,
+        iq,
         times_ns: [times[0], end],
         acceptance: 1.0,
     })

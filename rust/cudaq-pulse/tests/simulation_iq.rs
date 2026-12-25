@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+use std::f64::consts::FRAC_1_SQRT_2;
+
 use cudaq_pulse::{
     CompileOptions, Kernel, Target, compile,
     simulation::{
-        Complex64, CpuProgramOptions, IqRelaxation, IqResonator, IqWindow, SimOptions, simulate,
+        BranchCoverage, Complex64, CpuProgramOptions, IqCallbackModel, IqReceiver, IqRelaxation,
+        IqResonator, IqWindow, SimOptions, simulate,
     },
 };
 use serde::Deserialize;
@@ -76,6 +79,18 @@ fn shaped_weighted_acquisition_matches_python() {
         .unwrap()
         .lower(&[])
         .unwrap();
+    let resonator = IqResonator {
+        dispersive_shift_hz: -2.0e6,
+        linewidth_hz: 6.3e6,
+        photons_at_unit_amplitude: 1600.0,
+        efficiency: 0.4,
+    };
+    let settings = IqReceiver {
+        resonator_frequency_hz: Some(6.7e9),
+        phase_rad: 0.25,
+        delay_ns: 9.25,
+        ..Default::default()
+    };
     let result = simulate(
         &program,
         &SimOptions {
@@ -86,29 +101,30 @@ fn shaped_weighted_acquisition_matches_python() {
             },
             shots_count: Some(reference.shots),
             seed: Some(73),
+            iq: true,
+            iq_callbacks: &[IqCallbackModel {
+                qudit: 0,
+                resonator,
+                receiver: settings,
+            }],
             ..Default::default()
         },
     )
     .unwrap();
     assert!(result.true_records().unwrap().iter().all(|row| row == &[0]));
-    let readout = IqResonator {
-        dispersive_shift_hz: -2.0e6,
-        linewidth_hz: 6.3e6,
-        photons_at_unit_amplitude: 1600.0,
-        efficiency: 0.4,
-    }
-    .sample_window(
-        &program,
-        &result,
-        &IqWindow {
-            resonator_frequency_hz: Some(6.7e9),
-            phase_rad: 0.25,
-            delay_ns: 9.25,
-            ..Default::default()
-        },
-        73,
-    )
-    .unwrap();
+    let readout = resonator
+        .sample_window(
+            &program,
+            &result,
+            &IqWindow {
+                resonator_frequency_hz: settings.resonator_frequency_hz,
+                phase_rad: settings.phase_rad,
+                delay_ns: settings.delay_ns,
+                ..Default::default()
+            },
+            73,
+        )
+        .unwrap();
     assert_eq!(readout.cycles(), reference.cycles);
     assert_eq!(readout.points().len(), reference.shots);
     assert!(
@@ -118,21 +134,37 @@ fn shaped_weighted_acquisition_matches_python() {
             .all(|w| *w == Complex64::new(0.6, 0.8))
     );
     check_moments(readout.points(), &reference.points, 0.06, 0.06);
+    let first_trace = result.iq_trace(0).unwrap().next().unwrap().unwrap();
+    let points: Vec<_> = result
+        .iq()
+        .unwrap()
+        .iter()
+        .map(|row| row[0].unwrap())
+        .collect();
+    assert_eq!(
+        first_trace,
+        result.iq_trace(0).unwrap().next().unwrap().unwrap()
+    );
+    check_moments(&points, &reference.points, 0.06, 0.06);
     let mut windows = vec![Vec::new(); reference.windows.len()];
     let time_scale = (1.0 / target.clock_ghz() / reference.cycles as f64).sqrt();
-    for (shot, expected) in readout.points().iter().enumerate() {
-        let trace = readout.trace(shot).unwrap();
+    for (trace, expected) in result.iq_trace(0).unwrap().zip(points) {
+        let trace = trace.unwrap();
+        assert_eq!(trace.samples.len(), reference.cycles);
+        assert_eq!(trace.weights, readout.weights());
         for (window, expected) in windows.iter_mut().zip(&reference.windows) {
-            window.push(trace[expected.cycle]);
+            window.push(trace.samples[expected.cycle]);
         }
         let real = trace
+            .samples
             .iter()
-            .zip(readout.weights())
+            .zip(trace.weights)
             .map(|(z, w)| z.real * w.real + z.imaginary * w.imaginary)
             .sum::<f64>();
         let imaginary = trace
+            .samples
             .iter()
-            .zip(readout.weights())
+            .zip(trace.weights)
             .map(|(z, w)| z.imaginary * w.real - z.real * w.imaginary)
             .sum::<f64>();
         assert!(
@@ -184,22 +216,19 @@ fn two_level_relaxation_matches_python_readout_models() {
         .unwrap()
         .lower(&[])
         .unwrap();
-    let result = simulate(
-        &program,
-        &SimOptions {
-            program: CpuProgramOptions {
-                modes: &[0],
-                level_counts: &[2],
-                t1_ns: &[150.0],
-                ..Default::default()
-            },
-            initial_state_vector: Some(&[Complex64::default(), Complex64::new(1.0, 0.0)]),
-            shots_count: Some(reference.shots),
-            seed: Some(73),
+    let options = SimOptions {
+        program: CpuProgramOptions {
+            modes: &[0],
+            level_counts: &[2],
+            t1_ns: &[150.0],
             ..Default::default()
         },
-    )
-    .unwrap();
+        initial_state_vector: Some(&[Complex64::default(), Complex64::new(1.0, 0.0)]),
+        shots_count: Some(reference.shots),
+        seed: Some(73),
+        ..Default::default()
+    };
+    let result = simulate(&program, &options).unwrap();
     let resonator = IqResonator {
         dispersive_shift_hz: -2.0e6,
         linewidth_hz: 6.3e6,
@@ -212,22 +241,42 @@ fn two_level_relaxation_matches_python_readout_models() {
             "model_with_decay" => true,
             other => panic!("unexpected Python model {other}"),
         };
+        let relaxation = Some(IqRelaxation {
+            t1_ns: 150.0,
+            thermal_population: 0.0,
+            during_window,
+        });
         let iq = resonator
             .sample_window(
                 &program,
                 &result,
                 &IqWindow {
-                    relaxation: Some(IqRelaxation {
-                        t1_ns: 150.0,
-                        thermal_population: 0.0,
-                        during_window,
-                    }),
+                    relaxation,
                     ..Default::default()
                 },
                 73,
             )
             .unwrap();
         assert_eq!(iq.cycles(), reference.cycles);
+        let retained = simulate(
+            &program,
+            &SimOptions {
+                iq: true,
+                iq_callbacks: &[IqCallbackModel {
+                    qudit: 0,
+                    resonator,
+                    receiver: IqReceiver {
+                        relaxation,
+                        ..Default::default()
+                    },
+                }],
+                ..options
+            },
+        )
+        .unwrap();
+        assert_eq!(retained.true_records(), result.true_records());
+        let retained_points = retained.iq().unwrap();
+        let mut retained_groups: [Vec<Complex64>; 2] = Default::default();
         let mut grouped_points: [Vec<Complex64>; 2] = Default::default();
         let mut grouped_cycles = case
             .grouped
@@ -244,6 +293,7 @@ fn two_level_relaxation_matches_python_readout_models() {
             let level = record[0] as usize;
             let trace = iq.trace(shot).unwrap();
             grouped_points[level].push(*point);
+            retained_groups[level].push(retained_points[shot][0].unwrap());
             for (samples, at) in grouped_cycles[level]
                 .iter_mut()
                 .zip(&case.grouped[level].cycles)
@@ -256,9 +306,92 @@ fn two_level_relaxation_matches_python_readout_models() {
         }
         for (level, group) in case.grouped.iter().enumerate() {
             check_moments(&grouped_points[level], &group.points, 0.12, 0.21);
+            check_moments(&retained_groups[level], &group.points, 0.12, 0.21);
             for (samples, at) in grouped_cycles[level].iter().zip(&group.cycles) {
                 check_moments(samples, &at.moments, 0.12, 0.18);
             }
         }
+    }
+}
+
+#[test]
+fn result_iq_keeps_skipped_windows_and_postselected_rows() {
+    let target = Target::from_json(include_bytes!(
+        "../../../docs/rust/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let kernel = Kernel::new("conditional_readout", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut receiver = builder.readout_line(&qudit)?;
+        let envelope = builder.square(80, 0.08)?;
+        let first = builder.readout(&mut receiver, envelope)?;
+        builder.if_(first, |builder, excited| {
+            if excited {
+                let envelope = builder.square(120, 0.08)?;
+                builder.readout(&mut receiver, envelope)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let program = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let settings = SimOptions {
+        program: CpuProgramOptions {
+            modes: &[0],
+            level_counts: &[2],
+            ..Default::default()
+        },
+        shots_count: Some(128),
+        initial_state_vector: Some(&[Complex64::new(FRAC_1_SQRT_2, 0.0); 2]),
+        seed: Some(97),
+        ..Default::default()
+    };
+    assert!(simulate(&program, &settings).unwrap().iq().is_err());
+    let model = IqCallbackModel {
+        qudit: 0,
+        resonator: IqResonator {
+            dispersive_shift_hz: -2.0e6,
+            linewidth_hz: 6.3e6,
+            photons_at_unit_amplitude: 1600.0,
+            efficiency: 0.5,
+        },
+        receiver: Default::default(),
+    };
+    for branches in [BranchCoverage::All, BranchCoverage::Sampled] {
+        let result = simulate(
+            &program,
+            &SimOptions {
+                branches,
+                iq: true,
+                iq_callbacks: &[model],
+                ..settings
+            },
+        )
+        .unwrap();
+        let kept = result.postselect(|branch| branch.levels[0] == 1).unwrap();
+        assert!(result.iq_trace(2).is_err());
+        let rows = result.iq().unwrap();
+        let traces = result.iq_trace(1).unwrap();
+        let records = result.records.as_ref().unwrap();
+        let mut kept_shot = 0;
+        for ((row, trace), record) in rows.iter().zip(traces).zip(records) {
+            assert!(row[0].is_some());
+            assert_eq!(row[1].is_none(), record[1] == -1);
+            assert_eq!(trace.is_none(), record[1] == -1);
+            if let Some(trace) = trace {
+                assert_eq!(trace.samples.len(), 120);
+                assert_eq!(*row, kept.iq().unwrap()[kept_shot]);
+                assert_eq!(
+                    trace,
+                    kept.iq_trace(1).unwrap().nth(kept_shot).unwrap().unwrap()
+                );
+                kept_shot += 1;
+            }
+        }
+        assert!((32..96).contains(&kept_shot));
+        assert_eq!(kept_shot, kept.iq().unwrap().len());
     }
 }
