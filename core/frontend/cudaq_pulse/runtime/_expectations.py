@@ -310,12 +310,15 @@ def _simulated(
         module=module,
     )
     if t_end is None:
+        from .._timing import exits_end
+
         ends = [
             start + length
             for _, _, _, start, length in events
             if start is not None and length is not None
         ]
-        t_end = max(ends, default=0) / clock_ghz
+        # A loop left at run time: to the latest end of every way out of it.
+        t_end = exits_end(module, max(ends, default=0)) / clock_ghz
     if t_end < t_start:
         raise InvalidValueError(f"t_end ({t_end}) must not precede t_start ({t_start})")
     dim = math.prod(dims)

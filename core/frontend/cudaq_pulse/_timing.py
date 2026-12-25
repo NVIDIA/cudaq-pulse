@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ._errors import _hide
 
@@ -40,7 +40,11 @@ class TimingBreak:
     ``break`` on a readout), placed for the loop left at the first round's
     leave point: ``bounds_cycles`` are where its shortest run (left there)
     and its longest (left in its last round, or run to the end of its
-    budget) end, and ``trips`` counts the loop's own runs. ``function`` is
+    budget) end, and ``trips`` counts the loop's own runs. For a loop left
+    at run time after another, its ``bounds_cycles`` are as placed with the
+    loops before it left in their first rounds: what each of those adds
+    (its own ``shift_cycles``) moves them on, and ``latest_end_cycles`` adds
+    them all. ``function`` is
     the classical function whose answer
     decides it, as the kernel calls it (empty for a length taken from a
     value carried around a loop). ``source_file`` and ``source_line`` are the
@@ -273,6 +277,28 @@ class Timing:
             if states_shots(self._program):
                 out.extend(lines(self._program))
         return "\n".join(out)
+
+
+def exits_end(module: Any, latest: int) -> int:
+    """*latest*, the end of *module*'s program as scheduled, in cycles, or
+    the later end of the longest way through the loops it leaves at run
+    time: each line ends later by the most each such loop that holds it
+    moves what follows it (left in its last round, or run to the end of its
+    budget), as ``Timing.latest_end_cycles`` counts it. The window a
+    simulation evolves the program in ends there."""
+    if not module.leaves_loops():
+        return latest
+    lines, found, _ = module.timing_breaks()
+    added = [0] * len(lines)
+    for kind, _, _, _, lowest, highest, trips, _, _, _, moved in found:
+        if kind == "loop_exit":
+            for line in moved:
+                added[line] += (highest - lowest) * trips
+    for (_, _, end), more in zip(lines, added, strict=True):
+        # A line nothing is scheduled on ends at -1 and nothing moves it.
+        if end >= 0:
+            latest = max(latest, end + more)
+    return latest
 
 
 def _count(breaks: int) -> str:

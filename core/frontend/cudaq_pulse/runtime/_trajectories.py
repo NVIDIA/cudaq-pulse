@@ -577,7 +577,10 @@ def simulate_trajectories(
             end = Schedule(events[0], ScheduledEvent).latest_end(timed_only=True)
             assert end is not None
             latest = end
-        t_end = latest / clock_ghz
+        from .._timing import exits_end
+
+        # A loop left at run time: to the latest end of every way out of it.
+        t_end = exits_end(module, latest) / clock_ghz
     if t_end < t_start:
         raise InvalidValueError(f"t_end ({t_end}) must not precede t_start ({t_start})")
     found = module.next_measurement([]) if taken is None else module.expectation_stops([])

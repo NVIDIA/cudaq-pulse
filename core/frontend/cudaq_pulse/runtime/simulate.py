@@ -3294,6 +3294,10 @@ def _program_end(module: Any, clock_ghz: float) -> float:
         from .._move_lines import latest_end
 
         latest = max(latest, latest_end(module))
+    from .._timing import exits_end
+
+    # A loop left at run time: to the latest end of every way out of it.
+    latest = exits_end(module, latest)
     end_ns: float = latest / clock_ghz
     return end_ns
 
@@ -3455,6 +3459,10 @@ def _simulate_compiled(
             from .._move_lines import latest_end
 
             latest = max(latest, latest_end(module))
+        from .._timing import exits_end
+
+        # A loop left at run time: to the latest end of every way out of it.
+        latest = exits_end(module, latest)
         t_end = latest / clock_ghz
     if t_end < t_start:
         raise InvalidValueError(f"t_end ({t_end}) must not precede t_start ({t_start})")
