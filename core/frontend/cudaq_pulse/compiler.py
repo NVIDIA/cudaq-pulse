@@ -922,7 +922,7 @@ def _bind_count_error(
     try:
         count = len(values)
     except TypeError:
-        return _not_values_error(values)
+        return _not_values_error(parameters, values)
     got = f"{count} value" if count == 1 else f"{count} values"
     if not parameters:
         return InvalidTypeError(
@@ -941,7 +941,14 @@ def _bind_count_error(
 
 
 # The error for ``bind(values)`` with *values* that are not a list of values.
-def _not_values_error(values: Any) -> InvalidTypeError:
+def _not_values_error(parameters: tuple[str, ...], values: Any) -> InvalidTypeError:
+    if parameters and isinstance(values, Mapping):
+        example = ", ".join(f"{name!r}: ..." for name in parameters)
+        return InvalidTypeError(
+            f"bind() takes a list or tuple of values, one per float parameter {parameters}, "
+            f"got {type(values).__name__}; to give values by name, "
+            f"call rebind({{{example}}}) on the program"
+        )
     return InvalidTypeError(
         "bind() takes a list or tuple of values, one per float parameter, "
         f"got {type(values).__name__}"
@@ -955,9 +962,12 @@ _VALUES_TYPES: set[type] = {list, tuple}
 
 # Add the type of *values* to _VALUES_TYPES, or raise for a mapping, a str or a
 # bytes, whose keys, characters or bytes bind() would take as the values.
-def _values_type(values: Any) -> None:
+def _values_type(module: ScheduledKernel, values: Any) -> None:
     if isinstance(values, (Mapping, str, bytes)):
-        raise _not_values_error(values)
+        # A call has no parameters left: the module it was made from names them.
+        while module._generic is not None:
+            module = module._generic
+        raise _not_values_error(module.parameters, values)
     _VALUES_TYPES.add(values.__class__)
 
 
@@ -1176,7 +1186,7 @@ class ScheduledKernel:
         parameters left: binding no values returns that call, and binding any
         is an ``InvalidTypeError``."""
         if values.__class__ not in _VALUES_TYPES:
-            _values_type(values)
+            _values_type(self, values)
         try:
             arity = self._arity
             arguments = tuple(values)

@@ -233,7 +233,7 @@ class _Placed(ScheduledKernel):
         *carriers*, its runtime qudits bound on *target*, sharing it. The
         values are checked as ``ScheduledKernel.bind`` checks them."""
         if values.__class__ not in _VALUES_TYPES:
-            _values_type(values)
+            _values_type(self, values)
         return _place(self, values, carriers, target)
 
     def _bind_call(
@@ -558,7 +558,7 @@ class _CheckedPlaced(_CheckedPerCall):
         target: QuantumSystem | None = None,
     ) -> ScheduledKernel:
         if values.__class__ not in _VALUES_TYPES:
-            _values_type(values)
+            _values_type(self, values)
         # This class's own, not an override: bind() takes every value, as
         # _Placed.bind() does (a call's view gets the numbers its calls name
         # from _bind_call of a program of definition calls).
