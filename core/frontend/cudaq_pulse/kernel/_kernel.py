@@ -307,8 +307,13 @@ def _materialize(spec: Any, outcome: Callable[[int], int]) -> Any:
 
 
 def _execute(lowered: ScheduledKernel, returns: Any) -> Any:
-    from ..runtime.simulate import _simulate_lowered
+    from ..runtime.simulate import _refuse_moves, _simulate_lowered
 
+    if lowered._module.moves:
+        _refuse_moves(
+            lowered,
+            "calling a compiled kernel runs it on the simulator, which does not simulate move()",
+        )
     measured = _has_measurements(returns)
     result = _simulate_lowered(lowered, shots_count=1 if measured else None)
     if not measured:

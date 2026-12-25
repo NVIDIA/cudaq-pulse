@@ -5,6 +5,9 @@
 One Gate for Each Qudit
 =======================
 
+.. meta::
+   :description: One calibrated gate definition for every qudit, with per-qudit amplitudes, and a gate of another pulse shape for one qudit under a name of its own.
+
 A definition is found by its name alone, and it is a function of the
 qudits it plays on: one ``x`` serves every qudit, and what differs from
 qudit to qudit comes in as its numbers. This tutorial gives two qudits
@@ -16,7 +19,7 @@ What you'll learn:
 - how one definition serves several qudits, with a number for each
 - how a qudit whose gate differs in shape gets a definition of its own
   name
-- what a shot that calls a name the device does not define is told
+- what a program that names a gate the device does not define is told
 
 All the code on this page is also one Python script,
 :download:`calibration_database_qudits.py <scripts/calibration_database_qudits.py>`.
@@ -24,31 +27,35 @@ All the code on this page is also one Python script,
 Two X gates
 -----------
 
-The device keeps two gates, each written as a kernel: ``x``, a square
-drive of 40 cycles, and ``x_q1``, the X gate qudit 1 is tuned for, a
-longer drive of 56 cycles. Both take their amplitude as a value.
+The device keeps two gates, each written as a kernel named for its pulse:
+``x``, a square drive of 40 cycles, and ``x_q1``, the X gate qudit 1 is
+tuned for, a longer drive of 56 cycles. Both take their amplitude as a
+value. ``device.gate(name)`` gives each gate to the program, under a Python
+name of its own.
 
 .. code-block:: python
 
    import cudaq_pulse as pulse
-   from cudaq_pulse import CompilationError, Qudit
+   from cudaq_pulse import NotFoundError, Qudit
    from cudaq_pulse.ops import drive, get_drive_line, square
 
 
    @pulse.kernel
-   def x(amplitude: float, q: Qudit):
+   def square_40(amplitude: float, q: Qudit):
        drive(get_drive_line(q), square(40, amplitude))
 
 
    @pulse.kernel
-   def x_q1(amplitude: float, q: Qudit):
+   def square_56(amplitude: float, q: Qudit):
        drive(get_drive_line(q), square(56, amplitude))
 
 
    device = pulse.quantum_system("transmon_surface17").replace(
-       mlir_definitions={"x": x, "x_q1": x_q1}
+       mlir_definitions={"x": square_40, "x_q1": square_56}
    )
    print(list(device.mlir_definitions))
+   x = device.gate("x")
+   x_q1 = device.gate("x_q1")
 
 .. code-block:: text
    :class: output
@@ -63,35 +70,20 @@ One gate, a number for each qudit
 ---------------------------------
 
 This shot applies ``x`` to both qudits. The two calls run the same
-definition; each passes its own value, which the module names after its
-qudit in ``pulse.param_names``:
+definition; each passes its own value, an argument of the shot named for
+its qudit:
 
 .. code-block:: python
 
-   DRIVE = "!pulse.drive_line, !pulse.tone"
-   NAMES = '["q0.x_amplitude", "q1.x_amplitude"]'
-   SHOT = f"""module attributes {{pulse.param_names = {NAMES}}} {{
-     func.func @shot(%a0: f64, %a1: f64, %q0: !pulse.qudit,
-                     %q1: !pulse.qudit) {{
-       %d0, %t0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> ({DRIVE})
-       %d1, %t1 = pulse.get_drive_line %q1 : (!pulse.qudit) -> ({DRIVE})
-       %e0, %f0 = pulse.call @x(%a0, %d0, %t0)
-           : (f64, {DRIVE}) -> ({DRIVE})
-       %e1, %f1 = pulse.call @x(%a1, %d1, %t1)
-           : (f64, {DRIVE}) -> ({DRIVE})
-       return
-     }}
-   }}"""
+   @pulse.kernel
+   def shot(q0, q1, amplitude_0: float, amplitude_1: float):
+       x(q0, amplitude=amplitude_0)
+       x(q1, amplitude=amplitude_1)
 
 
-   def load(text):
-       return pulse.load(
-           text,
-           entry="shot",
-           qudits=device.qudits[:2],
-           schedule="asap",
-           values={"q0.x_amplitude": 0.25, "q1.x_amplitude": 0.2},
-       )
+   def run(kernel):
+       compiled = pulse.compile(kernel, schedule="asap")
+       return compiled.lower(device.qudits[0], device.qudits[1], 0.25, 0.2)
 
 
    def show(program):
@@ -102,7 +94,7 @@ qudit in ``pulse.param_names``:
                  event.duration_cycles)
 
 
-   program = load(SHOT)
+   program = run(shot)
    show(program)
    print(program.generic.parameters)
    print(program.arguments)
@@ -112,7 +104,7 @@ qudit in ``pulse.param_names``:
 
    drive 0 0 40
    drive 1 0 40
-   ('q0.x_amplitude', 'q1.x_amplitude')
+   ('amplitude_0', 'amplitude_1')
    (0.25, 0.2)
 
 The two qudits' numbers are values of the program, so a new number for
@@ -120,7 +112,7 @@ one of them is a ``rebind``, and the other keeps its own:
 
 .. code-block:: python
 
-   print(program.rebind({"q1.x_amplitude": 0.15}).arguments)
+   print(program.rebind({"amplitude_1": 0.15}).arguments)
 
 .. code-block:: text
    :class: output
@@ -136,8 +128,13 @@ another definition, and the shot names it. Here qudit 1's call runs
 
 .. code-block:: python
 
-   OWN = SHOT.replace("pulse.call @x(%a1", "pulse.call @x_q1(%a1")
-   show(load(OWN))
+   @pulse.kernel
+   def own(q0, q1, amplitude_0: float, amplitude_1: float):
+       x(q0, amplitude=amplitude_0)
+       x_q1(q1, amplitude=amplitude_1)
+
+
+   show(run(own))
 
 .. code-block:: text
    :class: output
@@ -146,20 +143,24 @@ another definition, and the shot names it. Here qudit 1's call runs
    drive 1 0 56
 
 The shot says which gate each qudit gets, and the device says what each
-gate is. A shot that names a gate the device does not define is refused,
-and the message lists the device's definitions:
+gate is. A gate the device does not define is refused where the program
+names it, and the message lists the device's definitions:
 
 .. code-block:: python
 
    try:
-       load(SHOT.replace("pulse.call @x(%a1", "pulse.call @x_q2(%a1"))
-   except CompilationError as error:
-       print("its definitions: x, x_q1" in str(error))
+       x_q2 = device.gate("x_q2")
+   except NotFoundError as error:
+       print(error)
 
 .. code-block:: text
    :class: output
 
-   True
+   quantum system 'transmon_surface17' has no definition 'x_q2' in its mlir_definitions (its definitions: x, x_q1)
+
+A gate is its name, and a shot runs the definition of that name of the
+system it compiles for: compiled for a system that defines no ``x_q1``,
+``own`` is refused when it compiles, with the same list.
 
 Where to go next
 ----------------

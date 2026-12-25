@@ -37,35 +37,63 @@ def page():
         printed = [line.rstrip() for line in out.getvalue().splitlines()]
         assert printed == (shown or []), f"block {number}: printed {printed!r}, shows {shown!r}"
         checked += shown is not None
-    assert checked == 6
+    assert checked == 7
     return namespace
 
 
 def test_the_page_runs_and_prints_what_it_shows(page):
-    assert {"device", "system", "program"} <= page.keys()
+    assert {"device", "system", "mixed", "flipped"} <= page.keys()
 
 
-def test_the_shot_loads_the_same_on_the_kernels_and_on_the_texts(page):
+def test_the_pages_int_length_is_given_by_each_call_or_left_at_its_default(page):
+    import cudaq_pulse as pulse
+
+    wide = page["wide"].gate("x_wide")
+
+    @pulse.kernel
+    def shot(q, width: int):
+        wide(q, amplitude=0.25, width=width)
+
+    for width in (40, 56):
+        program = pulse.compile(shot).lower(page["wide"].qudits[0], width)
+        assert [e.duration_cycles for e in program.schedule] == [width]
+
+    @pulse.kernel
+    def written(q):
+        wide(q, amplitude=0.25)
+
+    program = pulse.compile(written).lower(page["wide"].qudits[0])
+    assert [e.duration_cycles for e in program.schedule] == [40]
+
+
+def test_the_kernel_compiles_the_same_on_the_kernels_and_on_the_texts(page):
     import cudaq_pulse as pulse
 
     def schedule(system):
-        program = pulse.load(
-            page["SHOT"],
-            entry="shot",
-            qudits=[system.qudits[0]],
-            schedule="asap",
-            values={"q0.x_amplitude": 0.25, "q0.readout_amplitude": 0.1},
-        )
+        program = pulse.compile(page["flip_and_read"], schedule="asap").lower(system.qudits[0])
         return [(e.kind, e.start_cycles, e.duration_cycles) for e in program.schedule]
 
-    assert schedule(page["device"]) == schedule(page["system"])
+    assert schedule(page["device"]) == schedule(page["system"]) == schedule(page["mixed"])
+
+
+# A module that calls x as another compiler writes it: the page shows the
+# function the native step makes of the system's x for such a call.
+_SHOT = """module {
+  func.func @shot(%q: !pulse.qudit) {
+    %amp = arith.constant 0.25 : f64
+    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+    %d1, %t1 = pulse.call @x(%amp, %d, %t)
+        : (f64, !pulse.drive_line, !pulse.tone) -> (!pulse.drive_line, !pulse.tone)
+    return
+  }
+}"""
 
 
 def test_the_callee_the_page_shows_is_the_one_made_of_its_x(page):
     from cudaq_pulse._native import _cudaq_pulse_native as native
 
     resolved = native.resolve_definitions(
-        page["SHOT"].encode(), dict(page["system"].mlir_definitions)
+        _SHOT.encode(), dict(page["system"].mlir_definitions)
     ).decode()
     shown = re.search(r"func\.func private (@x\.[0-9a-f]{8})\(", _PAGE.read_text())
     assert shown and f"func.func private {shown[1]}(" in resolved

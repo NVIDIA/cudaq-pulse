@@ -5,6 +5,9 @@
 Coherence: T1, Ramsey and Echo
 ==============================
 
+.. meta::
+   :description: Measure qubit coherence with pulse kernels: sweep a wait and fit T1, run a Ramsey sequence to read a detuning, and cancel it with a Hahn spin echo.
+
 A qubit forgets in two ways: it relaxes from the excited state, and its
 phase drifts away from the drive's. This tutorial measures both on the
 simulated qubit from :doc:`../../../tutorials/first_pulse_program`.

@@ -356,6 +356,13 @@ def _checked(lowered: ScheduledKernel) -> ScheduledKernel:
     from .compiler import _over_concurrency
     from .controller import _limit_error
 
+    if lowered._role is not None:
+        from ._calibration_definitions import DEFINING
+
+        if DEFINING.get():
+            # A definition's: each call binds its qudits, fetches their
+            # lines, and the program that calls it is checked with them.
+            return lowered
     _refuse_unsupported(lowered)
     machine = lowered.options.machine
     exact = False

@@ -10,3 +10,5 @@
 - [ ] User-visible changes have an entry in the top section of `CHANGELOG.md` (`## [X.Y.Z] - Unreleased`).
 - [ ] Breaking changes follow the versioning policy in `CONTRIBUTING.md`.
 - [ ] Every commit is signed off with a `Signed-off-by:` line (Developer Certificate of Origin, `CONTRIBUTING.md`).
+
+<!-- Thank you for contributing. If CUDA-Q Pulse is useful to you, a star on the repository helps others find it. -->

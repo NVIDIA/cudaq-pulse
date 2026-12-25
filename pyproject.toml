@@ -114,6 +114,9 @@ docs = [
     "nvidia-sphinx-theme==0.0.9.post1",
     # The grids and cards of the index pages.
     "sphinx-design>=0.8",
+    # sitemap.xml, and the description and link-preview tags of every page.
+    "sphinx-sitemap>=2.6",
+    "sphinxext-opengraph>=0.10",
 ]
 bench = ["matplotlib>=3.9"]
 # The coverage job in property-nightly.yml only; not part of dev.

@@ -5,6 +5,9 @@
 Challenge Results
 =================
 
+.. meta::
+   :description: Verified results of the CUDA-Q Pulse challenges: self-scoring pulse-level exercises such as active reset, listed in the order they were posted.
+
 This page lists every verified result of the
 `challenges <https://github.com/NVIDIA/cudaq-pulse/tree/main/challenges>`_ (see
 :ref:`examples-challenges`). Starter challenges have no ranking: a result is listed for the rungs

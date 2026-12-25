@@ -5,20 +5,26 @@
 Calibrations as Pulse MLIR
 ==========================
 
+.. meta::
+   :description: Keep a device's calibrated gates as Pulse MLIR definitions in its system file, written as kernels, and call them by name from any pulse program.
+
 A device's gates can live in its system file as Pulse MLIR: one definition
-per gate, which any front end that writes Pulse MLIR calls by name. A
-program then states which gates it applies, in which order, and with which
-numbers; the definitions say what each gate plays, and the schedule passes
-place the calls.
+per gate, written as a kernel and kept by the system as the Pulse MLIR the
+kernel compiles to. A program then names the gates it applies,
+``x = device.gate("x")``, and a kernel calls them, in which order and with
+which numbers; the definitions say what each gate drives, and the schedule
+passes place the calls.
 
 Write a gate as a kernel
 ------------------------
 
 A gate is written as any program is, as a ``@pulse.kernel``, and
 ``QuantumSystem.replace(mlir_definitions=...)`` gives a quantum system its
-gates by name. Each ``float`` parameter is a value of the gate and each
-``Qudit`` parameter a qudit it acts on, in order; what the kernel returns,
-here ``mz``'s measurement, the gate returns.
+gates by name. Each ``float`` parameter is a value of the gate, each
+``int`` parameter a length of it in cycles (below), and each ``Qudit``
+parameter a qudit it acts on, in order; what the kernel returns, here the
+readout's measurement, the gate returns. A kernel is named for what it
+plays, and the system keeps it under the gate's name.
 
 .. code-block:: python
 
@@ -28,17 +34,17 @@ here ``mz``'s measurement, the gate returns.
 
 
    @pulse.kernel
-   def x(amplitude: float, q: Qudit):
+   def square_x(amplitude: float, q: Qudit):
        drive(get_drive_line(q), square(40, amplitude))
 
 
    @pulse.kernel
-   def mz(amplitude: float, q: Qudit):
+   def square_mz(amplitude: float, q: Qudit):
        return readout(get_readout_line(q), square(64, amplitude))
 
 
    device = pulse.quantum_system("transmon_surface17").replace(
-       mlir_definitions={"x": x, "mz": mz}
+       mlir_definitions={"x": square_x, "mz": square_mz}
    )
    print(list(device.mlir_definitions))
    signature = device.mlir_definitions["mz"].splitlines()[1]
@@ -52,10 +58,69 @@ here ``mz``'s measurement, the gate returns.
 
 The quantum system keeps each kernel as the Pulse MLIR text of its
 definition, below, scheduled as the kernel compiles on it: a function named
-after the gate. A kernel whose parameters are not ``float`` values and
-``Qudit`` qudits, that needs a float while it traces (a length, or a Python
-``if``), returns anything but measurements, or keeps a loop, is not a
-definition, and ``replace`` refuses it by its name, as it refuses a text.
+after the gate. A kernel whose parameters are not ``float`` values,
+``int`` lengths and ``Qudit`` qudits, that needs a value while it traces (a
+Python ``if`` on it), sets a length with a ``float``, returns anything but
+measurements, or keeps a loop, is not a definition, and ``replace``
+refuses it by its name, as it refuses a text.
+
+An ``int`` parameter is a length: the number of cycles of a waveform or a
+wait, or a number the kernel adds up into one with ``+``, ``-`` and ``*``.
+Its default is the length the definition is written at, which times it,
+and which a call that leaves the length out gives, as in Python; a call
+that gives another length runs the definition timed for it. The
+definition takes it as an ``i64``, and keeps the default:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def square_wide(amplitude: float, q: Qudit, width: int = 40):
+       drive(get_drive_line(q), square(width, amplitude))
+
+
+   wide = device.replace(
+       mlir_definitions={**device.mlir_definitions, "x_wide": square_wide}
+   )
+   signature = wide.mlir_definitions["x_wide"].splitlines()[1]
+   print(signature.split(" attributes")[0].strip())
+
+.. code-block:: text
+   :class: output
+
+   func.func @x_wide(%arg0: f64, %arg1: i64, %arg2: !pulse.qudit)
+
+A call that leaves ``width`` out plays the 40 cycles the gate is written
+at, and one that gives it 24 plays 24:
+
+.. code-block:: python
+
+   x_wide = wide.gate("x_wide")
+
+
+   @pulse.kernel
+   def as_written(q):
+       x_wide(q, amplitude=0.2)
+
+
+   @pulse.kernel
+   def shorter(q):
+       x_wide(q, amplitude=0.2, width=24)
+
+
+   for shot in (as_written, shorter):
+       program = pulse.compile(shot).lower(wide.qudits[0])
+       print([(e.kind, e.duration_cycles) for e in program.schedule])
+
+.. code-block:: text
+   :class: output
+
+   [('drive', 40)]
+   [('drive', 24)]
+
+A ``Qudit`` parameter's coupling line, ``get_coupling_line(q)``, is the
+line of the qudit each call binds: the definition is compiled with the
+system's control system, and each call fetches the line and is checked
+for it, as a call of a definition written as text is.
 
 The block in a system file
 --------------------------
@@ -102,52 +167,35 @@ writes it so, and a system without the block as ``cudaq-pulse.system/1``,
 as before. A file that states ``cudaq-pulse.system/1``, or no format, and
 holds the block is refused at ``calibrations``.
 
-Write a definition as text
---------------------------
+Definitions another tool wrote
+------------------------------
 
-A definition from another tool, or one no kernel writes, is given as its
-text, in the same mapping as kernels. ``QuantumSystem.mlir_definitions``
-gives the definitions, by name, read-only: list them, or read one's text.
-``QuantumSystem.from_dict`` reads the same block from a system file.
+``QuantumSystem.mlir_definitions`` gives the definitions, by name,
+read-only: list them, or read one's text. A definition another tool wrote
+comes in the ``"calibrations"`` block of the system file it wrote, which
+``QuantumSystem.load`` and ``QuantumSystem.from_dict`` read; its text is
+never typed by hand. A text read so is given back to ``replace`` as it is,
+in the same mapping as kernels: here ``x`` is the text ``device`` keeps,
+and ``mz`` the kernel ``square_mz``.
 
 .. code-block:: python
 
-   TIMED = "attributes {pulse.schedule_state = #pulse.schedule_state<timed>}"
-   X = f"""module {{
-     func.func @x(%amp: f64, %q: !pulse.qudit) {TIMED} {{
-       %n = arith.constant 40 : i64
-       %zero = arith.constant 0.0 : f64
-       %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-       %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
-       %d1, %t1 = pulse.drive %d, %w, %t <{{duration_cycles = 40 : i64, start_cycles = 0 : i64}}>
-           : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
-       return
-     }}
-   }}"""
-   MZ = f"""module {{
-     func.func @mz(%amp: f64, %q: !pulse.qudit) -> !pulse.measurement {TIMED} {{
-       %n = arith.constant 64 : i64
-       %zero = arith.constant 0.0 : f64
-       %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
-       %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform
-       %r1, %rt1, %m = pulse.readout %r, %w, %rt, iq <{{duration_cycles = 64 : i64, start_cycles = 0 : i64}}>
-           : !pulse.readout_line, !pulse.waveform, !pulse.tone
-           -> !pulse.readout_line, !pulse.tone, !pulse.measurement
-       return %m : !pulse.measurement
-     }}
-   }}"""
+   written = device.as_dict()
+   system = pulse.QuantumSystem.from_dict(written)
+   print(written["format"], sorted(written["calibrations"]["definitions"]))
+   print(system == device)
 
-   system = pulse.quantum_system("transmon_surface17").replace(
-       mlir_definitions={"x": X, "mz": MZ}
+   mixed = pulse.quantum_system("transmon_surface17").replace(
+       mlir_definitions={"x": system.mlir_definitions["x"], "mz": square_mz}
    )
-   print(list(system.mlir_definitions))
-   print(system.as_dict()["format"])
+   print(mixed == device)
 
 .. code-block:: text
    :class: output
 
-   ['mz', 'x']
-   cudaq-pulse.system/2
+   cudaq-pulse.system/2 ['mz', 'x']
+   True
+   True
 
 ``as_dict()`` writes the block back, ``replace`` keeps it, and a pickled
 system carries it. A ``replace`` that changes the program clock checks the
@@ -157,98 +205,39 @@ same. A kernel that calls a definition (below) is compiled again for a
 system with other definitions: its caches are keyed by the definitions
 too.
 
-Load a shot of the device's gates
----------------------------------
-
-``pulse.load`` runs a definition where a module calls it by name and holds
-no function of that name. The call passes the definition's values, in the
-definition's order, then for each of its qudits the drive line and tone and
-the readout line and tone it uses, and takes what the definition returns
-after the lines and tones: here ``mz``'s record. A readout definition takes
-its qudit's drive line too, even when it plays nothing on it, so that the
-readout follows the qudit's gates: here ``mz`` reads out where ``x`` ends,
-not at cycle 0 beside it. The shot's numbers are its values, which the
-module names and ``values=`` gives, so the same shot loads with any
-system's numbers. It loads the same on ``device``, whose gates are the
-kernels, and on ``system``, whose gates are the texts.
-
-.. code-block:: python
-
-   DRIVE = "!pulse.drive_line, !pulse.tone"
-   BOTH = f"{DRIVE}, !pulse.readout_line, !pulse.tone"
-   NAMES = '["q0.x_amplitude", "q0.readout_amplitude"]'
-   SHOT = f"""module attributes {{pulse.param_names = {NAMES}}} {{
-     func.func @shot(%amp: f64, %ro: f64, %q: !pulse.qudit) {{
-       %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({DRIVE})
-       %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
-       %d1, %t1 = pulse.call @x(%amp, %d, %t) : (f64, {DRIVE}) -> ({DRIVE})
-       %d2, %t2, %r1, %rt1, %m = pulse.call @mz(%ro, %d1, %t1, %r, %rt)
-           : (f64, {BOTH}) -> ({BOTH}, !pulse.measurement)
-       return
-     }}
-   }}"""
-
-   program = pulse.load(
-       SHOT,
-       entry="shot",
-       qudits=[device.qudits[0]],
-       schedule="asap",
-       values={"q0.x_amplitude": 0.25, "q0.readout_amplitude": 0.1},
-   )
-   for event in program.schedule:
-       print(event.kind, event.start_cycles, event.duration_cycles)
-   assert program.schedule[1].start_cycles == 40
-
-.. code-block:: text
-   :class: output
-
-   drive 0 40
-   readout 40 64
-
-The calls are placed by the schedule passes as any call is
-(:doc:`compilation`, "Loading a scheduled function"). On a controller with
-a longest program (``max_program_duration``) the shot is held to it with
-each call's operations where the call places them, as the shot with the
-gates written in place is, and refused past it with the error ``compile``
-gives. A call that passes
-other types than the definition takes, or of a name that is neither a
-function of the module nor a definition of the system, is refused. A
-module that holds its own function of a definition's name runs it only
-where it is the function the definition makes; another one is refused,
-naming the function. The lines a call passes for each qudit are those its
-controller has. On a qudit with no drive line, a readout definition takes
-its readout line alone: a drive line it gets only to sync with other
-lines is left out, since a readout written in place there has no drive
-line to wait for. The order those syncs gave is kept: lines synced with
-the drive line before are synced with the lines it was synced with after,
-as written in place, and a definition whose order cannot be kept so is
-refused by name. A definition that drives such a qudit is refused,
-naming the line it lacks.
+.. _calibrations-call:
 
 Call a gate from a kernel
 -------------------------
 
-A kernel runs a definition with ``call``: the definition's name, its
-qudits, and its values by keyword. The call fetches the lines the
-definition plays on, as the shot above passes them, and the schedule places
-it as the shot's call is placed: here the kernel gives the program the
-shot gives.
+``device.gate(name)`` gives the gate ``name`` of ``device``, which the
+program binds to a Python name of its own; a kernel calls it with its
+qudits and its values by keyword. A name ``device`` does not define is
+refused there, with the names it does. The call fetches the lines the
+definition uses and hands them to it: for each of its qudits the drive
+line and tone and the readout line and tone it uses, and the coupling
+lines of the qudits it reaches. It takes what the definition returns, here
+``mz``'s measurement. A readout definition takes its qudit's drive line
+too, even when it drives nothing on it, so that the readout follows the
+qudit's gates: here ``mz`` reads out where ``x`` ends, not at cycle 0
+beside it.
 
 .. code-block:: python
 
-   from cudaq_pulse.ops import call
+   x = device.gate("x")
+   mz = device.gate("mz")
 
 
    @pulse.kernel
    def flip_and_read(q):
-       call("x", q, amplitude=0.25)
-       return call("mz", q, amplitude=0.1)
+       x(q, amplitude=0.25)
+       return mz(q, amplitude=0.1)
 
 
    flipped = pulse.compile(flip_and_read, schedule="asap").lower(device.qudits[0])
    for event in flipped.schedule:
        print(event.kind, event.start_cycles, event.duration_cycles)
-   assert list(flipped.schedule) == list(program.schedule)
+   assert flipped.schedule[1].start_cycles == 40
    print(flipped.generic.parameters)
    stronger = flipped.rebind({"D1.x.amplitude": 0.3})
    print(stronger.arguments)
@@ -261,6 +250,31 @@ shot gives.
    ('D1.x.amplitude', 'D1.mz.amplitude')
    (0.3, 0.1)
 
+A gate is its name: the definition it runs is
+read when the kernel compiles, from the quantum system of its qudits, so a
+recalibrated system runs its own (below), and a system without the name is
+refused then, naming its definitions. A gate is read from a global, a
+closure or an argument alike, and pickles. Any name the system file
+holds may be bound so, one that is not a Python identifier too:
+``x_q1 = device.gate("x.q1")``. ``call("x", q, amplitude=0.25)``
+(``cudaq_pulse.ops.call``) runs the definition the same way, its name
+written in the kernel.
+
+The schedule places each call as a whole: the definition's operations keep
+their places relative to each other wherever the call starts. On a
+controller with a longest program (``max_program_duration``) the program
+is held to it with each call's operations where the call places them, as
+the same gates written in place are, and refused past it with the error
+``compile`` gives otherwise. The lines a call passes for each qudit are
+those its controller has. On a qudit with no drive line, a readout
+definition takes its readout line alone: a drive line it gets only to sync
+with other lines is left out, since a readout written in place there has
+no drive line to wait for. The order those syncs gave is kept: lines
+synced with the drive line before are synced with the lines it was synced
+with after, as written in place, and a definition whose order cannot be
+kept so is refused by name. A definition that drives such a qudit is
+refused, naming the line it lacks.
+
 A number the kernel gives is a value of the program, named after the
 call's qudits (their labels joined by ``__``, as in ``D1__D2.cx.amp``), the
 definition and the value (a qudit without a label by its index, ``q3``),
@@ -272,7 +286,7 @@ different numbers are refused, naming both calls, and so is one name for
 two values (of other definitions, values or qudits). A number that sets a
 length (an ``i64`` value, or an ``f64`` one the definition waits or plays
 for) is a whole number of cycles up to 2**53, from 0 for a wait and from 1
-for a waveform's width, as ``pulse.load`` takes it, put in when the kernel
+for a waveform's width, put in when the kernel
 compiles: a ``rebind`` of it, or of a ``float`` argument given as one,
 compiles the kernel again with the new number, as a fresh compile with it
 gives. A length may be given as a time (``width=28 * pulse.ns``), which is
@@ -286,38 +300,36 @@ arm its own number. Every keyword of a call is a value of its definition, ``tone
 ``name`` too. A kernel whose qudits are bound at each call (``Qudit``
 parameters) keeps the numbers its calls give as they are: pass a value as
 an argument to rebind it. A program that calls definitions pickles, and
-its rebinds work after it is read back; ``rebind_definitions`` does not
-take it, as its calls are written out when it compiles: compile the kernel
-for the system with the new definitions instead.
+its rebinds work after it is read back.
 
 The call returns the definition's measurements, which the kernel may return
 or branch on. Calls run in loops, which stay rolled, and in arms of a
 branch on a measurement; under resource limits and on delayed lines they
-are placed as ``pulse.load`` places them. On a control system without a
-drive line for a qudit, a call takes that qudit's readout line alone, and a
-definition that drives the qudit is refused, naming the line it lacks. A
+are placed as the gates written in place would be, each call whole. A
 name the system does not define, a wrong number of qudits, a value the
 definition does not take or one it needs and is not given, a line where a
 qudit goes, and a number that is not finite, or not whole for an ``i64``,
-are refused by name. A compiled kernel that calls a definition is compiled
-again for a system with other definitions.
+are refused by name.
 
-Swap a gate's definition
-------------------------
+Give a gate a new definition
+----------------------------
 
-A recalibration gives a gate a new definition. ``rebind_definitions`` gives
-the program with it, by the name the module calls, as a new program, with
-its values as they are and its policy: what a fresh ``pulse.load`` with the
-new definition in the block gives. Here ``x`` takes 64 cycles, and the
+A recalibration gives a gate a new definition: a new kernel under the same
+name. The kernel that calls the gate is compiled again for the system with
+it, with its values as they are. Here ``x`` takes 64 cycles, and the
 readout follows it:
 
 .. code-block:: python
 
-   X64 = X.replace("40 : i64", "64 : i64")
-   swapped = program.rebind_definitions({"x": X64})
-   for event in swapped.schedule:
+   @pulse.kernel
+   def x64(amplitude: float, q: Qudit):
+       drive(get_drive_line(q), square(64, amplitude))
+
+
+   recalibrated = device.replace(mlir_definitions={**device.mlir_definitions, "x": x64})
+   longer = pulse.compile(flip_and_read, schedule="asap").lower(recalibrated.qudits[0])
+   for event in longer.schedule:
        print(event.kind, event.start_cycles, event.duration_cycles)
-   assert program.schedule[1].start_cycles == 40
 
 .. code-block:: text
    :class: output
@@ -325,56 +337,29 @@ readout follows it:
    drive 0 64
    readout 64 64
 
-The module is not read again. The first swap of a program reads it once,
-as ``load`` reads it, and the program and the programs its swaps and
-rebinds give keep that read: a swap makes the functions of the changed
-definitions alone. A new definition with the timing of the one it replaces
-(the same operations on the same lines, at the same starts and lengths,
-whatever they play and at whatever phase or frequency) leaves every call
-where it is, and nothing is scheduled again once a swap of the program has
-kept its schedule; one that changes a length schedules the program again,
-as ``rebind`` does for a value that sets a length.
-
-The program it is called on keeps its definitions. A swap is taken by a
-program loaded with ``schedule=``, for a name its calls run as a
-definition: a function the module holds itself is not swapped, as ``load``
-runs a module function of a definition's name only where it is the
-function the definition makes. The result is exactly a fresh ``load``:
-a loop that states its period (:ref:`scheduling-stated-period`) keeps it,
-a shorter round padded to it and a longer one refused, naming the loop.
-Every other loop's rounds, and what follows them on every line, take the
-time the new definitions need, as a fresh ``load`` places them, and a swap
-back to the old definitions gives the program again. A name the
-module does not call, and a definition that is not one or that takes other
-values than its calls pass, are refused too.
-
-A swap replaces every call of the name. To recalibrate one qudit's gate,
-give that qudit's gate its own definition, under its own name, which the
-program calls on that qudit, and swap that name: here ``x_q1`` is the
-``x`` of qudit 1, and a longer ``x_q1`` leaves qudit 0's ``x`` as it was.
+A new definition replaces every call of its name. To recalibrate one
+qudit's gate, give that qudit's gate its own definition, under its own
+name, which the kernel calls on that qudit: here ``x_q1`` is the ``x`` of
+qudit 1, and a longer ``x_q1`` leaves qudit 0's ``x`` as it was.
 
 .. code-block:: python
 
-   X_Q1 = X.replace("@x(", "@x_q1(")
-   per_qudit = system.as_dict()
-   per_qudit["calibrations"] = {
-       "format": "cudaq-pulse.calibrations/1",
-       "definitions": {"x": X, "x_q1": X_Q1},
-   }
-   pair = pulse.QuantumSystem.from_dict(per_qudit)
-   TWO = f"""module {{
-     func.func @shot(%q0: !pulse.qudit, %q1: !pulse.qudit) {{
-       %amp = arith.constant 0.25 : f64
-       %d0, %t0 = pulse.get_drive_line %q0 : (!pulse.qudit) -> ({DRIVE})
-       %d1, %t1 = pulse.get_drive_line %q1 : (!pulse.qudit) -> ({DRIVE})
-       %a0, %b0 = pulse.call @x(%amp, %d0, %t0) : (f64, {DRIVE}) -> ({DRIVE})
-       %a1, %b1 = pulse.call @x_q1(%amp, %d1, %t1) : (f64, {DRIVE}) -> ({DRIVE})
-       return
-     }}
-   }}"""
-   both = pulse.load(TWO, entry="shot", qudits=pair.qudits[:2], schedule="asap")
-   one = both.rebind_definitions({"x_q1": X_Q1.replace("40 : i64", "48 : i64")})
-   for event in sorted(one.schedule, key=lambda event: event.qudit):
+   @pulse.kernel
+   def x48(amplitude: float, q: Qudit):
+       drive(get_drive_line(q), square(48, amplitude))
+
+
+   pair = device.replace(mlir_definitions={**device.mlir_definitions, "x_q1": x48})
+   x_q1 = pair.gate("x_q1")
+
+
+   @pulse.kernel
+   def flip_both(q0, q1):
+       x(q0, amplitude=0.25)
+       x_q1(q1, amplitude=0.25)
+
+   both = pulse.compile(flip_both, schedule="asap").lower(*pair.qudits[:2])
+   for event in sorted(both.schedule, key=lambda event: event.qudit):
        print(event.qudit, event.start_cycles, event.duration_cycles)
 
 .. code-block:: text
@@ -383,11 +368,17 @@ program calls on that qudit, and swap that name: here ``x_q1`` is the
    0 0 40
    1 0 48
 
+A program another compiler hands you (:doc:`compilation`, "Loading a
+scheduled function") may call the definitions by name too; for such a
+program, ``rebind_definitions`` swaps a definition without reading the
+module again.
+
 The function a call runs
 ------------------------
 
 A call runs a function of lines and tones, not of qudits. One native step
-makes it from a definition, for ``pulse.load`` and for any C++ host alike,
+makes it from a definition, for ``compile``, for ``pulse.load`` and for any C++
+host alike,
 so that each gets the same function: ``pulse::makeCallee`` in the public
 header ``cudaq-pulse/Transforms/Definitions.h``, which a host links as the
 object library ``CudaqPulseDefinitions``.
@@ -395,7 +386,7 @@ object library ``CudaqPulseDefinitions``.
 .. code-block:: mlir
    :class: fragment
 
-   func.func private @x.1d093cdc(%arg0: f64, %arg1: !pulse.drive_line, %arg2: !pulse.tone)
+   func.func private @x.d0c6c1f0(%arg0: f64, %arg1: !pulse.drive_line, %arg2: !pulse.tone)
        -> (!pulse.drive_line, !pulse.tone)
        attributes {pulse.length_cycles = 40 : i64, pulse.schedule_state = #pulse.schedule_state<timed>}
 

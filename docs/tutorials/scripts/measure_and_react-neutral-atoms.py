@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Measure and React (Neutral Atoms): the code of the tutorial, as one script.
+"""Measure and React: Active Qubit Reset (Neutral Atoms): the code of the tutorial, as one script.
 
 https://nvidia.github.io/cudaq-pulse/tutorials/measure_and_react.html?target=neutral-atoms
 

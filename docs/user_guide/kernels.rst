@@ -7,6 +7,9 @@
 Write a Pulse Kernel
 ====================
 
+.. meta::
+   :description: Write a pulse kernel with the @pulse.kernel decorator: drive lines, readouts, waveforms, loops, branches and arguments in plain Python, traced to MLIR.
+
 The ``@pulse.kernel`` decorator is the entry point for writing
 pulse-level quantum programs. It captures the decorated function's
 Python bytecode and traces it into an intermediate representation

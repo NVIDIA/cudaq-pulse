@@ -5,6 +5,9 @@
 A Rabi Chevron: Sweeping Two Values
 ===================================
 
+.. meta::
+   :description: Simulate a Rabi chevron in Python: sweep a drive pulse's amplitude and detuning over a grid and read the excited-state population with one simulate call.
+
 A Rabi chevron drives a qubit at a range of amplitudes and, for each, at a
 range of detunings from its frequency. On resonance the population turns
 fully over at the π amplitude; off resonance it turns faster but less far,

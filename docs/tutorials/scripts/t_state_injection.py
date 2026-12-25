@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""T-State Injection and a Heralded Repeat-Until-Success Loop: the code of the tutorial, as one script.
+"""T-State Injection with Repeat-Until-Success: the code of the tutorial, as one script.
 
 https://nvidia.github.io/cudaq-pulse/targets/transmons/tutorials/t_state_injection.html
 

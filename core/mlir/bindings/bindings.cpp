@@ -3199,8 +3199,14 @@ mlir::RewritePatternSet allCanonicalPatterns(mlir::MLIRContext *context) {
   mlir::RewritePatternSet set(context);
   for (mlir::Dialect *dialect : context->getLoadedDialects())
     dialect->getCanonicalizationPatterns(set);
-  for (mlir::RegisteredOperationName op : context->getRegisteredOperations())
+  for (mlir::RegisteredOperationName op : context->getRegisteredOperations()) {
+    size_t from = set.getNativePatterns().size();
     op.getCanonicalizationPatterns(set, context);
+    // Only scf's ops take MLIR's region branch patterns.
+    if (set.getNativePatterns().size() != from &&
+        op.getDialectNamespace() == "scf")
+      pulse::linearRegionBranchPatterns(set, from);
+  }
   return set;
 }
 
@@ -6802,8 +6808,14 @@ public:
   void resolvePending() {
     auto pending = std::move(kernel_->pendingDefinitions);
     if (cudaq_pulse::resolveDefinitionsIn(*module_, pending->first, "main",
-                                          pending->second))
-      cudaq_pulse::loader::retimeCalls(*module_);
+                                          pending->second)) {
+      try {
+        cudaq_pulse::loader::retimeCalls(*module_);
+      } catch (const std::invalid_argument &refused) {
+        // Said of the kernel's calls, as writing them out says it.
+        throw std::invalid_argument(kernelWording(refused.what()));
+      }
+    }
     noteCalls();
     if (auto main = module_->lookupSymbol<mlir::func::FuncOp>("main"))
       main->setAttr("pulse.loaded_entry",
@@ -13948,7 +13960,10 @@ public:
   /// acquire() for a module load() reads: a context that runs its work on
   /// the thread that asks for it (CompileThreads::Pool::Load), retired at
   /// the same limits, with the ops of coupling lines for a module that holds
-  /// one (as acquireCoupled gives them).
+  /// one (as acquireCoupled gives them). An error in it does not print the
+  /// operation it is on: that would print what another compiler wrote and a
+  /// load drops unmeasured (a function's attributes), with recursion as deep
+  /// as an affine expression in it.
   static std::shared_ptr<mlir::MLIRContext> acquireForLoad(bool coupled) {
     const Budget limits = budget();
     std::lock_guard<std::mutex> guard(lock());
@@ -13959,6 +13974,7 @@ public:
         ++pool.uses > limits.modules || pool.words >= limits.words) {
       pool.current = makeContext(cudaq_pulse::sharedContextDialects(),
                                  CompileThreads::Pool::Load);
+      pool.current->printOpOnDiagnostic(false);
       pool.current->loadAllAvailableDialects();
       if (pool.coupled)
         pulse::registerCouplingLines(*pool.current);
@@ -14072,7 +14088,9 @@ private:
 /// builds or reads turns out to hold an expectation; no other program
 /// reaches one, so the contexts every other program is built in never load
 /// the dialect. Made on first use, as is its handling of forks (that of
-/// SharedContextPool::handleForks).
+/// SharedContextPool::handleForks). A module load() reads may be read into
+/// one, so, as in a load's context (SharedContextPool::acquireForLoad), an
+/// error in it does not print the operation it is on.
 class SimulationContextPool {
 public:
   /// A context with the simulation dialect, charged `words` packed words.
@@ -14096,6 +14114,7 @@ public:
     if (!pool.current || ++pool.uses > limits.modules ||
         pool.words >= limits.words) {
       pool.current = makeContext(cudaq_pulse::simulationContextDialects());
+      pool.current->printOpOnDiagnostic(false);
       pool.current->loadAllAvailableDialects();
       // A program may hold a coupling line beside its statements.
       pulse::registerCouplingLines(*pool.current);

@@ -6,6 +6,9 @@
 Quantum system components API
 ==============================
 
+.. meta::
+   :description: API reference for quantum system components: qudits, couplings, decoherence, drive and readout components, gate calibrations and simulation models.
+
 ``cudaq_pulse.quantum_systems`` holds what ``pulse.quantum_system(name=...,
 qudits=..., couplings=..., model=...)`` builds a quantum system
 (:doc:`quantum_systems`) from: its qudits, couplings and decoherence, the

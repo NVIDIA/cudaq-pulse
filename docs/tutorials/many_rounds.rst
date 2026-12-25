@@ -2,8 +2,14 @@
    SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    SPDX-License-Identifier: Apache-2.0
 
-Many Rounds: Kept Loops, a Stated Period and an Early Exit
+.. The address this page's title had before it was shortened.
+.. _many-rounds-kept-loops-a-stated-period-and-an-early-exit:
+
+Many Rounds: Kept Loops, Periods and Early Exits
 ==========================================================
+
+.. meta::
+   :description: Run many rounds of error correction or calibration as one kept loop: read its cost, hold each round to a fixed period, and exit early on a readout.
 
 Error correction, repeated calibration and repeat-until-success all run a
 round many times: a gate, a readout and a correction that depends on it. A

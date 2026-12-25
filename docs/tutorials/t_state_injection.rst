@@ -5,7 +5,7 @@
 :orphan:
 :nosearch:
 
-T-State Injection and a Heralded Repeat-Until-Success Loop
+T-State Injection with Repeat-Until-Success
 ==========================================================
 
 This tutorial runs on the transmon target, so it moved to

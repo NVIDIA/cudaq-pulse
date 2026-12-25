@@ -7,6 +7,9 @@
 Describe a Quantum System
 =========================
 
+.. meta::
+   :description: Describe a quantum system: qudit frequencies, anharmonicity, couplings, residual ZZ, T1 and T2, calibrated gate pulses, the pulse clock and the layout.
+
 A *quantum system* is the calibrated physics of a machine (qudit
 frequencies and anharmonicities, couplings, residual ZZ, T1/T2, the pulses
 its gates are calibrated for, and the pulse clock) together with a

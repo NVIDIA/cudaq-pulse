@@ -5,6 +5,9 @@
 Describe a QPU
 ==============
 
+.. meta::
+   :description: Describe your own QPU to CUDA-Q Pulse: qudits, couplings, coherence times and calibrated pulses from measured numbers, in Python or a system file.
+
 For people with a device of their own. Read first:
 :doc:`../../targets/transmons/tutorials/own_quantum_system`.
 

@@ -5,6 +5,9 @@
 Calling Classical Code During Quantum Runtime
 =============================================
 
+.. meta::
+   :description: Call classical code during quantum runtime: a decoder or estimator on a GPU, host or controller, with a latency, a deadline and a fallback, in one shot.
+
 Some decisions need more than an ``if`` on a readout. A decoder turns
 syndromes into a correction; an estimator picks the next pulse from what
 was just measured.

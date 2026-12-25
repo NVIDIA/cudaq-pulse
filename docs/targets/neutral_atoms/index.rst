@@ -5,6 +5,9 @@
 Neutral Atoms
 =============
 
+.. meta::
+   :description: Pulse-level control of neutral atoms in optical tweezers: ground-level qubits, Rydberg interaction and blockade; what runs today and what comes next.
+
 Atoms held one by one in focused laser beams, a qubit in two of each
 atom's ground levels and a Rydberg level above them through which two atoms
 interact. The target is in development: an atom's levels and their
@@ -69,17 +72,17 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Measure and React
+   .. grid-item-card:: Measure and React: Active Qubit Reset
       :link: ../../tutorials/measure_and_react.html?target=neutral-atoms
       :link-type: url
-      :link-alt: Measure and React
+      :link-alt: Measure and React: Active Qubit Reset
 
       Image an atom, and drive it back to its ground level only if it was found in its Rydberg level
 
-   .. grid-item-card:: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+   .. grid-item-card:: Many Rounds: Kept Loops, Periods and Early Exits
       :link: ../../tutorials/many_rounds.html?target=neutral-atoms
       :link-type: url
-      :link-alt: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+      :link-alt: Many Rounds: Kept Loops, Periods and Early Exits
 
       Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 

@@ -680,6 +680,36 @@ def _apart(emitter: Any, name: str, where: tuple[Any, ...]) -> Any:
     return _MISSING
 
 
+def too_many_values(emitter: Any, name: str, error: CompilationError) -> None:
+    """The choice an if would leave on *name* has too many values
+    (*error*, raised again if it is another): the name is left without a
+    value, and a read of it raises *error* (``PulseIREmitter._undefined``)."""
+    if error.code != "limit_exceeded" or error.__class__ is not CompilationError:
+        raise error
+    try:
+        emitter._one_arm[name] = (_TooMany(name, error), 0)
+    except AttributeError:
+        emitter._one_arm = {name: (_TooMany(name, error), 0)}
+
+
+class _TooMany:
+    """In place of the function a name bound in one arm only is noted with:
+    the error for a choice of too many values, raised where the name is
+    read."""
+
+    __slots__ = ("name", "error")
+
+    def __init__(self, name: str, error: CompilationError) -> None:
+        self.name = name
+        self.error = error
+
+    def location(self, index: int) -> Any:
+        e = self.error
+        error = _UndefinedLocalError(self.name, str(e))
+        error.__dict__.update(e.__dict__)
+        raise error from None
+
+
 class _Apart:
     """In place of the function a name bound in one arm only is noted with
     (``PulseIREmitter._undefined``): the reason a name that both arms bound

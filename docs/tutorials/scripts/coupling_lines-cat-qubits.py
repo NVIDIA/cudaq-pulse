@@ -98,9 +98,12 @@ class FluxBackend:
 
 lines, pulses = backends._coupling_pulses(FluxBackend(), program)
 print([(line, start, len(samples)) for line, start, samples, *_ in pulses])
+line, start, samples, trips, arms, call, tone = pulses[0]
+print(samples.dtype, samples[100], tone)
 rest = backends._without_coupling_lines(program).export_to_controller(version=2)
 print([(event["kind"], event["start_cycles"]) for event in rest["events"]])
 
 # Prints:
-#   []
+#   [(0, 0, 200)]
+#   complex128 (0.05+0j) (1000000000.0, 0.0, [])
 #   [('play', 0)]

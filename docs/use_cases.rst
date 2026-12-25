@@ -5,6 +5,9 @@
 Everything by Use Case
 ======================
 
+.. meta::
+   :description: Every CUDA-Q Pulse tutorial, guide, reference page and example, grouped by use case: control electronics, calibration, feedback, QEC and simulation.
+
 This is the complete list for each of the seven use cases on
 :doc:`the landing page <index>`: tutorials, guide pages, reference pages
 and examples, in reading order.

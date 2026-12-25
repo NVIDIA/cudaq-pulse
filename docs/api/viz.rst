@@ -6,6 +6,9 @@
 Visualization API
 =================
 
+.. meta::
+   :description: API reference for plotting pulse schedules with matplotlib: plot_schedule and the timeline of a compiled pulse kernel, from the viz extra.
+
 Plotting needs matplotlib, from the ``[viz]`` extra:
 ``pip install "cudaq-pulse[viz]"``. ``ScheduledKernel.timeline(figsize=, title=)``
 calls ``plot_schedule`` on a compiled module.

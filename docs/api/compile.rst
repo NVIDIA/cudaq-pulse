@@ -5,6 +5,9 @@
 Compilation API
 ===============
 
+.. meta::
+   :description: API reference for pulse.compile and pulse.load: compiled and scheduled kernels, passes, idle windows, compile metrics and schedule summaries.
+
 This page documents ``pulse.compile`` and ``pulse.load`` and the objects
 they produce: the compiled and scheduled kernels, the passes that
 transform them, the idle windows and exposure a scheduled kernel reports,

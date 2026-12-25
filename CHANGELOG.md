@@ -13,6 +13,48 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **`QuantumSystem.gate(name)`: a stored gate bound to a Python name.**
+  `x = device.gate("x")` returns a handle for the gate, and a kernel
+  that calls `x(q, amplitude=a)` runs the definition `x` as
+  `call("x", q, amplitude=a)` does. The handle keeps only the name: a compile
+  checks it against the system the kernel compiles for, so one handle serves
+  every recalibrated copy of the system, and a system without the definition
+  is refused at compile time; errors name the line that calls the gate.
+  `device.gate("nope")` raises `NotFoundError` listing the system's
+  definitions. Handles compare equal by name, pickle, and
+  work from a global, a closure or a kernel argument; editors and type
+  checkers see a defined name. `call("name", ...)` is unchanged.
+- **A definition kernel takes int lengths and fetches coupling lines.** A
+  kernel kept in `mlir_definitions` may take a length as an `int` parameter
+  whose default is the length it is written at (`width: int = 40`): a call
+  that leaves the length out runs the definition at it, as a Python default
+  does, and one that gives another length runs the definition timed for
+  it; either way the length is named after the call as other values are.
+  The definition keeps the defaults (`pulse.length_defaults`). A length the
+  kernel computes from its lengths (with `+`, `-` and `*`) that a call
+  makes negative for a wait, or below 1 cycle for a waveform, is refused
+  naming the line of the call. A definition kernel compiles against its
+  system's control system, so `get_coupling_line` of a `Qudit` parameter
+  works; the call that binds the qudits checks the lines. A length with no
+  default, or one written as a float, is refused with a fix.
+- **Docs and examples call stored gates by name.** The calibration database
+  tutorials, the calibrations guide and the flux CZ examples bind each gate
+  with `device.gate(...)` and call it; source kernels take names of their own
+  (`square_x` kept as `"x"`). The flux CZ of `transmon_surface17` is written
+  as a kernel, and the examples and the flux CZ tutorial show that it runs
+  the same schedule, and gives the same simulated state, as the library's
+  `transmon_surface17_flux_cz()`.
+- **The docs site has a sitemap, a description on every page and link
+  previews.** `sitemap.xml` lists every page a reader can search; each page
+  states in one sentence what it does, as its `<meta name="description">`
+  and its `og:description`, with a preview image and canonical link; the
+  landing page describes the software as schema.org JSON-LD; `llms.txt`
+  indexes the docs for language models; and `docs/_extra/` is where a
+  search engine's site-verification file goes. Pages kept only at an old
+  address are marked `noindex`. "Measure and React" is now "Measure and
+  React: Active Qubit Reset" and "Idle Replacement: Echoing a Readout's
+  Crosstalk" is now "Idle Replacement: Dynamical Decoupling of a Readout's
+  Crosstalk"; links to their old headings still arrive.
 - **Three tutorials: composed control hardware, loops of many rounds, and
   coupling lines on a controller.** "Compose Your Control Hardware from
   Parts" derives a control system from `pulse.electronics` parts and compiles
@@ -22,7 +64,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   Controller" states a `CouplingLine`'s limits in volts and reads what a
   backend gets. Each has a tab for each target it runs on. The hardware
   composition guide shows what its code prints, and the neutral-atom target
-  page says that `pulse.simulate` keeps atoms at their starting sites.
+  page says that `pulse.simulate` refuses a program that moves atoms.
 - **`python -m cudaq_pulse --quantum-system` takes a system file.** The path
   of a file `QuantumSystem.load` reads, as in `--quantum-system my_qpu.json`,
   runs the script on that system, its layout, calibration and control system
@@ -2353,6 +2395,42 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   that reset their qudit no longer doubles in cost with each round. These programs also run in batches of states.
   The map is the same to 1e-9 as the one made one state at a time; where the
   arms cannot be shown to join, each path is followed as before. (#874)
+- **The docs and examples write every program as a kernel.** The four
+  calibration-database tutorials, the calibrations guide and the flux CZ
+  examples call the device's gates from a `@pulse.kernel` with `call`, and
+  recalibrate a gate by giving the system a new gate kernel; no page has a
+  reader type Pulse MLIR into a Python string. `pulse.load` is shown in one
+  place, "Loading a scheduled function" of the compilation guide, for a
+  program another compiler hands you, read from its file; that section now
+  also documents `rebind_definitions`. The scheduling guide prints a stated
+  period from `program.mlir()`, and `examples/12_error_detection.py` shows
+  the errors the compiler gives for kernels with mistakes.
+- **A kernel over runtime qudits lowers a kept loop in the time and memory
+  of a few rounds on a control system of several controllers.** Which
+  controller plays a line depends on the qudits a call binds, so each call is
+  checked when it binds them; the compile also walked the module first,
+  every round of every kept loop, and dropped what it found. That walk is
+  gone. A surface-code round on 241 qudits (`qs: list[pulse.Qudit]`, a
+  measured reset per ancilla) on controllers of 16 lines each took 1.06 s
+  and 1.5 GB to lower for 1,000 rounds, and passed 2 GB at 10,000; it now
+  takes 0.08 s and 14 MB at either, as at 10 rounds.
+  `benchmarks/compiler/kept_loop_scaling.py` measures it.
+- **A kept loop of measured ifs over many lines schedules in time close to
+  linear in the lines.** The scheduler asked, for every branch of a kept
+  loop's body, which waits of classical calls its condition is computed
+  from, walking back from each condition alone: a readout's line comes out
+  of a sync of every line, so each walk crossed the whole body before it,
+  and a round with a measured reset per ancilla scheduled in time growing as
+  the square of the qudits. A condition that reaches more than 64 values now
+  shares one walk of the body with the others. Binding the values of such a
+  kernel also compared every pair of the values the loop carries (MLIR's
+  canonicalization of region branch ops); a loop of 16 values or more is now
+  looked over once for two that enter and leave it alike, and compared pair
+  by pair only if it has them. What is scheduled and rewritten is unchanged.
+  A surface-code round kept as a loop, its two-qubit pulses on the targets'
+  tones, on controllers of 16 lines each, lowered on 647 qudits in 3.75 s
+  (3.16 s of it scheduling) and on 1,249 in 25.3 s (23.4 s); it now lowers
+  in 0.42 s (91 ms) and 1.00 s (0.30 s).
 - **`pulse.load` of the module of one call says why it takes no qudits.**
   That module allocates its own qudits with `pulse.qudit_alloc`, and
   loading it with `qudits=` said only "takes 0 qudit(s), and 2 were
@@ -2430,6 +2508,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   once, and the buffer for the changes to each link's request order is
   reused from round to round instead of made anew. Schedules are
   unchanged.
+- **Example 30 asserts the differences between its control systems.** A
+  reset with 400 ns of feedback is 300 ns longer than one with 100 ns and
+  leaves less population in 0, a controller per feedline gives the row of
+  one controller, the idle error grows with the round, and the refusal
+  without a reference clock names `reference_clock_ghz` (#1297).
 - **A line first fetched in an arm of an if and fetched again after the
   if is fetched before the if.** `get_drive_line`, `get_readout_line`,
   `get_coupling_line`, `get_move_line`, a named line, or a `call` that
@@ -3735,9 +3818,144 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   with one sweep.** It simulated the 625 settings with one `pulse.simulate`
   call each; it now gives one call the arrays of amplitudes and detunings. What
   it prints is the same (#1167).
+- **Measured ifs in a kept loop's body trace in time linear in the lines.**
+  Each if puts back the lines its arm wrote into a list of lines, and records
+  again only the slots written since the last if, unless code changed the
+  list in between. In a kept loop's body every if recorded every slot of
+  every such list, so a round with a measured reset per ancilla traced in
+  time growing as the square of the qudits. The body's ifs now record every
+  slot only when the tracer noted a change to a container, or a call it does
+  not follow in an arm, since the last if. Lowering a surface-code round
+  kept as a loop on 1,249 qudits (`benchmarks/compiler/kept_loop_scaling.py`)
+  traced in 384 ms and took 0.91 s to lower; it now traces in 116 ms and
+  lowers in 0.66 s. On 241 qudits the trace goes from 32 ms to 23 ms.
 
 ### Fixed
 
+- **A classical function's `submit()` takes `pulse.Bits` as the list it is.**
+  `decode.submit(pulse.Bits([m]))` was refused with "pass a list" where the
+  parameter is `pulse.Bits` or another list of no stated length, though one
+  of a stated length took it. A list or tuple of any subclass now compiles
+  as the plain list does, and the error for a value that is no list names a
+  measurement as "measurement", not by the tracer's name (#1267).
+- **A coupling line both arms of a measured `if` fetch compiles.** Where each
+  arm fetched one coupling line as its own and bound one name to it, the
+  name, or a fetch of the line again, after the `if` stopped the trace with
+  `AssertionError: no fetch of ('0_1', 'get_coupling_line') in the log`: the
+  line is now fetched again after the `if` as a qudit's line is, and the
+  program schedules as one that fetches the line before the `if` (#1310).
+- **`pulse.load` refuses a module nested too deep instead of crashing.**
+  Text nested 5,000 levels deep ended the process with a segmentation
+  fault, since MLIR's parser recurses once per level, and so did a type
+  such as `tuple<` nested as deep. Text is now parsed on a stack deep
+  enough for any nesting a text of its length can hold, reserved as
+  address space so that only the stack a parse reaches is used, and the
+  module is then measured without recursion: regions nested deeper than
+  256, or attributes, types or locations nested deeper than 1,024 levels,
+  are refused with `CompilationError`, nesting built of aliases
+  (`#a1 = [#a0]`) included. So is an affine map or integer set
+  (`affine_map`, `affine_set`), or a memref, whose layout is one, in what
+  the loaded program keeps, which a pulse program never uses and which MLIR
+  prints with recursion as deep as its expression; an error in a load names
+  the operation it is on without printing it. Bytecode is parsed on such a stack too, since it holds some
+  attributes as their text, and is measured before it is verified: the
+  verifier's dominance check cost the square of the depth, 12 s for
+  bytecode 20,000 levels deep, and a bytecode module nested too deep is now
+  refused before it is verified. A refused module is taken apart without
+  recursion. Modules within the bounds load as before.
+
+- **A tone first taken in an arm of a measured if keeps its changes after
+  the if.** A coupling line's tone (`c.tone`) or a drive line's tone of
+  another transition (`d.tones[(1, 2)]`) that a kernel first took inside
+  an arm was made there and dropped when the if ended: a later
+  `c.tone` made a second tone at phase 0, so a pulse after the if, or in
+  a later round of a loop, lost the arm's phase or frequency change,
+  while the same kernel with `t = c.tone` before the if kept it.
+  `pulse.load` also refused the compiled program, whose coupling line had
+  two tones. The tone is now made once, before the outermost if around
+  that take, and each if yields it, as when the kernel takes it before
+  the if: the two forms give the same program, schedule and simulation,
+  in both arms, under `not`, in nested ifs, and in kept and written-out
+  loops, where a loop whose arm first takes the tone stays kept.
+  Two arms that each bind a name to the tone now hold one tone, so a
+  change in one arm is carried after the if rather than refused.
+
+- **Names a loop body rebinds compile kept as they compile written out.**
+  Four shapes failed kept, or at the default `unroll_threshold`, while
+  the same program written out compiled:
+  - a line both arms of a measured if fetch, then driven by name after the
+    if, failed with `drive(): argument 3 must be a tone, got NoneType`
+    (with or without a loop); the line is now fetched again after the if;
+  - a list place that enters a kept loop on one line and leaves it on
+    another, or a list made in one kept loop whose place a later kept loop
+    rebinds, failed with `linear pulse value is consumed more than once`
+    or lost the place's tone; the place now holds the line its last round
+    left. A place that held a line from before an operation on it (a list
+    place picked by an outer loop's variable, or one place read while an
+    inner loop rebinds another) no longer fails with that error, or with
+    `drive(): argument 3 must be a tone`;
+  - `x = 0.1; for ...: if readout(...): x = 0.2`, then
+    `shift_phase(d.tone, x)`, was refused, saying `x` had no value before
+    the if; the rounds of such a loop differ, so the loop is now written
+    out, and where `x` is read after 64 rounds it is refused, kept, at the
+    default threshold and written out alike, as `x` would hold more values
+    than a measured if may choose between;
+  - `w = square(16, 0.1); for ...: drive(d, w); w = square(8, 0.3)` failed
+    with a bare `pulse scheduling failed`; a waveform is no longer carried
+    from round to round: a loop whose next round drives the waveform the
+    round before bound is written out up to 1,024 rounds and refused past
+    them, and a body that binds the waveform before driving it (from a
+    waveform function, `+`, `-` or a scale) stays one loop, the name
+    holding the body's waveform after it.
+
+  A loop of at most 1,024 rounds whose measured if binds a number in one
+  arm is now written out round by round, as such a loop of lines already
+  was. No refusal of a longer loop writes it out: the cost does not grow
+  with the rounds. The rounds written out because a waveform, a list place
+  or such a number differs from round to round count toward one limit per
+  compile, whatever loops are around them: the first round past 1,024 is
+  refused, naming the outermost such loop written out around it (a number
+  past it is kept as one body, as in a longer loop). A loop the default
+  threshold writes out counts none of its own rounds, so kept and at the
+  default threshold a program compiles or is refused alike; a loop traced
+  as one body again counts the rounds inside it once. A loop past the
+  limit whose first round alone differs from the next (a list place or a
+  name that enters on one line and stays on another) has its first round
+  written out and the rest kept as one body. A loop of one round, or a
+  rest of one round, is written out and counts nothing: its trace costs
+  as much. Where a round after the first raises, its error is raised, not
+  that refusal. A list place a round sets
+  before the body binds the list's name to a new list no longer sets the
+  rounds apart: such a loop stays one body. The refusal names the
+  `unroll_threshold` that writes the loop out, its rounds times its calls.
+- **`pulse.simulate` refuses a program that moves qudits.** The simulator
+  keeps each atom at the site it starts at, so a program with `move()` was
+  simulated as if nothing moved, with no word of it. Every simulation of
+  such a program, with or without shots, expectations or a sweep, on the
+  CPU or the GPU, now raises `UnsupportedError`, naming `move()`. Calling a
+  compiled kernel runs it on the simulator, so a call of one that moves
+  qudits raises the same error, saying it came from the call. A program
+  that moves nothing simulates as before, including one that only waits on
+  or syncs with its move line, or moves only in a loop of no rounds.
+- **A backend reads a pump on a coupling line.** `backends._coupling_pulses`
+  listed only the pulses on a coupling line with no tone, while
+  `backends._without_coupling_lines` erased every pulse on one, so a pulse at
+  the line's own tone, such as a cat qubit's pump, reached no backend. It
+  is now listed in program order among the others, with its complex
+  envelope and its tone: the frequency and phase at its start, and how one
+  round of each loop around it changes them. Each entry gains a seventh
+  field, `tone`, None for a pulse with no tone. A program that shifts the
+  phase or frequency of a drive tone the pump's tone follows is refused
+  with `UnsupportedError`, as that change is not counted in the tone yet.
+  The tone is the one the compiled program gives the pump; after a
+  measured `if` whose arms leave it different, its frequency or phase is
+  None.
+- **`ControllerLimitError.exceeded` reads a coupling line's limits.** A
+  coupling line's violation came back as one entry with every field None
+  but `count`. Its volts (`max_volts`), how fast they change
+  (`max_volts_per_ns`), its own pulse lengths, idle time and waveform
+  memory and timestep (`cycles_per_timestep`) are now entries with their
+  line, value, bound, unit and cycle.
 - **A kept loop no longer uses a value a round took away.** A name
   deleted in a loop body (`if m: del z`), then read in the next round,
   was read kept and at the default `unroll_threshold` with the value it

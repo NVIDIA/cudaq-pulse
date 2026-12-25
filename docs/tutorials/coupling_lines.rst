@@ -5,6 +5,9 @@
 Coupling Lines on Your Controller
 =================================
 
+.. meta::
+   :description: Drive coupling lines from a kernel: flux bias of a transmon or coupler, or the pump of a cat qubit, with a controller output and its limits in volts.
+
 Some controls of a chip are not microwave drives: a flux bias that tunes a
 transmon or a coupler, a pump that sets the two-photon exchange of a
 stabilized cat. In a kernel each is a coupling line, fetched with
@@ -306,26 +309,33 @@ lines, sampled, and the program without them, which exports as any other:
 
          lines, pulses = backends._coupling_pulses(FluxBackend(), program)
          print([(line, start, len(samples)) for line, start, samples, *_ in pulses])
+         line, start, samples, trips, arms, call, tone = pulses[0]
+         print(samples.dtype, samples[100], tone)
          rest = backends._without_coupling_lines(program).export_to_controller(version=2)
          print([(event["kind"], event["start_cycles"]) for event in rest["events"]])
 
       .. code-block:: text
          :class: output
 
-         []
+         [(0, 0, 200)]
+         complex128 (0.05+0j) (1000000000.0, 0.0, [])
          [('play', 0)]
 
 On the transmon chip the flux pulse starts at cycle 80, after the first
 quarter turn, and holds 160 samples, one per program cycle; the export of
-the rest holds the two drive pulses around it. On the cat chain the list is
-empty: the pump is at the line's tone, and a pump is not among the
-pulses a backend reads yet (below).
+the rest holds the two drive pulses around it. On the cat chain the pump
+is at the line's tone: its samples are its complex envelope, and its last
+field, ``tone``, gives the tone's frequency and phase at its start (and how
+each round of a loop around it changes them; it is in no loop here). The
+export of the rest holds the buffer's drive alone.
 
 What is not done yet
 --------------------
 
-- A pump, a pulse at a coupling line's tone, is not among the pulses a
-  backend reads, and the program without coupling lines drops it.
+- A pump's tone follows each phase or frequency change of the drive tones
+  of its qudits. ``_coupling_pulses`` does not count such a change in the
+  tone it gives yet: a program that makes one is refused with
+  ``UnsupportedError``.
 - ``export_to_emulator`` and ``classical.emulation.emulate`` refuse a
   program that holds a coupling line, and the GPU backend does not simulate
   one.

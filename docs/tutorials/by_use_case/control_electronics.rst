@@ -5,6 +5,9 @@
 Bring up control electronics
 ============================
 
+.. meta::
+   :description: Control electronics tutorials: describe your FPGA and AWG controllers, check programs against their limits, and write the backend that feeds your sequencers.
+
 For people who own the FPGA or AWG stack and write the backend that feeds
 it. Read first: :doc:`../control_electronics`.
 

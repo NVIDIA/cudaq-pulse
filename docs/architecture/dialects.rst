@@ -5,6 +5,9 @@
 MLIR Dialects
 =============
 
+.. meta::
+   :description: The five MLIR dialects of CUDA-Q Pulse: pulse for scheduled programs, classical for real-time co-processing, simulation, and the qop and cudm lowering.
+
 CUDA-Q Pulse defines five MLIR dialects. A kernel compiles to the ``pulse``
 dialect, which is the scheduled program a control system is checked
 against and a controller backend is handed. ``classical`` is a classical
