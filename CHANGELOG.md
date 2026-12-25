@@ -3817,6 +3817,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`backends.of()` names what it was given when that is not a controller.**
+  Passing a program, `None` or a string used to raise an `AttributeError`.
+  It now raises `InvalidTypeError` naming the type and value given; for a
+  string it points to `backends.get(name)`, which loads a backend by name.
 - **A coupling line both arms of a measured `if` fetch compiles.** Where each
   arm fetched one coupling line as its own and bound one name to it, the
   name, or a fetch of the line again, after the `if` stopped the trace with

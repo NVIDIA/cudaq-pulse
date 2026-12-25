@@ -317,6 +317,18 @@ def of(controller: Controller) -> Backend | None:
     as a station), or the installed backend its name loads (``get``), or
     ``None`` when it names none. Compiling asks this backend when results
     are ready (``result_ready_cycles``)."""
+    from .._system import Controller
+
+    if not isinstance(controller, Controller):
+        hint = (
+            f"; use backends.get({controller!r}) to load a backend by name"
+            if isinstance(controller, str)
+            else ""
+        )
+        raise InvalidTypeError(
+            f"backends.of() takes a Controller, got "
+            f"{type(controller).__name__} {controller!r}{hint}"
+        )
     backend = controller.backend
     if backend is None or backend.__class__ is not str:
         return backend  # type: ignore[return-value]
