@@ -96,7 +96,23 @@ def schema(function: ClassicalFunction[..., Any]) -> dict[str, Any]:
     """The function's handler schema: per argument and result its payload
     type id, size in bytes and element count, as a dispatcher function table
     entry declares them. A function whose list lengths come from its calls
-    has a schema per version: pass ``fn.specialize(...)``."""
+    has a schema per version: pass ``fn.specialize(...)``.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import wire
+
+
+        @pulse.classical(name="scale", max_latency_ns=0)
+        def scale(x: float, n: int) -> float:
+            return x * n
+
+
+        s = wire.schema(scale)
+        print([arg["type_id"] for arg in s["args"]])  # [20, 18]
+        print(s["results"][0])  # {'type_id': 20, 'size_bytes': 8, 'num_elements': 1}
+    """
     if function._shape is not None or function.args.__class__ is _LazyTypes:  # type: ignore[comparison-overlap]
         _one_schema(function, "wire.schema")
 
@@ -197,7 +213,22 @@ def encode_request(
 ) -> bytes:
     """A request to *function* with *args* (as a handler receives them),
     sent to *dispatch_key*: the program's (``call.dispatch_key``), by default
-    the hash of the function's compiled name."""
+    the hash of the function's compiled name.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import wire
+
+
+        @pulse.classical(name="scale", max_latency_ns=0)
+        def scale(x: float, n: int) -> float:
+            return x * n
+
+
+        request = wire.encode_request(scale, [0.5, 3], request_id=7)
+        print(len(request), request[:4])  # 40 b'RQUC'
+    """
     payload = _pack(function.args, args, "arguments")
     key = function._dispatch_key if dispatch_key is None else dispatch_key
     header = _REQUEST.pack(REQUEST_MAGIC, key, len(payload), request_id, timestamp)
@@ -208,7 +239,22 @@ def decode_request(
     function: ClassicalFunction[..., Any], data: bytes, dispatch_key: int | None = None
 ) -> tuple[int, int, list[Any]]:
     """``(request id, timestamp, arguments)`` of a request to *function* at
-    *dispatch_key* (as for ``encode_request``)."""
+    *dispatch_key* (as for ``encode_request``).
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import wire
+
+
+        @pulse.classical(name="scale", max_latency_ns=0)
+        def scale(x: float, n: int) -> float:
+            return x * n
+
+
+        request = wire.encode_request(scale, [0.5, 3], request_id=7)
+        print(wire.decode_request(scale, request))  # (7, 0, [0.5, 3])
+    """
     magic, key, length, request_id, timestamp = _REQUEST.unpack_from(data)
     if magic != REQUEST_MAGIC:
         raise ExecutionError(f"not a request: magic {magic:#x}")
@@ -227,7 +273,22 @@ def encode_answer(
     timestamp: int = 0,
     status: int = 0,
 ) -> bytes:
-    """The answer of *function* (as a handler returns it) to one request."""
+    """The answer of *function* (as a handler returns it) to one request.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import wire
+
+
+        @pulse.classical(name="scale", max_latency_ns=0)
+        def scale(x: float, n: int) -> float:
+            return x * n
+
+
+        answer = wire.encode_answer(scale, 1.5, request_id=7)
+        print(len(answer), answer[:4])  # 32 b'SQUC'
+    """
     results = function.results
     values = list(answer) if len(results) > 1 else ([answer] if results else [])
     payload = _pack(results, values, "results", function)
@@ -249,7 +310,22 @@ def call_failed(name: str, request_id: int, status: int) -> ExecutionError:
 
 
 def decode_answer(function: ClassicalFunction[..., Any], data: bytes) -> tuple[int, int, Any]:
-    """``(status, request id, answer)`` of an answer from *function*."""
+    """``(status, request id, answer)`` of an answer from *function*.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import wire
+
+
+        @pulse.classical(name="scale", max_latency_ns=0)
+        def scale(x: float, n: int) -> float:
+            return x * n
+
+
+        answer = wire.encode_answer(scale, 1.5, request_id=7)
+        print(wire.decode_answer(scale, answer))  # (0, 7, 1.5)
+    """
     magic, status, length, request_id, _ = _RESPONSE.unpack_from(data)
     if magic != RESPONSE_MAGIC:
         raise ExecutionError(f"not an answer: magic {magic:#x}")

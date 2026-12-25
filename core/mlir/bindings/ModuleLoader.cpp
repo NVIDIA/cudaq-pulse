@@ -33,12 +33,12 @@ struct Owned {
   throw std::invalid_argument(std::string("load: ") + what);
 }
 
-std::string bytesOf(PyObject *module) {
+llvm::StringRef bytesOf(PyObject *module) {
   char *data = nullptr;
   Py_ssize_t size = 0;
   if (PyBytes_AsStringAndSize(module, &data, &size))
     wrongArgument("the module is given as bytes");
-  return std::string(data, static_cast<size_t>(size));
+  return {data, static_cast<size_t>(size)};
 }
 
 std::string textOf(PyObject *text) {
@@ -126,7 +126,9 @@ PyObject *tupleOf(std::initializer_list<PyObject *> items) {
 
 mlir::OwningOpRef<mlir::ModuleOp> read(mlir::MLIRContext *ctx, PyObject *module,
                                        bool verify) {
-  std::string text = bytesOf(module);
+  // The binding's argument remains live throughout this synchronous load;
+  // releasing the GIL does not let a thread modify its immutable bytes.
+  llvm::StringRef text = bytesOf(module);
   Released released;
   return read(ctx, text, verify);
 }
@@ -169,7 +171,7 @@ PyObject *linkNames(mlir::ModuleOp module) {
 }
 
 PyObject *submissions(mlir::MLIRContext *ctx, PyObject *module) {
-  std::string text = bytesOf(module);
+  llvm::StringRef text = bytesOf(module);
   std::vector<LoadedSubmission> rows;
   {
     Released released;

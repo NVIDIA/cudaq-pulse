@@ -282,15 +282,14 @@ The doctor takes at most one of ``--allow-no-gpu``, ``--expect-no-device``,
      - Show the mypy and ruff configuration the kernel language needs,
        and write it when confirmed (pyright-based editors need none).
      - :doc:`user_guide/editors`
-   * - ``--system FILE``
-     - Check the system file ``FILE`` as ``pulse.QuantumSystem.load(FILE)``
-       does: every problem, its controllers and links, and whether their
-       backends are installed.
+   * - ``--system NAME|FILE``
+     - Check a registered quantum system such as ``transmon_lattice:4`` or
+       a system file. Show its controllers and links and check whether
+       their backends are installed.
      - :doc:`user_guide/quantum_systems`
    * - ``--json``
-     - Print the report as one JSON object and nothing else, with the same
-       exit code: the installation report (keys below), or with
-       ``--system`` the system file's.
+     - Print the installation or ``--system`` report as one JSON object
+       and nothing else, with the same exit code.
      - :ref:`doctor-json-keys-table`, :doc:`user_guide/quantum_systems`
    * - ``--project PROJECT``
      - Project directory for ``--setup-editor`` (default: the current
@@ -412,3 +411,15 @@ Where to go next
 The next page is :doc:`tutorials/first_pulse_program`: it explains the
 kernel above line by line and simulates it. After it, choose what you are
 doing in the table on :doc:`the landing page <index>`.
+
+Kernels can also call classical functions while the QPU runs
+(``@pulse.classical``, ``fn.submit(...).result()``): decoders, estimators or
+calibration updates whose answers the same shot uses, scheduled with their
+latency budget; see :doc:`user_guide/classical_calls`. A compiled kernel
+exports to an out-of-tree controller backend with
+``ScheduledKernel.export_to_controller()``, and ``cudaq_pulse.backends``
+finds the backends installed beside cudaq-pulse; see
+:doc:`user_guide/writing_backends`. :doc:`examples` lists the runnable
+programs of the repository's ``examples/`` folder, ``examples/custom_passes/``
+among them (passes in Python and as C++ plugins), and the hands-on
+challenges you solve and score locally.

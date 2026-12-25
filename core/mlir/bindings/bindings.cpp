@@ -118,8 +118,9 @@
 #include "CalibrationDefinitions.h"
 #include "CheckedArithmetic.h"
 #include "Contexts.h"
-#include "ControllerDetail.h"
 #include "ControlSystemAttributes.h"
+#include "ControllerDetail.h"
+#include "ControllerExport.h"
 #include "CoupledSites.h"
 #include "DetectorLeases.h"
 #include "Diagnostics.h"
@@ -2871,6 +2872,7 @@ using cudaq_pulse::ControllerLine;
 #include "ControllerWalkReaders.inc"
 #undef PULSE_LINE_FETCHES
 #include "ControllerProgram.h"
+#include "ControllerExportObjects.h"
 // clang-format on
 
 /// Raises UnsupportedError: a program that moves qudits has no export.
@@ -5464,6 +5466,68 @@ public:
                        nb::none(), std::move(split), std::move(tied));
   }
 
+  // The format /2 equivalence path. The public export still uses
+  // controller_program_split and the Python writer.
+  nb::tuple
+  controller_export_v2(bool segments, nb::dict metadata,
+                       std::optional<std::pair<int64_t, int64_t>> ratio,
+                       bool includeSlots, nb::handle tied) {
+    using namespace cudaq_pulse::controller_export;
+    if (takesMoveLine()) [[unlikely]]
+      refuseMoves();
+    auto nativeMetadata = controller_export_objects::fromPython(metadata);
+    const auto ties = tiesOf(tied, true);
+    std::vector<ControllerLine> lines;
+    ControllerWaveforms waveforms;
+    std::vector<int64_t> slots;
+    std::unique_ptr<ControllerWalk> walked;
+    {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      const auto observedWalks = rolledWalks_;
+      // The differential runs on the same module after its public export.
+      // Its observation does not count as a second public controller walk.
+      auto restoreCount =
+          llvm::scope_exit([&] { rolledWalks_ = observedWalks; });
+      walked = rolledWalk(segments, false, lines, &waveforms,
+                          includeSlots ? &slots : nullptr, nullptr, false, true,
+                          &ties);
+    }
+    if ((*module_)->hasAttr(pulse::kTransitionTonesAttr))
+      refuseTransitionTones(*walked);
+    CompactProgram body;
+    Value program;
+    std::array<std::optional<UnknownTone>, 2> unknown;
+    try {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      body =
+          CompactEvents<ControllerWalk, ControllerWaveforms>(*walked, waveforms)
+              .build(lines, slots);
+      unknown = std::move(body.firstUnknown);
+      const auto rate =
+          ratio ? std::optional(SampleRatio{ratio->first, ratio->second})
+                : std::nullopt;
+      program =
+          assemble(std::move(body), lines, std::move(nativeMetadata), rate);
+    } catch (const Unsupported &error) {
+      nb::object type =
+          nb::module_::import_("cudaq_pulse._errors").attr("UnsupportedError");
+      PyErr_SetString(type.ptr(), error.what());
+      throw nb::python_error();
+    }
+    static constexpr const char *capabilities[] = {"runtime_frequency",
+                                                   "runtime_phase"};
+    nb::list findings;
+    for (size_t i = 0; i < unknown.size(); ++i)
+      if (const auto &tone = unknown[i])
+        findings.append(
+            nb::make_tuple(capabilities[i], tone->kind, tone->line,
+                           tone->start ? nb::cast(*tone->start) : nb::none()));
+    return nb::make_tuple(controller_export_objects::toPython(program),
+                          nb::cast(slots), std::move(findings));
+  }
+
   nb::tuple
   programWith(nb::handle parameters, nb::handle amplitudes, bool segments,
               bool rolled, nb::object waveform,
@@ -5831,140 +5895,16 @@ public:
     return out;
   }
 
-  /// (function, link, iteration, submit start, submit duration, due,
-  /// taken, first use, deadline, segment) for every execution of a classical
-  /// call, in program order; times in cycles. `taken` is the wait's start
-  /// (absent for an answer never taken), `first use` the earliest start of a
-  /// pulse computed from the answer, `deadline` the latest due time the
-  /// function's deadline allows, and `segment` the segment it is submitted in.
-  using ClassicalCall =
-      std::tuple<std::string, int64_t, std::vector<int64_t>, int64_t, int64_t,
-                 int64_t, std::optional<int64_t>, std::optional<int64_t>,
-                 std::optional<int64_t>, int64_t, std::optional<int64_t>>;
+  using ClassicalCall = cudaq_pulse::ClassicalCall;
 
   std::vector<ClassicalCall> classical_calls() {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    std::vector<ClassicalCall> calls;
     if (!classical::declaresClassicalCalls(*module_))
-      return calls;
-    double clock = classical::moduleClockGHz(*module_);
-    mlir::SymbolTable symbols(*module_);
-    // The timed ops computed from each wait's answer, found once.
-    llvm::DenseMap<mlir::Operation *, llvm::SmallVector<mlir::Operation *>>
-        consumers;
-    auto consumersOf = [&](classical::WaitOp wait) {
-      auto [it, inserted] = consumers.try_emplace(wait);
-      if (!inserted)
-        return it->second;
-      llvm::SmallVector<mlir::Value> work(wait.getValues().begin(),
-                                          wait.getValues().end());
-      llvm::DenseSet<mlir::Operation *> seen;
-      while (!work.empty()) {
-        mlir::Value value = work.pop_back_val();
-        for (mlir::Operation *user : value.getUsers()) {
-          if (!seen.insert(user).second)
-            continue;
-          if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
-                             pulse::WaitOp, classical::SubmitOp>(user)) {
-            it->second.push_back(user);
-          } else if (user->getNumRegions() > 0) {
-            user->walk([&it = it](mlir::Operation *inner) {
-              if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
-                                 pulse::ProbeOp, pulse::WaitOp,
-                                 classical::SubmitOp>(inner))
-                it->second.push_back(inner);
-            });
-          } else {
-            work.append(user->getResults().begin(), user->getResults().end());
-          }
-        }
-      }
-      return it->second;
-    };
-    SegmentWalk segments(*module_);
-    const AttrNames &names = segments.names;
-    auto startOf = [&](mlir::Operation *op, llvm::ArrayRef<int64_t> iteration) {
-      llvm::SmallVector<int64_t, 2> at(iteration.begin(), iteration.end());
-      at.resize(pulse::enclosingLoops(op).size(), 0);
-      return pulse::scheduledStart(op, at);
-    };
-    llvm::SmallVector<int64_t, 2> iteration;
-    llvm::DenseMap<mlir::Operation *, bool> busy;
-    auto callsOrBoundaries = [&](mlir::scf::ForOp loop) {
-      auto [it, inserted] = busy.try_emplace(loop, false);
-      if (inserted)
-        it->second =
-            loop->walk([&](mlir::Operation *inner) {
-                  return mlir::isa<classical::SubmitOp>(inner) ||
-                                 AttrNames::has(inner, names.variable) ||
-                                 AttrNames::has(inner, names.blocking)
-                             ? mlir::WalkResult::interrupt()
-                             : mlir::WalkResult::advance();
-                })
-                .wasInterrupted();
-      return it->second;
-    };
-    std::function<void(mlir::Block &)> collect = [&](mlir::Block &block) {
-      for (mlir::Operation &op : block) {
-        if (auto submit = mlir::dyn_cast<classical::SubmitOp>(op)) {
-          int64_t segment = segments.visit(&op, iteration);
-          auto start = pulse::scheduledStart(&op, iteration);
-          if (!start)
-            continue;
-          auto callable =
-              symbols.lookup<classical::CallableOp>(submit.getCallee());
-          int64_t duration = pulse::scheduledDuration(&op).value_or(1);
-          int64_t due =
-              *start + duration + classical::intAttr(&op, names.budget);
-          std::optional<int64_t> taken, firstUse, deadline;
-          for (mlir::Operation *user : submit.getFuture().getUsers())
-            if (auto wait = mlir::dyn_cast<classical::WaitOp>(user)) {
-              taken = startOf(wait, iteration);
-              for (mlir::Operation *consumer : consumersOf(wait))
-                if (auto at = startOf(consumer, iteration))
-                  firstUse = firstUse ? std::min(*firstUse, *at) : *at;
-            }
-          if (callable)
-            if (auto limit = callable.getDeadlineNs())
-              deadline = *start + std::min(classical::ceilCycles(
-                                               limit->convertToDouble(), clock),
-                                           INT64_MAX - *start);
-          calls.emplace_back(
-              submit.getCallee().str(), classical::intAttr(&op, names.device),
-              std::vector<int64_t>(iteration.begin(), iteration.end()), *start,
-              duration, due, taken, firstUse, deadline, segment,
-              AttrNames::has(&op, names.instance)
-                  ? std::optional<int64_t>(
-                        classical::intAttr(&op, names.instance))
-                  : std::nullopt);
-        } else if (mlir::isa<classical::WaitOp, pulse::WaitOp>(op)) {
-          segments.visit(&op, iteration);
-        } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
-          // A loop without calls or segment boundaries adds nothing.
-          if (!callsOrBoundaries(loop))
-            continue;
-          int64_t trips = pulse::constantTripCount(loop).value_or(0);
-          iteration.push_back(0);
-          for (int64_t k = 0; k < trips; ++k) {
-            iteration.back() = k;
-            collect(*loop.getBody());
-          }
-          iteration.pop_back();
-        } else {
-          for (mlir::Region &region : op.getRegions())
-            for (mlir::Block &nested : region)
-              collect(nested);
-        }
-      }
-    };
-    collect(*module_->getBody());
-    // A call has a first use only if an op is computed from its answer: the
-    // ops found for the waits of the calls listed. Without any, no call has.
-    calls_ = {version_.load(), static_cast<int64_t>(calls.size()),
-              llvm::any_of(consumers, [](const auto &found) {
-                return !found.second.empty();
-              })};
-    return calls;
+      return {};
+    auto found = cudaq_pulse::readClassicalCalls(*module_);
+    calls_ = {version_.load(), static_cast<int64_t>(found.calls.size()),
+              found.hasFirstUse};
+    return std::move(found.calls);
   }
 
   /// The boundaries between segments, in program order, once per loop
@@ -7166,15 +7106,13 @@ public:
           *module_, ContextStore::parsed(ctx_.get(), then));
   }
 
-  using ControlLineRow =
-      std::tuple<bool, int64_t, int64_t, int64_t, double>;
+  using ControlLineRow = std::tuple<bool, int64_t, int64_t, int64_t, double>;
   using ControlControllerRow =
       std::tuple<int64_t, int64_t, int64_t, int64_t, std::optional<int64_t>,
                  std::vector<std::pair<int64_t, int64_t>>, int64_t, bool, bool>;
   using ControlLimitRow = std::tuple<int64_t, double, std::string>;
-  using ControlLinkRow =
-      std::tuple<int64_t, double, double, double, double, int64_t, int64_t,
-                 bool, std::string>;
+  using ControlLinkRow = std::tuple<int64_t, double, double, double, double,
+                                    int64_t, int64_t, bool, std::string>;
 
   void set_control_system_attributes(
       double clock, std::optional<int64_t> budget,
@@ -7189,7 +7127,7 @@ public:
     for (const auto &[readout, qudit, owner, shift, fine] : lines)
       inputs.lines.push_back({readout, qudit, owner, shift, fine});
     for (const auto &[grid, numerator, denominator, feedback, peer, peers,
-                     uncertainty, persistent, blocks] : controllers)
+                      uncertainty, persistent, blocks] : controllers)
       inputs.controllers.push_back({grid, numerator, denominator, feedback,
                                     peer, peers, uncertainty, persistent,
                                     blocks});
@@ -7197,7 +7135,7 @@ public:
       inputs.programLimits.push_back({controller, duration, name});
     inputs.usedLinks = usedLinks;
     for (const auto &[id, fixed, bandwidth, feedback, uncertainty, slots,
-                     slotBytes, perController, name] : links)
+                      slotBytes, perController, name] : links)
       inputs.links.push_back({id, fixed, bandwidth, feedback, uncertainty,
                               slots, slotBytes, perController, name});
     std::lock_guard<std::recursive_mutex> guard(*lock_);
@@ -11176,6 +11114,9 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "The lines and the events of the program, for a controller; a "
            "list `slots` gets each line's runtime-qudit slot, a list `ids` "
            "each event's op number (with_holds)")
+      .def("controller_export_v2", &PulseModule::controller_export_v2,
+           nb::arg("segments"), nb::arg("metadata"), nb::arg("ratio"),
+           nb::arg("include_slots"), nb::arg("tied").none() = nb::none())
       .def("controller_program_split", &PulseModule::controller_program_split,
            nb::arg("parameters"), nb::arg("amplitudes"), nb::arg("segments"),
            nb::arg("rolled") = false, nb::arg("waveform").none() = nb::none(),
@@ -11765,6 +11706,12 @@ NB_MODULE(_cudaq_pulse_native, m) {
       nb::call_guard<nb::gil_scoped_release>(),
       "Evaluate a drive-envelope callback at the given times (ns)",
       nb::arg("kind"), nb::arg("params"), nb::arg("times"));
+
+  m.def("controller_export_v2_canonical", [](nb::dict program) {
+    auto data = controller_export_objects::fromPython(program);
+    auto serialized = cudaq_pulse::controller_export::canonicalJson(data);
+    return nb::bytes(serialized.data(), serialized.size());
+  });
 
   m.def(
       "sample_envelope",

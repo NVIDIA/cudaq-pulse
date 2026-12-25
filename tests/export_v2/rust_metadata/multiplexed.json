@@ -1,0 +1,9 @@
+{
+  "golden": "b603aab2c845b6059c78c9f8caec4a9bc3616d14e173801b8d7a2270f4724e62.json",
+  "target": "ladder:2",
+  "rate": 4.0,
+  "qudits": [
+    0,
+    1
+  ]
+}

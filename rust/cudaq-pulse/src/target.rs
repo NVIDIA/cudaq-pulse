@@ -194,6 +194,10 @@ pub struct Target {
 }
 
 impl Target {
+    pub(crate) fn export_control_system(&self) -> &Value {
+        &self.document["control_system"]
+    }
+
     /// Read a target from a JSON file.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, TargetError> {
         let bytes = fs::read(path).map_err(TargetError::Io)?;
@@ -607,7 +611,7 @@ fn validate_numbers(value: &Value) -> Result<(), TargetError> {
     }
 }
 
-fn write_json(value: &Value, out: &mut String) {
+pub(crate) fn write_json(value: &Value, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(value) => out.push_str(if *value { "true" } else { "false" }),

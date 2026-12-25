@@ -6,6 +6,7 @@
 
 pub mod builder;
 pub mod compiler;
+pub mod export;
 pub mod gates;
 pub mod system;
 mod target;
@@ -73,6 +74,8 @@ pub enum Error {
     },
     /// A classical wire value does not match its schema.
     InvalidWireInput(&'static str),
+    /// The target or program cannot be represented in controller format /2.
+    InvalidExport(&'static str),
     /// The linked library and the checked-in bindings disagree on the ABI version.
     AbiMismatch {
         expected: AbiVersion,
@@ -91,6 +94,7 @@ impl fmt::Display for Error {
             }
             Self::InvalidNativeOutput { operation, reason } => write!(f, "{operation}: {reason}"),
             Self::InvalidWireInput(reason) => write!(f, "classical wire input: {reason}"),
+            Self::InvalidExport(reason) => write!(f, "controller format /2: {reason}"),
             Self::AbiMismatch { expected, found } => {
                 write!(f, "CUDA-Q Pulse requires C ABI {expected}, found {found}")
             }

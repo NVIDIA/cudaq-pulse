@@ -58,6 +58,7 @@
 
 #include "CheckedArithmetic.h"
 #include "Contexts.h"
+#include "ControllerExport.h"
 #include "DetectorLeases.h"
 #include "Errors.h"
 #include "EventReadout.h"
@@ -262,10 +263,106 @@ ControllerLimitResult checkLimits(mlir::ModuleOp module,
   walkControllerRecords(module, walk, lines, nullptr);
   return limitsOfControllerWalk(walk, limits, resolve);
 }
+
+controller_export::Value
+exportV2(mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
+         std::optional<controller_export::SampleRatio> rate,
+         uint8_t refusedTones) {
+  using namespace controller_export;
+  auto makeWalk = [&] {
+    auto walk =
+        std::make_unique<ControllerWalk>(module, ControllerWalk::Walk::Rolled);
+    walk->runTime = runtime;
+    walk->splitLoops = true;
+    walk->persistent = pulse::persistentFrames(module);
+    walk->boundWrittenOut = true;
+    if (classical::declaresClassicalCalls(module)) {
+      walk->segments.emplace(module);
+      walk->followSegments();
+    }
+    return walk;
+  };
+  if (holdsProbe(module))
+    throw cudaq_pulse::Unsupported(
+        "format /2 does not carry acquisition windows");
+  if (module->hasAttr("pulse.moves"))
+    throw cudaq_pulse::Unsupported("format /2 does not carry qudit moves");
+
+  std::vector<ControllerLine> lines;
+  ControllerWaveforms waveforms;
+  auto walk = makeWalk();
+  walkControllerRecords(module, *walk, lines, &waveforms);
+  if (!walk->readLoose.empty()) {
+    // A second walk can resolve tones whose phase changes at run time.
+    auto unknown = [](const ControllerWalk &result) {
+      llvm::SmallPtrSet<mlir::Operation *, 8> ops;
+      for (const ControllerRecord &record : result.result)
+        if (record.played() &&
+            (std::isnan(record.frequency) || std::isnan(record.phase)))
+          ops.insert(record.op);
+      return ops;
+    };
+    auto first = unknown(*walk);
+    if (!first.empty()) {
+      auto again = makeWalk();
+      again->promoted.insert(walk->readLoose.begin(), walk->readLoose.end());
+      const size_t maxGrowth = ControllerEventWalk::kMaxEvents;
+      again->recordLimit = walk->result.size() > SIZE_MAX - maxGrowth
+                               ? SIZE_MAX
+                               : walk->result.size() + maxGrowth;
+      std::vector<ControllerLine> newLines;
+      ControllerWaveforms newWaveforms;
+      try {
+        walkControllerRecords(module, *again, newLines, &newWaveforms);
+        auto updated = unknown(*again);
+        if (again->result.size() <= again->recordLimit &&
+            updated.size() < first.size() &&
+            llvm::all_of(updated,
+                         [&](auto *op) { return first.contains(op); })) {
+          walk = std::move(again);
+          lines = std::move(newLines);
+          waveforms = std::move(newWaveforms);
+        }
+      } catch (const ControllerWalk::TooLong &) {
+      } catch (const std::overflow_error &) {
+      } catch (const std::length_error &) {
+      }
+    }
+  }
+  if (module->hasAttr(pulse::kTransitionTonesAttr)) {
+    for (const auto &[root, state] : walk->frames)
+      if (root && root->hasAttr(pulse::kTransitionAttr))
+        throw cudaq_pulse::Unsupported(
+            "format /2 cannot identify the carrier of this transition tone");
+  }
+
+  try {
+    auto body =
+        CompactEvents<ControllerWalk, ControllerWaveforms>(*walk, waveforms)
+            .build(lines, {});
+    for (size_t capability = 0; capability < body.firstUnknown.size();
+         ++capability) {
+      if ((refusedTones & (1U << capability)) && body.firstUnknown[capability])
+        throw cudaq_pulse::Unsupported(
+            capability == 0
+                ? "the controller cannot set tone frequencies at runtime"
+                : "the controller cannot set tone phases at runtime");
+    }
+    return assemble(std::move(body), lines, std::move(metadata), rate);
+  } catch (const controller_export::Unsupported &error) {
+    throw cudaq_pulse::Unsupported(error.what());
+  }
+}
 } // namespace
 
 #if PULSE_BINDINGS_COUPLED
 namespace coupled_controller {
+controller_export::Value exportControllerV2(
+    mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
+    std::optional<controller_export::SampleRatio> rate, uint8_t refusedTones) {
+  return exportV2(module, runtime, std::move(metadata), rate, refusedTones);
+}
+
 ControllerDetail readControllerDetail(mlir::ModuleOp module,
                                       const ControllerDetailOptions &options) {
   return readDetail(module, options);
@@ -279,12 +376,26 @@ ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
 } // namespace coupled_controller
 #else
 namespace coupled_controller {
+controller_export::Value exportControllerV2(
+    mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
+    std::optional<controller_export::SampleRatio> rate, uint8_t refusedTones);
+
 ControllerDetail readControllerDetail(mlir::ModuleOp module,
                                       const ControllerDetailOptions &options);
 ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
                                              ControllerLimitSpec limits,
                                              bool resolve);
 } // namespace coupled_controller
+
+controller_export::Value
+controller_export::fromModule(mlir::ModuleOp module, bool runtime,
+                              Value metadata, std::optional<SampleRatio> rate,
+                              uint8_t refusedTones) {
+  if (pulse::holdsCouplingLine(module))
+    return coupled_controller::exportControllerV2(
+        module, runtime, std::move(metadata), rate, refusedTones);
+  return exportV2(module, runtime, std::move(metadata), rate, refusedTones);
+}
 
 ControllerDetail readControllerDetail(mlir::ModuleOp module,
                                       const ControllerDetailOptions &options) {
