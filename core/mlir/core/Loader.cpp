@@ -972,7 +972,8 @@ public:
   static void refuseUnsupported(mlir::func::FuncOp function, bool called,
                                 bool written = false, bool bound = false) {
     std::string name = function.getSymName().str();
-    if (called && function->hasAttr("pulse.selected_values"))
+    if (called &&
+        function->hasAttr(llvm::StringLiteral("pulse.selected_values")))
       throw std::invalid_argument(
           "load: " + name +
           " selects values at run time (pulse.selected_values), which a "
@@ -981,7 +982,8 @@ public:
     // for only in a process that has verified one.
     if (pulse::leaveIfVerified()) [[unlikely]]
       function.getBody().walk([&](mlir::Operation *op) {
-        if (op->getName().getStringRef() == "pulse.leave_if")
+        if (op->getName().getStringRef() ==
+            pulse::LeaveIfOp::getOperationName())
           throw std::invalid_argument(
               "load: " + name +
               " leaves a loop at run time with pulse.leave_if, which is not "
@@ -991,24 +993,25 @@ public:
     // The operations of the body: the function is not one of them.
     function.getBody().walk([&](mlir::Operation *op) {
       llvm::StringRef kind = op->getName().getStringRef();
-      if (kind == "pulse.iq_acquire")
+      if (kind == pulse::IQAcquireOp::getOperationName())
         throw std::invalid_argument(
             "load: " + name +
             " acquires a raw IQ point with pulse.iq_acquire, which has no "
             "start and no event in a controller program; a loaded function "
             "measures with pulse.readout");
       // A function bound to its qudits holds them where it took them.
-      if (kind == "pulse.qudit_alloc" && !bound)
+      if (kind == pulse::QuditAllocOp::getOperationName() && !bound)
         throw std::invalid_argument(
             "load: " + name +
             " allocates a qudit; a loaded function plays on the qudits it "
             "takes");
-      if (kind == "func.call")
+      if (kind == mlir::func::CallOp::getOperationName())
         throw std::invalid_argument(
             "load: " + name +
             " calls a function with func.call; a loaded function runs a "
             "function scheduled on its own with pulse.call");
-      if (kind == "func.constant" || kind == "func.call_indirect")
+      if (kind == mlir::func::ConstantOp::getOperationName() ||
+          kind == mlir::func::CallIndirectOp::getOperationName())
         throw std::invalid_argument(
             "load: " + name +
             " takes a function as a value; a loaded function calls the "
@@ -2787,7 +2790,8 @@ private:
               {forOp.getBody()->getTerminator()->getOperand(number), loop});
           continue;
         }
-        bool select = made->getName().getStringRef() == "arith.select";
+        bool select = made->getName().getStringRef() ==
+                      mlir::arith::SelectOp::getOperationName();
         for (mlir::Value operand : made->getOperands())
           if (operand.getType().isIntOrIndexOrFloat() ||
               mlir::isa<pulse::DurationType>(operand.getType()))
@@ -2796,7 +2800,7 @@ private:
     };
     function.walk([&](mlir::Operation *op) {
       if (mlir::isa<pulse::WaitOp>(op)) {
-        if (!op->hasAttr("pulse.variable_wait"))
+        if (!op->hasAttr(llvm::StringLiteral("pulse.variable_wait")))
           check(op, op->getOperand(1));
       } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
         for (mlir::Value bound :
@@ -2804,7 +2808,8 @@ private:
           check(op, bound);
       } else if (op->getNumResults() == 1 &&
                  mlir::isa<pulse::WaveformType>(op->getResult(0).getType()) &&
-                 op->getName().getStringRef() != "pulse.scale") {
+                 op->getName().getStringRef() !=
+                     pulse::PulseScaleOp::getOperationName()) {
         for (mlir::Value operand : op->getOperands())
           if (!mlir::isa<pulse::WaveformType>(operand.getType())) {
             check(op, operand);

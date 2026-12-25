@@ -3773,10 +3773,14 @@ public:
   /// takes and gives. What a drive plays, a tone's phase or frequency and
   /// the other values the operations read are left out.
   static std::string timingOf(mlir::func::FuncOp function) {
+    constexpr llvm::StringLiteral start = "start_cycles";
+    constexpr llvm::StringLiteral attributes[] = {start, "duration_cycles",
+                                                  "pulse.min_cycles"};
     std::string text;
     llvm::raw_string_ostream os(text);
     os << function.getFunctionType();
-    if (auto length = function->getAttr("pulse.length_cycles"))
+    if (auto length =
+            function->getAttr(llvm::StringLiteral("pulse.length_cycles")))
       os << ' ' << length;
     llvm::DenseMap<mlir::Value, int64_t> ids;
     auto timed = [](mlir::Type type) {
@@ -3787,19 +3791,18 @@ public:
     for (mlir::BlockArgument argument : function.getArguments())
       ids[argument] = static_cast<int64_t>(ids.size());
     function.walk([&](mlir::Operation *op) {
-      bool held = op->hasAttr("start_cycles") ||
+      bool held = op->hasAttr(start) ||
                   llvm::any_of(op->getOperandTypes(), timed) ||
                   llvm::any_of(op->getResultTypes(), timed);
       if (!held)
         return;
       os << '\n' << op->getName();
-      for (llvm::StringRef attribute :
-           {"start_cycles", "duration_cycles", "pulse.min_cycles"})
+      for (llvm::StringRef attribute : attributes)
         if (auto value = op->getAttr(attribute))
           os << ' ' << attribute << '=' << value;
       for (mlir::Value operand : op->getOperands())
         if (timed(operand.getType()))
-          os << " %" << ids.lookup_or(operand, -1);
+          os << llvm::StringLiteral(" %") << ids.lookup_or(operand, -1);
       for (mlir::Value result : op->getResults())
         ids[result] = static_cast<int64_t>(ids.size());
     });
