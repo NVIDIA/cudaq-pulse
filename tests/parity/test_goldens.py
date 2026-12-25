@@ -11,7 +11,6 @@ import pytest
 from tests.kernel.ir_corpus import CASES
 from tests.parity.make_goldens import GOLDENS, UPDATE_VAR, corpus, main, record
 
-pytestmark = pytest.mark.level0
 _MANIFEST = corpus()
 
 
