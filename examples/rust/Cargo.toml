@@ -152,6 +152,12 @@ test = true
 harness = false
 
 [[example]]
+name = "24_pipelined_calibration"
+path = "24_pipelined_calibration.rs"
+test = true
+harness = false
+
+[[example]]
 name = "25_precompiled_branches"
 path = "25_precompiled_branches.rs"
 test = true

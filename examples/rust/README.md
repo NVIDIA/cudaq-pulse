@@ -28,6 +28,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`18_per_kernel_schedules`](18_per_kernel_schedules.rs) | Grouped ASAP and ALAP schedules beside flattened ALAP |
 | [`22_runtime_qudits`](22_runtime_qudits.rs) | One compiled kernel placed on four carriers with their tones in /2 exports |
 | [`23_define_a_qpu`](23_define_a_qpu.rs) | Cross-controller feedback scheduling, single-controller /2 export, and inline wiring validation |
+| [`24_pipelined_calibration`](24_pipelined_calibration.rs) | Overlap Gaussian-process calibration suggestions and worker preparation with a CPU QPU stand-in |
 | [`25_precompiled_branches`](25_precompiled_branches.rs) | Prepare 15 calibration branches and check a simulated drift against Python |
 | [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |
 | [`transmon_surface17_rabi`](transmon/transmon_surface17_rabi.rs) | Published D5 calibration and operator lowering |
