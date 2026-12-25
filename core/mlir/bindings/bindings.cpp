@@ -119,6 +119,7 @@
 #include "CheckedArithmetic.h"
 #include "Contexts.h"
 #include "ControllerDetail.h"
+#include "ControlSystemAttributes.h"
 #include "CoupledSites.h"
 #include "DetectorLeases.h"
 #include "Diagnostics.h"
@@ -7165,6 +7166,46 @@ public:
           *module_, ContextStore::parsed(ctx_.get(), then));
   }
 
+  using ControlLineRow =
+      std::tuple<bool, int64_t, int64_t, int64_t, double>;
+  using ControlControllerRow =
+      std::tuple<int64_t, int64_t, int64_t, int64_t, std::optional<int64_t>,
+                 std::vector<std::pair<int64_t, int64_t>>, int64_t, bool, bool>;
+  using ControlLimitRow = std::tuple<int64_t, double, std::string>;
+  using ControlLinkRow =
+      std::tuple<int64_t, double, double, double, double, int64_t, int64_t,
+                 bool, std::string>;
+
+  void set_control_system_attributes(
+      double clock, std::optional<int64_t> budget,
+      const std::vector<ControlLineRow> &lines,
+      const std::vector<ControlControllerRow> &controllers,
+      const std::vector<ControlLimitRow> &limits,
+      const std::vector<int64_t> &usedLinks,
+      const std::vector<ControlLinkRow> &links) {
+    cudaq_pulse::ControlSystemInputs inputs{};
+    inputs.clockGHz = clock;
+    inputs.maxDurationCycles = budget;
+    for (const auto &[readout, qudit, owner, shift, fine] : lines)
+      inputs.lines.push_back({readout, qudit, owner, shift, fine});
+    for (const auto &[grid, numerator, denominator, feedback, peer, peers,
+                     uncertainty, persistent, blocks] : controllers)
+      inputs.controllers.push_back({grid, numerator, denominator, feedback,
+                                    peer, peers, uncertainty, persistent,
+                                    blocks});
+    for (const auto &[controller, duration, name] : limits)
+      inputs.programLimits.push_back({controller, duration, name});
+    inputs.usedLinks = usedLinks;
+    for (const auto &[id, fixed, bandwidth, feedback, uncertainty, slots,
+                     slotBytes, perController, name] : links)
+      inputs.links.push_back({id, fixed, bandwidth, feedback, uncertainty,
+                              slots, slotBytes, perController, name});
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    changed();
+    __atomic_store_n(&saysCouplingLines_, -1, __ATOMIC_RELAXED);
+    cudaq_pulse::applyControlSystemAttributes(*module_, inputs);
+  }
+
   std::vector<std::string> param_names() {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     std::vector<std::string> names;
@@ -11315,6 +11356,13 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "Merge an MLIR dictionary attribute into the module attributes, "
            "then another unless it is empty",
            nb::arg("dictionary"), nb::arg("then") = "")
+      .def("set_control_system_attributes",
+           &PulseModule::set_control_system_attributes,
+           nb::call_guard<nb::gil_scoped_release>(),
+           "Apply controller, line, link and program limit facts",
+           nb::arg("clock_ghz"), nb::arg("max_duration_cycles"),
+           nb::arg("lines"), nb::arg("controllers"), nb::arg("program_limits"),
+           nb::arg("used_links"), nb::arg("links"))
       .def("param_names", &PulseModule::param_names,
            nb::call_guard<nb::gil_scoped_release>(), "Get parameter names")
       .def(

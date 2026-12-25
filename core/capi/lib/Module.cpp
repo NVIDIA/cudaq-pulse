@@ -6,6 +6,7 @@
 
 #include "Contexts.h"
 #include "Handle.h"
+#include "Loader.h"
 #include "Lowering.h"
 #include "Module.h"
 #include "Packed.h"
@@ -13,7 +14,9 @@
 #include "Schedule.h"
 #include "Status.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
+#include "cudaq-pulse/Transforms/Passes.h"
 #include "llvm/ADT/SmallVector.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Builders.h"
 
 #include <algorithm>
@@ -67,6 +70,54 @@ void giveBuffer(const std::string &text, cqp_buffer &result) {
   std::memcpy(data.get(), text.data(), text.size());
   data[text.size()] = '\0';
   result = {data.release(), text.size()};
+}
+
+cqp_module derivedModule(cqp_module_s &source,
+                         mlir::OwningOpRef<mlir::ModuleOp> module) {
+  DecodedModule decoded;
+  decoded.module = std::move(module);
+  decoded.runTime = source.decoded.runTime;
+  decoded.loops = source.decoded.loops;
+  decoded.kernelCalls = source.decoded.kernelCalls;
+  auto result =
+      std::make_unique<cqp_module_s>(source.context, std::move(decoded));
+  result->readBytes = source.readBytes;
+  result->pendingDefinitions = source.pendingDefinitions;
+  result->rewrites = source.rewrites;
+  result->rewritePatterns = source.rewritePatterns;
+  return result.release();
+}
+
+void scheduleDefinitions(cqp_module_s &handle,
+                         const cqp_schedule_options &options) {
+  const auto &pending = handle.pendingDefinitions;
+  if (!pending)
+    throw Unsupported("definition calls require their resolved native callees");
+  auto candidate =
+      mlir::OwningOpRef<mlir::ModuleOp>(handle.decoded.module->clone());
+  if (resolveDefinitionsIn(*candidate, pending->definitions, "main",
+                           pending->lines))
+    loader::retimeCalls(*candidate);
+  if (auto main = candidate->lookupSymbol<mlir::func::FuncOp>("main"))
+    main->setAttr("pulse.loaded_entry",
+                  mlir::StringAttr::get(handle.context.get(), "main"));
+  auto limits = (*candidate)->removeAttr("pulse.program_limits");
+  scheduleModuleCalls(*candidate, options.policy, options.max_drives,
+                      options.max_readouts, options.readout_latency,
+                      options.switch_penalty);
+  loader::writeCalls(handle.context.get(), *candidate);
+  pulse::markFrameUpdates(*candidate);
+  mlir::PassManager verify(handle.context.get());
+  verify.addPass(pulse::createPulseVerifyPass());
+  runPipelineVerifyingOnce(verify, *candidate, "pulse verification failed",
+                           false);
+  if (limits) {
+    (*candidate)->setAttr("pulse.program_limits", limits);
+    checkProgramLimits(*candidate, options.readout_latency);
+  }
+  handle.decoded.module = std::move(candidate);
+  handle.decoded.kernelCalls = false;
+  handle.pendingDefinitions.reset();
 }
 } // namespace
 
@@ -251,9 +302,10 @@ cqp_status cqp_module_schedule(cqp_module module,
     require(opts.policy, "policy");
     std::lock_guard guard(handle.mutex);
     auto ir = *handle.decoded.module;
-    if (handle.decoded.kernelCalls)
-      throw Unsupported(
-          "definition calls require their resolved native callees");
+    if (handle.decoded.kernelCalls) {
+      scheduleDefinitions(handle, opts);
+      return;
+    }
     auto settings = schedulePipelineOptions(
         ir, opts.policy, opts.max_drives, opts.max_readouts,
         opts.readout_latency, opts.switch_penalty, true);
@@ -300,18 +352,26 @@ cqp_status cqp_module_bind(cqp_module module, const double *values,
     auto &handle = require(module, "module");
     auto span = inputSpan(values, count, "values");
     std::lock_guard guard(handle.mutex);
-    DecodedModule bound;
-    bound.module =
-        bindModuleValues(*handle.decoded.module, {span.data(), span.size()});
-    bound.runTime = handle.decoded.runTime;
-    bound.loops = handle.decoded.loops;
-    bound.kernelCalls = handle.decoded.kernelCalls;
-    auto resultHandle =
-        std::make_unique<cqp_module_s>(handle.context, std::move(bound));
-    resultHandle->readBytes = handle.readBytes;
-    resultHandle->rewrites = handle.rewrites;
-    resultHandle->rewritePatterns = handle.rewritePatterns;
-    result = resultHandle.release();
+    result =
+        derivedModule(handle, bindModuleValues(*handle.decoded.module,
+                                               {span.data(), span.size()}));
+  });
+}
+
+cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,
+                                 cqp_span_i64 integers, cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    const auto real = inputSpan(floats.data, floats.size, "floating values");
+    const auto integer =
+        inputSpan(integers.data, integers.size, "integer values");
+    std::lock_guard guard(handle.mutex);
+    result = derivedModule(
+        handle, specializeNumericArguments(*handle.decoded.module,
+                                           {real.data(), real.size()},
+                                           {integer.data(), integer.size()}));
   });
 }
 

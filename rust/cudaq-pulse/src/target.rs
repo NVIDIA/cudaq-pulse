@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{Number, Value};
 
 use crate::gates::{Gate, GateCalibration};
+use crate::module::ControlAttributes;
 
 const FORMAT: &str = "cudaq-pulse.target/1";
 
@@ -143,6 +144,14 @@ struct GateCalibrationRow {
 }
 
 #[derive(Deserialize)]
+struct WireControlSystem {
+    #[serde(flatten)]
+    schedule: ScheduleSettings,
+    #[serde(default)]
+    native: ControlAttributes,
+}
+
+#[derive(Deserialize)]
 struct WireTarget {
     carrier_count: usize,
     carrier_ids: Vec<i64>,
@@ -154,7 +163,7 @@ struct WireTarget {
     readout_frequencies_hz: Vec<Option<f64>>,
     line_tones: Vec<ToneRow>,
     line_grids: Vec<GridRow>,
-    control_system: ScheduleSettings,
+    control_system: WireControlSystem,
     calibration_definitions: BTreeMap<String, String>,
     #[serde(default)]
     gate_calibrations: Vec<GateCalibrationRow>,
@@ -179,6 +188,7 @@ pub struct Target {
     tones: BTreeMap<(i64, bool), LineTones>,
     grids: BTreeMap<(i64, LineRole), LineGrid>,
     schedule: ScheduleSettings,
+    native_control: ControlAttributes,
     calibration_definitions: BTreeMap<String, String>,
     gate_calibrations: BTreeMap<(i64, Gate, [i64; 2]), GateCalibration>,
 }
@@ -258,7 +268,7 @@ impl Target {
                 )));
             }
         }
-        let schedule = wire.control_system;
+        let WireControlSystem { schedule, native } = wire.control_system;
         if schedule.drive_lanes <= 0
             || schedule.readout_lanes <= 0
             || schedule.readout_latency_cycles < 0
@@ -282,6 +292,7 @@ impl Target {
             tones,
             grids,
             schedule,
+            native_control: native,
             calibration_definitions: wire.calibration_definitions,
             gate_calibrations,
         })
@@ -347,6 +358,10 @@ impl Target {
     /// Scheduling defaults read from the control system.
     pub fn schedule_settings(&self) -> ScheduleSettings {
         self.schedule
+    }
+
+    pub(crate) fn native_control(&self) -> &ControlAttributes {
+        &self.native_control
     }
 
     /// Pulse MLIR text of each named calibration definition.

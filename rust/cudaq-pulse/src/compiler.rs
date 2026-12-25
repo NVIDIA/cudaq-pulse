@@ -1,0 +1,378 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{
+    collections::VecDeque,
+    fmt,
+    panic::Location,
+    sync::{Arc, Mutex},
+};
+
+use crate::{
+    BuildInputs, Error, EventTable, IrLevel, Kernel, Module, NumericType, PackedParameter,
+    ParameterInfo, ScheduleOptions,
+};
+
+/// The native scheduling policy used to place the program's operations.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Schedule {
+    Asap,
+    #[default]
+    Alap,
+    Rcp,
+    AlapRcp,
+}
+
+impl Schedule {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Asap => "asap",
+            Self::Alap => "alap",
+            Self::Rcp => "rcp",
+            Self::AlapRcp => "alap_rcp",
+        }
+    }
+}
+
+/// A pass in the Pulse optimization pipeline.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Pass {
+    Verify,
+    FoldConstants,
+    RemoveUnused,
+    MergeWaits,
+    SimplifyControlFlow,
+    FoldPhases,
+    FusePulses,
+    HoistLoopInvariants,
+}
+
+impl Pass {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Verify => "pulse-verify",
+            Self::FoldConstants => "pulse-fold-constants",
+            Self::RemoveUnused => "pulse-remove-unused",
+            Self::MergeWaits => "pulse-merge-waits",
+            Self::SimplifyControlFlow => "pulse-simplify-control-flow",
+            Self::FoldPhases => "pulse-fold-phases",
+            Self::FusePulses => "pulse-fuse-pulses",
+            Self::HoistLoopInvariants => "pulse-hoist-loop-invariants",
+        }
+    }
+}
+
+pub const DEFAULT_PASSES: &[Pass] = &[
+    Pass::Verify,
+    Pass::FoldConstants,
+    Pass::RemoveUnused,
+    Pass::FoldPhases,
+    Pass::FusePulses,
+];
+
+/// Scheduling and optimization for a Rust kernel's compile target.
+#[derive(Clone, Copy, Debug)]
+pub struct CompileOptions<'a> {
+    pub schedule: Schedule,
+    pub passes: &'a [Pass],
+    /// Select kinds to hold for the controller when the target can evaluate them.
+    pub runtime_selects: &'a [&'a str],
+    /// Whether to check the attached program limits after scheduling.
+    pub check_program_limits: bool,
+}
+
+impl Default for CompileOptions<'_> {
+    fn default() -> Self {
+        Self {
+            schedule: Schedule::default(),
+            passes: DEFAULT_PASSES,
+            runtime_selects: &["amplitude", "phase", "frequency"],
+            check_program_limits: true,
+        }
+    }
+}
+
+/// Numeric arguments supplied in the kernel's parameter order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Argument {
+    Float(f64),
+    Integer(i64),
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum CompileError {
+    Native {
+        error: Error,
+        location: Option<&'static Location<'static>>,
+    },
+    ArgumentCount {
+        expected: usize,
+        found: usize,
+    },
+    ArgumentType {
+        name: String,
+        expected: NumericType,
+    },
+}
+
+impl fmt::Display for CompileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native {
+                error,
+                location: Some(location),
+            } => write!(f, "{location}: {error}"),
+            Self::Native {
+                error,
+                location: None,
+            } => error.fmt(f),
+            Self::ArgumentCount { expected, found } => {
+                write!(f, "kernel needs {expected} arguments, received {found}")
+            }
+            Self::ArgumentType { name, expected } => {
+                write!(f, "kernel argument {name:?} needs {}", expected.name())
+            }
+        }
+    }
+}
+
+impl std::error::Error for CompileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Native { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<Error> for CompileError {
+    fn from(error: Error) -> Self {
+        Self::Native {
+            error,
+            location: None,
+        }
+    }
+}
+
+/// Counts for the recorded kernel before native passes run.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompileMetrics {
+    pub op_count: usize,
+    pub parameter_count: usize,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum ArgumentKey {
+    Float(u64),
+    Integer(i64),
+}
+
+type CachedCall = (Vec<ArgumentKey>, Arc<Module>);
+const CACHE_SIZE: usize = 8;
+
+/// An owned native module with concrete arguments and scheduling applied.
+#[derive(Clone, Debug)]
+pub struct Scheduled {
+    module: Arc<Module>,
+    metrics: CompileMetrics,
+}
+
+impl Scheduled {
+    pub fn mlir(&self, level: IrLevel) -> Result<String, Error> {
+        self.module.print(level)
+    }
+
+    pub fn events(&self, inline_limit: i64) -> Result<EventTable, Error> {
+        self.module.events(inline_limit)
+    }
+
+    pub fn serialize(&self) -> Result<Vec<u8>, Error> {
+        self.module.serialize()
+    }
+
+    /// Check this program against a controller's hardware limits.
+    pub fn check_limits(
+        &self,
+        limits: &crate::ControllerLimits<'_>,
+    ) -> Result<crate::ControllerLimitReport, Error> {
+        self.module.check_controller(limits)
+    }
+
+    pub const fn metrics(&self) -> CompileMetrics {
+        self.metrics
+    }
+}
+
+/// The native module before numeric specialization and its recently lowered calls.
+#[derive(Debug)]
+pub struct CompiledKernel {
+    source: Arc<Module>,
+    schedule: ScheduleOptions<'static>,
+    passes: Vec<&'static str>,
+    parameters: Vec<ParameterInfo>,
+    metrics: CompileMetrics,
+    check_program_limits: bool,
+    calls: Mutex<VecDeque<CachedCall>>,
+}
+
+fn optimize_and_schedule(
+    module: &Module,
+    passes: &[&str],
+    schedule: &ScheduleOptions<'_>,
+    checks: bool,
+) -> Result<(), Error> {
+    if !passes.is_empty() {
+        module.run_passes(passes)?;
+    }
+    module.schedule(schedule)?;
+    if checks {
+        module.check_program_limits(schedule.readout_latency)?;
+    }
+    Ok(())
+}
+
+/// Decode a recorded Rust kernel and configure the shared compiler.
+pub fn compile(
+    kernel: &Kernel<'_>,
+    options: &CompileOptions<'_>,
+) -> Result<CompiledKernel, CompileError> {
+    let parameters = kernel
+        .parameters()
+        .iter()
+        .map(|param| PackedParameter {
+            name: &param.name,
+            ty: param.dtype.name(),
+        })
+        .collect::<Vec<_>>();
+    let inputs = BuildInputs {
+        name: Some(&kernel.name),
+        parameters: &parameters,
+        slot_count: kernel.slot_count,
+        allow_definition_calls: kernel.has_definition_calls,
+        ..BuildInputs::for_target(kernel.target, kernel.qudit_count)
+    };
+    let module = Module::from_packed(kernel.packed_words(), &inputs).map_err(|error| {
+        let location = match &error {
+            Error::Native(error) => error.packed_word.and_then(|word| kernel.source_at(word)),
+            _ => None,
+        };
+        CompileError::Native { error, location }
+    })?;
+    module.apply_target(
+        kernel.target,
+        kernel.max_duration_cycles,
+        &kernel.used_links,
+    )?;
+    if kernel.has_definition_calls {
+        module.resolve_definitions(&crate::ReadOptions {
+            definitions: Some(kernel.target.calibration_definitions()),
+            ..crate::ReadOptions::default()
+        })?;
+    }
+    if kernel.has_selects {
+        module.lower_selects(options.runtime_selects)?;
+    }
+
+    let schedule = ScheduleOptions {
+        policy: options.schedule.as_str(),
+        ..ScheduleOptions::for_target(kernel.target)
+    };
+    let passes = options
+        .passes
+        .iter()
+        .map(|pass| pass.as_str())
+        .collect::<Vec<_>>();
+    if parameters.is_empty() {
+        optimize_and_schedule(&module, &passes, &schedule, options.check_program_limits)?;
+    }
+    let metrics = CompileMetrics {
+        op_count: kernel.op_count,
+        parameter_count: parameters.len(),
+    };
+    Ok(CompiledKernel {
+        source: Arc::new(module),
+        schedule,
+        passes,
+        parameters: kernel.parameters().to_vec(),
+        metrics,
+        check_program_limits: options.check_program_limits,
+        calls: Mutex::new(VecDeque::new()),
+    })
+}
+
+impl CompiledKernel {
+    pub fn parameters(&self) -> &[ParameterInfo] {
+        &self.parameters
+    }
+
+    pub const fn metrics(&self) -> CompileMetrics {
+        self.metrics
+    }
+
+    /// Print the generic Pulse IR before binding numeric arguments.
+    pub fn mlir(&self) -> Result<String, Error> {
+        self.source.print(IrLevel::Pulse)
+    }
+
+    /// Bind and schedule a call. A repeated call reuses its native module.
+    pub fn lower(&self, arguments: &[Argument]) -> Result<Scheduled, CompileError> {
+        if arguments.len() != self.parameters.len() {
+            return Err(CompileError::ArgumentCount {
+                expected: self.parameters.len(),
+                found: arguments.len(),
+            });
+        }
+        if arguments.is_empty() {
+            return Ok(Scheduled {
+                module: Arc::clone(&self.source),
+                metrics: self.metrics,
+            });
+        }
+
+        let mut key = Vec::with_capacity(arguments.len());
+        let mut floats = Vec::new();
+        let mut integers = Vec::new();
+        for (argument, param) in arguments.iter().zip(&self.parameters) {
+            match (*argument, param.dtype) {
+                (Argument::Float(value), NumericType::F64) if !value.is_nan() => {
+                    floats.push(value);
+                    key.push(ArgumentKey::Float(value.to_bits()));
+                }
+                (Argument::Integer(value), NumericType::I64) => {
+                    integers.push(value);
+                    key.push(ArgumentKey::Integer(value));
+                }
+                _ => {
+                    return Err(CompileError::ArgumentType {
+                        name: param.name.to_string(),
+                        expected: param.dtype,
+                    });
+                }
+            }
+        }
+
+        let mut calls = self
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let module = if let Some(index) = calls.iter().position(|(cached, _)| cached == &key) {
+            calls.remove(index).expect("cached index in range").1
+        } else {
+            let specialized = self.source.specialize(&floats, &integers)?;
+            optimize_and_schedule(
+                &specialized,
+                &self.passes,
+                &self.schedule,
+                self.check_program_limits,
+            )?;
+            Arc::new(specialized)
+        };
+        calls.push_front((key, Arc::clone(&module)));
+        calls.truncate(CACHE_SIZE);
+        Ok(Scheduled {
+            module,
+            metrics: self.metrics,
+        })
+    }
+}

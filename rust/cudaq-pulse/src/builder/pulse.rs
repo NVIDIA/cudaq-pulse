@@ -13,6 +13,7 @@ use crate::{LineRole, packed_schema as packed, units::Time};
 const MAX_CUSTOM_SAMPLES: usize = packed::EXTENDED_PAYLOAD - 3;
 
 impl KernelBuilder<'_> {
+    #[track_caller]
     pub fn gaussian(
         &mut self,
         duration: impl Into<Duration>,
@@ -28,6 +29,7 @@ impl KernelBuilder<'_> {
         )
     }
 
+    #[track_caller]
     pub fn square(
         &mut self,
         duration: impl Into<Duration>,
@@ -36,6 +38,7 @@ impl KernelBuilder<'_> {
         self.square_complex(duration, amplitude, 0.0)
     }
 
+    #[track_caller]
     pub fn square_complex(
         &mut self,
         duration: impl Into<Duration>,
@@ -54,6 +57,7 @@ impl KernelBuilder<'_> {
         Ok(waveform)
     }
 
+    #[track_caller]
     pub fn drag(
         &mut self,
         duration: impl Into<Duration>,
@@ -74,6 +78,7 @@ impl KernelBuilder<'_> {
         Ok(waveform)
     }
 
+    #[track_caller]
     pub fn cosine(
         &mut self,
         duration: impl Into<Duration>,
@@ -87,6 +92,7 @@ impl KernelBuilder<'_> {
         )
     }
 
+    #[track_caller]
     pub fn tanh_ramp(
         &mut self,
         duration: impl Into<Duration>,
@@ -102,6 +108,7 @@ impl KernelBuilder<'_> {
         )
     }
 
+    #[track_caller]
     pub fn gaussian_square(
         &mut self,
         duration: impl Into<Duration>,
@@ -125,6 +132,7 @@ impl KernelBuilder<'_> {
         )
     }
 
+    #[track_caller]
     pub fn custom(
         &mut self,
         duration: impl Into<Duration>,
@@ -143,6 +151,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Reference a custom envelope defined by a symbol in the compiled module.
+    #[track_caller]
     pub fn named_custom(
         &mut self,
         duration: impl Into<Duration>,
@@ -166,6 +175,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn select_waveform(
         &mut self,
         condition: impl Into<Condition>,
@@ -187,11 +197,13 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn custom_samples(&mut self, samples: &[f64]) -> BuildResult<Waveform> {
         self.custom_samples_at_rate(samples, None)
     }
 
     /// Encode samples with an explicit sample-to-cycle ratio when present.
+    #[track_caller]
     pub fn custom_samples_at_rate(
         &mut self,
         samples: &[f64],
@@ -234,22 +246,28 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn wf_add(&mut self, lhs: Waveform, rhs: Waveform) -> BuildResult<Waveform> {
         self.combine_waveforms(packed::write_wf_add, lhs, rhs)
     }
+    #[track_caller]
     pub fn wf_sub(&mut self, lhs: Waveform, rhs: Waveform) -> BuildResult<Waveform> {
         self.combine_waveforms(packed::write_wf_sub, lhs, rhs)
     }
+    #[track_caller]
     pub fn wf_mul(&mut self, lhs: Waveform, rhs: Waveform) -> BuildResult<Waveform> {
         self.combine_waveforms(packed::write_wf_mul, lhs, rhs)
     }
+    #[track_caller]
     pub fn wf_neg(&mut self, waveform: Waveform) -> BuildResult<Waveform> {
         self.unary_waveform(packed::write_wf_neg, waveform)
     }
+    #[track_caller]
     pub fn derivative(&mut self, waveform: Waveform) -> BuildResult<Waveform> {
         self.unary_waveform(packed::write_wf_derivative, waveform)
     }
 
+    #[track_caller]
     pub fn wf_scale(
         &mut self,
         waveform: Waveform,
@@ -265,6 +283,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn wf_scale_complex(
         &mut self,
         waveform: Waveform,
@@ -287,11 +306,13 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn drive(&mut self, line: &mut DriveLine, waveform: Waveform) -> BuildResult<()> {
         let tone = line.tone();
         self.drive_with_tone(line, waveform, tone)
     }
 
+    #[track_caller]
     pub fn drive_with_tone(
         &mut self,
         line: &mut DriveLine,
@@ -320,6 +341,7 @@ impl KernelBuilder<'_> {
         Ok(())
     }
 
+    #[track_caller]
     pub fn readout(
         &mut self,
         line: &mut ReadoutLine,
@@ -329,6 +351,7 @@ impl KernelBuilder<'_> {
         self.readout_with_tone(line, waveform, tone)
     }
 
+    #[track_caller]
     pub fn readout_with_tone(
         &mut self,
         line: &mut ReadoutLine,
@@ -339,12 +362,14 @@ impl KernelBuilder<'_> {
             .map(Measurement)
     }
 
+    #[track_caller]
     pub fn probe(&mut self, line: &mut ReadoutLine, waveform: Waveform) -> BuildResult<Probe> {
         let tone = line.tone();
         self.measure_on_line(packed::write_probe, line.0, waveform, tone)
             .map(Probe)
     }
 
+    #[track_caller]
     pub fn acquire(
         &mut self,
         probe: Probe,
@@ -374,6 +399,7 @@ impl KernelBuilder<'_> {
         Ok(Measurement(self.value(result)))
     }
 
+    #[track_caller]
     pub fn wait<'line>(
         &mut self,
         line: impl Into<Line<'line>>,
@@ -394,6 +420,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Record a wait that rounds a floating-point expression at run time.
+    #[track_caller]
     pub fn variable_wait<'line>(
         &mut self,
         line: impl Into<Line<'line>>,
@@ -425,6 +452,7 @@ impl KernelBuilder<'_> {
         Ok(())
     }
 
+    #[track_caller]
     pub fn sync(&mut self, lines: &mut [Line<'_>]) -> BuildResult<()> {
         if lines.is_empty() {
             return Err(BuildError::InvalidInput("sync needs at least one line"));
@@ -453,6 +481,7 @@ impl KernelBuilder<'_> {
 
     /// Number the preceding timeline operation while recording an idle-replacement trace.
     /// A negative number identifies an operation inserted into an idle window.
+    #[track_caller]
     pub fn record_site(&mut self, number: i32) -> BuildResult<()> {
         self.ready()?;
         let kind = match self.last_opcode {
@@ -477,6 +506,7 @@ impl KernelBuilder<'_> {
 
     /// Record an expectation of a named operator. Evaluation is performed by
     /// the simulation runtime.
+    #[track_caller]
     pub fn expectation(&mut self, qudits: &[Qudit], operator: &str) -> BuildResult<usize> {
         if self.scopes.len() != 1 || qudits.is_empty() {
             return Err(BuildError::InvalidInput(
@@ -532,15 +562,19 @@ impl KernelBuilder<'_> {
         Ok(number)
     }
 
+    #[track_caller]
     pub fn shift_phase(&mut self, tone: Tone, radians: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_shift_phase, tone, radians.into())
     }
+    #[track_caller]
     pub fn set_phase(&mut self, tone: Tone, radians: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_set_phase, tone, radians.into())
     }
+    #[track_caller]
     pub fn shift_frequency(&mut self, tone: Tone, hertz: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_shift_freq, tone, hertz.into())
     }
+    #[track_caller]
     pub fn set_frequency(&mut self, tone: Tone, hertz: impl Into<Expr>) -> BuildResult<()> {
         self.update_tone(packed::write_set_freq, tone, hertz.into())
     }
@@ -568,6 +602,7 @@ impl KernelBuilder<'_> {
         }
     }
 
+    #[track_caller]
     fn waveform(
         &mut self,
         writer: Writer,
@@ -594,6 +629,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     fn combine_waveforms(
         &mut self,
         writer: Writer,
@@ -620,6 +656,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     fn unary_waveform(&mut self, writer: Writer, waveform: Waveform) -> BuildResult<Waveform> {
         let source = self.value_id(waveform.value)?;
         let result = self.reserve(1)?;
@@ -630,6 +667,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     fn measure_on_line(
         &mut self,
         writer: Writer,
@@ -651,6 +689,7 @@ impl KernelBuilder<'_> {
         Ok(self.value(result + 2))
     }
 
+    #[track_caller]
     fn update_tone(&mut self, writer: Writer, tone: Tone, value: Expr) -> BuildResult<()> {
         let source = self.tone_id(tone)?;
         value.literal_float()?;

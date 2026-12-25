@@ -8,6 +8,7 @@ add_library(cudaq_pulse_c SHARED
   lib/Load.cpp
   lib/Module.cpp
   lib/Status.cpp
+  lib/Target.cpp
   lib/Version.cpp
   lib/Walk.cpp
   "${CUDAQ_PULSE_BUILD_STAMP}")

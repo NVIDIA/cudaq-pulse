@@ -3,9 +3,11 @@
 _cqp_abi_version
 _cqp_buffer_free
 _cqp_build_stamp
+_cqp_check_calibration_definition
 _cqp_classical_schema_build
 _cqp_context_acquire
 _cqp_context_release
+_cqp_control_system_attributes
 _cqp_dispatch_key
 _cqp_error_code_name
 _cqp_last_error
@@ -23,11 +25,13 @@ _cqp_module_load_function
 _cqp_module_lower_selects
 _cqp_module_print
 _cqp_module_read
+_cqp_module_resolve_definitions
 _cqp_module_run_passes
 _cqp_module_schedule
 _cqp_module_segments
 _cqp_module_serialize
 _cqp_module_set_attributes
+_cqp_module_specialize
 _cqp_module_timing
 _cqp_wire_decode_request
 _cqp_wire_decode_response

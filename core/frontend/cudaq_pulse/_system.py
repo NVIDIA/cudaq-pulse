@@ -2708,10 +2708,10 @@ class ControlSystem:
                         "clock_skew_cycles of either"
                     )
 
-    def _links_attribute(
+    def _link_facts(
         self, machine: _MachineModel, used: Sequence[int], program_ghz: float
-    ) -> str:
-        """``machine.links_attribute(used)`` on this system: each link that
+    ) -> list[tuple[int, Link, float, str | None]]:
+        """Facts for the used classical links. Each link that
         joins controllers carries the start uncertainty between the two of
         them known least well, in ns, which the budget of a call whose sender
         and taker the scheduler cannot tell adds. A per-controller link joins
@@ -2723,7 +2723,7 @@ class ControlSystem:
         for link_id in sorted(set(used)):
             link = machine.link(link_id)
             if link.per_controller:
-                entry = link.attribute(0.0, machine.link_name(link_id))
+                entries.append((link_id, link, 0.0, machine.link_name(link_id)))
             else:
                 reached = link.controllers
                 indices = (
@@ -2735,9 +2735,17 @@ class ControlSystem:
                 uncertainty = 0.0
                 if len(worst) > 1 and worst[0] + worst[1]:
                     uncertainty = float((worst[0] + worst[1]) / Fraction(program_ghz))
-                entry = link.attribute(uncertainty)
-            entries.append(f'"{link_id}" = {entry}')
-        return f"{{classical.links = {{{', '.join(entries)}}}}}"
+                entries.append((link_id, link, uncertainty, None))
+        return entries
+
+    def _links_attribute(
+        self, machine: _MachineModel, used: Sequence[int], program_ghz: float
+    ) -> str:
+        entries = ", ".join(
+            f'"{index}" = {link.attribute(uncertainty, name)}'
+            for index, link, uncertainty, name in self._link_facts(machine, used, program_ghz)
+        )
+        return f"{{classical.links = {{{entries}}}}}"
 
     def _forwarding(
         self,

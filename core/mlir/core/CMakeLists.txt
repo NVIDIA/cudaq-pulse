@@ -6,6 +6,7 @@ add_library(CudaqPulseCore STATIC
   CalibrationDefinitionsCore.cpp
   ContextDialects.cpp
   Contexts.cpp
+  ControlSystemAttributes.cpp
   ControllerDetail.cpp
   ControllerDetailCoupled.cpp
   DetectorLeases.cpp

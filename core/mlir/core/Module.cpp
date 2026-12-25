@@ -16,6 +16,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Transforms/Passes.h"
 
 #include "cudaq-pulse/Dialect/Pulse/PulseDialect.h.inc"
 #include "cudaq-pulse/Dialect/Pulse/PulseEnums.h.inc"
@@ -161,6 +162,48 @@ bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
   }
   dropModuleArguments(funcOp);
   return owning;
+}
+
+mlir::OwningOpRef<mlir::ModuleOp>
+specializeNumericArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
+                           llvm::ArrayRef<int64_t> integers) {
+  auto copy = mlir::OwningOpRef<mlir::ModuleOp>(module.clone());
+  auto main = copy->lookupSymbol<mlir::func::FuncOp>("main");
+  if (!main || main.isExternal())
+    throw std::invalid_argument("specialize: expected a main function body");
+
+  auto &entry = main.getBody().front();
+  mlir::OpBuilder builder(module.getContext());
+  builder.setInsertionPointToStart(&entry);
+  size_t floatIndex = 0;
+  size_t integerIndex = 0;
+  for (auto argument : entry.getArguments()) {
+    mlir::Value constant;
+    if (argument.getType().isF64() && floatIndex < floats.size()) {
+      constant = mlir::arith::ConstantFloatOp::create(
+          builder, main.getLoc(), builder.getF64Type(),
+          llvm::APFloat(floats[floatIndex++]));
+    } else if (argument.getType().isInteger(64) &&
+               integerIndex < integers.size()) {
+      constant = mlir::arith::ConstantIntOp::create(
+          builder, main.getLoc(), integers[integerIndex++], 64);
+    } else {
+      throw std::invalid_argument(
+          "specialize: missing or unsupported argument");
+    }
+    argument.replaceAllUsesWith(constant);
+  }
+  if (floatIndex != floats.size() || integerIndex != integers.size())
+    throw std::invalid_argument("specialize: too many arguments");
+
+  if (mlir::failed(
+          main.eraseArguments(llvm::BitVector(entry.getNumArguments(), true))))
+    throw std::runtime_error("specialize: could not remove bound arguments");
+  mlir::PassManager canonicalizer(module.getContext());
+  canonicalizer.addPass(mlir::createCanonicalizerPass());
+  runPipelineVerifyingOnce(canonicalizer, *copy,
+                           "specialize: canonicalization failed");
+  return copy;
 }
 
 } // namespace cudaq_pulse

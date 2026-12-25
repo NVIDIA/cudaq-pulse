@@ -11,6 +11,7 @@
 #include "Status.h"
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -278,6 +279,26 @@ cqp_status cqp_module_read(const void *data, size_t byte_count,
   });
 }
 
+cqp_status cqp_module_resolve_definitions(cqp_module module,
+                                          const cqp_read_options *options) {
+  return capi::protect([&] {
+    auto &handle = getSource(module);
+    if (!options)
+      throw std::invalid_argument("definition options must be provided");
+    auto reading = readingOptions(options);
+    if (!reading.entry.empty() && reading.entry != "main")
+      throw std::invalid_argument("a packed module's entry is main");
+    auto pending =
+        std::make_shared<cqp_pending_definitions>(cqp_pending_definitions{
+            std::move(reading.definitions), std::move(reading.lines)});
+    std::lock_guard guard(handle.mutex);
+    if (!handle.decoded.kernelCalls)
+      throw std::invalid_argument(
+          "the module has no unresolved definition calls");
+    handle.pendingDefinitions = std::move(pending);
+  });
+}
+
 cqp_status cqp_module_load_function(cqp_module source,
                                     const cqp_load_options *options,
                                     cqp_module *out, cqp_buffer *bytecode) {
@@ -316,6 +337,25 @@ cqp_status cqp_module_load_function(cqp_module source,
       *out = loaded.release();
     if (bytecode)
       *bytecode = {owned.release(), bytes.size()};
+  });
+}
+
+cqp_status
+cqp_check_calibration_definition(const cqp_load_definition *definition,
+                                 double clock_ghz) {
+  return capi::protect([&] {
+    if (!definition)
+      throw std::invalid_argument("calibration definition must be provided");
+    if (!std::isfinite(clock_ghz) || clock_ghz <= 0)
+      throw std::invalid_argument(
+          "calibration clock must be finite and positive");
+    auto name = text(definition->name, "definition name");
+    auto source = text(definition->module, "definition module");
+    auto checked =
+        definitions::check({{std::move(name), std::move(source)}}, clock_ghz);
+    const auto &why = checked.begin()->second;
+    if (!why.empty())
+      throw std::invalid_argument(why);
   });
 }
 

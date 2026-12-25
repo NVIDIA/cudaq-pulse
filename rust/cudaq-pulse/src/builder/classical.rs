@@ -270,11 +270,13 @@ pub enum Comparison {
 }
 
 impl KernelBuilder<'_> {
+    #[track_caller]
     pub fn declare_classical(&mut self, function: &ClassicalFunction) -> BuildResult<()> {
         let (_, payload) = self.classical_declaration(function)?;
         self.record_classical_function(function, payload)
     }
 
+    #[track_caller]
     pub fn submit_classical(
         &mut self,
         function: &ClassicalFunction,
@@ -331,6 +333,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn wait_classical(
         &mut self,
         call: &mut ClassicalCall,
@@ -411,6 +414,7 @@ impl KernelBuilder<'_> {
         Ok(reply)
     }
 
+    #[track_caller]
     pub fn compare_classical(
         &mut self,
         comparison: Comparison,
@@ -423,6 +427,7 @@ impl KernelBuilder<'_> {
         self.classical_compare(comparison as i64, dtype == NumericType::F64, lhs, rhs)
     }
 
+    #[track_caller]
     fn classical_compare(
         &mut self,
         op: i64,
@@ -463,6 +468,7 @@ impl KernelBuilder<'_> {
         Ok((index, Some(function.declaration(index)?)))
     }
 
+    #[track_caller]
     fn record_classical_function(
         &mut self,
         function: &ClassicalFunction,

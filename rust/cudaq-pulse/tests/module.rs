@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use cudaq_pulse::{BuildInputs, Context, Error, IrLevel, Module};
+use cudaq_pulse::{BuildInputs, Context, Error, IrLevel, Module, ReadOptions};
 use cudaq_pulse_sys as sys;
 use serde_json::Value;
 
@@ -53,6 +53,12 @@ fn module_outlives_the_context_and_prints_python_reference_ir() {
     assert_eq!(
         module.print(IrLevel::Pulse).unwrap(),
         reference["mlir"]["optimized"]["text"].as_str().unwrap()
+    );
+    let bytecode = module.serialize().unwrap();
+    let read = Module::read(&bytecode, &ReadOptions::default()).unwrap();
+    assert_eq!(
+        read.print(IrLevel::Pulse).unwrap(),
+        module.print(IrLevel::Pulse).unwrap()
     );
 }
 

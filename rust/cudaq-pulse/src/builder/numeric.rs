@@ -272,6 +272,7 @@ impl KernelBuilder<'_> {
         self.parameters.values().map(|(info, _)| info)
     }
 
+    #[track_caller]
     pub(super) fn float_operand(
         &mut self,
         expression: &Expr,
@@ -285,6 +286,7 @@ impl KernelBuilder<'_> {
         self.numeric(expression, NumericType::F64)
     }
 
+    #[track_caller]
     pub(super) fn numeric(&mut self, expr: &Expr, expected: NumericType) -> BuildResult<i64> {
         let result = self.numeric_inner(expr, expected);
         if result.is_err() {
@@ -293,6 +295,7 @@ impl KernelBuilder<'_> {
         result
     }
 
+    #[track_caller]
     fn numeric_inner(&mut self, expr: &Expr, expected: NumericType) -> BuildResult<i64> {
         let key = (Arc::as_ptr(&expr.0) as usize, expected);
         if let Some((_, id)) = self.numeric_values.get(&key) {
@@ -410,17 +413,20 @@ impl KernelBuilder<'_> {
         Ok(result)
     }
 
+    #[track_caller]
     fn cache_numeric(&mut self, key: NumericKey, expr: &Expr, id: i64) {
         self.numeric_values.insert(key, (expr.clone(), id));
         self.numeric_order.push(key);
     }
 
+    #[track_caller]
     pub(super) fn forget_numeric(&mut self, from: usize) {
         for key in self.numeric_order.drain(from..) {
             self.numeric_values.remove(&key);
         }
     }
 
+    #[track_caller]
     fn numeric_cast(
         &mut self,
         id: i64,
@@ -439,6 +445,7 @@ impl KernelBuilder<'_> {
         Ok(result)
     }
 
+    #[track_caller]
     pub(super) fn select_id(&mut self, condition: i64, then: i64, other: i64) -> BuildResult<i64> {
         let result = self.reserve(1)?;
         self.emit(packed::write_select, &[result, condition, then, other], 0)?;

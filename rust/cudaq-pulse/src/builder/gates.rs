@@ -55,6 +55,7 @@ impl ReadoutLine {
 }
 
 impl KernelBuilder<'_> {
+    #[track_caller]
     pub fn drive_calibrated(
         &mut self,
         line: &mut DriveLine,
@@ -64,6 +65,7 @@ impl KernelBuilder<'_> {
         self.drive_calibrated_with_tone(line, calibration, tone)
     }
 
+    #[track_caller]
     pub fn drive_calibrated_with_tone(
         &mut self,
         line: &mut DriveLine,
@@ -88,6 +90,7 @@ impl KernelBuilder<'_> {
         }
     }
 
+    #[track_caller]
     pub fn readout_calibrated(
         &mut self,
         line: &mut ReadoutLine,
