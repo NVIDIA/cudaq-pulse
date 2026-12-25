@@ -3,8 +3,8 @@
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use cudaq_pulse_bench::{
-    Case, CompilationCase, ControllerExportCase, Prepared, PreparedCompilation,
-    PreparedControllerExport, PreparedSpecialization, SpecializationCase,
+    Case, CompilationCase, ControllerExportCase, Prepared, PreparedBytecodeLoad,
+    PreparedCompilation, PreparedControllerExport, PreparedSpecialization, SpecializationCase,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
@@ -58,6 +58,7 @@ library_benchmark_group!(name = specialization; benchmarks = specialize);
 #[bench::compile_tone_list(args = (CompilationCase::ToneList,))]
 #[bench::compile_drifting_nest(args = (CompilationCase::DriftingNest,))]
 #[bench::compile_surface_d5(args = (CompilationCase::SurfaceD5,))]
+#[bench::compile_arm_first_fetches(args = (CompilationCase::ArmFirstFetches,))]
 fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
     prepared.run();
     prepared
@@ -67,9 +68,20 @@ fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
 library_benchmark_group!(name = compilation; benchmarks = compile);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedBytecodeLoad::prepare)]
+#[bench::load_bytecode(args = ())]
+fn load(prepared: PreparedBytecodeLoad) -> PreparedBytecodeLoad {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = loading; benchmarks = load);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering, controller, specialization, compilation
+    library_benchmark_groups = lowering, controller, specialization, compilation, loading
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

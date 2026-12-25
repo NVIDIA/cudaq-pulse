@@ -10,10 +10,12 @@ use std::hint::black_box;
 
 mod compilation;
 mod controller;
+mod loading;
 mod specialization;
 
 pub use compilation::{CompilationCase, PreparedCompilation};
 pub use controller::{ControllerExportCase, PreparedControllerExport};
+pub use loading::PreparedBytecodeLoad;
 pub use specialization::{PreparedSpecialization, SpecializationCase};
 
 // Exported from benchmarks/perf_gate/cases.py's _DEVICE by cudaq_pulse._target.

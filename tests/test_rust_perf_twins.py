@@ -4,6 +4,7 @@
 
 import json
 from dataclasses import replace
+from inspect import getclosurevars
 from pathlib import Path
 from runpy import run_path
 
@@ -101,6 +102,7 @@ def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatc
         "compile_tone_list",
         "compile_drifting_nest",
         "compile_surface_d5",
+        "compile_arm_first_fetches",
     }
     original = PackedIRBuilder.get_buffer
     packed_sizes: list[int] = []
@@ -128,3 +130,19 @@ def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatc
         assert canonical(scheduled.export_to_controller(version=2)) == row["export"].encode()
         observed.add(case.name)
     assert observed == set(expected)
+
+
+def test_the_rust_bytecode_load_matches_the_python_performance_gate():
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    case = next(case for case in cases.CASES if case.name == "load_bytecode")
+    operation = case.setup()
+    bytecode = getclosurevars(operation).nonlocals["bytecode"]
+    expected = json.loads((FIXTURES / "loading.json").read_bytes())
+    assert (FIXTURES / "load_bytecode.mlirbc").read_bytes() == bytecode
+    program = operation(0)
+    assert case.reps == expected["repetitions"]
+    assert len(bytecode) == expected["input_bytes"]
+    assert program.metrics.op_count == expected["op_count"]
+    assert canonical(program.export_to_controller(version=2)) == expected["export"].encode()

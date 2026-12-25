@@ -19,6 +19,7 @@ pub enum CompilationCase {
     ToneList,
     DriftingNest,
     SurfaceD5,
+    ArmFirstFetches,
 }
 
 impl CompilationCase {
@@ -26,7 +27,12 @@ impl CompilationCase {
         match self {
             Self::FirstCompile | Self::SurfaceD5 => 1,
             Self::Bell | Self::CnotCr | Self::DdCpmg8 => 10,
-            Self::Qaoa4 | Self::Syndrome | Self::VqeHea | Self::ToneList | Self::DriftingNest => 5,
+            Self::Qaoa4
+            | Self::Syndrome
+            | Self::VqeHea
+            | Self::ToneList
+            | Self::DriftingNest
+            | Self::ArmFirstFetches => 5,
         }
     }
 }
@@ -62,6 +68,9 @@ impl PreparedCompilation {
             CompilationCase::ToneList => Kernel::new("listed", &self.target, tone_list),
             CompilationCase::DriftingNest => Kernel::new("nest", &self.target, drifting_nest),
             CompilationCase::SurfaceD5 => Kernel::new("round_", &self.target, surface_d5),
+            CompilationCase::ArmFirstFetches => {
+                Kernel::new("resets", &self.target, arm_first_fetches)
+            }
         }
         .expect("record the compilation benchmark")
     }
@@ -92,6 +101,24 @@ impl PreparedCompilation {
             black_box(self.run_one());
         }
     }
+}
+
+fn arm_first_fetches(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    for index in 0..64 {
+        let qudit = builder.qudit(index)?;
+        let mut readout = builder.readout_line(&qudit)?;
+        let probe = builder.square(64, 0.05)?;
+        let observed = builder.readout(&mut readout, probe)?;
+        builder.if_(observed, |builder, then_arm| {
+            if then_arm {
+                let mut drive = builder.drive_line(&qudit)?;
+                let reset = builder.square(16, 0.1)?;
+                builder.drive(&mut drive, reset)?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 fn bell(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
@@ -327,6 +354,10 @@ mod tests {
             ("compile_tone_list", CompilationCase::ToneList),
             ("compile_drifting_nest", CompilationCase::DriftingNest),
             ("compile_surface_d5", CompilationCase::SurfaceD5),
+            (
+                "compile_arm_first_fetches",
+                CompilationCase::ArmFirstFetches,
+            ),
         ] {
             let target = Target::from_json(crate::TARGET).unwrap();
             let prepared = PreparedCompilation { case, target };
