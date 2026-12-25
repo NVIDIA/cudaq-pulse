@@ -8,9 +8,9 @@ use std::{
 
 use cudaq_pulse::{
     BlockPolicy, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
-    ClassicalType, Comparison, CouplingPump, Definition, DefinitionLines, ExitWhen, Expr, Gate,
-    GateCalibration, KernelBuilder, Line, LineRole, LoopExit, NumericType, Param, SiteMove, Target,
-    units::NS,
+    ClassicalType, Comparison, Cond, CouplingPump, Definition, DefinitionLines, ExitWhen, Expr,
+    Gate, GateCalibration, KernelBuilder, Line, LineRole, LoopExit, NumericType, Param, SiteMove,
+    Target, units::NS,
 };
 use serde_json::Value;
 
@@ -539,6 +539,134 @@ fn settled_measurement_arms_match_python_words() -> BuildResult<()> {
         })?;
     }
     check_additional("settled_arms", k);
+    Ok(())
+}
+
+#[test]
+fn measurement_boolean_conditions_match_python_words() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut d = k.drive_line(&q)?;
+    let mut r = k.readout_line(&q)?;
+    let probe = k.square(40, 0.05)?;
+    let first = k.readout(&mut r, probe)?;
+    let probe = k.square(40, 0.06)?;
+    let second = k.readout(&mut r, probe)?;
+
+    for (condition, amplitude) in [
+        (Cond::from(first) & !Cond::from(second), 0.1),
+        (!Cond::from(first) | Cond::from(second), 0.2),
+    ] {
+        k.if_short_circuit(&condition, |k, reached| {
+            if reached {
+                let x = k.square(20, amplitude)?;
+                k.drive(&mut d, x)?;
+            }
+            Ok(())
+        })?;
+    }
+    let both = Cond::all([Cond::from(first), !Cond::from(second)]);
+    k.if_cond(&both, |k, reached| {
+        if reached {
+            k.if_(first, |k, first| {
+                assert!(first);
+                k.if_(second, |k, second| {
+                    assert!(!second);
+                    let x = k.square(20, 0.3)?;
+                    k.drive(&mut d, x)
+                })
+            })?;
+            k.if_cond(&!both.clone(), |_, reached| {
+                assert!(!reached);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })?;
+
+    let neither_first = !Cond::from(first);
+    let neither_second = !Cond::from(second);
+    for (condition, amplitude) in [
+        (both, 0.4),
+        (Cond::any([first, second]), 0.5),
+        (neither_first.clone() & neither_second.clone(), 0.6),
+        (neither_first.clone() | neither_second.clone(), 0.7),
+        (neither_first ^ neither_second, 0.8),
+    ] {
+        k.if_cond(&condition, |k, reached| {
+            if reached {
+                let x = k.square(20, amplitude)?;
+                k.drive(&mut d, x)?;
+            }
+            Ok(())
+        })?;
+    }
+    check_additional("boolean_conditions", k);
+    Ok(())
+}
+
+#[test]
+fn classical_boolean_conditions_match_python_words() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut d = k.drive_line(&q)?;
+    let mut r = k.readout_line(&q)?;
+    let probe = k.square(40, 0.05)?;
+    let first = k.readout(&mut r, probe)?;
+    let probe = k.square(40, 0.06)?;
+    let second = k.readout(&mut r, probe)?;
+
+    let mut report = ClassicalFunction::new("report_bit__1", 100.0);
+    report.args = vec![ClassicalType::Bits(1)];
+    report.results = vec![ClassicalType::Bits(1)];
+    let mut bits = Vec::new();
+    for input in [first, second] {
+        let mut call = k.submit_classical(&report, &[ClassicalArgument::Measurements(&[input])])?;
+        let reply = k.wait_classical(&mut call, None)?;
+        let [ClassicalAnswer::Bit(bit)] = reply.answers.as_slice() else {
+            panic!("report_bit returns one bit");
+        };
+        bits.push(Cond::from(*bit));
+    }
+    let [a, b] = bits.try_into().expect("one bit per measurement");
+    let either = a.clone() | b.clone();
+    let condition = (a.clone() & !b.clone()) ^ either;
+    for (condition, amplitude) in [(condition, 0.2), (Cond::all([a, b.clone()]), 0.3)] {
+        k.if_cond(&condition, |k, reached| {
+            if reached {
+                let x = k.square(20, amplitude)?;
+                k.drive(&mut d, x)?;
+            }
+            Ok(())
+        })?;
+    }
+    k.if_short_circuit(&(Cond::from(first) & b), |k, reached| {
+        if reached {
+            let x = k.square(20, 0.4)?;
+            k.drive(&mut d, x)?;
+        }
+        Ok(())
+    })?;
+    check_additional("classical_boolean_conditions", k);
+    Ok(())
+}
+
+#[test]
+fn retained_measurement_conditions_match_pythons_outcome_limit() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut r = k.readout_line(&q)?;
+    let mut parity = Cond::from(false);
+    for _ in 0..7 {
+        let probe = k.square(40, 0.05)?;
+        parity = parity ^ !Cond::from(k.readout(&mut r, probe)?);
+    }
+    let before = k.words()?.len();
+    check_refusal(
+        "boolean_outcome_limit",
+        k.if_cond(&parity, |_, _| panic!("condition has too many outcomes")),
+    );
+    assert_eq!(k.words()?.len(), before);
     Ok(())
 }
 

@@ -400,10 +400,19 @@ impl KernelBuilder<'_> {
     pub fn if_(
         &mut self,
         condition: impl Into<Condition>,
-        mut arm: impl FnMut(&mut Self, bool) -> BuildResult<()>,
+        arm: impl FnMut(&mut Self, bool) -> BuildResult<()>,
     ) -> BuildResult<()> {
         let condition = self.condition_id(condition.into())?;
-        if let Some(&known) = self.branch_facts.get(&condition) {
+        self.if_test(condition, arm)
+    }
+
+    #[track_caller]
+    pub(super) fn if_test(
+        &mut self,
+        condition: i64,
+        mut arm: impl FnMut(&mut Self, bool) -> BuildResult<()>,
+    ) -> BuildResult<()> {
+        if let Some(known) = self.known_branch(condition) {
             return self.in_scope(|builder| arm(builder, known));
         }
         let initial = self.snapshot();
@@ -459,7 +468,10 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
-    fn in_scope<T>(&mut self, body: impl FnOnce(&mut Self) -> BuildResult<T>) -> BuildResult<T> {
+    pub(super) fn in_scope<T>(
+        &mut self,
+        body: impl FnOnce(&mut Self) -> BuildResult<T>,
+    ) -> BuildResult<T> {
         let mark = self.numeric_order.len();
         self.scopes.push(self.next_scope);
         self.next_scope += 1;

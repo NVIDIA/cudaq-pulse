@@ -425,7 +425,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
-    fn classical_compare(
+    pub(super) fn classical_compare(
         &mut self,
         op: i64,
         is_float: bool,

@@ -8,6 +8,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "composed_conditions": {
+      "gpu": false,
+      "print_comments": []
+    },
     "define": {
       "gpu": false,
       "print_comments": []

@@ -193,6 +193,68 @@ def settled_arms(q):
 
 
 @pulse.kernel
+def boolean_conditions(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    first = readout(r, square(40, 0.05))
+    second = readout(r, square(40, 0.06))
+    if first and not second:
+        drive(d, square(20, 0.1))
+    if not first or second:
+        drive(d, square(20, 0.2))
+    both = all([first, not second])
+    if both:
+        if first:
+            if not second:
+                drive(d, square(20, 0.3))
+        if not both:
+            unreachable_arm()
+    if both:
+        drive(d, square(20, 0.4))
+    if any([first, second]):
+        drive(d, square(20, 0.5))
+    if (not first) & (not second):
+        drive(d, square(20, 0.6))
+    if (not first) | (not second):
+        drive(d, square(20, 0.7))
+    if (not first) ^ (not second):
+        drive(d, square(20, 0.8))
+
+
+@pulse.classical(max_latency_ns=100.0)
+def report_bit(bits: pulse.Bits) -> bool:
+    return bool(bits[0])
+
+
+@pulse.kernel
+def classical_boolean_conditions(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    first = readout(r, square(40, 0.05))
+    second = readout(r, square(40, 0.06))
+    a = report_bit.submit([first]).result()
+    b = report_bit.submit([second]).result()
+    match = (a & (not b)) ^ (a | b)
+    if match:
+        drive(d, square(20, 0.2))
+    if all([a, b]):
+        drive(d, square(20, 0.3))
+    if first and b:
+        drive(d, square(20, 0.4))
+
+
+@pulse.kernel
+def boolean_outcome_limit(q):
+    r = get_readout_line(q)
+    values = [readout(r, square(40, 0.05)) for _ in range(7)]
+    parity = False
+    for value in values:
+        parity = parity ^ (not value)
+    if parity:
+        wait(r, 4)
+
+
+@pulse.kernel
 def retune_and_wait(q, gap: float):
     line = get_drive_line(q)
     set_phase(line.tone, 0.25)
@@ -379,6 +441,11 @@ def timed_period(q0, q1):
         "loop_leave": oracle(loop_leave, [target.qudits[0]], target, loop_exit=True),
         "aliased_condition": oracle(aliased_condition, [target.qudits[0]], target),
         "settled_arms": oracle(settled_arms, [target.qudits[0]], target),
+        "boolean_conditions": oracle(boolean_conditions, [target.qudits[0]], target),
+        "boolean_outcome_limit": oracle(boolean_outcome_limit, [target.qudits[0]], target),
+        "classical_boolean_conditions": oracle(
+            classical_boolean_conditions, [target.qudits[0]], target
+        ),
         "retune_and_wait": oracle(
             retune_and_wait,
             [target.qudits[0], larger(rounded_up(Parameter("gap", 0, "f64")), 1.0)],

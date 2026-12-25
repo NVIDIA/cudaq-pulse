@@ -792,6 +792,26 @@ duration from it are a ``CompilationError``), and ``&``, ``==`` and the
 other operators do not take a measurement result itself, whose level they
 would compare.
 
+.. code-block:: python
+   :class: fragment
+
+   any_set = any([s0, s1])
+   both_set = all([s0, s1])
+   exactly_one = any_set ^ both_set
+   if exactly_one:
+       drive(drive_line, x)
+
+.. rust-code:: user_guide/kernels.rs
+   :region: composed_conditions
+
+.. lang-only:: rust
+
+   Use ``Cond::any`` and ``Cond::all`` to combine a collection of conditions,
+   or use ``&``, ``|``, ``^`` and ``!`` on a ``Cond`` expression.
+   A measurement converted to ``Cond`` tests whether the observed level
+   is nonzero. Pass the expression to ``if_cond`` to branch once on its
+   truth. Use ``if_short_circuit`` to trace nested tests in operand order.
+
 Inside an arm of an ``if`` on a result the result is known, and a test of
 it there is no ``if`` of the program: the kernel goes the way Python goes.
 An ``if`` / ``elif`` chain on results therefore tests each result once on

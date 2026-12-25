@@ -30,6 +30,7 @@
 //! measurement or a classical answer bit.
 
 mod classical;
+mod conditions;
 mod definitions;
 mod gates;
 mod motion;
@@ -53,6 +54,8 @@ pub use classical::{
     ClassicalAnswer, ClassicalArgument, ClassicalBit, ClassicalCall, ClassicalFunction,
     ClassicalReply, ClassicalType, Comparison, LatencyMode,
 };
+use conditions::CompoundFact;
+pub use conditions::Cond;
 pub use definitions::{Definition, DefinitionLines};
 pub use motion::{CouplingLine, CouplingPlacement, CouplingPump, MoveLine, SiteMove};
 use numeric::NumericKey;
@@ -344,6 +347,7 @@ pub struct KernelBuilder<'a> {
     classical_functions: Vec<ClassicalFunction>,
     stand_ins: BTreeSet<i64>,
     branch_facts: BTreeMap<i64, bool>,
+    compound_facts: Vec<CompoundFact>,
     parameters: BTreeMap<usize, (ParameterInfo, i64)>,
     numeric_values: HashMap<NumericKey, (Expr, i64)>,
     numeric_order: Vec<NumericKey>,
@@ -392,6 +396,7 @@ impl<'a> KernelBuilder<'a> {
             classical_functions: Vec::new(),
             stand_ins: BTreeSet::new(),
             branch_facts: BTreeMap::new(),
+            compound_facts: Vec::new(),
             parameters: BTreeMap::new(),
             numeric_values: HashMap::new(),
             numeric_order: Vec::new(),

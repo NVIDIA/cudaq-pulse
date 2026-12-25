@@ -5,7 +5,8 @@
 use cudaq_pulse::{Argument, CompileOptions, Kernel, NS, Param, Target, compile};
 // [/docs:imports]
 use cudaq_pulse::{
-    Comparison, Error, EventKind, ExitWhen, Expr, Gate, Line, LoopExit, NumericType, Scheduled,
+    Comparison, Cond, Error, EventKind, ExitWhen, Expr, Gate, Line, LoopExit, NumericType,
+    Scheduled,
     simulation::{CpuProgramOptions, SimOptions, simulate},
 };
 
@@ -371,14 +372,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let s1 = kernel.readout(&mut readout, probe)?;
         kernel.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
         let x = kernel.square(40, 0.5)?;
-        kernel.if_(s0, |kernel, first| {
-            if first {
-                kernel.if_(s1, |kernel, second| {
-                    if !second {
-                        kernel.drive(&mut drive, x)?;
-                    }
-                    Ok(())
-                })?;
+        let flip = Cond::all([Cond::from(s0), !Cond::from(s1)]);
+        kernel.if_cond(&flip, |kernel, reached| {
+            if reached {
+                kernel.drive(&mut drive, x)?;
             }
             Ok(())
         })
@@ -386,6 +383,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let program = compile(&conditional, &options)?.lower(&[])?;
     assert_eq!(program.duration_cycles()?, 2040);
     // [/docs:both_conditions]
+
+    // [docs:composed_conditions]
+    docs_snippets::region("composed_conditions"); // docs:hide
+    let conditional = Kernel::new("composed_conditions", &target, |kernel| {
+        let qudit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qudit)?;
+        let mut readout = kernel.readout_line(&qudit)?;
+        let probe = kernel.square(1000, 0.05)?;
+        let s0 = kernel.readout(&mut readout, probe)?;
+        let s1 = kernel.readout(&mut readout, probe)?;
+        kernel.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        let x = kernel.square(40, 0.5)?;
+        let any_set = Cond::any([s0, s1]);
+        let both_set = Cond::all([s0, s1]);
+        let exactly_one = any_set ^ both_set;
+        kernel.if_cond(&exactly_one, |kernel, reached| {
+            if reached {
+                kernel.drive(&mut drive, x)?;
+            }
+            Ok(())
+        })
+    })?;
+    let program = compile(&conditional, &options)?.lower(&[])?;
+    assert_eq!(program.duration_cycles()?, 2040);
+    // [/docs:composed_conditions]
 
     // [docs:exhaustive_conditions]
     docs_snippets::region("exhaustive_conditions"); // docs:hide

@@ -97,15 +97,17 @@ status = "pending"
 
 [constructs.boolean_conditions]
 python = "Conditions combined with and, or, not, &, |, ^, any(), all(); kept in a name and tested later"
-source = "kernels.rst:671-691, kernel/_conditions.py, _kept.py"
-rust = "Cond with &, |, ^, !; Cond::any(iter), Cond::all(iter); Cond is Copy"
-status = "pending"
+source = "kernels.rst:770-813, kernel/_conditions.py, _kept.py"
+rust = "Cond with &, |, ^, ! and Cond::any/all; branch with if_cond or if_short_circuit"
+status = "done"
+test = "rust/cudaq-pulse/tests/builder.rs::measurement_boolean_conditions_match_python_words"
 
 [constructs.settled_arms]
 python = "Tests settled inside arms; unreachable elif arms not traced"
-source = "kernels.rst:693-721, kernel/_settled.py"
+source = "kernels.rst:815-851, kernel/_settled.py"
 rust = "The builder tracks settled results per arm and skips dead arms"
-status = "pending"
+status = "done"
+test = "rust/cudaq-pulse/tests/builder.rs::settled_measurement_arms_match_python_words"
 
 [constructs.chosen_numbers]
 python = "Numbers chosen by results; arithmetic per outcome combination; if on them; at most 64 combinations"
