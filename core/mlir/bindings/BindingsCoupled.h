@@ -49,29 +49,12 @@ struct CoupledFailure {
   size_t word = 0;
 };
 
-/// PulseModule::Event.
-using CoupledEvent = std::tuple<std::string, int64_t, int64_t,
-                                std::optional<int64_t>, std::optional<int64_t>>;
-
 /// The following of the tones of the coupling lines of `module`, a loaded
 /// function bound to its qudits whose lines' tones are given
 /// (loader::placeCouplingLines), as the decoder follows a kernel's: each
 /// change of a drive tone such a tone follows is marked, and what it cannot
 /// follow is refused (a KernelRefused).
 void followLoadedCouplingTones(mlir::ModuleOp module, CoupledFailure &failure);
-
-/// PulseModule::events() of `module`, which holds a coupling line and is
-/// owned by the caller, who holds its lock.
-std::vector<CoupledEvent>
-coupledEvents(const std::shared_ptr<mlir::MLIRContext> &context,
-              mlir::ModuleOp module, CoupledFailure &failure);
-
-/// PulseModule::event_tree(limit) of such a module: a new reference, or
-/// null with `failure` set. A Python error, like any exception other than
-/// the kinds of CoupledFailure, propagates out of this function.
-PyObject *coupledEventTree(const std::shared_ptr<mlir::MLIRContext> &context,
-                           mlir::ModuleOp module, int64_t limit,
-                           CoupledFailure &failure);
 
 /// PulseModule::controller_program() of such a module for the check of its
 /// controller's limits (PulseModule::coupled_controller_program), its walk

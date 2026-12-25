@@ -6,6 +6,7 @@ add_library(CudaqPulseCore STATIC
   CalibrationDefinitionsCore.cpp
   ContextDialects.cpp
   Contexts.cpp
+  EventTiming.cpp
   EventWalk.cpp
   InPlacePool.cpp
   Loader.cpp
@@ -15,6 +16,8 @@ add_library(CudaqPulseCore STATIC
   PackedCoupled.cpp
   PassPipeline.cpp
   Schedule.cpp
+  SegmentBoundaries.cpp
+  TimingBreaks.cpp
   $<TARGET_OBJECTS:CudaqPulseDefinitions>)
 # InPlacePool derives from an LLVM class built without RTTI.
 set_source_files_properties(InPlacePool.cpp PROPERTIES COMPILE_OPTIONS
