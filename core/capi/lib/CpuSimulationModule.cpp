@@ -55,7 +55,7 @@ void applyCollapseOperators(mlir::ModuleOp program,
   };
   llvm::SmallVector<double> encoded;
   for (const auto &op : operators) {
-    if (op.size < sizeof(op))
+    if (op.size != sizeof(op))
       throw capi::AbiError("unsupported collapse operator input layout");
     if (!op.entry_count)
       throw InvalidValue("a collapse operator requires at least one entry");
@@ -63,7 +63,7 @@ void applyCollapseOperators(mlir::ModuleOp program,
     encoded.push_back(index(op.carrier));
     encoded.push_back(index(static_cast<int64_t>(entries.size())));
     for (const auto &entry : entries) {
-      if (entry.size < sizeof(entry))
+      if (entry.size != sizeof(entry))
         throw capi::AbiError("unsupported collapse operator entry layout");
       if (!std::isfinite(entry.amplitude))
         throw InvalidValue("collapse operator amplitudes must be finite");
