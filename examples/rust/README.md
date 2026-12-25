@@ -44,6 +44,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`cat_dispersive_shift`](cat/dispersive_shift.rs) | Measure the dispersive shift created by exchange between a transmon and a storage mode |
 | [`cat_storage_mode_displacement`](cat/storage_mode_displacement.rs) | Drive a 30-level storage mode into a coherent state and read out its Poisson photon counts |
 | [`cat_storage_mode_loss`](cat/storage_mode_loss.rs) | Sweep an idle interval and check the photon number, amplitude, and purity of a decaying coherent state |
+| [`cat_photon_number_parity`](cat/photon_number_parity.rs) | Read the parity of cat and coherent states through an ancilla and reverse a storage displacement with a tone phase change |
 
 The examples check schedules, operator counts, or simulation results against
 the corresponding Python programs or closed forms.

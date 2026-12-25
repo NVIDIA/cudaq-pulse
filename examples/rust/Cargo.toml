@@ -234,3 +234,9 @@ name = "cat_storage_mode_loss"
 path = "cat/storage_mode_loss.rs"
 test = true
 harness = false
+
+[[example]]
+name = "cat_photon_number_parity"
+path = "cat/photon_number_parity.rs"
+test = true
+harness = false
