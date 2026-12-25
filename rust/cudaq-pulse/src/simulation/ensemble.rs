@@ -9,11 +9,12 @@ use std::{
 };
 
 use super::{
-    ClassicalHandler, Complex64, CpuProgramOptions, DensityResult, ExpectationStop,
-    MAX_PROGRAM_DIMENSION, MeasurementStop,
+    CallHandler, ClassicalHandler, ClassicalStop, Complex64, CpuProgramOptions, DensityResult,
+    ExpectationStop, IqCallbackModel, MAX_PROGRAM_DIMENSION, MeasurementStop, iq::CallbackPoint,
 };
 use crate::{
-    Argument, CompileError, CompiledKernel, Detail, Error, Module, Scheduled, gpu::GpuRuntime,
+    Argument, ClassicalIqCall, CompileError, CompiledKernel, Detail, Error, Module, Scheduled,
+    gpu::GpuRuntime,
 };
 
 const NEGLIGIBLE: f64 = 1e-14;
@@ -75,6 +76,8 @@ pub struct SimOptions<'a> {
     /// Callbacks for bounded classical calls at distinct submit sites on CPU.
     /// A bounded reply-driven wait can move pulses that have yet to start.
     pub handlers: &'a [ClassicalHandler<'a>],
+    /// Resonator models for IQ-valued callback arguments. IQ callbacks use sampled shots.
+    pub iq_callbacks: &'a [IqCallbackModel],
 }
 
 /// One readout occurrence in a retained loop or in the root of the program.
@@ -395,11 +398,14 @@ pub fn simulate_sweep<A: AsRef<[Argument]>>(
     })
 }
 
+#[derive(Clone)]
 struct Path {
     entries: Vec<Vec<i64>>,
     true_levels: Vec<i64>,
+    iq_populations: Vec<Arc<[f64]>>,
     state: Arc<DensityResult>,
     module: Option<Arc<Module>>,
+    pending_reply: Option<PendingReply>,
     calls: Vec<CallRecord>,
     time: f64,
     end: f64,
@@ -765,6 +771,100 @@ fn check_evolved_prefix(before: &Detail, after: &Detail, time: f64) -> Result<()
     }
 }
 
+fn prepare_call_points(
+    module: &Module,
+    path: &Path,
+    call: &ClassicalIqCall,
+    models: &BTreeMap<i64, &IqCallbackModel>,
+    clock: f64,
+) -> Result<Vec<(usize, CallbackPoint)>, Error> {
+    if call.iq_inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
+    let signals = module.readout_signals(&entries)?;
+    call.iq_inputs
+        .iter()
+        .map(|source| {
+            let signal = signals
+                .iter()
+                .find(|signal| {
+                    signal.readout == source.readout && signal.iteration == source.iteration
+                })
+                .ok_or_else(|| invalid("IQ callback source was not played on this path"))?;
+            let model = signal
+                .qudit
+                .and_then(|qudit| models.get(&qudit))
+                .ok_or_else(|| invalid("IQ callback source has no carrier model"))?;
+            let position = entries
+                .iter()
+                .position(|entry| {
+                    entry[0] == source.readout && entry[1..entry.len() - 1] == source.iteration
+                })
+                .ok_or_else(|| invalid("IQ callback source was not measured on this path"))?;
+            let level = path.true_levels[position] as usize;
+            let point = model.point(signal, clock, level, &path.iq_populations[position])?;
+            Ok((source.value_offset, point))
+        })
+        .collect()
+}
+
+#[derive(Clone)]
+struct CallbackReply {
+    values: Vec<f64>,
+    record: CallRecord,
+    draws: usize,
+}
+
+#[derive(Clone)]
+struct PendingReply {
+    submit: i64,
+    reply: CallbackReply,
+}
+
+fn call_answers(
+    call: &ClassicalIqCall,
+    handler: &CallHandler<'_>,
+    points: &[(usize, CallbackPoint)],
+    draws: usize,
+    random: &mut Sampler,
+) -> Result<Vec<CallbackReply>, Error> {
+    let mut groups: BTreeMap<Vec<u64>, usize> = BTreeMap::new();
+    let mut replies: Vec<CallbackReply> = Vec::new();
+    let mut input = call.input_values.clone();
+    let schema = ClassicalStop::schema(call)?;
+    for _ in 0..draws {
+        for (offset, model) in points {
+            let point = model.sample(random);
+            input[*offset] = point.real;
+            input[*offset + 1] = point.imaginary;
+        }
+        let decoded = ClassicalStop::decode(&schema, &input)?;
+        let answer = handler(&decoded.arguments)?;
+        let values = decoded.answer(&answer)?;
+        let key: Vec<_> = values
+            .iter()
+            .map(|value| if *value == 0.0 { 0 } else { value.to_bits() })
+            .collect();
+        if let Some(&group) = groups.get(&key) {
+            replies[group].draws += 1;
+        } else {
+            groups.insert(key, replies.len());
+            replies.push(CallbackReply {
+                values,
+                record: CallRecord {
+                    function: call.function.clone(),
+                    start_ns: call.start_ns,
+                    arguments: decoded.arguments,
+                    answer,
+                },
+                draws: 1,
+            });
+        }
+    }
+    Ok(replies)
+}
+
 pub(super) struct Sampler(pub(super) u64);
 
 impl Sampler {
@@ -816,6 +916,14 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         {
             return Err(invalid(
                 "classical handler names must be unique and nonempty",
+            ));
+        }
+    }
+    let mut iq_models = BTreeMap::new();
+    for model in options.iq_callbacks {
+        if model.qudit < 0 || iq_models.insert(model.qudit, model).is_some() {
+            return Err(invalid(
+                "IQ callback models need distinct physical carriers",
             ));
         }
     }
@@ -960,13 +1068,16 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .unwrap_or_default()
             .as_nanos() as u64
     }));
+    let mut iq_random = Sampler(sampler.0 ^ 0x7c50_4598_4531_d3b5);
     let mut seen = BTreeMap::new();
     let mut leaves = Vec::new();
     let mut pending = vec![Path {
         entries: Vec::new(),
         true_levels: Vec::new(),
+        iq_populations: Vec::new(),
         state: Arc::new(DensityResult { dimension, density }),
         module: None,
+        pending_reply: None,
         calls: Vec::new(),
         time: times[0],
         end: times[1],
@@ -976,6 +1087,24 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         values: BTreeMap::new(),
     }];
     while let Some(mut path) = pending.pop() {
+        // Distinct answers can number in the thousands. Schedule the next one
+        // only as its branch is entered, keeping the other branches on shared IR.
+        if let Some(PendingReply { submit, reply }) = path.pending_reply.take() {
+            let module = path
+                .module
+                .as_deref()
+                .unwrap_or_else(|| program.simulation_module());
+            let bound = module.bind_classical_call(submit, &reply.values)?;
+            if adaptive_waits {
+                bound.schedule(program.simulation_schedule())?;
+                check_evolved_prefix(&module.detail()?, &bound.detail()?, path.time)?;
+                if options.program.window_ns.is_none() {
+                    path.end = bound.duration_cycles()? as f64 / clock;
+                }
+            }
+            path.module = Some(Arc::new(bound));
+            path.calls.push(reply.record);
+        }
         let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
         let module = path
             .module
@@ -987,7 +1116,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         let next_call = if handlers.is_empty() {
             None
         } else {
-            module.next_classical_call(&entries)?
+            module.next_classical_call_with_iq(&entries)?
         };
         if let Some(call) = next_call.filter(|call| {
             call.start_ns <= path.end
@@ -1006,29 +1135,27 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                     call.function
                 ))
             })?;
-            evolve(program, options, &mut path, call.start_ns)?;
-            let answer = handler(&call.arguments)?;
-            let values = call.answer(&answer)?;
-            let module = path
-                .module
-                .as_deref()
-                .unwrap_or_else(|| program.simulation_module());
-            let bound = module.bind_classical_call(call.index, &values)?;
-            if adaptive_waits {
-                bound.schedule(program.simulation_schedule())?;
-                check_evolved_prefix(&module.detail()?, &bound.detail()?, path.time)?;
-                if options.program.window_ns.is_none() {
-                    path.end = bound.duration_cycles()? as f64 / clock;
-                }
+            if !call.iq_inputs.is_empty() && !sampled {
+                return Err(invalid(
+                    "IQ callbacks require sampled branches and positive shots",
+                ));
             }
-            path.module = Some(Arc::new(bound));
-            path.calls.push(CallRecord {
-                function: call.function,
-                start_ns: call.start_ns,
-                arguments: call.arguments,
-                answer,
-            });
-            pending.push(path);
+            let points = prepare_call_points(module, &path, &call, &iq_models, clock)?;
+            evolve(program, options, &mut path, call.start_ns)?;
+            let draws = if points.is_empty() { 1 } else { path.shots };
+            let replies = call_answers(&call, *handler, &points, draws, &mut iq_random)?;
+            for reply in replies.into_iter().rev() {
+                let mut next = path.clone();
+                if !points.is_empty() {
+                    next.shots = reply.draws;
+                    next.probability = reply.draws as f64 / shots as f64;
+                }
+                next.pending_reply = Some(PendingReply {
+                    submit: call.index,
+                    reply,
+                });
+                pending.push(next);
+            }
             continue;
         }
         while let Some(op) = operators.get(path.next_expectation) {
@@ -1059,6 +1186,13 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             *earliest = stop.measurement;
         }
         let projected = projections(&path.state, &dims, m);
+        let iq_population: Option<Arc<[f64]>> = (!iq_models.is_empty()).then(|| {
+            projected
+                .iter()
+                .map(|(probability, _)| *probability)
+                .collect::<Vec<_>>()
+                .into()
+        });
         let outcomes = outcomes(
             &projected,
             assignments.get(&carrier).copied().unwrap_or(&[]),
@@ -1096,11 +1230,17 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             entries.push(entry);
             let mut true_levels = path.true_levels.clone();
             true_levels.push(outcome.actual as i64);
+            let mut iq_populations = path.iq_populations.clone();
+            if let Some(population) = &iq_population {
+                iq_populations.push(Arc::clone(population));
+            }
             pending.push(Path {
                 entries,
                 true_levels,
+                iq_populations,
                 state: Arc::clone(&projected[outcome.actual].1),
                 module: path.module.clone(),
+                pending_reply: None,
                 calls: path.calls.clone(),
                 time: path.time,
                 end: path.end,

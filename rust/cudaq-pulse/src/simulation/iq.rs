@@ -10,8 +10,11 @@ use crate::{
 
 use super::{Complex64, Measurement, SimulationResult, ensemble::Sampler};
 
+mod callback;
 mod relaxation;
 
+pub(super) use callback::CallbackPoint;
+pub use callback::{IqCallbackModel, IqReceiver};
 use relaxation::History;
 pub use relaxation::IqRelaxation;
 
@@ -106,20 +109,6 @@ impl IqResonator {
         seed: u64,
         square: bool,
     ) -> Result<ReadoutIq, Error> {
-        let kappa = TAU * self.linewidth_hz * 1e-9;
-        let chi = TAU * self.dispersive_shift_hz * 1e-9;
-        if !(kappa.is_finite()
-            && kappa > 0.0
-            && chi.is_finite()
-            && self.photons_at_unit_amplitude.is_finite()
-            && self.photons_at_unit_amplitude > 0.0
-            && (0.0..=1.0).contains(&self.efficiency)
-            && window.phase_rad.is_finite()
-            && window.delay_ns.is_finite()
-            && window.delay_ns >= 0.0)
-        {
-            return Err(invalid("invalid readout resonator or receiver parameters"));
-        }
         let measurement = result
             .measurements
             .get(window.measurement)
@@ -147,14 +136,7 @@ impl IqResonator {
                     .ok_or_else(|| invalid("a shot has no valid readout level"))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let epsilon = self.photons_at_unit_amplitude.sqrt() * (kappa / 2.0).hypot(chi);
-        let receiver = scale(signal.rotation, (self.efficiency * kappa).sqrt());
-        let cavities = (0..level_count)
-            .map(|level| {
-                let detuning = (2.0 * level as f64 - 1.0) * chi - signal.detuning;
-                Cavity::new(epsilon, kappa / 2.0, detuning, signal.dt_ns)
-            })
-            .collect::<Vec<_>>();
+        let (cavities, receiver) = self.cavities(&signal, level_count)?;
         let histories = match window.relaxation {
             Some(relaxation) if level_count == 2 => relaxation.histories(
                 result,
@@ -175,14 +157,7 @@ impl IqResonator {
         }) {
             return Err(invalid("readout response is outside the finite range"));
         }
-        let weight_power = signal
-            .weights
-            .iter()
-            .map(|w| w.real * w.real + w.imaginary * w.imaginary)
-            .sum::<f64>();
-        if !weight_power.is_finite() {
-            return Err(invalid("readout weights have nonfinite power"));
-        }
+        let weight_power = signal.weight_power()?;
         let noise_scale = (weight_power / signal.weights.len() as f64).sqrt();
         let mut random = Sampler(seed ^ 0xa41c_8f87_b8b1_67ec);
         let points = histories
@@ -206,6 +181,33 @@ impl IqResonator {
             histories,
             points,
         })
+    }
+
+    fn cavities(
+        &self,
+        signal: &Signal,
+        level_count: usize,
+    ) -> Result<(Vec<Cavity>, Complex64), Error> {
+        let kappa = TAU * self.linewidth_hz * 1e-9;
+        let chi = TAU * self.dispersive_shift_hz * 1e-9;
+        if !(kappa.is_finite()
+            && kappa > 0.0
+            && chi.is_finite()
+            && self.photons_at_unit_amplitude.is_finite()
+            && self.photons_at_unit_amplitude > 0.0
+            && (0.0..=1.0).contains(&self.efficiency))
+        {
+            return Err(invalid("invalid readout resonator parameters"));
+        }
+        let epsilon = self.photons_at_unit_amplitude.sqrt() * (kappa / 2.0).hypot(chi);
+        let receiver = scale(signal.rotation, (self.efficiency * kappa).sqrt());
+        let cavities = (0..level_count)
+            .map(|level| {
+                let detuning = (2.0 * level as f64 - 1.0) * chi - signal.detuning;
+                Cavity::new(epsilon, kappa / 2.0, detuning, signal.dt_ns)
+            })
+            .collect();
+        Ok((cavities, receiver))
     }
 }
 
@@ -338,18 +340,54 @@ impl Signal {
             )
         };
         let envelope = envelope(detail, pulse, square)?;
-        let detuning = match window.resonator_frequency_hz {
+        let receiver = IqReceiver {
+            resonator_frequency_hz: window.resonator_frequency_hz,
+            phase_rad: window.phase_rad,
+            delay_ns: window.delay_ns,
+            integration_cycles: window.integration_cycles,
+            relaxation: window.relaxation,
+        };
+        Self::with_receiver(
+            envelope,
+            weights,
+            offset,
+            acquisition,
+            dt_ns,
+            pulse.frequency_hz,
+            &receiver,
+        )
+    }
+
+    fn with_receiver(
+        envelope: Vec<Complex64>,
+        weights: Vec<Complex64>,
+        offset: i64,
+        acquisition: bool,
+        dt_ns: f64,
+        tone: Option<f64>,
+        receiver: &IqReceiver,
+    ) -> Result<Self, Error> {
+        if !(receiver.phase_rad.is_finite()
+            && receiver.delay_ns.is_finite()
+            && receiver.delay_ns >= 0.0)
+        {
+            return Err(invalid("invalid IQ receiver phase or delay"));
+        }
+        let detuning = match receiver.resonator_frequency_hz {
             None => 0.0,
-            Some(frequency) if frequency.is_finite() && frequency > 0.0 => {
-                let tone = pulse
-                    .frequency_hz
-                    .ok_or_else(|| invalid("the readout tone has no known frequency"))?;
+            Some(frequency) if frequency.is_finite() && frequency >= 0.0 => {
+                let tone =
+                    tone.ok_or_else(|| invalid("the readout tone has no known frequency"))?;
                 TAU * (tone - frequency) * 1e-9
             }
-            _ => return Err(invalid("resonator frequency must be positive and finite")),
+            _ => {
+                return Err(invalid(
+                    "resonator frequency must be finite and nonnegative",
+                ));
+            }
         };
-        let (sin, cos) = (window.phase_rad + detuning * window.delay_ns).sin_cos();
-        let delay = (window.delay_ns / dt_ns).round_ties_even();
+        let (sin, cos) = (receiver.phase_rad + detuning * receiver.delay_ns).sin_cos();
+        let delay = (receiver.delay_ns / dt_ns).round_ties_even();
         if delay >= i64::MAX as f64 {
             return Err(invalid("readout delay exceeds the supported range"));
         }
@@ -366,6 +404,19 @@ impl Signal {
             detuning,
             rotation: Complex64::new(cos, sin),
         })
+    }
+
+    fn weight_power(&self) -> Result<f64, Error> {
+        let power = self
+            .weights
+            .iter()
+            .map(|w| w.real * w.real + w.imaginary * w.imaginary)
+            .sum::<f64>();
+        if power.is_finite() {
+            Ok(power)
+        } else {
+            Err(invalid("readout weights have nonfinite power"))
+        }
     }
 
     fn response(&self, cavities: &[Cavity], receiver: Complex64, history: History) -> Response {

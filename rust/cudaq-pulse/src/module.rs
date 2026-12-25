@@ -550,14 +550,6 @@ impl Module {
         unsafe { crate::simulation::propagate_cpu(self.raw.as_ptr(), options, bounded_classical) }
     }
 
-    pub(crate) fn next_classical_call(
-        &self,
-        path: &[&[i64]],
-    ) -> Result<Option<crate::simulation::ClassicalStop>, Error> {
-        // SAFETY: The native module remains live for the duration of the walk.
-        unsafe { crate::simulation::next_classical_call(self.raw.as_ptr(), path) }
-    }
-
     /// Bind flattened reply values at a classical submit site on a new module.
     /// IQ replies use interleaved I and Q components.
     pub fn bind_classical_call(&self, index: i64, values: &[f64]) -> Result<Self, Error> {

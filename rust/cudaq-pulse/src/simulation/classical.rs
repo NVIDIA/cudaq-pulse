@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{ffi::CStr, mem, slice};
-
 use cudaq_pulse_sys as sys;
 
 use crate::{
-    Error,
-    module::{Buffer, check_status},
+    ClassicalIqCall, Error,
     wire::{FieldType, Part, Scalar, Schema, Value},
 };
 
@@ -22,9 +19,6 @@ pub struct ClassicalHandler<'a> {
 }
 
 pub(crate) struct ClassicalStop {
-    pub index: i64,
-    pub start_ns: f64,
-    pub function: String,
     pub arguments: Vec<Value>,
     answer_types: Vec<FieldType>,
 }
@@ -38,34 +32,6 @@ fn native(reason: &'static str) -> Error {
         operation: "read next classical call",
         reason,
     }
-}
-
-// SAFETY: The native call record owns the descriptor pointers and their
-// zero-terminated strings, and the caller retains its buffer.
-unsafe fn types(
-    names: *const *const std::os::raw::c_char,
-    count: usize,
-) -> Result<Vec<String>, Error> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    if names.is_null() || count > isize::MAX as usize / mem::size_of::<*const u8>() {
-        return Err(native("invalid type array"));
-    }
-    // SAFETY: The caller guarantees this array is valid for the count.
-    unsafe { slice::from_raw_parts(names, count) }
-        .iter()
-        .map(|&name| {
-            if name.is_null() {
-                return Err(native("null classical type"));
-            }
-            // SAFETY: Each non-null descriptor is a terminated string.
-            unsafe { CStr::from_ptr(name) }
-                .to_str()
-                .map(str::to_owned)
-                .map_err(|_| native("classical type is not UTF-8"))
-        })
-        .collect()
 }
 
 fn integer(number: f64) -> Result<i64, Error> {
@@ -122,6 +88,44 @@ fn argument(field: FieldType, values: &[f64]) -> Result<Value, Error> {
 }
 
 impl ClassicalStop {
+    pub(crate) fn schema(call: &ClassicalIqCall) -> Result<Schema, Error> {
+        Schema::new(
+            &call
+                .input_types
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            &call
+                .result_types
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    pub(crate) fn decode(schema: &Schema, input: &[f64]) -> Result<Self, Error> {
+        let mut offset = 0;
+        let arguments = schema
+            .fields(Part::Arguments)
+            .iter()
+            .map(|field| {
+                let end = offset + field.num_elements as usize;
+                let values = input
+                    .get(offset..end)
+                    .ok_or_else(|| native("classical values do not match their types"))?;
+                offset = end;
+                argument(*field, values)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if offset != input.len() {
+            return Err(native("classical call has extra argument values"));
+        }
+        Ok(Self {
+            arguments,
+            answer_types: schema.fields(Part::Results).to_vec(),
+        })
+    }
+
     pub(crate) fn answer(&self, values: &[Value]) -> Result<Vec<f64>, Error> {
         if values.len() != self.answer_types.len() {
             return Err(invalid(
@@ -166,83 +170,4 @@ impl ClassicalStop {
         }
         Ok(output)
     }
-}
-
-/// The caller must keep the native module live through the discovery call.
-pub(crate) unsafe fn next_classical_call(
-    module: sys::cqp_module,
-    path: &[&[i64]],
-) -> Result<Option<ClassicalStop>, Error> {
-    let entries: Vec<_> = path
-        .iter()
-        .map(|entry| sys::cqp_span_i64 {
-            data: entry.as_ptr(),
-            size: entry.len(),
-        })
-        .collect();
-    // SAFETY: All zero fields are valid empty views.
-    let mut raw: sys::cqp_classical_call_stop = unsafe { mem::zeroed() };
-    raw.size = mem::size_of::<sys::cqp_classical_call_stop>();
-    // SAFETY: The caller owns the module and the path views and output stay live.
-    let status = unsafe {
-        sys::cqp_module_next_classical_call(module, entries.as_ptr(), entries.len(), &mut raw)
-    };
-    let _storage = Buffer(raw.storage);
-    check_status(status)?;
-    if raw.found == 0 {
-        return Ok(None);
-    }
-    if raw.function.is_null() || raw.index < 0 || !raw.start_ns.is_finite() {
-        return Err(native("invalid classical call stop"));
-    }
-    // SAFETY: The native buffer owns the terminated function name.
-    let function = unsafe { CStr::from_ptr(raw.function) }
-        .to_str()
-        .map_err(|_| native("callable name is not UTF-8"))?
-        .to_owned();
-    // SAFETY: The native buffer owns both arrays of terminated strings.
-    let (inputs, results) = unsafe {
-        (
-            types(raw.input_types, raw.input_count)?,
-            types(raw.result_types, raw.result_count)?,
-        )
-    };
-    let schema = Schema::new(
-        &inputs.iter().map(String::as_str).collect::<Vec<_>>(),
-        &results.iter().map(String::as_str).collect::<Vec<_>>(),
-    )?;
-    let numbers = if raw.input_values.size == 0 {
-        &[][..]
-    } else {
-        if raw.input_values.data.is_null()
-            || raw.input_values.size > isize::MAX as usize / mem::size_of::<f64>()
-        {
-            return Err(native("invalid classical values array"));
-        }
-        // SAFETY: The native buffer owns these flattened argument values.
-        unsafe { slice::from_raw_parts(raw.input_values.data, raw.input_values.size) }
-    };
-    let mut offset = 0;
-    let arguments = schema
-        .fields(Part::Arguments)
-        .iter()
-        .map(|field| {
-            let end = offset + field.num_elements as usize;
-            let values = numbers
-                .get(offset..end)
-                .ok_or_else(|| native("classical values do not match their types"))?;
-            offset = end;
-            argument(*field, values)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if offset != numbers.len() {
-        return Err(native("classical call has extra argument values"));
-    }
-    Ok(Some(ClassicalStop {
-        index: raw.index,
-        start_ns: raw.start_ns,
-        function,
-        arguments,
-        answer_types: schema.fields(Part::Results).to_vec(),
-    }))
 }

@@ -44,14 +44,7 @@ impl IqRelaxation {
         seed: u64,
     ) -> Result<Vec<History>, Error> {
         let duration = measurement.end_ns - measurement.start_ns;
-        if !(self.t1_ns.is_finite()
-            && self.t1_ns > 0.0
-            && (0.0..=1.0).contains(&self.thermal_population)
-            && duration.is_finite()
-            && duration > 0.0)
-        {
-            return Err(invalid("invalid two-level IQ relaxation parameters"));
-        }
+        self.validate(duration)?;
 
         // Branch probabilities before projection at this readout, conditioned
         // on earlier reported and true outcomes. Later outcomes sum out.
@@ -73,14 +66,6 @@ impl IqRelaxation {
         if reported.len() != levels.len() || truth.len() != levels.len() {
             return Err(invalid("IQ shot record counts differ"));
         }
-        let moved = -(-duration / self.t1_ns).exp_m1();
-        let relaxation = 1.0 - moved;
-        let excitation = self.thermal_population * moved;
-        let decay = (1.0 - self.thermal_population) * moved;
-        let leave = [
-            self.thermal_population / self.t1_ns,
-            (1.0 - self.thermal_population) / self.t1_ns,
-        ];
         let mut random = Sampler(seed ^ 0x0681_47d0_aa6c_039d);
         let mut histories = Vec::with_capacity(levels.len());
         for ((reported, truth), &end) in reported.iter().zip(truth).zip(levels) {
@@ -89,55 +74,91 @@ impl IqRelaxation {
                 .get(&key)
                 .filter(|p| p[end] > 0.0)
                 .ok_or_else(|| invalid("IQ shot has no corresponding measurement branch"))?;
-            // Invert two-state thermal relaxation to infer the population at
-            // the start. Where the direction decayed below the inverse cutoff,
-            // Python's model uses the stationary population.
-            let excited_at_end = end_population[1] / (end_population[0] + end_population[1]);
-            let excited_at_start = if relaxation > 1e-6 {
-                ((excited_at_end - excitation) / relaxation).clamp(0.0, 1.0)
-            } else {
-                self.thermal_population
-            };
-            let (ground_joint, excited_joint) = if end == 0 {
-                (
-                    (1.0 - excited_at_start) * (1.0 - excitation),
-                    excited_at_start * decay,
-                )
-            } else {
-                (
-                    (1.0 - excited_at_start) * excitation,
-                    excited_at_start * (1.0 - decay),
-                )
-            };
-            let total = ground_joint + excited_joint;
-            let opposite = if end == 0 {
-                excited_joint
-            } else {
-                ground_joint
-            };
-            let start = if opposite > 1e-15 * total && random.unit() < opposite / total {
-                1 - end
-            } else {
-                end
-            };
-            let mut history = History::fixed(start);
-            if self.during_window && start != end {
-                let at = conditional_jump_time(random.unit(), leave[start] - leave[end], duration);
-                history.change = Some((
-                    signal.offset.saturating_add((at / signal.dt_ns) as i64),
-                    end,
-                ));
-            } else if self.during_window
-                && !signal.acquisition
-                && signal.weights.len() as f64 * signal.dt_ns > duration
-                && leave[end] > 0.0
-            {
-                let at = duration - (-random.unit()).ln_1p() / leave[end];
-                history.change = Some(((at / signal.dt_ns) as i64, 1 - end));
-            }
-            histories.push(history);
+            histories.push(self.draw(
+                signal,
+                duration,
+                end_population[1] / end_population.iter().sum::<f64>(),
+                end,
+                &mut random,
+            ));
         }
         Ok(histories)
+    }
+
+    pub(super) fn validate(&self, duration: f64) -> Result<(), Error> {
+        if !(self.t1_ns.is_finite()
+            && self.t1_ns > 0.0
+            && (0.0..=1.0).contains(&self.thermal_population)
+            && duration.is_finite()
+            && duration > 0.0)
+        {
+            return Err(invalid("invalid two-level IQ relaxation parameters"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn draw(
+        &self,
+        signal: &Signal,
+        duration: f64,
+        excited_at_end: f64,
+        end: usize,
+        random: &mut Sampler,
+    ) -> History {
+        let moved = -(-duration / self.t1_ns).exp_m1();
+        let relaxation = 1.0 - moved;
+        let excitation = self.thermal_population * moved;
+        let decay = (1.0 - self.thermal_population) * moved;
+        let leave = [
+            self.thermal_population / self.t1_ns,
+            (1.0 - self.thermal_population) / self.t1_ns,
+        ];
+        // Invert two-state thermal relaxation to infer the population at
+        // the start. Where the direction decayed below the inverse cutoff,
+        // Python's model uses the stationary population.
+        let excited_at_start = if relaxation > 1e-6 {
+            ((excited_at_end - excitation) / relaxation).clamp(0.0, 1.0)
+        } else {
+            self.thermal_population
+        };
+        let (ground_joint, excited_joint) = if end == 0 {
+            (
+                (1.0 - excited_at_start) * (1.0 - excitation),
+                excited_at_start * decay,
+            )
+        } else {
+            (
+                (1.0 - excited_at_start) * excitation,
+                excited_at_start * (1.0 - decay),
+            )
+        };
+        let total = ground_joint + excited_joint;
+        let opposite = if end == 0 {
+            excited_joint
+        } else {
+            ground_joint
+        };
+        let start = if opposite > 1e-15 * total && random.unit() < opposite / total {
+            1 - end
+        } else {
+            end
+        };
+        let mut history = History::fixed(start);
+        if self.during_window && start != end {
+            let at = conditional_jump_time(random.unit(), leave[start] - leave[end], duration);
+            history.change = Some((
+                signal.offset.saturating_add((at / signal.dt_ns) as i64),
+                end,
+            ));
+        } else if self.during_window
+            && !signal.acquisition
+            && signal.weights.len() as f64 * signal.dt_ns > duration
+            && leave[end] > 0.0
+        {
+            let at = duration - (-random.unit()).ln_1p() / leave[end];
+            history.change = Some(((at / signal.dt_ns) as i64, 1 - end));
+        }
+        history
     }
 }
 
