@@ -240,6 +240,7 @@ test-sources = [
     "benchmarks/baselines/compile_time.json",
     "benchmarks/perf_gate/cases.py",
     "benchmarks/classical/classical_calls.py",
+    "examples/24_pipelined_calibration.py",
     "examples/transmon/transmon_surface17_surface_code_cycle.py",
     "examples/transmon/transmon_surface17_memory_gadgets.py",
     "examples/transmon/transmon_surface17_flux_cz.py",

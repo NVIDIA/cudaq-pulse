@@ -12,8 +12,9 @@ import cudaq_pulse as pulse
 import numpy as np
 from cudaq_pulse.quantum_systems.base import layout_anharmonicities, layout_frequencies
 
+from tests._sources import source_file
+
 GOLDEN = Path(__file__).with_name("pipelined_calibration.json")
-SOURCE = GOLDEN.parents[2] / "examples" / "24_pipelined_calibration.py"
 BATCHES = 4
 
 
@@ -27,7 +28,7 @@ def shot_count(p, uniform, shots):
 
 
 def fixture():
-    example = runpy.run_path(str(SOURCE))
+    example = runpy.run_path(str(source_file("examples/24_pipelined_calibration.py")))
     nominal = example["quantum_system"]
     qudit = nominal.physical_qudits[0]
     true = nominal.replace(
