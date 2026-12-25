@@ -13,6 +13,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **`doctor --system` accepts registered quantum system names.** Run
+  `python -m cudaq_pulse.doctor --system transmon_lattice:4` to check a
+  four-qudit lattice without writing a system file. The `--json` report
+  has the same fields for a name and a file.
 - **`QuantumSystem.gate(name)`: a stored gate bound to a Python name.**
   `x = device.gate("x")` returns a handle for the gate, and a kernel
   that calls `x(q, amplitude=a)` runs the definition `x` as
@@ -322,6 +326,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   branches, each with probability 1/2, and the value each drew; with
   `shots_count=`, each shot draws one value instead. A test runs the Example
   as written (#896).
+- **Examples for the T1 estimators of `classical.calibration`.**
+  `t1_update`, `t1_wait`, `adaptive_t1_update`, `adaptive_t1_wait`,
+  `decay_time`, `three_point_decay` and `survival_probability` each show a
+  call with plain numbers and what it prints: a prior T1 of 20 us updated
+  after a shot that read 1 and one that read 0, the next wait, and a decay
+  time of 20 us recovered from three points (#1300).
 - **Waveform values: `load(values=)` and `rebind` take a list of floats for
   a `!pulse.waveform` value argument.** One sample per cycle, put in as
   `pulse.custom_samples`; a definition and a call take waveforms beside
@@ -394,6 +404,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `SimulationResult.level_populations`, `SimulationResult.level_population`,
   `SimulationResult.postselect`, and `Branch.answers` now include runnable
   `Example::` blocks on the Simulation API page.
+- **Examples for `classical.loop`.** `Update`, `ParameterStore`, `Estimate`
+  and `EstimateLog` each show what they print: a store's values, versions
+  and history after `set` and `update`, one estimate against its truth, and
+  a log's tracking error and its round trip through JSON (#1304).
 - **An idle fill may drive the coupling line of its qudit.** The fill of
   `pulse.IdleReplacement` may drive a coupling line that reaches its own
   qudit, at the line's tone (`tone=line.tone`), on the terms of a fill
@@ -1331,6 +1345,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   docstring shows a program with a `Processor` and the report it prints, and
   says that `scheduled.controller_usage` is the same report; `UsageReport`'s
   reads `within_limits` and one processor's row (#894).
+- **Examples for `classical.wire`.** `schema`, `encode_request`,
+  `decode_request`, `encode_answer` and `decode_answer` each show a
+  classical function of a float and an int: its payload type ids, the
+  length and magic of its request and answer, and what decoding them gives
+  back (#1305).
 - **A program without its coupling lines, for a backend's export.**
   `backends._without_coupling_lines(program)`, private and supported beside
   `backends._coupling_pulses`, gives a program that holds coupling lines
@@ -2395,6 +2414,15 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   that reset their qudit no longer doubles in cost with each round. These programs also run in batches of states.
   The map is the same to 1e-9 as the one made one state at a time; where the
   arms cannot be shown to join, each path is followed as before. (#874)
+- **A coupled quantum system is built without solving its couplings.**
+  `transmon_lattice:1600` took about 2 s to build, most of it the dense
+  eigendecomposition that dresses each qudit's 0-1 frequency. The dressed
+  frequencies are now worked out when first read (a compile, a simulation,
+  `frequencies`, `dressed_frequency_hz`), so building any lattice takes
+  milliseconds, as `atom_array` and `cat_chain` do. Working them out no
+  longer sorts all n² eigenvector weights or keeps an n x n table of them:
+  at 1,600 qudits it takes the eigendecomposition's 0.7 s instead of 3 s.
+  The frequencies and weights are unchanged.
 - **The docs and examples write every program as a kernel.** The four
   calibration-database tutorials, the calibrations guide and the flux CZ
   examples call the device's gates from a `@pulse.kernel` with `call`, and
@@ -2775,6 +2803,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   relaxed in the window, counted once as before, holds the field of each
   level it passed through until it changed, and that field rings towards
   the next level's. Each point draws the same random numbers as before.
+- **A bad index of a sweep's result names the sweep's shape.** `sweep[5]` of
+  3 members, `sweep[1, 0]` and `sweep["amplitude"]` raised NumPy's
+  `IndexError`, which speaks of axes and `numpy.newaxis`. An index out of
+  range, or too many of them, is now a `pulse.IndexOutOfRangeError` (still
+  an `IndexError`) that says how many members the sweep has or its shape,
+  and an index that is no int or slice, such as a parameter's name, is a
+  `pulse.InvalidTypeError` that says the members are in the order of the
+  swept values. Every index that worked works as before (#1262).
 - **`DispersiveReadout` takes the receiver's `phase_rad` and `delay_ns`.**
   `phase_rad` turns every IQ point; `delay_ns`, the output line's
   electrical delay, starts the signal that late in the window (an

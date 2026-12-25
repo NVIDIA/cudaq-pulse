@@ -25,12 +25,20 @@ stacked, one RK4 step for all of them. ``SweepResult`` holds each member's
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import re
+from collections.abc import Callable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .._errors import InvalidTypeError, InvalidValueError, _hide
+from .._errors import (
+    IndexOutOfRangeError,
+    InvalidTypeError,
+    InvalidValueError,
+    PulseError,
+    _count,
+    _hide,
+)
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -264,6 +272,41 @@ def _stacked(values: list[Any], shape: tuple[int, ...]) -> Any:
     return out.reshape(shape)
 
 
+# The error for *index*, which NumPy refused with *refused* for a sweep of
+# *shape*.
+def _bad_index(index: Any, shape: tuple[int, ...], refused: IndexError) -> PulseError:
+    for part in index if isinstance(index, tuple) else (index,):
+        if part is None or part is Ellipsis or isinstance(part, slice):
+            continue
+        if np.size(part) and np.asarray(part).dtype.kind not in "biu":
+            wrong = part
+            if isinstance(part, Sequence) and not isinstance(part, str):
+                wrong = next((i for i in part if not hasattr(i, "__index__")), part)
+            return InvalidTypeError(
+                "a sweep is indexed by an int, a slice or a tuple of them, got "
+                f"{type(wrong).__name__}: its members, of shape {shape}, are in the order of "
+                "the swept values"
+            )
+    said = str(refused)
+    if found := re.match(r"too many indices.* but (\d+) were indexed", said):
+        takes = "1 index" if len(shape) == 1 else f"{len(shape)} indices"
+        return IndexOutOfRangeError(
+            f"the sweep has shape {shape}: it takes {takes}, got {found[1]}"
+        )
+    if found := re.match(r"index (-?\d+) is out of bounds for axis (\d+)", said):
+        axis = int(found[2])
+        n = shape[axis]
+        indexed = f"indexed 0 to {n - 1} (or -{n} to -1)" if n else "with no members"
+        if len(shape) > 1:
+            return IndexOutOfRangeError(
+                f"sweep index {found[1]} is out of range on axis {axis}: the sweep has shape "
+                f"{shape}, that axis {indexed}"
+            )
+        has = f"{_count(n, 'member')}, {indexed}" if n else "no members"
+        return IndexOutOfRangeError(f"sweep index {found[1]} is out of range: the sweep has {has}")
+    return IndexOutOfRangeError(f"the sweep has shape {shape}: {said}")
+
+
 class SweepResult:
     """The results of a sweep: ``simulate`` given an array for a float
     parameter simulates the program once per value, and returns one of
@@ -333,7 +376,10 @@ class SweepResult:
             yield self[k]
 
     def __getitem__(self, index: Any) -> Any:
-        found = self._members[index]
+        try:
+            found = self._members[index]
+        except IndexError as refused:
+            raise _bad_index(index, self.shape, refused) from None
         if isinstance(found, np.ndarray):
             return SweepResult(list(found.reshape(-1)), found.shape)
         return found

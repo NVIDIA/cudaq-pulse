@@ -202,15 +202,14 @@ The doctor takes at most one of ``--allow-no-gpu``, ``--expect-no-device``,
      - Show the mypy and ruff configuration the kernel language needs,
        and write it when confirmed (pyright-based editors need none).
      - :doc:`user_guide/editors`
-   * - ``--system FILE``
-     - Check the system file ``FILE`` as ``pulse.QuantumSystem.load(FILE)``
-       does: every problem, its controllers and links, and whether their
-       backends are installed.
+   * - ``--system NAME|FILE``
+     - Check a registered quantum system such as ``transmon_lattice:4`` or
+       a system file. Show its controllers and links and check whether
+       their backends are installed.
      - :doc:`user_guide/quantum_systems`
    * - ``--json``
-     - Print the report as one JSON object and nothing else, with the same
-       exit code: the installation report (keys below), or with
-       ``--system`` the system file's.
+     - Print the installation or ``--system`` report as one JSON object
+       and nothing else, with the same exit code.
      - :ref:`doctor-json-keys-table`, :doc:`user_guide/quantum_systems`
    * - ``--project PROJECT``
      - Project directory for ``--setup-editor`` (default: the current

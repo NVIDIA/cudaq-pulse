@@ -1952,6 +1952,32 @@ def _jacobi(matrix: list[list[float]]) -> tuple[list[float], list[list[float]]]:
 _PLAIN_JACOBI_LIMIT = 32
 
 
+# The (row, state) pairs that taking the largest weight of *squared*
+# (rows: qudits, columns: states) whose row and state are both free, again
+# and again, picks; ties go to the larger row, then the larger state. A
+# weight that is the largest of its row and of its column is picked so,
+# whatever comes before it, so each round takes all of those at once: with
+# local eigenvectors one round is enough, not a sort of all n² weights.
+def _assign_states(squared: Any) -> list[tuple[int, int]]:
+    import numpy as np
+
+    rows = np.arange(squared.shape[0])
+    states = np.arange(squared.shape[1])
+    picked: list[tuple[int, int]] = []
+    while rows.size:
+        sub = squared[np.ix_(rows, states)]
+        # Each row's best state and each state's best row, the larger index
+        # winning a tie (argmax keeps the first, so search reversed).
+        best_state = states.size - 1 - np.argmax(sub[:, ::-1], axis=1)
+        best_row = rows.size - 1 - np.argmax(sub[::-1, :], axis=0)
+        mutual = best_row[best_state] == np.arange(rows.size)
+        picked.extend(zip(rows[mutual].tolist(), states[best_state[mutual]].tolist(), strict=True))
+        keep_states = np.ones(states.size, dtype=bool)
+        keep_states[best_state[mutual]] = False
+        rows, states = rows[~mutual], states[keep_states]
+    return picked
+
+
 # Each qudit's 0-1 frequency in Hz, by index, among the qudits of
 # *frequencies* (their bare 0-1 frequencies) with the exchange couplings
 # *pairs* ((qudits, strength_hz)) between them, and the weight on each
@@ -1961,7 +1987,7 @@ _PLAIN_JACOBI_LIMIT = 32
 # most of it, the states going to qudits in order of weight, so that two
 # qudits near resonance, mixed, each still take one.
 def _single_excitation_weights(
-    frequencies: Mapping[int, float], pairs: list[Any]
+    frequencies: Mapping[int, float], pairs: list[Any], *, with_weights: bool = True
 ) -> tuple[dict[int, float], dict[int, dict[int, float]]]:
     out = {q: float(f) for q, f in frequencies.items()}
     weights = {q: {q: 1.0} for q in out}
@@ -1988,9 +2014,13 @@ def _single_excitation_weights(
             import numpy as np
 
             w, v = np.linalg.eigh(np.array(matrix))
-            values, vectors = w.tolist(), v.tolist()
-        else:
-            values, vectors = _jacobi(matrix)
+            squared = v * v
+            for i, k in _assign_states(squared):
+                out[qudits[i]] = float(w[k]) + mean
+                if with_weights:
+                    weights[qudits[i]] = dict(zip(qudits, squared[:, k].tolist(), strict=True))
+            continue
+        values, vectors = _jacobi(matrix)
         ranked = sorted(
             ((vectors[i][k] ** 2, i, k) for i in range(n) for k in range(n)), reverse=True
         )
@@ -2009,7 +2039,7 @@ def _single_excitation_weights(
 # Each qudit's 0-1 frequency in Hz with the couplings *pairs*
 # (_single_excitation_weights).
 def _single_excitation(frequencies: Mapping[int, float], pairs: list[Any]) -> dict[int, float]:
-    return _single_excitation_weights(frequencies, pairs)[0]
+    return _single_excitation_weights(frequencies, pairs, with_weights=False)[0]
 
 
 # The exchange couplings of known strength of *description*, as
