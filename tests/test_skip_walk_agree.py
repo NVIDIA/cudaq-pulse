@@ -1010,7 +1010,7 @@ def compare(spec: list) -> None:
 # Walked, these unroll or peel a loop, and the tone-change pass then places a
 # tone change of the copies before the tone's previous operation: the walked
 # side is the wrong one, and the fix is that pass's.
-_TONE_CHANGE_PLACEMENT = {"s686", "s1312"}
+_TONE_CHANGE_PLACEMENT = {"s1312"}
 
 
 @pytest.mark.parametrize(

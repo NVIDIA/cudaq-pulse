@@ -3274,7 +3274,13 @@ private:
       // changes before it (each a run of changes is walked once).
       if (!earlier && pulledTo.contains(def))
         return;
-      if (earlier && notBeforeIn(was, with, trips)) {
+      // A change whose time moves no phase (a phase shift, or a phase set
+      // of a tone whose frequency never changes) only has to come no later
+      // than `change`: it is made with it even where that is later in some
+      // round (it was placed at a round's start, before its tone was free).
+      // One that moves a phase is kept where it is in every round it would
+      // be later in.
+      if (earlier && (!retimes(def) || notBeforeIn(was, with, trips))) {
         pulse::setTiming(def, with.base, 0, with.periods);
         free.erase(def->getResult(0));
       }
@@ -3358,11 +3364,19 @@ private:
 
   /// Whether `change` is chosen only by the arm it is in: its value known
   /// before the program runs.
-  static bool inArmOnly(mlir::Operation *change) {
-    if (change->getNumOperands() < 2)
-      return true;
-    mlir::Operation *def = change->getOperand(1).getDefiningOp();
-    return def && def->hasTrait<mlir::OpTrait::ConstantLike>();
+  /// Not where a change before it on its tone in the same round is one
+  /// whose value is chosen: that one is placed once its value is in, and
+  /// the two would be made in another order in some round.
+  bool inArmOnly(mlir::Operation *change) {
+    if (change->getNumOperands() >= 2) {
+      mlir::Operation *def = change->getOperand(1).getDefiningOp();
+      if (!def || !def->hasTrait<mlir::OpTrait::ConstantLike>())
+        return false;
+    }
+    mlir::Value before = beforeChanges(change->getOperand(0));
+    mlir::Operation *def = before.getDefiningOp();
+    mlir::Operation *round = change->getParentOfType<mlir::scf::ForOp>();
+    return !(def && isFrameChange(def) && round && round->isAncestor(def));
   }
 
   /// Where `line`, which a loop carries from round to round (so freeAt
@@ -4231,7 +4245,13 @@ private:
       // where the arm that plays ends, as it is with the loop written out.
       mlir::Value thenValue = branch.thenYield().getOperand(index);
       mlir::Value elseValue = branch.elseYield().getOperand(index);
+      // An arm that ends with a tone change it placed holds the tone until
+      // that change, as one that plays it holds it until its pulse ends.
       auto plays = [&](mlir::Value value) {
+        if (mlir::Operation *def = value.getDefiningOp();
+            def && isFrameChange(def) && pulse::hasStart(def) &&
+            branch->isAncestor(def) && (!placing || placedBefore(def, placing)))
+          return true;
         mlir::Operation *source = sourceOf(value);
         return source && branch->isAncestor(source);
       };

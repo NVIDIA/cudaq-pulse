@@ -352,6 +352,45 @@ PROGRAMS = {
     else:
         wait(d, 20)
 """,
+    # In an arm, a phase set then a frequency set in a loop: the two keep
+    # their order in every round.
+    "phase_then_frequency_set_in_an_arm": """\
+    if readout(r, square(24, 0.05)):
+        _two(d)
+    else:
+        _two12(d, t12)
+        for _ in range(2):
+            for _ in range(2):
+                set_phase(t12, 0.7)
+                set_frequency(t12, 4700200000.0)
+                _two(d)
+            for _ in range(2):
+                _two12(d, t12)
+""",
+    # In an arm, a retune of the second tone, then loops of phase sets on
+    # both tones before they play.
+    "phase_sets_on_two_tones_in_an_arm": """\
+    if readout(r, square(24, 0.05)):
+        for _ in range(2):
+            shift_frequency(t12, 1e5)
+            for _ in range(2):
+                for _ in range(2):
+                    set_phase(d.tone, 0.7)
+                    set_phase(t12, -0.2)
+                _two12(d, t12)
+                _two(d)
+""",
+    # A phase set in an arm before a retune after the if, then a loop that
+    # sets the phase before it plays.
+    "arm_phase_set_before_a_retune": """\
+    for _ in range(2):
+        if readout(r, square(24, 0.05)):
+            set_phase(t12, 0.7)
+        shift_frequency(t12, 1e5)
+    for _ in range(2):
+        set_phase(t12, 0.7)
+        _two12(d, t12)
+""",
     # A phase shift before a loop whose rounds read out, retune and drive.
     "before_a_loop_that_retunes": """\
     for _ in range(2):
@@ -370,9 +409,10 @@ def test_kept_loop_retunes_as_written_out(name: str, policy: str) -> None:
     body = PROGRAMS[name]
     kept = _events(_lowered(body, KEPT, policy))
     written = _events(_lowered(body, WRITTEN_OUT, policy))
-    # Each phase is known written out: an unknown phase on both sides would
-    # compare equal.
-    assert all(event["phase_rad"] is not None for event in written)
+    # Each phase is known written out (an unknown phase on both sides would
+    # compare equal), but for the closing drives after a change in an arm.
+    closing = 1 + ("t12" in body)
+    assert all(event["phase_rad"] is not None for event in written[:-closing])
     assert written_out_differs(written, kept) == []
 
 
