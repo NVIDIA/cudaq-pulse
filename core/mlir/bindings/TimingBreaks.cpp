@@ -128,9 +128,14 @@ struct Read {
 
   /// The line of `op`, a drive, readout or wait, or -1.
   int64_t lineOf(mlir::Operation *op) {
+    if (!couplings.empty() && mlir::isa<pulse::CouplingLineType>(
+                                  op->getOperand(0).getType())) [[unlikely]] {
+      mlir::Operation *coupling = couplings.size() == 1
+                                      ? couplings.front()
+                                      : couplingOf(op->getOperand(0));
+      return coupling ? lineIndex.lookup(coupling) : -1;
+    }
     mlir::Operation *allocation = trace(op->getOperand(0));
-    if (!allocation && !couplings.empty()) [[unlikely]]
-      allocation = couplingOf(op->getOperand(0));
     return allocation ? lineIndex.lookup(allocation) : -1;
   }
 
