@@ -180,3 +180,9 @@ name = "33_drag_and_custom_readout"
 path = "33_drag_and_custom_readout.rs"
 test = true
 harness = false
+
+[[example]]
+name = "34_driven_oscillator_with_loss"
+path = "34_driven_oscillator_with_loss.rs"
+test = true
+harness = false
