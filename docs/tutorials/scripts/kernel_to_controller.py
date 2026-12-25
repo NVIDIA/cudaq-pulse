@@ -59,7 +59,7 @@ for event in program["events"]:
 #   readout     1     40    200
 
 
-# %% Check a limit in Python
+# %% Check a limit from the schedule
 def concurrent_drives(scheduled, limit):
     edges = []
     for event in scheduled.schedule:

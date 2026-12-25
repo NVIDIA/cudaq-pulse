@@ -114,3 +114,9 @@ name = "23_define_a_qpu"
 path = "23_define_a_qpu.rs"
 test = true
 harness = false
+
+[[example]]
+name = "22_runtime_qudits"
+path = "22_runtime_qudits.rs"
+test = true
+harness = false
