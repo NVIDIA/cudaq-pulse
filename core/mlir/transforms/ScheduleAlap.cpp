@@ -203,6 +203,16 @@ namespace {
 
 constexpr int64_t kNever = std::numeric_limits<int64_t>::max() / 4;
 
+/// These maps look up times by SSA value identity on every scheduling round.
+/// Use the pointer hash for that identity, as DenseMap does for raw pointers.
+struct ValueTimeKey : llvm::DenseMapInfo<mlir::Value> {
+  static unsigned getHashValue(mlir::Value value) {
+    return llvm::DenseMapInfo<const void *>::getHashValue(
+        value.getAsOpaquePointer());
+  }
+};
+using ValueTimes = llvm::DenseMap<mlir::Value, int64_t, ValueTimeKey>;
+
 /// Test only (Scheduler::testWalk): read once, as the library loads.
 static const bool testWalkLoops =
     std::getenv("CUDAQ_PULSE_TEST_WALK_LOOPS") != nullptr;
@@ -15006,8 +15016,8 @@ private:
 
   mlir::Region *region;
   Resources resources;
-  llvm::DenseMap<mlir::Value, int64_t> readyAt;
-  llvm::DenseMap<mlir::Value, int64_t> lateAt;
+  ValueTimes readyAt;
+  ValueTimes lateAt;
   /// The tone changes met forward that hold their line (holdLine), each
   /// with the version of the line current at it (null: none found).
   llvm::DenseMap<mlir::Operation *, mlir::Value> heldLines;
@@ -15283,7 +15293,7 @@ private:
   /// each readout with waits ends.
   bool resultWaits = false;
   llvm::SmallVector<LineWait, 4> lineWaits;
-  llvm::DenseMap<mlir::Value, int64_t> readoutEnds;
+  ValueTimes readoutEnds;
   /// By controller, the earliest start of an op of it in the arm being
   /// scheduled; `armStart` has those of no one controller (backward).
   /// Most arms hold ops of few controllers, so this is a short list of
@@ -15323,7 +15333,7 @@ private:
   }
   int8_t blocksFound = -1;
   /// What readerOf found for each measurement not read out where it is.
-  llvm::DenseMap<mlir::Value, int64_t> carriedReaders;
+  ValueTimes carriedReaders;
   /// ToneLines of each function a call runs (toneLinesOf).
   llvm::DenseMap<mlir::Operation *, ToneLines> callToneLines;
   /// What usersOf found for each branch result, and toneUsersOf for each
