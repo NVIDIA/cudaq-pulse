@@ -146,6 +146,12 @@ test = true
 harness = false
 
 [[example]]
+name = "neutral_atom_van_der_waals_blockade"
+path = "neutral_atom/van_der_waals_blockade.rs"
+test = true
+harness = false
+
+[[example]]
 name = "neutral_atom_transition_carriers"
 path = "neutral_atom/transition_carriers.rs"
 test = true
