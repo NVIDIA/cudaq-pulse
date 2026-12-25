@@ -221,6 +221,7 @@ _CI = {
     "old-compilers": "native == 'true'",
     "test-docs": "docs == 'true'",
     "rust": "rust == 'true'",
+    "native-equivalence-build": "docs == 'true'",
     "native-equivalence": "docs == 'true'",
 }
 
@@ -271,10 +272,19 @@ def test_each_test_job_runs_every_part_of_its_leg_once(job):
         assert "PART: ${{ matrix.shard == 0 && 'checks' || 'tests' }}" in text
     # The parts' pytest runs take --shard I/SHARDS, and each part's times
     # go to an artifact of its own.
-    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    ci = _job_text("ci.yml", "build") + _job_text("ci.yml", "build-free-threaded")
     assert ci.count("format('{0}/{1}', matrix.shard, env.SHARDS)") == 2
     assert ci.count('--shard="$SHARD"') == 2
     assert ci.count("-${{ matrix.shard || 1 }}\n") == 2
+
+
+def test_native_equivalence_selects_each_export_shard_once():
+    matrix = _job_text("ci.yml", "native-equivalence")
+    shards = re.search(r"(?m)^        shard: (\[.*\])$", matrix).group(1)
+    assert json.loads(shards) == [f"{index}/8" for index in range(1, 9)]
+    assert "SHARD: ${{ matrix.shard }}" in matrix
+    assert '--shard="$SHARD"' in matrix
+    assert "matrix.shard == '1/8'" in matrix
 
 
 def test_a_pull_request_runs_no_macos_job():
@@ -429,6 +439,7 @@ _ALL = (
     "test-free-threaded",
     "old-compilers",
     "rust",
+    "native-equivalence-build",
     "native-equivalence",
 )
 
@@ -449,10 +460,11 @@ _PYTHON_JOBS = (
     "perf-gate-base",
     "build-free-threaded",
     "test-free-threaded",
+    "native-equivalence-build",
     "native-equivalence",
 )
 _NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers", "rust")
-_DOCS_JOBS = ("changes", "lint", "test-docs", "native-equivalence")
+_DOCS_JOBS = ("changes", "lint", "test-docs", "native-equivalence-build", "native-equivalence")
 
 
 @pytest.mark.parametrize(

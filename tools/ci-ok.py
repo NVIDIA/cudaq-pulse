@@ -93,6 +93,7 @@ def plan(
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,
         "rust": whole and rust,
+        "native-equivalence-build": whole and docs,
         "native-equivalence": whole and docs,
     }
 
