@@ -117,7 +117,17 @@ class Leave:
     ``TimingBreak.bounds_cycles`` less the lowest). Where a pulse after the
     loop plays at another frequency or phase on another way out, the pulse
     says so (``Pulse.tone_leaves``). Every ``Leave`` of the loop holds the
-    same ``round_cycles`` and ``ran_out_cycles``."""
+    same ``round_cycles`` and ``ran_out_cycles``.
+
+    What follows such a loop, on any line, starts no earlier than the point
+    where the program knows whether the loop was left, as if the loop ended
+    in a sync of every line: a line the loop does not hold waits for it
+    too, with or without a ``sync`` in the kernel, so that no start after
+    the loop depends on a way out not yet known. On several controllers,
+    those are the lines of the controllers that play the loop's lines; the
+    others are not told the outcome and keep their times. Under ``schedule="alap"``,
+    what comes before the loop on a line it does not hold ends by its first
+    leave point."""
 
     index: int
     start_cycles: int
@@ -399,8 +409,9 @@ class _Ways:
     Only the loops a tone depends on count: a loop that leaves it alike on
     every way out adds no ways, and a tone whose phase steps by the same
     amount each round is kept as those steps (``_Stepped``), however many
-    rounds the loops have. A table of more than ``_MOST_WAYS`` ways out that
-    is not of that form is refused."""
+    rounds the loops have. A pulse whose tone differs on more than
+    ``_MOST_WAYS`` ways out, not in that form, is refused; the loops a
+    later change of the tone makes it independent of are dropped first."""
 
     def __init__(self, found: Mapping[int, Mapping[str, Any]], clock_ghz: float) -> None:
         self.found = found
@@ -469,6 +480,8 @@ class _Ways:
         steps = _steps(loops, values, self._rounds(loops))
         if steps is not None:
             return replace(event, tone_leaves=leaves, tone_steps_rad=steps)
+        if len(values) > _MOST_WAYS:
+            self._too_many()
         return replace(event, tone_leaves=leaves, tone_paths=values)
 
     def _rounds(self, loops: tuple[int, ...]) -> list[int]:
@@ -573,14 +586,16 @@ class _Ways:
         self, loops: tuple[int, ...], table: dict[_Way, _Tone]
     ) -> tuple[tuple[int, ...], _Values]:
         """*table* without the loops no value depends on; one longer than
-        ``_MOST_WAYS`` kept as its steps, refused where it has none."""
+        ``_MOST_WAYS`` kept as its steps where it has them. A longer one
+        without is kept as it is: a pulse after it may not depend on it
+        (``pulse`` refuses it only where one does)."""
         loops, table = _fewest(loops, table)
         if len(table) <= _MOST_WAYS:
             return loops, table
         steps = _steps(loops, table, self._rounds(loops))
         frequency, phase = table[tuple(0 for _ in loops)]
         if steps is None or frequency is None or phase is None:
-            self._too_many()
+            return loops, table
         return loops, _Stepped(frequency, phase, steps)
 
     def _moved(self, state: tuple[Any, ...], was: _Tone, base: _Tone) -> _Tone:

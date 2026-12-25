@@ -108,6 +108,16 @@ the frequency and phase of each tone. When a shot leaves the loop in round
 runs the loop's whole budget without leaving it starts them
 ``ran_out_cycles`` later.
 
+Every event after the loop waits for the point where the program knows
+whether the loop was left, on every line, as if the loop ended in a sync of
+every line: an event on a line the loop does not hold, with or without a
+``sync`` in the kernel, starts no earlier than the leave point. So each of
+them moves by the same offset, and none starts before the controller knows
+which way out the shot takes. On several controllers, that holds for the
+lines of the controllers that play the loop's lines; another controller is
+not told the outcome, and its lines keep their times. Under ``schedule="alap"``, an event before the
+loop on a line it does not hold ends by the loop's first leave point.
+
 The tone a pulse after the loop plays at can differ between those ways
 out too: a round may turn or retune it, and what comes after the loop acts
 on what the loop left. A pulse whose tone is the same on every way out
