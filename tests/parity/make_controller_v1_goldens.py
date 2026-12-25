@@ -178,6 +178,8 @@ def abi_fixture() -> bytes:
             source = {
                 "carriers": list(program.carriers or program.qudits),
                 "mlir": program.mlir(),
+                "quantum_system": program.quantum_system.name,
+                "qudits": list(program.qudits),
                 "schedule": program.options.schedule,
                 "target": export_target(program.quantum_system, control),
             }
