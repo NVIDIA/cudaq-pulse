@@ -5933,9 +5933,7 @@ public:
   /// out once they were placed. `readoutLatency`: the schedule's.
   void check_program_limits(int64_t readoutLatency) {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    DiagnosticCollector diagnostics(ctx_.get());
-    if (mlir::failed(pulse::checkScheduledLimits(*module_, readoutLatency)))
-      diagnostics.fail("pulse scheduling failed");
+    cudaq_pulse::checkProgramLimits(*module_, readoutLatency);
   }
 
   /// Keep the selects whose uses all set a parameter of a kind in

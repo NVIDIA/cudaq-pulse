@@ -4,6 +4,7 @@
 #ifndef CUDAQ_PULSE_CORE_MODULE_H
 #define CUDAQ_PULSE_CORE_MODULE_H
 
+#include <cstdint>
 #include <string>
 
 namespace llvm {
@@ -41,6 +42,8 @@ bool runLowerSelectsPass(mlir::PassManager &pm, mlir::ModuleOp module,
 void mergeModuleAttributes(mlir::ModuleOp module, mlir::Attribute attribute);
 
 std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer);
+
+void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency);
 
 } // namespace cudaq_pulse
 

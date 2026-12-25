@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "Module.h"
+#include "Diagnostics.h"
 #include "Packed.h"
 #include "PassPipeline.h"
 #include "cudaq-pulse/Transforms/Passes.h"
@@ -101,6 +102,12 @@ std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer) {
           module, output, mlir::BytecodeWriterConfig(producer))))
     throw std::runtime_error("cannot write the module as bytecode");
   return bytes;
+}
+
+void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency) {
+  DiagnosticCollector diagnostics(module.getContext());
+  if (mlir::failed(pulse::checkScheduledLimits(module, readoutLatency)))
+    diagnostics.fail("pulse scheduling failed");
 }
 
 } // namespace cudaq_pulse
