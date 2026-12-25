@@ -5,9 +5,6 @@
 Compile targets
 ===============
 
-.. meta::
-   :description: See how a CUDA-Q Pulse compile target stores clocks, carriers, line grids, tones and calibrations so Rust can compile for a Python quantum system.
-
 The Rust frontend reads the compilation data of a Python quantum system
 from the internal ``cudaq-pulse.target/1`` format. To write a target, use a
 registered system name or a system file.
@@ -42,6 +39,11 @@ rotate its envelope. The coupling and move line
 tables hold their controller assignments. A move line whose rules are
 implemented in Python indicates that those rules require the Python
 frontend. Target version 1 refuses drive, readout and coupling line delays.
+
+Controller export uses the optional readout depletion table, in nanoseconds
+by carrier id. A declared link records any integral timing or bandwidth
+values in ``export_integer_costs`` so that controller output retains the
+numeric types of the Python reference.
 
 Target bytes are UTF-8 JSON with sorted object keys, ASCII string escapes,
 no optional whitespace, and no trailing newline. Floats use Python's

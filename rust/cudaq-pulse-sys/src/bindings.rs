@@ -752,6 +752,23 @@ unsafe extern "C" {
         out: *mut cqp_module,
     ) -> cqp_status;
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cqp_qudit_placement {
+    pub size: usize,
+    pub carriers: cqp_span_i64,
+    pub drive_frequencies_hz: cqp_span_f64,
+    pub readout_frequencies_hz: cqp_span_f64,
+}
+unsafe extern "C" {
+    pub fn cqp_module_specialize_placed(
+        module: cqp_module,
+        floats: cqp_span_f64,
+        integers: cqp_span_i64,
+        placement: *const cqp_qudit_placement,
+        out: *mut cqp_module,
+    ) -> cqp_status;
+}
 unsafe extern "C" {
     pub fn cqp_module_free(module: cqp_module);
 }

@@ -91,6 +91,7 @@ def _frequency_data(system: QuantumSystem) -> dict[str, Any]:
     }
     rows: list[dict[str, Any]] = []
     derived_tones: list[dict[str, Any]] = []
+    depleted = {q: system._description.qudits[q].depletion_ns for q in carriers}
     for qudit in carriers:
         for is_readout in (False, True):
             default, frequencies = system._line_tones(qudit, is_readout)
@@ -126,6 +127,11 @@ def _frequency_data(system: QuantumSystem) -> dict[str, Any]:
             None if q in readout_lapack else frequency
             for q, frequency in enumerate(readout_hz or ())
         ],
+        **(
+            {"readout_depletion_ns": [depleted.get(q, 0.0) for q in range(len(qudit_hz or ()))]}
+            if any(depleted.values())
+            else {}
+        ),
         "line_tones": rows,
         "own_carrier": bool(system._description._own_carrier),
         "derived_numeric": {
@@ -149,6 +155,11 @@ def _link_data(machine: _MachineModel, control: ControlSystem | None) -> list[di
         reached = None
         if control is not None and link.controllers is not None:
             reached = [control._index(c) for c in link.controllers]
+        integer_costs = {
+            name: cost
+            for name in ("fixed_ns", "bytes_per_ns", "feedback_ns")
+            if type(cost := getattr(link, name)) is int
+        }
         result.append(
             {
                 "id": link_id,
@@ -164,6 +175,7 @@ def _link_data(machine: _MachineModel, control: ControlSystem | None) -> list[di
                     name: {"key": key, "source": source}
                     for name, (key, source) in dispatch.get(link_id, {}).items()
                 },
+                **({"export_integer_costs": integer_costs} if integer_costs else {}),
             }
         )
     return result

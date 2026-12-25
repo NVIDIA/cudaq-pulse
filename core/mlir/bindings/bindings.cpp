@@ -7252,69 +7252,11 @@ public:
     return false;
   }
 
-  /// Bind each qref argument of *module* to its slot's carrier, as a static
-  /// qudit is allocated, and give its lines the carrier's frequencies.
   static void bindSlots(mlir::ModuleOp module, const Slots &slots) {
-    auto funcOp = module.lookupSymbol<mlir::func::FuncOp>("main");
-    if (!funcOp)
-      throw std::runtime_error("specialize: no 'main' func in module");
-    auto &entryBlock = funcOp.getBody().front();
-    mlir::OpBuilder builder(module.getContext());
-    builder.setInsertionPointToStart(&entryBlock);
-    int64_t n = 0;
-    if (auto attr =
-            module->getAttrOfType<mlir::IntegerAttr>("pulse.qudit_count"))
-      n = attr.getInt();
-    // The names each line fetch is given, uniqued once, at the first.
-    mlir::StringAttr frequencyName, slotName;
-    for (unsigned i = 0; i < entryBlock.getNumArguments(); ++i) {
-      auto slot = funcOp.getArgAttrOfType<mlir::IntegerAttr>(i, "pulse.slot");
-      if (!slot)
-        continue;
-      int64_t k = slot.getInt();
-      if (k < 0 || k >= static_cast<int64_t>(slots.carriers.size()))
-        throw std::invalid_argument("specialize: no carrier for slot " +
-                                    std::to_string(k));
-      int64_t carrier = slots.carriers[k];
-      if (carrier < 0 || carrier >= static_cast<int64_t>(slots.count))
-        throw std::invalid_argument("specialize: carrier " +
-                                    std::to_string(carrier) +
-                                    " has no frequency");
-      n = std::max(n, carrier + 1);
-      auto arg = entryBlock.getArgument(i);
-      if (arg.use_empty())
-        continue;
-      auto qubit = builder.getI64IntegerAttr(carrier);
-      auto frequency = builder.getF64FloatAttr(slots.frequencies[carrier]);
-      auto readoutFrequency =
-          static_cast<size_t>(carrier) < slots.readoutCount
-              ? builder.getF64FloatAttr(slots.readoutFrequencies[carrier])
-              : frequency;
-      for (mlir::Operation *user : arg.getUsers())
-        if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(user)) {
-          if (!frequencyName) {
-            frequencyName = builder.getStringAttr("frequency_hz");
-            slotName = builder.getStringAttr("pulse.slot");
-          }
-          // Both set at once: one dictionary made, not two.
-          mlir::NamedAttrList attrs(user->getDiscardableAttrDictionary());
-          attrs.set(frequencyName, mlir::isa<pulse::GetReadoutLineOp>(user)
-                                       ? readoutFrequency
-                                       : frequency);
-          attrs.set(slotName, slot);
-          user->setDiscardableAttrs(attrs.getDictionary(module.getContext()));
-        }
-      auto alloc = pulse::QuditAllocOp::create(
-          builder, funcOp.getLoc(), pulse::QuditType::get(module.getContext()),
-          qubit);
-      arg.replaceAllUsesWith(alloc.getResult());
-    }
-    module->setAttr("pulse.qudit_count", builder.getI64IntegerAttr(n));
-    module->setAttr(
-        pulse::kQuantumSystemAttr,
-        pulse::quantumSystemAt(
-            module.getContext(),
-            llvm::ArrayRef<double>(slots.frequencies, static_cast<size_t>(n))));
+    cudaq_pulse::bindRuntimeQudits(
+        module, {slots.carriers,
+                 {slots.frequencies, slots.count},
+                 {slots.readoutFrequencies, slots.readoutCount}});
   }
 
   /// Make `main` take no arguments, once every use of them is replaced.

@@ -621,10 +621,45 @@ cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,
         inputSpan(integers.data, integers.size, "integer values");
     std::lock_guard guard(handle.mutex);
     result = derivedModule(
-        handle, specializeNumericArguments(*handle.decoded.module,
-                                           {real.data(), real.size()},
-                                           {integer.data(), integer.size()},
-                                           !handle.decoded.kernelCalls));
+        handle, specializeModuleArguments(*handle.decoded.module,
+                                          {real.data(), real.size()},
+                                          {integer.data(), integer.size()},
+                                          !handle.decoded.kernelCalls));
+  });
+}
+
+cqp_status cqp_module_specialize_placed(cqp_module module, cqp_span_f64 floats,
+                                        cqp_span_i64 integers,
+                                        const cqp_qudit_placement *placement,
+                                        cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    const auto &input = require(placement, "placement");
+    if (input.size < sizeof(input))
+      throw capi::AbiError(
+          "cqp_qudit_placement is smaller than the ABI requires");
+    const auto real = inputSpan(floats.data, floats.size, "floating values");
+    const auto integer =
+        inputSpan(integers.data, integers.size, "integer values");
+    const auto carriers =
+        inputSpan(input.carriers.data, input.carriers.size, "carriers");
+    const auto drive =
+        inputSpan(input.drive_frequencies_hz.data,
+                  input.drive_frequencies_hz.size, "drive frequencies");
+    const auto readout =
+        inputSpan(input.readout_frequencies_hz.data,
+                  input.readout_frequencies_hz.size, "readout frequencies");
+    const RuntimeQuditPlacement slots{{carriers.data(), carriers.size()},
+                                      {drive.data(), drive.size()},
+                                      {readout.data(), readout.size()}};
+    std::lock_guard guard(handle.mutex);
+    result = derivedModule(
+        handle, specializeModuleArguments(*handle.decoded.module,
+                                          {real.data(), real.size()},
+                                          {integer.data(), integer.size()},
+                                          !handle.decoded.kernelCalls, &slots));
   });
 }
 

@@ -83,6 +83,21 @@ CQP_API cqp_status cqp_module_bind(cqp_module module, const double *values,
 CQP_API cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,
                                          cqp_span_i64 integers,
                                          cqp_module *out);
+typedef struct {
+  size_t size;
+  /* Physical carrier IDs indexed by the runtime qudit's slot. */
+  cqp_span_i64 carriers;
+  /* Frequency tables indexed by physical carrier. A missing readout entry
+   * uses its drive value. The drive table also covers the static carriers. */
+  cqp_span_f64 drive_frequencies_hz;
+  cqp_span_f64 readout_frequencies_hz;
+} cqp_qudit_placement;
+
+/* Bind runtime qudits and numeric arguments on a copy before scheduling.
+ * The input module and all spans are borrowed for the call. */
+CQP_API cqp_status cqp_module_specialize_placed(
+    cqp_module module, cqp_span_f64 floats, cqp_span_i64 integers,
+    const cqp_qudit_placement *placement, cqp_module *out);
 CQP_API void cqp_module_free(cqp_module module);
 CQP_API void cqp_buffer_free(cqp_buffer buffer);
 

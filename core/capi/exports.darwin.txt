@@ -40,6 +40,7 @@ _cqp_module_set_attributes
 _cqp_module_simulate_cpu
 _cqp_module_simulate_gpu
 _cqp_module_specialize
+_cqp_module_specialize_placed
 _cqp_module_timing
 _cqp_sample_waveform
 _cqp_simulate_cpu
