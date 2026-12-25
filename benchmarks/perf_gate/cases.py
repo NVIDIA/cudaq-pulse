@@ -966,6 +966,39 @@ def _kept_retunes() -> Op:
     return _compile(retunes, (Q[0],), schedule="asap")()
 
 
+def _kept_retune_chain() -> Op:
+    # A kept loop of 3 rounds, each 200 phase and frequency shifts in a row,
+    # then a readout and a drive: a run of changes that hand the tone on.
+    @pulse.kernel(unroll_threshold=0)
+    def chain(q):
+        d = get_drive_line(q)
+        r = get_readout_line(q)
+        for _ in range(3):
+            for _ in range(200):
+                shift_phase(d.tone, 0.1)
+                shift_frequency(d.tone, 1e5)
+            readout(r, square(24, 0.05))
+            drive(d, square(16, 0.1))
+
+    return _compile(chain, (Q[0],), schedule="asap")()
+
+
+def _kept_phases_then_retune() -> Op:
+    # A kept loop of 3 rounds, each 10 blocks of 40 phase shifts, a frequency
+    # shift and a drive: retunes after runs of virtual Zs.
+    @pulse.kernel(unroll_threshold=0)
+    def phases(q):
+        d = get_drive_line(q)
+        for _ in range(3):
+            for _ in range(10):
+                for _ in range(40):
+                    shift_phase(d.tone, 0.1)
+                shift_frequency(d.tone, 1e5)
+                drive(d, square(16, 0.1))
+
+    return _compile(phases, (Q[0],), schedule="alap")()
+
+
 def _replace_definition_kernels() -> Op:
     # QuantumSystem.replace(mlir_definitions=...) of three kernels, as a
     # recalibration that keeps its gates as kernels does each time: an x
@@ -1299,6 +1332,20 @@ CASES: tuple[Case, ...] = (
         "compile_kept_retunes",
         "compile a kept loop of 3 rounds of 40 phase and frequency shifts, each before a measured if",
         _kept_retunes,
+        5,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_kept_retune_chain",
+        "compile a kept loop of 3 rounds of 200 phase and frequency shifts in a row, then a readout and a drive",
+        _kept_retune_chain,
+        5,
+        sizes=_op_count,
+    ),
+    Case(
+        "compile_kept_phases_then_retune",
+        "compile a kept loop of 3 rounds of 10 blocks of 40 phase shifts, a frequency shift and a drive (alap)",
+        _kept_phases_then_retune,
         5,
         sizes=_op_count,
     ),
