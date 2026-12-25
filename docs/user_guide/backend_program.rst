@@ -8,9 +8,6 @@ The Program a Backend Reads
 .. meta::
    :description: The program a controller backend reads: every key, event and run-time expression of the exported scheduled pulse program, for backend authors.
 
-.. rust-page:: python-only
-   :reason: This page describes the program data read by Python controller backends.
-
 This page covers the program that ``ScheduledKernel.export_to_controller()``
 gives a controller backend: every key, event and run-time expression of its
 two formats. It is for people who write the software that turns that
@@ -88,6 +85,16 @@ another holds the same detector.
                window.index,
                weights,
            )
+
+.. rust-code:: user_guide/backend_program.rs
+   :region: windows
+
+.. lang-only:: rust
+
+   Pass ``&program.detail()?`` to ``windows`` to read acquisition
+   windows from a Rust ``Scheduled`` program.
+   ``Scheduled::export_v1()`` and ``Scheduled::export_v2()`` write the
+   controller formats described below.
 
 .. _backend-program-exporting:
 

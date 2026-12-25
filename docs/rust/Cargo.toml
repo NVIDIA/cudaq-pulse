@@ -168,6 +168,10 @@ name = "tutorials--t_state_injection"
 path = "tutorials/t_state_injection.rs"
 
 [[example]]
+name = "user_guide--backend_program"
+path = "user_guide/backend_program.rs"
+
+[[example]]
 name = "user_guide--calibrations"
 path = "user_guide/calibrations.rs"
 
