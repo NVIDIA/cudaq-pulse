@@ -1,0 +1,40 @@
+{
+  "regions": {
+    "definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"mz\", \"x\"]\nfunc.func @mz(%arg0: f64, %arg1: !pulse.qudit) -> !pulse.measurement"
+    },
+    "flip_and_read": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 40\nreadout 40 64\n[\"D1.x.amplitude\", \"D1.mz.amplitude\"]\n[0.3, 0.1]"
+    },
+    "replace_definition": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 64\nreadout 64 64"
+    },
+    "round_trip": {
+      "abridged": false,
+      "gpu": false,
+      "output": "cudaq-pulse.system/2 [\"mz\", \"x\"]\ntrue\ntrue"
+    },
+    "separate_definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 0 40\n1 0 48"
+    },
+    "width_call": {
+      "abridged": false,
+      "gpu": false,
+      "output": "drive 0 40\ndrive 0 24"
+    },
+    "width_definition": {
+      "abridged": false,
+      "gpu": false,
+      "output": "func.func @x_wide(%arg0: f64, %arg1: i64, %arg2: !pulse.qudit)"
+    }
+  },
+  "source": "user_guide/calibrations.rs"
+}

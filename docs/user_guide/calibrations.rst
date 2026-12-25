@@ -26,6 +26,16 @@ parameter a qudit it acts on, in order; what the kernel returns, here the
 readout's measurement, the gate returns. A kernel is named for what it
 plays, and the system keeps it under the gate's name.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/user_guide/calibrations.rs>`
+   attaches the Pulse MLIR files
+   :download:`calibration_x.mlir <../rust/targets/calibration_x.mlir>` and
+   :download:`calibration_mz.mlir <../rust/targets/calibration_mz.mlir>` to an
+   inline two-transmon system. Put them in ``../targets/`` relative to the
+   Rust source. ``replace_mlir_definitions`` accepts the MLIR text and
+   validates the entries before publishing them on the system.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -50,10 +60,18 @@ plays, and the system keeps it under the gate's name.
    signature = device.mlir_definitions["mz"].splitlines()[1]
    print(signature.split(" attributes")[0].strip())
 
+.. rust-code:: user_guide/calibrations.rs
+   :region: definitions
+
 .. code-block:: text
    :class: output
 
    ['mz', 'x']
+   func.func @mz(%arg0: f64, %arg1: !pulse.qudit) -> !pulse.measurement
+
+.. rust-output::
+
+   ["mz", "x"]
    func.func @mz(%arg0: f64, %arg1: !pulse.qudit) -> !pulse.measurement
 
 The quantum system keeps each kernel as the Pulse MLIR text of its
@@ -71,6 +89,11 @@ and which a call that leaves the length out gives, as in Python; a call
 that gives another length runs the definition timed for it. The
 definition takes it as an ``i64``, and keeps the default:
 
+.. lang-only:: rust
+
+   The :download:`width-dependent definition <../rust/targets/calibration_x_wide.mlir>`
+   retains its ``i64`` argument and was timed with a default of 40 cycles.
+
 .. code-block:: python
 
    @pulse.kernel
@@ -84,6 +107,9 @@ definition takes it as an ``i64``, and keeps the default:
    signature = wide.mlir_definitions["x_wide"].splitlines()[1]
    print(signature.split(" attributes")[0].strip())
 
+.. rust-code:: user_guide/calibrations.rs
+   :region: width_definition
+
 .. code-block:: text
    :class: output
 
@@ -91,6 +117,11 @@ definition takes it as an ``i64``, and keeps the default:
 
 A call that leaves ``width`` out plays the 40 cycles the gate is written
 at, and one that gives it 24 plays 24:
+
+.. lang-only:: rust
+
+   ``Definition`` declares the argument types in order. Pass both the
+   amplitude and the width to ``KernelBuilder::call``.
 
 .. code-block:: python
 
@@ -111,11 +142,19 @@ at, and one that gives it 24 plays 24:
        program = pulse.compile(shot).lower(wide.qudits[0])
        print([(e.kind, e.duration_cycles) for e in program.schedule])
 
+.. rust-code:: user_guide/calibrations.rs
+   :region: width_call
+
 .. code-block:: text
    :class: output
 
    [('drive', 40)]
    [('drive', 24)]
+
+.. rust-output::
+
+   drive 0 40
+   drive 0 24
 
 A ``Qudit`` parameter's coupling line, ``get_coupling_line(q)``, is the
 line of the qudit each call binds: the definition is compiled with the
@@ -190,12 +229,21 @@ and ``mz`` the kernel ``square_mz``.
    )
    print(mixed == device)
 
+.. rust-code:: user_guide/calibrations.rs
+   :region: round_trip
+
 .. code-block:: text
    :class: output
 
    cudaq-pulse.system/2 ['mz', 'x']
    True
    True
+
+.. rust-output::
+
+   cudaq-pulse.system/2 ["mz", "x"]
+   true
+   true
 
 ``as_dict()`` writes the block back, ``replace`` keeps it, and a pickled
 system carries it. A ``replace`` that changes the program clock checks the
@@ -222,6 +270,12 @@ too, even when it drives nothing on it, so that the readout follows the
 qudit's gates: here ``mz`` reads out where ``x`` ends, not at cycle 0
 beside it.
 
+.. lang-only:: rust
+
+   Define the two ordered amplitude parameters in the builder. Lower the
+   resulting compiled kernel again to change an amplitude and check that
+   the schedule stays the same.
+
 .. code-block:: python
 
    x = device.gate("x")
@@ -242,6 +296,9 @@ beside it.
    stronger = flipped.rebind({"D1.x.amplitude": 0.3})
    print(stronger.arguments)
 
+.. rust-code:: user_guide/calibrations.rs
+   :region: flip_and_read
+
 .. code-block:: text
    :class: output
 
@@ -249,6 +306,13 @@ beside it.
    readout 40 64
    ('D1.x.amplitude', 'D1.mz.amplitude')
    (0.3, 0.1)
+
+.. rust-output::
+
+   drive 0 40
+   readout 40 64
+   ["D1.x.amplitude", "D1.mz.amplitude"]
+   [0.3, 0.1]
 
 A gate is its name: the definition it runs is
 read when the kernel compiles, from the quantum system of its qudits, so a
@@ -319,6 +383,11 @@ name. The kernel that calls the gate is compiled again for the system with
 it, with its values as they are. Here ``x`` takes 64 cycles, and the
 readout follows it:
 
+.. lang-only:: rust
+
+   Attach the :download:`64-cycle definition <../rust/targets/calibration_x64.mlir>`
+   under the same name, then rebuild the target and compile against it.
+
 .. code-block:: python
 
    @pulse.kernel
@@ -331,6 +400,9 @@ readout follows it:
    for event in longer.schedule:
        print(event.kind, event.start_cycles, event.duration_cycles)
 
+.. rust-code:: user_guide/calibrations.rs
+   :region: replace_definition
+
 .. code-block:: text
    :class: output
 
@@ -341,6 +413,11 @@ A new definition replaces every call of its name. To recalibrate one
 qudit's gate, give that qudit's gate its own definition, under its own
 name, which the kernel calls on that qudit: here ``x_q1`` is the ``x`` of
 qudit 1, and a longer ``x_q1`` leaves qudit 0's ``x`` as it was.
+
+.. lang-only:: rust
+
+   Add the :download:`qudit 1 definition <../rust/targets/calibration_x_q1.mlir>`
+   and choose its name when calling the gate on that qudit.
 
 .. code-block:: python
 
@@ -361,6 +438,9 @@ qudit 1, and a longer ``x_q1`` leaves qudit 0's ``x`` as it was.
    both = pulse.compile(flip_both, schedule="asap").lower(*pair.qudits[:2])
    for event in sorted(both.schedule, key=lambda event: event.qudit):
        print(event.qudit, event.start_cycles, event.duration_cycles)
+
+.. rust-code:: user_guide/calibrations.rs
+   :region: separate_definitions
 
 .. code-block:: text
    :class: output
