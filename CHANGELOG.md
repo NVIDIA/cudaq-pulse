@@ -329,6 +329,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   branches, each with probability 1/2, and the value each drew; with
   `shots_count=`, each shot draws one value instead. A test runs the Example
   as written (#896).
+- **Examples for the amplitude and search helpers of `classical.calibration`.**
+  Seven examples show how to compute a Rabi probability, count readout
+  bits, correct a pulse amplitude and follow golden-section and Nelder-Mead
+  searches from their first measurements to convergence (#1302).
 - **Examples for the T1 estimators of `classical.calibration`.**
   `t1_update`, `t1_wait`, `adaptive_t1_update`, `adaptive_t1_wait`,
   `decay_time`, `three_point_decay` and `survival_probability` each show a

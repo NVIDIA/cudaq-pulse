@@ -230,7 +230,17 @@ def ramsey_probability(wait_ns: float | Time, phase: float, detuning_hz: float) 
 def rabi_probability(angle: float, amplitude_scale: float) -> float:
     """P(1) after a resonant rotation meant to be *angle* (rad), on a qudit
     whose drive is *amplitude_scale* times the calibrated one: sin(scale x
-    angle / 2) ** 2."""
+    angle / 2) ** 2.
+
+    Example::
+
+        from math import pi
+
+        from cudaq_pulse.classical import calibration as cal
+
+        print(round(cal.rabi_probability(pi, 0.5), 2))  # 0.5
+        print(cal.rabi_probability(pi, 1.0))  # 1.0
+    """
     return math.sin(amplitude_scale * angle / 2) ** 2
 
 
@@ -294,6 +304,16 @@ class GoldenSection:
     ``c`` and ``d`` are the interior points, ``fc`` and ``fd`` their costs
     (NaN until measured). ``as_floats``/``from_floats`` pack it into the 7
     values of a ``list[float]`` argument.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        state = cal.GoldenSection.start(0.0, 1.0, tolerance=0.01)
+        x = state.next_point()
+        for _ in range(2):  # Measure both interior points.
+            state, x, done = cal.golden_section_step(state, (x - 0.25) ** 2)
+        print(state.lo, round(state.hi, 3), done)  # 0.0 0.618 False
     """
 
     lo: float
@@ -355,6 +375,16 @@ class GoldenSection:
 def golden_section_step(state: GoldenSection, cost: float) -> tuple[GoldenSection, float, bool]:
     """Tell the search *cost* at ``state.next_point()``; returns the new
     state, the point to measure next and whether the search has converged.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        state = cal.GoldenSection.start(0.0, 1.0, tolerance=0.01)
+        x, done = state.next_point(), False
+        while not done:
+            state, x, done = cal.golden_section_step(state, (x - 0.25) ** 2)
+        print(round(x, 2), done)  # 0.25 True
     """
     if state.converged():
         return state, state.best(), True
@@ -394,6 +424,18 @@ class NelderMead:
     reflection while its expansion or contraction is measured.
     ``as_floats``/``from_floats`` pack it into a ``list[float]`` argument of
     ``NelderMead.size(dim)`` values.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        state = cal.NelderMead.start([0.0, 0.0], step=1.0, tolerance=0.1)
+        point = state.next_point()
+        for _ in range(3):  # Measure the three vertices of the initial simplex.
+            x, y = point
+            cost = (x - 1) ** 2 + (y + 1) ** 2
+            state, point, done = cal.nelder_mead_step(state, cost)
+        print(state.best(), point, done)  # (1.0, 0.0) (1.0, -1.0) False
     """
 
     simplex: tuple[tuple[float, ...], ...]
@@ -548,6 +590,18 @@ def nelder_mead_step(state: NelderMead, cost: float) -> tuple[NelderMead, tuple[
 
     Standard coefficients: reflection 1, expansion 2, contraction 1/2,
     shrink 1/2.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        state = cal.NelderMead.start([0.0, 0.0], step=1.0, tolerance=0.1)
+        point, done = state.next_point(), False
+        while not done:
+            x, y = point
+            cost = (x - 1) ** 2 + (y + 1) ** 2
+            state, point, done = cal.nelder_mead_step(state, cost)
+        print(point, done)  # (1.0, -1.0) True
     """
     if state.stage in (_INIT, _SHRINK):
         costs = list(state.costs)
@@ -635,7 +689,16 @@ def nelder_mead_step(state: NelderMead, cost: float) -> tuple[NelderMead, tuple[
 
 def count_ones(bits: Sequence[int]) -> int:
     """How many of *bits* are 1. Measurement results arrive bit-packed, so
-    a controller counts them a 32-bit word at a time."""
+    a controller counts them a 32-bit word at a time.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        bits = [1, 0, 1, 1, 0, 1, 1, 1]
+        ones = cal.count_ones(bits)
+        print(ones, ones / len(bits))  # 6 0.75
+    """
     total = 0
     for bit in bits:
         total += bit
@@ -926,6 +989,14 @@ def pi_train_amplitude(amplitude: float, theta: float, turns: int) -> float:
     (mod 2 pi) and is 0 when R = turns pi. A pi pulse makes a train of
     *turns* pulses; a pi/2 pulse a train of 2 *turns* (Marciniak et al.,
     Eq. 4, applying the pi/2 pulse twice).
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        # A train of five pi pulses at amplitude scales 0.9, 1.0 and 1.1.
+        theta, _ = cal.sparse_phase(0.85, 0.85, 0.15, shots_count=100)
+        print(round(cal.pi_train_amplitude(0.21, theta, turns=5), 3))  # 0.2
     """
     target = turns * math.pi
     return amplitude * target / (target + theta)
