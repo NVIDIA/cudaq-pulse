@@ -1,0 +1,78 @@
+{
+  "regions": {
+    "atom_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "atom_length": {
+      "abridged": false,
+      "gpu": false,
+      "output": "10250 ns, 4 operations\n10250 cycles at 1.0 GHz\n4 pulses on 4 lines"
+    },
+    "atom_limit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2 drives at once, 10250 cycles\n1 drives at once, 10500 cycles"
+    },
+    "atom_lines": {
+      "abridged": false,
+      "gpu": false,
+      "output": "A1 drive    1 pulses, busy   250, idle 10000, 1 tone, 250 samples\nA1 readout  1 pulses, busy 10000, idle   250, 1 tone, 10000 samples\nA2 drive    1 pulses, busy   250, idle 10000, 1 tone, 250 samples\nA2 readout  1 pulses, busy 10000, idle   250, 1 tone, 10000 samples"
+    },
+    "atom_rounds": {
+      "abridged": false,
+      "gpu": false,
+      "output": "    1 rounds: 10.25 us, 4 pulses, 14 operations held, loop periods []\n   10 rounds: 102.50 us, 40 pulses, 16 operations held, loop periods [10250]\n10000 rounds: 102500.00 us, 40000 pulses, 16 operations held, loop periods [10250]"
+    },
+    "cat_kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "cat_length": {
+      "abridged": false,
+      "gpu": false,
+      "output": "780 ns, 6 operations\n780 cycles at 1.0 GHz\n5 pulses on 3 lines"
+    },
+    "cat_limit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2 drives at once, 780 cycles\n1 drives at once, 800 cycles\nC0 drive        1 pulses, busy  40, idle  760, 1 tone, 40 samples\nA01 drive       3 pulses, busy  80, idle  720, 1 tone, 60 samples\nA01 readout     1 pulses, busy 200, idle  600, 1 tone, 200 samples"
+    },
+    "cat_lines": {
+      "abridged": false,
+      "gpu": false,
+      "output": "C0 drive        1 pulses, busy  40, idle  740, 1 tone, 40 samples\nA01 drive       3 pulses, busy  80, idle  700, 1 tone, 60 samples\nA01 readout     1 pulses, busy 200, idle  580, 1 tone, 200 samples"
+    },
+    "cat_rounds": {
+      "abridged": false,
+      "gpu": false,
+      "output": "    1 rounds: 0.78 us, 5 pulses, 19 operations held, loop periods []\n   10 rounds: 7.62 us, 50 pulses, 21 operations held, loop periods [760]\n10000 rounds: 7600.02 us, 50000 pulses, 21 operations held, loop periods [760]"
+    },
+    "transmon_kernel": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"D5\", \"D8\", \"D4\", \"D7\"]"
+    },
+    "transmon_length": {
+      "abridged": false,
+      "gpu": false,
+      "output": "712 ns, 16 operations\n1424 cycles at 2.0 GHz\n8 pulses on 6 lines"
+    },
+    "transmon_limit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "5 drives at once, 1424 cycles\n2 drives at once, 1424 cycles"
+    },
+    "transmon_lines": {
+      "abridged": false,
+      "gpu": false,
+      "output": "D4 drive    1 pulses, busy  80, idle 1344, 1 tone, 80 samples\nD5 drive    1 pulses, busy  80, idle 1344, 1 tone, 80 samples\nD7 drive    1 pulses, busy  80, idle 1344, 1 tone, 80 samples\nD8 drive    1 pulses, busy  80, idle 1344, 1 tone, 80 samples\nZ2 drive    3 pulses, busy 240, idle 1184, 1 tone, 80 samples\nZ2 readout  1 pulses, busy 400, idle 1024, 1 tone, 400 samples"
+    },
+    "transmon_rounds": {
+      "abridged": false,
+      "gpu": false,
+      "output": "    1 rounds: 0.71 us, 8 pulses, 43 operations held, loop periods []\n   10 rounds: 7.12 us, 80 pulses, 45 operations held, loop periods [1424]\n10000 rounds: 7120.00 us, 80000 pulses, 45 operations held, loop periods [1424]"
+    }
+  },
+  "source": "tutorials/schedule_resources.rs"
+}

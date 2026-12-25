@@ -18,6 +18,13 @@ Each step is the same for every type of QPU; its code is that QPU's own.
 Pick the QPU here: every step of the page, and every tutorial with the same
 choice, then shows that QPU's code.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/tutorials/schedule_resources.rs>`
+   reads timings from ``Scheduled`` and waveform and line data from a
+   controller /2 export. It counts each distinct waveform shape and
+   length once per line.
+
 .. tab-set::
    :sync-group: target
 
@@ -126,6 +133,18 @@ A round to size
 
          print([names[q.index] for q in data])  # ['D5', 'D8', 'D4', 'D7']
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: transmon_kernel
+
+      .. code-block:: text
+         :class: output
+
+         ['D5', 'D8', 'D4', 'D7']
+
+      .. rust-output::
+
+         ["D5", "D8", "D4", "D7"]
+
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -173,6 +192,9 @@ A round to size
              sync(d, r)
              if odd:
                  drive(d, square(2 * quarter_ns * pulse.ns, rate))
+
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: cat_kernel
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -231,6 +253,9 @@ A round to size
              readout(rb, square(10 * pulse.us, 0.1))
              sync(da, db, ra, rb)
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: atom_kernel
+
 Its length and its pulses
 -------------------------
 
@@ -257,6 +282,9 @@ and, per resource, a tuple of small dicts.
          print(row["duration_cycles"], "cycles at", row["clock_ghz"], "GHz")
          print(row["pulses"], "pulses on", len(row["lines"]), "lines")
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: transmon_length
+
       .. code-block:: text
          :class: output
 
@@ -279,6 +307,9 @@ and, per resource, a tuple of small dicts.
          print(row["duration_cycles"], "cycles at", row["clock_ghz"], "GHz")
          print(row["pulses"], "pulses on", len(row["lines"]), "lines")
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: cat_length
+
       .. code-block:: text
          :class: output
 
@@ -300,6 +331,9 @@ and, per resource, a tuple of small dicts.
          )
          print(row["duration_cycles"], "cycles at", row["clock_ghz"], "GHz")
          print(row["pulses"], "pulses on", len(row["lines"]), "lines")
+
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: atom_length
 
       .. code-block:: text
          :class: output
@@ -339,6 +373,9 @@ would hold.
                  f"{line['waveform_samples']} samples"
              )
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: transmon_lines
+
       .. code-block:: text
          :class: output
 
@@ -376,6 +413,9 @@ would hold.
                  f"{line['waveform_samples']} samples"
              )
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: cat_lines
+
       .. code-block:: text
          :class: output
 
@@ -411,6 +451,9 @@ would hold.
                  f"idle {line['idle_cycles']:5}, {line['tones']} tone, "
                  f"{line['waveform_samples']} samples"
              )
+
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: atom_lines
 
       .. code-block:: text
          :class: output
@@ -462,12 +505,20 @@ say what the limit costs:
          print(row_two["lanes"]["drive"], row_two["duration_cycles"])
          print([key for key in row if row[key] != row_two[key]])
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: transmon_limit
+
       .. code-block:: text
          :class: output
 
          {'peak': 5, 'most': None} 1424
          {'peak': 2, 'most': 2} 1424
          ['lanes']
+
+      .. rust-output::
+
+         5 drives at once, 1424 cycles
+         2 drives at once, 1424 cycles
 
       .. themed-figure:: figures/resources_at_once.svg
          :alt: The number of drives that run at once over the 712 ns round, as late as possible without a limit and with rcp on two drive lanes. Without a limit, the four data qubits' echoes and Z2's flip run together at the end, 5 at once from 672 ns, after Z2's readout from 472 to 672 ns. With two lanes, each echo starts as soon as its CZ is done, and never more than 2 drives overlap (from 432 ns). Both rounds are 712 ns long.
@@ -505,6 +556,9 @@ say what the limit costs:
              }
              print(names[before["qudit"]], before["role"], changed)
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: cat_limit
+
       .. code-block:: text
          :class: output
 
@@ -514,6 +568,14 @@ say what the limit costs:
          C0 drive {'idle_cycles': (740, 760)}
          A01 drive {'idle_cycles': (700, 720)}
          A01 readout {'idle_cycles': (580, 600)}
+
+      .. rust-output::
+
+         2 drives at once, 780 cycles
+         1 drives at once, 800 cycles
+         C0 drive        1 pulses, busy  40, idle  760, 1 tone, 40 samples
+         A01 drive       3 pulses, busy  80, idle  720, 1 tone, 60 samples
+         A01 readout     1 pulses, busy 200, idle  600, 1 tone, 200 samples
 
       What to notice: with one lane, the ancilla's quarter turn waits for
       the storage's displacement, and the round is 20 cycles (20 ns)
@@ -533,12 +595,20 @@ say what the limit costs:
          print(row_two["lanes"]["drive"], row_two["duration_cycles"])
          print([key for key in row if row[key] != row_two[key]])
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: atom_limit
+
       .. code-block:: text
          :class: output
 
          {'peak': 2, 'most': None} 10250
          {'peak': 1, 'most': 1} 10500
          ['duration_cycles', 'lanes', 'lines']
+
+      .. rust-output::
+
+         2 drives at once, 10250 cycles
+         1 drives at once, 10500 cycles
 
       What to notice: with one lane, the second atom's drive waits for the
       first, and the round is 250 ns longer. It also changes the program: the
@@ -578,6 +648,9 @@ compile's ``metrics.op_count`` counts the operations the program holds:
                  f"{held} operations held, loop periods {periods}"
              )
 
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: transmon_rounds
+
       .. code-block:: text
          :class: output
 
@@ -606,6 +679,9 @@ compile's ``metrics.op_count`` counts the operations the program holds:
                  f"{rounds:>5} rounds: {us:.2f} us, {found['pulses']} pulses, "
                  f"{held} operations held, loop periods {periods}"
              )
+
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: cat_rounds
 
       .. code-block:: text
          :class: output
@@ -638,6 +714,9 @@ compile's ``metrics.op_count`` counts the operations the program holds:
                  f"{rounds:>5} rounds: {us:.2f} us, {found['pulses']} pulses, "
                  f"{held} operations held, loop periods {periods}"
              )
+
+      .. rust-code:: tutorials/schedule_resources.rs
+         :region: atom_rounds
 
       .. code-block:: text
          :class: output

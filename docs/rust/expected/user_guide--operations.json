@@ -1,0 +1,34 @@
+{
+  "regions": {
+    "calibrated_area": {
+      "abridged": true,
+      "gpu": false,
+      "output": "0.1279..."
+    },
+    "compose": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "derivative": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "detune": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "probe": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "samples": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "t_state": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/operations.rs"
+}

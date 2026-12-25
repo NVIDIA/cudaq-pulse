@@ -1,0 +1,24 @@
+{
+  "regions": {
+    "latencies": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 104\n37 141\n100 204"
+    },
+    "react": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "readout_definition": {
+      "abridged": false,
+      "gpu": false,
+      "output": "return %result : !pulse.measurement"
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "play 0 40 []\nreadout 40 64 []\nplay 141 40 [true]"
+    }
+  },
+  "source": "tutorials/calibration_database_readouts.rs"
+}

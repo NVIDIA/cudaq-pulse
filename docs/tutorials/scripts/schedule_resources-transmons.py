@@ -54,6 +54,9 @@ def check(ancilla, *data):
 
 print([names[q.index] for q in data])  # ['D5', 'D8', 'D4', 'D7']
 
+# Prints:
+#   ['D5', 'D8', 'D4', 'D7']
+
 
 # %% Its length and its pulses
 program = check.lower(ancilla, *data)
