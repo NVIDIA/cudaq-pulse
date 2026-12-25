@@ -14,6 +14,11 @@
       "gpu": false,
       "output": "calls to the estimator: 50"
     },
+    "drift_laws": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 h: T1  29.1 \u00b5s, frequency  +0.0 kHz\n1 h: T1   7.3 \u00b5s, frequency -15.0 kHz\n2 h: T1   7.3 \u00b5s, frequency  -9.4 kHz\n1 h: T1   7.3 \u00b5s, frequency -15.0 kHz"
+    },
     "estimator": {
       "gpu": false,
       "print_comments": []

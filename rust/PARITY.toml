@@ -299,12 +299,13 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.quantum_systems.cat.pump_fill" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.quantum_systems.cat.two_photon_exchange" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.quantum_systems.drift.ConstantRate" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
-"cudaq_pulse.quantum_systems.drift.Drift" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.Drift" = { status = "waived", reason = "The system-wide drift overlay is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.quantum_systems.drift.LogWalk" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
-"cudaq_pulse.quantum_systems.drift.OrnsteinUhlenbeck" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+# M12 verifies these drift laws for seeded T1 and frequency histories.
+"cudaq_pulse.quantum_systems.drift.OrnsteinUhlenbeck" = { status = "done", rust = "cudaq_pulse::system::drift::OrnsteinUhlenbeck", test = "rust/cudaq-pulse/tests/drift.rs::mean_reverting_history_matches_python_across_bridge_and_grid_points", milestone = "M12" }
 "cudaq_pulse.quantum_systems.drift.ParameterDrift" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.quantum_systems.drift.RandomWalk" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
-"cudaq_pulse.quantum_systems.drift.Telegraph" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b" }
+"cudaq_pulse.quantum_systems.drift.Telegraph" = { status = "done", rust = "cudaq_pulse::system::drift::Telegraph", test = "rust/cudaq-pulse/tests/drift.rs::telegraph_matches_python_across_windows_in_any_order", milestone = "M12" }
 "cudaq_pulse.quantum_systems.models.OscillatorModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.quantum_systems.models.SimulationModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.quantum_systems.models.TransmonModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }

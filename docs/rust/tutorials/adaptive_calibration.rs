@@ -3,10 +3,11 @@
 
 use cudaq_pulse::{
     Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
-    ClassicalType, CompileOptions, Error, ErrorKind, Expr, Gate, Kernel, NumericType, Param,
+    ClassicalType, CompileOptions, Error, ErrorKind, Expr, Gate, Kernel, NumericType, Param, S,
     Target, compile,
     export::{ControllerProgram, ExportOptions},
     simulation::{ClassicalHandler, CpuProgramOptions, SimOptions, simulate},
+    system::drift::{OrnsteinUhlenbeck, QuditParameter, Telegraph},
     wire::Value as WireValue,
 };
 use serde::Deserialize;
@@ -238,6 +239,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(error.kind(), ErrorKind::Unsupported);
     assert!(error.to_string().contains("fixed pulse schedule"));
 
+    // [docs:drift_laws]
+    docs_snippets::region("drift_laws"); // docs:hide
+    let hour = S.checked_scale(3600.0)?;
+    let t1 = Telegraph::seeded(11, 0, QuditParameter::T1Us, 0.25, S.checked_scale(600.0)?)?;
+    let frequency =
+        OrnsteinUhlenbeck::seeded(11, 0, QuditParameter::FrequencyHz, 20e3, hour.clone())?;
+    let calibrated_t1 = reference.aged_points[0].t1_ns / 1000.0;
+    for hours in [0, 1, 2, 1] {
+        let age = hour.checked_scale(f64::from(hours))?;
+        let t1_us = t1.at(calibrated_t1, &age)?;
+        let offset_khz = frequency.at(0.0, &age)? / 1e3;
+        println!("{hours} h: T1 {t1_us:5.1} µs, frequency {offset_khz:+5.1} kHz");
+    }
+    // [/docs:drift_laws]
+
     // [docs:aged_playback]
     docs_snippets::region("aged_playback"); // docs:hide
     let point = Kernel::new("t1_point", &target, |builder| {
@@ -253,6 +269,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let calibrated = point.serialize()?;
     let mut populations = Vec::new();
     for aged in &reference.aged_points {
+        let age = hour.checked_scale(aged.hour as f64)?;
+        let t1_ns = t1.at(calibrated_t1, &age)? * 1000.0;
+        assert_eq!(t1_ns, aged.t1_ns); // docs:hide
         let result = simulate(
             &point,
             &SimOptions {
@@ -260,7 +279,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     modes: &[0],
                     level_counts: &[2],
                     qudit_frequency_hz: &[aged.frequency_hz],
-                    t1_ns: &[aged.t1_ns],
+                    t1_ns: &[t1_ns],
                     t2_ns: &[aged.t2_ns],
                     thermal_populations: &[aged.thermal],
                     ..Default::default()

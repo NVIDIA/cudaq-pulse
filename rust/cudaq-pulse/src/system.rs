@@ -3,6 +3,8 @@
 
 //! Inline quantum-system inputs and their compile-facing spectral data.
 
+pub mod drift;
+
 #[path = "dressing.rs"]
 mod dressing;
 #[path = "system_reader.rs"]

@@ -373,7 +373,8 @@ frequency wanders by about 20 kHz over an hour:
            f"frequency {offset_khz:+5.1f} kHz"
        )
 
-.. rust-code:: pending
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: drift_laws
 
 .. code-block:: text
    :class: output
@@ -389,9 +390,8 @@ age in any order. There is no clock: the age is a number you keep.
 
 .. lang-only:: rust
 
-   Reproducing the seeded histories needs random-access telegraph and
-   Ornstein–Uhlenbeck processes. The example below replays two parameter
-   snapshots from the Python drift model.
+   The Rust example reads the T1 history directly and uses the dressed
+   frequencies calculated by Python for the two playback ages.
 
 The system at an age compiles as the calibrated one, and ``simulate`` plays
 its true values. A program compiled once is played at each age:

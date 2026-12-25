@@ -39,13 +39,15 @@ pub use cudaq_pulse::system::PhysicalQudit as Symbol32;
 pub use cudaq_pulse::system::Problem as Symbol33;
 pub use cudaq_pulse::system::QuantumSystem as Symbol34;
 pub use cudaq_pulse::system::ResidualZZ as Symbol35;
-pub use cudaq_pulse::units::MS as Symbol36;
-pub use cudaq_pulse::units::NS as Symbol37;
-pub use cudaq_pulse::units::RoundDirection as Symbol38;
-pub use cudaq_pulse::units::S as Symbol39;
-pub use cudaq_pulse::units::Time as Symbol40;
-pub use cudaq_pulse::units::US as Symbol41;
-pub use cudaq_pulse::wire::dispatch_key as Symbol42;
+pub use cudaq_pulse::system::drift::OrnsteinUhlenbeck as Symbol36;
+pub use cudaq_pulse::system::drift::Telegraph as Symbol37;
+pub use cudaq_pulse::units::MS as Symbol38;
+pub use cudaq_pulse::units::NS as Symbol39;
+pub use cudaq_pulse::units::RoundDirection as Symbol40;
+pub use cudaq_pulse::units::S as Symbol41;
+pub use cudaq_pulse::units::Time as Symbol42;
+pub use cudaq_pulse::units::US as Symbol43;
+pub use cudaq_pulse::wire::dispatch_key as Symbol44;
 
 #[test]
 fn parity_value_symbols() {
