@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::{Complex64, CpuProgramOptions, DensityResult, ExpectationStop, MeasurementStop};
-use crate::{Error, Scheduled, gpu::GpuRuntime};
+use crate::{Argument, CompileError, CompiledKernel, Error, Scheduled, gpu::GpuRuntime};
 
 const NEGLIGIBLE: f64 = 1e-14;
 
@@ -107,6 +107,29 @@ pub struct SimulationResult {
 }
 
 impl SimulationResult {
+    /// Populations of one physical carrier, ordered by level.
+    pub fn level_populations(&self, qudit: i64) -> Option<Vec<f64>> {
+        let mode = self.qudits.iter().position(|&id| id == qudit)?;
+        let levels = *self.dims.get(mode)?;
+        let stride = self.dims[..mode]
+            .iter()
+            .try_fold(1usize, |step, dim| step.checked_mul(*dim))?;
+        if levels == 0 || stride == 0 {
+            return None;
+        }
+        let mut populations = vec![0.0; levels];
+        for i in 0..self.density.dimension {
+            let level = i / stride % populations.len();
+            populations[level] += self.density.density[i * (self.density.dimension + 1)].real;
+        }
+        Some(populations)
+    }
+
+    /// Population of one level of a physical carrier.
+    pub fn level_population(&self, qudit: i64, level: usize) -> Option<f64> {
+        self.level_populations(qudit)?.get(level).copied()
+    }
+
     /// The probability-weighted mean of this expectation over paths that reached it.
     pub fn expectation(&self, number: i64) -> Option<Complex64> {
         let mut mean = Complex64::default();
@@ -121,6 +144,76 @@ impl SimulationResult {
         (probability > 0.0)
             .then(|| Complex64::new(mean.real / probability, mean.imaginary / probability))
     }
+}
+
+/// Results over a user-supplied grid of numeric arguments in row-major order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SweepResult {
+    shape: Vec<usize>,
+    members: Vec<SimulationResult>,
+}
+
+impl SweepResult {
+    /// Extent of each sweep axis.
+    pub fn shape(&self) -> &[usize] {
+        &self.shape
+    }
+
+    /// Results in the order arguments were supplied.
+    pub fn members(&self) -> &[SimulationResult] {
+        &self.members
+    }
+
+    /// One member by its index on each axis.
+    pub fn get(&self, index: &[usize]) -> Option<&SimulationResult> {
+        if index.len() != self.shape.len() {
+            return None;
+        }
+        let flat = index
+            .iter()
+            .zip(&self.shape)
+            .try_fold(0, |flat, (&i, &dim)| (i < dim).then(|| flat * dim + i))?;
+        self.members.get(flat)
+    }
+
+    /// Population of the selected carrier and level for all sweep points.
+    pub fn level_population(&self, qudit: i64, level: usize) -> Option<Vec<f64>> {
+        self.members
+            .iter()
+            .map(|member| member.level_population(qudit, level))
+            .collect()
+    }
+}
+
+/// Specialize and simulate each argument row using one compiled kernel.
+pub fn simulate_sweep<A: AsRef<[Argument]>>(
+    program: &CompiledKernel,
+    shape: &[usize],
+    arguments: impl IntoIterator<Item = A>,
+    options: &SimOptions<'_>,
+) -> Result<SweepResult, CompileError> {
+    let expected = shape
+        .iter()
+        .try_fold(1usize, |size, dim| size.checked_mul(*dim))
+        .ok_or_else(|| invalid("sweep shape exceeds the supported range"))?;
+    let rows: Vec<_> = arguments
+        .into_iter()
+        .take(expected.saturating_add(1))
+        .collect();
+    if rows.len() != expected {
+        return Err(invalid(format!("sweep shape requires {expected} argument rows")).into());
+    }
+    let members = rows
+        .into_iter()
+        .map(|args| {
+            let scheduled = program.lower(args.as_ref())?;
+            Ok(simulate(&scheduled, options)?)
+        })
+        .collect::<Result<_, CompileError>>()?;
+    Ok(SweepResult {
+        shape: shape.to_vec(),
+        members,
+    })
 }
 
 struct Path {

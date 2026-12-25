@@ -20,6 +20,12 @@ serde_json = "1"
 workspace = true
 
 [[example]]
+name = "01_single_qubit_rabi"
+path = "01_single_qubit_rabi.rs"
+test = true
+harness = false
+
+[[example]]
 name = "02_two_qubit_cross_resonance"
 path = "02_two_qubit_cross_resonance.rs"
 test = true
