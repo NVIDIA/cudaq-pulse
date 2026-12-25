@@ -152,6 +152,8 @@ jobs:
           uv run --no-sync python ../tools/gen-rust-bindings.py --check
       - name: Write parity summary
         run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
+      - name: Check documentation snippet outputs
+        run: uv run --no-sync python tools/docs-rust.py --check --report >> "$GITHUB_STEP_SUMMARY"
 
   # Each leg is built once, here, and its build tree, less the object files,
   # goes to the leg's jobs of the test job as an artifact; the lit suite and

@@ -21,6 +21,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cudaq-pulse-docs-snippets"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cudaq-pulse-sys"
 version = "0.0.0"
 

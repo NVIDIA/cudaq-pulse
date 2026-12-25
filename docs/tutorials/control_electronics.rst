@@ -8,6 +8,9 @@ From a Kernel to Your Control Electronics
 .. meta::
    :description: Take a pulse kernel to your control electronics: FPGA sequencer instructions per channel, a waveform table, a measurement register and a branch on it.
 
+.. rust-page:: python-only
+   :reason: This tutorial uses Python electronics and emulation.
+
 You have a rack of control electronics: FPGA sequencers, converters, a
 clock, cables to a chip. This tutorial takes one pulse kernel all the way
 to what those sequencers execute: an instruction list per channel, a

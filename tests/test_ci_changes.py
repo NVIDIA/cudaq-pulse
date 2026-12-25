@@ -107,6 +107,8 @@ META, DOCS, PYTHON, RUST, NATIVE = (
         (["tools/perf-gate.py", "benchmarks/perf_gate/cases.py"], PYTHON),
         (["tools/build-mlir-toolchain.sh", "tests/runtime/test_simulate.py"], PYTHON),
         (["rust/cudaq-pulse/src/lib.rs"], RUST),
+        (["docs/rust/getting_started.rs"], DOCS | {"rust": True}),
+        (["examples/rust/02_two_qubit_cross_resonance.rs"], PYTHON | {"rust": True}),
         (["core/capi/abi/cqp-0.symbols", "core/schema/packed.toml"], RUST),
         (["tests/parity/cases.toml"], PYTHON | {"rust": True}),
         (["core/capi/lib/Version.cpp"], NATIVE),

@@ -11,6 +11,9 @@ Idle Replacement: Decoupling a Readout's Crosstalk
 .. meta::
    :description: Dynamical decoupling of readout crosstalk: measure the conditional phase a neighbour's readout leaves, and fill the idle time with echo pulses that cancel it.
 
+.. rust-page:: python-only
+   :reason: This tutorial uses idle replacement.
+
 When an ancilla qubit is read out, the photons in its resonator can shift
 a data qubit beside it. The data qubit then turns by an angle that depends
 on the ancilla's state. No gate played before the readout's outcome is

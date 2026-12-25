@@ -82,11 +82,14 @@ PYTHON = (
 )
 RUST = (
     "rust/",
+    "docs/rust/",
+    "examples/rust/",
     "core/capi/",
     "core/schema/",
     "tests/parity/",
     "tools/gen-rust-bindings.py",
     "tools/check-capi-abi.py",
+    "tools/docs-rust.py",
 )
 
 
