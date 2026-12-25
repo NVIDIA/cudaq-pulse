@@ -295,6 +295,9 @@ typedef struct {
 
 #define CQP_DETAIL_SEGMENTS UINT32_C(1)
 
+/* The latest end in a concrete schedule, measured in program cycles. */
+CQP_API cqp_status cqp_module_duration_cycles(cqp_module module, int64_t *out);
+
 /* Set out->size to the size of the corresponding struct. Returned tables
  * own their storage and can outlive the module. All starts and lengths use
  * program cycles. String offsets point at NUL-terminated UTF-8 strings. */

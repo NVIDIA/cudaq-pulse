@@ -71,6 +71,10 @@ struct EventWalkOptions {
 EventTable readEventTable(mlir::ModuleOp module,
                           const EventWalkOptions &options);
 
+/// The latest scheduled end on any path, with retained loops and calls
+/// read without expanding them. Includes moves and waits on move lines.
+int64_t readDurationCycles(mlir::ModuleOp module);
+
 EventLayout eventLayout(mlir::ModuleOp module, const EventWalkOptions &options);
 
 EventTable buildEventTable(mlir::ModuleOp module, EventLayout layout,

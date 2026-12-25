@@ -16,6 +16,7 @@ _cqp_module_build_packed
 _cqp_module_check_program_limits
 _cqp_module_controller_check
 _cqp_module_detail
+_cqp_module_duration_cycles
 _cqp_module_events
 _cqp_module_free
 _cqp_module_held_calls
