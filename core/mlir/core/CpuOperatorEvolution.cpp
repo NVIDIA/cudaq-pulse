@@ -10,6 +10,7 @@
 #include <cmath>
 #include <limits>
 #include <span>
+#include <string>
 #include <utility>
 
 using namespace cudaq_pulse;
@@ -25,7 +26,9 @@ Size registerDimension(std::span<const int64_t> extents) {
   for (int64_t extent : extents) {
     if (extent <= 0 ||
         static_cast<uint64_t>(extent) > maxScheduledCpuDimension / dimension)
-      throw Unsupported("CPU simulation requires at most 64 register levels");
+      throw Unsupported("CPU simulation requires at most " +
+                        std::to_string(maxScheduledCpuDimension) +
+                        " register levels");
     dimension *= static_cast<Size>(extent);
   }
   return dimension;

@@ -118,12 +118,9 @@ def time_flips(k, levels):
     )
 
 
-for levels, count in ((2, 4), (3, 3)):
-    for k in range(1, count + 1):
+for levels in (2, 3):
+    for k in range(1, 5):
         time_flips(k, levels)
-
-
-time_flips(4, 3)
 
 
 # %% On a GPU

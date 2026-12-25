@@ -68,7 +68,10 @@ fn native_cpu_matches_numpy() {
 
 #[test]
 fn propagates_a_concrete_rabi_schedule() {
-    use cudaq_pulse::{CompileOptions, Kernel, NS, Target, compile, simulation::CpuProgramOptions};
+    use cudaq_pulse::{
+        CompileOptions, Error, ErrorKind, Kernel, NS, Target, compile,
+        simulation::{CpuProgramOptions, SimOptions, simulate},
+    };
 
     let target = Target::from_json(include_str!(
         "../../../tests/parity/targets/transmon_surface17.json"
@@ -96,4 +99,41 @@ fn propagates_a_concrete_rabi_schedule() {
         .unwrap();
     assert_eq!(result.dimension(), 2);
     assert!((result.probability(1).unwrap() - 0.5).abs() <= 1e-9);
+
+    let expected_ground = (-std::f64::consts::FRAC_PI_4.powi(2)).exp();
+    for dimension in [80, 81] {
+        let mut initial = vec![Complex64::default(); dimension * dimension];
+        initial[0].real = 1.0;
+        let result = scheduled
+            .propagate_cpu(&CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[dimension as i64],
+                initial_density: &initial,
+                steps: 128,
+                ..CpuProgramOptions::default()
+            })
+            .unwrap();
+        assert_eq!(result.dimension(), dimension);
+        assert!((result.probability(0).unwrap() - expected_ground).abs() <= 1e-7);
+    }
+
+    let oversized = CpuProgramOptions {
+        modes: &[0],
+        level_counts: &[82],
+        ..CpuProgramOptions::default()
+    };
+    assert_eq!(
+        scheduled.propagate_cpu(&oversized).unwrap_err().kind(),
+        ErrorKind::Unsupported
+    );
+    assert!(matches!(
+        simulate(
+            &scheduled,
+            &SimOptions {
+                program: oversized,
+                ..SimOptions::default()
+            }
+        ),
+        Err(Error::InvalidSimulationInput(_))
+    ));
 }

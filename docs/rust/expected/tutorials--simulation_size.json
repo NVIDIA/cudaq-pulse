@@ -53,7 +53,7 @@
     "cat_timing": {
       "abridged": false,
       "gpu": false,
-      "output": "10 levels: evolved\n20 levels: evolved\n40 levels: evolved"
+      "output": "10 levels: evolved\n20 levels: evolved\n40 levels: evolved\n80 levels: evolved"
     },
     "cat_vector": {
       "abridged": false,
@@ -88,7 +88,7 @@
     "transmon_timing": {
       "abridged": false,
       "gpu": false,
-      "output": "1 qudits of 2 levels, D = 2: evolved\n2 qudits of 2 levels, D = 4: evolved\n3 qudits of 2 levels, D = 8: evolved\n4 qudits of 2 levels, D = 16: evolved\n1 qudits of 3 levels, D = 3: evolved\n2 qudits of 3 levels, D = 9: evolved\n3 qudits of 3 levels, D = 27: evolved"
+      "output": "1 qudits of 2 levels, D = 2: evolved\n2 qudits of 2 levels, D = 4: evolved\n3 qudits of 2 levels, D = 8: evolved\n4 qudits of 2 levels, D = 16: evolved\n1 qudits of 3 levels, D = 3: evolved\n2 qudits of 3 levels, D = 9: evolved\n3 qudits of 3 levels, D = 27: evolved\n4 qudits of 3 levels, D = 81: evolved"
     },
     "transmon_vector": {
       "abridged": false,

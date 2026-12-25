@@ -153,11 +153,8 @@ def time_storage(levels):
     print(f"{levels} levels: {seconds:.3f} s")
 
 
-for levels in (10, 20, 40):
+for levels in (10, 20, 40, 80):
     time_storage(levels)
-
-
-time_storage(80)
 
 
 # %% On a GPU

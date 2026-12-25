@@ -9,7 +9,8 @@ use std::{
 };
 
 use super::{
-    ClassicalHandler, Complex64, CpuProgramOptions, DensityResult, ExpectationStop, MeasurementStop,
+    ClassicalHandler, Complex64, CpuProgramOptions, DensityResult, ExpectationStop,
+    MAX_PROGRAM_DIMENSION, MeasurementStop,
 };
 use crate::{Argument, CompileError, CompiledKernel, Error, Module, Scheduled, gpu::GpuRuntime};
 
@@ -782,12 +783,10 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         .iter()
         .try_fold(1usize, |n, dim| n.checked_mul(*dim))
         .ok_or_else(|| invalid("register dimension exceeds the supported range"))?;
-    if matches!(options.backend, SimulationBackend::Cpu)
-        && dimension > cudaq_pulse_sys::CQP_CPU_PROGRAM_MAX_DIMENSION as usize
-    {
-        return Err(invalid(
-            "the CPU propagator supports at most 64 register levels",
-        ));
+    if matches!(options.backend, SimulationBackend::Cpu) && dimension > MAX_PROGRAM_DIMENSION {
+        return Err(invalid(format!(
+            "the CPU propagator supports at most {MAX_PROGRAM_DIMENSION} register levels",
+        )));
     }
     let cells = dimension
         .checked_mul(dimension)

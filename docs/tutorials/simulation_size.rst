@@ -664,8 +664,8 @@ faster than ``D * D``, as each step multiplies matrices of that size:
              )
 
 
-         for levels, count in ((2, 4), (3, 3)):
-             for k in range(1, count + 1):
+         for levels in (2, 3):
+             for k in range(1, 5):
                  time_flips(k, levels)
 
       .. rust-code:: tutorials/simulation_size.rs
@@ -680,15 +680,7 @@ faster than ``D * D``, as each step multiplies matrices of that size:
          1 qudits of 3 levels, D = 3: evolved
          2 qudits of 3 levels, D = 9: evolved
          3 qudits of 3 levels, D = 27: evolved
-
-      Four three-level qudits make an 81-level register. This case needs
-      a CPU backend with room for the larger register.
-
-      .. code-block:: python
-
-         time_flips(4, 3)
-
-      .. rust-code:: pending
+         4 qudits of 3 levels, D = 81: evolved
 
       On a 128-core x86-64 Linux host with ``OMP_NUM_THREADS=2``, Python
       3.12 and this page's build, on 2026-12-05, it printed (each a 40 ns
@@ -761,7 +753,7 @@ faster than ``D * D``, as each step multiplies matrices of that size:
              print(f"{levels} levels: {seconds:.3f} s")
 
 
-         for levels in (10, 20, 40):
+         for levels in (10, 20, 40, 80):
              time_storage(levels)
 
       .. rust-code:: tutorials/simulation_size.rs
@@ -772,15 +764,7 @@ faster than ``D * D``, as each step multiplies matrices of that size:
          10 levels: evolved
          20 levels: evolved
          40 levels: evolved
-
-      A storage cutoff of 80 needs a CPU backend with room for the
-      larger register.
-
-      .. code-block:: python
-
-         time_storage(80)
-
-      .. rust-code:: pending
+         80 levels: evolved
 
       On a 128-core x86-64 Linux host with ``OMP_NUM_THREADS=2``, Python
       3.12 and this page's build, on 2026-12-10, it printed (a 290 ns
@@ -877,7 +861,7 @@ faster than ``D * D``, as each step multiplies matrices of that size:
 .. lang-only:: rust
 
    Run the example with ``--measure`` to print your machine's times.
-   The Rust CPU propagator supports a register of up to 64 levels.
+   The Rust CPU propagator supports a register of up to 81 levels.
 
    .. code-block:: bash
 

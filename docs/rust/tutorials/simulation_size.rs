@@ -311,8 +311,8 @@ fn transmons(reference: &Transmons) -> Result {
 
     // [docs:transmon_timing]
     docs_snippets::region("transmon_timing"); // docs:hide
-    for (levels, maximum, first) in [(2, 4, 0), (3, 3, 4)] {
-        for n in 1..=maximum {
+    for (levels, first) in [(2, 0), (3, 4)] {
+        for n in 1..=4 {
             let carriers: Vec<_> = (0..n as i64).collect();
             let flips = transmon_drive(&target, &carriers, false)?;
             let dims = vec![levels; n];
@@ -471,7 +471,7 @@ fn cats(reference: &Cats) -> Result {
     })?;
     let displaced = compile(&displace, &CompileOptions::default())?.lower(&[])?;
     assert_eq!(displaced.duration()?.as_nanoseconds(), 290.0);
-    for (levels, expected) in [10, 20, 40].into_iter().zip(&reference.size.timings) {
+    for (levels, expected) in [10, 20, 40, 80].into_iter().zip(&reference.size.timings) {
         report_timing(
             &format!("{levels} levels"),
             &displaced,

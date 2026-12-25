@@ -12,7 +12,7 @@ extern "C" {
 
 #define CQP_CPU_SIMULATION_VERSION 1U
 #define CQP_CPU_MAX_DIMENSION 4U
-#define CQP_CPU_PROGRAM_MAX_DIMENSION 64U
+#define CQP_CPU_PROGRAM_MAX_DIMENSION 81U
 
 typedef struct {
   double real;
