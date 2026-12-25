@@ -3,21 +3,22 @@
 # SPDX-License-Identifier: Apache-2.0
 """Sweep benchmark: one swept ``pulse.simulate`` against a loop of single ones.
 
-Simulates a Rabi kernel over ``--members`` amplitudes twice: as a Python
-loop of one ``pulse.simulate`` per amplitude, and as one call with the
-array of amplitudes, whose members run stacked on the CPU backend. Each is
-timed ``--repeats`` times, with the propagator cache cleared before each
-run, and the best time kept. The rows print both times and the loop's time
-over the sweep's, and check that the two give the same density matrices to
-the integrator's tolerance.
+Simulates a Rabi kernel over ``--members`` amplitudes, or a Ramsey kernel
+over as many waits, twice: as a Python loop of one ``pulse.simulate`` per
+value, and as one call with the array of values, whose members run stacked
+on the CPU backend. Each is timed ``--repeats`` times, with the propagator
+cache cleared before each run, and the best time kept. The rows print both
+times and the loop's time over the sweep's, and check that the two give the
+same density matrices to the integrator's tolerance.
 
 ``--registers`` picks the registers, from qudits of ``transmon_surface17``
 driven together: ``1q`` (the Rabi kernel of the getting-started page, 3
 levels, dimension 3, the default step), ``2q-2l`` (2 qubits of 2 levels,
 dimension 4), ``2q`` (dimension 9), ``3q-2l`` (dimension 8) and ``3q``
-(3 qutrits, dimension 27). The registers past dimension 4 are simulated
-with ``dt_ns=0.05``: without it, their steps adapt to each member's state
-and the members run one by one.
+(3 qutrits, dimension 27) sweep an amplitude, and ``2q-wait`` (dimension 9)
+the wait of a Ramsey sequence, up to 1 us. The registers past dimension 4
+are simulated with ``dt_ns=0.05``: without it, their steps adapt to each
+member's state and the members run one by one.
 
 Only the ratio is meant to be read: no machine's timings are quoted, and
 nothing is gated. This measures, it does not fail a build (unless the two
@@ -25,7 +26,7 @@ disagree).
 
 Usage:
   python benchmarks/simulation/sweep_batching.py [--members 41 401] [--repeats 3]
-      [--registers 1q 2q-2l 2q 3q-2l 3q] [--json]
+      [--registers 1q 2q-2l 2q 3q-2l 3q 2q-wait] [--json]
 """
 
 from __future__ import annotations
@@ -62,13 +63,34 @@ def rabi_three(first, second, third, amplitude: float):
     drive(get_drive_line(third), gaussian(24 * pulse.ns, 0.25 * amplitude, 6 * pulse.ns))
 
 
-# Each register: its kernel, its number of qudits, and simulate's options.
+@pulse.kernel
+def ramsey_pair(first, second, wait_ns: float):
+    lines = get_drive_line(first), get_drive_line(second)
+    half = gaussian(32 * pulse.ns, 0.08, 8 * pulse.ns)
+    for line in lines:
+        drive(line, half)
+        wait(line, wait_ns * pulse.ns)
+        drive(line, half)
+
+
+def _amplitudes(members: int) -> np.ndarray:
+    return np.linspace(0.0, 0.4, members)
+
+
+def _waits(members: int) -> np.ndarray:
+    """Whole numbers of ns."""
+    return np.linspace(0.0, 1000.0, members).round()
+
+
+# Each register: its kernel, its number of qudits, simulate's options, and
+# the values that a sweep of a number of members takes.
 _REGISTERS = {
-    "1q": (rabi, 1, {}),
-    "2q-2l": (rabi_pair, 2, {"levels": 2}),
-    "2q": (rabi_pair, 2, {"dt_ns": 0.05}),
-    "3q-2l": (rabi_three, 3, {"levels": 2, "dt_ns": 0.05}),
-    "3q": (rabi_three, 3, {"dt_ns": 0.05}),
+    "1q": (rabi, 1, {}, _amplitudes),
+    "2q-2l": (rabi_pair, 2, {"levels": 2}, _amplitudes),
+    "2q": (rabi_pair, 2, {"dt_ns": 0.05}, _amplitudes),
+    "3q-2l": (rabi_three, 3, {"levels": 2, "dt_ns": 0.05}, _amplitudes),
+    "3q": (rabi_three, 3, {"dt_ns": 0.05}, _amplitudes),
+    "2q-wait": (ramsey_pair, 2, {"dt_ns": 0.05}, _waits),
 }
 
 
@@ -82,19 +104,18 @@ def _best(run, repeats: int) -> tuple[float, object]:
     return best, result
 
 
-def _row(kernel, held: tuple, options: dict, members: int, repeats: int) -> dict:
-    """The loop's and the sweep's best times over *members* amplitudes."""
-    amplitudes = np.linspace(0.0, 0.4, members)
+def _row(kernel, held: tuple, options: dict, values: np.ndarray, repeats: int) -> dict:
+    """The loop's and the sweep's best times over *values*."""
     loop_s, looped = _best(
-        lambda: [pulse.simulate(kernel, *held, x, **options) for x in amplitudes], repeats
+        lambda: [pulse.simulate(kernel, *held, x, **options) for x in values], repeats
     )
-    sweep_s, swept = _best(lambda: pulse.simulate(kernel, *held, amplitudes, **options), repeats)
+    sweep_s, swept = _best(lambda: pulse.simulate(kernel, *held, values, **options), repeats)
     each = np.array([r.density_matrix for r in looped])
     difference = float(np.abs(swept.density_matrix - each).max())
     assert difference < 1e-9, f"the sweep differs from the loop by {difference:.1e}"
     return {
         "dimension": int(np.prod(swept.dims)),
-        "members": members,
+        "members": len(values),
         "loop_s": loop_s,
         "sweep_s": sweep_s,
         "loop_over_sweep": loop_s / sweep_s,
@@ -119,7 +140,7 @@ def main() -> None:
         type=_positive_int,
         nargs="+",
         default=[41, 401],
-        help="Numbers of amplitudes to sweep, one row each.",
+        help="Numbers of values to sweep, one row each.",
     )
     parser.add_argument(
         "--repeats",
@@ -142,11 +163,12 @@ def main() -> None:
     qudits = pulse.quantum_system("transmon_surface17").qudits
     rows = []
     for register in args.registers:
-        kernel, count, options = _REGISTERS[register]
+        kernel, count, options, values = _REGISTERS[register]
         held = tuple(qudits[i] for i in range(count))
-        pulse.simulate(kernel, *held, 0.16, **options)  # compiled and warmed before any timing
+        # Compiled and warmed before any timing.
+        pulse.simulate(kernel, *held, float(values(3)[1]), **options)
         for members in args.members:
-            row = _row(kernel, held, options, members, args.repeats)
+            row = _row(kernel, held, options, values(members), args.repeats)
             rows.append({"register": register, **row})
     if args.json:
         print(json.dumps(rows, indent=2))

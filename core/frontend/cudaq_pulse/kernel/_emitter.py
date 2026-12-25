@@ -1039,24 +1039,42 @@ def _sample_envelope(
     duration: Any, envelope: Any, rate: tuple[int, int] | None = None
 ) -> list[float]:
     scale = 1.0
-    count = None
-    if not isinstance(envelope, str) and callable(envelope) and not is_symbolic(duration):
-        try:
-            count = operator.index(duration)
-        except TypeError:
-            pass
-    if count is not None and rate is not None:
+    if isinstance(envelope, str) or not callable(envelope):
+        from ._emit_errors import envelope_refused
+
+        raise envelope_refused(envelope)
+    if is_symbolic(duration):
+        raise CompilationError(
+            "custom(): the duration must be known while tracing, since the envelope "
+            "is sampled then; pass it as an int argument or a constant",
+            code="invalid_duration",
+        )
+    try:
+        count = operator.index(duration)
+    except TypeError:
+        raise CompilationError(
+            f"custom(): the duration must be an int number of clock cycles, got {duration!r}",
+            code="invalid_duration",
+        ) from None
+    given = envelope
+    if rate is not None:
         from ._durations import at_rate
 
         count, scale, envelope = at_rate(count, rate, envelope)
-    if count is None or count > MAX_CUSTOM_SAMPLES:
-        from ._emit_errors import custom_refused
+    if count > MAX_CUSTOM_SAMPLES:
+        from ._emit_errors import too_many_samples
 
-        raise custom_refused(duration, envelope, count)
+        raise too_many_samples(count)
     samples = []
     for k in range(count):
         t = k + 0.5
-        value = envelope(t)
+        try:
+            value = envelope(t)
+        except Exception as error:
+            from ._emit_errors import envelope_raised
+
+            envelope_raised(given, t * scale, error)
+            raise
         if is_symbolic(value):
             raise CompilationError(
                 "custom(): the envelope returned a value that depends on a kernel "
@@ -1064,9 +1082,11 @@ def _sample_envelope(
                 "wf_scale(custom(duration, f), amplitude)",
                 code="invalid_waveform",
             )
-        try:
+        # Only a float is read here; anything else, a NumPy complex included,
+        # goes through complex() in envelope_number, so no imaginary part is lost.
+        if isinstance(value, float):
             number: complex = value.__float__()
-        except (AttributeError, TypeError, ValueError):
+        else:
             from ._emit_errors import envelope_number
 
             number = envelope_number(value, t * scale)
