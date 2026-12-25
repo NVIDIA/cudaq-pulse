@@ -270,6 +270,7 @@ impl Drop for Context {
 
 /// The requested compiler IR level.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[doc = include_str!("python_links/IrLevel.md")]
 pub enum IrLevel {
     Pulse,
     Qop,

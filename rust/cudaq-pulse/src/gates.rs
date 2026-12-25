@@ -7,15 +7,24 @@ use serde::Deserialize;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(rename_all = "snake_case")]
+#[doc = include_str!("python_links/gates/Gate.md")]
 pub enum Gate {
     Cz,
+    #[doc = include_str!("python_links/gates/Gate/Readout.md")]
     Readout,
+    #[doc = include_str!("python_links/gates/Gate/S.md")]
     S,
+    #[doc = include_str!("python_links/gates/Gate/T.md")]
     T,
+    #[doc = include_str!("python_links/gates/Gate/X.md")]
     X,
+    #[doc = include_str!("python_links/gates/Gate/X90.md")]
     X90,
+    #[doc = include_str!("python_links/gates/Gate/Y.md")]
     Y,
+    #[doc = include_str!("python_links/gates/Gate/Y90.md")]
     Y90,
+    #[doc = include_str!("python_links/gates/Gate/Z.md")]
     Z,
 }
 

@@ -62,6 +62,7 @@ pub enum EventLayout {
 
 /// One node of the schedule in preorder.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[doc = include_str!("../python_links/Event.md")]
 pub struct Event {
     pub kind: EventKind,
     /// Start in program cycles, if supplied by the compiler.

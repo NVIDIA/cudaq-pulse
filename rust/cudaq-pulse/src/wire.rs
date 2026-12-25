@@ -13,6 +13,7 @@ use crate::{
 };
 
 /// Compute the dispatch key of a compiled classical function name.
+#[doc = include_str!("python_links/wire/dispatch_key.md")]
 pub fn dispatch_key(name: &str) -> Result<u32, Error> {
     check_abi()?;
     let mut key = 0;
@@ -158,6 +159,7 @@ pub struct Schema {
 
 impl Schema {
     /// Build a schema from native descriptors, such as `f64`, `i32[6]`, and `bits:128`.
+    #[doc = include_str!("python_links/wire/Schema/new.md")]
     pub fn new(arguments: &[&str], results: &[&str]) -> Result<Self, Error> {
         check_abi()?;
         let descriptors = |names: &[&str]| {
@@ -354,6 +356,7 @@ fn payload_at(slot: &[u8], data: *const c_void, size: usize) -> Result<&[u8], Er
 }
 
 impl Request<'_> {
+    #[doc = include_str!("python_links/wire/Request/encode.md")]
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         encode(
             packet(
@@ -367,6 +370,7 @@ impl Request<'_> {
         )
     }
 
+    #[doc = include_str!("python_links/wire/Request/decode.md")]
     pub fn decode(slot: &[u8], expected_key: Option<u32>) -> Result<Request<'_>, Error> {
         check_abi()?;
         let mut raw = packet(0, 0, 0, 0, &[]);
@@ -386,6 +390,7 @@ impl Request<'_> {
 }
 
 impl Response<'_> {
+    #[doc = include_str!("python_links/wire/Response/encode.md")]
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         encode(
             packet(
@@ -399,6 +404,7 @@ impl Response<'_> {
         )
     }
 
+    #[doc = include_str!("python_links/wire/Response/decode.md")]
     pub fn decode(slot: &[u8]) -> Result<Response<'_>, Error> {
         check_abi()?;
         let mut raw = packet(0, 0, 0, 0, &[]);

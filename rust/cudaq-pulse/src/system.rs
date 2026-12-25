@@ -25,6 +25,7 @@ pub enum ProblemKind {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[doc = include_str!("python_links/system/Problem.md")]
 pub struct Problem {
     pub path: String,
     pub kind: ProblemKind,
@@ -37,6 +38,7 @@ pub struct Problem {
 pub enum SystemError {
     Io(io::Error),
     Json(serde_json::Error),
+    #[doc = include_str!("python_links/system/SystemError/Definition.md")]
     Definition(Vec<Problem>),
     Target(crate::TargetError),
     Native(crate::Error),
@@ -85,6 +87,7 @@ impl std::error::Error for SystemError {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("python_links/system/Drive.md")]
 pub struct Drive {
     /// Whether the named kind is a microwave drive.
     pub microwave: bool,
@@ -93,6 +96,7 @@ pub struct Drive {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("python_links/system/DispersiveReadout.md")]
 pub struct DispersiveReadout {
     pub frequency: Option<Frequency>,
     fields: Map<String, Value>,
@@ -129,6 +133,7 @@ impl Calibration {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("python_links/system/PhysicalQudit.md")]
 pub struct PhysicalQudit {
     pub index: i64,
     pub frequency: Frequency,
@@ -189,6 +194,7 @@ impl PhysicalQudit {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("python_links/system/Coupling.md")]
 pub struct Coupling {
     pub qudits: [i64; 2],
     pub strength_hz: Option<f64>,
@@ -211,6 +217,7 @@ impl Coupling {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[doc = include_str!("python_links/system/ResidualZZ.md")]
 pub struct ResidualZZ {
     pub qudits: [i64; 2],
     pub rate_hz: f64,
@@ -264,6 +271,7 @@ enum CompileData {
 
 /// A validated quantum-system input and its compiler-facing definitions.
 /// Physical descriptions are available for inline systems.
+#[doc = include_str!("python_links/system/QuantumSystem.md")]
 pub struct QuantumSystem {
     name: String,
     attribution: String,
@@ -282,6 +290,7 @@ pub struct QuantumSystem {
 }
 
 impl QuantumSystem {
+    #[doc = include_str!("python_links/system/QuantumSystem/from_dict.md")]
     pub fn from_dict(input: &Value) -> Result<Self, SystemError> {
         reader::read(input)
     }
@@ -386,6 +395,7 @@ impl QuantumSystem {
     }
 
     /// Named calibration definitions published with the system.
+    #[doc = include_str!("python_links/system/QuantumSystem/mlir_definitions.md")]
     pub fn mlir_definitions(&self) -> &BTreeMap<String, String> {
         match &self.compile_data {
             CompileData::Inline(_) => &self.definitions,
@@ -394,6 +404,7 @@ impl QuantumSystem {
     }
 
     /// Replace the definitions on an inline system after checking each callee.
+    #[doc = include_str!("python_links/system/QuantumSystem/replace_mlir_definitions.md")]
     pub fn replace_mlir_definitions(
         &mut self,
         definitions: BTreeMap<String, String>,
@@ -466,6 +477,7 @@ impl QuantumSystem {
     }
 
     /// Return the inline definition or registered reference as system-file data.
+    #[doc = include_str!("python_links/system/QuantumSystem/as_dict.md")]
     pub fn as_dict(&self) -> Value {
         if matches!(self.compile_data, CompileData::Registered(_)) {
             let mut fields = json!({"format": SYSTEM_FORMAT, "name": self.name});

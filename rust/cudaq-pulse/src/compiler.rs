@@ -194,6 +194,7 @@ const CACHE_SIZE: usize = 8;
 
 /// An owned native module with concrete arguments and scheduling applied.
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/compiler/Scheduled.md")]
 pub struct Scheduled {
     module: Arc<Module>,
     metrics: CompileMetrics,
@@ -213,6 +214,7 @@ impl Scheduled {
             .export_with_schedule(options, self.schedule_policy)
     }
 
+    #[doc = include_str!("python_links/compiler/Scheduled/mlir.md")]
     pub fn mlir(&self, level: IrLevel) -> Result<String, Error> {
         self.module.print(level)
     }
@@ -248,6 +250,7 @@ impl Scheduled {
     }
 
     /// Convert the scheduled duration exactly from the program clock.
+    #[doc = include_str!("python_links/compiler/Scheduled/duration.md")]
     pub fn duration(&self) -> Result<Time, Error> {
         let cycles = self.duration_cycles()?;
         Time::from_program_cycles(cycles, self.clock_ghz).map_err(|_| Error::InvalidNativeOutput {
@@ -257,6 +260,7 @@ impl Scheduled {
     }
 
     /// Read timing information for the concrete program.
+    #[doc = include_str!("python_links/compiler/Scheduled/timing.md")]
     pub fn timing(&self) -> Result<crate::Timing, Error> {
         self.module.timing()
     }
@@ -267,6 +271,7 @@ impl Scheduled {
     }
 
     /// Read the schedule segments opened by variable and blocking waits.
+    #[doc = include_str!("python_links/compiler/Scheduled/segments.md")]
     pub fn segments(&self) -> Result<Vec<crate::Segment>, Error> {
         self.module.segments()
     }
@@ -294,6 +299,7 @@ struct RuntimeQudits {
 
 /// The native module before specialization and its recently lowered calls.
 #[derive(Debug)]
+#[doc = include_str!("python_links/compiler/CompiledKernel.md")]
 pub struct CompiledKernel {
     source: Arc<Module>,
     schedule: ScheduleOptions<'static>,
@@ -323,6 +329,7 @@ fn optimize_and_schedule(
 }
 
 /// Decode a recorded Rust kernel and configure the shared compiler.
+#[doc = include_str!("python_links/compiler/compile.md")]
 pub fn compile(
     kernel: &Kernel<'_>,
     options: &CompileOptions<'_>,
@@ -400,6 +407,7 @@ pub fn compile(
 }
 
 impl CompiledKernel {
+    #[doc = include_str!("python_links/compiler/CompiledKernel/parameters.md")]
     pub fn parameters(&self) -> &[ParameterInfo] {
         &self.parameters
     }
@@ -414,6 +422,7 @@ impl CompiledKernel {
     }
 
     /// Bind and schedule a call without runtime qudits.
+    #[doc = include_str!("python_links/compiler/CompiledKernel/lower.md")]
     pub fn lower(&self, arguments: &[Argument]) -> Result<Scheduled, CompileError> {
         self.lower_placed(arguments, &[])
     }

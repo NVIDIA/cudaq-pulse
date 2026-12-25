@@ -7,6 +7,7 @@
 pub mod builder;
 pub mod compiler;
 pub mod export;
+#[doc = include_str!("python_links/gates.md")]
 pub mod gates;
 pub mod gpu;
 pub mod simulation;
@@ -37,6 +38,7 @@ pub use module::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, Timin
 use std::{ffi::CStr, fmt};
 
 use cudaq_pulse_sys as sys;
+#[doc = include_str!("python_links/ErrorCode.md")]
 pub use sys::error_codes::ErrorCode;
 use sys::packed_schema;
 
@@ -62,6 +64,7 @@ pub const EXPECTED_ABI: AbiVersion = AbiVersion {
 /// Errors returned by the Rust frontend.
 #[derive(Debug, Eq, PartialEq)]
 #[non_exhaustive]
+#[doc = include_str!("python_links/Error.md")]
 pub enum Error {
     /// Failure reported by the native C library.
     Native(NativeError),

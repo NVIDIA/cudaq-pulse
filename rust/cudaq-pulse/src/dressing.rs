@@ -18,6 +18,7 @@ pub enum Frequency {
     /// An absolute frequency in hertz.
     Absolute(f64),
     /// An offset from the common system reference, in hertz.
+    #[doc = include_str!("python_links/system/Frequency/Offset.md")]
     Offset(f64),
     /// A private carrier which the system does not state.
     OwnCarrier,

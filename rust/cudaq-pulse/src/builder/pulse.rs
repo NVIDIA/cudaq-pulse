@@ -198,6 +198,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/custom_samples.md")]
     pub fn custom_samples(&mut self, samples: &[f64]) -> BuildResult<Waveform> {
         self.custom_samples_at_rate(samples, None)
     }
@@ -247,22 +248,27 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/wf_add.md")]
     pub fn wf_add(&mut self, lhs: Waveform, rhs: Waveform) -> BuildResult<Waveform> {
         self.combine_waveforms(packed::write_wf_add, lhs, rhs)
     }
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/wf_sub.md")]
     pub fn wf_sub(&mut self, lhs: Waveform, rhs: Waveform) -> BuildResult<Waveform> {
         self.combine_waveforms(packed::write_wf_sub, lhs, rhs)
     }
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/wf_mul.md")]
     pub fn wf_mul(&mut self, lhs: Waveform, rhs: Waveform) -> BuildResult<Waveform> {
         self.combine_waveforms(packed::write_wf_mul, lhs, rhs)
     }
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/wf_neg.md")]
     pub fn wf_neg(&mut self, waveform: Waveform) -> BuildResult<Waveform> {
         self.unary_waveform(packed::write_wf_neg, waveform)
     }
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/derivative.md")]
     pub fn derivative(&mut self, waveform: Waveform) -> BuildResult<Waveform> {
         self.unary_waveform(packed::write_wf_derivative, waveform)
     }
@@ -307,6 +313,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/drive.md")]
     pub fn drive(&mut self, line: &mut DriveLine, waveform: Waveform) -> BuildResult<()> {
         let tone = line.tone();
         self.drive_with_tone(line, waveform, tone)
@@ -342,6 +349,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/readout.md")]
     pub fn readout(
         &mut self,
         line: &mut ReadoutLine,
@@ -454,6 +462,7 @@ impl KernelBuilder<'_> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/sync.md")]
     pub fn sync(&mut self, lines: &mut [Line<'_>]) -> BuildResult<()> {
         if lines.is_empty() {
             return Err(BuildError::InvalidInput("sync needs at least one line"));
@@ -508,6 +517,7 @@ impl KernelBuilder<'_> {
     /// Record an expectation of a named operator. Evaluation is performed by
     /// the simulation runtime.
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/expectation.md")]
     pub fn expectation(&mut self, qudits: &[Qudit], operator: &str) -> BuildResult<usize> {
         if self.scopes.len() != 1 || qudits.is_empty() {
             return Err(BuildError::InvalidInput(

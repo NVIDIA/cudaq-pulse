@@ -511,12 +511,14 @@ impl<'a> KernelBuilder<'a> {
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/drive_line.md")]
     pub fn drive_line(&mut self, qudit: &Qudit) -> BuildResult<DriveLine> {
         let (key, tone) = self.allocate_line(qudit, LineRole::Drive)?;
         Ok(DriveLine(key, tone))
     }
 
     #[track_caller]
+    #[doc = include_str!("../python_links/builder/KernelBuilder/readout_line.md")]
     pub fn readout_line(&mut self, qudit: &Qudit) -> BuildResult<ReadoutLine> {
         let (key, tone) = self.allocate_line(qudit, LineRole::Readout)?;
         Ok(ReadoutLine(key, tone))
@@ -762,6 +764,7 @@ impl<'a> KernelBuilder<'a> {
 }
 
 /// A Rust closure's recorded pulse program and its compile target.
+#[doc = include_str!("../python_links/builder/Kernel.md")]
 pub struct Kernel<'a> {
     pub(crate) target: &'a Target,
     pub(crate) name: String,
