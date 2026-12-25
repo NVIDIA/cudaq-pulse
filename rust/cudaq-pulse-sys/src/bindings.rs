@@ -348,6 +348,22 @@ pub struct cqp_cpu_window {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct cqp_collapse_entry {
+    pub size: usize,
+    pub row: i64,
+    pub column: i64,
+    pub amplitude: f64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct cqp_collapse_operator {
+    pub size: usize,
+    pub carrier: i64,
+    pub entries: *const cqp_collapse_entry,
+    pub entry_count: usize,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct cqp_cpu_program_options {
     pub size: usize,
     pub version: u32,
@@ -363,6 +379,8 @@ pub struct cqp_cpu_program_options {
     pub step_count: usize,
     pub initial_density: cqp_span_complex_f64,
     pub thermal_populations: cqp_span_f64,
+    pub collapse_operators: *const cqp_collapse_operator,
+    pub collapse_operator_count: usize,
 }
 unsafe extern "C" {
     pub fn cqp_module_simulate_cpu(

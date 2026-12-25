@@ -105,6 +105,22 @@ pub struct CpuSimulation<'a> {
     pub intervals: &'a [CpuInterval<'a>],
 }
 
+/// One real entry of a sparse Lindblad collapse matrix.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CollapseEntry {
+    pub row: i64,
+    pub column: i64,
+    /// Matrix coefficient in reciprocal square-root nanoseconds.
+    pub amplitude: f64,
+}
+
+/// A collapse operator acting on one physical carrier.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CollapseOperator<'a> {
+    pub carrier: i64,
+    pub entries: &'a [CollapseEntry],
+}
+
 /// Options for evolving one concrete, scheduled Pulse interval on the CPU.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuProgramOptions<'a> {
@@ -129,6 +145,9 @@ pub struct CpuProgramOptions<'a> {
     pub steps: usize,
     /// Row-major density. Empty starts in the register's ground state.
     pub initial_density: &'a [Complex64],
+    /// Explicit local Lindblad operators. These replace the program's explicit
+    /// operators when provided and act alongside any scalar T1 and T2 decay.
+    pub collapse_operators: &'a [CollapseOperator<'a>],
 }
 
 /// The propagated density matrix in row-major order.
@@ -239,6 +258,33 @@ pub(crate) fn with_program_options<T>(
         .copied()
         .map(Into::into)
         .collect();
+    let collapse_entries: Vec<Vec<_>> = options
+        .collapse_operators
+        .iter()
+        .map(|operator| {
+            operator
+                .entries
+                .iter()
+                .map(|entry| sys::cqp_collapse_entry {
+                    size: mem::size_of::<sys::cqp_collapse_entry>(),
+                    row: entry.row,
+                    column: entry.column,
+                    amplitude: entry.amplitude,
+                })
+                .collect()
+        })
+        .collect();
+    let collapse_operators: Vec<_> = options
+        .collapse_operators
+        .iter()
+        .zip(&collapse_entries)
+        .map(|(operator, entries)| sys::cqp_collapse_operator {
+            size: mem::size_of::<sys::cqp_collapse_operator>(),
+            carrier: operator.carrier,
+            entries: entries.as_ptr(),
+            entry_count: entries.len(),
+        })
+        .collect();
     let inputs = sys::cqp_cpu_program_options {
         size: mem::size_of::<sys::cqp_cpu_program_options>(),
         version: sys::CQP_CPU_SIMULATION_VERSION,
@@ -254,6 +300,8 @@ pub(crate) fn with_program_options<T>(
         step_count: options.steps,
         initial_density: matrix(&initial_density),
         thermal_populations: floats(options.thermal_populations),
+        collapse_operators: collapse_operators.as_ptr(),
+        collapse_operator_count: collapse_operators.len(),
     };
     call(&inputs)
 }

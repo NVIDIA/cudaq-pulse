@@ -69,6 +69,22 @@ typedef struct {
 
 typedef struct {
   size_t size;
+  int64_t row;
+  int64_t column;
+  double amplitude;
+} cqp_collapse_entry;
+
+typedef struct {
+  size_t size;
+  int64_t carrier;
+  /* Sparse real matrix entries in reciprocal square-root nanoseconds.
+   * Repeated entries at one coordinate add. */
+  const cqp_collapse_entry *entries;
+  size_t entry_count;
+} cqp_collapse_operator;
+
+typedef struct {
+  size_t size;
   uint32_t version;
   /* Physical carrier order. Omit to use the program's own modes. */
   cqp_span_i64 modes;
@@ -90,6 +106,10 @@ typedef struct {
   cqp_span_complex_f64 initial_density;
   /* Optional equilibrium excited-state probabilities by physical ID. */
   cqp_span_f64 thermal_populations;
+  /* Optional local Lindblad operators. When supplied they replace the
+   * program's explicit operators, while scalar T1 and T2 still apply. */
+  const cqp_collapse_operator *collapse_operators;
+  size_t collapse_operator_count;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.

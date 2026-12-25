@@ -140,6 +140,12 @@ test = true
 harness = false
 
 [[example]]
+name = "neutral_atom_decay_per_transition"
+path = "neutral_atom/decay_per_transition.rs"
+test = true
+harness = false
+
+[[example]]
 name = "neutral_atom_transition_carriers"
 path = "neutral_atom/transition_carriers.rs"
 test = true

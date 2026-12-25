@@ -44,6 +44,38 @@ mlir::DenseF64ArrayAttr floats(mlir::MLIRContext *context, cqp_span_f64 value,
   return mlir::DenseF64ArrayAttr::get(context, {data.data(), data.size()});
 }
 
+void applyCollapseOperators(mlir::ModuleOp program,
+                            std::span<const cqp_collapse_operator> operators) {
+  auto index = [](int64_t value) {
+    // Each index must round-trip through the lowering's double encoding.
+    constexpr int64_t limit = int64_t{1} << 53;
+    if (value < 0 || value >= limit)
+      throw InvalidValue("collapse operator index is outside the valid range");
+    return static_cast<double>(value);
+  };
+  llvm::SmallVector<double> encoded;
+  for (const auto &op : operators) {
+    if (op.size < sizeof(op))
+      throw capi::AbiError("unsupported collapse operator input layout");
+    if (!op.entry_count)
+      throw InvalidValue("a collapse operator requires at least one entry");
+    auto entries = input(op.entries, op.entry_count);
+    encoded.push_back(index(op.carrier));
+    encoded.push_back(index(static_cast<int64_t>(entries.size())));
+    for (const auto &entry : entries) {
+      if (entry.size < sizeof(entry))
+        throw capi::AbiError("unsupported collapse operator entry layout");
+      if (!std::isfinite(entry.amplitude))
+        throw InvalidValue("collapse operator amplitudes must be finite");
+      encoded.push_back(index(entry.row));
+      encoded.push_back(index(entry.column));
+      encoded.push_back(entry.amplitude);
+    }
+  }
+  program->setAttr("pulse.collapse_operators",
+                   mlir::DenseF64ArrayAttr::get(program.getContext(), encoded));
+}
+
 } // namespace
 
 void cudaq_pulse::capi::applySimulationOptions(
@@ -74,7 +106,9 @@ void cudaq_pulse::capi::applySimulationOptions(
         mlir::IntegerAttr::get(mlir::IntegerType::get(context, 64),
                                static_cast<int64_t>(opts.step_count)));
   }
-  if (opts.size >= sizeof(opts) && opts.thermal_populations.size) {
+  constexpr auto thermalSize =
+      offsetof(cqp_cpu_program_options, collapse_operators);
+  if (opts.size >= thermalSize && opts.thermal_populations.size) {
     auto populations =
         input(opts.thermal_populations.data, opts.thermal_populations.size);
     for (double population : populations)
@@ -84,6 +118,12 @@ void cudaq_pulse::capi::applySimulationOptions(
                      mlir::DenseF64ArrayAttr::get(
                          context, {populations.data(), populations.size()}));
   }
+  constexpr auto collapseSize =
+      offsetof(cqp_cpu_program_options, collapse_operator_count) +
+      sizeof(opts.collapse_operator_count);
+  if (opts.size >= collapseSize && opts.collapse_operator_count)
+    applyCollapseOperators(
+        program, input(opts.collapse_operators, opts.collapse_operator_count));
   if (opts.level_counts.size || opts.anharmonicity_hz.size || opts.t1_ns.size ||
       opts.t2_ns.size || opts.drive_scale_rad_per_ns.size) {
     auto system = program->getAttrOfType<pulse::QuantumSystemAttr>(
