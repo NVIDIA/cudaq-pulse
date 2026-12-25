@@ -3,7 +3,7 @@
 
 use cudaq_pulse::{
     Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, compile,
-    simulation::{Complex64, CpuProgramOptions, SimOptions, simulate},
+    simulation::{Complex64, CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -83,6 +83,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     // [/docs:simulate]
+
+    // [docs:sweep]
+    docs_snippets::region("sweep"); // docs:hide
+    let amplitudes: Vec<_> = (0..=40).map(|index| f64::from(index) / 100.0).collect();
+    let arguments = amplitudes
+        .iter()
+        .map(|&amplitude| [Argument::Float(amplitude)]);
+    let sweep = simulate_sweep(&compiled, &[amplitudes.len()], arguments, &options)?;
+    let populations = sweep.level_population(0, 1).unwrap();
+    println!(
+        "members: {:?}, populations: {}",
+        sweep.shape(),
+        populations.len()
+    );
+    let (best, population) = populations
+        .iter()
+        .enumerate()
+        .max_by(|(_, left), (_, right)| left.total_cmp(right))
+        .unwrap();
+    println!("largest: {population:.3} at {:.2}", amplitudes[best]);
+    // [/docs:sweep]
 
     // [docs:shots]
     docs_snippets::region("shots"); // docs:hide

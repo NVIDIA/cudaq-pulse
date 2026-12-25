@@ -19,6 +19,11 @@
       "gpu": false,
       "output": "level 0: 0.079\nlevel 1: 0.921"
     },
+    "sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "amplitude 0.0: Rydberg population 0.000\namplitude 0.5: Rydberg population 0.458\namplitude 1.0: Rydberg population 0.921\namplitude 1.5: Rydberg population 0.471\namplitude 2.0: Rydberg population 0.015"
+    },
     "target": {
       "abridged": false,
       "gpu": false,

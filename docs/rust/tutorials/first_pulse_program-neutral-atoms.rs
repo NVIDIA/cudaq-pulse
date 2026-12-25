@@ -5,7 +5,7 @@ use std::f64::consts::TAU;
 
 use cudaq_pulse::{
     Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, US, compile,
-    simulation::{CpuProgramOptions, SimOptions, simulate},
+    simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -78,6 +78,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     // [/docs:simulate]
+
+    // [docs:sweep]
+    docs_snippets::region("sweep"); // docs:hide
+    let amplitudes: Vec<_> = (0..=20).map(|index| f64::from(index) / 10.0).collect();
+    let arguments = amplitudes
+        .iter()
+        .map(|&amplitude| [Argument::Float(amplitude)]);
+    let sweep = simulate_sweep(&compiled, &[amplitudes.len()], arguments, &options)?;
+    let populations = sweep.level_population(0, 1).unwrap();
+    for (amplitude, population) in amplitudes.iter().zip(&populations).step_by(5) {
+        println!("amplitude {amplitude:.1}: Rydberg population {population:.3}");
+    }
+    // [/docs:sweep]
 
     // [docs:mlir]
     docs_snippets::region("mlir"); // docs:hide

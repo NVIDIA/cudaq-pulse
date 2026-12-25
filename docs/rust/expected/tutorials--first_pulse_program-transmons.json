@@ -24,6 +24,11 @@
       "gpu": false,
       "output": "level 0: 0.036\nlevel 1: 0.963\nlevel 2: 0.000"
     },
+    "sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "members: [41], populations: 41\nlargest: 0.963 at 0.16"
+    },
     "target": {
       "abridged": false,
       "gpu": false,

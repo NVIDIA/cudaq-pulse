@@ -621,6 +621,11 @@ Simulate it
       The storage loses photons slowly, at its T1 of 100 µs, so the
       readout leaves the photon numbers nearly as the pulse made them:
 
+      .. lang-only:: rust
+
+         This storage mode uses 20 levels. The Rust CPU simulator supports
+         registers with up to four levels.
+
       .. code-block:: python
 
          result = pulse.simulate(displace, storage, amplitude)
@@ -740,10 +745,18 @@ Simulate it
 Sweep the amplitude
 -------------------
 
-An experiment repeats the program over a range of amplitudes. Give
-``pulse.simulate`` an array of amplitudes in place of one, and it simulates
-the program once per value, a sweep, and its result reads every value at
-once:
+An experiment repeats the program over a range of amplitudes.
+
+.. lang-only:: python
+
+   Give ``pulse.simulate`` an array of amplitudes to run the program once
+   per value and read the results as a sweep.
+
+.. lang-only:: rust
+
+   Pass the compiled kernel, the sweep shape and one argument row per
+   amplitude to ``simulate_sweep``. The result preserves the order of the
+   supplied rows.
 
 .. tab-set::
    :sync-group: target
@@ -768,7 +781,8 @@ once:
          print(f"largest: {populations[best]:.3f} at {amplitudes[best]:.2f}")
          print(sweep[best])
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: sweep
 
       .. code-block:: text
          :class: output
@@ -777,6 +791,11 @@ once:
          compilations: 1
          largest: 0.963 at 0.16
          <SimulationResult qudits (0,), dims (3,), 1 measurement, 3 branches, no records, 0.0 to 332.0 ns>
+
+      .. rust-output::
+
+         members: [41], populations: 41
+         largest: 0.963 at 0.16
 
       .. themed-figure:: figures/rabi_sweep.svg
          :alt: Simulated excited-state population after the 32 ns Gaussian pulse, for drive amplitudes from 0 to 0.4, with a cosine fit. The population rises from 0.02 to 0.96; the fit puts the pi pulse at amplitude 0.165, and the population falls back near 0.33, a full turn.
@@ -849,12 +868,21 @@ once:
                  f"Rydberg population {population:.3f}"
              )
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: sweep
 
       .. code-block:: text
          :class: output
 
          compilations: 1
+         amplitude 0.0: Rydberg population 0.000
+         amplitude 0.5: Rydberg population 0.458
+         amplitude 1.0: Rydberg population 0.921
+         amplitude 1.5: Rydberg population 0.471
+         amplitude 2.0: Rydberg population 0.015
+
+      .. rust-output::
+
          amplitude 0.0: Rydberg population 0.000
          amplitude 0.5: Rydberg population 0.458
          amplitude 1.0: Rydberg population 0.921
@@ -871,15 +899,21 @@ once:
       What to notice: the population turns once from amplitude 0 to 2, a
       π pulse at 1 and a full turn at 2.
 
-Because ``amplitude`` is annotated ``float``, it stays a parameter of the
-compiled program instead of being fixed into it. So a sweep compiles the
-program once, binds each amplitude to it, and on the CPU evolves every
-member's state together, one integration step for all of them: each
-member's result is the one ``pulse.simulate(rabi, qubit, amplitude)``
-gives alone, in a fraction of the time a loop of those calls takes.
-``sweep[i]`` is member ``i``'s result, and two arrays sweep together, as
-NumPy broadcasts them: :ref:`simulation-sweeps` has the rules, a grid and
-what runs together.
+.. lang-only:: python
+
+   The ``float`` annotation keeps ``amplitude`` as a parameter of the
+   compiled program. A sweep compiles once, binds each amplitude, and on
+   the CPU evolves every member's state together. Each result matches the
+   result of its own ``pulse.simulate(rabi, qubit, amplitude)`` call.
+   ``sweep[i]`` gives member ``i``. See :ref:`simulation-sweeps` for the
+   NumPy broadcasting rules and an example grid.
+
+.. lang-only:: rust
+
+   The ``Param<f64>`` leaves the amplitude open in the compiled kernel.
+   ``simulate_sweep`` binds and simulates each argument row in turn.
+   ``sweep.get(&[i])`` reads member ``i``. To sweep more than one parameter,
+   supply a shape with multiple axes and argument rows in row-major order.
 
 Take shots
 ----------
