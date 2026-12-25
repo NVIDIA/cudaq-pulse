@@ -17,7 +17,7 @@ SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. Al
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["docs/rust/expected/*.json", "docs/rust/targets/*.json"]
+path = ["docs/rust/expected/*.json", "docs/rust/targets/*.json", "examples/rust/targets/*.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
 SPDX-License-Identifier = "Apache-2.0"

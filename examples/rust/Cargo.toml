@@ -55,6 +55,12 @@ test = true
 harness = false
 
 [[example]]
+name = "12_error_detection"
+path = "12_error_detection.rs"
+test = true
+harness = false
+
+[[example]]
 name = "13_dynamical_decoupling"
 path = "13_dynamical_decoupling.rs"
 test = true
