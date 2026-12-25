@@ -173,11 +173,13 @@ def abi_fixture() -> bytes:
         expected[name] = row
         if case.source.startswith("validation--") and case.source not in inputs:
             program = case.program()
+            machine = program.options.machine
+            control = machine._system if machine._system is not None else machine.controller
             source = {
                 "carriers": list(program.carriers or program.qudits),
                 "mlir": program.mlir(),
                 "schedule": program.options.schedule,
-                "target": export_target(program.quantum_system, program.options.machine._system),
+                "target": export_target(program.quantum_system, control),
             }
             role = program._role
             if role is not None:

@@ -36,6 +36,15 @@ def test_controller_format_1_abi_inputs_and_statuses_match_the_python_oracle():
     assert abi_fixture() == ABI_CASES.read_bytes()
 
 
+def test_the_abi_target_keeps_the_controller_limits_used_by_the_python_export():
+    index = json.loads(ABI_CASES.read_bytes())
+    target = index["validation_programs"]["validation--wait"]["target"]
+    (controller,) = target["control_system"]["controllers"]
+    expected = json.loads((GOLDENS / "validation--wait.json").read_bytes())
+    assert controller["clock_ratio"] == [1, 1]
+    assert controller["limits"]["clock_ghz"] == expected["limits"]["clock_ghz"] == 1.0
+
+
 def test_a_deliberately_changed_controller_field_fails_byte_comparison(tmp_path):
     data = payload(CASES["validation--readout"])
     program = json.loads(data)
