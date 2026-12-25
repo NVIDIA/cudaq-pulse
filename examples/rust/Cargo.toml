@@ -86,6 +86,12 @@ test = true
 harness = false
 
 [[example]]
+name = "14_randomized_benchmarking"
+path = "14_randomized_benchmarking.rs"
+test = true
+harness = false
+
+[[example]]
 name = "17_ghz_state_prep"
 path = "17_ghz_state_prep.rs"
 test = true
