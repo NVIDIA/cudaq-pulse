@@ -3800,6 +3800,23 @@ private:
     }
   }
 
+  /// Where what follows `loop`, left at run time, has the value it carries
+  /// at `index`, as the schedule placed it (pulse.leave_ready): for the loop
+  /// left in its first round, as the rest of the program is listed. None
+  /// for a loop that is not left so.
+  static std::optional<int64_t> leftReady(mlir::scf::ForOp loop,
+                                          unsigned index) {
+    if (!pulse::leaveIfVerified()) [[likely]]
+      return std::nullopt;
+    for (mlir::Operation &op : loop.getBody()->without_terminator())
+      if (pulse::isLeaveIf(&op))
+        if (auto ready =
+                op.getAttrOfType<mlir::DenseI64ArrayAttr>("pulse.leave_ready"))
+          if (index < ready.size() && ready[index] >= 0)
+            return ready[index];
+    return std::nullopt;
+  }
+
   std::optional<Time> findFree(mlir::Value tone) {
     if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(tone)) {
       auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
@@ -3843,6 +3860,9 @@ private:
       std::optional<Time> time;
       if (trips == 0 || passesThrough(loop, index)) {
         time = freeAt(loop.getInitArgs()[index]);
+      } else if (std::optional<int64_t> left = leftReady(loop, index))
+          [[unlikely]] {
+        time = Time{*left, {}};
       } else {
         time = freeAt(loop.getBody()->getTerminator()->getOperand(index));
         if (time && time->periods.size() == depth + 1) {
