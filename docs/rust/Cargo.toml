@@ -100,6 +100,10 @@ name = "tutorials--isa_limits"
 path = "tutorials/isa_limits.rs"
 
 [[example]]
+name = "tutorials--isa_lowering"
+path = "tutorials/isa_lowering.rs"
+
+[[example]]
 name = "tutorials--kernel_to_controller"
 path = "tutorials/kernel_to_controller.rs"
 

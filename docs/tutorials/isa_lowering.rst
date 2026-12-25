@@ -8,9 +8,6 @@ Lowering to Your Controller's Instruction Set
 .. meta::
    :description: Lower a scheduled pulse program to a controller's instruction set: describe the controllers as data, write a small lowering pass, and validate it with tests.
 
-.. rust-page:: python-only
-   :reason: The tutorial's controller backend and ISA plugin use Python.
-
 .. note::
 
    Experimental. The export this page lowers from is a versioned format,
@@ -33,6 +30,13 @@ your own code: this page shows it piece by piece and imports it.
 
 All the code on this page is also one Python script,
 :download:`isa_lowering.py <scripts/isa_lowering.py>`.
+
+.. lang-only:: rust
+
+   Run the Rust version from the repository with
+   ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples
+   --example 35_isa_lowering``. Its lowering pass is in
+   :example:`rust/src/toy_isa.rs`.
 
 A toy instruction set
 ---------------------
@@ -111,6 +115,9 @@ Save it next to your code:
    description = Path("toy_sequencer.toml")
    description.write_text(DESCRIPTION)
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: description
+
 Two controllers, wired
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -138,6 +145,9 @@ maker's. Both toy controllers are the same model, wired differently:
    )
    print("model:     ", first.model)
    print("max pulses:", first.max_pulses)
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: wiring
 
 .. code-block:: text
    :class: output
@@ -170,6 +180,9 @@ The QPU has three qudits, each with its frequency and coherence times:
            t2_star_us=30.0,
        )
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: qudits
+
 The control system holds both controllers, the clock and the link to the
 decoder. The QPU puts it together with the qudits. It is one value, which
 ``as_dict`` saves as a file:
@@ -193,6 +206,9 @@ decoder. The QPU puts it together with the qudits. It is one value, which
    controllers = saved["control_system"]["controllers"]
    print("controllers:", len(controllers))
    print("second line drives:", controllers[1]["drive_lines"])
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: qpu
 
 .. code-block:: text
    :class: output
@@ -248,6 +264,10 @@ The kernel is a detuned Ramsey sequence, then an active reset:
        if outcome:
            drive(drive_line, x180)
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: ramsey
+   :example-source: src/toy_isa.rs
+
 What to notice: the reset flips the qudit back when it reads 1.
 
 The scheduled IR
@@ -276,6 +296,9 @@ text, to print its start and length in clock cycles:
    )
    for op, duration, start in op_timing.findall(scheduled.mlir()):
        print(f"{op:<23} start {start:>3}  length {duration:>3}")
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: scheduled_ir
 
 .. code-block:: text
    :class: output
@@ -321,6 +344,9 @@ The export is the same program as versioned data. It is the one to read:
        print(f"{event['kind']:<7} at {start:>3}: "
              f"{gigahertz:.3f} GHz, {phase:.6f} rad")
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: export
+
 .. code-block:: text
    :class: output
 
@@ -343,6 +369,9 @@ The reset's π pulse is conditional. Its event says on what:
    condition = reset_pulse["conditions"][0]
    print("test:", condition["test"])
    print("on readouts:", condition["readouts"])
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: reset_condition
 
 .. code-block:: text
    :class: output
@@ -369,6 +398,10 @@ A ``ToyProgram`` starts from the program's clock grid, with empty state:
    :pyobject: ToyProgram.__init__
    :dedent: 4
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: state
+   :example-source: src/toy_isa.rs
+
 It tracks the code so far, the cycle the sequencer has reached, each
 oscillator's frame, and a table of waveforms.
 
@@ -384,6 +417,10 @@ qudits become tones of one channel:
    :pyobject: ToyProgram.wire
    :dedent: 4
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: wire
+   :example-source: src/toy_isa.rs
+
 An event on a shared line gives its tone in ``tone_slot``:
 
 .. literalinclude:: ../../examples/isa_lowering/toy_isa.py
@@ -391,6 +428,10 @@ An event on a shared line gives its tone in ``tone_slot``:
    :class: fragment
    :pyobject: ToyProgram.channel
    :dedent: 4
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: channel
+   :example-source: src/toy_isa.rs
 
 Time
 ~~~~
@@ -403,6 +444,10 @@ Time moves only by ``wait``, in timesteps of 4 cycles:
    :pyobject: ToyProgram.wait_until
    :dedent: 4
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: wait
+   :example-source: src/toy_isa.rs
+
 Every start in the export is already on that grid. A kernel whose
 lengths can't be is refused when it compiles, so this only divides.
 
@@ -413,6 +458,10 @@ other way:
    :language: python
    :class: fragment
    :pyobject: refuse
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: refuse
+   :example-source: src/toy_isa.rs
 
 Frequency and phase
 ~~~~~~~~~~~~~~~~~~~
@@ -425,6 +474,10 @@ So the pass shifts by the difference from the frame it had:
    :class: fragment
    :pyobject: set_frame
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: frame
+   :example-source: src/toy_isa.rs
+
 Waveforms
 ~~~~~~~~~
 
@@ -436,6 +489,10 @@ Waveforms that differ only in gain share a table entry, which
    :class: fragment
    :pyobject: table_entry
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: waveforms
+   :example-source: src/toy_isa.rs
+
 Play and acquire
 ~~~~~~~~~~~~~~~~
 
@@ -446,6 +503,10 @@ bit named for its event index:
    :language: python
    :class: fragment
    :pyobject: play
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: play
+   :example-source: src/toy_isa.rs
 
 The event index is the same in every controller's part of a program. So
 a bit has one name everywhere.
@@ -460,6 +521,10 @@ A call to the decoder becomes a ``submit`` of the bits it reads:
    :class: fragment
    :pyobject: submit
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: submit
+   :example-source: src/toy_isa.rs
+
 Its answer becomes an ``answer``, or a ``poll`` when the call has a
 deadline:
 
@@ -468,6 +533,10 @@ deadline:
    :class: fragment
    :pyobject: answer
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: answer
+   :example-source: src/toy_isa.rs
+
 Those are all the events the sequencer issues by itself:
 
 .. literalinclude:: ../../examples/isa_lowering/toy_isa.py
@@ -475,6 +544,10 @@ Those are all the events the sequencer issues by itself:
    :class: fragment
    :start-at: EMIT: dict
    :end-at: }
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: emit
+   :example-source: src/toy_isa.rs
 
 Branches
 ~~~~~~~~
@@ -486,12 +559,20 @@ A branch spans events. First, the pass names the bit it tests:
    :class: fragment
    :pyobject: tested_bit
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: tested_bit
+   :example-source: src/toy_isa.rs
+
 Each arm becomes code that ends at the same cycle:
 
 .. literalinclude:: ../../examples/isa_lowering/toy_isa.py
    :language: python
    :class: fragment
    :pyobject: arm
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: arm
+   :example-source: src/toy_isa.rs
 
 Each arm also ends with the phases it started with. So what follows the
 branch doesn't depend on the outcome:
@@ -501,12 +582,20 @@ branch doesn't depend on the outcome:
    :class: fragment
    :pyobject: restore_phases
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: restore_phases
+   :example-source: src/toy_isa.rs
+
 The two arms then go behind one ``branch``:
 
 .. literalinclude:: ../../examples/isa_lowering/toy_isa.py
    :language: python
    :class: fragment
    :pyobject: branch_code
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: branch_code
+   :example-source: src/toy_isa.rs
 
 .. _isa-lowering-together:
 
@@ -521,6 +610,10 @@ or a branch with the events of both its arms:
    :class: fragment
    :pyobject: units
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: units
+   :example-source: src/toy_isa.rs
+
 It refuses what the toy can't express, such as a branch inside a branch:
 
 .. literalinclude:: ../../examples/isa_lowering/toy_isa.py
@@ -528,12 +621,20 @@ It refuses what the toy can't express, such as a branch inside a branch:
    :class: fragment
    :pyobject: check
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: check
+   :example-source: src/toy_isa.rs
+
 Last, ``lower`` issues the units in time order:
 
 .. literalinclude:: ../../examples/isa_lowering/toy_isa.py
    :language: python
    :class: fragment
    :pyobject: lower
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: lower
+   :example-source: src/toy_isa.rs
 
 Step through ``lower(program)`` one unit at a time:
 
@@ -566,6 +667,9 @@ The head names the channels and the waveform table:
    for line in listing[:10]:
        print(line)
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: listing_head
+
 .. code-block:: text
    :class: output
 
@@ -594,6 +698,9 @@ The rest of the listing reads the qudit out and resets it:
 
    for line in listing[10:]:
        print(line)
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: listing_tail
 
 .. code-block:: text
    :class: output
@@ -643,6 +750,10 @@ listing back into what it plays:
    :class: fragment
    :pyobject: events
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: read_back
+   :example-source: src/toy_isa.rs
+
 The backend
 ~~~~~~~~~~~
 
@@ -653,6 +764,10 @@ The backend wraps the pass and the read-back:
    :class: fragment
    :pyobject: ToyBackend
    :end-before: def run(
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: backend
+   :example-source: src/toy_isa.rs
 
 Its ``run`` plays listings on an emulator of the toy controllers.
 
@@ -672,10 +787,19 @@ itself:
    lines = str(report).splitlines()
    print(lines[-1])
 
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: validate
+
 .. code-block:: text
    :class: output
 
    backend 'toy': 29 passed, 2 skipped
+
+.. lang-only:: rust
+
+   The Rust example replays the Python validator's controller exports,
+   checks the events read back from each listing, and reports the
+   recorded compiler skips.
 
 The test programs cover:
 
@@ -693,6 +817,9 @@ Two are skipped. Print them:
        if not result.startswith("PASS"):
            name = result.split(":")[0]
            print(name)
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: skips
 
 .. code-block:: text
    :class: output
@@ -722,6 +849,9 @@ Check your own programs against their schedule the same way:
            expected.append((event.kind, event.line, event.start_cycles))
 
    print("plays as scheduled:", sorted(played) == sorted(expected))
+
+.. rust-code:: tutorials/isa_lowering.rs
+   :region: own_program
 
 .. code-block:: text
    :class: output

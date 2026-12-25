@@ -264,3 +264,9 @@ name = "cat_photon_number_parity"
 path = "cat/photon_number_parity.rs"
 test = true
 harness = false
+
+[[example]]
+name = "35_isa_lowering"
+path = "35_isa_lowering.rs"
+test = true
+harness = false
