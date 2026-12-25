@@ -37,7 +37,7 @@ comes before the six use cases and is not one of them.
 | Example | What it shows | Runs on |
 | --- | --- | --- |
 | [`05_waveform_gallery.py`](05_waveform_gallery.py) | Every waveform constructor and the waveform algebra | CPU |
-| [`06_phase_frequency_control.py`](06_phase_frequency_control.py) | Phase and frequency control of tones | CPU |
+| [`06_phase_frequency_control.py`](06_phase_frequency_control.py) | Phase and frequency control of tones, and a qutrit driven from level 0 to 2 | CPU, simulates |
 | [`07_multi_qubit_sync.py`](07_multi_qubit_sync.py) | `sync` barriers and registers of qudit handles | CPU |
 | [`16_visualization.py`](16_visualization.py) | Schedule timelines; plots with the `[viz]` extra | CPU |
 | [`02_two_qubit_cross_resonance.py`](02_two_qubit_cross_resonance.py) | CNOT by echoed cross-resonance | CPU |

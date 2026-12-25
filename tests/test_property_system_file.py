@@ -583,6 +583,24 @@ _SMALL = pulse.quantum_system(
     layout=[0, 1],
     control_system=pulse.ControlSystem(controllers=[pulse.Controller(drive_lines=[0, 1])]),
 )
+
+
+@pytest.mark.parametrize("bad_clock", [0, 1])
+def test_a_bad_controller_clock_leaves_its_peers_wiring_diagnostics(bad_clock):
+    data = _file(_SMALL)
+    controllers: list[dict[str, Any]] = [{"drive_lines": [0]}, {"drive_lines": [1]}]
+    bad_wiring = 1 - bad_clock
+    controllers[bad_clock]["clock_ghz"] = "x"
+    controllers[bad_wiring]["drive_lines"] = [93]
+    data["control_system"]["controllers"] = controllers
+    assert sorted(_paths(data)) == sorted(
+        (
+            f"control_system.controllers[{bad_clock}].clock_ghz",
+            f"control_system.controllers[{bad_wiring}].drive_lines[0]",
+        )
+    )
+
+
 # One case of each known failure in _SMALL, by a name for its test.
 _EXAMPLES = {
     "index-deleted": (

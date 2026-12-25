@@ -94,6 +94,7 @@ META, DOCS, PYTHON, RUST, NATIVE = (
         (["docs/tutorials/coherence.rst"], DOCS),
         (["README.md"], DOCS),
         (["CHANGELOG.md", "CITATION.cff"], DOCS),
+        (["changelog.d/1342.fixed.md"], DOCS),
         # Files that tests read: the contributing guide, the license files.
         (["CONTRIBUTING.md"], DOCS),
         (["LICENSE", "LICENSES/Apache-2.0.txt", "NOTICE", "THIRD_PARTY_NOTICES"], DOCS),
@@ -228,9 +229,9 @@ _CI = {
 
 def test_each_ci_job_runs_for_the_class_that_can_break_it():
     jobs = _jobs("ci.yml")
-    assert set(_CI) | {"changes", "lint", "ci-ok", "gpu"} == set(jobs), (
-        "a new job needs a class here"
-    )
+    # perf-gate-base-cache runs after perf-gate-base, when it built a base.
+    others = {"changes", "lint", "ci-ok", "gpu", "perf-gate-base-cache"}
+    assert set(_CI) | others == set(jobs), "a new job needs a class here"
     for job, wanted in _CI.items():
         needs, condition = jobs[job]
         assert "changes" in needs, job
@@ -269,7 +270,10 @@ def test_each_test_job_runs_every_part_of_its_leg_once(job):
     shards = re.search(r"(?m)^        shard: \[([\d, ]+)\]$", text).group(1)
     assert [int(part) for part in shards.split(",")] == list(range(first, count + 1))
     if first == 0:
-        assert "PART: ${{ matrix.shard == 0 && 'checks' || 'tests' }}" in text
+        assert (
+            "PART: ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'guard'"
+            " || 'tests' }}"
+        ) in text
     # The parts' pytest runs take --shard I/SHARDS, and each part's times
     # go to an artifact of its own.
     ci = _job_text("ci.yml", "build") + _job_text("ci.yml", "build-free-threaded")
@@ -278,13 +282,174 @@ def test_each_test_job_runs_every_part_of_its_leg_once(job):
     assert ci.count("-${{ matrix.shard || 1 }}\n") == 2
 
 
-def test_native_equivalence_selects_each_export_shard_once():
-    matrix = _job_text("ci.yml", "native-equivalence")
-    shards = re.search(r"(?m)^        shard: (\[.*\])$", matrix).group(1)
+def test_export_equivalence_runs_every_cpu_shard():
+    text = _job_text("ci.yml", "native-equivalence")
+    shards = re.search(r"(?m)^        shard: (\[.*\])$", text).group(1)
     assert json.loads(shards) == [f"{index}/8" for index in range(1, 9)]
-    assert "SHARD: ${{ matrix.shard }}" in matrix
-    assert '--shard="$SHARD"' in matrix
-    assert "matrix.shard == '1/8'" in matrix
+    assert "needs: [changes, native-equivalence-build]" in text
+    assert "--export-v2-mode=compare" in text
+    assert "-m 'not gpu' --level 3" in text
+    assert '--shard="$SHARD" --durations-log=' in text
+    assert "matrix.shard == '1/8' && steps.unpack.outcome == 'success'" in text
+    assert "failure() && steps.compare-tests.outcome == 'failure'" in text
+    assert "--last-failed --last-failed-no-failures=none" in text
+
+
+def test_the_perf_guard_is_a_part_of_its_own_on_every_leg_that_runs_it():
+    """On a push and a manual run each leg's perf guard (scaling and memory)
+    runs beside its checks, not after them, which made the checks the
+    longest job of the run; a pull request's build job still runs it with
+    everything else (PART all). Every leg that ran it with its checks has a
+    guard part: the Linux x86-64 legs and macOS, never linux-aarch64."""
+    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    legs = ci[ci.index("    steps: &leg-steps\n") : ci.index("\n  build-macos:\n")]
+    steps = legs.split("\n      - ")
+    guard = next(
+        step for step in steps if step.startswith("name: Perf guard (scaling and memory)\n")
+    )
+    assert (
+        "if: (env.PART == 'guard' || env.PART == 'all') && matrix.platform != 'linux-aarch64'\n"
+    ) in guard
+    assert "tests/test_perf_guard.py --run-benchmarks -m scaling" in guard
+    # The part takes its leg's build as the others do.
+    fetch = [step for step in steps if "download-artifact@" in step or "Unpack the build" in step]
+    assert len(fetch) == 2
+    assert all(
+        "env.PART == 'checks' || env.PART == 'tests' || env.PART == 'guard'" in s for s in fetch
+    )
+    parts = (
+        "PART: ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'guard'"
+        " || 'tests' }}"
+    )
+    for job, legs in (
+        ("test", [("linux-x86_64", "ubuntu-24.04", py) for py in ("3.12", "3.13", "3.14", "3.15")]),
+        ("test-macos", [("macos-aarch64", None, "3.12")]),
+    ):
+        text = _job_text("ci.yml", job)
+        assert parts in text, job
+        assert "matrix.shard == 'guard' && 'perf guard'" in text.splitlines()[1], job
+        found = re.findall(r"(?m)^          - \{ (.*shard: guard) \}$", text)
+        wanted = [
+            f"platform: {platform}, "
+            + (f"runner: {runner}, " if runner else "")
+            + f'python: "{python}", shard: guard'
+            for platform, runner, python in legs
+        ]
+        assert found == wanted, job
+        # Each guard leg is a leg of the job's matrix.
+        for platform, _, python in legs:
+            assert (
+                f"platform: [{platform}" in text or f"platform: [linux-x86_64, {platform}" in text
+            )
+            assert f'"{python}"' in re.search(r"(?m)^        python: \[(.*)\]$", text).group(1)
+
+
+def test_the_base_is_built_at_one_path_with_a_compiler_cache_of_its_own():
+    """The gate and the perf-gate-base job build a base beside the tree in
+    the same folder (perf-gate.py --base-dir), so its compiler commands
+    repeat from run to run. The base job keeps a cache of its own
+    (base-perf-gate, over the perf-gate job's, which it only reads); on
+    main it also builds the pushed commit as a base, the base of the
+    changes after it, and saves the cache when a base built. The gate reads
+    the base cache for a base it builds itself. Each drops what it did not
+    use before a save; main keeps only the newest base cache."""
+    gate = _job_text("ci.yml", "perf-gate")
+    base = _job_text("ci.yml", "perf-gate-base")
+    folder = "--base-dir /tmp/perf-gate-base"
+    assert gate.count(folder) == 1 and base.count(folder) == 2
+    caches = {
+        "perf-gate": ("perf-gate", "base-perf-gate", None),
+        "perf-gate-base": (
+            "base-perf-gate",
+            "perf-gate",
+            "save: ${{ steps.built.outputs.built == 'true' }}",
+        ),
+    }
+    for job, (key, also, save) in caches.items():
+        steps = _job_text("ci.yml", job).split("uses: ./.github/actions/ccache\n")[1:]
+        assert [step.split("\n")[:4] for step in steps] == [
+            [
+                "        with:",
+                f"          step: {step}",
+                f"          key: {key}",
+                f"          also: {also}",
+            ]
+            for step in ("setup", "save")
+        ], job
+        if save:
+            assert steps[1].split("\n")[4] == f"          {save}", job
+    # Main builds the pushed commit as a base, without failing the job.
+    tip = base[base.index("- name: Build this commit as the next changes' base (main)\n") :]
+    tip = tip.split("\n      - ")[0]
+    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n" in tip
+    assert "continue-on-error: true\n" in tip
+    assert "perf-gate.py --base-build HEAD --base-dir /tmp/perf-gate-base" in tip
+    # perf-gate.py writes base-built (BASE_BUILT) once a base built.
+    assert (
+        "- id: built\n"
+        "        if: ${{ !cancelled() }}\n"
+        '        run: echo "built=$([ -f /tmp/perf-gate-base/base-built ]'
+        ' && echo true || echo false)"'
+    ) in base
+    assert "built: ${{ steps.built.outputs.built }}" in base
+    assert "base-built" in (_ROOT / "tools" / "perf-gate.py").read_text(encoding="utf-8")
+    # Neither job may write to the repository's caches; one small job on
+    # main deletes the older base caches, only those saved before this
+    # push's, and only when this push's is listed.
+    assert "actions: write" not in gate + base
+    clean = _job_text("ci.yml", "perf-gate-base-cache")
+    assert "needs: perf-gate-base\n" in clean
+    assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in clean
+    assert "needs.perf-gate-base.outputs.built == 'true'" in clean
+    assert "    permissions:\n      actions: write\n    steps:" in clean
+    assert "checkout" not in clean and "container" not in clean
+    assert "KEEP: ccache-v1-base-perf-gate-${{ github.sha }}" in clean
+    assert 'if [ -z "$kept" ]; then' in clean
+    assert "select(.created_at < $t)" in clean
+    assert 'gh api -X DELETE "$caches/$id" || true' in clean
+    # The other leg's cache is restored beneath this leg's, counted again,
+    # and what the job did not use of it is dropped before a save.
+    action = (_ROOT / ".github" / "actions" / "ccache" / "action.yml").read_text(encoding="utf-8")
+    also = action.index("- name: Restore another leg's compiler cache\n")
+    own = action.index("- name: Restore the compiler cache\n")
+    assert also < own
+    assert "if: inputs.step == 'setup' && inputs.also != ''" in action[also:own]
+    assert "key: ccache-v1-${{ inputs.also }}-${{ github.sha }}" in action[also:own]
+    count = action[own:].index("- name: Count the restored caches\n")
+    assert "ccache --cleanup" in action[own + count : own + count + 200]
+    assert 'echo "CCACHE_JOB_START=$(date +%s)"' in action
+    drop = action[action.index("- name: Drop what this job did not use\n") :]
+    assert "if: inputs.step == 'save' && inputs.also != ''" in drop
+    assert 'ccache --evict-older-than "$(( $(date +%s) - CCACHE_JOB_START + 60 ))s"' in drop
+    assert drop.index("ccache --evict") < drop.index("- name: Save the compiler cache")
+    assert action.count("actions/cache/restore@") == 2 and action.count("actions/cache/save@") == 1
+
+
+def test_no_compiler_cache_key_is_another_s_prefix():
+    """A leg restores the newest cache whose key starts with its own
+    (restore-keys: ccache-v1-KEY-): were one leg's key and a dash the start
+    of another's, it would restore that leg's objects and build nearly cold,
+    with no error."""
+    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    named = re.findall(r"(?m)^          (?:key|also): (.+)$", ci)
+    platforms = ("linux-x86_64", "linux-aarch64", "macos-aarch64")
+    pythons = ("3.12", "3.13", "3.14", "3.15")
+    compilers = re.findall(r"\{ compiler: ([\w.-]+),", ci)
+    assert compilers
+    keys = set()
+    for key in named:
+        if key == "${{ matrix.platform }}-py${{ matrix.python }}":
+            keys |= {f"{p}-py{v}" for p in platforms for v in pythons}
+        elif key == "linux-x86_64-${{ matrix.compiler }}":
+            keys |= {f"linux-x86_64-{c}" for c in compilers}
+        elif key == "${{ matrix.platform }}-rust":
+            keys.update(("linux-x86_64-rust", "macos-aarch64-rust"))
+        else:
+            assert "${{" not in key, key
+            keys.add(key)
+    assert {"perf-gate", "base-perf-gate", "linux-x86_64-py3.14t"} <= keys
+    clashes = [(a, b) for a in keys for b in keys if a != b and b.startswith(a + "-")]
+    assert clashes == []
 
 
 def test_a_pull_request_runs_no_macos_job():
@@ -325,7 +490,8 @@ def test_only_a_push_to_main_saves_the_compiler_cache():
     for job in ("perf-gate-base", "test-docs"):
         steps = _job_text("ci.yml", job).split("uses: ./.github/actions/ccache\n")[1:]
         assert [step.split("\n")[1].strip() for step in steps] == ["step: setup", "step: save"], job
-        assert 'save: "false"' not in steps[0] and 'save: "false"\n' in steps[1], job
+    steps = _job_text("ci.yml", "test-docs").split("uses: ./.github/actions/ccache\n")[1:]
+    assert 'save: "false"' not in steps[0] and 'save: "false"\n' in steps[1]
     for job in ("build", "build-free-threaded", "old-compilers", "perf-gate"):
         text = _job_text("ci.yml", job)
         assert "step: save\n" in text and 'save: "false"' not in text, job
@@ -378,8 +544,9 @@ def test_the_summary_waits_for_every_job_and_always_runs():
     jobs = _jobs("ci.yml")
     needs, condition = jobs["ci-ok"]
     waited = set(re.findall(r"[\w-]+", needs))
-    # gpu runs elsewhere.
-    assert waited == set(jobs) - {"ci-ok", "gpu"}
+    # gpu runs elsewhere; perf-gate-base-cache deletes main's older base
+    # caches and gates nothing.
+    assert waited == set(jobs) - {"ci-ok", "gpu", "perf-gate-base-cache"}
     assert condition.startswith("${{ always()")
 
 

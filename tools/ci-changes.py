@@ -15,7 +15,7 @@ lines, ``native=``, ``python=``, ``docs=`` and ``rust=``, each ``true`` or ``fal
 * ``python``: it can reach the Python package, its tests, the examples, the challenges, the
   benchmarks or the tools. Every job but the old-compiler builds runs.
 * ``docs``: it can reach the built pages, or a file that tests read (the
-  README, the changelog, the contributing guide, the license files). The
+  README, the changelog and its fragments, the contributing guide, the license files). The
   docs build runs, and one test job limited to the tests that read them.
 
 * ``rust``: the Rust workspace, its ABI, schema, tools or parity corpus.
@@ -50,6 +50,7 @@ DOCS = (
     "docs/",
     "README.md",
     "CHANGELOG.md",
+    "changelog.d/",
     "CONTRIBUTING.md",
     "SECURITY.md",
     "LICENSE",

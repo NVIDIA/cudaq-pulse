@@ -3687,19 +3687,29 @@ def _placement(system: ControlSystem) -> dict[int, dict[int, int]]:
     return found
 
 
-def _wiring_problems(system: ControlSystem, target: _Description) -> list[Problem]:
-    """The lines and detectors of *system* that name carriers *target* lacks."""
+def _wiring_problems(
+    system: ControlSystem | None,
+    target: _Description,
+    partial: Sequence[Controller | None] = (),
+) -> list[Problem]:
+    """Lines and detectors that name carriers *target* lacks. If *system*
+    could not be built, check the surviving controllers in *partial* at
+    their original positions."""
     carriers = set(target.qudits)
     problems: list[Problem] = []
-    # Whether some line reaches a qudit not in it (each (role, qudit) a line reaches).
-    stray = not carriers.issuperset(map(_DELAY, system._line_owners))
-    for index, controller in enumerate(system.controllers):
+    controllers = partial if system is None else system.controllers
+    # The complete system has a ready index of the carriers its lines reach.
+    stray = system is None or not carriers.issuperset(map(_DELAY, system._line_owners))
+    shared = system is None or system._shares
+    for index, controller in enumerate(controllers):
+        if controller is None:
+            continue
         path = f"control_system.controllers[{index}]"
-        if stray and system._shares:
+        if stray and shared:
             from ._shared_lines import wiring_problems
 
             problems.extend(wiring_problems(controller, path, carriers))
-        for role in ("drive_lines", "readout_lines") if stray and not system._shares else ():
+        for role in ("drive_lines", "readout_lines") if stray and not shared else ():
             for position, carrier in enumerate(map(_QUDIT, getattr(controller, role))):
                 if carrier not in carriers:
                     problems.append(
@@ -3710,25 +3720,21 @@ def _wiring_problems(system: ControlSystem, target: _Description) -> list[Proble
                             fix=f"it has qudits {_ranges(sorted(carriers))}",
                         )
                     )
-        problems.extend(_detector_wiring_problems(controller, path, carriers))
-    if any(map(_COUPLING_LINES, system.controllers)):
+        for carrier in controller.detectors:
+            if carrier not in carriers:
+                problems.append(
+                    Problem(
+                        f"qudit {carrier} is not in the quantum system",
+                        path=f"{path}.detectors",
+                        value=carrier,
+                        fix=f"it has qudits {_ranges(sorted(carriers))}",
+                    )
+                )
+    if system is not None and any(map(_COUPLING_LINES, system.controllers)):
         from ._coupling_lines import wiring_problems as coupling_problems
 
         problems.extend(coupling_problems(system, target))
     return problems
-
-
-def _detector_wiring_problems(
-    controller: Controller, path: str, carriers: set[int]
-) -> Iterable[Problem]:
-    for carrier in controller.detectors:
-        if carrier not in carriers:
-            yield Problem(
-                f"qudit {carrier} is not in the quantum system",
-                path=f"{path}.detectors",
-                value=carrier,
-                fix=f"it has qudits {_ranges(sorted(carriers))}",
-            )
 
 
 _COUPLING_LINES: Callable[[Any], Any] = attrgetter("coupling_lines")
@@ -4391,8 +4397,9 @@ def _config_systems(
     else:
         target = _target(config.get("name"), problems)
     control = config.get("control_system")
+    partial: Sequence[Controller | None] = ()
     if isinstance(control, Mapping):
-        control = reader.control_system(control, "control_system", target=target)
+        control, partial = reader.control_system(control, "control_system")
     elif control is not None and not isinstance(control, ControlSystem):
         problems.append(
             Problem(
@@ -4403,13 +4410,13 @@ def _config_systems(
         )
         control = None
     problems.extend(reader.problems)
-    if control is not None and target is not None:
+    if target is not None and (control is not None or partial):
         # A line or detector of a qudit the reader left out for a problem of
         # its own is not a second problem.
         rejected = reader.rejected_qudit_indices
         problems.extend(
             p
-            for p in _wiring_problems(control, target)
+            for p in _wiring_problems(control, target, partial)
             if not (p.value.__class__ is int and p.value in rejected)
         )
     return target, control, reader.rejected_qudit_indices
@@ -5031,11 +5038,12 @@ class _Reader:
         return self.build(path, cls, **_infinite_limits(given))
 
     def control_system(
-        self, data: Any, path: str, *, target: _Description | None = None
-    ) -> ControlSystem | None:
+        self, data: Any, path: str
+    ) -> tuple[ControlSystem | None, Sequence[Controller | None]]:
+        """The control system, or the controllers that survived an invalid peer."""
         system = self.mapping(data, path, _CONTROL_KEYS)
         if system is None:
-            return None
+            return None, ()
         items_data = system.get("controllers", ())
         if not isinstance(items_data, Sequence) or isinstance(items_data, (str, bytes)):
             self.problem(
@@ -5056,18 +5064,7 @@ class _Reader:
         read = [self.controller(item, f"{path}.controllers[{i}]") for i, item in enumerate(items)]
         controllers = [c for c in read if c is not None]
         if len(controllers) < len(read):
-            if target is not None:
-                # An invalid controller prevents assembly of the control system.
-                # Still check the other controllers at their original positions.
-                from ._shared_lines import wiring_problems
-
-                carriers = set(target.qudits) | self.rejected_qudit_indices
-                for i, controller in enumerate(read):
-                    if controller is not None:
-                        where = f"{path}.controllers[{i}]"
-                        self.problems.extend(wiring_problems(controller, where, carriers))
-                        self.problems.extend(_detector_wiring_problems(controller, where, carriers))
-            return None
+            return None, read
         links: dict[str, Link] = {}
         for name, item in dict(system.get("links", {})).items():
             entry = self.mapping(item, f"{path}.links.{name}", _LINK_KEYS)
@@ -5096,7 +5093,7 @@ class _Reader:
             if unstated:
                 # For the error of a program that needs one of them stated.
                 object.__setattr__(made._machine, "_file_wrote_every_peer_latency", tuple(unstated))
-            return made
+            return made, ()
         except QuantumSystemDefinitionError as error:
             self.problems.extend(
                 Problem(p.message, path=f"{path}.{p.path}", value=p.value, fix=p.fix)
@@ -5104,7 +5101,7 @@ class _Reader:
             )
         except (TypeError, ValueError) as error:
             self.problem(path, str(error))
-        return None
+        return None, ()
 
 
 # The first release whose system files hold a controller's peer latency

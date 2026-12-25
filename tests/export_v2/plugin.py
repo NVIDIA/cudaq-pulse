@@ -101,7 +101,10 @@ def install(mode, directory, report=None):
 
     public_export = controller.export
     seen = set()
-    shadow = mode == "compare" and hasattr(controller, "_export_structured")
+    python_writer = hasattr(controller, "_export_structured")
+    if mode == "record" and not python_writer:
+        raise RuntimeError("recording format /2 fixtures requires the Python writer")
+    shadow = mode == "compare" and python_writer
     if shadow:
         from cudaq_pulse._export_v2_native import export as native_export
     if mode == "compare":
