@@ -100,13 +100,17 @@ struct SimulationClassicalCall {
   SimulationClassicalTiming timing;
 };
 
+enum class SimulationCallMode { Legacy, Timed, Emulation };
+
 std::optional<SimulationClassicalCall>
 readClassicalCallStop(mlir::ModuleOp module, const SimulationPathEntries &path,
-                      bool includeIq = false, bool includeTimeouts = false);
+                      bool includeIq = false,
+                      SimulationCallMode mode = SimulationCallMode::Legacy);
 
 mlir::OwningOpRef<mlir::ModuleOp>
 bindSimulationClassicalCall(mlir::ModuleOp module, int64_t index,
-                            llvm::ArrayRef<double> values);
+                            llvm::ArrayRef<double> values,
+                            std::optional<double> lateNs = std::nullopt);
 
 std::vector<SimulationExpectationStop>
 readExpectationStops(mlir::ModuleOp module);

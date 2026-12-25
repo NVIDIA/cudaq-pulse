@@ -36,6 +36,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -867,9 +868,10 @@ cqp_status cqp_module_bind(cqp_module module, const double *values,
   });
 }
 
-cqp_status cqp_module_bind_classical_call(cqp_module module, int64_t index,
-                                          cqp_span_f64 values,
-                                          cqp_module *out) {
+static cqp_status bindClassicalCall(cqp_module module, int64_t index,
+                                    cqp_span_f64 values,
+                                    std::optional<double> lateNs,
+                                    cqp_module *out) {
   return capi::protect([&] {
     auto &result = require(out, "out");
     result = nullptr;
@@ -878,9 +880,22 @@ cqp_status cqp_module_bind_classical_call(cqp_module module, int64_t index,
         inputSpan(values.data, values.size, "classical answers");
     std::lock_guard guard(handle.mutex);
     result = derivedModule(
-        handle, bindSimulationClassicalCall(*handle.decoded.module, index,
-                                            {numbers.data(), numbers.size()}));
+        handle,
+        bindSimulationClassicalCall(*handle.decoded.module, index,
+                                    {numbers.data(), numbers.size()}, lateNs));
   });
+}
+
+cqp_status cqp_module_bind_classical_call(cqp_module module, int64_t index,
+                                          cqp_span_f64 values,
+                                          cqp_module *out) {
+  return bindClassicalCall(module, index, values, std::nullopt, out);
+}
+
+cqp_status cqp_module_bind_emulation_call(cqp_module module, int64_t index,
+                                          cqp_span_f64 values, double late_ns,
+                                          cqp_module *out) {
+  return bindClassicalCall(module, index, values, late_ns, out);
 }
 
 cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,

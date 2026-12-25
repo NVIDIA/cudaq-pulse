@@ -200,6 +200,18 @@ static void check_simulation_stops(void) {
   assert(cqp_module_next_classical_call_iq(module, &path, 1, &call) == CQP_OK);
   assert(!call.call.found && !call.call.storage.data && !call.iq_count);
 
+  call.size = offsetof(cqp_classical_call_iq_stop, timing);
+  assert(cqp_module_next_emulation_call(module, &path, 1, &call) ==
+         CQP_ERR_ABI);
+  call.size = sizeof(call);
+  assert(cqp_module_next_emulation_call(module, &path, 1, &call) == CQP_OK);
+  assert(!call.call.found && !call.call.storage.data && !call.iq_count);
+  cqp_module bound = NULL;
+  cqp_span_f64 empty = {0};
+  assert(cqp_module_bind_emulation_call(module, 0, empty, -1.0, &bound) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(!bound);
+
   cqp_expectation_stop_table expectations = {.size = sizeof(expectations)};
   assert(cqp_module_expectation_stops(module, &expectations) == CQP_OK);
   cqp_module_free(module);

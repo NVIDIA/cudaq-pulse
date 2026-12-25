@@ -253,6 +253,14 @@ CQP_API cqp_status cqp_module_next_classical_call_iq(
     cqp_module module, const cqp_span_i64 *path, size_t path_count,
     cqp_classical_call_iq_stop *out);
 
+/* Find the earliest unbound call on a scheduled path for virtual-time
+ * emulation, including blocking and send-only calls at distinct submit sites.
+ * The caller initializes out->size with the full size of the result. The
+ * caller frees out->call.storage with cqp_buffer_free. */
+CQP_API cqp_status cqp_module_next_emulation_call(
+    cqp_module module, const cqp_span_i64 *path, size_t path_count,
+    cqp_classical_call_iq_stop *out);
+
 /* Bind a timely answer to a distinct submit site, on a copy. Results are
  * flattened per declared descriptor. The magnitude of each integer must be
  * less than 2^53. IQ results are interleaved I and Q components in f32 range.
@@ -264,6 +272,15 @@ CQP_API cqp_status cqp_module_next_classical_call_iq(
 CQP_API cqp_status cqp_module_bind_classical_call(cqp_module module,
                                                   int64_t index,
                                                   cqp_span_f64 values,
+                                                  cqp_module *out);
+
+/* Bind a call on a copy of the schedule, then schedule that copy to apply
+ * a variable or blocking wait. A send-only call takes an empty values span.
+ * late_ns is finite and nonnegative and delays only blocking waits. */
+CQP_API cqp_status cqp_module_bind_emulation_call(cqp_module module,
+                                                  int64_t index,
+                                                  cqp_span_f64 values,
+                                                  double late_ns,
                                                   cqp_module *out);
 
 typedef struct {

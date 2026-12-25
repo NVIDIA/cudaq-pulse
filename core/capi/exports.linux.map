@@ -24,6 +24,7 @@
     cqp_last_error;
     cqp_module_bind;
     cqp_module_bind_classical_call;
+    cqp_module_bind_emulation_call;
     cqp_module_build_packed;
     cqp_module_check_program_limits;
     cqp_module_check_pulse_memory;
@@ -41,6 +42,7 @@
     cqp_module_lower_selects;
     cqp_module_next_classical_call;
     cqp_module_next_classical_call_iq;
+    cqp_module_next_emulation_call;
     cqp_module_next_measurement;
     cqp_module_print;
     cqp_module_read;

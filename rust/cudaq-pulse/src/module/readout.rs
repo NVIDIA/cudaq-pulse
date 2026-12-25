@@ -151,19 +151,32 @@ impl Module {
         &self,
         path: &[&[i64]],
     ) -> Result<Option<ClassicalIqCall>, Error> {
+        self.next_call_with_iq(path, false)
+    }
+
+    pub(crate) fn next_emulation_call(
+        &self,
+        path: &[&[i64]],
+    ) -> Result<Option<ClassicalIqCall>, Error> {
+        self.next_call_with_iq(path, true)
+    }
+
+    fn next_call_with_iq(
+        &self,
+        path: &[&[i64]],
+        emulation: bool,
+    ) -> Result<Option<ClassicalIqCall>, Error> {
         let path = paths(path);
+        let read_call = if emulation {
+            sys::cqp_module_next_emulation_call
+        } else {
+            sys::cqp_module_next_classical_call_iq
+        };
         // SAFETY: Zero denotes an empty result and we set its size before calling C.
         let mut raw: sys::cqp_classical_call_iq_stop = unsafe { mem::zeroed() };
         raw.size = mem::size_of::<sys::cqp_classical_call_iq_stop>();
         // SAFETY: The module, path and writable result outlive the call.
-        let status = unsafe {
-            sys::cqp_module_next_classical_call_iq(
-                self.raw.as_ptr(),
-                path.as_ptr(),
-                path.len(),
-                &mut raw,
-            )
-        };
+        let status = unsafe { read_call(self.raw.as_ptr(), path.as_ptr(), path.len(), &mut raw) };
         let storage = Buffer(raw.call.storage);
         check_status(status)?;
         if raw.call.found == 0 {

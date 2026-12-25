@@ -17,6 +17,8 @@ use crate::{
     wire::{Part, Request, Response, Schema, Value},
 };
 
+const NOT_READY: i32 = 4;
+
 /// The delay for one direction of a classical link.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Transport {
@@ -204,11 +206,15 @@ impl Channel for InProcess<'_> {
         let request = Request::decode(request, Some(function.dispatch_key))?;
         let inputs = schema.unpack(Part::Arguments, request.payload)?;
         let start = Instant::now();
-        let answer = handler(&inputs)?;
+        let answer = handler(&inputs);
         let service_ns = start.elapsed().as_secs_f64() * 1e9;
-        let payload = pack(schema, Part::Results, &answer)?;
+        let (status, payload) = match answer {
+            Ok(answer) => (0, pack(schema, Part::Results, &answer)?),
+            Err(Error::ClassicalNotReady) => (NOT_READY, Vec::new()),
+            Err(error) => return Err(error),
+        };
         let bytes = Response {
-            status: 0,
+            status,
             request_id: request.request_id,
             timestamp: request.timestamp,
             payload: &payload,
@@ -284,7 +290,7 @@ fn seed(options: &EmulationOptions<'_>) -> u64 {
     })
 }
 
-/// Emulate concrete bounded classical calls using the supplied Rust handlers.
+/// Emulate concrete classical calls using the supplied Rust handlers.
 pub fn emulate(
     program: &Scheduled,
     options: &EmulationOptions<'_>,
@@ -389,7 +395,7 @@ impl Run<'_, '_> {
                 .unwrap_or_else(|| self.program.simulation_module());
             let entries = path.iter().map(Vec::as_slice).collect::<Vec<_>>();
             let measurement = module.next_measurement(&entries)?;
-            let call = module.next_classical_call_with_iq(&entries)?;
+            let call = module.next_emulation_call(&entries)?;
             if let Some(call) = call.filter(|call| {
                 measurement
                     .as_ref()
@@ -480,7 +486,11 @@ impl Run<'_, '_> {
                 call.function, self.request_id, response.request_id
             )));
         }
-        if response.status != 0 {
+        let ready = response.status == 0;
+        if !ready
+            && (response.status != NOT_READY
+                || !super::qec::is_decoder_dispatch_key(function.dispatch_key))
+        {
             return Err(Error::ClassicalExecution(format!(
                 "{:?} answered request {} with status {}",
                 call.function, response.request_id, response.status
@@ -503,17 +513,38 @@ impl Run<'_, '_> {
                 "classical answer latency is outside the finite range",
             ));
         }
-        let in_time = latency_ns <= budget_ns;
+        let in_time = ready && latency_ns <= budget_ns;
         let waited = call.timing.taken_ns.is_some();
-        let answer = schema.unpack(Part::Results, response.payload)?;
-        let mut values = stop.answer(&answer)?;
-        if call.timing.timeout_ns.is_some() {
-            if !in_time {
-                values.fill(0.0);
-            }
-            values.insert(0, if in_time { 1.0 } else { 0.0 });
+        let timeout = call.timing.timeout_ns.is_some();
+        if waited && !ready && !timeout {
+            return Err(Error::ClassicalExecution(format!(
+                "decoder call {:?} answered request {} with NOT_READY and has no timeout",
+                call.function, response.request_id
+            )));
         }
-        let bound = module.bind_classical_call(call.index, &values)?;
+        let answer = if ready {
+            schema.unpack(Part::Results, response.payload)?
+        } else {
+            Vec::new()
+        };
+        let mut values = Vec::new();
+        if waited {
+            if timeout {
+                values.push(if in_time { 1.0 } else { 0.0 });
+            }
+            if timeout && !in_time {
+                let answer_count = schema
+                    .fields(Part::Results)
+                    .iter()
+                    .map(|field| field.num_elements as usize)
+                    .sum::<usize>();
+                values.resize(1 + answer_count, 0.0);
+            } else {
+                values.extend(stop.answer(&answer)?);
+            }
+        }
+        let bound =
+            module.bind_emulation_call(call.index, &values, (latency_ns - budget_ns).max(0.0))?;
         if waited {
             bound.schedule(self.program.simulation_schedule())?;
         }

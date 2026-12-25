@@ -88,6 +88,17 @@ impl Message {
     }
 }
 
+pub(crate) fn is_decoder_dispatch_key(key: u32) -> bool {
+    [
+        Message::Enqueue,
+        Message::Corrections,
+        Message::Logical,
+        Message::Reset,
+    ]
+    .iter()
+    .any(|message| message.key() == key)
+}
+
 fn version(function: &ClassicalFunction) -> Option<(Message, i64, i64)> {
     let (name, version) = function.name.split_once("__")?;
     let message = match name {

@@ -591,6 +591,24 @@ impl Module {
         Self::from_raw(out, "bind classical answer")
     }
 
+    pub(crate) fn bind_emulation_call(
+        &self,
+        index: i64,
+        values: &[f64],
+        late_ns: f64,
+    ) -> Result<Self, Error> {
+        let values = sys::cqp_span_f64 {
+            data: values.as_ptr(),
+            size: values.len(),
+        };
+        let mut out = ptr::null_mut();
+        // SAFETY: The input module and values stay live, and out is writable.
+        check_status(unsafe {
+            sys::cqp_module_bind_emulation_call(self.raw.as_ptr(), index, values, late_ns, &mut out)
+        })?;
+        Self::from_raw(out, "bind emulated classical answer")
+    }
+
     pub(crate) fn next_measurement(
         &self,
         path: &[&[i64]],

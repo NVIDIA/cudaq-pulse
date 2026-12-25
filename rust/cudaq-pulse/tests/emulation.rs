@@ -5,11 +5,12 @@ use std::{f64::consts::PI, slice::Iter};
 
 use cudaq_pulse::{
     BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, Condition, Error, Kernel, NS, Scheduled, Target,
+    CompileOptions, Condition, Error, ErrorKind, Kernel, LatencyMode, NS, Scheduled, Target,
     classical::emulation::{
         EmulationOptions, EmulationRandom, InProcess, LinkSelector, ServiceTime, Transport,
         emulate, emulate_with,
     },
+    classical::qec::{self, DecoderEndpoint},
     compile,
     simulation::{ClassicalHandler, Measurement},
     wire::Value,
@@ -18,8 +19,18 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Reference {
+    blocking: Vec<BlockingOracle>,
     decoder: Oracle,
     wait: Oracle,
+}
+
+#[derive(Deserialize)]
+struct BlockingOracle {
+    fixed_ns: f64,
+    outcomes: Vec<i64>,
+    calls: Vec<Trace>,
+    end_ns: f64,
+    late_fraction: f64,
 }
 
 #[derive(Deserialize)]
@@ -259,4 +270,151 @@ fn bounded_reply_moves_the_rest_of_the_shot_as_in_python() {
     check(reference, &program, &options, |answer| {
         Value::F64(vec![answer])
     });
+}
+
+#[test]
+fn blocking_replies_and_discarded_answers_match_python() {
+    let reference = oracle();
+    let target = Target::from_json(reference.decoder.target.to_string()).unwrap();
+    let mut decide = ClassicalFunction::new("decide__1", 200.0);
+    decide.mode = LatencyMode::Blocking;
+    decide.args = vec![ClassicalType::Bits(1)];
+    decide.results = vec![ClassicalType::Bits(1)];
+    let mut log = ClassicalFunction::new("log__1", 200.0);
+    log.link = 1;
+    log.args.clone_from(&decide.args);
+    log.results.clone_from(&decide.results);
+    let kernel = Kernel::new("blocking_reply", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        let mut readout = builder.readout_line(&qudit)?;
+        let probe = builder.square(300, 0.05)?;
+        let measured = builder.readout(&mut readout, probe)?;
+        let args = [ClassicalArgument::Measurements(&[measured])];
+        builder.submit_classical(&log, &args)?;
+        let mut pending = builder.submit_classical(&decide, &args)?;
+        let reply = builder.wait_classical(&mut pending, None)?;
+        let [ClassicalAnswer::Bit(flip)] = reply.answers.as_slice() else {
+            return Err(BuildError::InvalidInput("expected one answer bit"));
+        };
+        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        let pulse = builder.square(40, 0.1)?;
+        builder.if_(*flip, |builder, apply| {
+            if apply {
+                builder.drive(&mut drive, pulse)?;
+            }
+            Ok(())
+        })?;
+        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        let measured = builder.readout(&mut readout, probe)?;
+        let mut pending =
+            builder.submit_classical(&log, &[ClassicalArgument::Measurements(&[measured])])?;
+        builder.wait_classical(&mut pending, None)?;
+        Ok(())
+    })
+    .unwrap();
+    let program = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let echo = |inputs: &[Value]| Ok(inputs.to_vec());
+    let mut channel = InProcess::new(&[
+        ClassicalHandler {
+            function: "decide__1",
+            handle: &echo,
+        },
+        ClassicalHandler {
+            function: "log__1",
+            handle: &echo,
+        },
+    ])
+    .unwrap();
+    for expected in &reference.blocking {
+        let transport = Transport {
+            fixed_ns: expected.fixed_ns,
+            ..Transport::default()
+        };
+        let logger = Transport {
+            fixed_ns: 120.0,
+            ..Transport::default()
+        };
+        let options = EmulationOptions {
+            link_transports: &[
+                (LinkSelector::Name("gpu"), transport),
+                (LinkSelector::Name("controller"), logger),
+            ],
+            service_time: ServiceTime::None,
+            ..EmulationOptions::default()
+        };
+        let mut replay = Replay {
+            levels: expected.outcomes.iter(),
+            jitters: [].iter(),
+        };
+        let result = emulate_with(&program, &options, &mut channel, &mut replay).unwrap();
+        assert_eq!(result.outcomes, std::slice::from_ref(&expected.outcomes));
+        assert_eq!(result.ends_ns, [expected.end_ns]);
+        assert_eq!(result.late_fraction(), expected.late_fraction);
+        assert_eq!(result.calls[0].len(), expected.calls.len());
+        for (index, (actual, expected)) in result.calls[0].iter().zip(&expected.calls).enumerate() {
+            assert_eq!(actual.waited, index != 0);
+            assert_eq!(actual.function, expected.function);
+            assert_eq!(actual.in_time, expected.in_time);
+            assert_eq!(actual.submit_ns, expected.submit_ns);
+            assert_eq!(actual.budget_ns, expected.budget_ns);
+            assert_eq!(actual.latency_ns, expected.latency_ns);
+            assert_eq!(actual.answer, [Value::U8(vec![1])]);
+        }
+    }
+}
+
+#[test]
+fn decoder_not_ready_uses_timeout_and_requires_one_for_an_answer() {
+    let target = Target::from_json(oracle().wait.target.to_string()).unwrap();
+    let not_ready = |_: &[Value]| Err(Error::ClassicalNotReady);
+    let options = EmulationOptions {
+        handlers: &[ClassicalHandler {
+            function: "get_corrections__0_1",
+            handle: &not_ready,
+        }],
+        service_time: ServiceTime::None,
+        seed: Some(1),
+        ..EmulationOptions::default()
+    };
+    for timeout in [Some(20.0), None] {
+        let kernel = Kernel::new("not_ready", &target, |builder| {
+            let qudit = builder.qudit(0)?;
+            let mut readout = builder.readout_line(&qudit)?;
+            let pulse = builder.square(40, 0.05)?;
+            let endpoint = DecoderEndpoint::new(0, 0)?;
+            let mut call = qec::get_corrections(builder, endpoint, 1, false, 100.0)?;
+            let reply = builder.wait_classical(&mut call, timeout)?;
+            if let Some(in_time) = reply.in_time {
+                builder.if_(in_time, |builder, ready| {
+                    if ready {
+                        builder.readout(&mut readout, pulse)?;
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let program = compile(&kernel, &CompileOptions::default())
+            .unwrap()
+            .lower(&[])
+            .unwrap();
+        let result = emulate(&program, &options);
+        if timeout.is_some() {
+            let result = result.unwrap();
+            assert!(result.outcomes[0].is_empty());
+            assert_eq!(result.late_fraction(), 1.0);
+            let call = &result.calls[0][0];
+            assert!(call.answer.is_empty());
+            assert!(!call.in_time);
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Execution);
+            assert!(error.to_string().contains("NOT_READY and has no timeout"));
+        }
+    }
 }

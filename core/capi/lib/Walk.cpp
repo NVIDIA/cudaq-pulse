@@ -734,16 +734,17 @@ cqp_status cqp_module_next_classical_call(cqp_module module,
   });
 }
 
-cqp_status cqp_module_next_classical_call_iq(cqp_module module,
-                                             const cqp_span_i64 *path,
-                                             size_t path_count,
-                                             cqp_classical_call_iq_stop *out) {
+static cqp_status nextClassicalCallWithIq(cqp_module module,
+                                          const cqp_span_i64 *path,
+                                          size_t path_count,
+                                          cqp_classical_call_iq_stop *out,
+                                          bool emulation) {
   return capi::protect([&] {
     if (!out)
       throw std::invalid_argument("out must be provided");
     constexpr size_t original = offsetof(cqp_classical_call_iq_stop, timing);
     const size_t capacity = out->size;
-    if (capacity < original)
+    if (capacity < (emulation ? sizeof(*out) : original))
       throw capi::AbiError("classical call result struct is too small");
     const bool timed = capacity >= sizeof(*out);
     const size_t written = timed ? sizeof(*out) : original;
@@ -756,7 +757,10 @@ cqp_status cqp_module_next_classical_call_iq(cqp_module module,
     view.call.size = sizeof(view.call);
     const auto entries = simulationPathEntries(path, path_count);
     auto stop = readModule(module, [&](mlir::ModuleOp ir) {
-      return readClassicalCallStop(ir, entries, /*includeIq=*/true, timed);
+      const auto mode = emulation ? SimulationCallMode::Emulation
+                        : timed   ? SimulationCallMode::Timed
+                                  : SimulationCallMode::Legacy;
+      return readClassicalCallStop(ir, entries, /*includeIq=*/true, mode);
     });
     if (stop) {
       collectClassicalCall(*stop, view.call, &view);
@@ -767,6 +771,20 @@ cqp_status cqp_module_next_classical_call_iq(cqp_module module,
     }
     std::memcpy(out, &view, written);
   });
+}
+
+cqp_status cqp_module_next_classical_call_iq(cqp_module module,
+                                             const cqp_span_i64 *path,
+                                             size_t path_count,
+                                             cqp_classical_call_iq_stop *out) {
+  return nextClassicalCallWithIq(module, path, path_count, out, false);
+}
+
+cqp_status cqp_module_next_emulation_call(cqp_module module,
+                                          const cqp_span_i64 *path,
+                                          size_t path_count,
+                                          cqp_classical_call_iq_stop *out) {
+  return nextClassicalCallWithIq(module, path, path_count, out, true);
 }
 
 cqp_status cqp_module_readout_signals(cqp_module module,
