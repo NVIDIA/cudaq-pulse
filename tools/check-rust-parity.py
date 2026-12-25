@@ -19,6 +19,7 @@ PACKAGE = Path("core/frontend/cudaq_pulse")
 PARITY = Path("rust/PARITY.toml")
 SYSTEMS = Path("rust/systems_subset.toml")
 RUST_SYMBOLS = Path("rust/cudaq-pulse/tests/parity_symbols.rs")
+PACKED_SCHEMA = Path("core/schema/packed.toml")
 
 _CORE_CLASSES = {
     "_device.py": ("QuantumSystem",),
@@ -322,7 +323,7 @@ def render_rust_symbols(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def print_summary(symbols: dict[str, Any]) -> None:
+def print_summary(symbols: dict[str, Any], pending_opcodes: list[str]) -> None:
     totals: dict[str, Counter[str]] = {}
     for entry in symbols.values():
         milestone = entry.get("milestone", "Unscheduled")
@@ -332,6 +333,9 @@ def print_summary(symbols: dict[str, Any]) -> None:
     print("| --- | ---: | ---: | ---: |")
     for name, counts in sorted(totals.items()):
         print(f"| {name} | {counts['done']} | {counts['pending']} | {counts['waived']} |")
+    if pending_opcodes:
+        print(f"\n### Packed opcodes awaiting Rust writers ({len(pending_opcodes)})\n")
+        print(", ".join(f"`{opcode}`" for opcode in pending_opcodes))
 
 
 def read_toml(path: Path) -> dict[str, Any]:
@@ -346,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", action="store_true", help="print a Markdown status table")
     args = parser.parse_args(argv)
     root = args.root.resolve()
+    pending_opcodes = []
     try:
         symbols = read_toml(root / PARITY).get("symbols")
         if not isinstance(symbols, dict):
@@ -360,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
                 destination.write_text(expected, encoding="utf-8")
             elif not destination.is_file() or destination.read_text(encoding="utf-8") != expected:
                 errors.append(f"{RUST_SYMBOLS} is out of date. Run this tool with --write-symbols.")
+        if args.summary and (root / PACKED_SCHEMA).is_file():
+            pending_opcodes = read_toml(root / PACKED_SCHEMA)["rust_pending"]
     except (OSError, SyntaxError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -367,7 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(errors), file=sys.stderr)
         return 1
     if args.summary:
-        print_summary(symbols)
+        print_summary(symbols, pending_opcodes)
     return 0
 
 

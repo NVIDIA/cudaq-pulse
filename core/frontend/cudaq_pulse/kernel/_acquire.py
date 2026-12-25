@@ -43,11 +43,13 @@ __tracebackhide__ = _hide
 # OpCodes
 # pulse.scale by a complex factor: [result, waveform, real part, imaginary
 # part], each part a number's value id.
-_WF_SCALE_COMPLEX = 56
 # pulse.probe: [line, waveform, tone, result line, result tone, probe].
-_PROBE = 57
 # pulse.acquire: [result, probe, weights, offset, n, n rows of 3 numbers].
+# BEGIN GENERATED packed-schema
+_WF_SCALE_COMPLEX = 56
+_PROBE = 57
 _ACQUIRE = 58
+# END
 
 # The default levels: a threshold at 0 on I, level 1 above it.
 DEFAULT_LEVELS = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0))

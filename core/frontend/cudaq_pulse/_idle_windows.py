@@ -36,7 +36,9 @@ if TYPE_CHECKING:
 __all__ = ["IdleWindow", "IdleWindows"]
 
 # The kind of each numbered op, as the packed buffer's site record gives it.
+# BEGIN GENERATED packed-schema
 _SITE_KINDS = {"d": 0, "r": 1, "w": 2, "s": 3, "f": 4}
+# END
 
 _LETTERS = {
     "pulse.drive": "d",

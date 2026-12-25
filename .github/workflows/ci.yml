@@ -78,6 +78,8 @@ jobs:
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
       - name: Rust parity ledger and system reader keys
         run: uv run --no-sync python tools/check-rust-parity.py
+      - name: Packed schema and generated tables
+        run: uv run --no-sync python tools/check-packed-schema.py --check
       # pre-commit runs zizmor offline; online, it also checks that every
       # pinned commit belongs to its action's repository.
       - name: zizmor (online audits)

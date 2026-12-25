@@ -78,8 +78,10 @@ _BRANCHES = (JUMP_IF_FALSE, JUMP_IF_TRUE, JUMP_IF_NONE, JUMP_IF_NOT_NONE, FOR_IT
 # the n values the loop carries as it was there (-1: none yet), the loop's n
 # results].
 # OpCodes
+# BEGIN GENERATED packed-schema
 _LEAVE_POINT = 47
 _LEAVE_VALUES = 48
+# END
 
 
 # ── What an arm does ─────────────────────────────────────────────────

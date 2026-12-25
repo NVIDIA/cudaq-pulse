@@ -1979,70 +1979,8 @@ mlir::DialectRegistry makeRegistry() {
   return reg;
 }
 
-// Packed-buffer opcodes; they must match the opcodes in
-// core/frontend/cudaq_pulse/kernel/packed_ir_builder.py.
-constexpr int kOpAllocDrive = 0;
-constexpr int kOpAllocReadout = 1;
-constexpr int kOpAllocTone = 2;
-constexpr int kOpWfGaussian = 3;
-constexpr int kOpWfSquare = 4;
-constexpr int kOpWfDrag = 5;
-constexpr int kOpWfCosine = 6;
-constexpr int kOpWfTanhRamp = 7;
-constexpr int kOpWfGaussSquare = 8;
-constexpr int kOpWfCustom = 9;
-constexpr int kOpDrive = 10;
-constexpr int kOpReadout = 11;
-constexpr int kOpSync = 12;
-constexpr int kOpWait = 13;
-constexpr int kOpShiftPhase = 14;
-constexpr int kOpSetPhase = 15;
-constexpr int kOpShiftFreq = 16;
-constexpr int kOpSetFreq = 17;
-constexpr int kOpParam = 18;
-constexpr int kOpNumConst = 19;
-constexpr int kOpNumBinary = 20;
-constexpr int kOpNumNeg = 21;
-constexpr int kOpNumCast = 22;
-constexpr int kOpWfCustomSamples = 23;
-constexpr int kOpWfAdd = 24;
-constexpr int kOpWfSub = 25;
-constexpr int kOpWfMul = 26;
-constexpr int kOpWfScale = 27;
-constexpr int kOpWfNeg = 28;
-constexpr int kOpForBegin = 29;
-constexpr int kOpForEnd = 30;
-constexpr int kOpIfBegin = 31;
-constexpr int kOpElse = 32;
-constexpr int kOpIfEnd = 33;
-constexpr int kOpBlockBegin = 34;
-constexpr int kOpBlockEnd = 35;
-constexpr int kOpClassicalDeclare = 36;
-constexpr int kOpClassicalSubmit = 37;
-constexpr int kOpClassicalWait = 38;
-constexpr int kOpClassicalCompare = 39;
-constexpr int kOpVariableWait = 40;
-constexpr int kOpSelect = 41;
-constexpr int kOpMaxCycles = 42;
-constexpr int kOpSite = 43;
-constexpr int kOpAllocCoupling = 44;
-constexpr int kOpDriveCoupling = 45;
-constexpr int kOpStandIn = 46;
-constexpr int kOpLeavePoint = 47;
-constexpr int kOpLeaveValues = 48;
-constexpr int kOpExpectation = 49;
-constexpr int kOpCouplingTone = 50;
-constexpr int kOpDriveCouplingToned = 51;
-constexpr int kOpAllocMove = 52;
-constexpr int kOpMove = 53;
-constexpr int kOpLoopPeriod = 54;
-constexpr int kOpWfDerivative = 55;
-constexpr int kOpWfScaleComplex = 56;
-constexpr int kOpProbe = 57;
-constexpr int kOpAcquire = 58;
-// A kernel's call of a definition of the quantum system by name (a pulse.call
-// of the definition's name, resolved after the module is built).
-constexpr int kOpCallDefinition = 59;
+#include "cudaq-pulse/Packed/Schema.h.inc"
+
 // What build_from_packed says of such a call unless it was asked to build
 // one (PulseModuleBuilder::allowDefinitionCalls).
 constexpr char kDefinitionCallsRefused[] = "packed: calls definitions by name";
@@ -2058,44 +1996,8 @@ constexpr char kKernelCalls[] = "pulse.kernel-calls";
 // calls were written out, and the module has no other (KernelCalls).
 constexpr char kSourceCalls[] = "pulse.source-calls";
 constexpr char kCallSource[] = "pulse.call-source";
-constexpr int kOpNumCeil = 60;
-constexpr int kOpNumMax = 61;
 // The attribute on an scf.for that states its period (StatedPeriods.cpp).
 constexpr llvm::StringLiteral kStatedPeriodAttr = "pulse.period_cycles";
-// The payload of a line acquisition that carries the line's own number,
-// frequency, Rabi scale and transition.
-constexpr int64_t kNamedLinePayload = 7;
-// A payload length of 0xFF means the length is in the next word.
-constexpr int kExtendedPayload = 0xFF;
-
-/// A record's header: its opcode, payload length, slot mask and how many
-/// words the header takes. The decoder and holdsExpectationRecord read it
-/// here, the one place the packed header's layout is written.
-struct RecordHeader {
-  int opcode;
-  int64_t plen;
-  int pmask;
-  size_t headerWords;
-};
-
-/// The header of the record at word `cur` of the `len` words at `d`.
-/// Always inlined: the decoder reads it as if written in its loop.
-[[gnu::always_inline]] inline RecordHeader
-readRecordHeader(const int64_t *d, size_t cur, size_t len) {
-  int64_t hdr = d[cur];
-  int opcode = static_cast<int>(hdr & 0xFF);
-  int64_t plen = (hdr >> 8) & 0xFF;
-  int pmask = static_cast<int>((hdr >> 16) & 0xFFFF);
-  size_t headerWords = 1;
-  if (plen == kExtendedPayload) {
-    if (cur + 1 >= len || d[cur + 1] < 0)
-      throw std::invalid_argument("packed: truncated record at word " +
-                                  std::to_string(cur));
-    plen = d[cur + 1];
-    headerWords = 2;
-  }
-  return {opcode, plen, pmask, headerWords};
-}
 
 /// a + b and a * b, or nothing where they overflow. Each builtin is the
 /// condition of its own if: a call's arguments run in no fixed order, so

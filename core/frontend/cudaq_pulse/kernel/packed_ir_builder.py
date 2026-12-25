@@ -43,6 +43,7 @@ _pack_d = struct.Struct("=d")
 _unpack_q = struct.Struct("=q")
 
 # OpCodes -- must match the bindings.cpp kOp* constants
+# BEGIN GENERATED packed-schema
 _ALLOC_DRIVE = 0
 _ALLOC_READOUT = 1
 _ALLOC_TONE = 2
@@ -87,20 +88,13 @@ _CLASSICAL_COMPARE = 39
 _VARIABLE_WAIT = 40
 _SELECT = 41
 _MAX_CYCLES = 42
-# [site number, kind] of the op just written: idle replacement's trace only.
 _SITE = 43
-# [0, a result, what stands for it] and [1, what stood for it, the same or
-# its twin]: written by kernel/_loop_entries.py.
 _STAND_IN = 46
-# pulse.derivative of a waveform: [result, waveform].
 _WF_DERIVATIVE = 55
-# 56 to 58, a complex factor, a probe and an acquisition: kernel/_acquire.py.
-# 59, a call of a definition of the quantum system by name:
-# kernel/_definition_calls.py.
-# 60 and 61, ceil and max of floats: kernel/_rounding.py.
 _LATENCY_MODE = {"bounded": 0, "timeout": 1, "blocking": 2}
 # "and" and "or" take two i1 values only (compare_bits).
 _COMPARE = {"==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5, "and": 6, "or": 7}
+# END
 
 _DURATION_FROM_ANSWER = (
     "a duration cannot depend on the answer of a classical call: the answer "
@@ -108,6 +102,7 @@ _DURATION_FROM_ANSWER = (
     "the answer to choose between durations instead"
 )
 
+# BEGIN GENERATED packed-schema
 _NUMERIC_TYPE = {"i64": 0, "f64": 1}
 _BINARY_OP = {
     "add": 0,
@@ -117,6 +112,7 @@ _BINARY_OP = {
     "floordiv": 4,
     "mod": 5,
 }
+# END
 
 _WF_MAP = {
     "gaussian": _WF_GAUSSIAN,
@@ -129,6 +125,7 @@ _WF_MAP = {
 _WF_NAMES = {code: name for name, code in _WF_MAP.items()}
 
 # The name of each waveform and of its slots, as the kernel writes them.
+# BEGIN GENERATED packed-schema
 _WF_FIELDS = {
     _WF_GAUSSIAN: ("gaussian", ("duration", "amplitude", "sigma")),
     _WF_DRAG: ("drag", ("duration", "amplitude", "sigma", "beta")),
@@ -136,8 +133,11 @@ _WF_FIELDS = {
     _WF_TANH_RAMP: ("tanh_ramp", ("duration", "amplitude", "sigma")),
     _WF_GAUSS_SQUARE: ("gaussian_square", ("duration", "amplitude", "sigma", "width")),
 }
+# END
 
+# BEGIN GENERATED packed-schema
 _UNSCHEDULED = -1
+# END
 _ZERO = (0,)
 
 
@@ -243,19 +243,27 @@ def _f2i(x: float) -> int:
 # The record header stores the payload length in 8 bits. Region records,
 # whose payload grows with the values they carry, write 0xFF there and the
 # length in the next word.
+# BEGIN GENERATED packed-schema
 _MAX_PAYLOAD = 0xFF
+# END
 # One custom_samples record holds its result, its count and the samples, in
 # a payload shorter than the 0xFF that marks an extended length.
 MAX_CUSTOM_SAMPLES = _MAX_PAYLOAD - 3
 
 
+# BEGIN GENERATED packed-schema
 def _header(opcode: int, payload_len: int, param_mask: int = 0) -> int:
     return opcode | (payload_len << 8) | (param_mask << 16)
 
 
+# END
+
+
 _DRIVE_HEADER = _header(_DRIVE, 7)
 _WAIT_HEADER = _header(_WAIT, 3)
+# BEGIN GENERATED packed-schema
 _LINE_TYPE_CODES = {"drive_line": 0, "readout_line": 1}
+# END
 _ALGEBRA_OPCODES = {
     "pulse.wf_add": _WF_ADD,
     "pulse.wf_sub": _WF_SUB,

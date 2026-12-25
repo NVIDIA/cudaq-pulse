@@ -29,7 +29,9 @@ __all__: list[str] = []
 # [period, kernel line, length of the kernel's file name in bytes, the name's
 # bytes eight to a word]: the period, in program cycles, of the loop whose
 # body holds it, and the line that states it (0 and no name: none known).
+# BEGIN GENERATED packed-schema
 _LOOP_PERIOD = 54
+# END
 
 _WHERE = "pulse.round_period"
 _WORD = struct.Struct("=q")

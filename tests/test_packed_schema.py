@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tomllib
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -63,53 +65,55 @@ def _copy(sources, tmp_path, path, old, new, count=1):
     return tmp_path
 
 
-_BUILDER, _BINDINGS = check.BUILDER, check.BINDINGS
+_BUILDER = check.BUILDER
+_CPP_SCHEMA = check.CPP_SCHEMA
+_DECODER = check.decoder_source(_ROOT)
 # (file, its text, the text in its place, what the check then names)
 _BROKEN = {
     "an opcode's value in the decoder": (
-        _BINDINGS,
+        _CPP_SCHEMA,
         "constexpr int kOpWfDrag = 5;",
         "constexpr int kOpWfDrag = 6;",
-        [f"opcode WF_DRAG: {_BUILDER} says 5, {_BINDINGS} says 6"],
+        [f"opcode WF_DRAG: {_BUILDER} says 5, {_CPP_SCHEMA} says 6"],
     ),
     "an opcode's value in the builder": (
         _BUILDER,
         "_SELECT = 41\n",
         "_SELECT = 44\n",
-        [f"opcode SELECT: {_BUILDER} says 44, {_BINDINGS} says 41"],
+        [f"opcode SELECT: {_BUILDER} says 44, {_CPP_SCHEMA} says 41"],
     ),
     "an opcode the decoder does not define": (
         _BUILDER,
         "_SITE = 43\n",
         "_SITE = 43\n_MARK = 44\n",
-        [f"opcode MARK: {_BUILDER} says 44, {_BINDINGS} has no kOp for it"],
+        [f"opcode MARK: {_BUILDER} says 44, {_CPP_SCHEMA} has no kOp for it"],
     ),
     "an opcode the builder does not define": (
-        _BINDINGS,
+        _CPP_SCHEMA,
         "constexpr int kOpSite = 43;\n",
         "constexpr int kOpSite = 43;\nconstexpr int kOpMark = 44;\n",
         [
-            f"opcode MARK: {_BINDINGS} says 44, {_BUILDER} has no _MARK",
-            f"opcode MARK: the decoder in {_BINDINGS} has no case for it",
+            f"opcode MARK: {_CPP_SCHEMA} says 44, {_BUILDER} has no _MARK",
+            f"opcode MARK: the decoder in {_DECODER} has no case for it",
         ],
     ),
     "the payload length the decoder requires": (
-        _BINDINGS,
+        _DECODER,
         "case kOpDrive: {\n        requirePayload(7);",
         "case kOpDrive: {\n        requirePayload(8);",
-        [f"opcode DRIVE: {_BUILDER}:", f" writes 7 payload words, {_BINDINGS} requires 8"],
+        [f"opcode DRIVE: {_BUILDER}:", f" writes 7 payload words, {_DECODER} requires 8"],
     ),
     "the length of a tone of a transition the decoder takes": (
-        _BINDINGS,
+        _DECODER,
         "if (plen != 5)\n          requirePayload(3);",
         "if (plen != 6)\n          requirePayload(3);",
-        [f"opcode ALLOC_TONE: {_BUILDER}:", f" writes 5 payload words, {_BINDINGS} requires 3"],
+        [f"opcode ALLOC_TONE: {_BUILDER}:", f" writes 5 payload words, {_DECODER} requires 3"],
     ),
     "the length of a tone the decoder requires": (
-        _BINDINGS,
+        _DECODER,
         "if (plen != 5)\n          requirePayload(3);",
         "if (plen != 5)\n          requirePayload(4);",
-        [f"opcode ALLOC_TONE: {_BUILDER}:", f" writes 3 payload words, {_BINDINGS} requires 4"],
+        [f"opcode ALLOC_TONE: {_BUILDER}:", f" writes 3 payload words, {_DECODER} requires 4"],
     ),
     "the payload length the builder writes": (
         _BUILDER,
@@ -118,14 +122,14 @@ _BROKEN = {
         [
             "opcode READOUT: ",
             "writes a header for 5 payload words and then 6",
-            f"writes 5 payload words, {_BINDINGS} requires 6",
+            f"writes 5 payload words, {_DECODER} requires 6",
         ],
     ),
     "the payload length another module writes": (
         f"{check.PACKAGE}/kernel/_conditions.py",
         "_header(_SELECT, 4)",
         "_header(_SELECT, 3)",
-        ["opcode SELECT: ", f"writes 3 payload words, {_BINDINGS} requires 4"],
+        ["opcode SELECT: ", f"writes 3 payload words, {_DECODER} requires 4"],
     ),
     "a word of a record written word by word": (
         _BUILDER,
@@ -137,25 +141,25 @@ _BROKEN = {
         _BUILDER,
         'self._emit_wf(_WF_COSINE, rv, vals, ["i64", "f64"])',
         'self._emit_wf(_WF_COSINE, rv, vals, ["f64", "f64"])',
-        ["opcode WF_COSINE, slot 1: ", f"writes f64, {_BINDINGS} reads i64"],
+        ["opcode WF_COSINE, slot 1: ", f"writes f64, {_DECODER} reads i64"],
     ),
     "a waveform slot more than the decoder reads": (
         _BUILDER,
         'self._emit_wf(_WF_COSINE, rv, vals, ["i64", "f64"])',
         'self._emit_wf(_WF_COSINE, rv, vals, ["i64", "f64", "f64"])',
         [
-            f"writes 4 payload words, {_BINDINGS} requires 3",
+            f"writes 4 payload words, {_DECODER} requires 3",
             "opcode WF_COSINE, slot 3: ",
-            f"writes f64, {_BINDINGS} reads None",
+            f"writes f64, {_DECODER} reads None",
         ],
     ),
     "a waveform slot's name": (
-        _BINDINGS,
+        _DECODER,
         'positive(3, "gaussian sigma")',
         'positive(3, "gaussian width")',
         [
             f"opcode WF_GAUSSIAN, slot 3: {_BUILDER} (_WF_FIELDS) names it "
-            f"'gaussian sigma', {_BINDINGS} names it 'gaussian width'"
+            f"'gaussian sigma', {_DECODER} names it 'gaussian width'"
         ],
     ),
     "a waveform's fields against the op table": (
@@ -174,10 +178,10 @@ _BROKEN = {
         _BUILDER,
         "(param_mask << 16)",
         "(param_mask << 24)",
-        [f"header param_mask: {_BUILDER} writes it at bit 24, {_BINDINGS} reads it at bit 16"],
+        [f"header param_mask: {_BUILDER} writes it at bit 24, {_CPP_SCHEMA} reads it at bit 16"],
     ),
     "where the decoder reads the length": (
-        _BINDINGS,
+        _CPP_SCHEMA,
         "int64_t plen = (hdr >> 8) & 0xFF;",
         "int64_t plen = (hdr >> 9) & 0xFF;",
         ["header payload_len: ", "reads it at bit 9", "overlap or leave a gap"],
@@ -207,7 +211,7 @@ _BROKEN = {
         ["_COMPARE['<']: ", "has sle, not slt", "has OLE, not OLT"],
     ),
     "the decoder's predicates": (
-        _BINDINGS,
+        _DECODER,
         "mlir::arith::CmpIPredicate::sgt, mlir::arith::CmpIPredicate::sge}",
         "mlir::arith::CmpIPredicate::sge, mlir::arith::CmpIPredicate::sgt}",
         ["_COMPARE['>']: ", "has sge, not sgt"],
@@ -228,7 +232,7 @@ _BROKEN = {
         _BUILDER,
         "_UNSCHEDULED = -1\n",
         "_UNSCHEDULED = -2\n",
-        [f"_UNSCHEDULED: {_BUILDER} says -2, {_BINDINGS} (kOpDrive) says -1"],
+        [f"_UNSCHEDULED: {_BUILDER} says -2, {_DECODER} (kOpDrive) says -1"],
     ),
     "where a drive's times are": (
         _BUILDER,
@@ -249,7 +253,7 @@ _BROKEN = {
         ["_AMPLITUDES['drag']: ", "says (2,)", "(parameter_roles) says (1,)"],
     ),
     "an amplitude operand of the native module": (
-        _BINDINGS,
+        check.BINDINGS,
         '{"pulse.cosine", {1}}',
         '{"pulse.cosine", {0}}',
         ["_AMPLITUDES['cosine']: ", "(parameter_roles) says (0,)"],
@@ -279,10 +283,10 @@ _BROKEN = {
         ["opcode MARK: ", "is not among the opcodes below the '# OpCodes' comment"],
     ),
     "a record the decoder no longer requires a length of": (
-        _BINDINGS,
+        _DECODER,
         "case kOpDrive: {\n        requirePayload(7);",
         'case kOpDrive: {\n        if (plen != 8) throw std::invalid_argument("packed");',
-        ["opcode DRIVE: ", f"writes 7 payload words, {_BINDINGS} has no requirePayload for it"],
+        ["opcode DRIVE: ", f"writes 7 payload words, {_DECODER} has no requirePayload for it"],
     ),
     "the slot the waveform helper marks": (
         _BUILDER,
@@ -297,58 +301,58 @@ _BROKEN = {
         [f"{_BUILDER}: _record no longer has `self._put([_header(opcode, n), *payload])`"],
     ),
     "a numeric type of a negation": (
-        _BINDINGS,
+        _DECODER,
         "auto operand = look(p[2]);\n        if (p[1] == 0) {",
         "auto operand = look(p[2]);\n        if (p[1] == 2) {",
         ["_NUMERIC_TYPE['i64']: ", "(kOpNumNeg) says 2"],
     ),
     "a numeric type of a binary operation": (
-        _BINDINGS,
+        _DECODER,
         "mlir::Value result;\n        if (p[1] == 0) {\n          switch (p[2]) {",
         "mlir::Value result;\n        if (p[1] == 7) {\n          switch (p[2]) {",
         ["_NUMERIC_TYPE['i64']: ", "(kOpNumBinary) says 7"],
     ),
     "the numeric types of a cast": (
-        _BINDINGS,
+        _DECODER,
         "if (p[1] == 0 && p[2] == 1)\n          bind(p[0],\n               mlir::arith::SIToFPOp",
         "if (p[1] == 1 && p[2] == 0)\n          bind(p[0],\n               mlir::arith::SIToFPOp",
         ["_NUMERIC_TYPE['i64']: ", "(kOpNumCast, SIToFP) says 1"],
     ),
     "the type word of a compare": (
-        _BINDINGS,
+        _DECODER,
         "} else if (p[2] == 1) {\n          static const mlir::arith::CmpFPredicate",
         "} else if (p[2] == 0) {\n          static const mlir::arith::CmpFPredicate",
         ["_NUMERIC_TYPE['f64']: ", "(kOpClassicalCompare) says 0"],
     ),
     "where a compare's and/or begin": (
-        _BINDINGS,
+        _DECODER,
         "        if (p[1] > 5) {\n",
         "        if (p[1] > 4) {\n",
         ["_COMPARE: ", "reads the codes above 4 as and/or"],
     ),
     "the mask's bits": (
-        _BINDINGS,
+        _CPP_SCHEMA,
         "int pmask = static_cast<int>((hdr >> 16) & 0xFFFF);",
         "int pmask = static_cast<int>((hdr >> 16) & 0x7);",
         ["opcode WF_DRAG: ", "marks a slot beyond the 3 bits of the mask"],
     ),
     "a header mask by name": (
-        _BINDINGS,
+        _CPP_SCHEMA,
         "int opcode = static_cast<int>(hdr & 0xFF);",
         "int opcode = static_cast<int>(hdr & kOpcodeMask);",
-        [f"{_BINDINGS}: the header's opcode mask is kOpcodeMask, not a number"],
+        [f"{_CPP_SCHEMA}: the header's opcode mask is kOpcodeMask, not a number"],
     ),
     "a drive's times read another way": (
-        _BINDINGS,
+        _DECODER,
         "p[5] != -1 ? std::optional<int64_t>(p[5]) : std::nullopt,",
         "p[5] >= 0 ? std::optional<int64_t>(p[5]) : std::nullopt,",
-        [f"{_BINDINGS}: cannot read the unscheduled mark of kOpDrive"],
+        [f"{_DECODER}: cannot read the unscheduled mark of kOpDrive"],
     ),
     "a site kind tested for another op": (
-        _BINDINGS,
+        _DECODER,
         "mlir::isa<pulse::SyncOp>(op)    ? 3",
         "mlir::isa<pulse::SetPhaseOp>(op) ? 3",
-        [f"{_BINDINGS}: cannot read the kinds of kOpSite"],
+        [f"{_DECODER}: cannot read the kinds of kOpSite"],
     ),
     "a table entry that is not a tuple": (
         check.CONTROLLER,
@@ -357,7 +361,7 @@ _BROKEN = {
         [f"{check.CONTROLLER} or {check.CLOCKS}: _PARAMETERS, _AMPLITUDES or _TIMES_OF is not"],
     ),
     "a float operation the decoder no longer reads": (
-        _BINDINGS,
+        _DECODER,
         "          case 3:\n"
         "            result = mlir::arith::DivFOp::create(*builder_, loc, lhs, rhs);\n"
         "            break;\n",
@@ -384,10 +388,10 @@ _BROKEN = {
         [f"{_BUILDER}: no '# OpCodes' comment above the opcodes"],
     ),
     "the decoder's cases rewritten": (
-        _BINDINGS,
+        _DECODER,
         "      switch (opcode) {\n",
         "      switch (code) {\n",
-        [f"{_BINDINGS}: cannot find the decoder's switch (opcode)"],
+        [f"{_DECODER}: cannot find the decoder's switch (opcode)"],
     ),
 }
 
@@ -407,23 +411,23 @@ def test_a_disagreement_is_named(change, sources, tmp_path, capsys):
 _HARMLESS = {
     "nothing": (_BUILDER, "_SITE = 43\n", "_SITE = 43\n"),
     "a comment that names another length": (
-        _BINDINGS,
+        _DECODER,
         "        // [the controller's longest program, in cycles]\n",
         "        // [the longest program]; a site record is requirePayload(2)\n",
     ),
     "a drive's times wrapped onto another line": (
-        _BINDINGS,
+        _DECODER,
         "p[5] != -1 ? std::optional<int64_t>(p[5]) : std::nullopt,",
         "p[5] != -1\n                ? std::optional<int64_t>(p[5])\n"
         "                : std::nullopt,",
     ),
     "a block comment that names another length": (
-        _BINDINGS,
+        _DECODER,
         "        // [the controller's longest program, in cycles]\n",
         "        /* was requirePayload(2) */\n",
     ),
     "a slot name with two slashes": (
-        _BINDINGS,
+        _DECODER,
         'finite(2, "square amplitude\'s imaginary part")'.replace("2", "3"),
         'finite(3, "square amplitude\'s imaginary // part")',
     ),
@@ -455,3 +459,36 @@ def test_a_header_whose_words_are_not_counted_is_listed(sources, tmp_path):
     problems, unchecked = check.check(root)
     assert problems == []
     assert any("the words written after the header of READOUT" in line for line in unchecked)
+
+
+def test_generated_schema_and_writers_are_current(monkeypatch):
+    # Git fetch depth varies independently of generation and writer coverage.
+    monkeypatch.setattr(check, "_version_from_base", lambda *_: [])
+    assert check._schema_problems(_ROOT, base=None) == []
+
+
+def test_adding_a_code_needs_a_minor_version():
+    old = tomllib.loads((_ROOT / check.SPEC).read_text(encoding="utf-8"))
+    new = deepcopy(old)
+    new["codes"]["numeric_type"]["f32"] = 2
+    assert (
+        "numeric_type.f32 added without a minor version bump"
+        in check._version_problems(old, new)[0]
+    )
+
+    new["version"]["minor"] += 1
+    assert check._version_problems(old, new) == []
+
+
+def test_changing_a_fixed_payload_needs_a_major_version():
+    old = tomllib.loads((_ROOT / check.SPEC).read_text(encoding="utf-8"))
+    new = deepcopy(old)
+    wait = next(row for row in new["opcodes"] if row["name"] == "WAIT")
+    wait["payload"] += 1
+    wait["slots"].append("grid:int")
+    new["version"]["minor"] += 1
+    assert "WAIT changed without a major version bump" in check._version_problems(old, new)[0]
+
+    new["version"]["major"] += 1
+    new["version"]["minor"] = 0
+    assert check._version_problems(old, new) == []

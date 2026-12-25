@@ -1,0 +1,656 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# A slot is "name:int", "name:float", or "name:number" when a type code
+# selects its representation. A '?' suffix marks a literal slot whose mask
+# bit may substitute a value id. All value ids themselves are integers.
+# Variable records list their fixed prefix; the tail describes the words
+# that follow it. For two allowed payload lengths the first is the base
+# layout and any extra slots belong to the longer layout.
+
+# Keep each entry here until the builder uses its generated writer.
+rust_pending = [
+  "ALLOC_DRIVE",
+  "ALLOC_READOUT",
+  "ALLOC_TONE",
+  "WF_GAUSSIAN",
+  "WF_SQUARE",
+  "WF_DRAG",
+  "WF_COSINE",
+  "WF_TANH_RAMP",
+  "WF_GAUSS_SQUARE",
+  "WF_CUSTOM",
+  "DRIVE",
+  "READOUT",
+  "SYNC",
+  "WAIT",
+  "SHIFT_PHASE",
+  "SET_PHASE",
+  "SHIFT_FREQ",
+  "SET_FREQ",
+  "PARAM",
+  "NUM_CONST",
+  "NUM_BINARY",
+  "NUM_NEG",
+  "NUM_CAST",
+  "WF_CUSTOM_SAMPLES",
+  "WF_ADD",
+  "WF_SUB",
+  "WF_MUL",
+  "WF_SCALE",
+  "WF_NEG",
+  "FOR_BEGIN",
+  "FOR_END",
+  "IF_BEGIN",
+  "ELSE",
+  "IF_END",
+  "BLOCK_BEGIN",
+  "BLOCK_END",
+  "CLASSICAL_DECLARE",
+  "CLASSICAL_SUBMIT",
+  "CLASSICAL_WAIT",
+  "CLASSICAL_COMPARE",
+  "VARIABLE_WAIT",
+  "SELECT",
+  "MAX_CYCLES",
+  "SITE",
+  "ALLOC_COUPLING",
+  "DRIVE_COUPLING",
+  "STAND_IN",
+  "LEAVE_POINT",
+  "LEAVE_VALUES",
+  "EXPECTATION",
+  "COUPLING_TONE",
+  "DRIVE_COUPLING_TONED",
+  "ALLOC_MOVE",
+  "MOVE",
+  "LOOP_PERIOD",
+  "WF_DERIVATIVE",
+  "WF_SCALE_COMPLEX",
+  "PROBE",
+  "ACQUIRE",
+  "CALL_DEFINITION",
+  "NUM_CEIL",
+  "NUM_MAX",
+]
+
+[version]
+major = 1
+minor = 0
+
+[header]
+extended_payload = 0xFF
+
+[header.opcode]
+shift = 0
+width = 8
+
+[header.payload_len]
+shift = 8
+width = 8
+
+[header.param_mask]
+shift = 16
+width = 16
+
+[marks]
+unscheduled = -1
+
+[codes]
+block_policy = { "asap" = 0, "alap" = 1 }
+compare = { "==" = 0, "!=" = 1, "<" = 2, "<=" = 3, ">" = 4, ">=" = 5, "and" = 6, "or" = 7 }
+numeric_type = { "i64" = 0, "f64" = 1 }
+binary_op = { "add" = 0, "sub" = 1, "mul" = 2, "div" = 3, "floordiv" = 4, "mod" = 5 }
+line_type = { "drive_line" = 0, "readout_line" = 1 }
+site_kind = { "d" = 0, "r" = 1, "w" = 2, "s" = 3, "f" = 4 }
+latency_mode = { "bounded" = 0, "timeout" = 1, "blocking" = 2 }
+
+[python_waveforms]
+WF_GAUSSIAN = "gaussian"
+WF_DRAG = "drag"
+WF_COSINE = "cosine"
+WF_TANH_RAMP = "tanh_ramp"
+WF_GAUSS_SQUARE = "gaussian_square"
+
+[[opcodes]]
+name = "ALLOC_DRIVE"
+value = 0
+writer = "packed_ir_builder"
+payload = [3, 7]
+slots = [
+  "qudit:int",
+  "line:int",
+  "tone:int",
+  "line_number:int",
+  "frequency:float",
+  "rabi_scale:float",
+  "transition:int",
+]
+
+[[opcodes]]
+name = "ALLOC_READOUT"
+value = 1
+writer = "packed_ir_builder"
+payload = [3, 7]
+slots = [
+  "qudit:int",
+  "line:int",
+  "tone:int",
+  "line_number:int",
+  "frequency:float",
+  "rabi_scale:float",
+  "transition:int",
+]
+
+[[opcodes]]
+name = "ALLOC_TONE"
+value = 2
+writer = "packed_ir_builder"
+payload = [3, 5]
+slots = ["result:int", "frequency:float", "phase:float", "lower_level:int", "upper_level:int"]
+
+[[opcodes]]
+name = "WF_GAUSSIAN"
+value = 3
+writer = "packed_ir_builder"
+payload = 4
+slots = ["result:int", "duration:int?", "amplitude:float?", "sigma:float?"]
+errors = { 2 = "gaussian amplitude", 3 = "gaussian sigma" }
+
+[[opcodes]]
+name = "WF_SQUARE"
+value = 4
+writer = "packed_ir_builder"
+payload = 4
+slots = ["result:int", "duration:int?", "amplitude:float?", "amplitude_imag:float?"]
+errors = { 2 = "square amplitude", 3 = "square amplitude's imaginary part" }
+
+[[opcodes]]
+name = "WF_DRAG"
+value = 5
+writer = "packed_ir_builder"
+payload = 5
+slots = ["result:int", "duration:int?", "amplitude:float?", "sigma:float?", "beta:float?"]
+errors = { 2 = "drag amplitude", 3 = "drag sigma", 4 = "drag beta" }
+
+[[opcodes]]
+name = "WF_COSINE"
+value = 6
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "duration:int?", "amplitude:float?"]
+errors = { 2 = "cosine amplitude" }
+
+[[opcodes]]
+name = "WF_TANH_RAMP"
+value = 7
+writer = "packed_ir_builder"
+payload = 4
+slots = ["result:int", "duration:int?", "amplitude:float?", "sigma:float?"]
+errors = { 2 = "tanh_ramp amplitude", 3 = "tanh_ramp sigma" }
+
+[[opcodes]]
+name = "WF_GAUSS_SQUARE"
+value = 8
+writer = "packed_ir_builder"
+payload = 5
+slots = ["result:int", "duration:int?", "amplitude:float?", "sigma:float?", "width:int?"]
+errors = { 2 = "gaussian_square amplitude", 3 = "gaussian_square sigma" }
+
+[[opcodes]]
+name = "WF_CUSTOM"
+value = 9
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["result:int", "duration:int?", "name_bytes:int"]
+tail = "Callback name in UTF-8, packed eight bytes per word."
+
+[[opcodes]]
+name = "DRIVE"
+value = 10
+writer = "packed_ir_builder"
+payload = 7
+slots = [
+  "line:int",
+  "waveform:int",
+  "tone:int",
+  "result_line:int",
+  "result_tone:int",
+  "start:int",
+  "duration:int",
+]
+
+[[opcodes]]
+name = "READOUT"
+value = 11
+writer = "packed_ir_builder"
+payload = 6
+slots = [
+  "line:int",
+  "waveform:int",
+  "tone:int",
+  "result_line:int",
+  "result_tone:int",
+  "measurement:int",
+]
+
+[[opcodes]]
+name = "SYNC"
+value = 12
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["line_count:int"]
+tail = "For each line, the input id, output id and line type."
+
+[[opcodes]]
+name = "WAIT"
+value = 13
+writer = "packed_ir_builder"
+payload = 3
+slots = ["line:int", "result_line:int", "duration:int?"]
+
+[[opcodes]]
+name = "SHIFT_PHASE"
+value = 14
+writer = "packed_ir_builder"
+payload = 3
+slots = ["tone:int", "result:int", "shift:float?"]
+errors = { 2 = "shift_phase phase" }
+
+[[opcodes]]
+name = "SET_PHASE"
+value = 15
+writer = "packed_ir_builder"
+payload = 3
+slots = ["tone:int", "result:int", "phase:float?"]
+errors = { 2 = "set_phase phase" }
+
+[[opcodes]]
+name = "SHIFT_FREQ"
+value = 16
+writer = "packed_ir_builder"
+payload = 3
+slots = ["tone:int", "result:int", "shift:float?"]
+errors = { 2 = "shift_frequency frequency" }
+
+[[opcodes]]
+name = "SET_FREQ"
+value = 17
+writer = "packed_ir_builder"
+payload = 3
+slots = ["tone:int", "result:int", "frequency:float?"]
+errors = { 2 = "set_frequency frequency" }
+
+[[opcodes]]
+name = "PARAM"
+value = 18
+writer = "packed_ir_builder"
+payload = 2
+slots = ["result:int", "parameter_index:int"]
+
+[[opcodes]]
+name = "NUM_CONST"
+value = 19
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "numeric_type:int", "value:number"]
+
+[[opcodes]]
+name = "NUM_BINARY"
+value = 20
+writer = "packed_ir_builder"
+payload = 5
+slots = ["result:int", "numeric_type:int", "operation:int", "lhs:int", "rhs:int"]
+
+[[opcodes]]
+name = "NUM_NEG"
+value = 21
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "numeric_type:int", "operand:int"]
+
+[[opcodes]]
+name = "NUM_CAST"
+value = 22
+writer = "packed_ir_builder"
+payload = 4
+slots = ["result:int", "source_type:int", "destination_type:int", "operand:int"]
+
+[[opcodes]]
+name = "WF_CUSTOM_SAMPLES"
+value = 23
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["result:int", "sample_count:int"]
+tail = "Float sample words, optionally followed by the rate numerator and denominator."
+
+[[opcodes]]
+name = "WF_ADD"
+value = 24
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "lhs:int", "rhs:int"]
+
+[[opcodes]]
+name = "WF_SUB"
+value = 25
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "lhs:int", "rhs:int"]
+
+[[opcodes]]
+name = "WF_MUL"
+value = 26
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "lhs:int", "rhs:int"]
+
+[[opcodes]]
+name = "WF_SCALE"
+value = 27
+writer = "packed_ir_builder"
+payload = 3
+slots = ["result:int", "waveform:int", "factor:int"]
+
+[[opcodes]]
+name = "WF_NEG"
+value = 28
+writer = "packed_ir_builder"
+payload = 2
+slots = ["result:int", "waveform:int"]
+
+[[opcodes]]
+name = "FOR_BEGIN"
+value = 29
+writer = "packed_ir_builder"
+payload = 3
+slots = ["start:int", "stop:int", "step:int"]
+
+[[opcodes]]
+name = "FOR_END"
+value = 30
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["result_count:int"]
+tail = "Initial ids, next ids, and result ids, each as a separate array."
+
+[[opcodes]]
+name = "IF_BEGIN"
+value = 31
+writer = "packed_ir_builder"
+payload = 1
+slots = ["condition:int"]
+
+[[opcodes]]
+name = "ELSE"
+value = 32
+writer = "packed_ir_builder"
+payload = 0
+slots = []
+
+[[opcodes]]
+name = "IF_END"
+value = 33
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["result_count:int"]
+tail = "Then ids, else ids, and result ids, each as a separate array."
+
+[[opcodes]]
+name = "BLOCK_BEGIN"
+value = 34
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["policy:int", "name_bytes:int"]
+tail = "Callee name packed eight bytes per word, then the optional cycle budget."
+
+[[opcodes]]
+name = "BLOCK_END"
+value = 35
+writer = "packed_ir_builder"
+payload = 0
+slots = []
+
+[[opcodes]]
+name = "CLASSICAL_DECLARE"
+value = 36
+writer = "packed_ir_builder"
+payload = "variable"
+slots = [
+  "index:int",
+  "dispatch_key:int",
+  "link:int",
+  "flags:int",
+  "min_latency:float",
+  "nominal_latency:float",
+  "max_latency:float",
+  "timeout:float",
+  "deadline:float",
+  "name_bytes:int",
+  "argument_bytes:int",
+  "result_bytes:int",
+]
+tail = "Name and wire descriptors packed eight bytes per word, then the optional float reaction deadline."
+
+[[opcodes]]
+name = "CLASSICAL_SUBMIT"
+value = 37
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["index:int", "future:int", "argument_count:int"]
+tail = "Argument ids."
+
+[[opcodes]]
+name = "CLASSICAL_WAIT"
+value = 38
+writer = "packed_ir_builder"
+payload = "variable"
+slots = ["index:int", "future:int", "has_timeout:int", "timeout:float", "result_count:int"]
+tail = "Result ids."
+
+[[opcodes]]
+name = "CLASSICAL_COMPARE"
+value = 39
+writer = "packed_ir_builder"
+payload = 5
+slots = ["result:int", "predicate:int", "numeric_type:int", "lhs:int", "rhs:int"]
+
+[[opcodes]]
+name = "VARIABLE_WAIT"
+value = 40
+writer = "packed_ir_builder"
+payload = 6
+slots = [
+  "line:int",
+  "result_line:int",
+  "duration:int",
+  "min_cycles:int",
+  "max_cycles:int",
+  "leave_mark:int",
+]
+
+[[opcodes]]
+name = "SELECT"
+value = 41
+writer = "packed_ir_builder"
+payload = 4
+slots = ["result:int", "condition:int", "if_true:int", "if_false:int"]
+
+[[opcodes]]
+name = "MAX_CYCLES"
+value = 42
+writer = "packed_ir_builder"
+payload = 1
+slots = ["max_cycles:int"]
+
+[[opcodes]]
+name = "SITE"
+value = 43
+writer = "packed_ir_builder"
+payload = 2
+slots = ["site:int", "kind:int"]
+note = "Site number and kind of the op just written, for the idle replacement trace."
+
+[[opcodes]]
+name = "ALLOC_COUPLING"
+value = 44
+writer = "_coupling"
+payload = "variable"
+slots = ["qudit_count:int", "result:int"]
+tail = "Qudit ids, optionally followed by controller and delay, then the optional cycle grid."
+
+[[opcodes]]
+name = "DRIVE_COUPLING"
+value = 45
+writer = "_coupling"
+payload = 5
+slots = ["line:int", "waveform:int", "result_line:int", "start:int", "duration:int"]
+
+[[opcodes]]
+name = "STAND_IN"
+value = 46
+writer = "packed_ir_builder"
+payload = 3
+slots = ["mode:int", "held:int", "replacement:int"]
+note = "Written by _loop_entries.py to hold or serve a stand-in for a value."
+
+[[opcodes]]
+name = "LEAVE_POINT"
+value = 47
+writer = "_loop_exit"
+payload = 3
+slots = ["flag:int", "negated:int", "run_out:int"]
+
+[[opcodes]]
+name = "LEAVE_VALUES"
+value = 48
+writer = "_loop_exit"
+payload = "variable"
+slots = ["value_count:int"]
+tail = "Value ids followed by result ids."
+
+[[opcodes]]
+name = "EXPECTATION"
+value = 49
+writer = "_expectation"
+payload = "variable"
+slots = ["line_count:int"]
+tail = "Input id, output id and line type for each line, followed by the expectation number, the operator name byte count and name words. Optional qudit count and qudit ids follow."
+
+[[opcodes]]
+name = "COUPLING_TONE"
+value = 50
+writer = "_coupling"
+payload = 7
+slots = [
+  "result:int",
+  "frequency:float",
+  "phase:float",
+  "qudit_a:int",
+  "scale_a:int",
+  "qudit_b:int",
+  "scale_b:int",
+]
+
+[[opcodes]]
+name = "DRIVE_COUPLING_TONED"
+value = 51
+writer = "_coupling"
+payload = 7
+slots = [
+  "line:int",
+  "waveform:int",
+  "tone:int",
+  "result_line:int",
+  "result_tone:int",
+  "start:int",
+  "duration:int",
+]
+
+[[opcodes]]
+name = "ALLOC_MOVE"
+value = 52
+writer = "_moves"
+payload = 2
+slots = ["line_index:int", "line:int"]
+
+[[opcodes]]
+name = "MOVE"
+value = 53
+writer = "_moves"
+payload = "variable"
+slots = ["line:int", "result_line:int", "duration:int", "qudit_count:int"]
+tail = "Qudit ids, source site ids, and destination site ids, each as a separate array."
+
+[[opcodes]]
+name = "LOOP_PERIOD"
+value = 54
+writer = "_round_period"
+payload = "variable"
+slots = ["period:int", "kernel_line:int", "filename_bytes:int"]
+tail = "Filename packed eight bytes per word."
+
+[[opcodes]]
+name = "WF_DERIVATIVE"
+value = 55
+writer = "packed_ir_builder"
+payload = 2
+slots = ["result:int", "waveform:int"]
+
+[[opcodes]]
+name = "WF_SCALE_COMPLEX"
+value = 56
+writer = "_acquire"
+payload = 4
+slots = ["result:int", "waveform:int", "real_part:int", "imaginary_part:int"]
+
+[[opcodes]]
+name = "PROBE"
+value = 57
+writer = "_acquire"
+payload = 6
+slots = [
+  "line:int",
+  "waveform:int",
+  "tone:int",
+  "result_line:int",
+  "result_tone:int",
+  "probe:int",
+]
+
+[[opcodes]]
+name = "ACQUIRE"
+value = 58
+writer = "_acquire"
+payload = "variable"
+slots = ["result:int", "probe:int", "weights:int", "offset:int", "level_count:int"]
+tail = "Three value ids per decision level."
+
+[[opcodes]]
+name = "CALL_DEFINITION"
+value = 59
+writer = "_definition_calls"
+payload = "variable"
+slots = [
+  "name_bytes:int",
+  "value_count:int",
+  "line_count:int",
+  "measurement_count:int",
+  "readout_count:int",
+]
+tail = "Value ids, line and result id pairs, measurement ids, and the definition name packed eight bytes per word."
+note = "A kernel call to a quantum system definition resolved after module construction."
+
+[[opcodes]]
+name = "NUM_CEIL"
+value = 60
+writer = "_rounding"
+payload = 2
+slots = ["result:int", "operand:int"]
+
+[[opcodes]]
+name = "NUM_MAX"
+value = 61
+writer = "_rounding"
+payload = 3
+slots = ["result:int", "lhs:int", "rhs:int"]
