@@ -54,6 +54,28 @@ fn compile_and_lower_reuses_a_concrete_schedule() {
 }
 
 #[test]
+fn specializing_a_waveform_length_updates_the_drive_schedule() {
+    let target = Target::from_json(TARGET).unwrap();
+    let duration = Param::<i64>::new(0, "duration");
+    let kernel = Kernel::new("duration_sweep", &target, |builder| {
+        let carrier = builder.qudit(0)?;
+        let mut line = builder.drive_line(&carrier)?;
+        let waveform = builder.square(duration.expr(), 0.125)?;
+        builder.drive(&mut line, waveform)
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    for cycles in [20, 32] {
+        let scheduled = compiled.lower(&[Argument::Integer(cycles)]).unwrap();
+        assert_eq!(scheduled.duration_cycles().unwrap(), cycles);
+        let events = scheduled.events(10).unwrap();
+        assert!(matches!(&events.root_events()[0].kind, EventKind::Timed {
+            kind, qudit: Some(0), duration_cycles: Some(duration), ..
+        } if kind == "drive" && *duration == cycles));
+    }
+}
+
+#[test]
 fn specialization_cache_tracks_numeric_values_placements_and_evictions() {
     let target = Target::from_json(TARGET).unwrap();
     let amplitude = Param::<f64>::new(0, "amplitude");

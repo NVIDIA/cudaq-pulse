@@ -661,13 +661,19 @@ impl KernelBuilder<'_> {
         floats: &[Expr],
         tail: &[i64],
     ) -> BuildResult<Waveform> {
-        let duration = self.known_duration(duration, 1)?;
+        let duration = self.duration(duration, 1)?;
         for float in floats {
             float.literal_float()?;
         }
         let result = self.reserve(1)?;
-        let mut mask = 0;
-        let mut payload = vec![result, duration];
+        let (duration_operand, known_duration, mut mask) = match duration {
+            Duration::Cycles(cycles) => (cycles, Some(cycles), 0),
+            Duration::Expression(expression) => {
+                (self.numeric(&expression, NumericType::I64)?, None, 1 << 1)
+            }
+            Duration::Time(_) => unreachable!("resolved duration"),
+        };
+        let mut payload = vec![result, duration_operand];
         for (index, value) in floats.iter().enumerate() {
             payload.push(self.float_operand(value, index + 2, &mut mask)?);
         }
@@ -675,7 +681,7 @@ impl KernelBuilder<'_> {
         self.op(writer, &payload, mask)?;
         Ok(Waveform {
             value: self.value(result),
-            duration: Some(duration),
+            duration: known_duration,
             has_imaginary: false,
         })
     }
