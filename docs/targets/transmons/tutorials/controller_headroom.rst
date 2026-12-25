@@ -17,9 +17,19 @@ a kept loop and the structured export save. Nothing on the page simulates.
 
 The code runs on the shipped quantum system ``transmon_surface17``: the
 round measures the Z check of its ancilla Z2 on four data qubits.
-:doc:`../target` describes the target. All the code on this page is also
-one Python script,
-:download:`controller_headroom.py <../../../tutorials/scripts/controller_headroom.py>`.
+:doc:`../target` describes the target.
+
+.. lang-only:: python
+
+   All the code on this page is in one Python script.
+   :download:`controller_headroom.py <../../../tutorials/scripts/controller_headroom.py>`
+
+.. lang-only:: rust
+
+   From the repository root, run
+   ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets
+   --example tutorials--controller_headroom``.
+   :download:`Rust tutorial source <../../../rust/tutorials/controller_headroom.rs>`
 
 What you'll learn:
 
@@ -73,6 +83,9 @@ illustrative, not those of an instrument:
        c.get_calibration(pulse.gates.CZ).duration_ns for c in system.couplings
    )
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: setup
+
 The round turns Z2 to the X basis, waits out a CZ with each data qubit (on
 the built-in system a CZ holds its time and no pulse performs it), turns
 Z2 back, echoes the data qubits and reads Z2 out, then flips Z2 back if it
@@ -112,15 +125,28 @@ read 1. A second kernel runs it a number of rounds:
 
    compiled = pulse.compile(rounds_of, quantum_system=system)
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: kernel
+
 How much of each limit
 ----------------------
 
-Compiling for the control system checks every limit: a program that
-lowers is within all of them. ``summary(program)`` says how much of each it
-uses, and the export lists the instructions the controller holds: one
-event for each drive, readout, wait and sync, and for each change of a tone
-the export lists apart from a drive (it folds most into the next drive), a
-kept loop's body once. Read them against the controller's fields:
+.. lang-only:: python
+
+   Compiling for the control system checks every limit. ``summary(program)``
+   reports resource use, and the export lists the instructions the
+   controller holds, with a kept loop's body counted once.
+
+.. lang-only:: rust
+
+   The attached duration limit is checked during scheduling, and
+   ``Schedule::AlapRcp`` applies the lane limit. Use
+   ``Scheduled::check_limits`` to check pulses, waveform memory and tones
+   in this round. Count the controller's stored instructions from the
+   structured export.
+
+The instruction count includes drives, readouts, waits, syncs and separate
+updates to a tone. Compare the round's use against each bound:
 
 .. code-block:: python
 
@@ -159,6 +185,9 @@ kept loop's body once. Read them against the controller's fields:
            f"({100 * value / bound:5.1f}%)"
        )
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: usage
+
 .. code-block:: text
    :class: output
 
@@ -188,10 +217,18 @@ What to notice:
 Past a limit
 ------------
 
-A program past a limit does not lower: ``compiled.lower(...)`` raises
-``ControllerLimitError``. ``summary(compiled, *args)`` takes the same
-arguments and gives the refused schedule's summary, with every limit it is
-past in ``exceeded``. A controller that holds 6 pulses, with 2 lanes:
+.. lang-only:: python
+
+   ``compiled.lower(...)`` raises ``ControllerLimitError`` for a program
+   past a limit. ``summary(compiled, *args)`` gives the refused schedule's
+   summary, with its resource violations in ``exceeded``.
+
+.. lang-only:: rust
+
+   ``Scheduled::check_limits`` reports violations on the concrete schedule.
+   The report lets you inspect the program and the diagnostics together.
+
+Try a controller that holds six pulses and has two drive lanes:
 
 .. code-block:: python
 
@@ -214,25 +251,44 @@ past in ``exceeded``. A controller that holds 6 pulses, with 2 lanes:
            entry["unit"],
        )
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: past_limit
+
 .. code-block:: text
    :class: output
 
    controllers[0] max_pulses 8 of 6 pulses
 
-``max_instructions`` is checked on the schedule as ``max_pulses`` is, and
-is listed in ``exceeded`` too. ``max_program_duration`` is checked while
-the program is scheduled: a longer one raises a ``CompilationError`` that
-gives the length it lasts, and has no summary.
+.. rust-output::
+
+   8 drives and readouts; the controller plays at most 6
+
+.. lang-only:: python
+
+   ``max_instructions`` is checked on the schedule as ``max_pulses`` is,
+   and appears in ``exceeded`` too.
+
+The compiler checks ``max_program_duration`` while scheduling. A longer
+program produces a diagnostic with its length.
 
 Many rounds
 -----------
 
-A loop of more than 8 rounds stays a loop: the program holds the round
-once, and a controller that runs loops holds the loop's body once against
-``max_pulses`` and ``max_instructions``, so the count is the same for 10
-rounds and for 100. Written out, every round is held again.
-``unroll_threshold`` sets how many rounds the compiler writes out; 20
-rounds written out pass three limits at once:
+A controller that runs a kept loop can store each copy of its body once.
+Ten and 100 rounds keep the same number of instructions. Twenty rounds
+written out exceed three limits.
+
+.. lang-only:: python
+
+   Python keeps loops of more than eight rounds by default.
+   ``unroll_threshold`` sets how many rounds are written out.
+
+.. lang-only:: rust
+
+   Record a counted loop with ``KernelBuilder::repeat`` or record each
+   round in the builder. Count stored instructions from the bodies in the
+   structured export. The native pulse limit check counts pulse executions,
+   so this example uses it for the 20 written-out rounds.
 
 .. code-block:: python
 
@@ -256,6 +312,9 @@ rounds written out pass three limits at once:
        for violation in error.violations:
            print(violation.split("; the")[0])
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: many_rounds
+
 .. code-block:: text
    :class: output
 
@@ -263,6 +322,14 @@ rounds written out pass three limits at once:
    100 rounds kept in a loop: 52 instructions held
    160 drives and readouts, a rolled loop's body counted once
    520 instructions, a rolled loop's body counted once
+   5 drives play at once from cycle 32400
+
+.. rust-output::
+
+   10 rounds kept in a loop: 52 instructions held
+   100 rounds kept in a loop: 52 instructions held
+   160 drives and readouts; the controller plays at most 64
+   520 instructions of 400
    5 drives play at once from cycle 32400
 
 A kept loop leaves ``max_program_duration`` as the limit on rounds. One
@@ -287,6 +354,9 @@ program over the period:
    except pulse.CompilationError as error:
        print(str(error).split(" (")[0])
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: duration
+
 .. code-block:: text
    :class: output
 
@@ -297,9 +367,16 @@ program over the period:
 What the backend receives
 -------------------------
 
-``program.export_to_controller()`` gives a backend every execution of every
-operation (format ``/1``); ``version=2`` gives the structured format, which
-keeps loops rolled and lists each waveform once. Their size, as JSON:
+.. lang-only:: python
+
+   ``program.export_to_controller()`` writes every execution of every
+   operation in format ``/1``. ``version=2`` keeps loops rolled and lists
+   each waveform once. Measure both as JSON.
+
+.. lang-only:: rust
+
+   ``Scheduled::export_v2`` returns the structured format as canonical JSON
+   bytes. Measure those bytes for the same round counts.
 
 .. code-block:: python
 
@@ -324,6 +401,9 @@ keeps loops rolled and lists each waveform once. Their size, as JSON:
            f"/2 {structured:>6,} bytes"
        )
 
+.. rust-code:: tutorials/controller_headroom.rs
+   :region: export
+
 .. code-block:: text
    :class: output
 
@@ -332,17 +412,22 @@ keeps loops rolled and lists each waveform once. Their size, as JSON:
     100 rounds: /1   677,320 bytes, /2  9,138 bytes
    1000 rounds: /1 6,866,291 bytes, /2  9,166 bytes
 
+.. rust-output::
+
+      1 rounds: /2 4994 bytes
+     10 rounds: /2 8221 bytes
+    100 rounds: /2 8249 bytes
+   1000 rounds: /2 8277 bytes
+
 .. themed-figure:: ../../../tutorials/figures/headroom_export.svg
    :alt: The size of the program a backend receives, as JSON, against the number of rounds, on log axes. The flat form /1 grows from 8,001 bytes at 1 round to 6,866,291 at 1,000, about 6.9 kB a round; the structured form /2 stays between 9,110 and 9,166 bytes from 10 rounds on.
    :width: 100%
 
-   The program a backend receives, as JSON, in each export form.
+   Export sizes as measured with Python's JSON formatting.
 
-What to notice: the flat form grows with the rounds, about 6.9 kB a
-round here, and the structured one stays near 9 kB, as the program holds the
-round once. A backend that reads ``/2`` receives what the controller
-holds; ``cudaq_pulse.controller.unroll`` turns it into ``/1`` where a
-backend needs every execution.
+The structured export grows by just 56 bytes from ten to 1,000 rounds.
+The kept body remains the same size throughout the sweep. The flat form
+stores each execution and grows by about 6.9 kB per round.
 
 Where to go next
 ----------------

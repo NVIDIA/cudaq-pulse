@@ -1,0 +1,38 @@
+{
+  "regions": {
+    "duration": {
+      "abridged": false,
+      "gpu": false,
+      "output": "a round is 1624 cycles; at most 123 rounds\n199752 cycles\nkernel 'rounds_of' lasts 201376 cycles, more than controllers[0]'s max_program_duration of 100000 ns"
+    },
+    "export": {
+      "abridged": false,
+      "gpu": false,
+      "output": "   1 rounds: /2 4994 bytes\n  10 rounds: /2 8221 bytes\n 100 rounds: /2 8249 bytes\n1000 rounds: /2 8277 bytes"
+    },
+    "kernel": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "many_rounds": {
+      "abridged": false,
+      "gpu": false,
+      "output": "10 rounds kept in a loop: 52 instructions held\n100 rounds kept in a loop: 52 instructions held\n160 drives and readouts; the controller plays at most 64\n520 instructions of 400\n5 drives play at once from cycle 32400"
+    },
+    "past_limit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "8 drives and readouts; the controller plays at most 6"
+    },
+    "setup": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "usage": {
+      "abridged": false,
+      "gpu": false,
+      "output": "max_pulses                        8 of       64  ( 12.5%)\nmax_instructions                 26 of      400  (  6.5%)\nwaveform_memory_samples         400 of     1024  ( 39.1%)\nmax_frequencies_per_line          1 of        2  ( 50.0%)\nmax_concurrent_drives             4 of        4  (100.0%)\nmax_program_duration (ns)       812 of   100000  (  0.8%)"
+    }
+  },
+  "source": "tutorials/controller_headroom.rs"
+}

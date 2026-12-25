@@ -60,6 +60,10 @@ name = "tutorials--control_systems"
 path = "tutorials/control_systems.rs"
 
 [[example]]
+name = "tutorials--controller_headroom"
+path = "tutorials/controller_headroom.rs"
+
+[[example]]
 name = "tutorials--coupling_lines"
 path = "tutorials/coupling_lines.rs"
 
