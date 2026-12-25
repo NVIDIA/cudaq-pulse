@@ -623,8 +623,8 @@ Simulate it
 
       .. lang-only:: rust
 
-         This storage mode uses 20 levels. The Rust CPU simulator supports
-         registers with up to four levels.
+         Set the storage's 20 photon levels, Kerr anharmonicity, coherence
+         times, and drive scale in ``CpuProgramOptions``.
 
       .. code-block:: python
 
@@ -637,12 +637,26 @@ Simulate it
          mean = sum(n * population for n, population in enumerate(levels))
          print(f"mean photon number: {mean:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: simulate
 
       .. code-block:: text
          :class: output
 
          levels simulated: (20,)
+         0 photons: 0.018
+         1 photons: 0.074
+         2 photons: 0.147
+         3 photons: 0.196
+         4 photons: 0.195
+         5 photons: 0.156
+         6 photons: 0.104
+         7 photons: 0.059
+         mean photon number: 3.991
+
+      .. rust-output::
+
+         levels simulated: [20]
          0 photons: 0.018
          1 photons: 0.074
          2 photons: 0.147
@@ -686,7 +700,8 @@ Simulate it
          print(f"<a> = {abs(beta.real):.3f} {beta.imag:+.3f}i")
          print(f"purity: {purity:.6f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: displace_only
 
       .. code-block:: text
          :class: output
@@ -824,12 +839,20 @@ An experiment repeats the program over a range of amplitudes.
          for each, mean in zip(amplitudes[::5], photons[::5]):
              print(f"amplitude {each:.3f}: mean photon number {mean:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: sweep
 
       .. code-block:: text
          :class: output
 
          compilations: 1
+         amplitude 0.000: mean photon number 0.000
+         amplitude 0.398: mean photon number 0.998
+         amplitude 0.796: mean photon number 3.991
+         amplitude 1.194: mean photon number 8.978
+
+      .. rust-output::
+
          amplitude 0.000: mean photon number 0.000
          amplitude 0.398: mean photon number 0.998
          amplitude 0.796: mean photon number 3.991
@@ -987,7 +1010,8 @@ evolution.
          print("first ten shots:", outcomes[:10, 0].tolist())
          print("mean photon number of the shots:", outcomes.mean())
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: shots
 
       .. code-block:: text
          :class: output
@@ -995,6 +1019,12 @@ evolution.
          shape: (1000, 1)
          first ten shots: [4, 5, 2, 3, 3, 2, 3, 8, 8, 5]
          mean photon number of the shots: 3.944
+
+      .. rust-output::
+
+         shape: (1000, 1)
+         first ten shots: [3, 0, 7, 4, 4, 3, 4, 3, 2, 3]
+         mean photon number of the shots: 3.947
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single readout. Each outcome is the number of photons
@@ -1014,9 +1044,17 @@ evolution.
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
-      ``readout="model"`` reports each shot through the readout's
-      assignment errors, as a camera that miscounts the photons of a few
-      atoms:
+      The camera occasionally miscounts an atom's photons. The assignment
+      probabilities model the resulting error in each shot.
+
+      .. lang-only:: python
+
+         ``readout="model"`` uses the errors from the quantum system.
+
+      .. lang-only:: rust
+
+         Each row of ``ReadoutAssignment.probabilities`` gives the chance of
+         reporting 0 or 1 for one true level.
 
       .. code-block:: python
 
@@ -1033,13 +1071,19 @@ evolution.
          print("shape:", outcomes.shape)
          print("fraction that read 1:", outcomes.mean())
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: shots
 
       .. code-block:: text
          :class: output
 
          shape: (1000, 1)
          fraction that read 1: 0.892
+
+      .. rust-output::
+
+         shape: (1000, 1)
+         fraction that read 1: 0.906
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single image.

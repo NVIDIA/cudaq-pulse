@@ -1,5 +1,10 @@
 {
   "regions": {
+    "displace_only": {
+      "abridged": false,
+      "gpu": false,
+      "output": "<a> = 0.005 -2.000i\npurity: 0.999645"
+    },
     "kernel": {
       "gpu": false,
       "print_comments": []
@@ -13,6 +18,21 @@
       "abridged": false,
       "gpu": false,
       "output": "clock: 1.0 GHz\nkind      start length\ndrive         0     40\nreadout      40    200"
+    },
+    "shots": {
+      "abridged": false,
+      "gpu": false,
+      "output": "shape: (1000, 1)\nfirst ten shots: [3, 0, 7, 4, 4, 3, 4, 3, 2, 3]\nmean photon number of the shots: 3.947"
+    },
+    "simulate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "levels simulated: [20]\n0 photons: 0.018\n1 photons: 0.074\n2 photons: 0.147\n3 photons: 0.196\n4 photons: 0.195\n5 photons: 0.156\n6 photons: 0.104\n7 photons: 0.059\nmean photon number: 3.991"
+    },
+    "sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "amplitude 0.000: mean photon number 0.000\namplitude 0.398: mean photon number 0.998\namplitude 0.796: mean photon number 3.991\namplitude 1.194: mean photon number 8.978"
     },
     "target": {
       "abridged": false,

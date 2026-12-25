@@ -5,7 +5,7 @@ use std::f64::consts::TAU;
 
 use cudaq_pulse::{
     Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, US, compile,
-    simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
+    simulation::{CpuProgramOptions, ReadoutAssignment, SimOptions, simulate, simulate_sweep},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -91,6 +91,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("amplitude {amplitude:.1}: Rydberg population {population:.3}");
     }
     // [/docs:sweep]
+
+    // [docs:shots]
+    docs_snippets::region("shots"); // docs:hide
+    let shots = SimOptions {
+        readout_assignments: &[ReadoutAssignment {
+            qudit: 0,
+            probabilities: &[&[0.99, 0.01], &[0.02, 0.98]],
+        }],
+        shots_count: Some(1000),
+        seed: Some(7),
+        ..options
+    };
+    let sampled = simulate(&scheduled, &shots)?;
+    let outcomes = sampled.records.as_ref().unwrap();
+    let ones = outcomes.iter().filter(|row| row[0] == 1).count();
+    println!(
+        "shape: ({}, {})",
+        outcomes.len(),
+        sampled.measurements.len()
+    );
+    println!(
+        "fraction that read 1: {:.3}",
+        ones as f64 / outcomes.len() as f64
+    );
+    // [/docs:shots]
 
     // [docs:mlir]
     docs_snippets::region("mlir"); // docs:hide

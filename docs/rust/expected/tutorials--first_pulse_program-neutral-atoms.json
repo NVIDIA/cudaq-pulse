@@ -14,6 +14,11 @@
       "gpu": false,
       "output": "kind      start length\ndrive         0    250\nreadout     250  10000"
     },
+    "shots": {
+      "abridged": false,
+      "gpu": false,
+      "output": "shape: (1000, 1)\nfraction that read 1: 0.906"
+    },
     "simulate": {
       "abridged": false,
       "gpu": false,
