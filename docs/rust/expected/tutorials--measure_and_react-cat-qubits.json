@@ -1,9 +1,19 @@
 {
   "regions": {
+    "branches": {
+      "abridged": false,
+      "gpu": false,
+      "output": "readouts [0, 0]: 0.497\nreadouts [1, 0]: 0.480\nreadouts [1, 1]: 0.023"
+    },
     "feedback": {
       "abridged": false,
       "gpu": false,
       "output": "feedback latency: 200 cycles\nkind     qudit  start length\ndrive        0      0     40\ndrive        4     40     20\nwait         4     60    480\ndrive        4    540     20\nreadout      4    560    200\ndrive        4    960     40\nreadout      4   1000    200"
+    },
+    "feedback_simulation": {
+      "abridged": false,
+      "gpu": false,
+      "output": "no control system  ancilla in |0> at the end: 0.9774\n200 ns feedback    ancilla in |0> at the end: 0.9756"
     },
     "measurement": {
       "gpu": false,
@@ -12,6 +22,16 @@
     "reset": {
       "gpu": false,
       "print_comments": []
+    },
+    "sample_measurement": {
+      "abridged": false,
+      "gpu": false,
+      "output": "first five shots: [0, 0, 1, 1, 0]\nfraction that read 1: 0.478"
+    },
+    "sample_reset": {
+      "abridged": false,
+      "gpu": false,
+      "output": "parity readout read 1:  0.478\nsecond readout read 1:  0.025\nancilla in |0> at the end: 0.977"
     },
     "schedule": {
       "abridged": false,

@@ -349,6 +349,12 @@ Take 1000 shots. The ``seed`` makes them repeatable:
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
+      .. lang-only:: rust
+
+         The ``ResidualZZ`` term sets the ancilla's dispersive shift to
+         1 MHz per storage photon. The register uses the storage's 20
+         levels and the ancilla's two.
+
       .. code-block:: python
 
          result = pulse.simulate(
@@ -363,13 +369,19 @@ Take 1000 shots. The ``seed`` makes them repeatable:
          print("first five shots:", records[:5, 0].tolist())
          print("fraction that read 1:", records.mean())
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: sample_measurement
 
       .. code-block:: text
          :class: output
 
          first five shots: [1, 1, 1, 1, 1]
          fraction that read 1: 0.503
+
+      .. rust-output::
+
+         first five shots: [0, 0, 1, 1, 0]
+         fraction that read 1: 0.478
 
       What to notice: ``records`` has one row per shot and one column per
       readout, and half of the shots read 1, an even photon number: a
@@ -596,13 +608,20 @@ the controller takes while the shot runs.
              f"{result.level_populations(ancilla)[0]:.3f}"
          )
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: sample_reset
 
       .. code-block:: text
          :class: output
 
          parity readout read 1:  0.503
          second readout read 1:  0.019
+         ancilla in |0> at the end: 0.977
+
+      .. rust-output::
+
+         parity readout read 1:  0.478
+         second readout read 1:  0.025
          ancilla in |0> at the end: 0.977
 
       What to notice:
@@ -765,7 +784,8 @@ Print the likely branches:
              probability = round(branch.probability, 3)
              print(f"readouts {branch.levels}: {probability}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: branches
 
       .. code-block:: text
          :class: output
@@ -773,6 +793,12 @@ Print the likely branches:
          readouts (0, 0): 0.497
          readouts (1, 0): 0.48
          readouts (1, 1): 0.023
+
+      .. rust-output::
+
+         readouts [0, 0]: 0.497
+         readouts [1, 0]: 0.480
+         readouts [1, 1]: 0.023
 
       Each branch's ``levels`` are what its readouts found, here the
       ancilla's. The two likeliest branches end with a second readout of
@@ -1094,7 +1120,8 @@ and compile the same kernel again:
              ready = pulse.simulate(program).level_populations(ancilla.index)[0]
              print(f"{name:18} ancilla in |0> at the end: {ready:.4f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/measure_and_react-cat-qubits.rs
+         :region: feedback_simulation
 
       .. code-block:: text
          :class: output
