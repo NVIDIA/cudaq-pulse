@@ -8,6 +8,7 @@ pub mod backends;
 pub mod builder;
 pub mod classical;
 pub mod compiler;
+pub mod controller;
 pub mod export;
 #[doc = include_str!("python_links/gates.md")]
 pub mod gates;

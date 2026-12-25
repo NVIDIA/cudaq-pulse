@@ -407,6 +407,16 @@ impl QuantumSystem {
         self.control_system.as_ref()
     }
 
+    /// Read the shot settings declared by a controller in this system.
+    #[doc = include_str!("python_links/system/QuantumSystem/controller_shot.md")]
+    pub fn controller_shot(&self, index: usize) -> Option<crate::controller::Shot> {
+        let controller = self.control_system.as_ref()?["controllers"].get(index)?;
+        let data = controller.get("shot")?;
+        crate::controller::Shot::from_dict(data)
+            .ok()
+            .filter(|shot| shot != &crate::controller::Shot::default())
+    }
+
     /// Named calibration definitions published with the system.
     #[doc = include_str!("python_links/system/QuantumSystem/mlir_definitions.md")]
     pub fn mlir_definitions(&self) -> &BTreeMap<String, String> {

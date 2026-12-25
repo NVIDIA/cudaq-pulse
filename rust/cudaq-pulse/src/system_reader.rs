@@ -881,6 +881,7 @@ const CONTROLLER: &[&str] = &[
     "max_condition_readouts",
     "max_slew_per_ns",
     "max_frequency_offset_hz",
+    "shot",
 ];
 
 impl Reader {
@@ -964,6 +965,11 @@ impl Reader {
             let base = "control_system.controllers[0]";
             if let Some(controller) = self.object(value, base) {
                 self.keys(controller, base, CONTROLLER);
+                if let Some(shot) = controller.get("shot").filter(|shot| !shot.is_null()) {
+                    if let Err(error) = crate::controller::Shot::from_dict(shot) {
+                        self.invalid(&format!("{base}.shot"), &error.to_string());
+                    }
+                }
                 for field in ["coupling_lines", "move_lines"] {
                     if controller.contains_key(field) {
                         self.unsupported(

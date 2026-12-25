@@ -218,6 +218,11 @@ pub(super) fn system_control(control: &Value) -> Value {
             {
                 row["fine_delay_step_ns"] = controller["fine_delay_step_ns"].clone();
             }
+            if let Ok(shot) = crate::controller::Shot::from_dict(&controller["shot"]) {
+                if shot != crate::controller::Shot::default() {
+                    row["shot"] = shot.as_dict();
+                }
+            }
             controllers.push(row);
         }
     }
@@ -269,7 +274,7 @@ fn controller_limits(controller: &Value) -> Value {
         for (key, value) in fields {
             if matches!(
                 key.as_str(),
-                "backend" | "persistent_frames" | "fine_delay_step_ns"
+                "backend" | "persistent_frames" | "fine_delay_step_ns" | "shot"
             ) {
                 continue;
             }

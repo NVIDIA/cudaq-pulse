@@ -361,7 +361,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.controller.OpCounts" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5", display = "pending", options = { "add" = { status = "pending" }, "branch" = { status = "pending" }, "compare" = { status = "pending" }, "convert" = { status = "pending" }, "div" = { status = "pending" }, "exp" = { status = "pending" }, "load" = { status = "pending" }, "log" = { status = "pending" }, "mul" = { status = "pending" }, "popcount" = { status = "pending" }, "sqrt" = { status = "pending" }, "trig" = { status = "pending" } } }
 "cudaq_pulse.controller.OpCycles" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5", display = "pending", options = { "add" = { status = "pending" }, "branch" = { status = "pending" }, "compare" = { status = "pending" }, "convert" = { status = "pending" }, "div" = { status = "pending" }, "exp" = { status = "pending" }, "load" = { status = "pending" }, "log" = { status = "pending" }, "loop" = { status = "pending" }, "mul" = { status = "pending" }, "popcount" = { status = "pending" }, "sqrt" = { status = "pending" }, "trig" = { status = "pending" } } }
 "cudaq_pulse.controller.ProcessorUsage" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
-"cudaq_pulse.controller.Shot" = { status = "waived", reason = "Shot timing beyond the scheduled program is waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5", display = "pending", options = { "cut_at" = { status = "pending" }, "outcomes_across_programs" = { status = "pending" }, "overhead" = { status = "pending" }, "period" = { status = "pending" }, "program_gap" = { status = "pending" }, "programs_per_shot" = { status = "pending" }, "result_transfer" = { status = "pending" }, "tones_across_programs" = { status = "pending" } } }
+"cudaq_pulse.controller.Shot" = { status = "done", rust = "cudaq_pulse::controller::Shot", test = "rust/cudaq-pulse/tests/shot.rs::shot_settings_round_trip_the_python_controller_dictionary", milestone = "M11", display = "pending", options = { "cut_at" = { status = "done" }, "outcomes_across_programs" = { status = "done" }, "overhead" = { status = "done" }, "period" = { status = "done" }, "program_gap" = { status = "done" }, "programs_per_shot" = { status = "done" }, "result_transfer" = { status = "done" }, "tones_across_programs" = { status = "done" } } }
 "cudaq_pulse.controller.UsageReport" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5", display = "pending" }
 "cudaq_pulse.controller.WaveformMemoryScope" = { status = "waived", reason = "Usage reports are waived for v1", approval = "decision 11, 2026-12-25", milestone = "M5" }
 "cudaq_pulse.controller.evaluate_expression" = { status = "done", rust = "cudaq_pulse::export::evaluate_expression", test = "rust/cudaq-pulse/tests/export.rs::expression_reuses_terms_and_accepts_readouts_and_answers", milestone = "M5", options = { "answers" = { status = "pending" }, "expression" = { status = "pending" }, "readouts" = { status = "pending" } } }
@@ -456,7 +456,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.Controller.processors" = { status = "pending" }
 "cudaq_pulse.Controller.readout_lines" = { status = "pending" }
 "cudaq_pulse.Controller.sample_rate_ghz" = { status = "pending" }
-"cudaq_pulse.Controller.shot" = { status = "pending" }
+"cudaq_pulse.Controller.shot" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::controller_shot", test = "rust/cudaq-pulse/tests/shot.rs::shot_settings_round_trip_the_python_controller_dictionary", rust_kind = "value", milestone = "M11" }
 "cudaq_pulse.Controller.space_updates" = { status = "pending" }
 "cudaq_pulse.Controller.supports" = { status = "pending" }
 "cudaq_pulse.Controller.supports_capability" = { status = "pending", options = { "capability" = { status = "pending" } } }
@@ -1006,7 +1006,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.controller.ReadoutLine.reaches_moving" = { status = "pending" }
 "cudaq_pulse.controller.ReadoutLine.return_delay_ns" = { status = "pending" }
 "cudaq_pulse.controller.ReadoutLine.transition" = { status = "pending" }
-"cudaq_pulse.controller.Shot.as_dict" = { status = "pending" }
+"cudaq_pulse.controller.Shot.as_dict" = { status = "done", rust = "cudaq_pulse::controller::Shot::as_dict", test = "rust/cudaq-pulse/tests/shot.rs::shot_settings_round_trip_the_python_controller_dictionary", rust_kind = "value", milestone = "M11" }
 "cudaq_pulse.controller.Shot.cut_at" = { status = "pending" }
 "cudaq_pulse.controller.Shot.outcomes_across_programs" = { status = "pending" }
 "cudaq_pulse.controller.Shot.overhead" = { status = "pending" }
