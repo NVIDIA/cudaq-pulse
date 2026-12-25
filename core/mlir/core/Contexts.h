@@ -248,6 +248,26 @@ public:
     kept.emplace_back(std::move(pipeline), std::move(passes));
   }
 
+  /// Take the default canonicalizer for a specialization exclusively.
+  static std::unique_ptr<mlir::PassManager>
+  takeSpecializationCanonicalizer(mlir::MLIRContext *context) {
+    std::lock_guard<std::mutex> guard(lock());
+    auto found = contexts().find(context);
+    if (found == contexts().end())
+      return nullptr;
+    return std::move(found->second->specializationCanonicalizer);
+  }
+
+  /// Retain one successful canonicalizer for the next specialization.
+  static void
+  keepSpecializationCanonicalizer(mlir::MLIRContext *context,
+                                  std::unique_ptr<mlir::PassManager> passes) {
+    std::lock_guard<std::mutex> guard(lock());
+    auto found = contexts().find(context);
+    if (found != contexts().end())
+      passes.swap(found->second->specializationCanonicalizer);
+  }
+
   /// The AttrNames of `context`: those it keeps, or else interned in `own`.
   template <bool Keep = true>
   static const AttrNames &names(mlir::MLIRContext *context,
@@ -318,6 +338,7 @@ private:
   std::vector<
       std::pair<std::vector<std::string>, std::unique_ptr<mlir::PassManager>>>
       pipelines;
+  std::unique_ptr<mlir::PassManager> specializationCanonicalizer;
   std::unique_ptr<AttrNames> attrNames;
   static constexpr size_t kMaxTexts = 64;
   std::unordered_map<std::string, mlir::Attribute> texts;
