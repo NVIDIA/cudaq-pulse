@@ -404,10 +404,10 @@ impl Drop for Module {
     }
 }
 
-struct Buffer(sys::cqp_buffer);
+pub(crate) struct Buffer(pub(crate) sys::cqp_buffer);
 
 impl Buffer {
-    fn bytes(&self) -> Result<&[u8], Error> {
+    pub(crate) fn bytes(&self) -> Result<&[u8], Error> {
         if self.0.size == 0 {
             return Ok(&[]);
         }

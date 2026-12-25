@@ -18,7 +18,7 @@ void resetError() noexcept {
 
 const cqp_error *lastError() noexcept { return &error; }
 
-cqp_status setError(cqp_status status, const char *text,
+cqp_status setError(cqp_status status, const char *text, cqp_error_code code,
                     int64_t packedWord) noexcept {
   try {
     message = text;
@@ -26,7 +26,21 @@ cqp_status setError(cqp_status status, const char *text,
   } catch (...) {
     text = "could not keep the CUDA-Q Pulse error message";
   }
-  error = {sizeof(cqp_error), status, CQP_CODE_NONE, packedWord, text};
+  error = {sizeof(cqp_error), status, code, packedWord, text};
   return status;
+}
+
+cqp_error_code packedCode(PackedFailure failure) noexcept {
+  switch (failure) {
+  case PackedFailure::WrongArgument:
+    return CQP_CODE_WRONG_ARGUMENT;
+  case PackedFailure::InvalidWaveform:
+    return CQP_CODE_INVALID_WAVEFORM;
+  case PackedFailure::Calibration:
+    return CQP_CODE_CALIBRATION;
+  case PackedFailure::LimitExceeded:
+    return CQP_CODE_LIMIT_EXCEEDED;
+  }
+  return CQP_CODE_OTHER;
 }
 } // namespace cudaq_pulse::capi

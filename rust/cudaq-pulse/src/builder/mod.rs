@@ -81,6 +81,7 @@ pub enum BuildError {
     Aborted,
     Encoding(packed::RecordError),
     Units(UnitError),
+    Native(crate::Error),
 }
 
 impl fmt::Display for BuildError {
@@ -98,6 +99,7 @@ impl fmt::Display for BuildError {
             Self::Aborted => f.write_str("the kernel builder stopped after an incomplete record"),
             Self::Encoding(error) => write!(f, "cannot encode a packed record ({error:?})"),
             Self::Units(error) => fmt::Display::fmt(error, f),
+            Self::Native(error) => fmt::Display::fmt(error, f),
         }
     }
 }
@@ -107,6 +109,12 @@ impl std::error::Error for BuildError {}
 impl From<UnitError> for BuildError {
     fn from(error: UnitError) -> Self {
         Self::Units(error)
+    }
+}
+
+impl From<crate::Error> for BuildError {
+    fn from(error: crate::Error) -> Self {
+        Self::Native(error)
     }
 }
 

@@ -9,6 +9,7 @@ pub mod gates;
 pub mod system;
 mod target;
 pub mod units;
+pub mod wire;
 
 pub use builder::*;
 pub use compiler::{
@@ -68,6 +69,8 @@ pub enum Error {
         operation: &'static str,
         reason: &'static str,
     },
+    /// A classical wire value does not match its schema.
+    InvalidWireInput(&'static str),
     /// The linked library and the checked-in bindings disagree on the ABI version.
     AbiMismatch {
         expected: AbiVersion,
@@ -85,6 +88,7 @@ impl fmt::Display for Error {
                 write!(f, "{argument} contains a NUL byte at offset {position}")
             }
             Self::InvalidNativeOutput { operation, reason } => write!(f, "{operation}: {reason}"),
+            Self::InvalidWireInput(reason) => write!(f, "classical wire input: {reason}"),
             Self::AbiMismatch { expected, found } => {
                 write!(f, "CUDA-Q Pulse requires C ABI {expected}, found {found}")
             }

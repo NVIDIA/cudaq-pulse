@@ -116,9 +116,9 @@ impl ClassicalFunction {
         }
     }
 
-    pub fn dispatch_key(&self) -> u32 {
+    pub fn dispatch_key(&self) -> Result<u32, crate::Error> {
         self.fixed_dispatch_key
-            .unwrap_or_else(|| dispatch_key(&self.name))
+            .map_or_else(|| crate::wire::dispatch_key(&self.name), Ok)
     }
 
     fn declaration(&self, index: usize) -> BuildResult<Vec<i64>> {
@@ -175,7 +175,8 @@ impl ClassicalFunction {
                 ));
             }
         }
-        let key = self.dispatch_key();
+        let default_key = crate::wire::dispatch_key(&self.name)?;
+        let key = self.fixed_dispatch_key.unwrap_or(default_key);
         if [0x7ed8be82, 0x882d5ba1, 0x3056a149, 0x977a59cf].contains(&key) {
             return Err(BuildError::InvalidInput(
                 "the classical dispatch key is reserved",
@@ -183,7 +184,7 @@ impl ClassicalFunction {
         }
         let flags = mode
             | (i64::from(self.lazy_submit) << 2)
-            | (i64::from(key != dispatch_key(&self.name)) << 3)
+            | (i64::from(key != default_key) << 3)
             | (i64::from(timeout.is_some()) << 4)
             | (i64::from(self.deadline_ns.is_some()) << 5)
             | (i64::from(self.reaction_deadline_ns.is_some()) << 6);
@@ -216,12 +217,6 @@ impl ClassicalFunction {
         payload.extend(self.reaction_deadline_ns.map(bits));
         Ok(payload)
     }
-}
-
-fn dispatch_key(name: &str) -> u32 {
-    name.bytes().fold(2_166_136_261, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
-    })
 }
 
 pub enum ClassicalArgument<'a> {
@@ -458,7 +453,7 @@ impl KernelBuilder<'_> {
                     "two classical functions have the same name",
                 ));
             }
-            if function.link == other.link && function.dispatch_key() == other.dispatch_key() {
+            if function.link == other.link && function.dispatch_key()? == other.dispatch_key()? {
                 return Err(BuildError::InvalidInput(
                     "two classical functions have the same route",
                 ));

@@ -107,8 +107,13 @@ std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer) {
 
 void checkProgramLimits(mlir::ModuleOp module, int64_t readoutLatency) {
   DiagnosticCollector diagnostics(module.getContext());
-  if (mlir::failed(pulse::checkScheduledLimits(module, readoutLatency)))
+  if (mlir::succeeded(pulse::checkScheduledLimits(module, readoutLatency)))
+    return;
+  try {
     diagnostics.fail("pulse scheduling failed");
+  } catch (const std::runtime_error &error) {
+    throw ProgramLimitError(error.what());
+  }
 }
 
 void dropModuleArguments(mlir::func::FuncOp funcOp) {
@@ -166,7 +171,7 @@ bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
 
 mlir::OwningOpRef<mlir::ModuleOp>
 specializeNumericArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
-                           llvm::ArrayRef<int64_t> integers) {
+                           llvm::ArrayRef<int64_t> integers, bool verify) {
   auto copy = mlir::OwningOpRef<mlir::ModuleOp>(module.clone());
   auto main = copy->lookupSymbol<mlir::func::FuncOp>("main");
   if (!main || main.isExternal())
@@ -202,7 +207,7 @@ specializeNumericArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
   mlir::PassManager canonicalizer(module.getContext());
   canonicalizer.addPass(mlir::createCanonicalizerPass());
   runPipelineVerifyingOnce(canonicalizer, *copy,
-                           "specialize: canonicalization failed");
+                           "specialize: canonicalization failed", verify);
   return copy;
 }
 

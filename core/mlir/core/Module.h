@@ -62,7 +62,7 @@ bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
 /// Specialize and fold a copy before it is scheduled with concrete durations.
 mlir::OwningOpRef<mlir::ModuleOp>
 specializeNumericArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
-                           llvm::ArrayRef<int64_t> integers);
+                           llvm::ArrayRef<int64_t> integers, bool verify);
 
 } // namespace cudaq_pulse
 

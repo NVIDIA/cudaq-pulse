@@ -146,8 +146,8 @@ constexpr char kDefinitionCallsRefused[] = "packed: calls definitions by name";
 // Out of line, so that the decode loop builds no strings until one fails.
 [[noreturn, gnu::cold, gnu::noinline]] void
 rejectPacked(const std::string &what, const char *rule, const std::string &got,
-             size_t word) {
-  throw PackedValueError(what + " " + rule + ", got " + got, word);
+             size_t word, PackedFailure failure) {
+  throw PackedValueError(what + " " + rule + ", got " + got, word, failure);
 }
 
 /// The value of a line or tone as it enters `arm`, an arm of an if being
@@ -465,15 +465,18 @@ rejectRepeatedLine(int64_t first, int64_t second, size_t word) {
                          word);
 }
 
-[[noreturn, gnu::cold, gnu::noinline]] void
-rejectFloat(const char *what, const char *rule, double got, size_t word) {
-  rejectPacked(what, rule, pythonFloat(got), word);
+[[noreturn, gnu::cold, gnu::noinline]] void rejectFloat(const char *what,
+                                                        const char *rule,
+                                                        double got, size_t word,
+                                                        PackedFailure failure) {
+  rejectPacked(what, rule, pythonFloat(got), word, failure);
 }
 
 [[noreturn, gnu::cold, gnu::noinline]] void
 rejectSample(int64_t index, double got, size_t word) {
   rejectPacked("custom_samples() sample " + std::to_string(index),
-               "must be finite", pythonFloat(got), word);
+               "must be finite", pythonFloat(got), word,
+               PackedFailure::InvalidWaveform);
 }
 
 inline double i2f(int64_t bits) {
@@ -1375,7 +1378,7 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
                           "(Controller.max_program_duration)")
             : std::string("the program lasts more than 2**60 cycles, more "
                           "than a schedule counts"),
-        word);
+        word, PackedFailure::LimitExceeded);
   };
   auto lengthen = [&](int64_t cycles, size_t word) {
     int64_t &into = regions.empty()           ? serialCycles
@@ -1462,13 +1465,17 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     // The literals an op cannot take, named as the kernel wrote them.
     auto literal = [&](int slot) { return !(pmask & (1 << slot)); };
     auto finite = [&](int slot, const char *what) {
-      if (literal(slot) && !std::isfinite(i2f(p[slot]))) [[unlikely]]
-        rejectFloat(what, "must be finite", i2f(p[slot]), cur);
+      if (literal(slot) && !std::isfinite(i2f(p[slot]))) [[unlikely]] {
+        const auto failure = opcode >= kOpWfGaussian && opcode <= kOpWfGaussSquare
+            ? PackedFailure::InvalidWaveform : PackedFailure::WrongArgument;
+        rejectFloat(what, "must be finite", i2f(p[slot]), cur, failure);
+      }
       return getF64Arg(slot);
     };
     auto positive = [&](int slot, const char *what) {
       if (literal(slot) && !(i2f(p[slot]) > 0.0)) [[unlikely]]
-        rejectFloat(what, "must be positive", i2f(p[slot]), cur);
+        rejectFloat(what, "must be positive", i2f(p[slot]), cur,
+                    PackedFailure::InvalidWaveform);
       return finite(slot, what);
     };
 
@@ -2072,7 +2079,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfGaussian: {
       requirePayload(4);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude = finite(2, "gaussian amplitude");
+      mlir::Value amplitude =
+          finite(2, "gaussian amplitude");
       mlir::Value sigma = positive(3, "gaussian sigma");
       auto op = pulse::GaussianPulseOp::create(*builder, loc, wfTy, duration,
                                                amplitude, sigma);
@@ -2083,7 +2091,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfSquare: {
       requirePayload(4);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value ampReal = finite(2, "square amplitude");
+      mlir::Value ampReal =
+          finite(2, "square amplitude");
       mlir::Value ampImag = finite(3, "square amplitude's imaginary part");
       auto op = pulse::SquarePulseOp::create(*builder, loc, wfTy, duration,
                                              ampReal, ampImag);
@@ -2094,7 +2103,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfDrag: {
       requirePayload(5);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude = finite(2, "drag amplitude");
+      mlir::Value amplitude =
+          finite(2, "drag amplitude");
       mlir::Value sigma = positive(3, "drag sigma");
       mlir::Value beta = finite(4, "drag beta");
       auto op = pulse::DRAGPulseOp::create(*builder, loc, wfTy, duration,
@@ -2106,7 +2116,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfCosine: {
       requirePayload(3);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude = finite(2, "cosine amplitude");
+      mlir::Value amplitude =
+          finite(2, "cosine amplitude");
       auto op = pulse::CosinePulseOp::create(*builder, loc, wfTy, duration,
                                              amplitude);
       bind(p[0], op.getResult());
@@ -2116,7 +2127,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfTanhRamp: {
       requirePayload(4);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude = finite(2, "tanh_ramp amplitude");
+      mlir::Value amplitude =
+          finite(2, "tanh_ramp amplitude");
       mlir::Value sigma = positive(3, "tanh_ramp sigma");
       auto op = pulse::TanhRampOp::create(*builder, loc, wfTy, duration,
                                           amplitude, sigma);
@@ -2188,7 +2200,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
         // The parameters of a call's values follow the kernel's own, so a
         // build that does not take calls meets one of them first.
         if (!inputs.definitionCalls && holdsRecord(d, len, kOpCallDefinition))
-          throw PackedValueError(kDefinitionCallsRefused, 0);
+          throw PackedValueError(kDefinitionCallsRefused, cur,
+                                 PackedFailure::Calibration);
         throw std::invalid_argument("packed: parameter index out of range: " +
                                     std::to_string(paramIdx));
       }
@@ -3032,7 +3045,8 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
 
     case kOpCallDefinition: {
       if (!inputs.definitionCalls) [[unlikely]]
-        throw PackedValueError(kDefinitionCallsRefused, 0);
+        throw PackedValueError(kDefinitionCallsRefused, cur,
+                               PackedFailure::Calibration);
       // [name bytes, values, lines, measurements, readouts, value ids...,
       //  (id in, id out) per line and tone, measurement ids..., name
       //  words]: a pulse.call of the definition's name, which
