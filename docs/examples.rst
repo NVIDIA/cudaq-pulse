@@ -303,6 +303,12 @@ decoders and estimators. Run first: ``08_readout_and_branching.py``.
 
       Source: :example:`08_readout_and_branching.py <08_readout_and_branching.py>`
 
+   .. grid-item-card:: ``08_readout_and_branching.rs``
+
+      Compile IQ readout and feedback, then simulate active reset on the CPU.
+
+      :example:`Rust source <rust/08_readout_and_branching.rs>`
+
    .. grid-item-card:: ``19_classical_calls.py``
 
       Classical calls at QPU runtime: real-time decoding with feed-forward, call slack and hidden latency

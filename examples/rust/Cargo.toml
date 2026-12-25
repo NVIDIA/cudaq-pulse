@@ -62,6 +62,12 @@ test = true
 harness = false
 
 [[example]]
+name = "08_readout_and_branching"
+path = "08_readout_and_branching.rs"
+test = true
+harness = false
+
+[[example]]
 name = "09_compilation_pipeline"
 path = "09_compilation_pipeline.rs"
 test = true
