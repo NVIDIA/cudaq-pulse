@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from importlib.metadata import version
 from pathlib import Path
 
@@ -209,6 +210,31 @@ def test_disabled_by_default_in_project(source):
     assert "Rust-only prose." not in soup.get_text()
     assert "python_only_for_now" in soup.get_text()
     assert (output / "code_lang.json").is_file()
+
+
+def test_the_built_site_switches_the_rust_getting_started_and_tutorial():
+    output = _ROOT / "build" / "docs" / "docs" / "html"
+    if not (output / "index.html").is_file():
+        if os.environ.get("CUDAQ_PULSE_REQUIRE_DOCS_SITE"):
+            pytest.fail("build/docs/docs/html holds no site")
+        pytest.skip("needs the site that the docs preset builds")
+
+    getting_started = _html(output, "getting_started")
+    assert getting_started.select_one("header [data-pulse-code-lang-slot]")
+    assert getting_started.select_one(".pulse-lang-rust .highlight-rust")
+    tracking = tomllib.loads((_ROOT / "rust" / "PARITY.toml").read_text())["docs"]["tracking_issue"]
+    assert getting_started.select_one(f".pulse-lang-note a[href='{tracking}']")
+
+    tutorial = _html(output, "tutorials/first_pulse_program")
+    rust_code_tabs = [
+        tab
+        for tab in tutorial.select(".sd-tab-content")
+        if tab.select_one(".pulse-lang-rust .highlight-rust")
+    ]
+    assert len(rust_code_tabs) == 12
+
+    manifest = json.loads((output / "code_lang.json").read_text())
+    assert "tutorials/control_electronics" in manifest["python_only_pages"]
 
 
 def test_header_fallback(source):

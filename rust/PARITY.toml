@@ -6,6 +6,9 @@
 # Done entries include the rust path, the parity test and, for an associated
 # item, rust_kind = "value". Waived entries record the reason and approval.
 
+[docs]
+tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
+
 [symbols]
 # M2
 "cudaq_pulse.CompilationError" = { status = "pending", milestone = "M2" }

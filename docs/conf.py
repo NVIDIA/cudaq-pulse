@@ -52,6 +52,8 @@ extensions = [
     "sphinxext.opengraph",
 ]
 
+code_lang_enabled = True
+
 extlinks = {
     "example": ("https://github.com/NVIDIA/cudaq-pulse/blob/main/examples/%s", "examples/%s"),
 }

@@ -5,6 +5,9 @@
 Rust API
 ========
 
+.. meta::
+   :description: Find the CUDA-Q Pulse Rust API reference for recording kernels, compiling and scheduling pulse programs, and calling the versioned C API.
+
 The ``cudaq-pulse`` crate provides Rust access to the CUDA-Q Pulse frontend.
 Its Rust API documentation describes the safe types, functions, and methods
 available in the crate.
