@@ -16303,15 +16303,15 @@ static bool walkPreOrder(mlir::Region &region, Fn &&fn) {
 /// each line in it, outside those blocks, has one timeline
 /// (checkOneAcquisition); whether an op of `region` reads a readout
 /// (readsReadout); whether a tone change outside those blocks may wait
-/// for a value (toneChangeMayWait); and whether one in a loop sets a
-/// frequency or a phase (`retunesLooped`).
+/// for a value (toneChangeMayWait); and, looked for only where `retunesLooped`
+/// comes in true, whether one in a loop sets a frequency or a phase.
 [[gnu::always_inline]] static inline mlir::FailureOr<
     llvm::SmallVector<pulse::ScheduleBlockOp>>
 placeableBlocks(mlir::Region &region, bool &readsOutcomes, bool mayRead,
                 bool &changesWait, bool &permuted, bool &retunesLooped) {
   llvm::SmallVector<pulse::ScheduleBlockOp> blocks;
   changesWait = false;
-  retunesLooped = false;
+  bool lookForRetunes = std::exchange(retunesLooped, false);
   // A function's body reads nothing from outside it (readsReadout).
   bool outside = !mlir::isa<mlir::func::FuncOp>(region.getParentOp());
   readsOutcomes = false;
@@ -16331,7 +16331,8 @@ placeableBlocks(mlir::Region &region, bool &readsOutcomes, bool mayRead,
     if (isToneChange(op)) [[unlikely]] {
       if (!changesWait)
         changesWait = toneChangeMayWait(op);
-      if (!retunesLooped && !mlir::isa<pulse::ShiftPhaseOp>(op))
+      if (lookForRetunes && !retunesLooped &&
+          !mlir::isa<pulse::ShiftPhaseOp>(op))
         retunesLooped = op->getParentOfType<mlir::scf::ForOp>() != nullptr;
     }
     // A loop whose rounds hand its lines on in other places
@@ -17628,7 +17629,8 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
   int64_t latency = readoutLatencyOf(resources, controllers);
   // Whether a round met a tone change in a loop that waits for its value
   // (Scheduler::chosenRetune), or the region has one in a loop that sets a
-  // frequency or a phase: only then can a loop's changes cross
+  // frequency or a phase and pulse-frame-changes asked for loops' first
+  // rounds taken off: only then can a loop's changes cross
   // (pulse::loopsAnswersCross).
   bool retunesChosen = retunesLooped;
   // Rounds the loops whose changes cross wrote out (or copied, peeling or
@@ -18294,8 +18296,15 @@ scheduleRegionOf(mlir::Region &region, mlir::Operation *root,
                  Resources resources, bool isAlap, bool classical,
                  const Timelines &timelines, const pulse::LineGrid &grid,
                  const pulse::Controllers &controllers, bool mayRead) {
+  // A tone change in a kept loop whose first round makes it elsewhere than
+  // the rest, which pulse-frame-changes placed after the schedule passes
+  // ran, asks them to run again (`pulse.first_rounds_wanted`,
+  // FrameChanges.cpp): only then are the loops that hold a retune looked
+  // at for that round (pulse::loopsAnswersCross).
+  mlir::Operation *top = root->getParentOfType<mlir::ModuleOp>();
+  bool firstRoundsWanted = top && top->hasAttr("pulse.first_rounds_wanted");
   bool readsOutcomes = true, changesWait = true, permuted = false,
-       retunesLooped = false;
+       retunesLooped = firstRoundsWanted;
   auto blocks = placeableBlocks(region, readsOutcomes, mayRead, changesWait,
                                 permuted, retunesLooped);
   if (mlir::failed(blocks))
@@ -18304,6 +18313,7 @@ scheduleRegionOf(mlir::Region &region, mlir::Operation *root,
   if (permuted) [[unlikely]] {
     if (mlir::failed(keepLinesInPlace(region)))
       return mlir::failure();
+    retunesLooped = firstRoundsWanted;
     blocks = placeableBlocks(region, readsOutcomes, mayRead, changesWait,
                              permuted, retunesLooped);
     if (mlir::failed(blocks))

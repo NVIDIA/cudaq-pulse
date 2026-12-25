@@ -172,6 +172,12 @@ mlir::FailureOr<bool> standInForCalls(mlir::ModuleOp standing);
 } // namespace pulse
 
 namespace {
+/// The module's ask that the schedule passes run again and take off the
+/// first rounds of the loops whose changes placed here wanted them off
+/// (placeAndMark); read by ScheduleAlap.cpp and the bindings, which run
+/// the passes again once and remove it.
+constexpr llvm::StringLiteral kFirstRoundsWantedAttr =
+    "pulse.first_rounds_wanted";
 
 #if PULSE_COUPLED
 /// Whether `change` changes the drive tone of a qudit that the tone of a
@@ -794,6 +800,9 @@ public:
   void noteCrossings(llvm::SmallVectorImpl<pulse::AnswerCrossing> *into) {
     crossings = into;
   }
+  /// Whether a change was placed in a loop whose first round makes it
+  /// elsewhere than the rest, that round not taken off.
+  bool wantsFirstRounds() const { return firstRoundsWanted; }
   static bool hasChosenValue(mlir::Operation *change) {
     return valueChosen(change);
   }
@@ -803,102 +812,6 @@ public:
   /// The line of each change's tone where it is made, for the changes
   /// carriedPlace finds not placed yet.
   void knowLines(const LinesAtChanges *at) { linesAt = at; }
-
-  /// Whether placing `change`, a change by a value known before the
-  /// program runs, may take the first round off one of its loops
-  /// (carriedPlace): its tone or a line a loop around it carries free
-  /// elsewhere in that loop's first round than in the rest, or not known
-  /// to be free alike there. Its line is one of those the loops carry, or
-  /// one free where the round plays it, which takes no round off. Found
-  /// before any change is placed, from the drives and readouts only, so on
-  /// a placement of its own. The changes of a round share its loops, and
-  /// a run of changes shares where it begins: each is looked at once.
-  bool mayTakeFirstRound(mlir::Operation *change) {
-    auto round = change->getParentOfType<mlir::scf::ForOp>();
-    if (!round)
-      return false;
-    // After a change looked at in its block, with only phase shifts by
-    // values known before the program runs between: given the tone from
-    // where that one is, in the same round, so the same answer.
-    for (mlir::Value tone = change->getOperand(0);;) {
-      mlir::Operation *def = tone.getDefiningOp();
-      if (!def || def->getBlock() != change->getBlock())
-        break;
-      if (auto known = retunesProbed.find(def); known != retunesProbed.end()) {
-        bool may = known->second;
-        retunesProbed[change] = may;
-        return may;
-      }
-      if (!mlir::isa<pulse::ShiftPhaseOp>(def) || valueChosen(def))
-        break;
-      tone = def->getOperand(0);
-    }
-    bool may = mayTakeFirstRoundOf(change, round);
-    retunesProbed[change] = may;
-    return may;
-  }
-
-  /// mayTakeFirstRound, for `change` in `round`, looked at on its own.
-  bool mayTakeFirstRoundOf(mlir::Operation *change, mlir::scf::ForOp round) {
-    llvm::SmallVector<mlir::scf::ForOp, 2> loops =
-        pulse::enclosingLoops(change);
-    // The change is made on a version of its tone's line where the tone
-    // traces to one (LinesAtChanges::lineOfTone): of the lines the loops
-    // carry, only those versions. Else any of them. Traced only where the
-    // loops carry more than one line: the trace walks the tone back
-    // through every change and pulse on it.
-    size_t carried = 0;
-    for (mlir::scf::ForOp loop : loops)
-      for (mlir::BlockArgument argument : loop.getRegionIterArgs())
-        carried += isLine(argument);
-    mlir::Operation *acquired =
-        carried > 1 ? lineTrace(change->getOperand(0)) : nullptr;
-    std::pair<mlir::Operation *, mlir::Operation *> key{round, acquired};
-    if (roundsProbed.try_emplace(key, 0, true).second) {
-      bool alike = true;
-      for (size_t level = 0; alike && level < loops.size(); ++level) {
-        auto [it, first] =
-            linesProbed.try_emplace({loops[level], acquired}, true);
-        if (first) {
-          bool carriedAlike = true;
-          for (mlir::BlockArgument argument : loops[level].getRegionIterArgs())
-            if (isLine(argument) &&
-                (!acquired || lineTrace(argument) == acquired) &&
-                !carriedAlikeProbed(argument, level + 1)) {
-              carriedAlike = false;
-              break;
-            }
-          linesProbed[{loops[level], acquired}] = carriedAlike;
-          alike = carriedAlike;
-        } else {
-          alike = it->second;
-        }
-      }
-      roundsProbed[key] = {loops.size(), alike};
-    }
-    auto [depth, linesAlike] = roundsProbed.find(key)->second;
-    if (!linesAlike)
-      return true;
-    mlir::Value tone = beforeChanges(change->getOperand(0));
-    auto [toneAt, fresh] = tonesProbed.try_emplace({tone, depth}, true);
-    if (fresh) {
-      bool alike = carriedAlikeProbed(tone, depth);
-      tonesProbed[{tone, depth}] = alike;
-      return !alike;
-    }
-    return !toneAt->second;
-  }
-
-  /// Whether `value` is known free alike in every round of the `depth`
-  /// loops around it (carriedFree), from the drives and readouts only.
-  bool carriedAlikeProbed(mlir::Value value, size_t depth) {
-    llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
-    probing = true;
-    probeUnsure = false;
-    bool known = carriedFree(value, depth, peeled).has_value();
-    probing = false;
-    return known && !probeUnsure && peeled.empty();
-  }
 
   /// Places `change`, made where `line` (null if none) is the version of
   /// its tone's line, in the segment `opener` (null in the first) opens.
@@ -3245,8 +3158,6 @@ private:
         loop.getBody()->getTerminator()->getOperand(index), argument);
     if (placing)
       back = handedOn(back, argument);
-    else if (probing && back.getDefiningOp<mlir::scf::ForOp>())
-      probeUnsure = true;
     if (back == argument) {
       first->periods.resize(depth, 0);
       return first;
@@ -3576,8 +3487,16 @@ private:
           return std::nullopt;
       }
     }
-    for (mlir::scf::ForOp loop : peeled)
+    for (mlir::scf::ForOp loop : peeled) {
       crossed(change, loop, /*front=*/1);
+      // Placed here, after the schedule passes, with the loop's first round
+      // not taken off: they are asked to take it off, as they do once a
+      // change asks (pulse::loopsAnswersCross). A loop that states its
+      // period is kept as stated.
+      if (!crossings && tripsOf(loop).value_or(0) > 1 &&
+          !loop->hasAttr("pulse.period_cycles"))
+        firstRoundsWanted = true;
+    }
     return at;
   }
 
@@ -4518,10 +4437,6 @@ private:
         return std::nullopt;
       return timeOf(def, pulse::scheduledDuration(def).value_or(0));
     }
-    if (probing && (isFrameChange(def) || mlir::isa<mlir::scf::IfOp>(def))) {
-      probeUnsure = true;
-      return std::nullopt;
-    }
     if (isFrameChange(def)) {
       // While carriedPlace looks, a change not placed yet in this pass (the
       // one it places, or one after it) holds no time of this pass: one
@@ -4805,26 +4720,10 @@ private:
   llvm::SmallVectorImpl<mlir::Value> *fresh = nullptr;
   /// The change carriedPlace places, while it looks.
   mlir::Operation *placing = nullptr;
-  /// While mayTakeFirstRound looks, before any change is placed: whether
-  /// it met a value a tone change or a branch makes, which only the
-  /// changes placed would time.
-  bool probing = false;
-  bool probeUnsure = false;
-  /// By loop and acquisition (null for every line), whether the lines of
-  /// it the loop carries are free alike in its rounds (mayTakeFirstRound).
-  llvm::DenseMap<std::pair<mlir::Operation *, mlir::Operation *>, bool>
-      linesProbed;
-  /// The loops around each round mayTakeFirstRound looked in, and whether
-  /// the lines they carry are free alike in every round; by round and the
-  /// acquisition of the line looked at (null for every line).
-  llvm::DenseMap<std::pair<mlir::Operation *, mlir::Operation *>,
-                 std::pair<size_t, bool>>
-      roundsProbed;
-  /// Whether each tone, where a run of changes begins, over that many
-  /// loops, is free alike in every round (mayTakeFirstRound).
-  llvm::DenseMap<std::pair<mlir::Value, size_t>, bool> tonesProbed;
-  /// mayTakeFirstRound's answer by change.
-  llvm::DenseMap<mlir::Operation *, bool> retunesProbed;
+  /// Whether a change was placed where a loop's first round would make it
+  /// elsewhere, that loop not reshaped: the schedule passes take that
+  /// round off once asked (wantsFirstRounds).
+  bool firstRoundsWanted = false;
   /// beforeChanges's value by value, and handsOnAlone's answer by loop and
   /// value; found once.
   llvm::DenseMap<mlir::Value, mlir::Value> bare;
@@ -5183,6 +5082,9 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
   bool changed = false;
   // Only a module that declares a classical function has segments.
   std::optional<bool> segments;
+  // Whether a change asks the schedule passes for a loop's first round
+  // taken off (FramePlacement::wantsFirstRounds).
+  bool firstRounds = false;
   for (auto function : module.getOps<mlir::func::FuncOp>()) {
     FramePlacement placement(context, names, outcomes);
 #if PULSE_COUPLED
@@ -5241,6 +5143,8 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
       }
 #endif
     changed |= changes;
+    if constexpr (Place)
+      firstRounds = firstRounds || placement.wantsFirstRounds();
     // Without a frame change, none is pending anywhere.
     if (persistent || !changes)
       continue;
@@ -5275,6 +5179,11 @@ bool placeAndMark(mlir::ModuleOp module, int64_t latency) {
       loop->setAttr(names.carriedIn,
                     mlir::DenseI64ArrayAttr::get(context, ids));
   }
+  // The schedule passes are asked to run again, taking those first rounds
+  // off: whoever runs them reads and removes the ask (the bindings run the
+  // passes again once). A module with a coupling line is not reshaped.
+  if (firstRounds && !pulse::kCoupled) [[unlikely]]
+    module->setAttr(kFirstRoundsWantedAttr, mark);
   return changed;
 }
 
@@ -5399,45 +5308,19 @@ pulse::loopsAnswersCross(mlir::Operation *op, int64_t latency) {
   // Only a loop that holds a tone change made once its value is in, or one
   // that retimes (FramePlacement::carriedPlace), is reshaped
   // (FramePlacement::crossed).
-  // Whether a branch or a change chosen while the program runs is in it
-  // (LinesAtChanges::anyChosen).
-  bool chosen = false, anyChosen = false;
-  // The changes in a loop that set a frequency or a phase, in program
-  // order, for the probe below.
-  llvm::SmallVector<mlir::Operation *> retunes;
-  function.walk([&](mlir::Operation *op) {
-    anyChosen = anyChosen || mlir::isa<mlir::scf::IfOp>(op);
-    if (!isFrameChange(op))
-      return mlir::WalkResult::advance();
-    bool looped = op->getParentOfType<mlir::scf::ForOp>() != nullptr;
-    if (FramePlacement::hasChosenValue(op)) {
-      anyChosen = true;
-      if (looped) {
-        chosen = true;
-        return mlir::WalkResult::interrupt();
-      }
-    }
-    if (looped && !mlir::isa<pulse::ShiftPhaseOp>(op))
-      retunes.push_back(op);
-    return mlir::WalkResult::advance();
-  });
-  if (!chosen && retunes.empty())
+  if (!function
+           .walk([](mlir::Operation *op) {
+             if (isFrameChange(op) && op->getParentOfType<mlir::scf::ForOp>() &&
+                 (!mlir::isa<pulse::ShiftPhaseOp>(op) ||
+                  FramePlacement::hasChosenValue(op)))
+               return mlir::WalkResult::interrupt();
+             return mlir::WalkResult::advance();
+           })
+           .wasInterrupted())
     return loops;
   mlir::MLIRContext *context = module.getContext();
   const Names names(context);
   Outcomes outcomes(module, latency);
-  // Changes by values known before the program runs only: a loop's first
-  // round is taken off only where one's tone or line is free elsewhere in
-  // it than in the rest, which the drives and readouts tell without
-  // placing every change.
-  if (!chosen) {
-    FramePlacement probe(context, names, outcomes);
-    probe.knowChosen(anyChosen);
-    if (llvm::none_of(retunes, [&](mlir::Operation *op) {
-          return probe.mayTakeFirstRound(op);
-        }))
-      return loops;
-  }
   LinesAtChanges lines(function, classical::declaresClassicalCalls(module),
                        &FramePlacement::hasChosenValue);
   FramePlacement placement(context, names, outcomes);

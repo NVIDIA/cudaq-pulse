@@ -2752,11 +2752,26 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
   return module;
 }
 
+/// Run `pm` on `op`; once more where the module asks for the schedule
+/// passes again (`pulse.first_rounds_wanted`, set by pulse-frame-changes
+/// where a kept loop's first round places a tone change elsewhere than the
+/// rest), the ask removed after.
+mlir::LogicalResult runAsAsked(mlir::PassManager &pm, mlir::Operation *op) {
+  if (mlir::failed(pm.run(op)))
+    return mlir::failure();
+  if (!mlir::isa<mlir::ModuleOp>(op) ||
+      !op->hasAttr("pulse.first_rounds_wanted")) [[likely]]
+    return mlir::success();
+  mlir::LogicalResult again = pm.run(op);
+  op->removeAttr("pulse.first_rounds_wanted");
+  return again;
+}
+
 /// Run `pm` on `op`, raising with the collected diagnostics on failure.
 void runPipeline(mlir::PassManager &pm, mlir::Operation *op,
                  const std::string &what) {
   DiagnosticCollector diagnostics(pm.getContext());
-  if (mlir::failed(pm.run(op)))
+  if (mlir::failed(runAsAsked(pm, op)))
     diagnostics.fail(what);
 }
 
@@ -2779,11 +2794,13 @@ bool verifyEverything() {
 
 /// Run `pm` on `op` and, with `verify`, verify `op` once at the end, where
 /// the pass manager would verify all of it after each pass that changed it.
+/// Run as the module asks (runAsAsked).
 void runPipelineVerifyingOnce(mlir::PassManager &pm, mlir::Operation *op,
                               const std::string &what, bool verify = true) {
   DiagnosticCollector diagnostics(pm.getContext());
   pm.enableVerifier(false);
-  if (mlir::failed(pm.run(op)) || (verify && mlir::failed(mlir::verify(op))))
+  if (mlir::failed(runAsAsked(pm, op)) ||
+      (verify && mlir::failed(mlir::verify(op))))
     diagnostics.fail(what);
 }
 
