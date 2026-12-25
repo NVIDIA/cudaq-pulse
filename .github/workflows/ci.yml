@@ -143,6 +143,15 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked --tests
           cargo test --locked --doc
+          cargo test --locked -p cudaq-pulse-examples --examples
+      - name: Record packed opcode coverage
+        working-directory: rust
+        env:
+          CUDAQ_PULSE_REPORT_PACKED_OPCODES: "1"
+        shell: bash
+        run: |
+          cargo test --locked -p cudaq-pulse --test builder -- --nocapture |
+            tee "$RUNNER_TEMP/rust-builder-opcodes.log"
       - name: Install generator prerequisites
         if: runner.os == 'Linux'
         run: |
@@ -155,6 +164,10 @@ jobs:
           uv run --no-sync python ../tools/gen-rust-bindings.py --check
       - name: Write parity summary
         run: uv run --no-sync python tools/check-rust-parity.py --summary >> "$GITHUB_STEP_SUMMARY"
+      - name: Report full Rust parity
+        run: >-
+          uv run --no-sync python tools/check-full-parity.py
+          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Check documentation snippet outputs
         run: uv run --no-sync python tools/docs-rust.py --check --report >> "$GITHUB_STEP_SUMMARY"
 
@@ -1024,7 +1037,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence]
+    needs: [changes, lint, rust, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, native-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1039,12 +1052,16 @@ jobs:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: python3 tools/ci-ok.py summary
 
-  export-v2-equivalence:
-    name: export-v2-equivalence
+  native-equivalence:
+    name: native-equivalence (${{ matrix.surface }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        surface: [export-v2]
     env:
       PYTHONPATH: ${{ github.workspace }}/build/dev/python
       OMP_NUM_THREADS: "1"
@@ -1068,10 +1085,12 @@ jobs:
           uv run --no-sync cmake --preset dev
           uv run --no-sync cmake --build --preset dev
       - name: Compare every CPU test export and the packed parity corpus
+        if: matrix.surface == 'export-v2'
         run: >-
           uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=compare
           -m 'not gpu' --level 3 -n 2 --dist worksteal tests -q
       - name: Compare documentation and example script exports
+        if: matrix.surface == 'export-v2'
         run: uv run --no-sync python -m tests.export_v2.scripts compare
 
   # A source build with GPU support and the GPU tests (gpu-tests.yml), in the

@@ -221,7 +221,7 @@ _CI = {
     "old-compilers": "native == 'true'",
     "test-docs": "docs == 'true'",
     "rust": "rust == 'true'",
-    "export-v2-equivalence": "docs == 'true'",
+    "native-equivalence": "docs == 'true'",
 }
 
 
@@ -429,7 +429,7 @@ _ALL = (
     "test-free-threaded",
     "old-compilers",
     "rust",
-    "export-v2-equivalence",
+    "native-equivalence",
 )
 
 
@@ -449,10 +449,10 @@ _PYTHON_JOBS = (
     "perf-gate-base",
     "build-free-threaded",
     "test-free-threaded",
-    "export-v2-equivalence",
+    "native-equivalence",
 )
 _NATIVE_JOBS = (*_PYTHON_JOBS, "old-compilers", "rust")
-_DOCS_JOBS = ("changes", "lint", "test-docs", "export-v2-equivalence")
+_DOCS_JOBS = ("changes", "lint", "test-docs", "native-equivalence")
 
 
 @pytest.mark.parametrize(

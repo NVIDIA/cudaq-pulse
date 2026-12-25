@@ -26,6 +26,9 @@ def summarize(
     symbols = read(root / "rust/PARITY.toml")["symbols"]
     approvals = read(root / "rust/WAIVERS_APPROVED.toml")["approved"]
     kinds = Counter(row["status"] for row in symbols.values())
+    option_statuses = Counter(
+        option["status"] for row in symbols.values() for option in row.get("options", {}).values()
+    )
     waived = [name for name, row in symbols.items() if row["status"] == "waived"]
     approved = sum(
         not checker["check_language_waiver"](name, symbols[name], approvals) for name in waived
@@ -57,8 +60,14 @@ def summarize(
     )
     examples = root / "examples"
     python_examples = sorted(examples.rglob("*.py"))
+    targets = read(examples / "rust/Cargo.toml").get("example", [])
+    ci_examples = {
+        target["path"]
+        for target in targets
+        if target.get("test") and (examples / "rust" / target["path"]).is_file()
+    }
     path_twins = sum(
-        (examples / "rust" / path.relative_to(examples).with_suffix(".rs")).is_file()
+        path.relative_to(examples).with_suffix(".rs").as_posix() in ci_examples
         for path in python_examples
     )
     display = sum(symbols.get(name, {}).get("display") == "done" for name in inventory["repr"])
@@ -70,12 +79,17 @@ def summarize(
         for name in inventory["options"]
         for callable_name, _, option in [name.rpartition(".")]
     )
+    missing_display = sum("display" not in symbols.get(name, {}) for name in inventory["repr"])
     return [
-        ("E1", f"{kinds['pending']} pending symbol entries, {approved_status}"),
+        (
+            "E1",
+            f"{kinds['pending']} pending symbol entries, "
+            f"{option_statuses['pending']} pending keyword options, {approved_status}",
+        ),
         (
             "E2",
             f"{len(known_api - symbols.keys())} missing API rows, "
-            f"{missing_options} missing options",
+            f"{missing_options} missing options, {missing_display} missing Display statuses",
         ),
         ("E3", f"{keys['refused']} of {sum(keys.values())} system-reader keys refused"),
         (
@@ -94,7 +108,7 @@ def summarize(
             "E8",
             f"{blocks['done']}/{sum(blocks.values())} paired code blocks, "
             f"{blocks['pending']} pending, {blocks['missing']} missing, {blocks['waived']} waived, "
-            f"{path_twins}/{len(python_examples)} examples with matching Rust source paths",
+            f"{path_twins}/{len(python_examples)} Python examples with matching Rust test targets",
         ),
         ("E9", "Python instruction-count gate requires hosted CI evidence for this revision"),
         ("E10", "Stable ABI 1.0 comparison requires built-library and release lock evidence"),

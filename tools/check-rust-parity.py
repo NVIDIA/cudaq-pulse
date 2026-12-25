@@ -254,6 +254,42 @@ def keyword_options(callable_node: ast.stmt) -> set[str]:
     }
 
 
+def dataclass_settings(cls: ast.ClassDef) -> dict[str, ast.expr] | None:
+    for decorator in cls.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if ast.unparse(target).rsplit(".", 1)[-1] == "dataclass":
+            return (
+                {option.arg: option.value for option in decorator.keywords if option.arg}
+                if isinstance(decorator, ast.Call)
+                else {}
+            )
+    return None
+
+
+def disabled_setting(settings: dict[str, ast.expr], name: str) -> bool:
+    value = settings.get(name)
+    return isinstance(value, ast.Constant) and value.value is False
+
+
+def dataclass_keyword_options(members: dict[str, ast.stmt]) -> set[str]:
+    options = set()
+    for name, member in members.items():
+        if not isinstance(member, ast.AnnAssign):
+            continue
+        annotation = member.annotation
+        if isinstance(annotation, ast.Subscript):
+            annotation = annotation.value
+        if ast.unparse(annotation).rsplit(".", 1)[-1] in {"ClassVar", "KW_ONLY"}:
+            continue
+        value = member.value
+        if isinstance(value, ast.Call) and ast.unparse(value.func).rsplit(".", 1)[-1] == "field":
+            settings = {option.arg: option.value for option in value.keywords if option.arg}
+            if disabled_setting(settings, "init"):
+                continue
+        options.add(name)
+    return options
+
+
 def strict_inventory(root: Path, public: set[str]) -> dict[str, set[str]]:
     definitions, aliases = source_index(root)
     inventory = {key: set() for key in ("members", "options", "errors", "repr")}
@@ -268,10 +304,27 @@ def strict_inventory(root: Path, public: set[str]) -> dict[str, set[str]]:
         definition = definitions.get(canonical)
         if isinstance(definition, ast.ClassDef):
             members = class_members(canonical, definitions, aliases, set())
-            if any(key in {"__repr__", "__str__"} or key.startswith("_repr_") for key in members):
+            dataclass = dataclass_settings(definition)
+            explicit_repr = any(
+                key in {"__repr__", "__str__"} or key.startswith("_repr_") for key in members
+            )
+            if explicit_repr or (dataclass is not None and not disabled_setting(dataclass, "repr")):
                 inventory["repr"].add(name)
-            if constructor := members.get("__init__"):
-                inventory["options"].update(f"{name}.{key}" for key in keyword_options(constructor))
+            own_constructor = any(
+                isinstance(member, _FUNCTION) and member.name == "__init__"
+                for member in conditional_statements(definition.body)
+            )
+            if (
+                dataclass is not None
+                and not own_constructor
+                and not disabled_setting(dataclass, "init")
+            ):
+                constructor_options = dataclass_keyword_options(members)
+            elif constructor := members.get("__init__"):
+                constructor_options = keyword_options(constructor)
+            else:
+                constructor_options = set()
+            inventory["options"].update(f"{name}.{key}" for key in constructor_options)
             for key, member in members.items():
                 if not key.startswith("_"):
                     qualified = f"{name}.{key}"

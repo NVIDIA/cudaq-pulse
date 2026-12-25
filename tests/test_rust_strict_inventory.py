@@ -54,3 +54,25 @@ def test_language_waiver_requires_a_compiled_rust_alternative():
     entry["alternative"] = "cudaq_pulse::builder::Kernel"
     assert tools["check_language_waiver"](name, entry, approvals) == []
     assert "pub use cudaq_pulse::builder::Kernel" in tools["render_rust_symbols"]({name: entry})
+
+
+def test_strict_inventory_records_generated_dataclass_api(tmp_path):
+    tools = checker()
+    package = tmp_path / tools["PACKAGE"]
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(
+        "from dataclasses import dataclass, field\n"
+        "from typing import ClassVar\n"
+        "@dataclass(kw_only=True)\n"
+        "class Options:\n"
+        "    shots: int = 5\n"
+        "    cache: int = field(init=False, default=0)\n"
+        "    version: ClassVar[int] = 2\n"
+        "@dataclass(repr=False)\n"
+        "class Result:\n"
+        "    value: float\n"
+        "    def __init__(self, value, /): ...\n"
+    )
+    inventory = tools["strict_inventory"](tmp_path, {"cudaq_pulse.Options", "cudaq_pulse.Result"})
+    assert inventory["options"] == {"cudaq_pulse.Options.shots"}
+    assert inventory["repr"] == {"cudaq_pulse.Options"}
