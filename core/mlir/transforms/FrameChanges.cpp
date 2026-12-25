@@ -817,6 +817,29 @@ public:
     auto round = change->getParentOfType<mlir::scf::ForOp>();
     if (!round)
       return false;
+    // After a change looked at in its block, with only phase shifts by
+    // values known before the program runs between: given the tone from
+    // where that one is, in the same round, so the same answer.
+    for (mlir::Value tone = change->getOperand(0);;) {
+      mlir::Operation *def = tone.getDefiningOp();
+      if (!def || def->getBlock() != change->getBlock())
+        break;
+      if (auto known = retunesProbed.find(def); known != retunesProbed.end()) {
+        bool may = known->second;
+        retunesProbed[change] = may;
+        return may;
+      }
+      if (!mlir::isa<pulse::ShiftPhaseOp>(def) || valueChosen(def))
+        break;
+      tone = def->getOperand(0);
+    }
+    bool may = mayTakeFirstRoundOf(change, round);
+    retunesProbed[change] = may;
+    return may;
+  }
+
+  /// mayTakeFirstRound, for `change` in `round`, looked at on its own.
+  bool mayTakeFirstRoundOf(mlir::Operation *change, mlir::scf::ForOp round) {
     if (roundsProbed.try_emplace(round, 0, true).second) {
       llvm::SmallVector<mlir::scf::ForOp, 2> loops =
           pulse::enclosingLoops(change);
@@ -882,23 +905,26 @@ public:
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
     if (depth && !opensRounds && !outcomes.delayed() && retimes(change) &&
-        (!chosenHere(change) || inArmOnly(change)) &&
-        (!time || unknownBefore(change) || (line && !freeAt(line)))) {
+        (!chosenHere(change) || inArmOnly(change))) {
       // Right after a change placed so, with the same line, and the changes
       // between made with it: made with it too, as carriedPlace would find.
+      // Its tone is handed on from where that one's is, through changes
+      // that take no time, so it is placed so too; found first, as it is
+      // the cheaper to find.
       if (std::optional<Time> with = withCarried(change, line)) {
         finish(change, std::move(*with), nullptr, opener, depth);
         pulledTo.insert(change);
         carriedLines[change] = line;
         return;
       }
-      if (std::optional<Time> carried = carriedPlace(change, line, depth)) {
-        finish(change, std::move(*carried), nullptr, opener, depth);
-        pullBack(change);
-        if (!chosenHere(change))
-          carriedLines[change] = line;
-        return;
-      }
+      if (!time || unknownBefore(change) || (line && !freeAt(line)))
+        if (std::optional<Time> carried = carriedPlace(change, line, depth)) {
+          finish(change, std::move(*carried), nullptr, opener, depth);
+          pullBack(change);
+          if (!chosenHere(change))
+            carriedLines[change] = line;
+          return;
+        }
     }
     if (time) {
       source = sourceOf(change->getOperand(0));
@@ -930,7 +956,7 @@ public:
       bool chosen = known.has_value();
       if (chosen)
         for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
-          trips.push_back(pulse::constantTripCount(loop));
+          trips.push_back(tripsOf(loop));
       if (chosen && line && !reached)
         if ((reached = carriedBound(change, *known, line, depth, trips)))
           by = sourceOf(line);
@@ -1010,7 +1036,7 @@ public:
           // Compared over the iterations the loops make, as above.
           llvm::SmallVector<std::optional<int64_t>, 2> trips;
           for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
-            trips.push_back(pulse::constantTripCount(loop));
+            trips.push_back(tripsOf(loop));
           if (!reached)
             reached = carriedBound(change, *known, line, depth, trips);
           if (!reached || notBeforeIn(*known, *reached, trips))
@@ -1039,7 +1065,7 @@ public:
           afterValue = true;
           llvm::SmallVector<std::optional<int64_t>, 2> trips;
           for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
-            trips.push_back(pulse::constantTripCount(loop));
+            trips.push_back(tripsOf(loop));
           std::optional<Time> reached = freeAt(line);
           if (reached)
             reached->periods.resize(depth, 0);
@@ -3213,7 +3239,7 @@ private:
     if (first->base != after->base ||
         !std::equal(first->periods.begin(), first->periods.begin() + level,
                     after->periods.begin())) {
-      std::optional<int64_t> trips = pulse::constantTripCount(loop);
+      std::optional<int64_t> trips = tripsOf(loop);
       if (!trips)
         return std::nullopt;
       if (*trips <= 1) {
@@ -3421,7 +3447,7 @@ private:
       if (!alike && !loops.trips) {
         loops.trips.emplace();
         for (mlir::scf::ForOp loop : loops.loops)
-          loops.trips->push_back(pulse::constantTripCount(loop));
+          loops.trips->push_back(tripsOf(loop));
       }
       bool earlier =
           alike ? with.base < was.base : !notBeforeIn(with, was, *loops.trips);
@@ -3500,7 +3526,7 @@ private:
     // comes after each of its rounds.
     llvm::SmallVector<std::optional<int64_t>, 2> trips;
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
-      trips.push_back(pulse::constantTripCount(loop));
+      trips.push_back(tripsOf(loop));
     if (trips.size() != depth)
       return std::nullopt;
     std::optional<Time> next = nextPulse(change->getResult(0), depth);
@@ -3792,7 +3818,7 @@ private:
     size_t depth = pulse::enclosingLoops(change).size();
     llvm::SmallVector<std::optional<int64_t>, 2> trips;
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
-      trips.push_back(pulse::constantTripCount(loop));
+      trips.push_back(tripsOf(loop));
     std::optional<Time> at;
     // Whether a tone or line is followed through its loop's rounds, or the
     // change is met again, and the times found repeat with other periods in
@@ -4396,9 +4422,18 @@ private:
     return loop && !passesThrough(loop, argument.getArgNumber() - 1);
   }
 
+  /// pulse::constantTripCount(`loop`), found once a loop: placing changes
+  /// moves no loop's bounds, and freeAt and the searches for where the
+  /// rounds written out make a change ask it again and again.
+  std::optional<int64_t> tripsOf(mlir::scf::ForOp loop) {
+    auto [it, inserted] = tripCounts.try_emplace(loop, std::nullopt);
+    if (inserted)
+      it->second = pulse::constantTripCount(loop);
+    return it->second;
+  }
+
   /// The values findFree(`tone`) asks freeAt for.
-  static void readsOf(mlir::Value tone,
-                      llvm::SmallVectorImpl<mlir::Value> &reads) {
+  void readsOf(mlir::Value tone, llvm::SmallVectorImpl<mlir::Value> &reads) {
     if (auto argument = mlir::dyn_cast<mlir::BlockArgument>(tone)) {
       auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
           argument.getOwner()->getParentOp());
@@ -4412,8 +4447,7 @@ private:
     mlir::Operation *def = tone.getDefiningOp();
     unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
-      if (pulse::constantTripCount(loop).value_or(0) == 0 ||
-          passesThrough(loop, index))
+      if (tripsOf(loop).value_or(0) == 0 || passesThrough(loop, index))
         reads.push_back(loop.getInitArgs()[index]);
       else
         reads.push_back(loop.getBody()->getTerminator()->getOperand(index));
@@ -4500,7 +4534,7 @@ private:
     unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
     size_t depth = pulse::enclosingLoops(def).size();
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
-      int64_t trips = pulse::constantTripCount(loop).value_or(0);
+      int64_t trips = tripsOf(loop).value_or(0);
       std::optional<Time> time;
       if (trips == 0 || passesThrough(loop, index)) {
         time = freeAt(loop.getInitArgs()[index]);
@@ -4650,7 +4684,7 @@ private:
             return std::nullopt;
           if (trips.empty())
             for (mlir::scf::ForOp loop : pulse::enclosingLoops(def))
-              trips.push_back(pulse::constantTripCount(loop));
+              trips.push_back(tripsOf(loop));
           if (trips.size() != depth)
             return std::nullopt;
           if (notBeforeIn(*time, *latest, trips))
@@ -4762,6 +4796,8 @@ private:
   /// Whether each tone, where a run of changes begins, over that many
   /// loops, is free alike in every round (mayTakeFirstRound).
   llvm::DenseMap<std::pair<mlir::Value, size_t>, bool> tonesProbed;
+  /// mayTakeFirstRound's answer by change.
+  llvm::DenseMap<mlir::Operation *, bool> retunesProbed;
   /// beforeChanges's value by value, and handsOnAlone's answer by loop and
   /// value; found once.
   llvm::DenseMap<mlir::Value, mlir::Value> bare;
@@ -4777,6 +4813,8 @@ private:
     std::optional<llvm::SmallVector<std::optional<int64_t>, 2>> trips;
   };
   llvm::DenseMap<mlir::Block *, AroundBlock> pullAround;
+  /// tripsOf's answer by loop.
+  llvm::DenseMap<mlir::Operation *, std::optional<int64_t>> tripCounts;
   /// The changes whose value is not chosen placed where carriedPlace
   /// finds, by the line each was placed with.
   llvm::DenseMap<mlir::Operation *, mlir::Value> carriedLines;
