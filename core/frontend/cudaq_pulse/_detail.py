@@ -381,16 +381,16 @@ class _Ways:
         self.first: dict[int, int] = {}
         self.states: dict[int, list[dict[int, tuple[Any, ...]]]] = {}
         # Per (loop number, tone): its loops and its value on each way out.
-        self.known: dict[tuple[int, int], tuple[tuple[int, ...], dict[_Way, _Tone]]] = {}
+        self.known: dict[tuple[int, int], tuple[tuple[int, ...], dict[_Way, _Tone]] | None] = {}
 
     def loop(self, number: int, first: int, leaves: list[int]) -> None:
         records = [self.found[index] for index in leaves]
-        listed = [record.get("tones") for record in records]
+        listed: list[Any] = [record.get("tones") for record in records]
         listed.append(records[-1].get("ran_out_tones"))
         if any(tones is None for tones in listed):
             return
         self.first[number] = first
-        self.states[number] = [{tone[0]: tone[1:] for tone in tones} for tones in listed]
+        self.states[number] = [{tone[0]: tuple(tone[1:]) for tone in tones} for tones in listed]
 
     def before(self, number: int) -> int | None:
         """The latest loop up to *number* whose tones the walk listed: the
@@ -405,16 +405,17 @@ class _Ways:
         key = (number, tone)
         if key in self.known:
             return self.known[key]
+        nothing: tuple[tuple[int, ...], dict[_Way, _Tone]] = ((), {(): (None, None)})
         states = self.states[number]
         present = [tone in state for state in states]
         result: tuple[tuple[int, ...], dict[_Way, _Tone]] | None
         if not any(present):
-            result = ((), {(): (None, None)})
+            result = nothing
         elif not all(present):
             result = None
         else:
             earlier = self.before(number - 1)
-            before = ((), {(): (None, None)}) if earlier is None else self.tone(earlier, tone)
+            before = nothing if earlier is None else self.tone(earlier, tone)
             if before is None:
                 result = None
             else:
