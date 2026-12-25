@@ -8,10 +8,15 @@
 #include "SimulationOptions.h"
 #include "Status.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
+#include "cudaq-pulse/Runtime/WaveformCallback.h"
 #include "mlir/IR/BuiltinOps.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <map>
+#include <numbers>
 #include <span>
 
 using namespace cudaq_pulse;
@@ -121,6 +126,118 @@ void applyExchangeCouplings(mlir::ModuleOp program,
                    mlir::DenseI64ArrayAttr::get(context, pairs));
   program->setAttr("pulse.coupling_strength_hz",
                    mlir::DenseF64ArrayAttr::get(context, strengths));
+}
+
+using TuningPoint = cqp_flux_tuning_point;
+using TuningPoints = std::span<const TuningPoint>;
+using Tunings = std::map<int64_t, TuningPoints>;
+
+TuningPoint calibrated(TuningPoints points, double amplitude) {
+  if (!std::isfinite(amplitude) || amplitude < points.front().amplitude ||
+      amplitude > points.back().amplitude)
+    throw InvalidValue("flux pulse amplitude is outside its calibrated range");
+  auto hi =
+      std::ranges::lower_bound(points, amplitude, {}, &TuningPoint::amplitude);
+  if (hi->amplitude == amplitude)
+    return *hi;
+  const auto &lo = *std::prev(hi);
+  const double width = hi->amplitude - lo.amplitude;
+  // Evaluate the ratio at half scale if opposite-sign endpoints overflow.
+  const double fraction = std::isfinite(width)
+                              ? (amplitude - lo.amplitude) / width
+                              : (0.5 * amplitude - 0.5 * lo.amplitude) /
+                                    (0.5 * hi->amplitude - 0.5 * lo.amplitude);
+  return {amplitude, std::lerp(lo.frequency_hz, hi->frequency_hz, fraction),
+          std::lerp(lo.anharmonicity_hz, hi->anharmonicity_hz, fraction)};
+}
+
+Tunings fluxTunings(const cqp_cpu_program_options &options) {
+  Tunings tunings;
+  if (!capi::hasFluxTunings(options))
+    return tunings;
+  for (const auto &table :
+       input(options.flux_tunings, options.flux_tuning_count)) {
+    if (table.size != sizeof(table))
+      throw capi::AbiError("unsupported flux tuning input layout");
+    if (table.carrier < 0)
+      throw InvalidValue("a flux tuning needs a valid physical carrier");
+    auto points = input(table.points, table.point_count);
+    if (points.empty() || points.front().amplitude > 0.0 ||
+        points.back().amplitude < 0.0)
+      throw InvalidValue("a flux tuning must cover zero amplitude");
+    double previous = -std::numeric_limits<double>::infinity();
+    for (const auto &point : points) {
+      if (!std::isfinite(point.amplitude) || point.amplitude <= previous ||
+          !std::isfinite(point.frequency_hz) ||
+          !std::isfinite(point.anharmonicity_hz))
+        throw InvalidValue(
+            "flux tuning samples must be finite with increasing amplitudes");
+      previous = point.amplitude;
+    }
+    if (!tunings.try_emplace(table.carrier, points).second)
+      throw InvalidValue("a carrier may have only one flux tuning");
+  }
+  return tunings;
+}
+
+void resolveFluxTunings(simulation::OperatorProgram &program,
+                        const Tunings &tunings, double clockGHz,
+                        bool chooseSteps) {
+  // PulseToQOp emits the sampled waveform header followed by the observable,
+  // sign, carrier count, carrier IDs, and the original envelope samples.
+  constexpr int32_t sampled = 7;
+  constexpr int32_t unmapped = sampled | kDerivativeFlag;
+  constexpr size_t h = kWaveformHeader;
+  constexpr double radians = 2.0 * std::numbers::pi * 1e-9;
+  double fastest = 0.0;
+  bool mapped = false;
+  for (auto &[real, imaginary, kind, parameters, factors] :
+       std::get<1>(program)) {
+    if (kind != unmapped) {
+      if (kind && kind != kSumKind && parameters.size() >= h)
+        fastest = std::max(fastest, std::abs(parameters[9]));
+      continue;
+    }
+    if (parameters.size() < h + 4 || parameters[h + 2] != 1.0 ||
+        (parameters[h] != 0.0 && parameters[h] != 1.0))
+      throw Unsupported(
+          "sampled flux tuning requires a single carrier driven at baseband");
+    const auto carrier = static_cast<int64_t>(parameters[h + 3]);
+    const auto table = tunings.find(carrier);
+    if (table == tunings.end())
+      throw InvalidValue("no flux tuning for physical carrier " +
+                         std::to_string(carrier));
+    const auto points = table->second;
+    const auto idle = calibrated(points, 0.0);
+    const bool frequency = parameters[h] == 0.0;
+    const double sign = parameters[h + 1];
+    for (size_t i = h + 4; i < parameters.size(); ++i) {
+      const auto point = calibrated(points, parameters[i]);
+      // A sampled waveform returns half of its coefficient. The
+      // anharmonicity operator already includes the compensating factor.
+      const double coefficient =
+          sign * radians *
+          (frequency ? 2.0 * (point.frequency_hz - idle.frequency_hz)
+                     : point.anharmonicity_hz - idle.anharmonicity_hz);
+      parameters[i - 4] = coefficient;
+      fastest = std::max(fastest, std::abs(coefficient));
+    }
+    parameters.resize(parameters.size() - 4);
+    kind = sampled;
+    mapped = true;
+  }
+  if (mapped && chooseSteps) {
+    // Resolve the fast phase of a flux shift with steps that subdivide
+    // scheduled cycles. Use at most 0.05 radians per step.
+    const double perCycle =
+        std::max(1.0, std::ceil(fastest / (0.05 * clockGHz)));
+    const double cycles =
+        (std::get<4>(program) - std::get<3>(program)) * clockGHz;
+    const double steps = std::max(1.0, std::round(cycles * perCycle));
+    if (!(steps <= 20'000'000.0))
+      throw InvalidValue("flux tuning requires more than 20000000 CPU steps");
+    std::get<5>(program) = static_cast<int64_t>(steps);
+  }
 }
 
 } // namespace
@@ -234,13 +351,21 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
          input(options->initial_density.data, options->initial_density.size))
       initial.emplace_back(real, imaginary);
 
+    const auto tunings = fluxTunings(*options);
     const auto program = [&] {
       std::lock_guard guard(module->mutex);
       auto lowered =
           mlir::OwningOpRef<mlir::ModuleOp>(module->decoded.module->clone());
       capi::applySimulationOptions(*lowered, *options);
-      return simulation::programAt(
+      if (!tunings.empty())
+        (*lowered)->setAttr("pulse.simulate_coupling_lines",
+                            mlir::BoolAttr::get(lowered->getContext(), true));
+      auto program = simulation::programAt(
           simulation::lowerOperatorProgram(*lowered, true), {});
+      if (!tunings.empty())
+        resolveFluxTunings(program, tunings, pulse::clockGHz(*lowered),
+                           !options->step_count);
+      return program;
     }();
     const size_t n = simulation::cpuDimension(program);
     if (result_count < n * n)

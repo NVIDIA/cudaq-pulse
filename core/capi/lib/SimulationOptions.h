@@ -15,6 +15,13 @@ namespace cudaq_pulse::capi {
 inline constexpr size_t simulationOptionsRequiredSize =
     offsetof(cqp_cpu_program_options, thermal_populations);
 
+inline bool hasFluxTunings(const cqp_cpu_program_options &options) {
+  constexpr auto fluxSize =
+      offsetof(cqp_cpu_program_options, flux_tuning_count) +
+      sizeof(options.flux_tuning_count);
+  return options.size >= fluxSize && options.flux_tuning_count;
+}
+
 void applySimulationOptions(mlir::ModuleOp module,
                             const cqp_cpu_program_options &options);
 

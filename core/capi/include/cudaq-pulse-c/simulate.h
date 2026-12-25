@@ -100,6 +100,21 @@ typedef struct {
 } cqp_exchange_coupling;
 
 typedef struct {
+  double amplitude;
+  double frequency_hz;
+  double anharmonicity_hz;
+} cqp_flux_tuning_point;
+
+typedef struct {
+  size_t size;
+  int64_t carrier;
+  /* Strictly increasing finite amplitude samples spanning zero and every
+   * played amplitude. Values are linearly interpolated and referred to zero. */
+  const cqp_flux_tuning_point *points;
+  size_t point_count;
+} cqp_flux_tuning;
+
+typedef struct {
   size_t size;
   uint32_t version;
   /* Physical carrier order. Omit to use the program's own modes. */
@@ -135,6 +150,10 @@ typedef struct {
   /* Optional simulation frame frequencies indexed by physical carrier.
    * Drive tones keep their frequencies from compilation. */
   cqp_span_f64 qudit_frequency_hz;
+  /* Optional CPU tuning for individual carriers driven at baseband on their
+   * coupling lines. Each carrier with a flux pulse needs its own table. */
+  const cqp_flux_tuning *flux_tunings;
+  size_t flux_tuning_count;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.

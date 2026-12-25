@@ -145,6 +145,8 @@ cqp_status cqp_module_simulate_gpu(cqp_gpu_runtime runtime, cqp_module module,
     if (options->size < capi::simulationOptionsRequiredSize ||
         options->version != CQP_CPU_SIMULATION_VERSION)
       throw capi::AbiError("unsupported GPU program simulation input layout");
+    if (capi::hasFluxTunings(*options))
+      throw Unsupported("GPU simulation does not support sampled flux tuning");
     runtime->checkProcess();
     auto copy = [&] {
       std::lock_guard guard(module->mutex);

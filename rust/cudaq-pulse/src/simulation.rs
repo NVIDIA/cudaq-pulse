@@ -122,6 +122,26 @@ pub struct CollapseOperator<'a> {
     pub entries: &'a [CollapseEntry],
 }
 
+/// A calibration sample of a qudit's flux-tuned frequency and anharmonicity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FluxTuningPoint {
+    /// Flux drive amplitude, in the units of its coupling line.
+    pub amplitude: f64,
+    pub frequency_hz: f64,
+    pub anharmonicity_hz: f64,
+}
+
+/// Sampled tuning for a single physical carrier driven at baseband on its
+/// coupling line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SampledFluxTuning<'a> {
+    pub carrier: i64,
+    /// Strictly increasing amplitude samples covering zero and every played
+    /// amplitude. The simulator interpolates between samples and subtracts the
+    /// frequency and anharmonicity at zero flux.
+    pub points: &'a [FluxTuningPoint],
+}
+
 /// Options for evolving one concrete, scheduled Pulse interval on the CPU.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuProgramOptions<'a> {
@@ -157,6 +177,8 @@ pub struct CpuProgramOptions<'a> {
     /// Simulation frame frequencies in Hz, indexed by physical carrier.
     /// Drive tones retain their compiled frequencies.
     pub qudit_frequency_hz: &'a [f64],
+    /// Optional sampled tuning for each carrier with a baseband flux pulse.
+    pub flux_tunings: &'a [SampledFluxTuning<'a>],
 }
 
 /// The propagated density matrix in row-major order.
@@ -323,6 +345,32 @@ pub(crate) fn with_program_options<T>(
             strength_hz: coupling.strength_hz.unwrap_or(f64::NAN),
         })
         .collect();
+    let flux_points: Vec<Vec<_>> = options
+        .flux_tunings
+        .iter()
+        .map(|tuning| {
+            tuning
+                .points
+                .iter()
+                .map(|point| sys::cqp_flux_tuning_point {
+                    amplitude: point.amplitude,
+                    frequency_hz: point.frequency_hz,
+                    anharmonicity_hz: point.anharmonicity_hz,
+                })
+                .collect()
+        })
+        .collect();
+    let flux_tunings: Vec<_> = options
+        .flux_tunings
+        .iter()
+        .zip(&flux_points)
+        .map(|(tuning, points)| sys::cqp_flux_tuning {
+            size: mem::size_of::<sys::cqp_flux_tuning>(),
+            carrier: tuning.carrier,
+            points: points.as_ptr(),
+            point_count: points.len(),
+        })
+        .collect();
     let inputs = sys::cqp_cpu_program_options {
         size: mem::size_of::<sys::cqp_cpu_program_options>(),
         version: sys::CQP_CPU_SIMULATION_VERSION,
@@ -345,6 +393,8 @@ pub(crate) fn with_program_options<T>(
         exchange_couplings: exchange_couplings.as_ptr(),
         exchange_coupling_count: exchange_couplings.len(),
         qudit_frequency_hz: floats(options.qudit_frequency_hz),
+        flux_tunings: flux_tunings.as_ptr(),
+        flux_tuning_count: flux_tunings.len(),
     };
     call(&inputs)
 }
