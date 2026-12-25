@@ -561,3 +561,108 @@ def test_a_tone_fetched_in_the_rounds_is_named_in_the_refusal():
     with pytest.raises(pulse.CompilationError, match="so it must stay one loop") as e:
         pulse.compile(second_tone_in_the_rounds, quantum_system=QS).lower(Q0, 3)
     assert "fetch a tone before the loop" in str(e.value)
+
+
+@pulse.kernel
+def between_two_loops(a, b, tries: int):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    flip = d0.get_calibration(pulse.gates.X)
+    ro = r0.get_calibration(pulse.gates.READOUT)
+    half = d1.get_calibration(pulse.gates.X90)
+    drive(d1, half)
+    drive(d0, flip)
+    sync(d0, r0)
+    for _ in range(tries):
+        m = readout(r0, ro)
+        sync(d0, r0)
+        if not m:
+            break
+        drive(d0, flip)
+        sync(d0, r0)
+    drive(d1, half)
+    drive(d0, flip)
+    drive(d0, flip)
+    sync(d0, r0)
+    for _ in range(tries):
+        m = readout(r0, ro)
+        sync(d0, r0)
+        if not m:
+            break
+        drive(d0, flip)
+        sync(d0, r0)
+
+
+# Each loop left in round `k` of `n` (`n`: run out), its rounds written out.
+# What follows a loop that may be left waits for the leave on every line,
+# and what comes before it ends by its first leave point: a sync of every
+# line there.
+@pulse.kernel(unroll_threshold=100_000)
+def between_two_loops_written(a, b, n: int, k1: int, k2: int):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    flip = d0.get_calibration(pulse.gates.X)
+    ro = r0.get_calibration(pulse.gates.READOUT)
+    half = d1.get_calibration(pulse.gates.X90)
+    drive(d1, half)
+    drive(d0, flip)
+    sync(d0, r0)
+    for i in range(min(k1 + 1, n)):
+        readout(r0, ro)
+        sync(d0, r0)
+        if i == 0:
+            sync(d0, r0, d1)
+        if i < k1:
+            drive(d0, flip)
+            sync(d0, r0)
+    sync(d0, r0, d1)
+    drive(d1, half)
+    drive(d0, flip)
+    drive(d0, flip)
+    sync(d0, r0)
+    for i in range(min(k2 + 1, n)):
+        readout(r0, ro)
+        sync(d0, r0)
+        if i == 0:
+            sync(d0, r0, d1)
+        if i < k2:
+            drive(d0, flip)
+            sync(d0, r0)
+    sync(d0, r0, d1)
+
+
+def _moved(groups, ks, n):
+    return sum(
+        group[0].ran_out_cycles if k == n else k * group[0].round_cycles
+        for group, k in zip(groups, ks, strict=False)
+    )
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_what_is_between_two_left_loops_waits_for_the_first_and_ends_in_the_program(schedule):
+    n = 2
+    q1 = QS.qudits[1]
+    program = pulse.compile(between_two_loops, quantum_system=QS, schedule=schedule)
+    kept = program.lower(Q0, q1, n)
+    events = kept.detail().events
+    leaves = [event for event in events if isinstance(event, Leave)]
+    groups = [leaves[:n], leaves[n:]]
+    outside = [e for e in events if isinstance(e, Pulse) and not e.iteration]
+    d1_line = outside[0].line
+    # The drive on q1 between the loops.
+    (between,) = [e for e in outside[2:] if e.line == d1_line]
+    assert between.start_cycles >= groups[0][0].start_cycles
+    longest = 0
+    for ks in ((k1, k2) for k1 in range(n + 1) for k2 in range(n + 1)):
+        compiled = pulse.compile(between_two_loops_written, quantum_system=QS, schedule=schedule)
+        written = compiled.lower(Q0, q1, n, *ks)
+        pulses = [e for e in written.detail().events if isinstance(e, Pulse)]
+        on_d1 = [e for e in pulses if e.line == d1_line]
+        assert between.start_cycles + _moved(groups[:1], ks, n) == on_d1[-1].start_cycles, ks
+        end = written.timing.latest_end_cycles
+        assert on_d1[-1].start_cycles + on_d1[-1].duration_cycles <= end, ks
+        longest = max(longest, end)
+    # Nothing follows the second loop: its own longest run is the latest end.
+    assert kept.timing.latest_end_cycles == longest
