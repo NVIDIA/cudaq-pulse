@@ -485,6 +485,21 @@ it.
   the branches whose last answer is true, with the fraction it kept in
   ``acceptance``.
 
+.. lang-only:: rust
+
+   For an IQ-valued argument, set ``SimOptions::iq_callbacks`` to the
+   resonator and receiver models for the source carriers, choose
+   ``BranchCoverage::Sampled``, and supply a positive shot count. The handler
+   receives the interleaved I and Q components as ``Value::F32``.
+
+   Set ``SimOptions::retain_callback_iq`` to keep the pairs supplied to the
+   handler. ``result.callback_iq()`` returns one row per reported and true
+   shot record. Each row identifies its branch and each pair identifies its
+   source measurement, call, and input offset. Repeated readings and late
+   calls retain their arguments. Postselection keeps the rows for the
+   selected branches, including when different replies share the same
+   reported and true levels.
+
 A whole program with unanswered calls does not lower to LLVM:
 ``ScheduledKernel.mlir("llvm")`` points to ``pulse.simulate``, which lowers the
 program one interval between answers at a time, with the answers bound, on the

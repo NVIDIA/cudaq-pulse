@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Capture seeded IQ-driven wait selection and its submit times in Python."""
+"""Capture seeded IQ-driven waits, submit times, and per-shot correlations in Python."""
 
 import json
 from collections import defaultdict
@@ -75,6 +75,8 @@ def fixture():
         seed=23,
         branches="sampled",
         handlers={"choose_wait": select},
+        readout={0: [[0.78, 0.22], [0.35, 0.65]]},
+        iq=True,
     )
     probabilities = defaultdict(float)
     for branch in result.branches:
@@ -83,11 +85,22 @@ def fixture():
         probabilities[key] += branch.probability
     assert len(captured) == 4000
     points = np.asarray(captured, dtype=np.complex128)
+    retained = result.iq[:, 0].astype(np.complex64)
+    np.testing.assert_array_equal(np.sort_complex(retained), np.sort_complex(captured))
+    correlations = []
+    for actual in (0, 1):
+        for reported in (0, 1):
+            matches = (result.true_records[:, 0] == actual) & (result.records[:, 0] == reported)
+            group = retained[matches].astype(np.complex128)
+            correlations.append(
+                [actual, reported, group.real.mean(), group.imag.mean(), (group.imag > 0).mean()]
+            )
     return {
         "shots": len(points),
         "mean": [points.real.mean(), points.imag.mean()],
         "variance": [points.real.var(), points.imag.var()],
         "groups": [[*key, probability] for key, probability in sorted(probabilities.items())],
+        "correlations": correlations,
     }
 
 

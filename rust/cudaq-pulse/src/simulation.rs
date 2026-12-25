@@ -22,8 +22,9 @@ pub(crate) use classical::ClassicalStop;
 pub use classical::{CallHandler, ClassicalHandler};
 
 pub use ensemble::{
-    Branch, BranchCoverage, CallRecord, Measurement, ReadoutAssignment, SimOptions,
-    SimulationBackend, SimulationResult, SweepResult, simulate, simulate_sweep,
+    Branch, BranchCoverage, CallRecord, CallbackIqSample, CallbackIqShot, Measurement,
+    ReadoutAssignment, SimOptions, SimulationBackend, SimulationResult, SweepResult, simulate,
+    simulate_sweep,
 };
 pub use iq::{
     IqCallbackModel, IqReceiver, IqRelaxation, IqResonator, IqWindow, ReadoutIq, SquareIq,
