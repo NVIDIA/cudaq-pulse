@@ -23,15 +23,33 @@ What you'll learn:
 - how loops, decoder deadlines and waveform memory reach your ISA
 - which limits are checked when a program compiles, not on the hardware
 
-All the code on this page is also one Python script,
-:download:`isa_limits.py <scripts/isa_limits.py>`.
+.. lang-only:: python
+
+   All the code on this page is also one Python script.
+   :download:`isa_limits.py <scripts/isa_limits.py>`
+
+.. lang-only:: rust
+
+   Run the compiled tutorial from the repository root with
+   ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets
+   --example tutorials--isa_limits``.
+   :download:`Rust tutorial source <../rust/tutorials/isa_limits.rs>`
 
 Set up
 ------
 
-This page uses the toy controllers and the lowering pass of
-:doc:`isa_lowering`. The full code is in
-:example:`isa_lowering/toy_isa.py`. Save it beside your own code.
+This page uses the toy controllers of :doc:`isa_lowering`.
+
+.. lang-only:: python
+
+   Save the toy ISA implementation beside your code to lower its listings.
+   :example:`isa_lowering/toy_isa.py`
+
+.. lang-only:: rust
+
+   The compiled tutorial loads a target exported from the same Python toy
+   system. It checks multi-controller timing in the shared schedule and
+   reads structured ``/2`` for its single-controller exports.
 
 .. code-block:: python
 
@@ -47,6 +65,9 @@ This page uses the toy controllers and the lowering pass of
    q0, q1, q2 = qpu.qudits
    print("model:           ", first.model)
    print("feedback latency:", first.feedback_latency_cycles, "cycles")
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: setup
 
 .. code-block:: text
    :class: output
@@ -72,6 +93,9 @@ wrapped to the page:
        message = str(error.violations[0])
        for line in textwrap.wrap(message, width=64):
            print(line)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: show
 
 Feedback latency
 ----------------
@@ -102,6 +126,9 @@ it reads 1:
        if outcome:
            drive(drive_line, flip)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: flip_other
+
 .. _isa-limits-default-wait:
 
 The default schedule waits for it
@@ -121,6 +148,9 @@ starts it at cycle 320. Each controller's part then lowers on its own:
    for line in str(lower(part)).splitlines():
        print(line)
 
+.. rust-code:: waived
+   :reason: Current v2 waiver for per-controller /1 export. Reproducing this acquisition listing requires that export and the toy ISA lowering pass.
+
 .. code-block:: text
    :class: output
 
@@ -138,6 +168,9 @@ branches on it:
    for line in str(lower(part)).splitlines():
        print(line)
 
+.. rust-code:: waived
+   :reason: Current v2 waiver for per-controller /1 export. Reproducing this branch listing requires that export and the toy ISA lowering pass.
+
 .. code-block:: text
    :class: output
 
@@ -148,6 +181,16 @@ branches on it:
    set_freq ch0 5600000000
    play ch0 w0 0.5
    end0:
+
+.. lang-only:: rust
+
+   Readout q0 ends at cycle 200. The drive on q2 starts at cycle 320.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:feedback_timing]
+      :end-before: // [/docs:feedback_timing]
+      :dedent: 4
 
 .. toy-flow:: figures/toy_flow.json
    :scene: flip_other
@@ -187,6 +230,8 @@ A controller without it is refused this program:
        control_system=system,
    )
 
+.. rust-code:: pending
+
 The refusal names the readout that needs it:
 
 .. code-block:: python
@@ -196,6 +241,8 @@ The refusal names the readout that needs it:
    except ControllerLimitError as error:
        show(error)
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -203,6 +250,12 @@ The refusal names the readout that needs it:
    at cycle 0 needs 'forward_outcome', which the controller does
    not support; run that part of the program on a controller that
    supports it, or write it without 'forward_outcome'
+
+.. lang-only:: rust
+
+   Capability-aware refusal requires a check of the source controller's
+   ``forward_outcome`` support when an operation on another controller uses
+   its readout. The shared schedule already includes the forwarding time.
 
 Every operation in a branch waits for the bit, a wait too: a backend may
 branch where the arm starts. Idle time that doesn't depend on the bit
@@ -239,6 +292,9 @@ This kernel syncs a pulse on each controller:
        drive(first_line, flat)
        drive(second_line, flat)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: joint
+
 Without a shared clock
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -258,6 +314,9 @@ to within one of its cycles. The sync is refused, with both ways out:
    except ControllerLimitError as error:
        show(error)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: unclocked
+
 .. code-block:: text
    :class: output
 
@@ -267,6 +326,15 @@ to within one of its cycles. The sync is refused, with both ways out:
    they are meant to (1 without a shared reference_clock_ghz), more
    than its alignment_tolerance_cycles of 0; share a
    reference_clock_ghz between them, or raise its
+   alignment_tolerance_cycles to 1
+
+.. rust-output::
+
+   controllers[0]: the sync at 40 lines up the drive on line 0 with
+   the pulses of controllers[1], but they land within 1 of its
+   cycles of where they are meant to (1 without a shared
+   reference_clock_ghz), more than its alignment_tolerance_cycles
+   of 0; share a reference_clock_ghz between them, or raise its
    alignment_tolerance_cycles to 1
 
 With the QPU's clock
@@ -286,6 +354,9 @@ index, at one cycle:
            print(f"  {event['index']}  {event['kind']:<5} "
                  f"at {event['start_cycles']}")
 
+.. rust-code:: waived
+   :reason: Current v2 waiver for per-controller /1 export. Reproducing the two event tables requires partitioning the export with shared event IDs.
+
 .. code-block:: text
    :class: output
 
@@ -296,6 +367,16 @@ index, at one cycle:
    controller 1:
      1  sync  at 40
      3  drive at 40
+
+.. lang-only:: rust
+
+   The pulses after the sync start at cycle 40 on both qudits.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:aligned]
+      :end-before: // [/docs:aligned]
+      :dedent: 4
 
 .. themed-figure:: figures/joint_sync.svg
    :alt: Timeline of joint on the two toy controllers, in cycles of the 1 GHz clock: event 0, a gaussian on q0 from cycle 0 to 40; event 2, a square on q0 from cycle 40 to 80; event 3, a square on q2 from cycle 40 to 80. The sync, event 1, is in both controllers' parts at cycle 40, and both sequencers start their pulse there. A band of 1 cycle either side of it marks how far off each controller's start may land without a shared reference clock, more than the tolerance of 0, which is why the compiler refuses that control system.
@@ -329,6 +410,9 @@ Here is a train of 1,000 pulses:
            drive(drive_line, x90)
            wait(drive_line, 8)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train
+
 On a controller without loops
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -342,6 +426,8 @@ the train is refused, with the reason:
    except ControllerLimitError as error:
        show(error)
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -349,6 +435,18 @@ the train is refused, with the reason:
    controller plays at most 256. It does not support 'loop', so
    rolled loops are unrolled for it: the loop of 1000 iterations
    from cycle 0 plays 999 more
+
+.. lang-only:: rust
+
+   Rust checks the executed-pulse limit on the scheduled train.
+   Automatic controller validation would also need to apply the controller's
+   loop capability and choose between executed pulses and stored pulses.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:train_refused]
+      :end-before: // [/docs:train_refused]
+      :dedent: 4
 
 .. _isa-limits-loops:
 
@@ -372,10 +470,24 @@ Give the controller the ``loop`` capability, and the train compiles:
    flat = rolled.export_to_controller()
    print(len(flat["events"]), "events")
 
+.. rust-code:: waived
+   :reason: Current v2 waiver for flat /1 export. This block counts serialized executions in /1.
+
 .. code-block:: text
    :class: output
 
    2000 events
+
+.. lang-only:: rust
+
+   The Rust schedule walk counts 2,000 executions. The structured
+   export below shows how many operations the loop stores.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:train_kept]
+      :end-before: // [/docs:train_kept]
+      :dedent: 4
 
 The default format, ``/1``, lists all 2,000 executions. The structured
 format keeps the train as one loop:
@@ -390,6 +502,9 @@ format keeps the train as one loop:
 
    for event in loop["body"]:
        print(" ", event["kind"])
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train_structured
 
 .. code-block:: text
    :class: output
@@ -440,6 +555,14 @@ The decoder here is a parity check. Its budget is 100 ns:
        max_latency_ns=100,
    )
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: decoder
+
+.. lang-only:: rust
+
+   The Rust kernel declares the external service by name, link and wire
+   types. The parity implementation runs on the decoder host.
+
 A round with a deadline
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -463,6 +586,9 @@ answer is late:
            drive(get_drive_line(data), flip)
        if not in_time:
            drive(get_drive_line(ancilla), flip)
+
+.. rust-code:: tutorials/isa_limits.rs
+   :region: deadline_round
 
 The result starts with a flag, ``in_time``. It is true when the answer
 came by the deadline.
@@ -490,6 +616,9 @@ feedline:
    for line in listing.code:
        print(line)
 
+.. rust-code:: waived
+   :reason: Current v2 waiver for /1 export. Reproducing this toy ISA listing requires the flat export and the toy lowering pass.
+
 .. code-block:: text
    :class: output
 
@@ -509,6 +638,17 @@ feedline:
    set_freq ch2 5300000000
    play ch2 w1 0.5
    end1:
+
+.. lang-only:: rust
+
+   The Rust schedule places both readouts at cycle 0, the request at
+   cycle 280, and the answer and both conditional pulses at cycle 352.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:deadline_schedule]
+      :end-before: // [/docs:deadline_schedule]
+      :dedent: 4
 
 What to notice:
 
@@ -541,13 +681,26 @@ condition says which one:
            result = condition["result"]
            print(f"line {line}: answer {answer}, result {result}")
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: answer_results
+
 .. code-block:: text
    :class: output
 
    line 2: answer 3, result 1
    line 3: answer 3, result 0
 
+.. rust-output::
+
+   line 1: answer 3, result 1
+   line 2: answer 3, result 0
+
 Result 0 is the in-time flag. Result 1 is the decoder's first value.
+
+.. lang-only:: rust
+
+   The structured export uses one line for the shared readout feedline.
+   The correction and fallback drives are on lines 1 and 2.
 
 .. _isa-limits-decoder-across:
 
@@ -577,6 +730,9 @@ it corrects is on the second controller:
        if not in_time:
            drive(get_drive_line(ancilla_1), flip)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: across
+
 Lower it with qudits 0 and 1 as the ancillas and qudit 2 as the data,
 then print each controller's listing:
 
@@ -593,6 +749,9 @@ then print each controller's listing:
        print(f"; controller {number}")
        for line in lower(part).code:
            print(line)
+
+.. rust-code:: waived
+   :reason: Current v2 waiver for per-controller /1 export. Reproducing both listings requires partitioning the decoder submit and answer and lowering each part.
 
 .. code-block:: text
    :class: output
@@ -617,6 +776,17 @@ then print each controller's listing:
    set_freq ch0 5600000000
    play ch0 w0 0.5
    end0:
+
+.. lang-only:: rust
+
+   The Rust schedule places the correction on q2 and the fallback on q1.
+   Both start when the decoder answer is due, at cycle 352.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:across_schedule]
+      :end-before: // [/docs:across_schedule]
+      :dedent: 4
 
 What to notice:
 
@@ -667,13 +837,21 @@ An amplitude sweep compiles once, with a ``float`` argument:
        program = sweep.lower(q0, amplitude).export_to_controller()
        print(lower(program).code[-1])
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: sweep
+
 .. code-block:: text
    :class: output
 
    play ch0 w0 0.2
    play ch0 w0 0.4
 
-Every value plays the same entry, ``w0``, at its own gain.
+.. rust-output::
+
+   shape 0, amplitude 0.2
+   shape 0, amplitude 0.4
+
+Every value uses the same envelope shape and its own gain.
 
 .. _isa-limits-new-shapes:
 
@@ -693,6 +871,9 @@ oscillator frequencies:
            shape = gaussian(duration=40, amplitude=0.25, sigma=sigma)
            drive(drive_line, shape)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: widths
+
 And three frequencies on one line:
 
 .. code-block:: python
@@ -705,6 +886,9 @@ And three frequencies on one line:
            drive(drive_line, x90)
            shift_frequency(drive_line.tone, 1.0e6)
 
+.. rust-code:: tutorials/isa_limits.rs
+   :region: hops
+
 Both are checked against the description when they compile:
 
 .. code-block:: python
@@ -715,6 +899,8 @@ Both are checked against the description when they compile:
        except ControllerLimitError as error:
            show(error)
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -723,11 +909,24 @@ Both are checked against the description when they compile:
    controllers[0] (toy.sequencer): line 0: 3 tone frequencies; the
    controller holds 2 per line
 
+.. lang-only:: rust
+
+   The Rust controller check reports the same two violations on concrete
+   schedules. An automatic refusal during lowering would require applying
+   the attached memory and tone limits at that entry point.
+
+   .. literalinclude:: ../rust/tutorials/isa_limits.rs
+      :language: rust
+      :start-after: // [docs:memory_checks]
+      :end-before: // [/docs:memory_checks]
+      :dedent: 4
+
 What to notice:
 
 - Thirty widths overflow the channel's 1,024 samples.
 - Three frequencies overflow its two oscillator settings.
-- Both are compile errors, not a failed upload.
+- Python checks both during compilation. Rust can inspect both before upload
+  with ``Scheduled::check_limits``.
 
 Here are the three programs against the channel's memories:
 

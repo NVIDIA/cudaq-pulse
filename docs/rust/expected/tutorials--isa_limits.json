@@ -1,0 +1,66 @@
+{
+  "regions": {
+    "across": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "answer_results": {
+      "abridged": false,
+      "gpu": false,
+      "output": "line 1: answer 3, result 1\nline 2: answer 3, result 0"
+    },
+    "deadline_round": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "decoder": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "flip_other": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "hops": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "joint": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "setup": {
+      "abridged": false,
+      "gpu": false,
+      "output": "model:            toy.sequencer\nfeedback latency: 80 cycles"
+    },
+    "show": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "shape 0, amplitude 0.2\nshape 0, amplitude 0.4"
+    },
+    "train": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "train_structured": {
+      "abridged": false,
+      "gpu": false,
+      "output": "loop 1000 trips\n48 cycles each\n  play\n  wait"
+    },
+    "unclocked": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers[0]: the sync at 40 lines up the drive on line 0 with\nthe pulses of controllers[1], but they land within 1 of its\ncycles of where they are meant to (1 without a shared\nreference_clock_ghz), more than its alignment_tolerance_cycles\nof 0; share a reference_clock_ghz between them, or raise its\nalignment_tolerance_cycles to 1"
+    },
+    "widths": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/isa_limits.rs"
+}

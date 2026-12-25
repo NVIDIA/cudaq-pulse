@@ -92,6 +92,10 @@ name = "tutorials--gpu_simulation"
 path = "tutorials/gpu_simulation.rs"
 
 [[example]]
+name = "tutorials--isa_limits"
+path = "tutorials/isa_limits.rs"
+
+[[example]]
 name = "tutorials--kernel_to_controller"
 path = "tutorials/kernel_to_controller.rs"
 
