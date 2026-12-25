@@ -86,7 +86,8 @@ status = "pending"
 python = "if on build-time values"
 source = "kernels.rst:582-593"
 rust = "Plain Rust if"
-status = "pending"
+status = "done"
+test = "rust/cudaq-pulse/tests/builder.rs::rust_host_control_flow_matches_python_straight_line_trace"
 
 [constructs.kept_branches]
 python = "if result: / if not result: keeps a region; both arms traced; names joined after the if"

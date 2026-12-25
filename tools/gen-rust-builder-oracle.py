@@ -17,7 +17,7 @@ from cudaq_pulse._idle_windows import Sites
 from cudaq_pulse.classical import _unpickled_version
 from cudaq_pulse.controller import MoveLine
 from cudaq_pulse.kernel.bytecode_bridge import _trace_kernel_with_builder
-from cudaq_pulse.kernel.ir_builder import Parameter
+from cudaq_pulse.kernel.ir_builder import Parameter, larger, rounded_up
 from cudaq_pulse.kernel.packed_ir_builder import _WF_CUSTOM, PackedIRBuilder
 from cudaq_pulse.ops import expectation
 from cudaq_pulse.quantum_systems import PhysicalQudit
@@ -157,6 +157,33 @@ def aliased_condition(q):
             drive(d, square(20, 0.2))
     if first:
         drive(d, square(20, 0.3))
+
+
+@pulse.kernel
+def retune_and_wait(q, gap: float):
+    line = get_drive_line(q)
+    set_phase(line.tone, 0.25)
+    set_frequency(line.tone, 5.05e9)
+    wait(line, gap, bounds=(0, 40))
+    drive(line, square(20, 0.2))
+
+
+@pulse.kernel(schedule="asap")
+def scheduled_probe(line):
+    pulse_window = probe(line, square(80, 0.05))
+    acquire(pulse_window, 12, square(48, 1.0), ((0.1, 0.2, 0.3), (0.4, 0.5, 0.6)))
+
+
+@pulse.kernel
+def probe_block(q):
+    line = get_readout_line(q)
+    scheduled_probe(line)
+
+
+@pulse.kernel
+def alternate_transition(q):
+    line = get_drive_line(q)
+    drive(line, square(20, 0.2), tone=line.tones[(1, 2)])
 
 
 @pulse.kernel
@@ -318,6 +345,13 @@ def timed_period(q0, q1):
         ),
         "loop_leave": oracle(loop_leave, [target.qudits[0]], target, loop_exit=True),
         "aliased_condition": oracle(aliased_condition, [target.qudits[0]], target),
+        "retune_and_wait": oracle(
+            retune_and_wait,
+            [target.qudits[0], larger(rounded_up(Parameter("gap", 0, "f64")), 1.0)],
+            target,
+        ),
+        "probe_block": oracle(probe_block, [target.qudits[0]], target),
+        "alternate_transition": oracle(alternate_transition, [target.qudits[0]], target),
         "numbered_sites": oracle(numbered_sites, [target.qudits[0]], target, sites=True),
         "legacy_callback": legacy_callback_oracle(),
         **tutorial_oracles(target, move_target),

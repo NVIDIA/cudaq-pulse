@@ -7,9 +7,10 @@ use std::{
 };
 
 use cudaq_pulse::{
-    BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    Comparison, CouplingPump, Definition, DefinitionLines, ExitWhen, Expr, Gate, GateCalibration,
-    KernelBuilder, Line, LoopExit, NumericType, Param, SiteMove, Target, units::NS,
+    BlockPolicy, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
+    ClassicalType, Comparison, CouplingPump, Definition, DefinitionLines, ExitWhen, Expr, Gate,
+    GateCalibration, KernelBuilder, Line, LineRole, LoopExit, NumericType, Param, SiteMove, Target,
+    units::NS,
 };
 use serde_json::Value;
 
@@ -92,6 +93,51 @@ fn check_refusal<T>(case: &str, result: BuildResult<T>) {
     };
     assert_eq!(code, reference[case]["error"]["code"]);
     assert_eq!(reference[case]["error"]["kind"], "CompilationError");
+}
+
+#[test]
+fn rounded_runtime_wait_and_tone_updates_match_python_words() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let qudit = k.qudit(0)?;
+    let mut line = k.drive_line(&qudit)?;
+    k.set_phase(line.tone(), 0.25)?;
+    k.set_frequency(line.tone(), 5.05e9)?;
+    let gap = Param::<f64>::new(0, "gap");
+    k.variable_wait(&mut line, gap.expr().ceil().max(1.0), 0, Some(40))?;
+    let shape = k.square(20, 0.2)?;
+    k.drive(&mut line, shape)?;
+    check_additional("retune_and_wait", k);
+    Ok(())
+}
+
+#[test]
+fn acquisition_inside_a_schedule_block_matches_python_words() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let qudit = k.qudit(0)?;
+    let mut line = k.readout_line(&qudit)?;
+    k.block(BlockPolicy::Asap, "scheduled_probe", None, |k| {
+        let envelope = k.square(80, 0.05)?;
+        let probe = k.probe(&mut line, envelope)?;
+        let weights = k.square(48, 1.0)?;
+        k.acquire(probe, weights, 12, &[[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])?;
+        Ok(())
+    })?;
+    check_additional("probe_block", k);
+    Ok(())
+}
+
+#[test]
+fn explicit_tone_at_a_ladder_transition_matches_python_words() -> BuildResult<()> {
+    let target = Target::from_json(SURFACE_TARGET).unwrap();
+    let mut k = KernelBuilder::for_target(&target);
+    let qudit = k.qudit(0)?;
+    let mut line = k.drive_line(&qudit)?;
+    let shape = k.square(20, 0.2)?;
+    let line_tones = target.line_tones(0, LineRole::Drive).unwrap();
+    let tone = k.tone(line_tones.frequencies_hz[&[1, 2]], 0.0)?;
+    k.drive_with_tone(&mut line, shape, tone)?;
+    check_additional("alternate_transition", k);
+    Ok(())
 }
 
 const SURFACE_TARGET: &str = include_str!("../../../tests/parity/targets/transmon_surface17.json");
