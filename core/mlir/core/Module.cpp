@@ -119,7 +119,8 @@ void checkUnclockedAlignment(mlir::ModuleOp module) {
     return;
   auto system = module->getAttrOfType<pulse::ControlSystemAttr>(
       pulse::kControlSystemAttr);
-  if (!system || system.getControllers().size() != tolerances.size())
+  if (!system ||
+      system.getControllers().size() != tolerances.asArrayRef().size())
     throw InvalidValue(
         "unclocked alignment needs one tolerance per controller");
   auto controllers = system.getControllers();
