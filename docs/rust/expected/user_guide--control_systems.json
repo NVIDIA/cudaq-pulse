@@ -1,0 +1,27 @@
+{
+  "regions": {
+    "controller": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "memory": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "schedule": {
+      "abridged": false,
+      "gpu": false,
+      "output": "length: 480 ns\nkind     line  start    end\ndrive       0      0     40\nreadout     1     40    240\ndrive       0    440    480"
+    },
+    "system": {
+      "abridged": false,
+      "gpu": false,
+      "output": "1 controller\nclock: 1.0 GHz"
+    }
+  },
+  "source": "user_guide/control_systems.rs"
+}

@@ -19,6 +19,7 @@ cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
 
 [dev-dependencies]
 cudaq-pulse = { path = "../../rust/cudaq-pulse" }
+cudaq-pulse-examples = { path = "../../examples/rust" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -53,6 +54,10 @@ path = "tutorials/calibration_database_readouts.rs"
 [[example]]
 name = "tutorials--coherence"
 path = "tutorials/coherence.rs"
+
+[[example]]
+name = "tutorials--control_systems"
+path = "tutorials/control_systems.rs"
 
 [[example]]
 name = "tutorials--first_pulse_program-cat-qubits"
@@ -141,6 +146,10 @@ path = "user_guide/classical_calls.rs"
 [[example]]
 name = "user_guide--compilation"
 path = "user_guide/compilation.rs"
+
+[[example]]
+name = "user_guide--control_systems"
+path = "user_guide/control_systems.rs"
 
 [[example]]
 name = "user_guide--conventions"

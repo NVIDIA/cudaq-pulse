@@ -3,6 +3,8 @@
 
 //! Helpers for running the standalone Rust examples.
 
+pub mod control_systems_compared;
+
 use cudaq_pulse::{
     BuildInputs, EventKind, IrLevel, KernelBuilder, Module, PackedParameter, ScheduleOptions,
     Target,

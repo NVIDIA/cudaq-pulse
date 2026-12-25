@@ -387,6 +387,8 @@ every drive line that states none:
        readout_lines=[0, 1],
    )
 
+.. rust-code:: pending
+
 The line of qudit 0 changes by at most 0.2 of full scale per ns, the line of
 qudit 1 by at most 0.05. The slew of a drive is read from the samples its
 line plays, at the controller's ``sample_rate_ghz`` (else one per cycle of
@@ -511,6 +513,9 @@ and needs 200 cycles to act on a measurement:
        feedback_latency_cycles=200,
    )
 
+.. rust-code:: user_guide/control_systems.rs
+   :region: controller
+
 A control system holds the controllers. One controller that lists no lines
 plays every line. The control system belongs to the quantum system, here
 one qubit at 5 GHz:
@@ -534,6 +539,9 @@ one qubit at 5 GHz:
    )
    print(len(control_system.controllers), "controller")
    print("clock:", system.clock_ghz, "GHz")
+
+.. rust-code:: user_guide/control_systems.rs
+   :region: system
 
 .. code-block:: text
    :class: output
@@ -566,6 +574,9 @@ only if the qubit read 1:
        if outcome:
            drive(drive_line, flip)
 
+.. rust-code:: user_guide/control_systems.rs
+   :region: reset
+
 ``lower`` compiles the call for the quantum system of its qudit, control
 system included, and schedules it. The conditional pulse starts 200 cycles
 after the readout ends, the controller's feedback latency:
@@ -583,6 +594,9 @@ after the readout ends, the controller's feedback latency:
    print(f"{'kind':8} {'line':>4} {'start':>6} {'end':>6}")
    for event in scheduled.schedule:
        print(f"{event.kind:8} {event.line:>4} {event.start:>6} {event.end:>6}")
+
+.. rust-code:: user_guide/control_systems.rs
+   :region: schedule
 
 .. code-block:: text
    :class: output
@@ -715,6 +729,8 @@ beside each controller for example, is declared per controller:
    import cudaq_pulse as pulse
 
    links = {"decoder": pulse.Link(fixed_ns=10, slots=1, per_controller=True)}
+
+.. rust-code:: pending
 
 or ``per_controller = true`` in the link's table of a system file
 (``[control_system.links.decoder]``). Each controller's calls over it then
@@ -1374,9 +1390,14 @@ in TOML (``waveform_memory_samples = 65536``, ``waveform_memory = "shared"``):
        waveform_memory="shared",   # one memory for every line; "per_line" by default
    )
 
-Compiling checks that every waveform of a program fits at once: in the
-memory of its line, or once over all lines when ``"shared"``. The
-controller plays one stored shape at any amplitude and phase, so waveforms
+.. rust-code:: user_guide/control_systems.rs
+   :region: memory
+
+The controller check verifies that every waveform of a program fits at once:
+in the memory of its line, or once over all lines when ``"shared"``. Python
+performs this check during compilation. In Rust, call ``Scheduled::check_limits``
+with the sample ratio and memory limits. The controller plays one stored
+shape at any amplitude and phase, so waveforms
 that differ only in those share memory, even when a ``float`` parameter sets
 the amplitude. A limit that only some ``float`` values exceed is checked once
 when a call binds them, never per shot. A shared memory reaches the export's

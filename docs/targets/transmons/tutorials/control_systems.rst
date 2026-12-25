@@ -21,8 +21,21 @@ What you'll learn:
 - how a limit on drives at once stretches a round;
 - what each choice costs, in nanoseconds and in errors.
 
-All the code on this page is also one Python script,
-:download:`control_systems.py <../../../tutorials/scripts/control_systems.py>`.
+.. lang-only:: python
+
+   All the code on this page is also one Python script,
+   :download:`control_systems.py <../../../tutorials/scripts/control_systems.py>`.
+
+.. lang-only:: rust
+
+   Run this tutorial from the repository root with
+   ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets
+   --example tutorials--control_systems``.
+   :download:`Rust tutorial source <../../../rust/tutorials/control_systems.rs>`
+
+   The tutorial uses the same kernels and calibration fixture as the
+   standalone example. :example:`Rust kernel and simulation definitions <rust/src/control_systems_compared.rs>`
+
 :doc:`../transmon_surface17` describes the QPU itself.
 
 The QPU and a reset
@@ -37,6 +50,9 @@ First, load the QPU. On its own it has no control system:
    base = pulse.quantum_system("transmon_surface17")
    print(base.control_system)  # None
 
+.. rust-code:: tutorials/control_systems.rs
+   :region: base
+
 A controller counts time in cycles of its clock. This helper turns
 nanoseconds into cycles of the QPU's 2 GHz clock:
 
@@ -48,6 +64,9 @@ nanoseconds into cycles of the QPU's 2 GHz clock:
 
 
    print(cycles(100))  # 200
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: cycles
 
 The first program is an active reset. It excites the qubit, reads it out,
 and flips it back only if it read 1:
@@ -69,13 +88,25 @@ and flips it back only if it read 1:
        if outcome:
            drive(drive_line, flip)
 
+.. rust-code:: tutorials/control_systems.rs
+   :region: reset
+
 Both pulses come from the QPU's calibration, so the kernel holds no pulse
 values of its own.
 
-``base.replace(control_system=...)`` gives the same QPU with a control
-system. This function compiles the reset of qubit Z4 on it, simulates it,
-and returns two numbers: how long the schedule is, and how much of the
-population ends in the ground state:
+.. lang-only:: python
+
+   ``base.replace(control_system=...)`` gives the same QPU with a control
+   system.
+
+.. lang-only:: rust
+
+   The fixture applies each control system to the same Surface-17 target. It
+   carries the published feedline wiring and CZ durations alongside the
+   decay and readout calibration used in simulation.
+
+The reset function compiles and simulates Z4 and reports the schedule
+length and final ground-state population:
 
 .. code-block:: python
 
@@ -92,8 +123,12 @@ population ends in the ground state:
        ground = result.level_population(0)
        return scheduled.duration / pulse.ns, ground
 
-``readout="model"`` reports each outcome through the qubit's calibrated
-readout errors, so a wrong outcome sometimes flips the qubit the wrong way.
+.. rust-code:: tutorials/control_systems.rs
+   :region: reset_on
+
+The reset simulation reports each outcome through the qubit's calibrated
+readout assignment probabilities. An incorrect report can trigger the
+wrong reset action.
 
 One controller, fast or slow feedback
 -------------------------------------
@@ -124,6 +159,9 @@ keep every setup with its schedule policy in one dictionary:
    for name, (control_system, schedule) in setups.items():
        duration_ns, ground = reset_on(control_system, schedule)
        print(f"{name}: {duration_ns:.0f} ns, P(0) = {ground:.4f}")
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: fast_slow
 
 .. code-block:: text
    :class: output
@@ -161,6 +199,9 @@ Read the groups as qudit indices:
    ]
    for group in groups.values():
        print(" ".join(group["qudits"]))
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: feedlines
 
 .. code-block:: text
    :class: output
@@ -201,6 +242,9 @@ reach another controller, and all four lock to one 10 MHz reference clock:
    duration_ns, ground = reset_on(control_system, schedule)
    print(f"{duration_ns:.0f} ns, P(0) = {ground:.4f}")
 
+.. rust-code:: tutorials/control_systems.rs
+   :region: feedline_reset
+
 .. code-block:: text
    :class: output
 
@@ -240,6 +284,9 @@ Describe the two modules, and try them without a shared clock first:
        message = str(error.violations[0])
        print(textwrap.fill(message, width=64))
 
+.. rust-code:: tutorials/control_systems.rs
+   :region: unclocked
+
 .. code-block:: text
    :class: output
 
@@ -249,6 +296,10 @@ Describe the two modules, and try them without a shared clock first:
    reference_clock_ghz), more than its alignment_tolerance_cycles
    of 0; share a reference_clock_ghz between them, or raise its
    alignment_tolerance_cycles to 1
+
+.. rust-output::
+
+   controllers[0]: the sync at 80 lines up the drive on line 0 with the pulses of controllers[1], but they land within 1 of its cycles of where they are meant to (1 without a shared reference_clock_ghz), more than its alignment_tolerance_cycles of 0; share a reference_clock_ghz between them, or raise its alignment_tolerance_cycles to 1
 
 The compiler refuses the program, and says why. The kernel's ``sync`` asks
 for the readout to start right when the drive ends. Two boxes without a
@@ -270,6 +321,9 @@ Take the first: lock both modules to the 10 MHz reference:
    control_system, schedule = setups["drive and readout modules"]
    duration_ns, ground = reset_on(control_system, schedule)
    print(f"{duration_ns:.0f} ns, P(0) = {ground:.4f}")
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: clocked
 
 .. code-block:: text
    :class: output
@@ -300,6 +354,9 @@ the ``"rcp"`` schedule policy keeps to it:
    control_system, schedule = setups["six drive lanes"]
    duration_ns, ground = reset_on(control_system, schedule)
    print(f"{duration_ns:.0f} ns, P(0) = {ground:.4f}")
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: limited
 
 .. code-block:: text
    :class: output
@@ -380,6 +437,9 @@ kernel as an argument:
            if outcome:
                drive(drives[i], flips[i])
 
+.. rust-code:: tutorials/control_systems.rs
+   :region: round
+
 Compile the round on each control system and print its length:
 
 .. code-block:: python
@@ -404,6 +464,9 @@ Compile the round on each control system and print its length:
 
    for name, (control_system, schedule) in setups.items():
        print(f"{name}: {round_on(control_system, schedule):.0f} ns")
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: round_on
 
 .. code-block:: text
    :class: output
@@ -458,6 +521,9 @@ middle, and brings it back:
        wait(drive_line, half_ns * pulse.ns)
        drive(drive_line, half_flip)
 
+.. rust-code:: tutorials/control_systems.rs
+   :region: hold
+
 Without errors the qubit ends in the ground state. The idle error is the
 population found elsewhere, averaged over the nine data qubits. The three
 pulses are part of the round's time, so the wait is what is left of it:
@@ -493,9 +559,12 @@ pulses are part of the round's time, so the wait is what is left of it:
 
    print(f"{idle_error(0):.2%}")  # 0.10%
 
-``dephasing="t2_echo"`` uses each qubit's echo T2, as the hold has an
-echo. The three pulses alone, with no time between them, already cost the
-error printed above. It is in every number below.
+.. rust-code:: tutorials/control_systems.rs
+   :region: idle
+
+The hold uses each qubit's echo T2. The three pulses alone, with no time
+between them, already cost the error printed above. It is in every number
+below.
 
 This is not a logical error rate. It leaves out the CZ errors, crosstalk
 and wrong readouts. It shows one thing only: what the extra length of a
@@ -524,6 +593,9 @@ Finally, run both programs on every setup and print the table:
            f"{name:31}  {reset_ns:3.0f} ns  {ground:.4f}  "
            f"{round_ns:4.0f} ns  {error:.2%}"
        )
+
+.. rust-code:: tutorials/control_systems.rs
+   :region: comparison
 
 .. code-block:: text
    :class: output
