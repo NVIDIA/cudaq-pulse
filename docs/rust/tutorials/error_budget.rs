@@ -4,8 +4,8 @@
 use std::{collections::BTreeSet, f64::consts::FRAC_PI_2};
 
 use cudaq_pulse::{
-    CompileOptions, Gate, Kernel, NS, Scheduled, Target, compile,
-    export::{ControllerProgram, EventKind, ExportOptions},
+    BuildResult, CompileOptions, Gate, Kernel, KernelBuilder, NS, Scheduled, Target, compile,
+    export::{ControllerEvent, ControllerProgram, EventKind, ExportOptions},
     simulation::{Complex64, CpuProgramOptions, SimOptions, simulate},
 };
 use serde::Deserialize;
@@ -28,6 +28,7 @@ struct Device {
     scale: f64,
     idle_simulation: f64,
     rounds: Vec<Round>,
+    repeated: Vec<Exposure>,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +64,85 @@ struct Busy {
     readout: i64,
     idle: i64,
     exact: bool,
+}
+
+#[derive(Deserialize)]
+struct Exposure {
+    loop_index: Option<usize>,
+    rounds: i64,
+    cycles: i64,
+    idle: i64,
+    decay: f64,
+}
+
+fn check_exposure(
+    scheduled: &Scheduled,
+    target: &Target,
+    qudit: &Calibration,
+    expected: &[Exposure],
+    print_period: bool,
+) -> Result {
+    let bytes = scheduled.export_v2(&ExportOptions::new("error_budget_many", target))?;
+    let program = ControllerProgram::from_bytes(&bytes)?;
+    // The selected carrier has unconditional, disjoint pulses within these
+    // two tutorial schedules. Conditional resets occur on the ancilla.
+    let busy = |events: &[ControllerEvent]| -> Result<i64> {
+        let mut spans = Vec::new();
+        for event in events {
+            if matches!(event.kind, EventKind::Drive | EventKind::Readout)
+                && let Some(line) = event.line
+                && program.lines[line].qudits.contains(&qudit.carrier)
+            {
+                assert!(event.conditions.is_empty());
+                let start = event.start_cycles.ok_or("pulse needs a start")?;
+                let duration = event.duration_cycles.ok_or("pulse needs a duration")?;
+                spans.push((start, start + duration));
+            }
+        }
+        spans.sort_unstable();
+        assert!(spans.windows(2).all(|pair| pair[0].1 <= pair[1].0));
+        Ok(spans.into_iter().map(|(start, end)| end - start).sum())
+    };
+    let mut outside = scheduled.duration_cycles()?;
+    let mut groups = Vec::new();
+    for event in &program.events {
+        if event.kind == EventKind::Loop {
+            let rounds = event.trips.ok_or("loop needs a trip count")?;
+            let cycles = event.period_cycles.ok_or("loop needs a fixed period")?;
+            outside -= rounds * cycles;
+            groups.push((Some(groups.len()), rounds, cycles, busy(&event.body)?));
+        }
+    }
+    if outside > 0 {
+        groups.insert(0, (None, 1, outside, busy(&program.events)?));
+    }
+    assert_eq!(groups.len(), expected.len());
+    for ((loop_index, rounds, cycles, pulse), expected) in groups.into_iter().zip(expected) {
+        let idle = cycles - pulse;
+        let decay = -(-(idle as f64) / target.clock_ghz() / qudit.t1_ns).exp_m1();
+        let at_least_once = 1.0 - (1.0 - decay).powi(i32::try_from(rounds)?);
+        assert_eq!(
+            (loop_index, rounds, cycles, idle),
+            (
+                expected.loop_index,
+                expected.rounds,
+                expected.cycles,
+                expected.idle
+            )
+        );
+        assert!((decay - expected.decay).abs() < 1e-12);
+        let label = loop_index.map_or_else(|| "None".into(), |index| index.to_string());
+        let period = if print_period {
+            format!(" of {} ns", cycles as f64 / target.clock_ghz())
+        } else {
+            String::new()
+        };
+        println!(
+            "{}, loop {label}: {rounds} rounds{period}, {decay:.2e} a round, {at_least_once:.2} at least once",
+            qudit.label
+        );
+    }
+    Ok(())
 }
 
 fn controller(base: &Target, round: &Round) -> Result<Target> {
@@ -226,44 +306,52 @@ fn hold(target: &Target, qudit: i64, cycles: i64) -> Result<Scheduled> {
 fn transmons(device: &Device) -> Result {
     // [docs:transmon_round]
     docs_snippets::region("transmon_round"); // docs:hide
+    fn record_transmon_round(
+        builder: &mut KernelBuilder<'_>,
+        data: &[i64],
+        cz_ns: f64,
+    ) -> BuildResult<()> {
+        let z2 = builder.qudit(14)?;
+        let mut drive = builder.drive_line(&z2)?;
+        let mut readout = builder.readout_line(&z2)?;
+        let mut data_drives = data
+            .iter()
+            .map(|&q| {
+                builder
+                    .qudit(q)
+                    .and_then(|qudit| builder.drive_line(&qudit))
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let half = drive.calibration(builder, Gate::X90, [0, 1])?;
+        let flip = drive.calibration(builder, Gate::X, [0, 1])?;
+        let measure = readout.calibration(builder, [0, 1])?;
+        let slot = NS.checked_scale(cz_ns)?;
+        builder.drive_calibrated(&mut drive, half)?;
+        for line in &mut data_drives {
+            builder.sync(&mut [(&mut drive).into(), (&mut *line).into()])?;
+            builder.wait(&mut drive, slot.clone())?;
+            builder.wait(&mut *line, slot.clone())?;
+            builder.sync(&mut [(&mut drive).into(), (&mut *line).into()])?;
+        }
+        builder.drive_calibrated(&mut drive, half)?;
+        for line in &mut data_drives {
+            let x = line.calibration(builder, Gate::X, [0, 1])?;
+            builder.drive_calibrated(line, x)?;
+        }
+        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        let measured = builder.readout_calibrated(&mut readout, measure)?;
+        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        builder.if_(measured, |builder, excited| {
+            if excited {
+                builder.drive_calibrated(&mut drive, flip)?;
+            }
+            Ok(())
+        })
+    }
+
     fn transmon_round(target: &Target, data: &[i64], cz_ns: f64) -> Result<Scheduled> {
         let kernel = Kernel::new("z2_check", target, |builder| {
-            let z2 = builder.qudit(14)?;
-            let mut drive = builder.drive_line(&z2)?;
-            let mut readout = builder.readout_line(&z2)?;
-            let mut data_drives = data
-                .iter()
-                .map(|&q| {
-                    builder
-                        .qudit(q)
-                        .and_then(|qudit| builder.drive_line(&qudit))
-                })
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let half = drive.calibration(builder, Gate::X90, [0, 1])?;
-            let flip = drive.calibration(builder, Gate::X, [0, 1])?;
-            let measure = readout.calibration(builder, [0, 1])?;
-            let slot = NS.checked_scale(cz_ns)?;
-            builder.drive_calibrated(&mut drive, half)?;
-            for line in &mut data_drives {
-                builder.sync(&mut [(&mut drive).into(), (&mut *line).into()])?;
-                builder.wait(&mut drive, slot.clone())?;
-                builder.wait(&mut *line, slot.clone())?;
-                builder.sync(&mut [(&mut drive).into(), (&mut *line).into()])?;
-            }
-            builder.drive_calibrated(&mut drive, half)?;
-            for line in &mut data_drives {
-                let x = line.calibration(builder, Gate::X, [0, 1])?;
-                builder.drive_calibrated(line, x)?;
-            }
-            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-            let measured = builder.readout_calibrated(&mut readout, measure)?;
-            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-            builder.if_(measured, |builder, excited| {
-                if excited {
-                    builder.drive_calibrated(&mut drive, flip)?;
-                }
-                Ok(())
-            })
+            record_transmon_round(builder, data, cz_ns)
         })?;
         Ok(compile(&kernel, &CompileOptions::default())?.lower(&[])?)
     }
@@ -302,6 +390,29 @@ fn transmons(device: &Device) -> Result {
         );
     }
     // [/docs:transmon_feedback]
+
+    // [docs:transmon_many]
+    docs_snippets::region("transmon_many"); // docs:hide
+    let many = Kernel::new("z2_rounds", &target, |builder| {
+        let ancilla = builder.qudit(14)?;
+        builder.drive_line(&ancilla)?;
+        builder.readout_line(&ancilla)?;
+        for &carrier in &device.data {
+            let qudit = builder.qudit(carrier)?;
+            builder.drive_line(&qudit)?;
+        }
+        builder.repeat(0, 100, 1, |builder| {
+            record_transmon_round(builder, &device.data, device.cz_ns)
+        })
+    })?;
+    let many = compile(&many, &CompileOptions::default())?.lower(&[])?;
+    let d5 = device
+        .qudits
+        .iter()
+        .find(|qudit| qudit.label == "D5")
+        .ok_or("D5 in Z2's check")?;
+    check_exposure(&many, &target, d5, &device.repeated, false)?;
+    // [/docs:transmon_many]
 
     // [docs:transmon_idle]
     docs_snippets::region("transmon_idle"); // docs:hide
@@ -345,36 +456,40 @@ fn transmons(device: &Device) -> Result {
 fn cats(device: &Device) -> Result {
     // [docs:cat_round]
     docs_snippets::region("cat_round"); // docs:hide
+    fn record_cat_round(builder: &mut KernelBuilder<'_>, scale: f64) -> BuildResult<()> {
+        let c0 = builder.qudit(0)?;
+        let a01 = builder.qudit(4)?;
+        let mut storage = builder.drive_line(&c0)?;
+        let mut drive = builder.drive_line(&a01)?;
+        let mut readout = builder.readout_line(&a01)?;
+        let rate = FRAC_PI_2 / 20.0 / scale;
+        let quarter = builder.square(NS.checked_scale(20.0)?, rate)?;
+        let push = builder.square(NS.checked_scale(40.0)?, 0.05)?;
+        builder.drive(&mut storage, push)?;
+        builder.drive(&mut drive, quarter)?;
+        builder.sync(&mut [(&mut storage).into(), (&mut drive).into()])?;
+        builder.wait(&mut drive, NS.checked_scale(480.0)?)?;
+        builder.drive(&mut drive, quarter)?;
+        builder.sync(&mut [
+            (&mut storage).into(),
+            (&mut drive).into(),
+            (&mut readout).into(),
+        ])?;
+        let probe = builder.square(NS.checked_scale(200.0)?, 0.05)?;
+        let measured = builder.readout(&mut readout, probe)?;
+        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+        let flip = builder.square(NS.checked_scale(40.0)?, rate)?;
+        builder.if_(measured, |builder, odd| {
+            if odd {
+                builder.drive(&mut drive, flip)?;
+            }
+            Ok(())
+        })
+    }
+
     fn cat_round(target: &Target, scale: f64) -> Result<Scheduled> {
         let kernel = Kernel::new("parity_check", target, |builder| {
-            let c0 = builder.qudit(0)?;
-            let a01 = builder.qudit(4)?;
-            let mut storage = builder.drive_line(&c0)?;
-            let mut drive = builder.drive_line(&a01)?;
-            let mut readout = builder.readout_line(&a01)?;
-            let rate = FRAC_PI_2 / 20.0 / scale;
-            let quarter = builder.square(NS.checked_scale(20.0)?, rate)?;
-            let push = builder.square(NS.checked_scale(40.0)?, 0.05)?;
-            builder.drive(&mut storage, push)?;
-            builder.drive(&mut drive, quarter)?;
-            builder.sync(&mut [(&mut storage).into(), (&mut drive).into()])?;
-            builder.wait(&mut drive, NS.checked_scale(480.0)?)?;
-            builder.drive(&mut drive, quarter)?;
-            builder.sync(&mut [
-                (&mut storage).into(),
-                (&mut drive).into(),
-                (&mut readout).into(),
-            ])?;
-            let probe = builder.square(NS.checked_scale(200.0)?, 0.05)?;
-            let measured = builder.readout(&mut readout, probe)?;
-            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-            let flip = builder.square(NS.checked_scale(40.0)?, rate)?;
-            builder.if_(measured, |builder, odd| {
-                if odd {
-                    builder.drive(&mut drive, flip)?;
-                }
-                Ok(())
-            })
+            record_cat_round(builder, scale)
         })?;
         Ok(compile(&kernel, &CompileOptions::default())?.lower(&[])?)
     }
@@ -423,6 +538,20 @@ fn cats(device: &Device) -> Result {
         );
     }
     // [/docs:cat_feedback]
+
+    // [docs:cat_many]
+    docs_snippets::region("cat_many"); // docs:hide
+    let many = Kernel::new("parity_rounds", &target, |builder| {
+        let storage = builder.qudit(0)?;
+        let ancilla = builder.qudit(4)?;
+        builder.drive_line(&storage)?;
+        builder.drive_line(&ancilla)?;
+        builder.readout_line(&ancilla)?;
+        builder.repeat(0, 100, 1, |builder| record_cat_round(builder, device.scale))
+    })?;
+    let many = compile(&many, &CompileOptions::default())?.lower(&[])?;
+    check_exposure(&many, &target, storage, &device.repeated, true)?;
+    // [/docs:cat_many]
 
     // [docs:cat_idle]
     docs_snippets::region("cat_idle"); // docs:hide

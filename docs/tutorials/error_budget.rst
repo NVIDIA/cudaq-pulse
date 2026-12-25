@@ -480,8 +480,9 @@ over ``N`` rounds, the chance that a qudit decays at least once is
 
 .. lang-only:: rust
 
-   The kept-loop sections await the Rust exposure report, including its
-   handling of round periods and the schedule outside the loop.
+   These examples use the controller export's retained loops to find the
+   period and trip count. The helper totals the selected carrier's pulse
+   intervals in a round and separately accounts for time outside the loop.
 
 .. tab-set::
    :sync-group: target
@@ -514,13 +515,19 @@ over ``N`` rounds, the chance that a qudit decays at least once is
                      f"{at_least_once:.2f} at least once"
                  )
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/error_budget.rs
+         :region: transmon_many
 
       .. code-block:: text
          :class: output
 
          D5, loop None: 1 rounds, 2.37e-02 a round, 0.02 at least once
          D5, loop 0: 99 rounds, 2.37e-02 a round, 0.91 at least once
+
+      .. rust-output::
+
+         D5, loop None: 1 rounds, 2.37e-2 a round, 0.02 at least once
+         D5, loop 0: 99 rounds, 2.37e-2 a round, 0.91 at least once
 
       The compiler keeps 99 rounds in the loop and writes one out beside
       it; both rows have the same per-round figures.
@@ -547,13 +554,19 @@ over ``N`` rounds, the chance that a qudit decays at least once is
                      f"{at_least_once:.2f} at least once"
                  )
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/error_budget.rs
+         :region: cat_many
 
       .. code-block:: text
          :class: output
 
          C0, loop None: 1 rounds of 20 ns, 2.00e-04 a round, 0.00 at least once
          C0, loop 0: 100 rounds of 760 ns, 7.17e-03 a round, 0.51 at least once
+
+      .. rust-output::
+
+         C0, loop None: 1 rounds of 20 ns, 2.00e-4 a round, 0.00 at least once
+         C0, loop 0: 100 rounds of 760 ns, 7.17e-3 a round, 0.51 at least once
 
       All 100 rounds are in the loop. The row outside it is the 20 ns the
       last round runs on past the loop's period.

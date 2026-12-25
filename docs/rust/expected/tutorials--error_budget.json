@@ -15,6 +15,11 @@
       "gpu": false,
       "output": "idle 740 ns: n x exposure 2.9491e-2, simulated 2.9491e-2"
     },
+    "cat_many": {
+      "abridged": false,
+      "gpu": false,
+      "output": "C0, loop None: 1 rounds of 20 ns, 2.00e-4 a round, 0.00 at least once\nC0, loop 0: 100 rounds of 760 ns, 7.17e-3 a round, 0.51 at least once"
+    },
     "cat_round": {
       "abridged": false,
       "gpu": false,
@@ -34,6 +39,11 @@
       "abridged": false,
       "gpu": false,
       "output": "idle 772 ns: decay 2.3690e-2, (1 - p) x decay 2.3050e-2\nsimulated P(0): 2.3050e-2"
+    },
+    "transmon_many": {
+      "abridged": false,
+      "gpu": false,
+      "output": "D5, loop None: 1 rounds, 2.37e-2 a round, 0.02 at least once\nD5, loop 0: 99 rounds, 2.37e-2 a round, 0.91 at least once"
     },
     "transmon_round": {
       "abridged": false,

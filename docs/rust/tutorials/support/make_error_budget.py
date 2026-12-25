@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Record the original Python error-budget tutorial's single-round reference."""
+"""Record the Python error-budget tutorial's single-round and retained-loop references."""
 
 import json
 import runpy
@@ -91,6 +91,17 @@ def capture(kind):
         "scale": scale,
         "idle_simulation": idle_simulation,
         "rounds": rounds,
+        "repeated": [
+            {
+                "loop_index": row.loop,
+                "rounds": row.rounds,
+                "cycles": row.cycles,
+                "idle": row.idle_cycles,
+                "decay": row.decay,
+            }
+            for row in example["many"].exposure
+            if example["names"][row.qudit] == ("D5" if kind == "transmons" else "C0")
+        ],
     }
 
 
