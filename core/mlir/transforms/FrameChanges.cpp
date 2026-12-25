@@ -204,6 +204,15 @@ mlir::Value enteredAs(mlir::OpOperand &use) {
                                loop.getNumControlOperands());
 }
 
+/// The value a leave point hands `use` on as, in the round that goes on, or
+/// null: a pulse after it in the round plays with what came in.
+mlir::Value leftAs(mlir::OpOperand &use) {
+  mlir::Operation *user = use.getOwner();
+  if (!pulse::isLeaveIf(user) || use.getOperandNumber() == 0) [[likely]]
+    return {};
+  return user->getResult(use.getOperandNumber() - 1);
+}
+
 /// The first pulse that plays with `tone`, depth first through its uses in
 /// order: a use `plays(use)` answers, and the value `onward(use)` gives (or
 /// null) is followed. Each value's answer, null when none, is kept in
@@ -522,6 +531,12 @@ private:
         }
         break;
       }
+      // Back through a leave point to what the round came in with.
+      if (pulse::isLeaveIf(def)) [[unlikely]] {
+        value = def->getOperand(
+            mlir::cast<mlir::OpResult>(value).getResultNumber() + 1);
+        continue;
+      }
       if (!isFrameChange(def)) {
         if (isPulse(def))
           last = def;
@@ -557,6 +572,8 @@ private:
           if (mlir::isa<mlir::scf::YieldOp>(user) &&
               mlir::isa<mlir::scf::ForOp, mlir::scf::IfOp>(user->getParentOp()))
             return user->getParentOp()->getResult(use.getOperandNumber());
+          if (mlir::Value left = leftAs(use)) [[unlikely]]
+            return left;
           return enteredAs(use);
         });
   }
@@ -954,9 +971,12 @@ public:
         source = readout;
         // Made once its value is in, and no earlier than the line that
         // plays its tone is free, as the rounds written out make it.
-        // So is one after a leave point, which runs once the loop goes on.
-        if (line && (chosenHere(change) || afterLeave(change)) &&
-            playsOnlyOn(change, line)) {
+        // So is one after a leave point, which runs once the loop goes on:
+        // no pulse after it in the round plays its tone (that would place
+        // it), so the line its tone plays on next or last is held to it, as
+        // where its tone is free is held in the rounds written out.
+        if (line && (afterLeave(change) ||
+                     (chosenHere(change) && playsOnlyOn(change, line)))) {
           afterValue = true;
           llvm::SmallVector<std::optional<int64_t>, 2> trips;
           for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
@@ -4000,6 +4020,8 @@ private:
         },
         [intoLoops](mlir::OpOperand &use) {
           mlir::Operation *user = use.getOwner();
+          if (mlir::Value left = leftAs(use)) [[unlikely]]
+            return left;
           return isFrameChange(user) ? user->getResult(0)
                  : intoLoops         ? enteredAs(use)
                                      : mlir::Value();
