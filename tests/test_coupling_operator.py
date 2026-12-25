@@ -279,9 +279,11 @@ def test_a_system_file_cannot_hold_an_operator():
 
 def test_an_operator_coupling_does_not_dress_its_qudits():
     qs = _system(hopping, f_buffer=4.1e9)
-    assert qs._dressed is None
+    assert qs.frequencies[0] == 4.0e9
+    assert qs.frequencies[1] == 4.1e9
     plain = _system(couplings=[Coupling((0, 1), 2.0e6)], f_buffer=4.1e9)
-    assert plain._dressed is not None
+    assert plain.frequencies[0] != qs.frequencies[0]
+    assert plain.frequencies[1] != qs.frequencies[1]
 
 
 def _lowered(qs, kernel, *qudits):
