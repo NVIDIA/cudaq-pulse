@@ -428,3 +428,20 @@ def test_register_instance_hint_says_to_pass_a_class_or_factory():
         "pass the backend's class, or a function that returns it, such as lambda: backend"
         in str(caught.value)
     )
+
+
+def test_of_refuses_what_is_not_a_controller_and_names_get_for_a_str():
+    qs = pulse.quantum_system("transmon_surface17")
+
+    @pulse.kernel
+    def excite(q):
+        drive(get_drive_line(q), square(40, 0.3))
+
+    program = excite.lower(qs.qudits[0])
+    with pytest.raises(pulse.InvalidTypeError, match="takes a Controller, got ScheduledKernel"):
+        backends.of(program)
+    with pytest.raises(pulse.InvalidTypeError, match="takes a Controller, got NoneType"):
+        backends.of(None)
+    with pytest.raises(pulse.InvalidTypeError, match=r"backends\.get\('cpu'\)"):
+        backends.of("cpu")
+    assert backends.of(pulse.Controller()) is None

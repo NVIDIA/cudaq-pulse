@@ -3817,6 +3817,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **`backends.of()` names what it was given when that is not a controller.**
+  Passing a program, `None` or a string used to raise an `AttributeError`.
+  It now raises `InvalidTypeError` naming the type and value given; for a
+  string it points to `backends.get(name)`, which loads a backend by name.
+
 - **A tone first taken in an arm of a measured if keeps its changes after
   the if.** A coupling line's tone (`c.tone`) or a drive line's tone of
   another transition (`d.tones[(1, 2)]`) that a kernel first took inside
