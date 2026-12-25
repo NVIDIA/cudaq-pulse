@@ -47,6 +47,8 @@ def _past_the_longest_program(error: Exception, code: str) -> Exception:
     text = str(error)
     at = text.find("'s max_program_duration of ")
     if at < 0:
+        if isinstance(error, CompilationError):
+            return error
         return CompilationError(text, code=code)
     at = text.rfind("kernel '", 0, at)
     return CompilationError(text[at:].partition("\n")[0], code="limit_exceeded")
@@ -496,7 +498,7 @@ def load(
                         bound.schedule(*_schedule_args(options, clocks))
                 except (RuntimeError, ValueError) as error:
                     if isinstance(error, CompilationError):
-                        raise
+                        raise _past_the_longest_program(error, "other") from None
                     if (again is None or not again.copies) and (
                         "cannot determine the duration of this pulse" in str(error)
                     ):

@@ -30,7 +30,7 @@ choice, then shows that QPU's code.
 
       .. lang-only:: python
 
-         Download the complete :download:`Python example <scripts/rabi_chevron-transmons.py>`.
+         Download the complete Python example, :download:`rabi_chevron-transmons.py <scripts/rabi_chevron-transmons.py>`.
 
       .. lang-only:: rust
 
@@ -54,7 +54,7 @@ choice, then shows that QPU's code.
 
       .. lang-only:: python
 
-         Download the complete :download:`Python example <scripts/rabi_chevron-cat-qubits.py>`.
+         Download the complete Python example, :download:`rabi_chevron-cat-qubits.py <scripts/rabi_chevron-cat-qubits.py>`.
 
       .. lang-only:: rust
 
@@ -77,7 +77,7 @@ choice, then shows that QPU's code.
 
       .. lang-only:: python
 
-         Download the complete :download:`Python example <scripts/rabi_chevron-neutral-atoms.py>`.
+         Download the complete Python example, :download:`rabi_chevron-neutral-atoms.py <scripts/rabi_chevron-neutral-atoms.py>`.
 
       .. lang-only:: rust
 
