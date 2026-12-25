@@ -3591,36 +3591,43 @@ private:
   /// in each round. None where one of them is not known.
   std::optional<Time> chosenLands(mlir::Operation *change) {
     size_t depth = pulse::enclosingLoops(change).size();
-    std::optional<Time> at = freeAt(change->getOperand(0));
-    if (!at)
-      return std::nullopt;
-    at->periods.resize(depth, 0);
     llvm::SmallVector<std::optional<int64_t>, 2> trips;
     for (mlir::scf::ForOp loop : pulse::enclosingLoops(change))
       trips.push_back(pulse::constantTripCount(loop));
-    // The later of two in every round, where one is.
-    auto laterOf = [&](const Time &a, const Time &b) {
-      if (notBeforeIn(a, b, trips))
-        return a;
-      if (notBeforeIn(b, a, trips))
-        return b;
-      return inEveryRound(a, b, trips);
+    std::optional<Time> at;
+    // The later of what is found and `time`, in every round, where one is.
+    auto take = [&](Time time) {
+      time.periods.resize(depth, 0);
+      if (!at || notBeforeIn(time, *at, trips))
+        at = std::move(time);
+      else if (!notBeforeIn(*at, time, trips))
+        at = inEveryRound(*at, time, trips);
     };
+    // Its tone, handed on through the change placed and those after it in
+    // its run, is free no later than the change placed: in the round after,
+    // that one is made no earlier than this one, so only its line and value
+    // place it.
+    mlir::Value tone = change->getOperand(0);
+    if (!placing ||
+        beforeChanges(tone) != beforeChanges(placing->getOperand(0))) {
+      std::optional<Time> free = freeAt(tone);
+      if (!free)
+        return std::nullopt;
+      take(*free);
+    }
     mlir::Value line = linesAt ? linesAt->at(change) : mlir::Value();
     if (line) {
       std::optional<Time> reached = freeAt(line);
       if (!reached)
         return std::nullopt;
-      reached->periods.resize(depth, 0);
-      at = laterOf(*at, *reached);
+      take(*reached);
     }
     if (chosenHere(change)) {
       mlir::Operation *readout = nullptr;
       std::optional<Time> known = measured(change, line, depth, readout);
       if (!known)
         return std::nullopt;
-      known->periods.resize(depth, 0);
-      at = laterOf(*at, *known);
+      take(*known);
     }
     return at;
   }
