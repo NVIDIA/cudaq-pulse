@@ -15,6 +15,7 @@ add_library(cudaq_pulse_c SHARED
   lib/Target.cpp
   lib/Version.cpp
   lib/Walk.cpp
+  $<TARGET_OBJECTS:CudaqPulseBroadcastLines>
   "${CUDAQ_PULSE_BUILD_STAMP}")
 target_link_libraries(cudaq_pulse_c PRIVATE CudaqPulseCore)
 add_dependencies(cudaq_pulse_c CudaqPulseBuildStamp)
