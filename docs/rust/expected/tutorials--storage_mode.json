@@ -1,0 +1,33 @@
+{
+  "regions": {
+    "coherent_state": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "count": {
+      "abridged": false,
+      "gpu": false,
+      "output": "n = 0: probability 0.0183, Poisson 0.0183\nn = 1: probability 0.0733, Poisson 0.0733\nn = 2: probability 0.1465, Poisson 0.1465\nn = 3: probability 0.1954, Poisson 0.1954\nn = 4: probability 0.1954, Poisson 0.1954\nn = 5: probability 0.1563, Poisson 0.1563\nn = 6: probability 0.1042, Poisson 0.1042\nn = 7: probability 0.0595, Poisson 0.0595\nmean of 2000 shots 4.005"
+    },
+    "displace": {
+      "abridged": false,
+      "gpu": false,
+      "output": "mean photon number 4.000000 (|beta|^2 = 4)\n<a> = 0.000000 -2.000000i (beta = -2i)\npurity 1.000000000"
+    },
+    "idle": {
+      "abridged": false,
+      "gpu": false,
+      "output": "t =    250 ns: <n> = 3.115203 (closed form 3.115203), <a> = 1.764994 (closed form 1.764994), purity 1.000000000\nt =    500 ns: <n> = 2.426123 (closed form 2.426123), <a> = 1.557602 (closed form 1.557602), purity 1.000000000\nt =   1000 ns: <n> = 1.471518 (closed form 1.471518), <a> = 1.213061 (closed form 1.213061), purity 1.000000000"
+    },
+    "loss_target": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "target": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Storage mode with 30 levels\n[0.0, 4000000000.0, 8000000000.0, 12000000000.0]"
+    }
+  },
+  "source": "tutorials/storage_mode.rs"
+}

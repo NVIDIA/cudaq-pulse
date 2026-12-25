@@ -38,10 +38,18 @@ as it is given, here 30.
    :start-after: # [start storage mode]
    :end-before: # [end storage mode]
 
+.. rust-code:: tutorials/storage_mode.rs
+   :region: target
+
 .. code-block:: text
    :class: output
 
    OscillatorModel(levels={0: 30})
+   [0.0, 4000000000.0, 8000000000.0, 12000000000.0]
+
+.. rust-output::
+
+   Storage mode with 30 levels
    [0.0, 4000000000.0, 8000000000.0, 12000000000.0]
 
 A resonant square pulse displaces the empty mode into a coherent state:
@@ -52,6 +60,9 @@ displacement, and the state stays pure.
    :language: python
    :start-after: # [start displace]
    :end-before: # [end displace]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: displace
 
 .. code-block:: text
    :class: output
@@ -80,6 +91,9 @@ outcome of its own, and the simulation follows each, with its probability:
    :start-after: # [start count]
    :end-before: # [end count]
 
+.. rust-code:: tutorials/storage_mode.rs
+   :region: count
+
 .. code-block:: text
    :class: output
 
@@ -92,6 +106,23 @@ outcome of its own, and the simulation follows each, with its probability:
    n = 6: probability 0.1042, Poisson 0.1042
    n = 7: probability 0.0595, Poisson 0.0595
    mean of 2000 shots 4.130
+
+.. rust-output::
+
+   n = 0: probability 0.0183, Poisson 0.0183
+   n = 1: probability 0.0733, Poisson 0.0733
+   n = 2: probability 0.1465, Poisson 0.1465
+   n = 3: probability 0.1954, Poisson 0.1954
+   n = 4: probability 0.1954, Poisson 0.1954
+   n = 5: probability 0.1563, Poisson 0.1563
+   n = 6: probability 0.1042, Poisson 0.1042
+   n = 7: probability 0.0595, Poisson 0.0595
+   mean of 2000 shots 4.005
+
+.. lang-only:: rust
+
+   The Rust and Python simulators draw different seeded samples from the
+   same photon-number distribution.
 
 .. themed-figure:: ../../../tutorials/figures/storage_counts.svg
    :alt: The photon numbers the readout of the displaced mode finds, from 0 to 12: the probability of each outcome, which equals the Poisson distribution of mean 4 to within a millionth, and the fraction of 2000 shots that found each, scattered around it.
@@ -115,15 +146,24 @@ since each lost photon changes the parity.
    :start-after: # [start lossy mode]
    :end-before: # [end lossy mode]
 
+.. rust-code:: tutorials/storage_mode.rs
+   :region: loss_target
+
 .. literalinclude:: ../../../../examples/cat/storage_mode_loss.py
    :language: python
    :start-after: # [start coherent state]
    :end-before: # [end coherent state]
 
+.. rust-code:: tutorials/storage_mode.rs
+   :region: coherent_state
+
 .. literalinclude:: ../../../../examples/cat/storage_mode_loss.py
    :language: python
    :start-after: # [start idle]
    :end-before: # [end idle]
+
+.. rust-code:: tutorials/storage_mode.rs
+   :region: idle
 
 .. code-block:: text
    :class: output

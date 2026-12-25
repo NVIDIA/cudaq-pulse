@@ -123,6 +123,10 @@ name = "tutorials--several_qubits-transmons"
 path = "tutorials/several_qubits-transmons.rs"
 
 [[example]]
+name = "tutorials--storage_mode"
+path = "tutorials/storage_mode.rs"
+
+[[example]]
 name = "user_guide--calibrations"
 path = "user_guide/calibrations.rs"
 
