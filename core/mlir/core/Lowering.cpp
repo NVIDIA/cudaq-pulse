@@ -62,6 +62,10 @@ void registerCouplingLinesFor(const std::string &text,
 void addPulseLoweringPasses(mlir::PassManager &passes) {
   passes.addPass(pulse::createPulseToQOpPass());
   passes.addPass(qop::createQOpToCuDensityMatPass());
+  addCuDensityMatLLVMPasses(passes);
+}
+
+void addCuDensityMatLLVMPasses(mlir::PassManager &passes) {
   passes.addPass(cudm::createCuDensityMatToLLVMPass());
   passes.addPass(mlir::createCanonicalizerPass());
   passes.addPass(mlir::createArithToLLVMConversionPass());

@@ -20,6 +20,7 @@ mlir::DialectRegistry loweringDialectRegistry();
 void registerCouplingLinesFor(const std::string &text,
                               mlir::MLIRContext &context);
 void addPulseLoweringPasses(mlir::PassManager &passes);
+void addCuDensityMatLLVMPasses(mlir::PassManager &passes);
 
 /// The text lowerings use private contexts and preserve the parser and pass
 /// diagnostics for each individual stage.

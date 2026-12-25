@@ -126,7 +126,48 @@ jobs:
           site="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
           uv run --no-sync cmake -S . -B build/gpu -G Ninja \
             -DCUDAQ_PULSE_BUILD_TESTS=ON \
+            -DCUDAQ_PULSE_BUILD_CAPI=ON \
             -DCUDAQ_PULSE_ENABLE_GPU=ON \
             "-DCUDAQ_PULSE_CUDA${major}_ROOT=/usr/local/cuda;$site" \
             -DPython3_EXECUTABLE="$PWD/.venv/bin/python"
           uv run --no-sync cmake --build build/gpu --target check-pulse-gpu
+
+      - name: Read the Rust workspace toolchain
+        if: inputs.source == 'build'
+        id: rust-toolchain
+        run: |
+          version="$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust/rust-toolchain.toml)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - if: inputs.source == 'build'
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.version }}
+          cache: false
+          rustflags: ""
+      - name: Compare Rust CPU and GPU simulation
+        if: inputs.source == 'build'
+        env:
+          EXTRA: ${{ matrix.extra }}
+          CUDAQ_PULSE_BUILD_DIR: ${{ github.workspace }}/build/gpu
+        run: |
+          major="${EXTRA#cu}"
+          cmake --build "$CUDAQ_PULSE_BUILD_DIR" --target cudaq_pulse_c --parallel 2
+          export CUDM_RUNTIME_LIB="$CUDAQ_PULSE_BUILD_DIR/python/cudaq_pulse/lib/libcudm-runtime-cu${major}.so"
+          export LD_LIBRARY_PATH="$(
+            PYTHONPATH="$CUDAQ_PULSE_BUILD_DIR/python" .venv/bin/python - "$major" <<'PYTHON'
+          import os
+          import sys
+          from cudaq_pulse.runtime.gpu import (
+              _CUDA_WHEEL_LIBRARIES,
+              _installed_package_roots,
+              _locate_cuda_wheel_libraries,
+          )
+
+          paths, _ = _locate_cuda_wheel_libraries(
+              _CUDA_WHEEL_LIBRARIES[int(sys.argv[1])], _installed_package_roots
+          )
+          print(os.pathsep.join(dict.fromkeys(str(path.parent) for path in paths)))
+          PYTHON
+          )${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          cargo test --locked --manifest-path rust/Cargo.toml --test gpu_runtime -- --ignored

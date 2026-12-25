@@ -4,7 +4,9 @@
 #include "EventWalk.h"
 
 #include "CheckedArithmetic.h"
+#include "Errors.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
@@ -416,6 +418,119 @@ bool coupled(mlir::ModuleOp module, std::optional<bool> cached) {
   return cached ? *cached : pulse::saysCouplingLines(module);
 }
 
+int64_t durationSum(std::optional<int64_t> sum) {
+  if (!sum)
+    throw InvalidValue("program duration exceeds the supported cycle range");
+  return *sum;
+}
+
+/// The maximum positive shift of each loop over its iterations.
+template <typename Period>
+int64_t lastIteration(llvm::ArrayRef<Period> periods,
+                      llvm::ArrayRef<int64_t> trips) {
+  int64_t latest = 0;
+  for (auto [value, count] : llvm::zip(periods, trips)) {
+    const std::optional<int64_t> shift = value;
+    if (shift && *shift > 0) {
+      int64_t delta = durationSum(checkedMul(*shift, count - 1));
+      latest = durationSum(checkedAdd(latest, delta));
+    }
+  }
+  return latest;
+}
+
+class EventDuration {
+public:
+  explicit EventDuration(const EventTable &events) : events(events) {
+    for (const auto &definition : events.definitions)
+      definitions.try_emplace(definition.name, &definition);
+  }
+
+  int64_t end() { return blockEnd(0, events.rootEnd); }
+
+private:
+  const EventTable &events;
+  llvm::DenseMap<size_t, const EventTable::Definition *> definitions;
+  llvm::DenseMap<size_t, int64_t> ends;
+  llvm::DenseSet<size_t> active;
+  llvm::SmallVector<int64_t, 2> trips;
+
+  int64_t definitionEnd(size_t name) {
+    if (auto found = ends.find(name); found != ends.end())
+      return found->second;
+    auto definition = definitions.find(name);
+    if (definition == definitions.end())
+      throw InvalidValue("program duration requires a resolved call");
+    if (!active.insert(name).second)
+      throw InvalidValue("program duration cannot follow a recursive call");
+    llvm::SmallVector<int64_t, 2> outer;
+    outer.swap(trips);
+    int64_t end = blockEnd(definition->second->begin, definition->second->end);
+    outer.swap(trips);
+    active.erase(name);
+    ends.try_emplace(name, end);
+    return end;
+  }
+
+  int64_t blockEnd(size_t begin, size_t end) {
+    int64_t latest = 0;
+    for (size_t row = begin; row < end; row = events.subtreeEnd[row]) {
+      if (events.nodes[row] == EventNode::Loop) {
+        int64_t count = events.trips[row];
+        if (count > 0) {
+          trips.push_back(count);
+          latest = std::max(latest, blockEnd(row + 1, events.subtreeEnd[row]));
+          trips.pop_back();
+        }
+        continue;
+      }
+      auto start = events.starts[row];
+      if (!start ||
+          (events.nodes[row] == EventNode::Timed && !events.durations[row]))
+        throw InvalidValue("program duration requires a concrete schedule");
+      auto periods =
+          llvm::ArrayRef(events.shifts)
+              .slice(events.shiftOffsets[row],
+                     events.shiftOffsets[row + 1] - events.shiftOffsets[row]);
+      int64_t at =
+          durationSum(checkedAdd(*start, lastIteration(periods, trips)));
+      int64_t span = events.nodes[row] == EventNode::Call
+                         ? definitionEnd(events.names[row])
+                         : *events.durations[row];
+      latest = std::max(latest, durationSum(checkedAdd(at, span)));
+    }
+    return latest;
+  }
+};
+
+int64_t motionEnd(mlir::ModuleOp module) {
+  int64_t latest = 0;
+  module.walk([&](mlir::Operation *op) {
+    if (!mlir::isa<pulse::MoveOp>(op) &&
+        !(mlir::isa<pulse::WaitOp>(op) &&
+          mlir::isa<pulse::MoveLineType>(op->getOperand(0).getType())))
+      return;
+    auto start = pulse::startCycles(op);
+    auto duration = pulse::scheduledDuration(op);
+    if (!start || !duration)
+      return;
+    llvm::SmallVector<int64_t, 2> trips;
+    for (auto *parent = op->getParentOp(); parent;
+         parent = parent->getParentOp())
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(parent)) {
+        int64_t count = pulse::constantTripCount(loop).value_or(0);
+        if (count <= 0)
+          return;
+        trips.push_back(count);
+      }
+    std::reverse(trips.begin(), trips.end());
+    int64_t shift = lastIteration(pulse::periodCycles(op), trips);
+    int64_t at = durationSum(checkedAdd(*start, shift));
+    latest = std::max(latest, durationSum(checkedAdd(at, *duration)));
+  });
+  return latest;
+}
+
 } // namespace
 
 EventLayout eventLayout(mlir::ModuleOp module,
@@ -448,6 +563,20 @@ EventTable buildEventTable(mlir::ModuleOp module, EventLayout layout,
 EventTable readEventTable(mlir::ModuleOp module,
                           const EventWalkOptions &options) {
   return buildEventTable(module, eventLayout(module, options), options);
+}
+
+int64_t readDurationCycles(mlir::ModuleOp module) {
+  EventWalkOptions options;
+  options.limit = -1;
+  auto events = readEventTable(module, options);
+  int64_t latest = EventDuration(events).end();
+  if (module->hasAttr("pulse.moves")) {
+    if (events.layout == EventLayout::Calls || coupled(module, {}))
+      throw Unsupported("program duration cannot combine moves with retained "
+                        "calls or coupling lines");
+    latest = std::max(latest, motionEnd(module));
+  }
+  return latest;
 }
 
 std::vector<FlatEvent> readFlatEvents(mlir::ModuleOp module,

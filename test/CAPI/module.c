@@ -84,6 +84,70 @@ static void check_modules(void) {
   cqp_module_free(first);
 }
 
+static void check_simulation_stops(void) {
+  const char ir[] =
+      "module attributes {pulse.control_system = "
+      "#pulse.control_system<clock_period_fs = 500000>, "
+      "pulse.qudit_count = 4 : i64} {"
+      "  func.func @main() {"
+      "    %q = pulse.qudit_alloc {qudit = 3 : i64} : !pulse.qudit"
+      "    %line, %tone = pulse.get_readout_line %q "
+      "      {frequency_hz = 7.0e9 : f64} : "
+      "      (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)"
+      "    %duration = arith.constant 20 : i64"
+      "    %amp = arith.constant 5.0e-2 : f64"
+      "    %zero = arith.constant 0.0 : f64"
+      "    %wave = pulse.square %duration, %amp, %zero : "
+      "      i64, f64, f64 -> !pulse.waveform"
+      "    %line2, %tone2, %read = pulse.readout %line, %wave, %tone, iq "
+      "      <{duration_cycles = 20 : i64, start_cycles = 10 : i64}> "
+      "      {pulse.readout_number = 7 : i64, "
+      "       pulse.readout_iteration = array<i64: -1, 0, 3>} : "
+      "      !pulse.readout_line, !pulse.waveform, !pulse.tone -> "
+      "      !pulse.readout_line, !pulse.tone, !pulse.measurement"
+      "    simulation.expectation "
+      "      <{duration_cycles = 0 : i64, start_cycles = 30 : i64}> "
+      "      {number = 4 : i64, operator_name = \"number\", "
+      "       simulation.qudits = array<i64: 3>}"
+      "    return"
+      "  }"
+      "}";
+  cqp_module module = NULL;
+  assert(cqp_module_read(ir, sizeof(ir) - 1, NULL, &module) == CQP_OK);
+
+  cqp_measurement_stop measurement = {.size = sizeof(measurement)};
+  assert(cqp_module_next_measurement(module, NULL, 0, &measurement) == CQP_OK);
+  assert(measurement.found == 1 && measurement.index == 0 &&
+         measurement.qudit == 3);
+  assert(measurement.iteration.size == 0 && measurement.kernel_number == 7);
+  assert(measurement.kernel_iteration.size == 1 &&
+         measurement.kernel_iteration.data[0] == 3);
+  assert(measurement.start_ns == 5.0 && measurement.end_ns == 15.0);
+  cqp_buffer_free(measurement.storage);
+
+  const int64_t bad[] = {1, 0};
+  const cqp_span_i64 bad_entry = {bad, 2};
+  assert(cqp_module_next_measurement(module, &bad_entry, 1, &measurement) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(!measurement.found && !measurement.storage.data);
+  const int64_t answered[] = {0, 1};
+  const cqp_span_i64 path = {answered, 2};
+  assert(cqp_module_next_measurement(module, &path, 1, &measurement) == CQP_OK);
+  assert(!measurement.found && !measurement.storage.data);
+
+  cqp_expectation_stop_table expectations = {.size = sizeof(expectations)};
+  assert(cqp_module_expectation_stops(module, &expectations) == CQP_OK);
+  cqp_module_free(module);
+  assert(expectations.clock_ghz == 2.0 && expectations.count == 1);
+  const cqp_expectation_stop *expectation = expectations.stops;
+  assert(expectation->number == 4 && expectation->readouts_before == 1);
+  assert(expectation->operator_name_size == 6 &&
+         strcmp(expectation->operator_name, "number") == 0);
+  assert(expectation->qudits.size == 1 && expectation->qudits.data[0] == 3);
+  assert(expectation->start_cycles == 30);
+  cqp_buffer_free(expectations.storage);
+}
+
 static void check_wire(void) {
   cqp_wire_descriptor arg = {"f64", 3};
   cqp_classical_schema schema = {0};
@@ -125,6 +189,7 @@ static void check_wire(void) {
 
 int main(void) {
   check_modules();
+  check_simulation_stops();
   check_wire();
   puts("Module and classical wire checks passed");
   // CHECK: Module and classical wire checks passed

@@ -7,7 +7,7 @@
 #include "types.h"
 
 #define CQP_ABI_MAJOR 0
-#define CQP_ABI_MINOR 4
+#define CQP_ABI_MINOR 6
 
 #ifdef __cplusplus
 extern "C" {
@@ -31,10 +31,12 @@ CQP_API const cqp_error *cqp_last_error(void);
 #endif
 
 #include "classical.h"
+#include "gpu.h"
 #include "limits.h"
 #include "load.h"
 #include "module.h"
 #include "schema.h"
+#include "simulate.h"
 #include "target.h"
 #include "walk.h"
 

@@ -1,0 +1,100 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use cudaq_pulse::{
+    CompileOptions, Kernel, Target, compile,
+    simulation::{Complex64, CpuProgramOptions, SimOptions, simulate},
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Fixture {
+    target: serde_json::Value,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+struct Case {
+    angle: f64,
+    measurements: Vec<(i64, Vec<i64>, i64, f64, f64)>,
+    branches: Vec<(Vec<i64>, f64, Vec<f64>)>,
+    density: Vec<[f64; 2]>,
+}
+
+fn close(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() <= 1e-9, "{actual} != {expected}");
+}
+
+#[test]
+fn expectation_stops_and_readout_match_the_python_ensemble() {
+    let fixture: Fixture = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/parity/simulation_ensemble.json"
+    )))
+    .unwrap();
+    let target = Target::from_json(fixture.target.to_string()).unwrap();
+    let z = [
+        Complex64::new(1.0, 0.0),
+        Complex64::default(),
+        Complex64::default(),
+        Complex64::new(-1.0, 0.0),
+    ];
+    for case in fixture.cases {
+        let kernel = Kernel::new("turn_and_read", &target, |builder| {
+            let q = builder.qudit(0)?;
+            let mut d = builder.drive_line(&q)?;
+            let mut r = builder.readout_line(&q)?;
+            let wave = builder.square(40, case.angle / 20.0)?;
+            builder.drive(&mut d, wave)?;
+            builder.expectation(&[q], "pauli_z")?;
+            builder.sync(&mut [(&mut d).into(), (&mut r).into()])?;
+            let wave = builder.square(32, 0.05)?;
+            builder.readout(&mut r, wave)?;
+            builder.expectation(&[q], "pauli_z")?;
+            Ok(())
+        })
+        .unwrap();
+        let scheduled = compile(&kernel, &CompileOptions::default())
+            .unwrap()
+            .lower(&[])
+            .unwrap();
+        let result = simulate(
+            &scheduled,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    level_counts: &[2],
+                    ..CpuProgramOptions::default()
+                },
+                shots_count: Some(12),
+                seed: Some(43),
+                expectations: &[(0, &z), (1, &z)],
+                ..SimOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.measurements.len(), case.measurements.len());
+        for (actual, (readout, iteration, qudit, start, end)) in
+            result.measurements.iter().zip(case.measurements)
+        {
+            assert_eq!(actual.readout, readout);
+            assert_eq!(actual.iteration, iteration);
+            assert_eq!(actual.qudit, qudit);
+            close(actual.start_ns, start);
+            close(actual.end_ns, end);
+        }
+        assert_eq!(result.branches.len(), case.branches.len());
+        for (actual, (levels, probability, values)) in result.branches.iter().zip(case.branches) {
+            assert_eq!(actual.levels, levels);
+            close(actual.probability, probability);
+            for (number, expected) in values.into_iter().enumerate() {
+                close(actual.values[&(number as i64)].real, expected);
+            }
+        }
+        for (actual, [real, imag]) in result.density.density().iter().zip(case.density) {
+            close(actual.real, real);
+            close(actual.imaginary, imag);
+        }
+        assert_eq!(result.records.unwrap().len(), 12);
+    }
+}

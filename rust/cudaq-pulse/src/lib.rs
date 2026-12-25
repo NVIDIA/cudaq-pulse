@@ -6,6 +6,8 @@
 pub mod builder;
 pub mod compiler;
 pub mod gates;
+pub mod gpu;
+pub mod simulation;
 pub mod system;
 mod target;
 pub mod units;
@@ -17,6 +19,7 @@ pub use compiler::{
     Schedule, Scheduled, compile,
 };
 pub use gates::{DragCalibration, DriveCalibration, Gate, GateCalibration, ReadoutCalibration};
+pub use simulation::{SimOptions, SimulationResult, simulate};
 pub use target::{LineGrid, LineRole, LineTones, ScheduleSettings, Target, TargetError};
 pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
 
@@ -71,6 +74,8 @@ pub enum Error {
     },
     /// A classical wire value does not match its schema.
     InvalidWireInput(&'static str),
+    /// A simulation option is inconsistent with the scheduled program.
+    InvalidSimulationInput(String),
     /// The linked library and the checked-in bindings disagree on the ABI version.
     AbiMismatch {
         expected: AbiVersion,
@@ -89,6 +94,7 @@ impl fmt::Display for Error {
             }
             Self::InvalidNativeOutput { operation, reason } => write!(f, "{operation}: {reason}"),
             Self::InvalidWireInput(reason) => write!(f, "classical wire input: {reason}"),
+            Self::InvalidSimulationInput(reason) => write!(f, "simulation: {reason}"),
             Self::AbiMismatch { expected, found } => {
                 write!(f, "CUDA-Q Pulse requires C ABI {expected}, found {found}")
             }

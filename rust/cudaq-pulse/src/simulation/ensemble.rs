@@ -1,0 +1,588 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{
+    collections::BTreeMap,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use super::{Complex64, CpuProgramOptions, DensityResult, ExpectationStop, MeasurementStop};
+use crate::{Error, Scheduled, gpu::GpuRuntime};
+
+const NEGLIGIBLE: f64 = 1e-14;
+
+/// The measurement paths to include in the simulated ensemble.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum BranchCoverage {
+    /// Follow each path with a nonnegligible exact probability.
+    #[default]
+    All,
+    /// Follow the paths drawn by the requested shots.
+    Sampled,
+}
+
+/// The engine used to evolve between measurement or expectation stops.
+#[derive(Clone, Copy, Default)]
+pub enum SimulationBackend<'a> {
+    /// Evolve using the native small-register CPU propagator.
+    #[default]
+    Cpu,
+    /// Evolve through the CUDA-Q Pulse GPU runtime.
+    Gpu(&'a GpuRuntime),
+}
+
+/// Options for simulating a concrete schedule.
+#[derive(Clone, Copy, Default)]
+pub struct SimOptions<'a> {
+    /// Register, initial density, time window and numeric propagation settings.
+    pub program: CpuProgramOptions<'a>,
+    /// Number of shots to draw. An empty count requests the exact ensemble alone.
+    pub shots_count: Option<usize>,
+    /// Seed for the Rust shot sampler.
+    pub seed: Option<u64>,
+    /// Select the exact ensemble or the paths drawn by the sampler.
+    pub branches: BranchCoverage,
+    /// Propagator to use for each interval.
+    pub backend: SimulationBackend<'a>,
+    /// Row-major operator matrices by the expectation number recorded by the builder.
+    pub expectations: &'a [(i64, &'a [Complex64])],
+}
+
+/// One readout occurrence in a retained loop or in the root of the program.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Measurement {
+    /// Readout number in the kernel.
+    pub readout: i64,
+    /// Loop rounds from outermost to innermost.
+    pub iteration: Vec<i64>,
+    /// Physical carrier on which the readout occurred.
+    pub qudit: i64,
+    /// Readout start in nanoseconds.
+    pub start_ns: f64,
+    /// Readout end in nanoseconds.
+    pub end_ns: f64,
+}
+
+/// A classical call executed on one simulation path.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CallRecord {
+    /// Name of the called function.
+    pub function: String,
+    /// Decoded request values.
+    pub arguments: Vec<crate::wire::Value>,
+    /// Decoded response values.
+    pub answer: Vec<crate::wire::Value>,
+}
+
+/// A completed simulation path.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Branch {
+    /// One level per result measurement. A skipped readout is `-1`.
+    pub levels: Vec<i64>,
+    /// Exact probability, or shot fraction when sampling the ensemble.
+    pub probability: f64,
+    /// Classical calls in execution order.
+    pub calls: Vec<CallRecord>,
+    /// The operator values evaluated on this path, by expectation number.
+    pub values: BTreeMap<i64, Complex64>,
+}
+
+/// The density matrix, branches, and optional shot records of an evolution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimulationResult {
+    /// Final ensemble density in row-major order.
+    pub density: DensityResult,
+    /// Levels per qudit, in least-to-most significant basis order.
+    pub dims: Vec<usize>,
+    /// Physical carrier IDs in basis order.
+    pub qudits: Vec<i64>,
+    /// Distinct readouts in order of their end times.
+    pub measurements: Vec<Measurement>,
+    /// Paths included in the ensemble.
+    pub branches: Vec<Branch>,
+    /// Shot outcomes, one row per shot in measurement column order.
+    pub records: Option<Vec<Vec<i64>>>,
+    /// Start and end of evolution in nanoseconds.
+    pub times_ns: [f64; 2],
+}
+
+impl SimulationResult {
+    /// The probability-weighted mean of this expectation over paths that reached it.
+    pub fn expectation(&self, number: i64) -> Option<Complex64> {
+        let mut mean = Complex64::default();
+        let mut probability = 0.0;
+        for branch in &self.branches {
+            if let Some(value) = branch.values.get(&number) {
+                mean.real += value.real * branch.probability;
+                mean.imaginary += value.imaginary * branch.probability;
+                probability += branch.probability;
+            }
+        }
+        (probability > 0.0)
+            .then(|| Complex64::new(mean.real / probability, mean.imaginary / probability))
+    }
+}
+
+struct Path {
+    entries: Vec<Vec<i64>>,
+    state: DensityResult,
+    time: f64,
+    probability: f64,
+    shots: usize,
+    next_expectation: usize,
+    values: BTreeMap<i64, Complex64>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Readout(i64, Vec<i64>);
+
+struct Operator<'a> {
+    number: i64,
+    time: f64,
+    readouts_before: i64,
+    modes: Vec<usize>,
+    matrix: &'a [Complex64],
+}
+
+fn invalid(reason: impl Into<String>) -> Error {
+    Error::InvalidSimulationInput(reason.into())
+}
+
+fn mode(modes: &[i64], qudit: i64) -> Result<usize, Error> {
+    modes.iter().position(|id| *id == qudit).ok_or_else(|| {
+        invalid(format!(
+            "physical carrier {qudit} is outside the simulation register"
+        ))
+    })
+}
+
+fn dimensions(program: &CpuProgramOptions<'_>) -> Result<Vec<usize>, Error> {
+    let mut dims = Vec::with_capacity(program.modes.len());
+    for (index, qudit) in program.modes.iter().copied().enumerate() {
+        if program.modes[..index].contains(&qudit) {
+            return Err(invalid(format!("physical carrier {qudit} occurs twice")));
+        }
+        let count = usize::try_from(qudit)
+            .ok()
+            .and_then(|id| program.level_counts.get(id))
+            .and_then(|count| usize::try_from(*count).ok())
+            .filter(|count| *count != 0)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "no positive level count for physical carrier {qudit}"
+                ))
+            })?;
+        dims.push(count);
+    }
+    if dims.is_empty() {
+        return Err(invalid(
+            "select the physical carriers in the simulation register",
+        ));
+    }
+    Ok(dims)
+}
+
+fn operator<'a>(
+    stop: ExpectationStop,
+    clock: f64,
+    dims: &[usize],
+    options: &SimOptions<'a>,
+) -> Result<Operator<'a>, Error> {
+    if stop.start_cycles < 0 {
+        return Err(invalid(format!(
+            "expectation {} is not placed in time",
+            stop.number
+        )));
+    }
+    let modes = stop
+        .qudits
+        .iter()
+        .map(|qudit| mode(options.program.modes, *qudit))
+        .collect::<Result<Vec<_>, _>>()?;
+    let matrix = options
+        .expectations
+        .iter()
+        .find(|(number, _)| *number == stop.number)
+        .map(|(_, matrix)| *matrix)
+        .ok_or_else(|| {
+            invalid(format!(
+                "expectation {} ({}) needs an operator matrix",
+                stop.number, stop.name
+            ))
+        })?;
+    let dim: usize = modes.iter().map(|i| dims[*i]).product();
+    if dim.checked_mul(dim) != Some(matrix.len())
+        || matrix
+            .iter()
+            .any(|x| !x.real.is_finite() || !x.imaginary.is_finite())
+    {
+        return Err(invalid(format!(
+            "expectation {} needs a finite {dim} × {dim} matrix",
+            stop.number
+        )));
+    }
+    Ok(Operator {
+        number: stop.number,
+        time: stop.start_cycles as f64 / clock,
+        readouts_before: stop.readouts_before,
+        modes,
+        matrix,
+    })
+}
+
+fn expectation(state: &DensityResult, dims: &[usize], op: &Operator<'_>) -> Complex64 {
+    let strides: Vec<_> = dims
+        .iter()
+        .scan(1, |stride, dim| {
+            let previous = *stride;
+            *stride *= dim;
+            Some(previous)
+        })
+        .collect();
+    let coordinates = |basis: usize| -> (usize, usize) {
+        // Matrix axes follow the statement's qudit order. The last axis varies fastest.
+        let (index, reduced) = op.modes.iter().fold((0, basis), |(index, reduced), &m| {
+            let level = basis / strides[m] % dims[m];
+            (index * dims[m] + level, reduced - level * strides[m])
+        });
+        (index, reduced)
+    };
+    let width: usize = op.modes.iter().map(|i| dims[*i]).product();
+    let mut value = Complex64::default();
+    for (i, rho_row) in state.density.chunks_exact(state.dimension).enumerate() {
+        let (row, other) = coordinates(i);
+        for (j, rho) in rho_row.iter().enumerate() {
+            let (column, remaining) = coordinates(j);
+            if other == remaining {
+                let entry = op.matrix[column * width + row];
+                value.real += rho.real * entry.real - rho.imaginary * entry.imaginary;
+                value.imaginary += rho.real * entry.imaginary + rho.imaginary * entry.real;
+            }
+        }
+    }
+    value
+}
+
+fn projections(state: &DensityResult, dims: &[usize], mode: usize) -> Vec<(f64, DensityResult)> {
+    let stride: usize = dims[..mode].iter().product();
+    let level = |i: usize| i / stride % dims[mode];
+    (0..dims[mode])
+        .map(|outcome| {
+            let weight = (0..state.dimension)
+                .filter(|&i| level(i) == outcome)
+                .map(|i| state.density[i * (state.dimension + 1)].real)
+                .sum::<f64>()
+                .max(0.0);
+            let mut density = vec![Complex64::default(); state.density.len()];
+            if weight > 0.0 {
+                for (index, entry) in density.iter_mut().enumerate() {
+                    if level(index / state.dimension) == outcome
+                        && level(index % state.dimension) == outcome
+                    {
+                        let source = state.density[index];
+                        *entry = Complex64::new(source.real / weight, source.imaginary / weight);
+                    }
+                }
+            }
+            (
+                weight,
+                DensityResult {
+                    dimension: state.dimension,
+                    density,
+                },
+            )
+        })
+        .collect()
+}
+
+fn evolve(
+    program: &Scheduled,
+    options: &SimOptions<'_>,
+    path: &mut Path,
+    end: f64,
+) -> Result<(), Error> {
+    if end > path.time {
+        let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
+        let settings = CpuProgramOptions {
+            window_ns: Some([path.time, end]),
+            path: &entries,
+            initial_density: &path.state.density,
+            ..options.program
+        };
+        let state = match options.backend {
+            SimulationBackend::Cpu => program.propagate_cpu(&settings)?,
+            SimulationBackend::Gpu(runtime) => program.propagate_gpu(runtime, &settings)?,
+        };
+        if state.dimension != path.state.dimension {
+            return Err(Error::InvalidNativeOutput {
+                operation: "simulation",
+                reason: "register dimension changed during evolution",
+            });
+        }
+        path.state = state;
+        path.time = end;
+    }
+    Ok(())
+}
+
+struct Sampler(u64);
+
+impl Sampler {
+    fn unit(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((value ^ (value >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn draw(&mut self, weights: &[f64]) -> usize {
+        let mut draw = self.unit() * weights.iter().sum::<f64>();
+        let mut last = 0;
+        for (index, weight) in weights.iter().copied().enumerate() {
+            if weight > 0.0 {
+                last = index;
+                if draw < weight {
+                    return index;
+                }
+                draw -= weight;
+            }
+        }
+        last
+    }
+}
+
+/// Evolve a scheduled program, following ideal measurements and evaluating its expectations.
+pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<SimulationResult, Error> {
+    if !options.program.path.is_empty() {
+        return Err(invalid(
+            "the ensemble determines measurement paths from the schedule",
+        ));
+    }
+    let dims = dimensions(&options.program)?;
+    let dimension = dims
+        .iter()
+        .try_fold(1usize, |n, dim| n.checked_mul(*dim))
+        .ok_or_else(|| invalid("register dimension exceeds the supported range"))?;
+    if matches!(options.backend, SimulationBackend::Cpu)
+        && dimension > cudaq_pulse_sys::CQP_CPU_MAX_DIMENSION as usize
+    {
+        return Err(invalid(
+            "the CPU propagator supports at most four register levels",
+        ));
+    }
+    let cells = dimension
+        .checked_mul(dimension)
+        .ok_or_else(|| invalid("density matrix size exceeds the supported range"))?;
+    let mut density = Vec::new();
+    density
+        .try_reserve_exact(cells)
+        .map_err(|_| invalid("density matrix exceeds the available storage"))?;
+    let initial = options.program.initial_density;
+    if initial.is_empty() {
+        density.resize(cells, Complex64::default());
+        density[0].real = 1.0;
+    } else {
+        if initial.len() != cells
+            || initial
+                .iter()
+                .any(|x| !x.real.is_finite() || !x.imaginary.is_finite())
+        {
+            return Err(invalid(
+                "initial density must be finite and match the register",
+            ));
+        }
+        let trace: f64 = initial.iter().step_by(dimension + 1).map(|x| x.real).sum();
+        if (trace - 1.0).abs() > 1e-12 {
+            return Err(invalid("initial density must have unit trace"));
+        }
+        density.extend_from_slice(initial);
+    }
+    let (clock, stops) = program.simulation_module().expectation_stops()?;
+    let times = match options.program.window_ns {
+        Some(times) => times,
+        None => [0.0, program.duration_cycles()? as f64 / clock],
+    };
+    if times.iter().any(|time| !time.is_finite()) || times[1] < times[0] {
+        return Err(invalid("the simulation window must be finite and ordered"));
+    }
+    let mut operators = stops
+        .into_iter()
+        .map(|stop| operator(stop, clock, &dims, options))
+        .collect::<Result<Vec<_>, _>>()?;
+    operators.sort_by(|a, b| {
+        a.time
+            .total_cmp(&b.time)
+            .then_with(|| (a.readouts_before, a.number).cmp(&(b.readouts_before, b.number)))
+    });
+    operators.retain(|op| op.time <= times[1]);
+    let sampled = options.branches == BranchCoverage::Sampled;
+    let shots = options.shots_count.unwrap_or_default();
+    if sampled && (shots == 0 || !operators.is_empty()) {
+        return Err(invalid(
+            "sampled branches require positive shots and no expectation stops",
+        ));
+    }
+    if !operators.is_empty() && matches!(options.backend, SimulationBackend::Gpu(_)) {
+        return Err(invalid("expectation stops require CPU simulation"));
+    }
+    let mut sampler = Sampler(options.seed.unwrap_or_else(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64
+    }));
+    let mut seen = BTreeMap::new();
+    let mut leaves = Vec::new();
+    let mut pending = vec![Path {
+        entries: Vec::new(),
+        state: DensityResult { dimension, density },
+        time: times[0],
+        probability: 1.0,
+        shots,
+        next_expectation: 0,
+        values: BTreeMap::new(),
+    }];
+    while let Some(mut path) = pending.pop() {
+        let entries: Vec<_> = path.entries.iter().map(Vec::as_slice).collect();
+        let measurement = program
+            .simulation_module()
+            .next_measurement(&entries)?
+            .filter(|stop| stop.measurement.end_ns <= times[1]);
+        while let Some(op) = operators.get(path.next_expectation) {
+            if measurement
+                .as_ref()
+                .is_some_and(|stop| after_readout(op, stop))
+            {
+                break;
+            }
+            evolve(program, options, &mut path, op.time)?;
+            path.values
+                .insert(op.number, expectation(&path.state, &dims, op));
+            path.next_expectation += 1;
+        }
+        let Some(stop) = measurement else {
+            evolve(program, options, &mut path, times[1])?;
+            leaves.push(path);
+            continue;
+        };
+        let m = mode(options.program.modes, stop.measurement.qudit)?;
+        evolve(program, options, &mut path, stop.measurement.end_ns)?;
+        seen.insert(
+            Readout(stop.index, stop.iteration.clone()),
+            stop.measurement,
+        );
+        let projected = projections(&path.state, &dims, m);
+        let mut counts = vec![0; projected.len()];
+        if sampled {
+            let weights: Vec<_> = projected
+                .iter()
+                .map(
+                    |(weight, _)| {
+                        if *weight > NEGLIGIBLE { *weight } else { 0.0 }
+                    },
+                )
+                .collect();
+            for _ in 0..path.shots {
+                counts[sampler.draw(&weights)] += 1;
+            }
+        }
+        for (level, (weight, state)) in projected.into_iter().enumerate().rev() {
+            let probability = if sampled {
+                counts[level] as f64 / shots as f64
+            } else {
+                path.probability * weight
+            };
+            if probability <= NEGLIGIBLE || weight <= NEGLIGIBLE && sampled {
+                continue;
+            }
+            let mut entries = path.entries.clone();
+            let mut entry = Vec::with_capacity(stop.iteration.len() + 2);
+            entry.push(stop.index);
+            entry.extend(&stop.iteration);
+            entry.push(level as i64);
+            entries.push(entry);
+            pending.push(Path {
+                entries,
+                state,
+                time: path.time,
+                probability,
+                shots: counts[level],
+                next_expectation: path.next_expectation,
+                values: path.values.clone(),
+            });
+        }
+    }
+
+    let mut columns: Vec<_> = seen.into_iter().collect();
+    columns.sort_by(|(key_a, a), (key_b, b)| {
+        a.end_ns
+            .total_cmp(&b.end_ns)
+            .then_with(|| (a.readout, &a.iteration, key_a).cmp(&(b.readout, &b.iteration, key_b)))
+    });
+    let mut measurements = Vec::new();
+    let mut kernel_columns = BTreeMap::new();
+    let mut index = BTreeMap::new();
+    for (key, measurement) in columns {
+        let identity = Readout(measurement.readout, measurement.iteration.clone());
+        let column = *kernel_columns.entry(identity).or_insert_with(|| {
+            measurements.push(measurement);
+            measurements.len() - 1
+        });
+        index.insert(key, column);
+    }
+    let mut density = vec![Complex64::default(); cells];
+    let mut branches = Vec::new();
+    let mut counts = Vec::new();
+    for path in leaves {
+        for (entry, value) in density.iter_mut().zip(path.state.density) {
+            entry.real += value.real * path.probability;
+            entry.imaginary += value.imaginary * path.probability;
+        }
+        let mut levels = vec![-1; measurements.len()];
+        for entry in path.entries {
+            let column = index[&Readout(entry[0], entry[1..entry.len() - 1].to_vec())];
+            levels[column] = entry[entry.len() - 1];
+        }
+        branches.push(Branch {
+            levels,
+            probability: path.probability,
+            calls: Vec::new(),
+            values: path.values,
+        });
+        counts.push(path.shots);
+    }
+    if branches.is_empty() {
+        return Err(invalid("no measurement branch retained probability"));
+    }
+    let records = options.shots_count.map(|count| {
+        let mut rows = Vec::with_capacity(count);
+        if sampled {
+            for (branch, shots) in branches.iter().zip(counts) {
+                rows.extend(std::iter::repeat_n(branch.levels.clone(), shots));
+            }
+            for i in (1..rows.len()).rev() {
+                let j = (sampler.unit() * (i + 1) as f64) as usize;
+                rows.swap(i, j);
+            }
+        } else {
+            let probabilities: Vec<_> = branches.iter().map(|branch| branch.probability).collect();
+            rows.extend((0..count).map(|_| branches[sampler.draw(&probabilities)].levels.clone()));
+        }
+        rows
+    });
+    Ok(SimulationResult {
+        density: DensityResult { dimension, density },
+        dims,
+        qudits: options.program.modes.to_vec(),
+        measurements,
+        branches,
+        records,
+        times_ns: times,
+    })
+}
+
+fn after_readout(op: &Operator<'_>, stop: &MeasurementStop) -> bool {
+    op.time > stop.measurement.end_ns
+        || (op.time == stop.measurement.end_ns && op.readouts_before > stop.index)
+}

@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+// All rights reserved. SPDX-License-Identifier: Apache-2.0
+
+#ifndef CUDAQ_PULSE_C_SIMULATE_H
+#define CUDAQ_PULSE_C_SIMULATE_H
+
+#include "types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define CQP_CPU_SIMULATION_VERSION 1U
+#define CQP_CPU_MAX_DIMENSION 4U
+
+typedef struct {
+  double real;
+  double imaginary;
+} cqp_complex_f64;
+
+typedef struct {
+  const cqp_complex_f64 *data;
+  size_t size;
+} cqp_span_complex_f64;
+
+typedef enum {
+  CQP_CPU_CONSTANT = 0,
+  CQP_CPU_SAMPLED = 1
+} cqp_cpu_interval_kind;
+
+typedef struct {
+  cqp_cpu_interval_kind kind;
+  /* Total duration for a constant interval, step size for sampled RK4. */
+  double time_ns;
+  size_t step_count;
+  /* Constant: one coefficient per drive, or empty for the static part.
+   * Sampled: drive count by step count by 3, in row-major order. */
+  cqp_span_f64 coefficients;
+} cqp_cpu_interval;
+
+typedef struct {
+  size_t size;
+  uint32_t version;
+  size_t dimension;
+  /* Each operator and the initial state have dimension squared elements.
+   * Collapse and drive operators are consecutive matrices in row-major order.
+   * Hamiltonian operators are in radians per ns, jumps in reciprocal sqrt ns.
+   */
+  cqp_span_complex_f64 hamiltonian;
+  cqp_span_complex_f64 collapse_operators;
+  cqp_span_complex_f64 drive_operators;
+  cqp_span_complex_f64 initial_density;
+  const cqp_cpu_interval *intervals;
+  size_t interval_count;
+} cqp_cpu_simulation;
+
+/* Propagate one density matrix through the supplied dense intervals.
+ * The caller owns all inputs and a result span of at least dimension squared
+ * elements. The library writes the final row-major density on success. */
+CQP_API cqp_status cqp_simulate_cpu(const cqp_cpu_simulation *inputs,
+                                    cqp_complex_f64 *result,
+                                    size_t result_count);
+
+typedef struct {
+  double start_ns;
+  double end_ns;
+} cqp_cpu_window;
+
+typedef struct {
+  size_t size;
+  uint32_t version;
+  /* Physical carrier order. Omit to use the program's own modes. */
+  cqp_span_i64 modes;
+  /* Per-carrier overrides indexed by physical ID. Omit to use the
+   * values already on the program. */
+  cqp_span_i64 level_counts;
+  cqp_span_f64 anharmonicity_hz;
+  cqp_span_f64 t1_ns;
+  cqp_span_f64 t2_ns;
+  cqp_span_f64 drive_scale_rad_per_ns;
+  /* An optional interval. If absent, use the lowered schedule bounds. */
+  const cqp_cpu_window *window;
+  /* A path entry is [readout index, loop iterations..., outcome]. */
+  const cqp_span_i64 *path;
+  size_t path_count;
+  /* Zero uses the step count chosen during lowering. */
+  size_t step_count;
+  /* Omit for the ground-state density matrix. */
+  cqp_span_complex_f64 initial_density;
+} cqp_cpu_program_options;
+
+/* Evolve one interval of a concrete scheduled module along the given path.
+ * Inputs and result are caller-owned. The number of simulated levels is
+ * written to dimension alongside the density on success. */
+CQP_API cqp_status cqp_module_simulate_cpu(
+    cqp_module module, const cqp_cpu_program_options *options,
+    cqp_complex_f64 *result, size_t result_count, size_t *dimension);
+
+typedef struct {
+  size_t size;
+  /* Both iteration spans point into storage. Free it with cqp_buffer_free. */
+  cqp_buffer storage;
+  uint8_t found;
+  /* The readout's position and loop iterations identify it in a path. */
+  int64_t index;
+  int64_t qudit;
+  cqp_span_i64 iteration;
+  /* The original kernel identity, accounting for loop peeling and unrolling. */
+  int64_t kernel_number;
+  cqp_span_i64 kernel_iteration;
+  double start_ns;
+  double end_ns;
+} cqp_measurement_stop;
+
+/* Find the earliest measurement completion without an outcome. A path entry
+ * is [readout index, loop iterations..., outcome]. Expectations do not stop the
+ * walk. Initialize out->size; found == 0 means the path has no next
+ * measurement. A qudit of -1 denotes a readout whose qudit is unbound. */
+CQP_API cqp_status cqp_module_next_measurement(cqp_module module,
+                                               const cqp_span_i64 *path,
+                                               size_t path_count,
+                                               cqp_measurement_stop *out);
+
+typedef struct {
+  int64_t number;
+  const char *operator_name;
+  /* The size excludes the terminating NUL. */
+  size_t operator_name_size;
+  cqp_span_i64 qudits;
+  /* Start is -1 until placed. Any unbound qudit is represented by -1. */
+  int64_t start_cycles;
+  int64_t readouts_before;
+} cqp_expectation_stop;
+
+typedef struct {
+  size_t size;
+  /* All views point into storage. Free it with cqp_buffer_free. */
+  cqp_buffer storage;
+  double clock_ghz;
+  const cqp_expectation_stop *stops;
+  size_t count;
+} cqp_expectation_stop_table;
+
+/* Read the program's expectation statements in program order.
+ * Initialize out->size before calling. */
+CQP_API cqp_status cqp_module_expectation_stops(
+    cqp_module module, cqp_expectation_stop_table *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CUDAQ_PULSE_C_SIMULATE_H */

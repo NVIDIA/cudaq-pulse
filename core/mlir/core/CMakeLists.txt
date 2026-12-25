@@ -9,18 +9,24 @@ add_library(CudaqPulseCore STATIC
   ControlSystemAttributes.cpp
   ControllerDetail.cpp
   ControllerDetailCoupled.cpp
+  CpuOperatorEvolution.cpp
+  CpuPropagator.cpp
   DetectorLeases.cpp
   EventTiming.cpp
   EventWalk.cpp
   InPlacePool.cpp
+  Jit.cpp
   Loader.cpp
   LoaderCoupled.cpp
   Module.cpp
+  OperatorProgram.cpp
   Packed.cpp
   PackedCoupled.cpp
   PassPipeline.cpp
+  RuntimeLibraries.cpp
   Schedule.cpp
   SegmentBoundaries.cpp
+  SimulationStops.cpp
   TimingBreaks.cpp
   $<TARGET_OBJECTS:CudaqPulseDefinitions>)
 # InPlacePool derives from an LLVM class built without RTTI.
@@ -53,13 +59,17 @@ target_link_libraries(CudaqPulseCore PRIVATE
   MLIRArithDialect
   MLIRBytecodeReader
   MLIRBytecodeWriter
+  MLIRBuiltinToLLVMIRTranslation
   MLIRComplexDialect
+  MLIRExecutionEngine
   MLIRFuncDialect
+  MLIRLLVMToLLVMIRTranslation
   MLIRParser
   MLIRSCFDialect
   MLIRTransforms
   MLIRUBDialect
-  Threads::Threads)
+  Threads::Threads
+  ${CMAKE_DL_LIBS})
 
 target_sources(CudaqPulseCore PRIVATE Lowering.cpp)
 add_dependencies(CudaqPulseCore CudaqPulseCuDensityMatIncGen CudaqPulseQOpIncGen)

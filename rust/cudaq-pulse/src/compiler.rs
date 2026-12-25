@@ -179,6 +179,15 @@ pub struct Scheduled {
 }
 
 impl Scheduled {
+    /// Read the latest scheduled end across both arms of every branch.
+    pub fn duration_cycles(&self) -> Result<i64, Error> {
+        self.module.duration_cycles()
+    }
+
+    pub(crate) fn simulation_module(&self) -> &Module {
+        &self.module
+    }
+
     pub fn mlir(&self, level: IrLevel) -> Result<String, Error> {
         self.module.print(level)
     }
@@ -189,6 +198,23 @@ impl Scheduled {
 
     pub fn serialize(&self) -> Result<Vec<u8>, Error> {
         self.module.serialize()
+    }
+
+    /// Evolve the density through one interval along the specified measurement path.
+    pub fn propagate_cpu(
+        &self,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+    ) -> Result<crate::simulation::CpuSimulationResult, Error> {
+        self.module.propagate_cpu(options)
+    }
+
+    /// Evolve the density through one interval using the loaded GPU runtime.
+    pub fn propagate_gpu(
+        &self,
+        runtime: &crate::gpu::GpuRuntime,
+        options: &crate::simulation::CpuProgramOptions<'_>,
+    ) -> Result<crate::simulation::DensityResult, Error> {
+        self.module.propagate_gpu(runtime, options)
     }
 
     /// Check this program against a controller's hardware limits.
