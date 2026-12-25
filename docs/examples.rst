@@ -23,7 +23,7 @@ examples that take it further.
 .. lang-only:: rust
 
    The :example:`Rust examples <rust/README.md>` compile pulse programs
-   and check their scheduled timing. Run them from the repository root
+   and check schedules, exports, or simulation results. Run them from the repository root
    after following the Rust installation steps in :doc:`getting_started`.
 
    .. code-block:: bash

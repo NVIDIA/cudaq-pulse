@@ -4,6 +4,11 @@
       "abridged": false,
       "gpu": false,
       "output": "length: 332 ns\ndrive    line 0  cycles 0 to 64\nreadout  line 1  cycles 64 to 664"
+    },
+    "sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "amplitude 0.00: P(1) = 0.021\namplitude 0.08: P(1) = 0.475\namplitude 0.16: P(1) = 0.963\namplitude 0.24: P(1) = 0.552\namplitude 0.32: P(1) = 0.029"
     }
   },
   "source": "getting_started.rs"

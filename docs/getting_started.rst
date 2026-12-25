@@ -164,9 +164,9 @@ takes the qubit from one state to the other;
 
 .. lang-only:: rust
 
-   The example builds a module from the recorded kernel, binds the amplitude
-   and schedules the module. Inspect its Pulse dialect with
-   ``scheduled.print(IrLevel::Pulse)`` (import ``cudaq_pulse::IrLevel``).
+   The example compiles the recorded kernel and lowers it with a specific
+   amplitude. Inspect its Pulse dialect with
+   ``scheduled.mlir(IrLevel::Pulse)`` (import ``cudaq_pulse::IrLevel``).
    :doc:`tutorials/first_pulse_program` walks through each step.
 
 The pulse lasts 32 ns, 64 cycles of the quantum system's 2 GHz clock.
@@ -192,7 +192,8 @@ simulated, together, from it.
    for amplitude, p1 in zip(amplitudes, sweep.level_population(1)):
        print(f"amplitude {amplitude:.2f}: P(1) = {p1:.3f}")
 
-.. rust-code:: pending
+.. rust-code:: getting_started.rs
+   :region: sweep
 
 .. code-block:: text
    :class: output
