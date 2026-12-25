@@ -169,6 +169,35 @@ struct Read {
     return 0;
   }
 
+  /// The start of `op` in the last iteration of the loops around it, and
+  /// its duration, as the schedule placed it; a drive on a coupling line
+  /// by its properties, as this compilation does not declare the op.
+  std::optional<int64_t> startOf(mlir::Operation &op) {
+    if (couplings.empty() || !isBaseband(op)) [[likely]]
+      return pulse::scheduledStart(&op, last);
+    auto start = mlir::dyn_cast_or_null<mlir::IntegerAttr>(
+        op.getInherentAttr("start_cycles").value_or(mlir::Attribute()));
+    if (!start)
+      return std::nullopt;
+    int64_t at = start.getInt();
+    if (auto periods = mlir::dyn_cast_or_null<mlir::DenseI64ArrayAttr>(
+            op.getInherentAttr("period_cycles").value_or(mlir::Attribute())))
+      for (size_t k = 0;
+           k < last.size() && k < static_cast<size_t>(periods.size()); ++k)
+        at = plus(at, times(last[k], periods[k]));
+    return at;
+  }
+  int64_t durationOf(mlir::Operation &op) {
+    if (couplings.empty() || !isBaseband(op)) [[likely]]
+      return pulse::scheduledDuration(&op).value_or(0);
+    auto duration = mlir::dyn_cast_or_null<mlir::IntegerAttr>(
+        op.getInherentAttr("duration_cycles").value_or(mlir::Attribute()));
+    return duration ? duration.getInt() : 0;
+  }
+  static bool isBaseband(mlir::Operation &op) {
+    return op.getName().getStringRef() == "pulse.drive_baseband";
+  }
+
   void run(mlir::Block &block, int64_t trips, int64_t outer) {
     for (mlir::Operation &op : block) {
       bool timed = pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
@@ -176,17 +205,14 @@ struct Read {
       // A drive on a coupling line, an op this compilation does not
       // declare (see Read).
       if (!timed && !couplings.empty()) [[unlikely]]
-        timed = op.getName().getStringRef() == "pulse.drive_baseband";
+        timed = isBaseband(op);
       if (timed)
         if (int64_t line = lineOf(&op); line >= 0) {
           places[line].push_back(place);
           // A loop left at run time ends where it is left, and what
           // follows it moves (its point): its rounds do not set an end.
-          if (auto start =
-                  left ? std::nullopt : pulse::scheduledStart(&op, last))
-            ends[line] = std::max(
-                ends[line],
-                plus(*start, pulse::scheduledDuration(&op).value_or(0)));
+          if (auto start = left ? std::nullopt : startOf(op))
+            ends[line] = std::max(ends[line], plus(*start, durationOf(op)));
         }
       if (auto submit = mlir::dyn_cast<classical::SubmitOp>(op))
         if (pulse::scheduledStart(&op, first)) {
