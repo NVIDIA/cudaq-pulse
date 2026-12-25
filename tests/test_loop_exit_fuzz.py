@@ -7,7 +7,8 @@ Each seed makes a program of one or two loops left at a ``break`` on a
 readout (back to back, or one in a loop written out), with turns, retunes
 and phase and frequency sets of the lines' tones and of a second tone, before
 and after the break, before and after the loops, on lines the loops drive and
-lines they do not, for one or two controllers or a plain ``Controller()``.
+lines they do not, for one or two controllers or a plain ``Controller()``, each scheduled
+asap and alap.
 For every way out of the loops (each loop left in each of its rounds, or run
 out), the program with those rounds written out is the truth: every pulse it
 plays must be in ``detail()``, at the start and with the tone the records say
@@ -224,12 +225,14 @@ def _controllers(system: str, **limits: Any) -> Any:
     )
 
 
-def _lower(source: str, system: Any, threshold: int | None = None) -> Any:
+def _lower(
+    source: str, system: Any, threshold: int | None = None, schedule: str = "asap"
+) -> Any:
     scope: dict[str, Any] = {}
     exec(_HEADER + source, scope)  # noqa: S102 - the generator's own source
     options = {} if threshold is None else {"unroll_threshold": threshold}
     kernel = pulse.kernel(scope["k"], **options)
-    compiled = pulse.compile(kernel, quantum_system=system, schedule="asap")
+    compiled = pulse.compile(kernel, quantum_system=system, schedule=schedule)
     return compiled.lower(system.qudits[0], system.qudits[1])
 
 
@@ -308,20 +311,23 @@ def _ways(s: Shape) -> list[tuple[int, ...]]:
     return sorted(set(picks))
 
 
-def check(seed: int, natives: dict[str, float], reader: Reader = read_tone) -> list[str]:
-    """What program `seed` gets wrong, as lines of text (empty: nothing)."""
+def check(
+    seed: int, natives: dict[str, float], reader: Reader = read_tone, schedule: str = "asap"
+) -> list[str]:
+    """What program `seed` gets wrong, as lines of text (empty: nothing),
+    both sides scheduled by `schedule`."""
     s = shape(seed, natives)
     system = _controllers(s.system)
     problems: list[str] = []
     truths = {}
     for path in _ways(s):
         try:
-            truths[path] = _lower(written_source(s, path), system, TRUTH)
+            truths[path] = _lower(written_source(s, path), system, TRUTH, schedule)
             _detail(truths[path], s.system)
         except pulse.PulseError:
             return []  # a way out the controllers refuse: nothing to compare
     try:
-        kept = _lower(kept_source(s), system, NESTED if s.nested else None)
+        kept = _lower(kept_source(s), system, NESTED if s.nested else None, schedule)
         detail = _detail(kept, s.system)
     except pulse.PulseError as refused:
         return [f"refused: {type(refused).__name__}: {' '.join(str(refused).split())[:200]}"]
@@ -378,7 +384,7 @@ def check(seed: int, natives: dict[str, float], reader: Reader = read_tone) -> l
         for cycles, fits in ((longest, True), (longest - 1, False)):
             limited = _controllers("one", max_program_duration=cycles / clock)
             try:
-                _lower(kept_source(s), limited, NESTED if s.nested else None)
+                _lower(kept_source(s), limited, NESTED if s.nested else None, schedule)
                 if not fits:
                     problems.append(f"max_program_duration of {cycles} cycles is not refused")
             except pulse.CompilationError:
@@ -396,11 +402,12 @@ def natives() -> dict[str, float]:
     return _natives()
 
 
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
 @pytest.mark.parametrize("chunk", range(CHUNKS))
-def test_generated_programs_leave_loops_as_written_out(chunk, natives):
+def test_generated_programs_leave_loops_as_written_out(chunk, schedule, natives):
     found = {}
     for seed in SEEDS[chunk::CHUNKS]:
-        problems = check(seed, natives)
+        problems = check(seed, natives, schedule=schedule)
         if problems:
             found[seed] = problems
     assert not found, _report(found)
