@@ -190,6 +190,9 @@ class Timing:
         if line is None or not 0 <= line < len(self.lines):
             return "a line"
         role, qudit = self.lines[line]
+        # Listed in a program that leaves a loop at run time (exits_end).
+        if role == "coupling":
+            return "a coupling line"
         return f"q{qudit}.{role}"
 
     def _names(self, lines: tuple[int, ...]) -> str:

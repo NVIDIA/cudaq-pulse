@@ -88,15 +88,27 @@ struct Point {
 
 struct Read {
   explicit Read(mlir::ModuleOp module) {
+    // In a program that leaves a loop at run time, a coupling line too, so
+    // that what follows the loop on it moves with it; numbered after the
+    // drive and readout lines, which keep their numbers.
+    bool leaves = pulse::leaveIfVerified();
+    mlir::OperationName coupling("pulse.get_coupling_line",
+                                 module.getContext());
     module.walk([&](mlir::Operation *op) {
       if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(op))
         lineIndex.try_emplace(op, static_cast<int64_t>(lineIndex.size()));
+      else if (leaves && op->getName() == coupling) [[unlikely]]
+        couplings.push_back(op);
     });
+    for (mlir::Operation *op : couplings)
+      lineIndex.try_emplace(op, static_cast<int64_t>(lineIndex.size()));
     places.resize(lineIndex.size());
     ends.assign(lineIndex.size(), -1);
   }
 
   llvm::DenseMap<mlir::Operation *, int64_t> lineIndex;
+  /// The coupling lines among them (see Read).
+  llvm::SmallVector<mlir::Operation *, 2> couplings;
   pulse::AllocationTracer trace;
   /// Each line's drives, readouts and waits by their place in the program,
   /// and the latest end of one as scheduled (-1 without one).
@@ -117,7 +129,21 @@ struct Read {
   /// The line of `op`, a drive, readout or wait, or -1.
   int64_t lineOf(mlir::Operation *op) {
     mlir::Operation *allocation = trace(op->getOperand(0));
+    if (!allocation && !couplings.empty()) [[unlikely]]
+      allocation = couplingOf(op->getOperand(0));
     return allocation ? lineIndex.lookup(allocation) : -1;
+  }
+
+  /// The coupling line `value` is a version of, or null: this compilation
+  /// traces no coupling line (AllocationTracer).
+  [[gnu::cold, gnu::noinline]] mlir::Operation *couplingOf(mlir::Value value) {
+    while (value) {
+      mlir::Operation *def = value.getDefiningOp();
+      if (def && llvm::is_contained(couplings, def))
+        return def;
+      value = pulse::linearPredecessor(value);
+    }
+    return nullptr;
   }
 
   /// The timeline `op` waits on: its own, or that of its first line.
@@ -221,6 +247,10 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
   lines.resize(read.lineIndex.size());
   for (const auto &[allocation, index] : read.lineIndex) {
     timelines[index] = classical::intAttr(allocation, classical::kTimelineAttr);
+    if (llvm::is_contained(read.couplings, allocation)) [[unlikely]] {
+      lines[index] = {"coupling", -1, -1};
+      continue;
+    }
     lines[index] = {mlir::isa<pulse::GetDriveLineOp>(allocation) ? "drive"
                                                                  : "readout",
                     pulse::quditOf(allocation), -1};
