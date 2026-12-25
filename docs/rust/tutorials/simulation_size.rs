@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{collections::BTreeSet, time::Instant};
+use std::{collections::BTreeSet, f64::consts::TAU, time::Instant};
 
 use cudaq_pulse::{
     CompileOptions, Gate, Kernel, NS, Scheduled, Target, US, compile,
-    simulation::{CpuProgramOptions, SimOptions, SimulationResult, simulate},
+    simulation::{
+        CollapseEntry, CollapseOperator, CpuProgramOptions, SimOptions, SimulationResult, simulate,
+    },
     system::ResidualZZ,
 };
 use serde::Deserialize;
@@ -76,9 +78,20 @@ struct Cats {
 #[derive(Deserialize)]
 struct Pump {
     buffer_amplitude: f64,
+    buffer_drive_scale: f64,
+    buffer_t1_ns: f64,
     modes: [i64; 2],
     dims: [i64; 2],
     duration: f64,
+    g2_hz: f64,
+    eliminated: EliminatedBuffer,
+}
+
+#[derive(Deserialize)]
+struct EliminatedBuffer {
+    dims: Vec<usize>,
+    ground: f64,
+    coherence: [f64; 2],
 }
 
 #[derive(Deserialize)]
@@ -427,6 +440,62 @@ fn cats(reference: &Cats) -> Result {
     );
     println!("buffer modeled: [\"C0\", \"B0\"] {:?}", reference.pump.dims);
     // [/docs:cat_buffer]
+
+    // [docs:cat_buffer_eliminated]
+    docs_snippets::region("cat_buffer_eliminated"); // docs:hide
+    let pump = &reference.pump;
+    let storage_levels = pump.dims[0];
+    let g2 = TAU * pump.g2_hz * 1e-9;
+    let drive = pump.buffer_amplitude * pump.buffer_drive_scale / 2.0;
+    let scale = 2.0 * pump.buffer_t1_ns.sqrt();
+    // The resonant, constant hold gives one jump proportional to g2*a^2 + drive*I.
+    let mut jump: Vec<_> = (0..storage_levels)
+        .map(|n| CollapseEntry {
+            row: n,
+            column: n,
+            amplitude: scale * drive,
+        })
+        .collect();
+    jump.extend((2..storage_levels).map(|n| CollapseEntry {
+        row: n - 2,
+        column: n,
+        amplitude: scale * g2 * ((n * (n - 1)) as f64).sqrt(),
+    }));
+
+    let hold_storage = Kernel::new("hold_storage", &target, |builder| {
+        let c0 = builder.qudit(storage)?;
+        let mut line = builder.drive_line(&c0)?;
+        builder.wait(&mut line, NS.checked_scale(pump.duration)?)
+    })?;
+    let reduced = compile(&hold_storage, &CompileOptions::default())?.lower(&[])?;
+    let eliminated = simulate(
+        &reduced,
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[storage],
+                level_counts: &[storage_levels],
+                anharmonicity_hz: &[reference.anharmonicity_hz[0]],
+                t1_ns: &[reference.t1_ns[0]],
+                t2_ns: &[reference.t2_ns[0]],
+                thermal_populations: &[reference.thermal[0]],
+                collapse_operators: &[CollapseOperator {
+                    carrier: storage,
+                    entries: &jump,
+                }],
+                ..Default::default()
+            },
+            dt_ns: Some(DEFAULT_STEP_NS),
+            ..Default::default()
+        },
+    )?;
+    println!("buffer eliminated: {:?}", eliminated.dims);
+    // [/docs:cat_buffer_eliminated]
+    assert_eq!(eliminated.dims, pump.eliminated.dims);
+    let ground = eliminated.level_population(storage, 0).unwrap();
+    let coherence = eliminated.density.density()[2];
+    let [want_real, want_imag] = pump.eliminated.coherence;
+    assert!((ground - pump.eliminated.ground).abs() < 1e-6);
+    assert!((coherence.real - want_real).hypot(coherence.imaginary - want_imag) < 1e-6);
 
     // [docs:cat_steps]
     docs_snippets::region("cat_steps"); // docs:hide

@@ -35,6 +35,11 @@
       "gpu": false,
       "output": "buffer modeled: [\"C0\", \"B0\"] [20, 4]"
     },
+    "cat_buffer_eliminated": {
+      "abridged": false,
+      "gpu": false,
+      "output": "buffer eliminated: [20]"
+    },
     "cat_gpu": {
       "abridged": false,
       "gpu": false,

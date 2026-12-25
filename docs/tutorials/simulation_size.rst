@@ -280,6 +280,15 @@ numbers of 16 bytes.
 
       With an eliminated buffer, the model simulates the storage alone.
 
+      .. lang-only:: rust
+
+         In this constant resonant hold, the buffer has no pure dephasing.
+         Its elimination gives one collapse operator
+         ``2 sqrt(T1_buffer) (g2 a² + drive I)`` on the storage. Its diagonal
+         entries come from the buffer drive, and each ``a²`` entry removes
+         two photons. Evolve the storage for the hold duration with this
+         operator and the storage's Kerr and decay.
+
       .. code-block:: python
 
          reduced = with_storage_levels(20, buffer="eliminated")
@@ -289,18 +298,13 @@ numbers of 16 bytes.
          )
          print("buffer eliminated:", list(eliminated.dims))
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: cat_buffer_eliminated
 
       .. code-block:: text
          :class: output
 
          buffer eliminated: [20]
-
-      .. lang-only:: rust
-
-         The eliminated case needs the cat model to derive the
-         storage's effective drive and two-photon loss from the pump
-         and buffer drive.
 
       What to notice: with the buffer modeled, the hold's register is the
       storage and its buffer; left out, it is the storage alone, with the

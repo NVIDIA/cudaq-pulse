@@ -81,11 +81,24 @@ def snapshot(target):
         data["anharmonicity_hz"] = [
             system.physical_qudits[q].anharmonicity_hz or 0.0 for q in (0, 4)
         ]
+        buffer = scope["b0"].index
+        buffer_physics = system.physical_qudits[buffer]
+        assert math.isclose(buffer_physics.t2_star_us, 2 * buffer_physics.t1_us)
+        reduced = scope["eliminated"]
+        coherence = reduced.density_matrix[0, 2]
         data["pump"] = {
             "buffer_amplitude": scope["buffer_amplitude"],
+            "buffer_drive_scale": system.drive_amplitude_scale(buffer),
+            "buffer_t1_ns": buffer_physics.t1_us * 1000,
             "modes": list(scope["held"].qudits),
             "dims": scope["held_dims"],
             "duration": float(scope["held"].duration),
+            "g2_hz": scope["g2_hz"],
+            "eliminated": {
+                "dims": list(reduced.dims),
+                "ground": float(reduced.density_matrix[0, 0].real),
+                "coherence": [float(coherence.real), float(coherence.imag)],
+            },
         }
     else:
         targets = [scope["atom_row"](count) for count in range(1, 6)]
