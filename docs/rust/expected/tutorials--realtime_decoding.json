@@ -1,0 +1,53 @@
+{
+  "regions": {
+    "chain": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "compile": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "deadline": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "declare": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "extract": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "fallback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "flipped  syndrome  share of shots  data back in 000\nnone     (0, 0)    0.995           0.995\ndata 0   (1, 0)    0.980           0.927\ndata 1   (1, 1)    0.960           0.920\ndata 2   (0, 1)    0.978           0.927"
+    },
+    "fast": {
+      "abridged": false,
+      "gpu": false,
+      "output": "decoder's answer used: 1.0\ndata back in 000:      0.92"
+    },
+    "lookup": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "simulate": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "summary": {
+      "abridged": false,
+      "gpu": false,
+      "output": "decoder's answer used: 0.0\ndata back in 000:      0.942"
+    },
+    "timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "syndrome sent at 780.0 ns, for 0.5 ns\nanswer due at 80830.5 ns"
+    }
+  },
+  "source": "tutorials/realtime_decoding.rs"
+}

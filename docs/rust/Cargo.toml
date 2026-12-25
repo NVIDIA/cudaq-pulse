@@ -172,6 +172,10 @@ name = "tutorials--rabi_chevron-transmons"
 path = "tutorials/rabi_chevron-transmons.rs"
 
 [[example]]
+name = "tutorials--realtime_decoding"
+path = "tutorials/realtime_decoding.rs"
+
+[[example]]
 name = "tutorials--round_budget"
 path = "tutorials/round_budget.rs"
 
