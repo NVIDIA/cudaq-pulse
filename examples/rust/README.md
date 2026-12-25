@@ -35,6 +35,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`transmon_surface17_rabi`](transmon/transmon_surface17_rabi.rs) | Published D5 calibration and operator lowering |
 | [`transmon_surface17_flux_cz_call`](transmon/transmon_surface17_flux_cz_call.rs) | Compile the authored and shipped flux CZ and compare their schedules |
 | [`transmon_surface17_full_pipeline`](transmon/transmon_surface17_full_pipeline.rs) | Follow a calibrated X1–D2 schedule through Pulse, QOp, cuDensityMat and LLVM |
+| [`transmon_surface17_evolve_gpu`](transmon/transmon_surface17_evolve_gpu.rs) | Evolve a calibrated X1–D2 schedule on an NVIDIA GPU. Pass `-- --cpu` to run on the CPU |
 | [`transmon_surface17_multiplexed_readout`](transmon/transmon_surface17_multiplexed_readout.rs) | One feedline, four tone slots, and /2 export |
 | [`transmon_surface17_surface_code_cycle`](transmon/transmon_surface17_surface_code_cycle.rs) | Eight CZ slots and six calibrated single-qubit layers |
 | [`neutral_atom_drive_line_slew`](neutral_atom/drive_line_slew.rs) | Compare a square and Gaussian envelope against an optical drive slew limit |
