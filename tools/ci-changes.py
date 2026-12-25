@@ -5,8 +5,8 @@
 
 Usage: python tools/ci-changes.py [--all]
 
-Reads the changed paths, one per line, from standard input and prints three
-lines, ``native=``, ``python=`` and ``docs=``, each ``true`` or ``false``:
+Reads the changed paths, one per line, from standard input and prints four
+lines, ``native=``, ``python=``, ``docs=`` and ``rust=``, each ``true`` or ``false``:
 
 * ``native``: the change can reach the compiler, the runtime, the build or
   the workflows. Every job runs. An input of the native build is native
@@ -18,9 +18,11 @@ lines, ``native=``, ``python=`` and ``docs=``, each ``true`` or ``false``:
   README, the changelog, the contributing guide, the license files). The
   docs build runs, and one test job limited to the tests that read them.
 
-Each class includes the ones after it, so ``native=true`` comes with
-``python=true`` and ``docs=true``. A change of none of the three (a file of
-``META``, which no test reads) needs lint alone.
+* ``rust``: the Rust workspace, its ABI, schema, tools or parity corpus.
+  Native changes also run these jobs.
+
+``native=true`` includes all jobs. ``python=true`` implies ``docs=true``.
+A change of a file in ``META`` alone needs lint alone.
 
 A path this file does not name is ``native``: a new directory runs every job
 until someone places it. No paths at all, which is what a failed ``git diff``
@@ -78,6 +80,14 @@ PYTHON = (
     "pyrightconfig.json",
     ".pre-commit-config.yaml",
 )
+RUST = (
+    "rust/",
+    "core/capi/",
+    "core/schema/",
+    "tests/parity/",
+    "tools/gen-rust-bindings.py",
+    "tools/check-capi-abi.py",
+)
 
 
 def _in(path: str, names: tuple[str, ...]) -> bool:
@@ -90,14 +100,15 @@ def _native_input(path: str) -> bool:
 
 
 def classify(paths: list[str]) -> dict[str, bool]:
-    """The three answers for *paths*; every path counts, the widest class wins."""
+    """The CI jobs needed by any of *paths*."""
     paths = [path.strip() for path in paths if path.strip()]
     native = not paths or any(
-        _native_input(path) or not _in(path, META + DOCS + PYTHON) for path in paths
+        _native_input(path) or not _in(path, META + DOCS + PYTHON + RUST) for path in paths
     )
     python = native or any(_in(path, PYTHON) for path in paths)
     docs = python or any(_in(path, DOCS) for path in paths)
-    return {"native": native, "python": python, "docs": docs}
+    rust = native or any(_in(path, RUST) for path in paths)
+    return {"native": native, "python": python, "docs": docs, "rust": rust}
 
 
 def main(argv: list[str]) -> int:

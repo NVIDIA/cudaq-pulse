@@ -60,8 +60,8 @@ def test_classifier_rejects_unknown_options_without_reading_stdin(args, monkeypa
 @pytest.mark.parametrize(
     "args, expected",
     [
-        ([], "native=false\npython=false\ndocs=true\n"),
-        (["--all"], "native=true\npython=true\ndocs=true\n"),
+        ([], "native=false\npython=false\ndocs=true\nrust=false\n"),
+        (["--all"], "native=true\npython=true\ndocs=true\nrust=true\n"),
     ],
 )
 def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, capsys):
@@ -75,11 +75,12 @@ def test_classifier_keeps_its_workflow_arguments(args, expected, monkeypatch, ca
     assert (paths.tell() == 0) == bool(args)
 
 
-META, DOCS, PYTHON, NATIVE = (
-    {"native": False, "python": False, "docs": False},
-    {"native": False, "python": False, "docs": True},
-    {"native": False, "python": True, "docs": True},
-    {"native": True, "python": True, "docs": True},
+META, DOCS, PYTHON, RUST, NATIVE = (
+    {"native": False, "python": False, "docs": False, "rust": False},
+    {"native": False, "python": False, "docs": True, "rust": False},
+    {"native": False, "python": True, "docs": True, "rust": False},
+    {"native": False, "python": False, "docs": False, "rust": True},
+    {"native": True, "python": True, "docs": True, "rust": True},
 )
 
 
@@ -105,6 +106,10 @@ META, DOCS, PYTHON, NATIVE = (
         (["pyrightconfig.json", ".pre-commit-config.yaml"], PYTHON),
         (["tools/perf-gate.py", "benchmarks/perf_gate/cases.py"], PYTHON),
         (["tools/build-mlir-toolchain.sh", "tests/runtime/test_simulate.py"], PYTHON),
+        (["rust/cudaq-pulse/src/lib.rs"], RUST),
+        (["core/capi/abi/cqp-0.symbols", "core/schema/packed.toml"], RUST),
+        (["tests/parity/cases.toml"], PYTHON | {"rust": True}),
+        (["core/capi/lib/Version.cpp"], NATIVE),
         # What the native build reads from those directories is native: the
         # pinned toolchain and its fetcher, the compiled fake of the GPU
         # runtime, compiled sources and CMake files, the build's
@@ -153,6 +158,7 @@ def test_every_top_level_entry_of_the_repository_is_placed_on_purpose():
     }
     assert _classify(["core/frontend/cudaq_pulse/compiler.py"]) == PYTHON
     assert _classify([".github/ISSUE_TEMPLATE/bug.yml"]) == META
+    assert _classify(["rust/Cargo.toml"]) == RUST
 
 
 def test_every_compiled_source_and_cmake_file_is_native():

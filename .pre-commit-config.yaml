@@ -51,7 +51,7 @@ repos:
         name: license headers
         entry: python3 tools/check-license-headers.py
         language: system
-        files: \.(py|pyi|c|cpp|h|td|mlir|cmake|sh|in|txt|yml|yaml|rst|map|js|css)$|(^|/)(\.gitignore|\.clang-format|CODEOWNERS)$
+        files: \.(py|pyi|c|cpp|h|td|mlir|cmake|sh|in|txt|yml|yaml|rst|map|js|css|rs)$|(^|/)(\.gitignore|\.clang-format|CODEOWNERS)$
         # Third-party license texts stay verbatim; the files the docs serve
         # as they are (llms.txt) have a format of their own (REUSE.toml).
         exclude: (^|/)LICENSES/|^docs/_extra/
