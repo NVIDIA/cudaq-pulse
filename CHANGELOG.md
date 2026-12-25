@@ -335,6 +335,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   call with plain numbers and what it prints: a prior T1 of 20 us updated
   after a shot that read 1 and one that read 0, the next wait, and a decay
   time of 20 us recovered from three points (#1300).
+- **Examples for the frequency and phase estimators of `classical.calibration`.**
+  Nine examples show how to choose the next Ramsey shot, update a 2 MHz
+  prior over two rounds of binary search and recover a 500 kHz detuning
+  from three readings (#1301).
 - **Waveform values: `load(values=)` and `rebind` take a list of floats for
   a `!pulse.waveform` value argument.** One sample per cycle, put in as
   `pulse.custom_samples`; a definition and a call take waveforms beside
