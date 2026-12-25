@@ -63,6 +63,27 @@ pub const EXPECTED_ABI: AbiVersion = AbiVersion {
     minor: sys::CQP_ABI_MINOR,
 };
 
+/// Category of a Rust frontend diagnostic, independent of its message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    #[doc = include_str!("python_links/ErrorKind/InvalidValue.md")]
+    InvalidValue,
+    InvalidType,
+    NotFound,
+    IndexOutOfRange,
+    #[doc = include_str!("python_links/ErrorKind/Compilation.md")]
+    Compilation,
+    Timing,
+    ControllerLimit,
+    Unsupported,
+    Execution,
+    Internal,
+    AbiMismatch,
+    Io,
+    UnknownNativeStatus,
+}
+
 /// Errors returned by the Rust frontend.
 #[derive(Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -70,6 +91,8 @@ pub const EXPECTED_ABI: AbiVersion = AbiVersion {
 pub enum Error {
     /// Failure reported by the native C library.
     Native(NativeError),
+    /// A native diagnostic reported at a frontend compilation boundary.
+    Compilation { error: NativeError, code: ErrorCode },
     /// A string passed to the C API contains an interior NUL byte.
     InteriorNul {
         argument: &'static str,
@@ -100,7 +123,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Native(error) => error.fmt(f),
+            Self::Native(error) | Self::Compilation { error, .. } => error.fmt(f),
             Self::InteriorNul { argument, position } => {
                 write!(f, "{argument} contains a NUL byte at offset {position}")
             }
@@ -119,10 +142,37 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        if let Self::Native(error) = self {
-            return Some(error);
+        match self {
+            Self::Native(error) | Self::Compilation { error, .. } => Some(error),
+            _ => None,
         }
-        None
+    }
+}
+
+impl Error {
+    /// Return the frontend diagnostic category.
+    pub const fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Native(error) => error.kind(),
+            Self::Compilation { .. } => ErrorKind::Compilation,
+            Self::InteriorNul { .. }
+            | Self::InvalidWireInput(_)
+            | Self::InvalidLoadInput(_)
+            | Self::InvalidSimulationInput(_)
+            | Self::InvalidExport(_) => ErrorKind::InvalidValue,
+            Self::InvalidNativeOutput { .. } | Self::InvalidBuildStamp => ErrorKind::Internal,
+            Self::AbiMismatch { .. } => ErrorKind::AbiMismatch,
+        }
+    }
+
+    /// Return a stable diagnostic code when the frontend or library assigns one.
+    pub fn error_code(&self) -> Option<ErrorCode> {
+        match self {
+            Self::Native(error) => error.error_code(),
+            Self::Compilation { code, .. } => Some(*code),
+            _ => None,
+        }
+        .filter(|code| *code != ErrorCode::None)
     }
 }
 

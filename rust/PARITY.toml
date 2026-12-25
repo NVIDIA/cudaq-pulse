@@ -14,12 +14,12 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 
 [symbols]
 # M2
-"cudaq_pulse.CompilationError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.CompilationError" = { status = "done", rust = "cudaq_pulse::ErrorKind::Compilation", test = "rust/cudaq-pulse/tests/error_kinds.rs::load_diagnostic_kinds_and_codes_match_python", rust_kind = "value", milestone = "M2" }
 "cudaq_pulse.ExecutionError" = { status = "pending", milestone = "M2" }
 "cudaq_pulse.IndexOutOfRangeError" = { status = "pending", milestone = "M2" }
 "cudaq_pulse.InternalError" = { status = "pending", milestone = "M2" }
 "cudaq_pulse.InvalidTypeError" = { status = "pending", milestone = "M2" }
-"cudaq_pulse.InvalidValueError" = { status = "pending", milestone = "M2" }
+"cudaq_pulse.InvalidValueError" = { status = "done", rust = "cudaq_pulse::ErrorKind::InvalidValue", test = "rust/cudaq-pulse/tests/error_kinds.rs::load_diagnostic_kinds_and_codes_match_python", rust_kind = "value", milestone = "M2" }
 "cudaq_pulse.NotFoundError" = { status = "pending", milestone = "M2" }
 "cudaq_pulse.PulseError" = { status = "done", rust = "cudaq_pulse::Error", test = "rust/cudaq-pulse/tests/module.rs::native_error_survives_the_temporary_context_and_the_next_call", milestone = "M2" }
 "cudaq_pulse.PulseWarning" = { status = "pending", milestone = "M2" }

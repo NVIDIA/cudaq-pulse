@@ -9,9 +9,9 @@ use std::{
 };
 
 use crate::{
-    BuildInputs, Error, EventTable, IrLevel, Kernel, LoadOptions, LoadValue, LoadedArgumentKind,
-    Module, NumericType, PackedParameter, ParameterInfo, ReadOptions, ScheduleOptions, Target,
-    Time,
+    BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, LoadOptions, LoadValue,
+    LoadedArgumentKind, Module, NumericType, PackedParameter, ParameterInfo, ReadOptions,
+    ScheduleOptions, Target, Time,
 };
 
 /// The native scheduling policy used to place the program's operations.
@@ -123,6 +123,27 @@ pub enum CompileError {
         slot: usize,
         carrier: i64,
     },
+}
+
+impl CompileError {
+    /// Return the category of a compile or kernel argument failure.
+    pub const fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Native { error, .. } => error.kind(),
+            Self::ArgumentCount { .. } | Self::ArgumentType { .. } | Self::CarrierCount { .. } => {
+                ErrorKind::InvalidType
+            }
+            Self::InvalidCarrier { .. } => ErrorKind::InvalidValue,
+        }
+    }
+
+    /// Return the stable diagnostic code, when one was assigned.
+    pub fn error_code(&self) -> Option<ErrorCode> {
+        match self {
+            Self::Native { error, .. } => error.error_code(),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for CompileError {
@@ -374,7 +395,9 @@ pub fn load(
         definitions: Some(target.calibration_definitions()),
         lines: &lines,
     };
-    let loaded = Module::read(bytes, &read)?.load_function(options)?;
+    let loaded = Module::read(bytes, &read)
+        .and_then(|module| module.load_function(options))
+        .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
     let given = options.values.iter().copied().collect::<BTreeMap<_, _>>();
     let floats = loaded
         .loaded_arguments()?
@@ -416,7 +439,9 @@ pub fn load(
     } else if !used_links.is_empty() {
         module.run_passes(&["pulse-classical-check"])?;
     }
-    module.run_passes(&["pulse-verify"])?;
+    module
+        .run_passes(&["pulse-verify"])
+        .map_err(|error| load_compilation_error(error, ErrorCode::Other))?;
     module.check_program_limits(schedule.readout_latency)?;
     let metrics = CompileMetrics {
         // A retained loop occupies one record followed by its body in this view.
@@ -429,6 +454,20 @@ pub fn load(
         schedule_policy: policy.as_str(),
         clock_ghz: target.clock_ghz(),
     })
+}
+
+fn load_compilation_error(error: Error, code: ErrorCode) -> Error {
+    match error {
+        Error::Native(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::InvalidValue | ErrorKind::Compilation | ErrorKind::Internal
+            ) =>
+        {
+            Error::Compilation { error, code }
+        }
+        error => error,
+    }
 }
 
 #[derive(Debug)]

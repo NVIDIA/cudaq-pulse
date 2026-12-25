@@ -11,6 +11,7 @@ use std::{
 use serde::Deserialize;
 use serde_json::{Number, Value};
 
+use crate::ErrorKind;
 use crate::gates::{Gate, GateCalibration};
 use crate::module::ControlAttributes;
 
@@ -28,6 +29,17 @@ pub enum TargetError {
     UnsupportedFormat(String),
     /// The target fields disagree or contain invalid values.
     Invalid(String),
+}
+
+impl TargetError {
+    /// Return the category of a target read or validation failure.
+    pub const fn kind(&self) -> ErrorKind {
+        match self {
+            Self::Io(_) => ErrorKind::Io,
+            Self::Json(_) | Self::Invalid(_) => ErrorKind::InvalidValue,
+            Self::UnsupportedFormat(_) => ErrorKind::Unsupported,
+        }
+    }
 }
 
 impl fmt::Display for TargetError {

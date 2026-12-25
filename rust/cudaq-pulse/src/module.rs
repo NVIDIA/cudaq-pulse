@@ -8,7 +8,7 @@ use std::{
 
 use cudaq_pulse_sys as sys;
 
-use crate::{Error, Target, check_abi};
+use crate::{Error, ErrorKind, Target, check_abi};
 
 mod control;
 mod detail;
@@ -53,6 +53,24 @@ impl fmt::Display for NativeError {
 impl std::error::Error for NativeError {}
 
 impl NativeError {
+    /// Interpret the native status independently of any frontend boundary.
+    pub const fn kind(&self) -> ErrorKind {
+        match self.status {
+            sys::CQP_ERR_INVALID_VALUE => ErrorKind::InvalidValue,
+            sys::CQP_ERR_INVALID_TYPE => ErrorKind::InvalidType,
+            sys::CQP_ERR_NOT_FOUND => ErrorKind::NotFound,
+            sys::CQP_ERR_INDEX_OUT_OF_RANGE => ErrorKind::IndexOutOfRange,
+            sys::CQP_ERR_PACKED | sys::CQP_ERR_COMPILATION => ErrorKind::Compilation,
+            sys::CQP_ERR_TIMING => ErrorKind::Timing,
+            sys::CQP_ERR_CONTROLLER_LIMIT => ErrorKind::ControllerLimit,
+            sys::CQP_ERR_UNSUPPORTED => ErrorKind::Unsupported,
+            sys::CQP_ERR_EXECUTION => ErrorKind::Execution,
+            sys::CQP_ERR_INTERNAL => ErrorKind::Internal,
+            sys::CQP_ERR_ABI => ErrorKind::AbiMismatch,
+            _ => ErrorKind::UnknownNativeStatus,
+        }
+    }
+
     /// The versioned native diagnostic code, when the library recognizes it.
     pub fn error_code(&self) -> Option<crate::ErrorCode> {
         crate::ErrorCode::try_from(self.code).ok()

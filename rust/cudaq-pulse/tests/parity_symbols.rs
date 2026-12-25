@@ -49,6 +49,8 @@ pub use cudaq_pulse::wire::dispatch_key as Symbol42;
 
 #[test]
 fn parity_value_symbols() {
+    let _ = cudaq_pulse::ErrorKind::Compilation;
+    let _ = cudaq_pulse::ErrorKind::InvalidValue;
     let _ = cudaq_pulse::Scheduled::export_v2;
     let _ = cudaq_pulse::builder::KernelBuilder::call;
     let _: fn(_, i64, f64) -> _ = cudaq_pulse::builder::KernelBuilder::cosine;

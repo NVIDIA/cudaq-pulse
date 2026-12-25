@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Error, ErrorCode, EventKind, IrLevel, LoadOptions, LoadValue, LoadedArgumentKind, Module,
-    ReadOptions, Scheduled, Target, Time,
+    EventKind, IrLevel, LoadOptions, LoadValue, LoadedArgumentKind, Module, ReadOptions, Scheduled,
+    Target, Time,
     export::{ControllerProgram, ExportOptions, sample_waveform},
     load,
 };
@@ -131,26 +131,4 @@ fn loaded_numeric_arguments_keep_signature_order_after_length_folding() {
         assert_eq!(samples.re, vec![amplitude; 16]);
     }
     assert_eq!(exported.events.len(), 2);
-}
-
-#[test]
-fn load_errors_keep_native_diagnostic_codes() {
-    let target = Target::from_json(TARGET).unwrap();
-    for (bytes, entry) in [(TIMED, "missing"), (WIDTH, "shot")] {
-        let values = [("width", LoadValue::Integer(16))];
-        let mut options = LoadOptions::new(entry, target.clock_ghz(), 2);
-        if entry == "shot" {
-            options.values = &values;
-        }
-        let Error::Native(error) = load(bytes, &target, &[0, 2], &options).unwrap_err() else {
-            panic!("a native load diagnostic should survive the wrapper");
-        };
-        assert_eq!(error.error_code(), Some(ErrorCode::WrongArgument));
-    }
-
-    let options = LoadOptions::new("round", target.clock_ghz(), 2);
-    assert!(matches!(
-        load(TIMED, &target, &[0, 0], &options),
-        Err(Error::InvalidLoadInput(_))
-    ));
 }
