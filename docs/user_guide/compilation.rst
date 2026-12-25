@@ -10,9 +10,18 @@ Compile and Inspect a Program
 .. meta::
    :description: Compile and inspect a pulse program: when a kernel call compiles and when it reuses the compilation, the passes it runs, and how to read the output.
 
-A ``@pulse.kernel`` is called like a Python function. The first call with
-new arguments compiles the kernel; later calls reuse the compilation and
-only run it.
+.. lang-only:: python
+
+   A ``@pulse.kernel`` is called like a Python function. The first call with
+   new arguments compiles the kernel; later calls reuse the compilation and
+   only run it.
+
+.. lang-only:: rust
+
+   Record the kernel with ``Kernel::new``, compile it for a ``Target``, and
+   call ``lower`` with concrete arguments to get a schedule. The
+   :download:`complete Rust example <../rust/user_guide/compilation.rs>` uses
+   the :download:`transmon target <../rust/targets/transmon_surface17.json>`.
 
 .. code-block:: python
 
@@ -33,10 +42,20 @@ only run it.
    scheduled = rabi.lower(q, 0.3, duration, sigma)   # compiles (or reuses), does not run
    print(scheduled.mlir())
 
+.. rust-code:: user_guide/compilation.rs
+   :region: lower
+
 Arguments
 ---------
 
-Arguments bind exactly as for a Python function: positional and keyword
+.. lang-only:: rust
+
+   Declare an ordered numeric parameter with ``Param<T>`` and pass an
+   ``Argument`` of its type to ``lower``. Use ``runtime_qudit`` and
+   ``lower_placed`` to bind physical carrier IDs when lowering. The target
+   supplies the clock and the frequencies for the selected carriers.
+
+In Python, arguments bind as for a function: positional and keyword
 arguments, defaults, keyword-only parameters, and ``TypeError`` for a call
 that does not match the signature. A ``*qudits`` parameter takes the
 call's remaining positional arguments, which must be qudit handles, and
@@ -127,6 +146,8 @@ in place of each number:
    print(returned["levels"].shape, returned["levels"][:4].tolist())
    print(returned["ones"][:8], np.bincount(returned["ones"]))
 
+.. rust-code:: pending
+
 .. code-block:: text
 
    {'levels': [0, 1], 'ones': 1}
@@ -200,6 +221,16 @@ never evicted.
        sweep(q, amplitude, duration, sigma)   # one compilation for the whole sweep
 
    pinned = pulse.compile(rabi, quantum_system=qs, schedule="asap")
+
+.. rust-code:: user_guide/compilation.rs
+   :region: cache
+
+.. lang-only:: rust
+
+   The Rust cache keys each concrete schedule by the numeric arguments and
+   physical carrier IDs. The earlier call with amplitude ``0.3`` is a hit,
+   and each distinct amplitude is a miss the first time it is used.
+   ``CompileOptions`` selects the schedule policy for the kernel's target.
 
 Options, all keyword-only:
 
@@ -317,6 +348,9 @@ and the window's length in clock cycles:
    program = filled.lower(data, ancilla)
    print(program.idle_windows)
 
+.. rust-code:: waived
+   :reason: Idle-window replacement and reporting are Python features in v1.
+
 .. code-block:: text
 
    qudit  start  end  cycles  rounds  before                           result
@@ -393,6 +427,9 @@ answer of a classical call in a fill is a ``CompilationError``.
        if outcome:
            drive(line, line.get_calibration(pulse.gates.X))
 
+.. rust-code:: waived
+   :reason: Idle-window replacement is a Python feature in v1.
+
 Such a fill's length is where its last operation ends on any line it plays
 on, which only the schedule knows, so the program is compiled once more to
 read it, with the fill at its window's start. What it does on its readout
@@ -466,6 +503,9 @@ qudit's window, the anchor's, and names the others as a kernel does:
        pulse.IdleReplacement(rounds, threshold=ROUND, qudits=[qs.qudits[0]], align="start")
    )
 
+.. rust-code:: waived
+   :reason: Idle-window replacement is a Python feature in v1.
+
 It plays on another qudit's line only after a ``sync`` of its own drive line
 with that line, and ends with a sync of its own drive line with every such
 line, so it is one stretch on all of them. The row of its window is the
@@ -488,6 +528,9 @@ is idle over the whole window:
    held = compiled.replace_idle(
        pulse.IdleReplacement(hold, threshold=40, qudits=[qs.qudits[0]])
    )
+
+.. rust-code:: waived
+   :reason: Idle-window replacement is a Python feature in v1.
 
 Every line the fill plays on starts the window where the qudit's own line
 does, and ends it there too (the lines meet in a ``sync`` at both ends). The
@@ -542,6 +585,9 @@ many colours there are:
 
    rule = pulse.IdleReplacement(walsh, threshold=800, stagger=True)
 
+.. rust-code:: waived
+   :reason: Idle-window replacement is a Python feature in v1.
+
 On a square grid of qudits that is two colours, two and four flips. The
 fill needs a pattern for each colour there is, and this one has three: a
 program whose qudits take four fails to compile with an error that names
@@ -589,6 +635,9 @@ on the qudits of a state that waits and another fill on its neighbours:
        pulse.IdleReplacement(dd, threshold=256, qudits=held),
        pulse.IdleReplacement(cpmg4, threshold=512, qudits=neighbours),
    )
+
+.. rust-code:: waived
+   :reason: Idle-window replacement is a Python feature in v1.
 
 The windows are found once, on the program without fills; each qudit's
 windows take its own rule's threshold, fill, alignment and ``leading`` or
@@ -710,6 +759,9 @@ call, cannot be inside a budget.
        for _ in range(10_000):
            round_(data, ancilla)
 
+.. rust-code:: user_guide/compilation.rs
+   :region: duration_budget
+
 Compiling ``repeated`` fails with the length of ``round_`` when it exceeds
 2000 cycles. A kernel with a budget but without ``schedule=`` is scheduled
 with its caller, so its calls have no length of their own: compiling a
@@ -767,6 +819,9 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
    amplitudes = np.array([0.1, 0.2, 0.3])  # an array sweeps the value
    results = pulse.simulate(program, amplitudes, t_end=20 * pulse.ns)
 
+.. rust-code:: user_guide/compilation.rs
+   :region: sweep
+
 ``.rebind(values)``
    The program with new numbers for some of its float values, by name
    (``generic.parameters``), and the others as they are, sharing its module.
@@ -791,6 +846,14 @@ quantum system gives the coupling of two of them, ``qs.coupling(a, b)``.
    call = rabi.lower(q, 0.3, duration, sigma)
    stronger = call.rebind({"amplitude": 0.35})
    assert [e.start_cycles for e in stronger.schedule] == [e.start_cycles for e in call.schedule]
+
+.. rust-code:: user_guide/compilation.rs
+   :region: rebind
+
+.. lang-only:: rust
+
+   Lower the same compiled kernel with the new amplitude. The two concrete
+   schedules have the same event windows.
 
 ``.rescheduled``
    Whether a call's float values set a length (a wait's or a waveform's)
@@ -858,6 +921,9 @@ The exposure of a syndrome round, 1000 times:
    program = pulse.compile(syndrome).lower(data, ancilla, 1000)
    print(program.exposure)
 
+.. rust-code:: waived
+   :reason: Qudit exposure reports are a Python feature in v1.
+
 .. code-block:: text
 
    qudit  loop  rounds  cycles  drive  readout  idle  idle %  exact     decay  dephasing
@@ -878,6 +944,13 @@ returns: a ``ScheduledKernel``, with its ``schedule``, ``timeline()`` and
 ``export_to_controller()``, that the backends take. This is the one place a
 program comes as Pulse MLIR; every other program of these pages is a kernel.
 
+.. lang-only:: rust
+
+   Save :download:`round.mlir <../rust/user_guide/compilation/round.mlir>`
+   under ``compilation/`` next to the Rust source. ``load`` places the two
+   qudit arguments on physical carriers 2 and 0. ``export_v2`` writes the
+   :doc:`controller program <backend_program>` as JSON bytes.
+
 .. code-block:: python
 
    from pathlib import Path
@@ -888,6 +961,9 @@ program comes as Pulse MLIR; every other program of these pages is a kernel.
    text = Path("round.mlir").read_text()
    program = pulse.load(text, entry="round", qudits=[system.qudits[2], system.qudits[0]])
    program.export_to_controller()
+
+.. rust-code:: user_guide/compilation.rs
+   :region: load
 
 The function named by ``entry`` takes its values (:ref:`loaded-values`) and
 one ``!pulse.qudit`` per qudit it plays on, gets its lines from the qudits
@@ -1132,6 +1208,14 @@ looks like this in a module (operations shortened to what matters):
      return
    }
 
+.. lang-only:: rust
+
+   Save :download:`decoder.mlir <../rust/user_guide/compilation/decoder.mlir>`
+   under ``compilation/`` next to the Rust source and
+   :download:`the target with the host link <../rust/targets/transmon_surface17_decoder.json>`
+   under ``../targets/``. ``link_ids`` maps the source module's link ID
+   ``0`` to ID ``0`` on the target.
+
 .. code-block:: python
 
    from cudaq_pulse.classical import Link
@@ -1145,11 +1229,23 @@ looks like this in a module (operations shortened to what matters):
        for c in program.export_to_controller()["calls"]
    ]
 
+.. rust-code:: user_guide/compilation.rs
+   :region: loaded_calls
+
 .. code-block:: text
+   :class: output
 
    [('enqueue_syndromes__3_2', 100, None), ('enqueue_syndromes__3_2', 200, None),
     ('enqueue_syndromes__3_2', 300, None), ('enqueue_syndromes__3_2', 400, None),
     ('get_corrections__3_1', 500, 2800)]
+
+.. rust-output::
+
+   enqueue_syndromes__3_2 Some(100) None
+   enqueue_syndromes__3_2 Some(200) None
+   enqueue_syndromes__3_2 Some(300) None
+   enqueue_syndromes__3_2 Some(400) None
+   get_corrections__3_1 Some(500) Some(2800)
 
 The four rounds send their syndromes and wait for nothing, and the loop stays
 rolled. The corrections are asked for once, at 500, and used at 2800, when the
@@ -1168,6 +1264,9 @@ and implementation replace the module's:
 
    qudits = [system.qudits[0], system.qudits[2]]
    program = pulse.load(text, entry="main", qudits=qudits, classical=[decide])
+
+.. rust-code:: waived
+   :reason: Loading a host callback from a function is a Python feature in v1.
 
 A function that is not scheduled is refused. ``schedule=`` names the policy
 to schedule it with, one of ``compile``'s (``"asap"``, ``"alap"``, ``"rcp"``,
@@ -1408,6 +1507,13 @@ passes it on to the calls that take it:
      }
    }
 
+.. lang-only:: rust
+
+   Save :download:`drag.mlir <../rust/user_guide/compilation/drag.mlir>`
+   under ``compilation/`` next to the Rust source. ``loaded_arguments``
+   lists the names and types retained in signature order. To change a
+   coefficient, supply updated values and load the entry again.
+
 .. code-block:: python
 
    program = pulse.load(
@@ -1424,9 +1530,17 @@ passes it on to the calls that take it:
        e.start_cycles for e in program.schedule
    ]
 
+.. rust-code:: user_guide/compilation.rs
+   :region: loaded_values
+
 .. code-block:: text
+   :class: output
 
    ('q0.pi_amplitude', 'q0.drag_beta') (0.25, 0.5)
+
+.. rust-output::
+
+   ["q0.pi_amplitude", "q0.drag_beta"] [0.25, 0.5]
 
 A value not given, a name the function does not take, a float for an
 ``i64``, and a number that is not real and finite are refused, naming the
@@ -1467,6 +1581,13 @@ value that sets a length is refused, naming it: load the function again
 with it. Its number as loaded is taken, so
 ``program.generic.rebind(values)`` with every value gives the program again.
 
+.. lang-only:: rust
+
+   Save :download:`parametric_width.mlir <../rust/user_guide/compilation/parametric_width.mlir>`
+   under ``compilation/`` next to the Rust source. The input ``gap_cycles``
+   is an integer count of clock cycles. Load the entry with ``schedule``
+   and the increased width to schedule the later drive at its new start.
+
 .. code-block:: python
 
    program = pulse.load(
@@ -1479,7 +1600,11 @@ with it. Its number as loaded is taken, so
    longer = program.rebind({"width": 40})
    print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
 
+.. rust-code:: user_guide/compilation.rs
+   :region: loaded_width
+
 .. code-block:: text
+   :class: output
 
    [(0, 40), (40, 8), (48, 40)]
 
@@ -1502,6 +1627,8 @@ as the system that keeps it gives it:
 
    recalibrated = system.replace(mlir_definitions={**system.mlir_definitions, "x": x64})
    swapped = program.rebind_definitions({"x": recalibrated.mlir_definitions["x"]})
+
+.. rust-code:: pending
 
 The module is not read again. The first swap of a program reads it once,
 as ``load`` reads it, and the program and the programs its swaps and

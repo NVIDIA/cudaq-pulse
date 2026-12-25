@@ -123,6 +123,10 @@ name = "tutorials--several_qubits-transmons"
 path = "tutorials/several_qubits-transmons.rs"
 
 [[example]]
+name = "user_guide--compilation"
+path = "user_guide/compilation.rs"
+
+[[example]]
 name = "user_guide--conventions"
 path = "user_guide/conventions.rs"
 

@@ -1,0 +1,44 @@
+{
+  "regions": {
+    "cache": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "duration_budget": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "load": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "loaded_calls": {
+      "abridged": false,
+      "gpu": false,
+      "output": "enqueue_syndromes__3_2 Some(100) None\nenqueue_syndromes__3_2 Some(200) None\nenqueue_syndromes__3_2 Some(300) None\nenqueue_syndromes__3_2 Some(400) None\nget_corrections__3_1 Some(500) Some(2800)"
+    },
+    "loaded_values": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[\"q0.pi_amplitude\", \"q0.drag_beta\"] [0.25, 0.5]"
+    },
+    "loaded_width": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 40), (40, 8), (48, 40)]"
+    },
+    "lower": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "rebind": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "sweep": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/compilation.rs"
+}
