@@ -52,6 +52,7 @@ from cudaq_pulse.quantum_systems.tuning import CouplingPoint, ExchangeControl, F
 from cudaq_pulse.runtime._expectations import CodeState
 from cudaq_pulse.summary import summary
 from cudaq_pulse.systems import cat_chain
+from matplotlib.figure import Figure
 
 wave = pulse.ops.gaussian(40, 0.1, 10.0)
 pulse.ops.gaussian(40, 0.1)  # type: ignore[call-overload]
@@ -210,6 +211,9 @@ assert_type(summary(compiled, dev.qudits[0], 0.5), dict[str, Any])
 summary(compiled, dev.qudits[0])  # type: ignore[call-overload]
 compiled(dev.qudits[0])  # type: ignore[call-arg]
 assert_type(compiled.parameters, tuple[str, ...])
+assert_type(compiled.metrics, CompileMetrics)
+assert_type(compiled.schedule, Sequence[ScheduledEvent])
+assert_type(compiled.timeline(), Figure)
 pulse.compile(rabi, schedule=1)  # type: ignore[arg-type]
 
 # Loaded lazily at runtime, but fully typed for checkers.
