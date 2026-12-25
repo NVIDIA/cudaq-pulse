@@ -13,9 +13,6 @@ CHECKER = ROOT / "tools" / "perf-gate-rust.py"
 if not CHECKER.is_file():
     pytest.skip("the Rust performance ledger check needs the source tree", allow_module_level=True)
 
-pytestmark = pytest.mark.level0
-
-
 def test_the_python_performance_cases_have_rust_twin_entries():
     assert run_path(str(CHECKER))["main"](["--check-twins"]) == 0
 
