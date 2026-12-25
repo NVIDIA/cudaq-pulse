@@ -80,10 +80,12 @@ std::string answeredBy(mlir::Value value) {
 
 /// One op where the timing can move: its place among the program's timed
 /// ops, the outermost loop around it as places, how often it runs and the
-/// start of its first execution.
+/// start of its first execution; for a loop's leave point, the lines the
+/// loop holds there.
 struct Point {
   mlir::Operation *op;
   int64_t place, loopBegin, loopEnd, trips, start;
+  std::vector<int64_t> carried = {};
 };
 
 struct Read {
@@ -127,19 +129,45 @@ struct Read {
   int left = 0;
 
   /// The line of `op`, a drive, readout or wait, or -1.
-  int64_t lineOf(mlir::Operation *op) {
+  int64_t lineOf(mlir::Operation *op) { return lineOf(op->getOperand(0)); }
+
+  /// The line `value`, a version of a line, is, or -1.
+  int64_t lineOf(mlir::Value value) {
     // By the type the acquisition gives: the coupling line's type is
     // registered by the compilation that knows its ops.
-    if (!couplings.empty() && op->getOperand(0).getType() ==
-                                  couplings.front()->getResult(0).getType())
+    if (!couplings.empty() &&
+        value.getType() == couplings.front()->getResult(0).getType())
         [[unlikely]] {
-      mlir::Operation *coupling = couplings.size() == 1
-                                      ? couplings.front()
-                                      : couplingOf(op->getOperand(0));
+      mlir::Operation *coupling =
+          couplings.size() == 1 ? couplings.front() : couplingOf(value);
       return coupling ? lineIndex.lookup(coupling) : -1;
     }
-    mlir::Operation *allocation = trace(op->getOperand(0));
+    mlir::Operation *allocation = trace(value);
     return allocation ? lineIndex.lookup(allocation) : -1;
+  }
+
+  /// The lines `leave`, a loop's leave point, holds; each ends no earlier
+  /// than where the loop is left in its first round. Its rounds set no end
+  /// (see run), so with nothing after the loop on a line, that is where it
+  /// ends there, and the longest run later by what the loop adds.
+  [[gnu::cold, gnu::noinline]] std::vector<int64_t>
+  carriedBy(mlir::Operation *leave) {
+    std::vector<int64_t> carried;
+    std::optional<int64_t> at = pulse::leaveStart(leave, first);
+    for (mlir::Value value : leave->getOperands().drop_front()) {
+      bool line =
+          mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType>(
+              value.getType()) ||
+          (!couplings.empty() &&
+           value.getType() == couplings.front()->getResult(0).getType());
+      int64_t index = line ? lineOf(value) : -1;
+      if (index < 0 || llvm::is_contained(carried, index))
+        continue;
+      carried.push_back(index);
+      if (at)
+        ends[index] = std::max(ends[index], *at);
+    }
+    return carried;
   }
 
   /// The coupling line `value` is a version of, or null: this compilation
@@ -248,7 +276,7 @@ struct Read {
                              mlir::cast<mlir::scf::ForOp>(op.getParentOp()))
                              .value_or(1),
                          1),
-             pulse::leaveStart(&op, first).value_or(-1)});
+             pulse::leaveStart(&op, first).value_or(-1), carriedBy(&op)});
       if (timed ||
           mlir::isa<pulse::SyncOp, classical::SubmitOp, classical::WaitOp>(
               op)) {
@@ -310,6 +338,7 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
   // out from another kernel line that does the same.
   struct Row {
     int64_t place, loopBegin, loopEnd, trips, start, timeline;
+    std::vector<int64_t> carried;
   };
   using Key = std::tuple<std::string, int64_t, int64_t, std::string, int64_t,
                          int64_t, int64_t>;
@@ -369,7 +398,7 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
     if (inserted) {
       rows.push_back({key,
                       {point.place, point.loopBegin, point.loopEnd, point.trips,
-                       point.start, timeline}});
+                       point.start, timeline, point.carried}});
       continue;
     }
     Row &row = rows[found->second].second;
@@ -393,6 +422,10 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
         auto next = std::lower_bound(own.begin(), own.end(), row.loopBegin);
         later = next != own.end() && *next < row.loopEnd;
       }
+      // A loop left at run time moves the end of the lines it holds, what
+      // follows it or not: its longest run ends later.
+      if (!later && kind == "loop_exit") [[unlikely]]
+        later = llvm::is_contained(row.carried, static_cast<int64_t>(line));
       if (timelines[line] == row.timeline) {
         held.push_back(static_cast<int64_t>(line));
         // The wait's own line ends later with the wait itself.
