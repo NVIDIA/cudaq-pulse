@@ -17,6 +17,8 @@ repos:
           (?x)^(
             LICENSES/
             | tests/export_v2/golden/
+            | tests/parity/controller_v1/[^/]+\.json$
+            | tests/parity/controller_v1_abi\.json$
             | (docs|examples)/rust/targets/[^/]+\.json$
             | tests/parity/targets/[^/]+\.json$
             | tests/parity/systems/[^/]+\.(system|target)\.json$

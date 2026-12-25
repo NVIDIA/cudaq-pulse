@@ -21,3 +21,9 @@ path = ["docs/rust/expected/*.json", "docs/rust/targets/*.json", "docs/rust/targ
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["tests/parity/controller_v1/*.json", "tests/parity/controller_v1/*.json.gz", "tests/parity/controller_v1_abi.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "Apache-2.0"
