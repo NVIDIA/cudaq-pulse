@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ControllerExportValue.h"
+#include "FloatChars.h"
 
 #include "llvm/Support/Unicode.h"
 
@@ -209,8 +210,7 @@ std::string pythonFloat(double value) {
 
   char chars[32];
   const auto result =
-      std::to_chars(chars, chars + sizeof(chars), std::fabs(value),
-                    std::chars_format::scientific);
+      scientificChars(chars, chars + sizeof(chars), std::fabs(value));
   if (result.ec != std::errc())
     throw std::invalid_argument("could not format controller export float");
   const std::string_view scientific(chars, result.ptr - chars);

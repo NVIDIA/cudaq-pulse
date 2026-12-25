@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ControlSystemAttributes.h"
+#include "FloatChars.h"
 
 #include "Diagnostics.h"
 #include "Module.h"
@@ -38,8 +39,8 @@ int64_t nonnegativeCycles(double value, const char *what) {
 
 std::string durationText(double ns) {
   std::array<char, 64> text;
-  auto written = std::to_chars(text.data(), text.data() + text.size(), ns,
-                               std::chars_format::general, 6);
+  auto written = decimalChars(text.data(), text.data() + text.size(), ns,
+                              std::chars_format::general, 6);
   if (written.ec != std::errc{})
     throw std::invalid_argument("cannot format the controller duration limit");
   return std::string(text.data(), written.ptr) + " ns";
