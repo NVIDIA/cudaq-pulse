@@ -966,37 +966,37 @@ def _kept_retunes() -> Op:
     return _compile(retunes, (Q[0],), schedule="asap")()
 
 
-def _kept_retune_chain() -> Op:
-    # A kept loop of 3 rounds, each 200 phase and frequency shifts in a row,
-    # then a readout and a drive: a run of changes that hand the tone on.
-    @pulse.kernel(unroll_threshold=0)
-    def chain(q):
-        d = get_drive_line(q)
-        r = get_readout_line(q)
-        for _ in range(3):
-            for _ in range(200):
-                shift_phase(d.tone, 0.1)
-                shift_frequency(d.tone, 1e5)
-            readout(r, square(24, 0.05))
-            drive(d, square(16, 0.1))
+def _kept_rounds(name: str, round_body: str, schedule: str) -> Op:
+    # A kept loop of 3 rounds of `round_body`, its statements written out in
+    # the round (a loop in the kernel would be kept too).
+    source = (
+        f"def {name}(q):\n"
+        "    d = get_drive_line(q)\n"
+        "    r = get_readout_line(q)\n"
+        "    for _ in range(3):\n" + round_body
+    )
+    scope = dict(globals())
+    exec(source, scope)
+    kernel = pulse.kernel(unroll_threshold=0)(scope[name])
+    return _compile(kernel, (Q[0],), schedule=schedule)()
 
-    return _compile(chain, (Q[0],), schedule="asap")()
+
+def _kept_retune_chain() -> Op:
+    # Each round 200 phase and frequency shifts in a row, then a readout and
+    # a drive: a run of changes that hand the tone on.
+    pair = "        shift_phase(d.tone, 0.1)\n        shift_frequency(d.tone, 1e5)\n"
+    tail = "        readout(r, square(24, 0.05))\n        drive(d, square(16, 0.1))\n"
+    return _kept_rounds("retune_chain", pair * 200 + tail, "asap")
 
 
 def _kept_phases_then_retune() -> Op:
-    # A kept loop of 3 rounds, each 10 blocks of 40 phase shifts, a frequency
-    # shift and a drive: retunes after runs of virtual Zs.
-    @pulse.kernel(unroll_threshold=0)
-    def phases(q):
-        d = get_drive_line(q)
-        for _ in range(3):
-            for _ in range(10):
-                for _ in range(40):
-                    shift_phase(d.tone, 0.1)
-                shift_frequency(d.tone, 1e5)
-                drive(d, square(16, 0.1))
-
-    return _compile(phases, (Q[0],), schedule="alap")()
+    # Each round 10 blocks of 40 phase shifts, a frequency shift and a
+    # drive: retunes after runs of virtual Zs (ALAP).
+    block = (
+        "        shift_phase(d.tone, 0.1)\n" * 40
+        + "        shift_frequency(d.tone, 1e5)\n        drive(d, square(16, 0.1))\n"
+    )
+    return _kept_rounds("phases_then_retune", block * 10, "alap")
 
 
 def _replace_definition_kernels() -> Op:
@@ -1337,7 +1337,7 @@ CASES: tuple[Case, ...] = (
     ),
     Case(
         "compile_kept_retune_chain",
-        "compile a kept loop of 3 rounds of 200 phase and frequency shifts in a row, then a readout and a drive",
+        "compile a kept loop of 3 rounds of 200 phase and frequency shifts in a row, then a readout and a drive, written out in the round",
         _kept_retune_chain,
         5,
         sizes=_op_count,
