@@ -123,6 +123,8 @@
 #include "Diagnostics.h"
 #include "DriveTones.h"
 #include "Errors.h"
+#include "EventReadout.h"
+#include "EventWalk.h"
 #include "HoldWaits.h"
 #include "LengthInference.h"
 #include "Lines.h"
@@ -2092,19 +2094,9 @@ namespace line_timing = pulse::coupled;
 #define PULSE_LINE_PULSES                                                      \
   pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp, pulse::WaitOp,             \
       pulse::DriveBasebandOp
-/// A pulse on a coupling line is a drive, as the kernel wrote it.
-inline std::string eventKind(mlir::Operation &op) {
-  return mlir::isa<pulse::DriveBasebandOp>(op)
-             ? std::string("drive")
-             : op.getName().stripDialect().str();
-}
 /// Of a coupling line, the lowest of its qudits; -1 for one not bound.
 inline int64_t eventQudit(mlir::Operation *allocation) {
-  if (!mlir::isa<pulse::GetCouplingLineOp>(allocation))
-    return pulse::coupled::quditOf(allocation);
-  llvm::SmallVector<int64_t, 2> qudits =
-      pulse::coupled::couplingQudits(allocation);
-  return llvm::is_contained(qudits, -1) ? -1 : *llvm::min_element(qudits);
+  return cudaq_pulse::coupledEventQudit(allocation);
 }
 #else
 using LineTracer = pulse::AllocationTracer;
@@ -2114,14 +2106,7 @@ namespace line_timing = pulse;
   pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp, pulse::WaitOp
 #endif
 
-/// Refuse a readout whose mode the exports do not support yet: only iq.
-inline void requireExportedMode(mlir::Operation *op) {
-  if (auto readout = mlir::dyn_cast<pulse::ReadoutOp>(op);
-      readout && readout.getMode() != pulse::ReadoutMode::IQ) [[unlikely]]
-    throw NotSupportedYet("readout mode " +
-                          pulse::stringifyReadoutMode(readout.getMode()).str() +
-                          " is not supported by the exports yet; only iq is");
-}
+using cudaq_pulse::requireExportedMode;
 
 #if !PULSE_BINDINGS_COUPLED
 /// What the second compilation refused, thrown as this unit's own type.
@@ -6287,8 +6272,7 @@ public:
                                      readoutLatency, switchPenalty);
   }
 
-  using Event = std::tuple<std::string, int64_t, int64_t,
-                           std::optional<int64_t>, std::optional<int64_t>>;
+  using Event = cudaq_pulse::FlatEvent;
 
   /// (kind, line, qubit, start_cycles, duration_cycles) for every drive,
   /// readout and wait, once per loop iteration and in program order. Both arms
@@ -6298,66 +6282,10 @@ public:
   /// no event of a line of a qudit: site_tree() lists them.
   std::vector<Event> events() {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-#if !PULSE_BINDINGS_COUPLED
-    // Asked once of the module (saysCouplingLines).
-    if (saysCouplingLines()) [[unlikely]]
-      return coupledEvents();
-#endif
-    llvm::DenseMap<mlir::Operation *, int64_t> lineIndex;
-    module_->walk([&](mlir::Operation *op) {
-      if (mlir::isa<PULSE_LINE_FETCHES>(op))
-        lineIndex.try_emplace(op, static_cast<int64_t>(lineIndex.size()));
-    });
-    std::vector<Event> result;
-    llvm::SmallVector<int64_t, 2> iteration;
-    LineTracer trace;
     std::optional<AttrNames> ownNames;
-    const AttrNames &names =
-        ContextStore::names<!PULSE_BINDINGS_COUPLED>(ctx_.get(), ownNames);
-    std::function<void(mlir::Block &)> collect = [&](mlir::Block &block) {
-      for (mlir::Operation &op : block) {
-        if (pulse::isOneOf<PULSE_LINE_PULSES>(op)) {
-          requireExportedMode(&op);
-          mlir::Operation *allocation = trace(op.getOperand(0));
-          // A wait on a move line, which belongs to no qudit.
-          if (!allocation && onMoveLine(op)) [[unlikely]]
-            continue;
-          int64_t line = allocation ? lineIndex.lookup(allocation) : -1;
-#if PULSE_BINDINGS_COUPLED
-          int64_t qubit = allocation ? eventQudit(allocation) : -1;
-          result.emplace_back(eventKind(op), line, qubit,
-                              line_timing::scheduledStart(&op, iteration),
-                              line_timing::scheduledDuration(&op));
-#else
-          int64_t qubit = allocation ? pulse::quditOf(allocation) : -1;
-          result.emplace_back(op.getName().stripDialect().str(), line, qubit,
-                              line_timing::scheduledStart(&op, iteration),
-                              line_timing::scheduledDuration(&op));
-#endif
-        } else if (mlir::isa<classical::SubmitOp, classical::WaitOp>(op)) {
-          // A classical call's events are on its link; they have no qudit.
-          result.emplace_back(mlir::isa<classical::SubmitOp>(op) ? "submit"
-                                                                 : "answer",
-                              classical::intAttr(&op, names.device), -1,
-                              line_timing::scheduledStart(&op, iteration),
-                              line_timing::scheduledDuration(&op));
-        } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
-          int64_t trips = pulse::constantTripCount(loop).value_or(0);
-          iteration.push_back(0);
-          for (int64_t k = 0; k < trips; ++k) {
-            iteration.back() = k;
-            collect(*loop.getBody());
-          }
-          iteration.pop_back();
-        } else {
-          for (mlir::Region &region : op.getRegions())
-            for (mlir::Block &nested : region)
-              collect(nested);
-        }
-      }
-    };
-    collect(*module_->getBody());
-    return result;
+    const AttrNames &names = ContextStore::names(ctx_.get(), ownNames);
+    return cudaq_pulse::readFlatEvents(*module_, names.device,
+                                       saysCouplingLines());
   }
 
   /// How many events event_tree(limit) lists or stands for, without making
@@ -6414,27 +6342,6 @@ public:
   }
 
 #if !PULSE_BINDINGS_COUPLED
-  /// events() of a module that holds a coupling line: the second
-  /// compilation's (BindingsCoupled.h).
-  LLVM_ATTRIBUTE_NOINLINE __attribute__((cold)) std::vector<Event>
-  coupledEvents() {
-    cudaq_pulse::CoupledFailure failure;
-    std::vector<Event> listed =
-        cudaq_pulse::coupledEvents(ctx_, *module_, failure);
-    throwCoupled(failure);
-    return listed;
-  }
-
-  /// event_tree() of a module that holds a coupling line, likewise.
-  LLVM_ATTRIBUTE_NOINLINE __attribute__((cold)) nb::object
-  coupledEventTree(int64_t limit) {
-    cudaq_pulse::CoupledFailure failure;
-    PyObject *tree =
-        cudaq_pulse::coupledEventTree(ctx_, *module_, limit, failure);
-    throwCoupled(failure);
-    return nb::steal<nb::object>(tree);
-  }
-
   /// controller_program() of a module that holds a coupling line, for the
   /// check of its controller's limits: its coupling lines are lines of the
   /// walk (role "coupling", the lowest of their qudits), a pulse on one a
@@ -6533,287 +6440,68 @@ public:
   /// of its loops, `shifts` its start's shift per iteration of each loop
   /// around it, outermost first, or (trips, nodes) for a loop.
   nb::object event_tree(int64_t limit) {
-    if (shape_.calls) [[unlikely]]
-      return callEventTree();
-    if (!shape_.loops && limit >= 0)
+    if (!shape_.calls && !shape_.loops && limit >= 0)
       return nb::cast(events());
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-#if !PULSE_BINDINGS_COUPLED
-    // Asked once of the module (saysCouplingLines).
-    if (saysCouplingLines()) [[unlikely]]
-      return coupledEventTree(limit);
-#endif
-    auto timed = [](mlir::Operation &op) {
-      return pulse::isOneOf<PULSE_LINE_PULSES, classical::SubmitOp,
-                            classical::WaitOp>(op);
-    };
-    auto add = [](uint64_t a, uint64_t b) {
-      return checkedAdd(a, b).value_or(UINT64_MAX);
-    };
-    std::function<uint64_t(mlir::Block &)> count =
-        [&](mlir::Block &block) -> uint64_t {
-      uint64_t n = 0;
-      for (mlir::Operation &op : block) {
-        if (timed(op)) {
-          n = add(n, 1);
-        } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
-          uint64_t trips = static_cast<uint64_t>(
-              std::max<int64_t>(0, pulse::constantTripCount(loop).value_or(0)));
-          uint64_t body = count(*loop.getBody());
-          n = add(n, checkedMul(trips, body).value_or(UINT64_MAX));
-        } else {
-          for (mlir::Region &region : op.getRegions())
-            for (mlir::Block &nested : region)
-              n = add(n, count(nested));
-        }
-      }
-      return n;
-    };
-    if (limit >= 0 &&
-        count(*module_->getBody()) <= static_cast<uint64_t>(limit))
-      return nb::cast(events());
-    llvm::DenseMap<mlir::Operation *, int64_t> lineIndex;
-    module_->walk([&](mlir::Operation *op) {
-      if (mlir::isa<PULSE_LINE_FETCHES>(op))
-        lineIndex.try_emplace(op, static_cast<int64_t>(lineIndex.size()));
-    });
-    llvm::SmallVector<int64_t, 2> iteration;
-    LineTracer trace;
     std::optional<AttrNames> ownNames;
-    const AttrNames &names =
-        ContextStore::names<!PULSE_BINDINGS_COUPLED>(ctx_.get(), ownNames);
-    // `kind`: a str made from the op's name with no copy in between.
-    auto node = [&](mlir::Operation &op, auto kind, int64_t line,
-                    int64_t qubit) {
-      std::optional<int64_t> start =
-          line_timing::scheduledStart(&op, iteration);
-      nb::list shifts;
-      if (start)
-        for (int64_t &k : iteration) {
-          k = 1;
-          std::optional<int64_t> next =
-              line_timing::scheduledStart(&op, iteration);
-          k = 0;
-          shifts.append(next ? nb::cast(*next - *start) : nb::none());
-        }
-      return nb::make_tuple(std::move(kind), line, qubit, start,
-                            line_timing::scheduledDuration(&op), shifts);
-    };
-    std::function<void(mlir::Block &, nb::list &)> build =
-        [&](mlir::Block &block, nb::list &out) {
-          for (mlir::Operation &op : block) {
-            if (pulse::isOneOf<PULSE_LINE_PULSES>(op)) {
-              mlir::Operation *allocation = trace(op.getOperand(0));
-              if (!allocation && onMoveLine(op)) [[unlikely]]
-                continue;
-              int64_t line = allocation ? lineIndex.lookup(allocation) : -1;
-#if PULSE_BINDINGS_COUPLED
-              int64_t qubit = allocation ? eventQudit(allocation) : -1;
-              out.append(node(op, eventKind(op), line, qubit));
-#else
-              int64_t qubit = allocation ? pulse::quditOf(allocation) : -1;
-              llvm::StringRef kind = op.getName().stripDialect();
-              out.append(
-                  node(op, nb::str(kind.data(), kind.size()), line, qubit));
-#endif
-            } else if (mlir::isa<classical::SubmitOp, classical::WaitOp>(op)) {
-              out.append(node(
-                  op, mlir::isa<classical::SubmitOp>(op) ? "submit" : "answer",
-                  classical::intAttr(&op, names.device), -1));
-            } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
-              int64_t trips = pulse::constantTripCount(loop).value_or(0);
-              nb::list body;
-              iteration.push_back(0);
-              build(*loop.getBody(), body);
-              iteration.pop_back();
-              out.append(nb::make_tuple(std::max<int64_t>(trips, 0), body));
-            } else {
-              for (mlir::Region &region : op.getRegions())
-                for (mlir::Block &nested : region)
-                  build(nested, out);
-            }
-          }
-        };
-    nb::list root;
-    build(*module_->getBody(), root);
-    return nb::make_tuple(root);
-  }
-
-  /// event_tree() of a module with pulse.call ops: (nodes, definitions,
-  /// qudits). `nodes` are the nodes of the functions no call runs, as
-  /// event_tree() gives them, with one more kind: ("call", callee,
-  /// start_cycles, shifts, lines) for a call, with the function it runs, its
-  /// start at the first iteration of its loops, that start's shift per
-  /// iteration of each loop around it, and for each line it takes the
-  /// line's number where it is called. `definitions` gives each function a
-  /// call runs once: its nodes, an op's line being the place of that line
-  /// among the function's line arguments, its qudit None and its start in
-  /// the function's own time. `qudits` is the qudit of each line number.
-  /// The events of a call are its function's, each later by the call's
-  /// start and on the call's lines: the tree holds a node per op of the
-  /// module, whatever a called function holds and however often it runs.
-  nb::object callEventTree() {
-    std::lock_guard<std::recursive_mutex> guard(*lock_);
-    mlir::ModuleOp module = *module_;
-    llvm::SmallPtrSet<mlir::Operation *, 8> called = definitionsOf(module);
-    llvm::DenseMap<mlir::Operation *, int64_t> lineIndex;
-    nb::list qudits;
-    for (mlir::Operation &function : *module.getBody())
-      if (!called.contains(&function))
-        function.walk([&](mlir::Operation *op) {
-          if (mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(op) &&
-              lineIndex.try_emplace(op, static_cast<int64_t>(lineIndex.size()))
-                  .second)
-            qudits.append(pulse::quditOf(op));
-        });
-    pulse::AllocationTracer trace;
-    std::optional<AttrNames> ownNames;
-    const AttrNames &names =
-        ContextStore::names<!PULSE_BINDINGS_COUPLED>(ctx_.get(), ownNames);
-    llvm::SmallVector<int64_t, 2> iteration;
-    auto isLine = [](mlir::Type type) {
-      return mlir::isa<pulse::DriveLineType, pulse::ReadoutLineType>(type);
-    };
-    // The number of the line `value` is a version of: where it was
-    // acquired, or, in `inside`, a function a call runs, the place of its
-    // argument among the function's lines; -1 for neither.
-    // Each version's answer is kept: the next op on the line asks for the
-    // version after it, one step back, however many ops the line has. The
-    // map is of a type of its own, so that it shares no code with the
-    // maps from values to times of the schedule passes.
-    struct Place {
-      int64_t at;
-    };
-    llvm::DenseMap<mlir::Value, Place> placeOf;
-    auto lineOf = [&](mlir::Value value, mlir::Operation *inside) -> int64_t {
-      if (!inside) {
-        mlir::Operation *allocation = trace(value);
-        return allocation ? lineIndex.lookup(allocation) : -1;
-      }
-      llvm::SmallVector<mlir::Value, 4> versions;
-      int64_t place = -1;
-      while (true) {
-        if (auto known = placeOf.find(value); known != placeOf.end()) {
-          place = known->second.at;
-          break;
-        }
-        versions.push_back(value);
-        mlir::Value before = pulse::linearPredecessor(value);
-        if (!before) {
-          auto function = mlir::cast<mlir::func::FuncOp>(inside);
-          auto argument = mlir::dyn_cast<mlir::BlockArgument>(value);
-          if (argument && argument.getOwner() == &function.getBody().front()) {
-            place = 0;
-            for (mlir::BlockArgument earlier :
-                 function.getArguments().take_front(argument.getArgNumber()))
-              place += isLine(earlier.getType());
-          }
-          break;
-        }
-        value = before;
-      }
-      for (mlir::Value version : versions)
-        placeOf[version] = Place{place};
-      return place;
-    };
-    auto node = [&](mlir::Operation &op, std::string kind, int64_t line,
-                    nb::object qudit) {
-      std::optional<int64_t> start = pulse::scheduledStart(&op, iteration);
-      nb::list shifts;
-      if (start)
-        for (int64_t &k : iteration) {
-          k = 1;
-          std::optional<int64_t> next = pulse::scheduledStart(&op, iteration);
-          k = 0;
-          shifts.append(next ? nb::cast(*next - *start) : nb::none());
-        }
-      return nb::make_tuple(std::move(kind), line, std::move(qudit), start,
-                            pulse::scheduledDuration(&op), shifts);
-    };
-    std::function<void(mlir::Block &, nb::list &, mlir::Operation *)> build =
-        [&](mlir::Block &block, nb::list &out, mlir::Operation *inside) {
-          for (mlir::Operation &op : block) {
-            if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
-                               pulse::WaitOp>(op)) {
-              nb::object qudit = nb::none();
-              if (!inside) {
-                mlir::Operation *allocation = trace(op.getOperand(0));
-                qudit = nb::cast(allocation ? pulse::quditOf(allocation)
-                                            : int64_t(-1));
-              }
-              out.append(node(op, op.getName().stripDialect().str(),
-                              lineOf(op.getOperand(0), inside),
-                              std::move(qudit)));
-            } else if (mlir::isa<classical::SubmitOp, classical::WaitOp>(op)) {
-              out.append(node(
-                  op, mlir::isa<classical::SubmitOp>(op) ? "submit" : "answer",
-                  classical::intAttr(&op, names.device),
-                  nb::cast(int64_t(-1))));
-            } else if (auto call = mlir::dyn_cast<pulse::CallOp>(op)) {
-              nb::list lines, shifts;
-              for (mlir::Value argument : call.getArgs())
-                if (isLine(argument.getType()))
-                  lines.append(lineOf(argument, inside));
-              llvm::ArrayRef<int64_t> periods = call.getPeriodCycles();
-              for (size_t k = 0; k < iteration.size(); ++k)
-                shifts.append(k < periods.size() ? nb::cast(periods[k])
-                                                 : nb::none());
-              out.append(nb::make_tuple("call", call.getCallee().str(),
-                                        call.getStartCycles(), shifts,
-                                        nb::tuple(lines)));
-            } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
-              int64_t trips = pulse::constantTripCount(loop).value_or(0);
-              nb::list body;
-              iteration.push_back(0);
-              build(*loop.getBody(), body, inside);
-              iteration.pop_back();
-              out.append(nb::make_tuple(std::max<int64_t>(trips, 0), body));
-            } else {
-              for (mlir::Region &region : op.getRegions())
-                for (mlir::Block &nested : region)
-                  build(nested, out, inside);
-            }
-          }
-        };
-    nb::list root;
+    const AttrNames &names = ContextStore::names(ctx_.get(), ownNames);
+    const cudaq_pulse::EventWalkOptions options{
+        limit, shape_.loops, shape_.calls, names.device,
+        !shape_.calls && saysCouplingLines()};
+    auto layout = cudaq_pulse::eventLayout(*module_, options);
+    if (layout == cudaq_pulse::EventLayout::Flat)
+      return nb::cast(cudaq_pulse::readFlatEvents(*module_, names.device,
+                                                  options.hasCouplingLines));
+    auto table = cudaq_pulse::buildEventTable(*module_, layout, options);
+    nb::list root = eventNodes(table, 0, table.rootEnd);
+    if (layout == cudaq_pulse::EventLayout::Loops)
+      return nb::make_tuple(root);
     nb::dict definitions;
-    for (mlir::Operation &op : *module.getBody()) {
-      auto function = mlir::dyn_cast<mlir::func::FuncOp>(op);
-      if (!function || function.isExternal())
-        continue;
-      if (!called.contains(&op)) {
-        for (mlir::Block &block : function.getBody())
-          build(block, root, nullptr);
-        continue;
-      }
-      nb::list nodes;
-      for (mlir::Block &block : function.getBody())
-        build(block, nodes, &op);
-      definitions[nb::str(function.getSymName().str().c_str())] = nodes;
-    }
+    for (const auto &definition : table.definitions)
+      definitions[nb::str(table.strings[definition.name].c_str())] =
+          eventNodes(table, definition.begin, definition.end);
+    nb::list qudits;
+    for (int64_t qudit : table.quditsByLine)
+      qudits.append(qudit);
     return nb::make_tuple(root, definitions, qudits);
   }
 
-  /// The definitions of a module with calls: the functions its calls run,
-  /// the copies the schedule passes made (pulse.scheduled_from), and the
-  /// functions those were made of, also where no call runs them any more.
-  /// Every other function is a program.
+  static nb::list eventNodes(const cudaq_pulse::EventTable &table, size_t begin,
+                             size_t end) {
+    nb::list out;
+    for (size_t at = begin; at < end; at = table.subtreeEnd[at]) {
+      const auto kind = table.nodes[at];
+      if (kind == cudaq_pulse::EventNode::Loop) {
+        out.append(nb::make_tuple(
+            table.trips[at], eventNodes(table, at + 1, table.subtreeEnd[at])));
+        continue;
+      }
+      nb::list shifts;
+      for (size_t i = table.shiftOffsets[at]; i < table.shiftOffsets[at + 1];
+           ++i)
+        shifts.append(table.shifts[i] ? nb::cast(*table.shifts[i])
+                                      : nb::none());
+      const auto &name = table.strings[table.names[at]];
+      if (kind == cudaq_pulse::EventNode::Call) {
+        nb::list lines;
+        for (size_t i = table.callLineOffsets[at];
+             i < table.callLineOffsets[at + 1]; ++i)
+          lines.append(table.callLines[i]);
+        out.append(nb::make_tuple("call", name, table.starts[at], shifts,
+                                  nb::tuple(lines)));
+        continue;
+      }
+      out.append(nb::make_tuple(nb::str(name.data(), name.size()),
+                                table.lines[at], table.qudits[at],
+                                table.starts[at], table.durations[at], shifts));
+    }
+    return out;
+  }
+
+  /// The definitions of a module with calls, and their scheduled copies.
   static llvm::SmallPtrSet<mlir::Operation *, 8>
   definitionsOf(mlir::ModuleOp module) {
-    llvm::SmallPtrSet<mlir::Operation *, 8> called;
-    module.walk([&](pulse::CallOp call) {
-      if (auto target =
-              module.lookupSymbol<mlir::func::FuncOp>(call.getCalleeAttr()))
-        called.insert(target);
-    });
-    for (mlir::Operation &op : *module.getBody())
-      if (auto from = op.getAttrOfType<mlir::FlatSymbolRefAttr>(
-              pulse::kScheduledFromAttr)) [[unlikely]] {
-        called.insert(&op);
-        if (auto source = module.lookupSymbol<mlir::func::FuncOp>(from))
-          called.insert(source);
-      }
-    return called;
+    return cudaq_pulse::eventDefinitions(module);
   }
 
   /// For each pulse.call of the programs of the module (definitionsOf), in
@@ -7042,12 +6730,6 @@ public:
     return nb::make_tuple("move", std::move(site), line, int64_t{-1}, start,
                           pulse::scheduledDuration(op), shifts, false, qudits,
                           from, to);
-  }
-
-  /// Whether `op` (a drive, readout or wait whose line traces to no
-  /// acquisition) is on a move line.
-  LLVM_ATTRIBUTE_NOINLINE static bool onMoveLine(mlir::Operation &op) {
-    return mlir::isa<pulse::MoveLineType>(op.getOperand(0).getType());
   }
 
   /// The site number a packed site record gave `op`, if any.
@@ -13284,25 +12966,6 @@ void runCoupled(cudaq_pulse::CoupledFailure &failure, Run &&run) {
 void cudaq_pulse::followLoadedCouplingTones(mlir::ModuleOp module,
                                             CoupledFailure &failure) {
   runCoupled(failure, [&] { followCouplingTones(module); });
-}
-
-std::vector<cudaq_pulse::CoupledEvent>
-cudaq_pulse::coupledEvents(const std::shared_ptr<mlir::MLIRContext> &context,
-                           mlir::ModuleOp module, CoupledFailure &failure) {
-  std::vector<CoupledEvent> events;
-  BorrowedModule borrowed(context, module);
-  runCoupled(failure, [&] { events = borrowed.held.events(); });
-  return events;
-}
-
-PyObject *
-cudaq_pulse::coupledEventTree(const std::shared_ptr<mlir::MLIRContext> &context,
-                              mlir::ModuleOp module, int64_t limit,
-                              CoupledFailure &failure) {
-  nb::object tree;
-  BorrowedModule borrowed(context, module);
-  runCoupled(failure, [&] { tree = borrowed.held.event_tree(limit); });
-  return tree.release().ptr();
 }
 
 PyObject *cudaq_pulse::coupledControllerEvents(
