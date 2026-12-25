@@ -507,8 +507,10 @@ class _Ways:
             return self._through(before, column[0])
         # No state takes anything from the loops before.
         if not loops or all(self._apart(state, values) for state in column):
-            table = {(k,): (state[0], state[1]) for k, state in enumerate(column)}
-            return self._settled((number,), table)
+            alone: dict[_Way, _Tone] = {
+                (k,): (state[0], state[1]) for k, state in enumerate(column)
+            }
+            return self._settled((number,), alone)
         if isinstance(values, _Stepped):
             stepped = self._stepped(loops, values, number, column)
             if stepped is not None:
