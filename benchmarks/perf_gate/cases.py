@@ -455,6 +455,17 @@ def _export_to_controller_sampled() -> Op:
     return lambda i: lowered.export_to_controller(rate)
 
 
+def _export_to_controller_v2() -> Op:
+    lowered = _feedback_program(64)
+    return lambda i: lowered.export_to_controller(version=2)
+
+
+def _export_to_controller_v2_sampled() -> Op:
+    lowered = _feedback_program(16)
+    rate = 2 * lowered.quantum_system.clock_ghz
+    return lambda i: lowered.export_to_controller(rate, version=2)
+
+
 def _export_to_controller_detuned() -> Op:
     # A tone moved off its qudit's frequency: every pulse after the change
     # carries a phase that the export works out at the pulse's time, where
@@ -1348,6 +1359,20 @@ CASES: tuple[Case, ...] = (
         _kept_phases_then_retune,
         5,
         sizes=_op_count,
+    ),
+    Case(
+        "export_to_controller_v2",
+        "controller /2 program of 64 readouts with feedback",
+        _export_to_controller_v2,
+        3,
+        sizes=_json_bytes,
+    ),
+    Case(
+        "export_to_controller_v2_sampled",
+        "controller /2 program of 16 readouts with feedback, with envelope samples",
+        _export_to_controller_v2_sampled,
+        3,
+        sizes=_json_bytes,
     ),
 )
 

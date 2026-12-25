@@ -29,6 +29,10 @@ hands a controller backend a timed program to turn into what your
 sequencers execute. The same compiled program can also be simulated and
 emulated.
 
+CUDA-Q Pulse is released as a community-driven research project, for a
+stable, universal pulse dialect that separates Python front ends from
+quantum control interfaces.
+
 Read the announcement: `Introducing CUDA-Q Pulse
 <https://nvidia.github.io/cuda-quantum/blogs/blog/2026/11/16/introducing-cudaq-pulse/>`__.
 

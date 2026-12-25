@@ -350,6 +350,23 @@ deleted if it is not worth keeping, or marked `@pytest.mark.quarantine`
 until then: a quarantined test still runs, and its failure is listed in the
 run's output and the job summary, but never fails the job.
 
+### Test your installation
+
+The tests live in this repository, not in the wheel. They import whichever
+`cudaq_pulse` is installed, so they check exactly what you installed:
+
+```bash
+git clone https://github.com/NVIDIA/cudaq-pulse.git
+cd cudaq-pulse
+pip install --group test        # pytest, hypothesis, lit (pip 25.1+)
+
+pytest tests -m "not gpu"       # any installation
+pytest tests                    # GPU installations: also runs the GPU suite
+```
+
+Selecting the GPU tests on an installation that cannot run them stops pytest
+immediately with the reason, instead of skipping them.
+
 ### Tests of an installed wheel
 
 `wheels.yml` runs the suite against each built wheel and again against the
@@ -877,6 +894,13 @@ the installed extra; `CUDAQ_PULSE_CUDA=12|13` forces one.
 pip install ./packaging/cudaq-pulse-tools .
 # or: uv build --wheel packaging/cudaq-pulse-tools && uv build --wheel
 ```
+
+From a clone, this builds the two wheels, `cudaq-pulse-tools` and
+`cudaq-pulse`, locally against the pinned, checksum-verified MLIR toolchain,
+which configuring downloads on supported platforms (or set `MLIR_DIR` to your
+own MLIR 22 build; see [The MLIR toolchain](#the-mlir-toolchain)). Nothing
+else is built from source. Each GitHub release carries the wheels and the
+source distribution.
 
 There are two distributions. `cudaq-pulse-tools`
 (`packaging/cudaq-pulse-tools`) holds the command-line tools, for now the

@@ -955,6 +955,7 @@ program again, as a wait's does:
    print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
 
 .. code-block:: text
+   :class: output
 
    [(0, 40), (40, 136), (176, 40)]
 

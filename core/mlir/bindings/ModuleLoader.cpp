@@ -516,7 +516,10 @@ public:
   /// module uses can be (a text that starts with anything but `module`); a
   /// location alias may also be defined after its use, so every location
   /// other than a file's line and column is measured, in every module. Any
-  /// other text is measured in full only where its parse went deep.
+  /// other text is measured in full only where its parse went deep; where it
+  /// did not, the attributes and types it keeps are measured only if it names
+  /// a memref, an affine map or an integer set (namesMap): nothing else in
+  /// them nests deeper than its parse recursed or holds an affine map.
   static constexpr int kMostNesting = 256;
   static constexpr int kMostAttributeNesting = DeepStack::kMostAttributeNesting;
   /// Where no deep stack can be had, the deepest the brackets of a module's
@@ -528,10 +531,14 @@ public:
                                                         bool verify = true) {
     const bool bytecode = mlir::isBytecode(llvm::MemoryBufferRef(text, ""));
     const bool measureAll = bytecode || !startsWithModule(text);
+    const Measure measure = measureAll ? Measure::All
+                            : endsLinesOddly(text) || namesMap(text)
+                                ? Measure::Kept
+                                : Measure::Locations;
     auto parse = [&] {
       return parseModule(
           text, ctx, "load: cannot read the module", verify,
-          [&](mlir::ModuleOp module) { refuseDeep(module, measureAll); });
+          [&](mlir::ModuleOp module) { refuseDeep(module, measure); });
     };
     mlir::OwningOpRef<mlir::ModuleOp> module;
     std::optional<bool> deep =
@@ -553,11 +560,13 @@ public:
   /// refuses one wrapped with others), and nothing before it defines an
   /// alias.
   static bool startsWithModule(llvm::StringRef text) {
+    // As MLIR's lexer reads it: a NUL byte is blank, and a comment ends
+    // at a carriage return as at a line feed.
     for (;;) {
-      text = text.ltrim(" \t\r\n");
+      text = text.ltrim(llvm::StringRef(" \t\r\n\0", 5));
       if (!text.starts_with("//"))
         break;
-      size_t end = text.find('\n');
+      size_t end = text.find_first_of("\r\n");
       text = end == llvm::StringRef::npos ? llvm::StringRef()
                                           : text.drop_front(end);
     }
@@ -566,6 +575,56 @@ public:
     return text.empty() || !(llvm::isAlnum(text.front()) ||
                              llvm::is_contained("_$.-", text.front()));
   }
+
+  /// Whether `text` holds a carriage return or a NUL byte: MLIR's lexer ends
+  /// a comment at the one and reads the other as a blank, which namesMap
+  /// does not follow, so such a text has what it keeps measured in full. A
+  /// scan for each costs a fraction of that measure.
+  static bool endsLinesOddly(llvm::StringRef text) {
+    return std::memchr(text.data(), '\r', text.size()) ||
+           std::memchr(text.data(), '\0', text.size());
+  }
+
+  /// Whether `text` names a memref, an affine map or an integer set, which
+  /// a text may hold however shallow its parse: their keyword before a `<`,
+  /// past blank space and lines without a comment, wherever it stands (a
+  /// string or a comment too). One scan for a byte costs a fraction of
+  /// walking every operation's attributes and result types.
+  ///
+  /// Skipping that measure where the parse stayed shallow rests on the stack
+  /// band of DeepStack: an attribute or type the parse recursed for nests no
+  /// deeper than kMostAttributeNesting because every level of it the parser
+  /// reads takes more than kShallowStack / kMostAttributeNesting (128) bytes
+  /// of stack. A parser whose levels took less would let one deeper than
+  /// that load unmeasured.
+  static bool namesMap(llvm::StringRef text) {
+    const char *begin = text.data(), *end = begin + text.size();
+    for (const char *at = begin;
+         (at = static_cast<const char *>(std::memchr(at, '<', end - at)));
+         ++at) {
+      const char *stop = at;
+      while (stop != begin && llvm::isSpace(stop[-1])) {
+        // A line it passes may end with a comment, which hides what is
+        // before its `//`.
+        if (stop[-1] == '\n') {
+          llvm::StringRef above(begin, stop - 1 - begin);
+          if (above.drop_front(above.rfind('\n') + 1).contains("//"))
+            return true;
+        }
+        --stop;
+      }
+      llvm::StringRef before(begin, stop - begin);
+      if (before.ends_with("memref") || before.ends_with("affine_map") ||
+          before.ends_with("affine_set"))
+        return true;
+    }
+    return false;
+  }
+
+  /// What refuseDeep measures besides the regions: every attribute, type
+  /// and location (All); those a loaded program keeps (Kept); or its
+  /// locations alone (Locations).
+  enum class Measure { All, Kept, Locations };
 
   /// How deep the attributes, types and locations met nest, each measured
   /// once and without recursion: one deeper than kMostAttributeNesting is
@@ -767,11 +826,12 @@ public:
   }
 
   /// Refuses `module` if its regions nest deeper than kMostNesting or an
-  /// operation below it has a symbol table of its own; then, if `attributes`,
-  /// measures all of its attributes, types and locations (Nesting), and
-  /// otherwise what a text that starts with `module` can hold nested deeper
-  /// than its parse recursed, or an affine map in, where a loaded program
-  /// keeps it: its locations other than a file's line and column, the
+  /// operation below it has a symbol table of its own; then, with
+  /// Measure::All, measures all of its attributes, types and locations
+  /// (Nesting), with Measure::Locations its locations other than a file's
+  /// line and column, and with Measure::Kept what a text that starts with
+  /// `module` can hold nested deeper than its parse recursed, or an affine
+  /// map in, where a loaded program keeps it: those locations, the
   /// attributes an operation holds beside its properties, and its builtin
   /// types (the Pulse and Classical types hold nothing). The module's and its
   /// functions' attributes, which a load drops and an error in a load's
@@ -779,7 +839,9 @@ public:
   /// SimulationContextPool for a module with an expectation), are not
   /// measured, nor the properties of other operations, which hold only typed
   /// values.
-  static void refuseDeep(mlir::ModuleOp module, bool attributes) {
+  static void refuseDeep(mlir::ModuleOp module, Measure measure) {
+    const bool kept = measure == Measure::Kept;
+    const bool located = measure != Measure::All;
     // Depth first with an explicit stack: (operation, depth of its regions).
     llvm::SmallVector<std::pair<mlir::Operation *, int>> open;
     // What is measured after the walk, with the operation it is met on.
@@ -823,8 +885,9 @@ public:
             "load: the module nests regions deeper than " +
             std::to_string(kMostNesting) + "; write it with less nesting");
       }
-      if (!attributes) {
+      if (located)
         seeLocation(op, op->getLoc());
+      if (kept) {
         if (!mlir::isa<mlir::func::FuncOp>(op) &&
             !op->getRawDictionaryAttrs().empty())
           met.push_back(
@@ -834,16 +897,17 @@ public:
       }
       for (mlir::Region &region : op->getRegions())
         for (mlir::Block &block : region) {
-          if (!attributes)
+          if (located)
             for (mlir::BlockArgument argument : block.getArguments()) {
               seeLocation(op, argument.getLoc());
-              seeType(op, argument.getType());
+              if (kept)
+                seeType(op, argument.getType());
             }
           for (mlir::Operation &inner : block)
             open.emplace_back(&inner, depth + 1);
         }
     }
-    if (attributes)
+    if (measure == Measure::All)
       return Nesting().measureAll(module);
     if (met.empty())
       return;
@@ -1541,9 +1605,10 @@ public:
       if (taken == 0 && !found.getOps<pulse::QuditAllocOp>().empty())
         throw std::invalid_argument(
             "load: " + entry +
-            " takes no qudits: it allocates its own (pulse.qudit_alloc), as "
-            "the module of one call does; load program.generic.mlir(), whose "
-            "function takes them as arguments");
+            " takes no qudits: it allocates its own (pulse.qudit_alloc). A "
+            "module whose function takes its qudits as arguments comes from a "
+            "kernel whose qudit parameters are annotated pulse.Qudit: load "
+            "that kernel's program.generic.mlir()");
       const std::string takenNoun = taken == 1 ? " qudit" : " qudits";
       const std::string givenVerb = qudits == 1 ? " was given" : " were given";
       throw std::invalid_argument("load: " + entry + " takes " +

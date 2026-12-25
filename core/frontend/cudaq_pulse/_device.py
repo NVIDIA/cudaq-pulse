@@ -52,6 +52,7 @@ from .quantum_systems.base import (
     _as_float,
     _Description,
     _DressedTones,
+    _exchange_pairs,
     dressed_frequencies,
 )
 from .quantum_systems.models import SimulationModel
@@ -497,8 +498,9 @@ class QuantumSystem:
     _spec: str | None = None
     _drift = False
     # Each qudit's dressed 0-1 frequency, in a system whose couplings move
-    # some (dressed_frequencies); else None.
-    _dressed: dict[int, float] | None = None
+    # some (dressed_frequencies); else None. Worked out with the frequencies
+    # when first read (__getattr__), so no class value stands in for it.
+    _dressed: dict[int, float] | None
     # What a kernel whose qudits are runtime parameters depends on, made by
     # the first such kernel (_programs._structure).
     _structure: str | None = None
@@ -575,14 +577,12 @@ class QuantumSystem:
         target, layout, control_system = self._description, self.layout, self.control_system
         # The tones' frequencies: each qudit's 0-1 frequency, dressed by the
         # couplings in a system that has some (the Hamiltonian keeps the
-        # bare frequency_hz). A system without couplings does no more than
-        # test that it has none.
-        self.frequencies: Mapping[int, float] = target.frequencies
-        if target.couplings:
-            dressed = dressed_frequencies(target)
-            if dressed is not None:
-                self.frequencies = self._dressed = dressed
-                self._line_tones = self._dressed_line_tones  # type: ignore[method-assign]
+        # bare frequency_hz). Those are worked out when first read
+        # (__getattr__, _dress): building a large lattice reads none.
+        if target.couplings and target.frames == "dressed" and _exchange_pairs(target):
+            self._line_tones = self._dressed_line_tones  # type: ignore[method-assign]
+        else:
+            self.frequencies: Mapping[int, float] = target.frequencies
         self.fingerprint = _fingerprint(target, layout, self.calibration)
         # What equality compares: the fingerprint alone without a control
         # system, so comparing such quantum systems costs one string comparison.
@@ -590,6 +590,14 @@ class QuantumSystem:
             self.fingerprint if control_system is None else (self.fingerprint, control_system)
         )
         self.qudits = _Handles(tuple(Qudit(self, p, i) for i, p in enumerate(layout)))
+
+    # Each qudit's 0-1 frequency, dressed by the couplings where they move it.
+    def _dress(self) -> None:
+        target = self._description
+        dressed = dressed_frequencies(target)
+        self.frequencies = target.frequencies if dressed is None else dressed
+        if dressed is not None:
+            self._dressed = dressed
 
     def _frequency_arrays(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         if self._arrays is None:
@@ -638,8 +646,7 @@ class QuantumSystem:
         self, index: int, readout: bool
     ) -> tuple[tuple[int, int], Mapping[tuple[int, int], float]]:
         default, tones = QuantumSystem._line_tones(self, index, readout)
-        # The tone table: made first in a variant (__getattr__ finishes it).
-        self.frequencies  # noqa: B018
+        # Reading the dressed table first works it out (__getattr__).
         if self._dressed is None or readout or index < 0:
             return default, tones
         return default, _DressedTones(self._description, index, tones)
@@ -957,11 +964,15 @@ class QuantumSystem:
         if name == "physical_qudits":
             return self.__dict__["_description"].qudits
         if (
-            name in ("qudits", "fingerprint", "_identity", "frequencies")
+            name in ("qudits", "fingerprint", "_identity", "frequencies", "_dressed")
             and "layout" in self.__dict__
         ):
-            self._finish()
-            return self.__dict__[name]
+            if "qudits" not in self.__dict__:
+                self._finish()
+            if name in ("frequencies", "_dressed") and "frequencies" not in self.__dict__:
+                self._dress()
+            # _dressed is kept only where the couplings move a frequency.
+            return self.__dict__.get(name) if name == "_dressed" else self.__dict__[name]
         if name in {
             "couplings",
             "residual_zz",

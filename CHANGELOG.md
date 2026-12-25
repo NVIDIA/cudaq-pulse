@@ -13,6 +13,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Added
 
+- **`doctor --system` accepts registered quantum system names.** Run
+  `python -m cudaq_pulse.doctor --system transmon_lattice:4` to check a
+  four-qudit lattice without writing a system file. The `--json` report
+  has the same fields for a name and a file.
 - **`QuantumSystem.gate(name)`: a stored gate bound to a Python name.**
   `x = device.gate("x")` returns a handle for the gate, and a kernel
   that calls `x(q, amplitude=a)` runs the definition `x` as
@@ -71,6 +75,9 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   included. `CUDAQ_PULSE_QUANTUM_SYSTEM` takes the path too, so a process the
   script starts gets the same system. A file that is missing or has problems
   is a launcher error that says so (#1179).
+- **The control-electronics tutorial shows a parameter sweep.** "Sweep a
+  value" compiles a kernel once, binds and exports each point, and shows that
+  only the drive's gain changes between two points (#1180).
 - **`pulse.simulate` sweeps: an array for a `float` parameter simulates the
   program once per value, in one call.** `pulse.simulate(rabi, qubit,
   np.linspace(0, 0.4, 41))` compiles the kernel once, binds each member's
@@ -322,6 +329,12 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   branches, each with probability 1/2, and the value each drew; with
   `shots_count=`, each shot draws one value instead. A test runs the Example
   as written (#896).
+- **Examples for the T1 estimators of `classical.calibration`.**
+  `t1_update`, `t1_wait`, `adaptive_t1_update`, `adaptive_t1_wait`,
+  `decay_time`, `three_point_decay` and `survival_probability` each show a
+  call with plain numbers and what it prints: a prior T1 of 20 us updated
+  after a shot that read 1 and one that read 0, the next wait, and a decay
+  time of 20 us recovered from three points (#1300).
 - **Waveform values: `load(values=)` and `rebind` take a list of floats for
   a `!pulse.waveform` value argument.** One sample per cycle, put in as
   `pulse.custom_samples`; a definition and a call take waveforms beside
@@ -394,6 +407,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   `SimulationResult.level_populations`, `SimulationResult.level_population`,
   `SimulationResult.postselect`, and `Branch.answers` now include runnable
   `Example::` blocks on the Simulation API page.
+- **Examples for `classical.loop`.** `Update`, `ParameterStore`, `Estimate`
+  and `EstimateLog` each show what they print: a store's values, versions
+  and history after `set` and `update`, one estimate against its truth, and
+  a log's tracking error and its round trip through JSON (#1304).
 - **An idle fill may drive the coupling line of its qudit.** The fill of
   `pulse.IdleReplacement` may drive a coupling line that reaches its own
   qudit, at the line's tone (`tone=line.tone`), on the terms of a fill
@@ -1331,6 +1348,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   docstring shows a program with a `Processor` and the report it prints, and
   says that `scheduled.controller_usage` is the same report; `UsageReport`'s
   reads `within_limits` and one processor's row (#894).
+- **Examples for `classical.wire`.** `schema`, `encode_request`,
+  `decode_request`, `encode_answer` and `decode_answer` each show a
+  classical function of a float and an int: its payload type ids, the
+  length and magic of its request and answer, and what decoding them gives
+  back (#1305).
 - **A program without its coupling lines, for a backend's export.**
   `backends._without_coupling_lines(program)`, private and supported beside
   `backends._coupling_pulses`, gives a program that holds coupling lines
@@ -2385,6 +2407,20 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **Example 22 asserts what it shows of runtime qudits.** Each program drives
+  its own qudit's 0-1 and 1-2 tones to 1 Hz, and one compile serves every
+  qudit; `examples/22_runtime_qudits.py` printed both and checked neither
+  (#1296).
+
+- **A coupled quantum system is built without solving its couplings.**
+  `transmon_lattice:1600` took about 2 s to build, most of it the dense
+  eigendecomposition that dresses each qudit's 0-1 frequency. The dressed
+  frequencies are now worked out when first read (a compile, a simulation,
+  `frequencies`, `dressed_frequency_hz`), so building any lattice takes
+  milliseconds, as `atom_array` and `cat_chain` do. Working them out no
+  longer sorts all n² eigenvector weights or keeps an n x n table of them:
+  at 1,600 qudits it takes the eigendecomposition's 0.7 s instead of 3 s.
+  The frequencies and weights are unchanged.
 - **The docs and examples write every program as a kernel.** The four
   calibration-database tutorials, the calibrations guide and the flux CZ
   examples call the device's gates from a `@pulse.kernel` with `call`, and
@@ -2425,9 +2461,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   That module allocates its own qudits with `pulse.qudit_alloc`, and
   loading it with `qudits=` said only "takes 0 qudit(s), and 2 were
   given". It now says the function allocates its own qudits and to load
-  `program.generic.mlir()`, whose function takes them as arguments. A
-  count that does not match reads "takes 2 qudits, and 1 was given"
-  (#1174).
+  the `program.generic.mlir()` of a kernel whose qudit parameters are
+  annotated `pulse.Qudit`, whose function takes them as arguments: without
+  the annotation, the generic module allocates them too. A count that does
+  not match reads "takes 2 qudits, and 1 was given" (#1174, #1289).
 - **`pulse.simulate` refuses an array, list or tuple for an `int` parameter
   with `InvalidTypeError` naming the parameter.** Before, passing an array
   or list to an `int` parameter (such as `idle_cycles: int`) bypassed sweep
@@ -2498,6 +2535,11 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   once, and the buffer for the changes to each link's request order is
   reused from round to round instead of made anew. Schedules are
   unchanged.
+- **Example 30 asserts the differences between its control systems.** A
+  reset with 400 ns of feedback is 300 ns longer than one with 100 ns and
+  leaves less population in 0, a controller per feedline gives the row of
+  one controller, the idle error grows with the round, and the refusal
+  without a reference clock names `reference_clock_ghz` (#1297).
 - **A line first fetched in an arm of an if and fetched again after the
   if is fetched before the if.** `get_drive_line`, `get_readout_line`,
   `get_coupling_line`, `get_move_line`, a named line, or a `call` that
@@ -2656,6 +2698,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   (`pulse.load`, calibration definitions of a system file) has each
   one-line sync erased as it is read, so it schedules and exports as the kernel does, with no
   sync record.
+- **Example 07 asserts that `sync` lines the drives up, and its staggered
+  readout reads out.** `examples/07_multi_qubit_sync.py` now prints and
+  checks when each drive around a `sync` plays, and `staggered_readout`,
+  which only drove, reads its two qudits out a stagger apart (#1298).
 - **Trajectories on a small coupled register take one dense product per
   step.** On a register of at most 128 levels whose mode-by-mode products
   take at least `dim * dim` multiplications per column (two modes with a
@@ -2760,6 +2806,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   relaxed in the window, counted once as before, holds the field of each
   level it passed through until it changed, and that field rings towards
   the next level's. Each point draws the same random numbers as before.
+- **A bad index of a sweep's result names the sweep's shape.** `sweep[5]` of
+  3 members, `sweep[1, 0]` and `sweep["amplitude"]` raised NumPy's
+  `IndexError`, which speaks of axes and `numpy.newaxis`. An index out of
+  range, or too many of them, is now a `pulse.IndexOutOfRangeError` (still
+  an `IndexError`) that says how many members the sweep has or its shape,
+  and an index that is no int or slice, such as a parameter's name, is a
+  `pulse.InvalidTypeError` that says the members are in the order of the
+  swept values. Every index that worked works as before (#1262).
 - **`DispersiveReadout` takes the receiver's `phase_rad` and `delay_ns`.**
   `phase_rad` turns every IQ point; `delay_ns`, the output line's
   electrical delay, starts the signal that late in the window (an
@@ -3817,6 +3871,22 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Fixed
 
+- **Example 13 centres each Uhrig pulse on its time t_j.** Each pulse of
+  `uhrig_dd` ended at t_j, so every centre was half a pulse early and the
+  sequence was not symmetric about its middle.
+
+- **A classical function's `submit()` takes `pulse.Bits` as the list it is.**
+  `decode.submit(pulse.Bits([m]))` was refused with "pass a list" where the
+  parameter is `pulse.Bits` or another list of no stated length, though one
+  of a stated length took it. A list or tuple of any subclass now compiles
+  as the plain list does, and the error for a value that is no list names a
+  measurement as "measurement", not by the tracer's name (#1267).
+- **A coupling line both arms of a measured `if` fetch compiles.** Where each
+  arm fetched one coupling line as its own and bound one name to it, the
+  name, or a fetch of the line again, after the `if` stopped the trace with
+  `AssertionError: no fetch of ('0_1', 'get_coupling_line') in the log`: the
+  line is now fetched again after the `if` as a qudit's line is, and the
+  program schedules as one that fetches the line before the `if` (#1310).
 - **`pulse.load` refuses a module nested too deep instead of crashing.**
   Text nested 5,000 levels deep ended the process with a segmentation
   fault, since MLIR's parser recurses once per level, and so did a type

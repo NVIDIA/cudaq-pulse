@@ -2511,11 +2511,14 @@ if kind == "array_alias":
     before = ["#a0 = [1]"] + [f"#a{i} = [#a{i - 1}]" for i in range(1, depth + 1)]
 # loc_alias, loc_after, bytecode_loc: the constant's location a call site in
 # a call site, an alias a level, defined before the module or after it.
-if kind in ("loc_alias", "loc_after", "bytecode_loc"):
-    chain = ['#loc0 = loc("x":1:1)'] + [
-        f"#loc{i} = loc(callsite(#loc{i - 1} at #loc0))" for i in range(1, depth + 1)]
-    before, after = ([], chain) if kind == "loc_after" else (chain, [])
-    loc = f" loc(#loc{depth})"
+# loc_after_digits: the same after the module, each alias named by digits
+# alone (#0, #1, ...), as a result's number is (%r#1).
+if kind in ("loc_alias", "loc_after", "bytecode_loc", "loc_after_digits"):
+    stem = "" if kind == "loc_after_digits" else "loc"
+    chain = [f'#{stem}0 = loc("x":1:1)'] + [
+        f"#{stem}{i} = loc(callsite(#{stem}{i - 1} at #{stem}0))" for i in range(1, depth + 1)]
+    before, after = ([], chain) if kind.startswith("loc_after") else (chain, [])
+    loc = f" loc(#{stem}{depth})"
 # affine_loc, affine_set: a location fused with an affine map or integer set
 # whose expression is d0 mod 5 mod 3 ... `depth` operations deep;
 # affine_memref: a value of a memref type whose layout is such a map.
@@ -2548,6 +2551,30 @@ if kind == "shallow_argument":
     argument = f", %x: tensor<4xf32, {shallow}>"
 if kind == "plain_memref":
     poison = ["    %p = ub.poison : memref<4xf32>"]
+# spaced_memref, spaced_affine: the same, a blank between the keyword and
+# its `<`.
+if kind == "spaced_memref":
+    poison = ["    %p = ub.poison : memref \t <4xf32>"]
+if kind == "spaced_affine":
+    note = " {note = affine_map  <(d0) -> (d0)>}"
+# cr_memref, nul_memref, cr_affine, nul_affine: the same, a comment that a
+# carriage return ends, or a NUL byte, between the keyword and its `<`: MLIR
+# reads the one as the end of a line and the other as a blank.
+if kind == "cr_memref":
+    poison = ["    %p = ub.poison : memref //x\r<4xf32>"]
+if kind == "nul_memref":
+    poison = ["    %p = ub.poison : memref\0<4xf32>"]
+if kind == "cr_affine":
+    note = " {note = affine_map //y\r<(d0) -> (d0)>}"
+if kind == "nul_affine":
+    note = " {note = affine_map\0<(d0) -> (d0)>}"
+# cr_type_alias: a chain of type aliases, tuple<tuple<...i1>> a level each,
+# before the module, after a comment a carriage return ends: the text starts
+# with `module` only to a reader that ends the comment at a line feed.
+if kind == "cr_type_alias":
+    before = ["// c\r" + "\r".join(
+        ["!t0 = tuple<i1>"] + [f"!t{i} = tuple<!t{i - 1}>" for i in range(1, depth + 1)])]
+    poison = [f"    %p = ub.poison : !t{depth}"]
 if kind.startswith("callee_error"):
     lines = "!pulse.drive_line, !pulse.tone"
     functions = [
@@ -2685,12 +2712,16 @@ def test_bytecode_nested_deep_is_refused_before_it_is_verified(depth):
         assert took < 0.25 * (depth / 5_000) ** 2
 
 
-@pytest.mark.parametrize("kind", ["array_alias", "loc_alias", "loc_after", "bytecode_loc"])
+@pytest.mark.parametrize(
+    "kind",
+    ["array_alias", "loc_alias", "loc_after", "loc_after_digits", "cr_type_alias", "bytecode_loc"],
+)
 def test_nesting_built_of_aliases_is_refused(kind):
     # Each alias is parsed on its own, so their chain nests deeper than any
     # parse recursed: 100,000 of them loaded, and printing or pickling the
     # program then ended the process. A location alias may be defined after
-    # the module that uses it.
+    # the module that uses it; a chain of type aliases may stand after a
+    # comment that a carriage return ends.
     _, message = _load_deep(kind, 2_000)
     assert message == _TOO_DEEP_ATTRIBUTES
 
@@ -2752,6 +2783,26 @@ def test_a_plain_memref_is_refused_as_a_memref():
     assert message.startswith(
         "load: the module holds a memref, in an attribute, type or location of 'ub.poison'"
     )
+
+
+@pytest.mark.parametrize(
+    ("kind", "what"),
+    [
+        ("spaced_memref", "a memref"),
+        ("spaced_affine", "an affine map (affine_map)"),
+        ("cr_memref", "a memref"),
+        ("nul_memref", "a memref"),
+        ("cr_affine", "an affine map (affine_map)"),
+        ("nul_affine", "an affine map (affine_map)"),
+    ],
+)
+def test_a_memref_or_affine_map_written_apart_from_its_bracket_is_refused(kind, what):
+    # A text that parses shallow has its attributes and types measured only
+    # where it names a memref, an affine map or an integer set: a blank, a
+    # comment a carriage return ends, or a NUL byte between the keyword and
+    # its `<` still names one.
+    _, message = _load_deep(kind, 0)
+    assert message.startswith(f"load: the module holds {what}, in an attribute, type or location")
 
 
 @pytest.mark.parametrize("kind", ["callee_error", "callee_error_expectation"])
@@ -3875,8 +3926,9 @@ def test_a_loop_left_at_run_time_is_refused_at_load(system):
 
 
 def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
-    """A call module that allocates its own qudits names pulse.qudit_alloc and
-    points to program.generic.mlir(); a count mismatch singularizes nouns and verbs."""
+    """A module that allocates its own qudits names pulse.qudit_alloc and the
+    annotation that makes a kernel's generic module take them; a count mismatch
+    singularizes nouns and verbs."""
 
     @pulse.kernel
     def pair(a: pulse.Qudit, b: pulse.Qudit):
@@ -3888,9 +3940,10 @@ def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
     with pytest.raises(
         pulse.CompilationError,
         match=(
-            r"load: main takes no qudits: it allocates its own \(pulse\.qudit_alloc\), "
-            r"as the module of one call does; load program\.generic\.mlir\(\), "
-            r"whose function takes them as arguments"
+            r"load: main takes no qudits: it allocates its own \(pulse\.qudit_alloc\)\. "
+            r"A module whose function takes its qudits as arguments comes from a kernel "
+            r"whose qudit parameters are annotated pulse\.Qudit: load that kernel's "
+            r"program\.generic\.mlir\(\)"
         ),
     ):
         pulse.load(program.mlir(), entry="main", qudits=system.qudits[:2])
@@ -3903,3 +3956,23 @@ def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
 
     loaded = pulse.load(program.generic.mlir(), entry="main", qudits=system.qudits[:2])
     assert len(events(loaded)) == 2
+
+
+def test_a_generic_module_takes_only_the_qudits_annotated_as_qudits(system):
+    """Without the annotation, a kernel's generic module allocates its qudits
+    too, and the refusal says what to annotate."""
+
+    @pulse.kernel
+    def plain(qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(40, amplitude))
+
+    @pulse.kernel
+    def annotated(qudit: pulse.Qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(40, amplitude))
+
+    qudit = system.qudits[0]
+    given = {"entry": "main", "qudits": [qudit], "values": {"amplitude": 0.1}}
+    with pytest.raises(pulse.CompilationError, match=r"are annotated pulse\.Qudit"):
+        pulse.load(plain.lower(qudit, 0.1).generic.mlir(), **given)
+    program = annotated.lower(qudit, 0.1)
+    assert events(pulse.load(program.generic.mlir(), **given)) == events(program)
