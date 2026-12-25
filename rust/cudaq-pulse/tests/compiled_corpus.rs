@@ -105,6 +105,26 @@ fn compare_events(case: &str, module: &Module, expected: &ReferenceEvents) {
     );
 }
 
+fn export_options<'a>(inputs: &BuildInputs<'a>, schedule: &str) -> ExportOptions<'a> {
+    let schedule = match schedule {
+        "asap" => Schedule::Asap,
+        "alap" => Schedule::Alap,
+        "rcp" => Schedule::Rcp,
+        "alap_rcp" => Schedule::AlapRcp,
+        other => panic!("unknown scheduling policy {other}"),
+    };
+    ExportOptions {
+        quantum_system: "ladder:256",
+        drive_frequencies_hz: inputs.qudit_frequencies_hz,
+        readout_frequencies_hz: inputs.readout_frequencies_hz.unwrap_or_default(),
+        readout_depletion_ns: &[],
+        target: None,
+        qudits: &[],
+        sample_rate_ghz: None,
+        schedule,
+    }
+}
+
 fn compare_export(case: &str, module: &Module, inputs: &BuildInputs<'_>, schedule: &str) {
     let index = include_str!("../../../tests/export_v2/parity_cases.tsv");
     let Some((_, hash)) = index
@@ -114,23 +134,7 @@ fn compare_export(case: &str, module: &Module, inputs: &BuildInputs<'_>, schedul
     else {
         return;
     };
-    let schedule = match schedule {
-        "asap" => Schedule::Asap,
-        "alap" => Schedule::Alap,
-        "rcp" => Schedule::Rcp,
-        "alap_rcp" => Schedule::AlapRcp,
-        other => panic!("unknown scheduling policy {other}"),
-    };
-    let options = ExportOptions {
-        quantum_system: "ladder:256",
-        drive_frequencies_hz: inputs.qudit_frequencies_hz,
-        readout_frequencies_hz: inputs.readout_frequencies_hz.unwrap_or_default(),
-        readout_depletion_ns: &[],
-        target: None,
-        qudits: &[],
-        sample_rate_ghz: None,
-        schedule,
-    };
+    let options = export_options(inputs, schedule);
     let actual = module
         .export_v2(&options)
         .unwrap_or_else(|error| panic!("{case} /2: {error}"));
@@ -157,7 +161,71 @@ fn compare_export(case: &str, module: &Module, inputs: &BuildInputs<'_>, schedul
         .unwrap_or_else(|error| panic!("{case} typed /2: {error}"));
 }
 
-fn check_program(case: &str, reference: ReferenceProgram) {
+#[derive(Deserialize)]
+struct FlatExports {
+    cases: BTreeMap<String, FlatReference>,
+}
+
+#[derive(Deserialize)]
+struct FlatReference {
+    golden: Option<String>,
+    sha256: Option<String>,
+    byte_count: Option<usize>,
+    controller: i64,
+    sample_rate_ghz: Option<f64>,
+}
+
+fn compare_flat_export(
+    case: &str,
+    module: &Module,
+    inputs: &BuildInputs<'_>,
+    schedule: &str,
+    export: &FlatReference,
+) -> Result<(), String> {
+    let mut options = export_options(inputs, schedule);
+    options.sample_rate_ghz = export.sample_rate_ghz;
+    let selector = usize::try_from(export.controller).ok();
+    let actual = module
+        .export_v1(&options, selector)
+        .map_err(|error| format!("{case} /1: {error}"))?;
+    let digest = format!("{:x}", Sha256::digest(&actual));
+    if (Some(actual.len()), Some(digest.as_str())) == (export.byte_count, export.sha256.as_deref())
+    {
+        return Ok(());
+    }
+
+    let golden = export.golden.as_ref().expect("packed export golden");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/parity")
+        .join(golden);
+    if fixture.extension().is_some_and(|suffix| suffix == "json") {
+        let expected = fs::read(fixture).unwrap();
+        let start = actual
+            .iter()
+            .zip(&expected)
+            .position(|(a, b)| a != b)
+            .unwrap_or(actual.len().min(expected.len()));
+        let excerpt = |bytes: &[u8]| {
+            String::from_utf8_lossy(&bytes[start.saturating_sub(24)..(start + 80).min(bytes.len())])
+                .into_owned()
+        };
+        return Err(format!(
+            "{case} /1 differs at byte {start}\nRust: {}\nPython: {}",
+            excerpt(&actual),
+            excerpt(&expected)
+        ));
+    }
+    Err(format!(
+        "{case} /1 is {} bytes with SHA-256 {digest}, differs from {golden}",
+        actual.len()
+    ))
+}
+
+fn check_program(
+    case: &str,
+    reference: ReferenceProgram,
+    flat: &FlatReference,
+) -> Result<(), String> {
     let inputs = reference.build_inputs;
     assert_eq!(inputs.param_names.len(), inputs.param_types.len(), "{case}");
     let parameters = inputs
@@ -259,6 +327,7 @@ fn check_program(case: &str, reference: ReferenceProgram) {
             compare_ir(case, stage, &text, expected);
         }
     }
+    compare_flat_export(case, &module, &inputs, schedule.policy, flat)
 }
 
 #[test]
@@ -269,6 +338,9 @@ fn python_packed_corpus_matches_rust_abi_outputs() {
         .map(|entry| entry.unwrap().path())
         .collect::<Vec<_>>();
     cases.sort();
+    let flat: FlatExports =
+        serde_json::from_str(include_str!("../../../tests/parity/controller_v1_abi.json")).unwrap();
+    let mut flat_failures = Vec::new();
     let mut programs = 0;
     let mut trace_errors = 0;
     for path in cases {
@@ -284,10 +356,14 @@ fn python_packed_corpus_matches_rust_abi_outputs() {
         } else {
             let program = serde_json::from_value(reference)
                 .unwrap_or_else(|error| panic!("{case} fixture: {error}"));
-            check_program(case, program);
+            let expected = &flat.cases[&format!("packed--{case}")];
+            if let Err(error) = check_program(case, program, expected) {
+                flat_failures.push(error);
+            }
             programs += 1;
         }
     }
     assert_eq!(programs, 27);
     assert_eq!(trace_errors, 4);
+    assert!(flat_failures.is_empty(), "{}", flat_failures.join("\n"));
 }
