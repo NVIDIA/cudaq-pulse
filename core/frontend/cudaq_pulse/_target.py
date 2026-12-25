@@ -9,7 +9,7 @@ import json
 import math
 import sys
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from . import _clocks
 from ._calibration_definitions import SYSTEM_FORMAT as SYSTEM_WITH_DEFINITIONS
@@ -38,7 +38,7 @@ from .quantum_systems.base import (
 
 if TYPE_CHECKING:
     from ._device import QuantumSystem
-    from ._system import ControlSystem
+    from ._system import ControlSystem, DriveLine, ReadoutLine
     from .compiler import _MachineModel
 
 FORMAT = "cudaq-pulse.target/1"
@@ -150,7 +150,8 @@ def _link_data(machine: _MachineModel, control: ControlSystem | None) -> list[di
     dispatch = _dispatch_tables(machine)
     result = []
     # A processor can also fix keys on a numeric link with default costs.
-    for link_id in sorted(machine.links.keys() | dispatch.keys()):
+    link_ids = {machine.link_id(link) for link in machine.links}
+    for link_id in sorted(link_ids | dispatch.keys()):
         link = machine.link(link_id)
         reached = None
         if control is not None and link.controllers is not None:
@@ -196,11 +197,13 @@ def _gate_calibrations(system: QuantumSystem, carriers: Sequence[int]) -> list[d
                     continue
                 if isinstance(pulse, DragPulse):
                     phase = float(pulse.phase_rad)
+                    amplitude = pulse.amplitude
+                    assert amplitude is not None, "resolved DRAG calibration needs an amplitude"
                     data = {
                         "shape": "drag",
                         "duration_ns": float(pulse.duration_ns),
                         "sigma_ns": float(pulse.sigma_ns),
-                        "amplitude": float(pulse.amplitude),
+                        "amplitude": float(amplitude),
                         "beta_ns": float(pulse.beta_ns),
                         "phase_rad": phase,
                         "phase_rotation": [math.cos(phase), math.sin(phase)] if phase else None,
@@ -235,8 +238,10 @@ def _controller_data(
     persistent = limits.pop("persistent_frames", False)
     limits["waveform_memory"] = str(controller.waveform_memory)
     # Keep compile-facing line details where the basic limits omit them.
-    limits["drive_lines"] = [line._data() for line in controller.drive_lines]
-    limits["readout_lines"] = [line._data() for line in controller.readout_lines]
+    drive_lines = cast("Sequence[DriveLine]", controller.drive_lines)
+    readout_lines = cast("Sequence[ReadoutLine]", controller.readout_lines)
+    limits["drive_lines"] = [line._data() for line in drive_lines]
+    limits["readout_lines"] = [line._data() for line in readout_lines]
     limits["max_line_instructions"] = dict(controller.max_line_instructions)
     limits["max_condition_readouts"] = controller.max_condition_readouts
     limits["max_slew_per_ns"] = controller.max_slew_per_ns
@@ -267,7 +272,7 @@ def _implicit_coupling_lines(system: QuantumSystem) -> list[dict[str, Any]]:
     from ._coupling_lines import reach_problem
 
     description = system._description
-    candidates = {(qudit,) for qudit in description.qudits}
+    candidates: set[tuple[int, ...]] = {(qudit,) for qudit in description.qudits}
     candidates.update(tuple(sorted(coupling.qudits)) for coupling in description.couplings)
     return [
         {
@@ -290,7 +295,7 @@ def _line_definitions(
     from ._move_lines import MoveLine
 
     coupling = []
-    moves = []
+    moves: list[dict[str, Any]] = []
     for index, controller in enumerate(controllers):
         clock = None if clocks is None else clocks.controllers[index]
         sample_rate = _clocks.sample_rate(controller, program_ghz) or (1, 1)
@@ -313,13 +318,13 @@ def _line_definitions(
                     "limits": dict(line._stated()),
                 }
             )
-        for line in controller.move_lines:
+        for move in controller.move_lines:
             moves.append(
                 {
                     "index": len(moves),
-                    "name": line.name,
+                    "name": move.name,
                     "controller": index,
-                    "requires_python_rules": type(line) is not MoveLine,
+                    "requires_python_rules": type(move) is not MoveLine,
                 }
             )
     return coupling, moves

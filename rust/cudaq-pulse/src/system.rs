@@ -632,10 +632,9 @@ mod tests {
             assert_eq!(system.name(), name);
             assert_eq!(system.layout(), target.layout());
             assert_eq!(target.carrier_count(), count);
-            assert_eq!(
-                target.canonical_json(),
-                super::target::registered(name).unwrap()
-            );
+            let (canonical_json, frame_frequencies) = super::target::registered(name).unwrap();
+            assert_eq!(target.canonical_json(), canonical_json);
+            assert_eq!(system.qudit_freq(), frame_frequencies);
             assert_eq!(system.as_dict(), reference);
             for &id in target.carrier_ids() {
                 assert_eq!(
