@@ -1,0 +1,30 @@
+{
+  "regions": {
+    "deadline": {
+      "abridged": false,
+      "gpu": false,
+      "output": "exact: no point where timing can move\nreserved for answers, part of the schedule:\n  decode: 2101 cycles from submit to answer\nslack: 0 cycles"
+    },
+    "latencies": {
+      "abridged": false,
+      "gpu": false,
+      "output": "feedback 100 ns, timeout 1000 ns: 1862.5 ns\nfeedback 100 ns, timeout 600 ns: 1462.5 ns\nfeedback 100 ns, timeout 400 ns: 1262.5 ns\nfeedback 200 ns, timeout 1000 ns: 1962.5 ns\nfeedback 200 ns, timeout 600 ns: 1562.5 ns\nfeedback 200 ns, timeout 400 ns: 1362.5 ns\nfeedback 400 ns, timeout 1000 ns: 2162.5 ns\nfeedback 400 ns, timeout 600 ns: 1762.5 ns\nfeedback 400 ns, timeout 400 ns: 1562.5 ns"
+    },
+    "round": {
+      "gpu": false,
+      "print_comments": [
+        "1862.5 ns"
+      ]
+    },
+    "setup": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "stages": {
+      "abridged": false,
+      "gpu": false,
+      "output": "turn Z2 to the X basis     40.0 ns\nfour CZs                  392.0 ns\nturn Z2 back               40.0 ns\nread Z2 out               200.0 ns\nfeedback latency          100.0 ns\ndecoder's answer         1050.5 ns\ncorrection                 40.0 ns\nthe round                1862.5 ns"
+    }
+  },
+  "source": "tutorials/round_budget.rs"
+}

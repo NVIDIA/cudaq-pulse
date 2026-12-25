@@ -8,9 +8,6 @@ Breaking a Feedback Round into Its Stages
 .. meta::
    :description: Break a QEC feedback round into its stages: entangling gates, ancilla readout, feedback latency, decoder answer and correction, from the compiled schedule.
 
-.. rust-page:: python-only
-   :reason: This tutorial uses Python usage reports.
-
 A round of error correction with feedback is as long as its slowest
 chain: the gates that entangle an ancilla with its data qubits, the
 ancilla's readout, the controller's feedback latency, a decoder's answer
@@ -21,8 +18,17 @@ each deadline costs. Nothing on the page simulates.
 The code runs on the shipped quantum system ``transmon_surface17``: the
 round measures the Z check of its ancilla Z2 on four data qubits and asks
 a decoder whether to correct one of them. :doc:`../target` describes the
-target. All the code on this page is also one Python script,
-:download:`round_budget.py <../../../tutorials/scripts/round_budget.py>`.
+target.
+
+.. lang-only:: python
+
+   All the code on this page is also one script,
+   :download:`round_budget.py <../../../tutorials/scripts/round_budget.py>`.
+
+.. lang-only:: rust
+
+   All the code on this page is also one example,
+   :download:`round_budget.rs <../../../rust/tutorials/round_budget.rs>`.
 
 What you'll learn:
 
@@ -72,6 +78,9 @@ rule. The numbers are illustrative, not those of a device:
    cz_ns = max(
        c.get_calibration(pulse.gates.CZ).duration_ns for c in system.couplings
    )
+
+.. rust-code:: tutorials/round_budget.rs
+   :region: setup
 
 The round entangles Z2 with its data qubits through four CZs (on the
 built-in system a CZ holds its time and no pulse performs it), reads Z2
@@ -123,14 +132,25 @@ late, the outcome itself, says so:
    program = round_on(system, 1000)
    print(float(program.duration), "ns")  # 1862.5 ns
 
+.. rust-code:: tutorials/round_budget.rs
+   :region: round
+
 The round's stages
 ------------------
 
 Z2's own operations, the readout, the request to the decoder and the
 correction form one chain: each starts when the one before it ends. The
-schedule gives each operation's start and end in cycles, and
-``classical_report()`` gives the decoder call's submission and the cycle
-its answer is due:
+schedule gives each operation's start and end in cycles.
+
+.. lang-only:: python
+
+   ``classical_report()`` gives the decoder call's submission and the
+   cycle its answer is due.
+
+.. lang-only:: rust
+
+   ``ControllerProgram::calls`` gives the scheduled submission, due,
+   and first-use cycles from the controller export.
 
 .. code-block:: python
 
@@ -159,6 +179,9 @@ its answer is due:
        f"{sum(end - start for start, end in stages.values()) / clock:7.1f} ns"
    )
 
+.. rust-code:: tutorials/round_budget.rs
+   :region: stages
+
 .. code-block:: text
    :class: output
 
@@ -185,15 +208,17 @@ too.
 The deadline
 ------------
 
-``program.timing`` says whether the timing can move while the program
-runs, and what the schedule reserves for each classical function.
-``classical_report()`` gives each call's slack: the cycles between its
-answer being due and its first use.
+The timing report says whether the timing can move while the program
+runs, and what the schedule reserves for each classical function. A call's
+slack is the number of cycles between its answer being due and its first use.
 
 .. code-block:: python
 
    print(program.timing)
    print("slack:", call.slack_cycles, "cycles")
+
+.. rust-code:: tutorials/round_budget.rs
+   :region: deadline
 
 .. code-block:: text
    :class: output
@@ -226,6 +251,9 @@ answers are late, and the round falls back to the raw outcome:
                f"feedback {feedback_ns} ns, timeout {timeout_ns} ns: "
                f"{lengths[feedback_ns, timeout_ns]:g} ns"
            )
+
+.. rust-code:: tutorials/round_budget.rs
+   :region: latencies
 
 .. code-block:: text
    :class: output

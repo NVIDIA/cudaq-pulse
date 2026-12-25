@@ -164,6 +164,10 @@ name = "tutorials--rabi_chevron-transmons"
 path = "tutorials/rabi_chevron-transmons.rs"
 
 [[example]]
+name = "tutorials--round_budget"
+path = "tutorials/round_budget.rs"
+
+[[example]]
 name = "tutorials--schedule_resources"
 path = "tutorials/schedule_resources.rs"
 
