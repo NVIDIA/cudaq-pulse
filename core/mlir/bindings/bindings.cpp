@@ -120,6 +120,7 @@
 #include "ContextDialects.h"
 #include "CoupledSites.h"
 #include "DetectorLeases.h"
+#include "Diagnostics.h"
 #include "DriveTones.h"
 #include "Errors.h"
 #include "HoldWaits.h"
@@ -129,6 +130,7 @@
 #include "Module.h"
 #include "ModuleLoader.h"
 #include "Packed.h"
+#include "PassPipeline.h"
 #include "SegmentBoundaries.h"
 #include "TimingBreaks.h"
 #include "WithoutCouplingLines.h"
@@ -185,6 +187,7 @@ namespace {
 
 using cudaq_pulse::checkedAdd;
 using cudaq_pulse::checkedMul;
+using cudaq_pulse::DiagnosticCollector;
 using cudaq_pulse::ExpectationsHeld;
 using cudaq_pulse::InvalidValue;
 using cudaq_pulse::KernelRefused;
@@ -192,6 +195,8 @@ using cudaq_pulse::kStatedPeriodAttr;
 using cudaq_pulse::NotSupportedYet;
 using cudaq_pulse::PackedValueError;
 using cudaq_pulse::Refused;
+using cudaq_pulse::runPipeline;
+using cudaq_pulse::runPipelineVerifyingOnce;
 using cudaq_pulse::Unsupported;
 using cudaq_pulse::WalkError;
 using cudaq_pulse::yieldsValue;
@@ -2151,51 +2156,6 @@ inline void throwCoupled(const cudaq_pulse::CoupledFailure &failure) {
 }
 #endif
 
-/// Collects the error diagnostics emitted while it is alive, so that a
-/// failure can report them in the Python exception instead of on stderr.
-class DiagnosticCollector {
-public:
-  explicit DiagnosticCollector(mlir::MLIRContext *ctx)
-      : owner_(std::this_thread::get_id()),
-        handler_(ctx, [this](mlir::Diagnostic &diagnostic) {
-          // Modules from specialize() share a context; another thread's
-          // pipeline may be running on it too.
-          if (diagnostic.getSeverity() != mlir::DiagnosticSeverity::Error ||
-              std::this_thread::get_id() != owner_)
-            return mlir::failure();
-          llvm::raw_string_ostream os(messages_);
-          // An op numbered for idle replacement reads as one with no
-          // location, as the same op compiled without the rule does.
-          mlir::Location where = diagnostic.getLocation();
-          if (auto site = mlir::dyn_cast<mlir::FileLineColLoc>(where);
-              site && site.getFilename().getValue() == "pulse.site")
-            where = mlir::UnknownLoc::get(where.getContext());
-          os << "\n  " << where << ": " << diagnostic;
-          for (mlir::Diagnostic &note : diagnostic.getNotes())
-            os << "\n    note: " << note;
-          return mlir::success();
-        }) {}
-
-  [[noreturn]] void fail(const std::string &what) const {
-    // What a pass refused of the kernel, by the code it left, is the
-    // kernel's to fix.
-    switch (std::exchange(pulse::lastRefusal, pulse::Refusal::None)) {
-    case pulse::Refusal::None:
-      break;
-    case pulse::Refusal::ComplexWaveform:
-      throw KernelRefused(what + messages_);
-    case pulse::Refusal::NotSimulated:
-      throw Unsupported(pulse::kNoOperatorProgram);
-    }
-    throw std::runtime_error(what + messages_);
-  }
-
-private:
-  std::string messages_;
-  std::thread::id owner_;
-  mlir::ScopedDiagnosticHandler handler_;
-};
-
 /// Parse `text`, raising with the parser diagnostics on failure.
 mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
                                               mlir::MLIRContext *ctx,
@@ -2208,14 +2168,6 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
   }
   pulse::eraseOneLineSyncs(module.get(), text);
   return module;
-}
-
-/// Run `pm` on `op`, raising with the collected diagnostics on failure.
-void runPipeline(mlir::PassManager &pm, mlir::Operation *op,
-                 const std::string &what) {
-  DiagnosticCollector diagnostics(pm.getContext());
-  if (mlir::failed(pm.run(op)))
-    diagnostics.fail(what);
 }
 
 /// Whether CUDAQ_PULSE_VERIFY=1 asks for the verifications that only catch a
@@ -2233,16 +2185,6 @@ bool verifyEverything() {
         std::string("CUDAQ_PULSE_VERIFY must be 0 or 1, not '") + text + "'");
   }();
   return on;
-}
-
-/// Run `pm` on `op` and, with `verify`, verify `op` once at the end, where
-/// the pass manager would verify all of it after each pass that changed it.
-void runPipelineVerifyingOnce(mlir::PassManager &pm, mlir::Operation *op,
-                              const std::string &what, bool verify = true) {
-  DiagnosticCollector diagnostics(pm.getContext());
-  pm.enableVerifier(false);
-  if (mlir::failed(pm.run(op)) || (verify && mlir::failed(mlir::verify(op))))
-    diagnostics.fail(what);
 }
 
 /// The discardable attributes the walks over a module read, by their
@@ -2779,51 +2721,6 @@ makeContext(const mlir::DialectRegistry &registry,
   };
   auto owner = std::make_shared<Owner>(registry, pool);
   return std::shared_ptr<mlir::MLIRContext>(owner, &owner->context);
-}
-
-/// The pass registered as `name`, or null. The registry is filled once, on
-/// first use from any thread.
-const mlir::PassInfo *lookupPass(llvm::StringRef name) {
-  static const bool registered = [] {
-    pulse::registerPulsePasses();
-    mlir::registerLoopInvariantCodeMotionPass();
-    return true;
-  }();
-  (void)registered;
-  if (const mlir::PassInfo *info = mlir::PassInfo::lookup(name))
-    return info;
-  // Outside the registry, made once a compile asks for it (_fuse_rounds.py):
-  // a compile that never does keeps the registry and the heap it has without
-  // it, and no thread's lookup meets a registration.
-  if (name == "pulse-fuse-rounds") {
-    static const mlir::PassInfo fuseRounds(
-        "pulse-fuse-rounds",
-        "Merge back-to-back square-pulse drives of the same amplitude into "
-        "one, also across the rounds of a loop where they meet closer than "
-        "`spacing` allows",
-        pulse::createPulseFuseRoundsPass);
-    return &fuseRounds;
-  }
-  return nullptr;
-}
-
-/// The passes of `entry`, split at the commas outside option braces.
-llvm::SmallVector<llvm::StringRef, 4> splitPipeline(llvm::StringRef entry) {
-  llvm::SmallVector<llvm::StringRef, 4> passes;
-  int depth = 0;
-  size_t start = 0;
-  for (size_t i = 0; i < entry.size(); ++i) {
-    if (entry[i] == '{')
-      ++depth;
-    else if (entry[i] == '}')
-      --depth;
-    else if (entry[i] == ',' && depth == 0) {
-      passes.push_back(entry.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  passes.push_back(entry.drop_front(start).trim());
-  return passes;
 }
 
 /// The native frequency of a runtime qudit's line stands in the arguments
@@ -6175,40 +6072,8 @@ public:
           ctx_.get(), mlir::ModuleOp::getOperationName(),
           mlir::OpPassManager::Nesting::Implicit);
     mlir::PassManager &pm = *passes;
-    llvm::SmallVector<const pulse::RewriteStage *, 4> stages;
-    auto flush = [&] {
-      if (build && !stages.empty())
-        pm.addNestedPass<mlir::func::FuncOp>(
-            pulse::createPulseRewritePass(stages));
-      stages.clear();
-    };
-    for (const std::string &entry : pipeline)
-      for (llvm::StringRef pass : splitPipeline(entry)) {
-        auto [name, options] = pass.split('{');
-        if (const pulse::RewriteStage *stage = pulse::findRewriteStage(name);
-            stage && options.empty()) {
-          if (!llvm::is_contained(stages, stage))
-            stages.push_back(stage);
-          if (stage->onBinding && !llvm::is_contained(rewrites_, stage)) {
-            rewrites_.push_back(stage);
-            rewritePatterns_.reset();
-          }
-          continue;
-        }
-        flush();
-        if (!build)
-          continue;
-        const mlir::PassInfo *info = lookupPass(name);
-        if (!info)
-          throw std::runtime_error("Unknown pass: " + name.str());
-        if (mlir::failed(info->addToPipeline(
-                pm, options.empty() ? options : options.drop_back(),
-                [](const llvm::Twine &) { return mlir::failure(); })))
-          throw std::runtime_error("Cannot add pass: " + pass.str());
-      }
-    flush();
-    if (build)
-      cudaq_pulse::requireLoadedDialects(pm, ctx_.get(), "run_passes");
+    cudaq_pulse::configurePassPipeline(pm, pipeline, build, rewrites_,
+                                       rewritePatterns_);
     programs_.clear();
     // A kernel's calls of definitions name their callees only once
     // schedule() has made them: the module verifies after that.

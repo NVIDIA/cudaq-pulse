@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-add_library(CudaqPulseCore STATIC Packed.cpp PackedCoupled.cpp Module.cpp)
+add_library(CudaqPulseCore STATIC Packed.cpp PackedCoupled.cpp Module.cpp PassPipeline.cpp)
 set_target_properties(CudaqPulseCore PROPERTIES
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN TRUE)
 # Match the optimization level used for the packed decoder in the native extension.
@@ -20,7 +20,11 @@ target_link_libraries(CudaqPulseCore PRIVATE
   CudaqPulseSimulation
   CudaqPulsePulseTransforms
   CudaqPulseRunOutLoops
+  CudaqPulsePulseToQOp
+  CudaqPulseQOpToCuDensityMat
+  CudaqPulseCuDensityMatToLLVM
   MLIRComplexDialect
   MLIRFuncDialect
   MLIRSCFDialect
+  MLIRTransforms
   MLIRUBDialect)

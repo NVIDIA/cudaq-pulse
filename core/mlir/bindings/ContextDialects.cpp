@@ -16,7 +16,6 @@
 #include "mlir/IR/Dialect.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/Parser/Parser.h"
-#include "mlir/Pass/PassManager.h"
 
 #include "llvm/Support/raw_ostream.h"
 
@@ -130,20 +129,6 @@ copyForLowering(mlir::ModuleOp module,
     throw std::runtime_error("cannot read the module back from bytecode");
   }
   return copy;
-}
-
-void requireLoadedDialects(const mlir::PassManager &passes,
-                           mlir::MLIRContext *context, const char *what) {
-  mlir::DialectRegistry needed;
-  passes.getDependentDialects(needed);
-  for (llvm::StringRef name : needed.getDialectNames())
-    if (!context->getLoadedDialect(name))
-      throw std::runtime_error(
-          std::string(what) + ": a pass makes operations of the '" +
-          name.str() +
-          "' dialect, which the context of a compiled module does not have; "
-          "lower the module to that level instead (mlir(level)), or run the "
-          "pass on a module parsed from its text");
 }
 
 } // namespace cudaq_pulse

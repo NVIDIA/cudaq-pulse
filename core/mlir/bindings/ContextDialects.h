@@ -24,18 +24,14 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace mlir {
-class PassManager;
-} // namespace mlir
-
 namespace cudaq_pulse {
 
 /// The dialects of a context that the modules of compiled kernels share:
 /// every dialect an operation on such a module can meet or make in the
 /// module's own context. The dialects left out are the ones that only the
 /// lowering to LLVM makes; that lowering works on a copy in a context of the
-/// calling thread (copyForLowering()), and a pipeline that would
-/// make them in a shared context is refused (requireLoadedDialects()).
+/// calling thread (copyForLowering()), and the pipeline refuses passes
+/// that would load a dialect into a shared context.
 ///
 /// MLIR registers a dialect's operations in tables of the context that other
 /// threads read without a lock, so a context that more than one thread can
@@ -124,12 +120,6 @@ inline bool writtenWithCouplingLines(std::string_view bytes) {
 mlir::OwningOpRef<mlir::ModuleOp>
 copyForLowering(mlir::ModuleOp module,
                 llvm::function_ref<mlir::DialectRegistry()> registry);
-
-/// Throws std::runtime_error if a pass of `passes` declares a dialect that
-/// `context` has not loaded: running it would load the dialect into a
-/// context other threads may be working in. `what` starts the message.
-void requireLoadedDialects(const mlir::PassManager &passes,
-                           mlir::MLIRContext *context, const char *what);
 
 } // namespace cudaq_pulse
 
