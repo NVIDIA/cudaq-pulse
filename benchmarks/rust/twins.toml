@@ -85,22 +85,25 @@ capability = "available"
 note = "The builder supports conditional regions that acquire a drive line in an arm."
 
 [twins.bind_cached]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness measures cached lowering with the Python case's operation count. Hosted instruction counts are pending."
+rust_case = "bind_cached"
+note = "Hosted Callgrind run 51848413234 measured cached lowering with the Python case's operation count."
 
 [twins.bind_new_value]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness measures lowering a new duration with the Python case's operation count. Hosted instruction counts are pending."
+rust_case = "bind_new_value"
+note = "Hosted Callgrind run 51848413234 measured lowering a new duration with the Python case's operation count."
 
 [twins.specialize_wait]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness measures wait specialization with the Python case's schedule size and duration. Hosted instruction counts are pending."
+rust_case = "specialize_wait"
+note = "Hosted Callgrind run 51848413234 measured wait specialization with the Python case's schedule size and duration."
 
 [twins.specialize_amplitude]
 status = "pending"
