@@ -1075,12 +1075,19 @@ program again, as a wait's does:
    longer = call.rebind({"length": 68.0})
    print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
 
-.. rust-code:: pending
+.. rust-code:: user_guide/kernels.rs
+   :region: parametric_pulse
 
 .. code-block:: text
    :class: output
 
    [(0, 40), (40, 136), (176, 40)]
+
+.. lang-only:: rust
+
+   The example gives lengths that convert to whole cycles. Multiply the
+   nanoseconds by the clock in GHz, then cast the width to ``I64``. Lower
+   the same compiled kernel with the new length to get its updated schedule.
 
 - The call's program is the program of the kernel with that length written
   in: the same schedule, export and simulation, under every schedule policy,

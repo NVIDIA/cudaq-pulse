@@ -58,6 +58,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "parametric_pulse": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 40), (40, 136), (176, 40)]"
+    },
     "parametric_wait": {
       "gpu": false,
       "print_comments": []

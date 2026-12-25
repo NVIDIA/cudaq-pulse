@@ -475,5 +475,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // [/docs:parametric_wait]
 
+    // [docs:parametric_pulse]
+    docs_snippets::region("parametric_pulse"); // docs:hide
+    let flux_step = Kernel::new("flux_step", &target, |kernel| {
+        let qudit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qudit)?;
+        let mut tuning = kernel.coupling_line(&[qudit])?;
+        let length = Param::<f64>::new(0, "length");
+        let amplitude = Param::<f64>::new(1, "amplitude");
+        let edge = kernel.drag(40, 0.3, 10, 0.0)?;
+        let width = (length.expr() * target.clock_ghz()).cast(NumericType::I64);
+        let plateau = kernel.square(width, &amplitude)?;
+        kernel.drive(&mut drive, edge)?;
+        kernel.sync(&mut [(&mut drive).into(), (&mut tuning).into()])?;
+        kernel.drive_coupling(&mut tuning, plateau)?;
+        kernel.sync(&mut [(&mut drive).into(), (&mut tuning).into()])?;
+        kernel.drive(&mut drive, edge)
+    })?;
+    let compiled = compile(&flux_step, &options)?;
+    let first = compiled.lower(&[Argument::Float(60.0), Argument::Float(0.1)])?;
+    let longer = compiled.lower(&[Argument::Float(68.0), Argument::Float(0.1)])?;
+    assert_eq!(windows(&first)?, [(0, 40), (40, 120), (160, 40)]);
+    println!("{:?}", windows(&longer)?);
+    // [/docs:parametric_pulse]
     Ok(())
 }
