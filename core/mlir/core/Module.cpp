@@ -7,6 +7,7 @@
 #include "cudaq-pulse/Transforms/Passes.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/raw_ostream.h"
+#include "mlir/Bytecode/BytecodeWriter.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -91,6 +92,15 @@ void mergeModuleAttributes(mlir::ModuleOp module, mlir::Attribute attribute) {
   for (mlir::NamedAttribute entry : entries)
     if (module->getAttr(entry.getName()) != entry.getValue())
       module->setAttr(entry.getName(), entry.getValue());
+}
+
+std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer) {
+  std::string bytes;
+  llvm::raw_string_ostream output(bytes);
+  if (mlir::failed(mlir::writeBytecodeToFile(
+          module, output, mlir::BytecodeWriterConfig(producer))))
+    throw std::runtime_error("cannot write the module as bytecode");
+  return bytes;
 }
 
 } // namespace cudaq_pulse

@@ -40,6 +40,8 @@ bool runLowerSelectsPass(mlir::PassManager &pm, mlir::ModuleOp module,
 /// Merge a parsed dictionary attribute into the module or reject it.
 void mergeModuleAttributes(mlir::ModuleOp module, mlir::Attribute attribute);
 
+std::string writeModuleBytecode(mlir::ModuleOp module, const char *producer);
+
 } // namespace cudaq_pulse
 
 #endif // CUDAQ_PULSE_CORE_MODULE_H

@@ -5995,14 +5995,6 @@ public:
                                    ctx_->getLoadedDialect("complex") != nullptr
                                ? cudaq_pulse::kCoupledBytecodeProducer
                                : cudaq_pulse::kBytecodeProducer;
-    auto write = [producer](mlir::ModuleOp module) {
-      std::string bytes;
-      llvm::raw_string_ostream os(bytes);
-      if (mlir::failed(mlir::writeBytecodeToFile(
-              module, os, mlir::BytecodeWriterConfig(producer))))
-        throw std::runtime_error("cannot write the module as bytecode");
-      return bytes;
-    };
     std::vector<std::string> rewrites;
     for (const pulse::RewriteStage *stage : rewrites_)
       rewrites.push_back(stage->argument.str());
@@ -6024,10 +6016,11 @@ public:
     // the place of a source it has not got.
     if (sourceCalls_) [[unlikely]]
       rewrites.push_back(source_ ? kSourceCalls : kCallSource);
-    return {write(*module_),
-            source_           ? write(*source_)
-            : hasCallSource() ? write(source())
-                              : std::string(),
+    return {cudaq_pulse::writeModuleBytecode(*module_, producer),
+            source_ ? cudaq_pulse::writeModuleBytecode(*source_, producer)
+            : hasCallSource()
+                ? cudaq_pulse::writeModuleBytecode(source(), producer)
+                : std::string(),
             runTime_, std::move(rewrites)};
   }
 
@@ -12283,13 +12276,8 @@ private:
   };
 
   static std::string bytecodeOf(mlir::ModuleOp module) {
-    std::string bytes;
-    llvm::raw_string_ostream os(bytes);
-    if (mlir::failed(mlir::writeBytecodeToFile(
-            module, os,
-            mlir::BytecodeWriterConfig(cudaq_pulse::kBytecodeProducer))))
-      throw std::runtime_error("cannot write the module as bytecode");
-    return bytes;
+    return cudaq_pulse::writeModuleBytecode(module,
+                                            cudaq_pulse::kBytecodeProducer);
   }
 
   /// The callSource with the values of callValues put in for main's float
