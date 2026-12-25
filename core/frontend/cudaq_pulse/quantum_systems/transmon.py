@@ -310,6 +310,14 @@ def _described_lattice(qudit_count: int, *, topology: str = "linear") -> _Descri
 
     import math as _math
 
+    # X and X90 are given by their rotation, so get_calibration makes the
+    # amplitude from the qudit's Rabi rate. 40 ns (sigma 10 ns) is long
+    # enough that a Gaussian barely drives |2> at -330 MHz anharmonicity,
+    # so no DRAG term is needed, and short against T1 = 25 us: X leaves
+    # P(1) = 0.998 at levels=3.
+    x = DragPulse(duration_ns=40.0, sigma_ns=10.0, area_rad=_math.pi)
+    calibrations = _Calibrations({"x": x, "x90": x.replace(area_rad=_math.pi / 2)})
+
     qudits = {}
     for i in range(qudit_count):
         qudits[i] = PhysicalQudit(
@@ -319,6 +327,7 @@ def _described_lattice(qudit_count: int, *, topology: str = "linear") -> _Descri
             t1_us=25.0,
             t2_star_us=15.0,
             label=f"Q{i}",
+            calibrations=calibrations,
         )
 
     edges: list[tuple[int, int]] = []

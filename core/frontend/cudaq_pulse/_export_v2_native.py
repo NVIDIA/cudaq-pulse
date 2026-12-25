@@ -91,8 +91,8 @@ def export(
         rate = sample_rate_ghz
     base = emulation(lowered, False)
     metadata = {"quantum_system": lowered.quantum_system.name, "clock_ghz": clock}
-    if clocks is not None and own is not None:
-        metadata.update(_clocks.clock_keys(clocks, own))
+    if clocks is not None:
+        metadata.update(_clocks.clock_keys(clocks, clocks.controllers[0]))
     metadata.update(
         sample_rate_ghz=rate,
         schedule=lowered.options.schedule,

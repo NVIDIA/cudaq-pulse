@@ -27,3 +27,9 @@ The seeded nightly test checks generated programs at several sample rates
 against the same fixture catalog. The documentation and example script
 runner discovers calls that request format /2 and runs each script in a
 fresh process with the export hook installed.
+
+The CI job replays failed tests with the Python writer and uploads their
+output as ``export-v2-reference-*`` artifacts. Check that newly recorded
+bytes came from the Python writer before adding the fixtures. Record mode
+requires that writer, so a later native-only build can still compare
+against the catalog.

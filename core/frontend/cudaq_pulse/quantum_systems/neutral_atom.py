@@ -331,7 +331,7 @@ def _described_atom_array(atom_count: int, *, topology: str = "linear") -> _Desc
     """The description ``pulse.systems.atom_array(...)`` and the name ``"atom_array:N"``
     are built from."""
     from ._sited import sited
-    from .base import Drive, PhysicalQudit, _Description
+    from .base import DragPulse, Drive, PhysicalQudit, _Calibrations, _Description
 
     if isinstance(atom_count, bool) or not isinstance(atom_count, numbers.Integral):
         raise InvalidTypeError(f"atom_count must be an int, got {atom_count!r}")
@@ -350,6 +350,17 @@ def _described_atom_array(atom_count: int, *, topology: str = "linear") -> _Desc
     else:
         raise InvalidValueError(f"Unknown topology {topology!r}. Use 'linear' or 'grid'.")
     error_1to0, error_0to1 = _ARRAY_ERRORS
+    # At 2 MHz a pi rotation takes 250 ns even as a square pulse at full
+    # scale (amplitude 1), so X is a wide, nearly flat Gaussian: 300 ns at
+    # amplitude 0.97. Dephasing (T2* = 4 us) over that time limits P(1) to
+    # about 0.983; more would need an amplitude above 1. X90 takes half the
+    # time at the same amplitude, so two of them cost the same as one X.
+    calibrations = _Calibrations(
+        {
+            "x": DragPulse(duration_ns=300.0, sigma_ns=150.0, area_rad=math.pi),
+            "x90": DragPulse(duration_ns=150.0, sigma_ns=75.0, area_rad=math.pi / 2),
+        }
+    )
     qudits = {
         k: PhysicalQudit(
             k,
@@ -360,6 +371,7 @@ def _described_atom_array(atom_count: int, *, topology: str = "linear") -> _Desc
             drive=Drive(amplitude_scale_rad_per_ns=2 * math.pi * _ARRAY_RABI_HZ * 1e-9),
             readout=FluorescenceReadout(error_1to0=error_1to0, error_0to1=error_0to1),
             site=k,
+            calibrations=calibrations,
         )
         for k in range(count)
     }

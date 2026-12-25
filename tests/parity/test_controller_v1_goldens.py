@@ -17,6 +17,7 @@ from tests.parity.make_controller_v1_goldens import (
     golden_path,
     payload,
 )
+
 CASES = export_cases()
 
 

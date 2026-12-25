@@ -1613,6 +1613,8 @@ def test_python_sources_and_files_the_job_never_reads_keep_the_measured_code(rep
             "tools__check-k.py": "",
             "tools__ci-changes.py": "",
             "tools__ci-ok.py": "",
+            "tools__changelog.py": "",
+            "tools__release-notes.py": "",
             "challenges__k__score.py": "",
             "benchmarks__baselines__perf_gate.json": '{"a": 1}\n',
             # Dev dependencies, tool settings and the sdist's contents are not built.
@@ -2606,6 +2608,75 @@ def test_the_built_base_runs_from_the_trees_own_paths(repo, tmp_path, monkeypatc
         "compiled": False,
     }
     _tree_as_it_was(root, pythonpath, work)
+
+
+def test_the_base_job_builds_the_base_in_the_folder_it_is_given(repo, tmp_path, monkeypatch):
+    # CI's perf-gate-base job and the gate pass one --base-dir, so that the
+    # base's compiler commands, and so its compiler cache keys, repeat from
+    # run to run; without it, a new temporary folder.
+    base, pythonpath = _native_base_repo(repo, monkeypatch)
+    built = []
+    stub = gate.build_tree
+    monkeypatch.setattr(
+        gate,
+        "build_tree",
+        lambda source, build, python: (built.append(source), stub(source, build, python)),
+    )
+    monkeypatch.setattr(
+        gate,
+        "measure_instructions",
+        lambda python, env, processes, workdir, dumps: (
+            {"c": gate.Measured([10.0], [12.0])},
+            [],
+            True,
+        ),
+    )
+    environment = gate._environment(sys.executable)
+    fixed = tmp_path / "fixed"
+    for base_dir in (fixed, None):
+        out = tmp_path / f"out-{base_dir is None}"
+        why = gate.measure_base_only(
+            base, sys.executable, str(pythonpath), 2, environment, out, base_dir
+        )
+        assert why == ""
+        record = json.loads((out / gate.BASE_RECORD).read_text())
+        assert record["kind"] == "native-base" and record["counts"] == {"c": [10.0, {}]}
+        _tree_as_it_was(repo.root, pythonpath, fixed)
+    assert built[0] == fixed / "base-tree"
+    # Once the build succeeded, the folder says so (CI saves the base's
+    # compiler cache only then), and holds nothing else.
+    assert gate.BASE_BUILT == "base-built"  # ci.yml's perf-gate-base job reads it by name
+    assert [p.name for p in fixed.iterdir()] == [gate.BASE_BUILT]
+    # Main's build of its own tip as a base: the same folder, the same build.
+    tip = tmp_path / "tip"
+    tip.mkdir()
+    assert gate.build_base(base, sys.executable, tip) == ""
+    assert built[-1] == tip / "base-tree"
+    assert [p.name for p in tip.iterdir()] == [gate.BASE_BUILT]
+    built.pop()
+
+    # A build that fails leaves the folder without it.
+    def fail(source, build, python):
+        raise subprocess.CalledProcessError(1, ["cmake"])
+
+    monkeypatch.setattr(gate, "build_tree", fail)
+    failed = tmp_path / "failed"
+    why = gate.measure_base_only(
+        base, sys.executable, str(pythonpath), 2, environment, tmp_path / "out-f", failed
+    )
+    assert why.startswith("the base could not be built")
+    assert failed.is_dir() and not (failed / gate.BASE_BUILT).exists()
+    _tree_as_it_was(repo.root, pythonpath, failed)
+    # A base the gate refuses to build is not built, and makes no folder.
+    repo(**{"benchmarks__perf_gate__cases.py": "# changed\n"})
+    refused = tmp_path / "refused"
+    why = gate.measure_base_only(
+        base, sys.executable, str(pythonpath), 2, environment, tmp_path / "out", refused
+    )
+    assert why.startswith("the change touches benchmarks/perf_gate/cases.py")
+    assert not refused.exists() and len(built) == 2
+    assert built[1].name == "base-tree" and built[1].parent.name.startswith("perf-gate-")
+    assert not built[1].parent.exists()
 
 
 def test_a_base_that_fails_to_measure_leaves_the_tree_as_it_was(repo, tmp_path, monkeypatch):

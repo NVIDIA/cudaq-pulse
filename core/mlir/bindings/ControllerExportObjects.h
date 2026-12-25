@@ -22,7 +22,7 @@ inline Value fromPython(nb::handle object) {
     return Value(static_cast<int64_t>(value));
   }
   if (PyFloat_Check(held)) {
-    double value = PyFloat_AsDouble(held);
+    const auto value = PyFloat_AsDouble(held);
     if (value == -1.0 && PyErr_Occurred())
       throw nb::python_error();
     return Value(value);
@@ -30,14 +30,12 @@ inline Value fromPython(nb::handle object) {
   if (PyUnicode_Check(held))
     return Value(nb::cast<std::string>(object));
   if (PyDict_Check(held)) {
-    auto items = nb::steal(PyDict_Items(held));
-    if (!items.is_valid())
-      throw nb::python_error();
     Value::Object fields;
-    for (nb::handle item : items) {
-      auto pair = nb::borrow<nb::tuple>(item);
-      fields.emplace_back(nb::cast<std::string>(pair[0]), fromPython(pair[1]));
-    }
+    Py_ssize_t position = 0;
+    PyObject *name, *value;
+    while (PyDict_Next(held, &position, &name, &value))
+      fields.emplace_back(nb::cast<std::string>(nb::handle(name)),
+                          fromPython(nb::handle(value)));
     return fields;
   }
   if (PyList_Check(held) || PyTuple_Check(held)) {
@@ -56,8 +54,7 @@ inline nb::object toPython(const Value &value) {
         if constexpr (std::is_same_v<T, std::monostate>) {
           return nb::none();
         } else if constexpr (std::is_same_v<T, Value::Array>) {
-          nb::object values =
-              nb::steal(PyList_New(static_cast<Py_ssize_t>(part.size())));
+          nb::object values = nb::steal(PyList_New(part.size()));
           if (!values.is_valid())
             throw nb::python_error();
           for (size_t i = 0; i < part.size(); ++i) {
