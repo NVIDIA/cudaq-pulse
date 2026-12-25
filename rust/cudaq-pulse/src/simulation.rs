@@ -15,6 +15,7 @@ use crate::{
 
 mod classical;
 mod ensemble;
+mod iq;
 mod qubit_gate;
 
 pub use classical::{CallHandler, ClassicalHandler};
@@ -24,6 +25,7 @@ pub use ensemble::{
     Branch, BranchCoverage, CallRecord, Measurement, ReadoutAssignment, SimOptions,
     SimulationBackend, SimulationResult, SweepResult, simulate, simulate_sweep,
 };
+pub use iq::{SquareIq, SquareIqModel};
 pub use qubit_gate::{QubitGateMetrics, qubit_gate_metrics};
 
 /// A complex-valued element of a density matrix or operator.

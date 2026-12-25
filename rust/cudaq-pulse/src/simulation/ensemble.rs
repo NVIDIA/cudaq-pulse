@@ -765,10 +765,10 @@ fn check_evolved_prefix(before: &Detail, after: &Detail, time: f64) -> Result<()
     }
 }
 
-struct Sampler(u64);
+pub(super) struct Sampler(pub(super) u64);
 
 impl Sampler {
-    fn unit(&mut self) -> f64 {
+    pub(super) fn unit(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut value = self.0;
         value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

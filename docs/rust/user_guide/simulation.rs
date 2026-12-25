@@ -6,9 +6,42 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 use cudaq_pulse::{
     Argument, BuildResult, CompileOptions, IrLevel, Kernel, NS, Param, Target, compile,
     simulation::{
-        Complex64, CpuProgramOptions, ReadoutAssignment, SimOptions, simulate, simulate_sweep,
+        Complex64, CpuProgramOptions, ReadoutAssignment, SimOptions, SquareIqModel, simulate,
+        simulate_sweep,
     },
 };
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct IqReference {
+    shots: usize,
+    cycles: usize,
+    points: Moments,
+    first_cycle: Moments,
+    last_cycle: Moments,
+}
+
+#[derive(Deserialize)]
+struct Moments {
+    mean: [f64; 2],
+    variance: [f64; 2],
+}
+
+fn compare_moments(samples: &[Complex64], expected: &Moments, tolerance: f64) {
+    for (index, component) in [|z: &Complex64| z.real, |z: &Complex64| z.imaginary]
+        .into_iter()
+        .enumerate()
+    {
+        let mean = samples.iter().map(component).sum::<f64>() / samples.len() as f64;
+        let variance = samples
+            .iter()
+            .map(|sample| (component(sample) - mean).powi(2))
+            .sum::<f64>()
+            / samples.len() as f64;
+        assert!((mean - expected.mean[index]).abs() < tolerance);
+        assert!((variance - expected.variance[index]).abs() < tolerance);
+    }
+}
 
 // [docs:rabi]
 fn rabi(target: &Target) -> BuildResult<Kernel<'_>> {
@@ -122,6 +155,65 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!((fraction - error).abs() < 0.02);
     }
     // [/docs:sweep_assignment]
+
+    // [docs:square_iq]
+    docs_snippets::region("square_iq"); // docs:hide
+    let resonator = SquareIqModel {
+        dispersive_shift_hz: -2.0e6,
+        linewidth_hz: 6.3e6,
+        photons_at_unit_amplitude: 1600.0,
+        efficiency: 0.5,
+    };
+    let iq_result = simulate(
+        &scheduled,
+        &SimOptions {
+            initial_state_vector: None,
+            shots_count: Some(2000),
+            seed: Some(11),
+            ..reset_options
+        },
+    )?;
+    let iq = resonator.sample(&scheduled, &iq_result, 11)?;
+    let first_trace = iq.trace(0)?;
+    println!("IQ points: ({}, 1)", iq.points().len());
+    println!("Trace samples per shot: {}", first_trace.len());
+    // [/docs:square_iq]
+
+    let reference: IqReference =
+        serde_json::from_str(include_str!("../../../tests/parity/square_iq.json"))?;
+    assert_eq!(iq.points().len(), reference.shots);
+    assert_eq!(iq.cycles(), reference.cycles);
+    assert_eq!(iq.trace(0)?, first_trace);
+    assert_eq!(
+        resonator.sample(&scheduled, &iq_result, 11)?.points(),
+        iq.points()
+    );
+    assert_ne!(
+        resonator.sample(&scheduled, &iq_result, 12)?.points(),
+        iq.points()
+    );
+    assert!(
+        iq_result
+            .true_records()
+            .unwrap()
+            .iter()
+            .all(|row| row == &[0])
+    );
+    let dt_ns = 1.0 / target.clock_ghz();
+    let weight = dt_ns / (reference.cycles as f64 * dt_ns).sqrt();
+    let mut first_cycles = Vec::new();
+    let mut last_cycles = Vec::new();
+    for (shot, point) in iq.points().iter().enumerate() {
+        let trace = iq.trace(shot)?;
+        first_cycles.push(trace[0]);
+        last_cycles.push(*trace.last().unwrap());
+        let i = weight * trace.iter().map(|z| z.real).sum::<f64>();
+        let q = weight * trace.iter().map(|z| z.imaginary).sum::<f64>();
+        assert!((i - point.real).hypot(q - point.imaginary) < 1e-11);
+    }
+    compare_moments(iq.points(), &reference.points, 0.07);
+    compare_moments(&first_cycles, &reference.first_cycle, 0.12);
+    compare_moments(&last_cycles, &reference.last_cycle, 0.12);
 
     // [docs:postselect]
     docs_snippets::region("postselect"); // docs:hide

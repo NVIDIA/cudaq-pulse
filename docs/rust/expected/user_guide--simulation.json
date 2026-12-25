@@ -48,6 +48,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "square_iq": {
+      "abridged": false,
+      "gpu": false,
+      "output": "IQ points: (2000, 1)\nTrace samples per shot: 1000"
+    },
     "sweep_assignment": {
       "gpu": false,
       "print_comments": []

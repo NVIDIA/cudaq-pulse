@@ -601,7 +601,20 @@ result. The qubit needs a resonator to read out through:
    result.iq.shape            # (2000, 1): complex128, NaN where a shot did not measure
    trace = result.iq_trace(0)  # (2000, 1000): complex64, a sample per cycle of the 500 ns window
 
-.. rust-code:: pending
+.. rust-code:: user_guide/simulation.rs
+   :region: square_iq
+
+.. rust-output::
+
+   IQ points: (2000, 1)
+   Trace samples per shot: 1000
+
+.. lang-only:: rust
+
+   ``SquareIqModel`` draws points for one constant square readout at the
+   resonator frequency. It uses the simulation's true shot levels and assumes
+   each qudit held its level throughout the pulse. Each trace is drawn a
+   shot at a time, integrating to the point for that shot.
 
 ``iq=True`` asks the simulation to keep what the points are drawn from;
 without it a result keeps nothing for them, pickles as before, and
