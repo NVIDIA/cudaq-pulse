@@ -56,6 +56,7 @@ name = "cudaq-pulse"
 version = "0.0.0"
 dependencies = [
  "blake2",
+ "cudaq-pulse-macros",
  "cudaq-pulse-sys",
  "num-bigint",
  "num-rational",
@@ -84,6 +85,15 @@ dependencies = [
  "cudaq-pulse-sys",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cudaq-pulse-macros"
+version = "0.0.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

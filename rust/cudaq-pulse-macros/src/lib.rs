@@ -1,0 +1,229 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Attribute macros for the CUDA-Q Pulse Rust frontend.
+
+use proc_macro::TokenStream;
+use proc_macro2::Span;
+use quote::quote;
+use syn::{
+    BinOp, Error, Expr, FnArg, Ident, ItemFn, Pat, Stmt, Type, parse_macro_input,
+    parse_quote_spanned,
+    spanned::Spanned,
+    visit_mut::{self, VisitMut},
+};
+
+/// Lower branches on recorded conditions through the kernel builder.
+#[proc_macro_attribute]
+pub fn kernel(attribute: TokenStream, input: TokenStream) -> TokenStream {
+    let mut function = parse_macro_input!(input as ItemFn);
+    match expand(&mut function, attribute.is_empty()) {
+        Ok(()) => quote!(#function).into(),
+        Err(error) => error.into_compile_error().into(),
+    }
+}
+
+fn expand(function: &mut ItemFn, no_options: bool) -> syn::Result<()> {
+    if !no_options {
+        return Err(Error::new_spanned(
+            &function.sig.ident,
+            "the kernel attribute takes no arguments",
+        ));
+    }
+    if let Some(token) = function.sig.asyncness {
+        return Err(Error::new(token.span, "pulse kernels cannot be async"));
+    }
+    let builder_error = || {
+        Error::new_spanned(
+            &function.sig,
+            "the first pulse kernel argument must be a named &mut KernelBuilder",
+        )
+    };
+    let Some(FnArg::Typed(first)) = function.sig.inputs.first() else {
+        return Err(builder_error());
+    };
+    let Pat::Ident(builder) = first.pat.as_ref() else {
+        return Err(builder_error());
+    };
+    if builder.by_ref.is_some()
+        || builder.subpat.is_some()
+        || !matches!(first.ty.as_ref(), Type::Reference(reference) if reference.mutability.is_some())
+    {
+        return Err(builder_error());
+    }
+    let mut lower = Lower {
+        builder: &builder.ident,
+        recorded_arm: false,
+        error: None,
+    };
+    lower.visit_block_mut(&mut function.block);
+    lower.error.map_or(Ok(()), Err)
+}
+
+struct Lower<'a> {
+    builder: &'a Ident,
+    recorded_arm: bool,
+    error: Option<Error>,
+}
+
+impl Lower<'_> {
+    fn refuse(&mut self, expression: &Expr, message: &str) {
+        let error = Error::new(expression.span(), message);
+        if let Some(previous) = &mut self.error {
+            previous.combine(error);
+        } else {
+            self.error = Some(error);
+        }
+    }
+
+    fn visit_arm(&mut self, block: &mut syn::Block) {
+        for statement in &mut block.stmts {
+            self.visit_stmt_mut(statement);
+        }
+    }
+
+    fn visit_value_branch(&mut self, expression: &mut Expr) {
+        let Expr::If(branch) = expression else {
+            unreachable!("value branch is an if expression");
+        };
+        self.visit_expr_mut(&mut branch.cond);
+        let enclosing_arm = self.recorded_arm;
+        self.recorded_arm = true;
+        self.visit_block_mut(&mut branch.then_branch);
+        let (_, other) = branch
+            .else_branch
+            .as_mut()
+            .expect("value branch has an else");
+        self.visit_expr_mut(other);
+        self.recorded_arm = enclosing_arm;
+
+        let span = branch.if_token.span;
+        let builder = self.builder;
+        let test = &branch.cond;
+        let body = &branch.then_branch;
+        let condition = Ident::new("__pulse_condition", Span::mixed_site());
+        let taken = Ident::new("__pulse_taken", Span::mixed_site());
+        *expression = parse_quote_spanned! {span=>
+            {
+                let #condition = #test;
+                ::cudaq_pulse::__rt::choose(#builder, #condition, |#builder, #taken| {
+                    let _ = &#builder;
+                    ::core::result::Result::Ok(if #taken #body else #other)
+                })?
+            }
+        };
+    }
+}
+
+fn has_let(expression: &Expr) -> bool {
+    match expression {
+        Expr::Let(_) => true,
+        Expr::Binary(expression) => has_let(&expression.left) || has_let(&expression.right),
+        Expr::Group(expression) => has_let(&expression.expr),
+        Expr::Paren(expression) => has_let(&expression.expr),
+        _ => false,
+    }
+}
+
+impl VisitMut for Lower<'_> {
+    fn visit_stmt_mut(&mut self, statement: &mut Stmt) {
+        let Stmt::Expr(Expr::If(branch), _) = statement else {
+            visit_mut::visit_stmt_mut(self, statement);
+            return;
+        };
+        if has_let(&branch.cond) {
+            visit_mut::visit_stmt_mut(self, statement);
+            return;
+        }
+        self.visit_expr_mut(&mut branch.cond);
+        let enclosing_arm = self.recorded_arm;
+        self.recorded_arm = true;
+        self.visit_arm(&mut branch.then_branch);
+        let other = branch.else_branch.as_mut().map(|(_, branch)| {
+            if let Expr::Block(block) = branch.as_mut() {
+                self.visit_arm(&mut block.block);
+                return Stmt::Expr((**branch).clone(), None);
+            }
+            let mut statement = Stmt::Expr((**branch).clone(), None);
+            self.visit_stmt_mut(&mut statement);
+            statement
+        });
+        self.recorded_arm = enclosing_arm;
+
+        let span = branch.if_token.span;
+        let builder = self.builder;
+        let test = &branch.cond;
+        let body = &branch.then_branch;
+        let condition = Ident::new("__pulse_condition", Span::mixed_site());
+        let taken = Ident::new("__pulse_taken", Span::mixed_site());
+        *statement = parse_quote_spanned! {span=>
+            {
+                let #condition = #test;
+                ::cudaq_pulse::__rt::if_(#builder, #condition, |#builder, #taken| {
+                    let _ = &#builder;
+                    if #taken #body else { #other }
+                    ::core::result::Result::Ok(())
+                })?;
+            }
+        };
+    }
+
+    fn visit_block_mut(&mut self, block: &mut syn::Block) {
+        if let Some((last, earlier)) = block.stmts.split_last_mut() {
+            for statement in earlier {
+                self.visit_stmt_mut(statement);
+            }
+            match last {
+                // A final value expression still follows ordinary Rust typing.
+                Stmt::Expr(expression, None) => self.visit_expr_mut(expression),
+                _ => self.visit_stmt_mut(last),
+            }
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expression: &mut Expr) {
+        match expression {
+            Expr::If(branch) if branch.else_branch.is_some() && !has_let(&branch.cond) => {
+                self.visit_value_branch(expression)
+            }
+            Expr::While(_) => self.refuse(expression, "pulse kernels do not support while loops"),
+            Expr::Loop(_) => {
+                self.refuse(expression, "pulse kernels do not support loop expressions")
+            }
+            Expr::Async(_) => self.refuse(expression, "pulse kernels do not support async blocks"),
+            Expr::Return(_) if self.recorded_arm => {
+                self.refuse(expression, "return cannot exit a recorded pulse branch")
+            }
+            Expr::Assign(_) if self.recorded_arm => self.refuse(
+                expression,
+                "a recorded pulse branch must use an if expression to choose a value",
+            ),
+            Expr::Binary(binary)
+                if self.recorded_arm
+                    && matches!(
+                        binary.op,
+                        BinOp::AddAssign(_)
+                            | BinOp::SubAssign(_)
+                            | BinOp::MulAssign(_)
+                            | BinOp::DivAssign(_)
+                            | BinOp::RemAssign(_)
+                            | BinOp::BitXorAssign(_)
+                            | BinOp::BitAndAssign(_)
+                            | BinOp::BitOrAssign(_)
+                            | BinOp::ShlAssign(_)
+                            | BinOp::ShrAssign(_)
+                    ) =>
+            {
+                self.refuse(
+                    expression,
+                    "a recorded pulse branch must use an if expression to choose a value",
+                )
+            }
+            // Closures can be ordinary Rust helpers or explicit builder regions.
+            Expr::Closure(_) => {}
+            _ => visit_mut::visit_expr_mut(self, expression),
+        }
+    }
+
+    fn visit_item_mut(&mut self, _: &mut syn::Item) {}
+}

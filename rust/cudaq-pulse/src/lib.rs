@@ -4,6 +4,45 @@
 //! Rust frontend for CUDA-Q Pulse.
 #![doc = include_str!("python_links.rs")]
 
+#[cfg(feature = "macros")]
+extern crate self as cudaq_pulse;
+
+/// Expansion support for the kernel attribute.
+#[cfg(feature = "macros")]
+#[doc(hidden)]
+pub mod __rt;
+
+#[cfg(feature = "macros")]
+/// Record kernel branches from Rust control flow.
+///
+/// The first argument is a mutable [KernelBuilder]. A statement branch
+/// tests its recorded condition through the builder. An expression such
+/// as `let amplitude = if measured { 0.5 } else { 0.0 };` creates a
+/// [Chosen] value. A `bool` condition uses the selected host branch.
+///
+/// ```compile_fail
+/// use cudaq_pulse::{BuildResult, KernelBuilder, kernel};
+///
+/// #[kernel]
+/// fn rejected(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+///     while builder.qudit_count() == 0 {}
+///     Ok(())
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use cudaq_pulse::{BuildResult, KernelBuilder, Measurement, kernel};
+///
+/// #[kernel]
+/// fn rejected(builder: &mut KernelBuilder<'_>, measured: Measurement) -> BuildResult<()> {
+///     if measured {
+///         return Ok(());
+///     }
+///     Ok(())
+/// }
+/// ```
+pub use cudaq_pulse_macros::kernel;
+
 pub mod backends;
 pub mod builder;
 pub mod classical;

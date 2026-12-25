@@ -161,6 +161,8 @@ jobs:
         run: |
           cargo test --locked -p cudaq-pulse --test builder -- --nocapture |
             tee "$RUNNER_TEMP/rust-builder-opcodes.log"
+          cargo test --locked -p cudaq-pulse --test kernel_macro -- --nocapture |
+            tee "$RUNNER_TEMP/rust-macro-opcodes.log"
       - name: Install generator prerequisites
         if: runner.os == 'Linux'
         run: |
@@ -176,7 +178,8 @@ jobs:
       - name: Report full Rust parity
         run: >-
           uv run --no-sync python tools/check-full-parity.py
-          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
+          --builder-log "$RUNNER_TEMP/rust-builder-opcodes.log"
+          --macro-log "$RUNNER_TEMP/rust-macro-opcodes.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Check documentation snippet outputs
         run: uv run --no-sync python tools/docs-rust.py --check --report >> "$GITHUB_STEP_SUMMARY"
 

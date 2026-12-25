@@ -11,8 +11,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["macros"]
+macros = ["dep:cudaq-pulse-macros"]
+
 [dependencies]
 blake2 = "0.10.6"
+cudaq-pulse-macros = { path = "../cudaq-pulse-macros", version = "=0.0.0", optional = true }
 cudaq-pulse-sys = { path = "../cudaq-pulse-sys", version = "=0.0.0" }
 num-bigint = "0.4"
 num-rational = "0.4"
