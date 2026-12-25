@@ -1,5 +1,10 @@
 {
   "regions": {
+    "amplitude": {
+      "abridged": false,
+      "gpu": false,
+      "output": "scale 0.1257 rad/ns, amplitude 0.7958"
+    },
     "displace_only": {
       "abridged": false,
       "gpu": false,

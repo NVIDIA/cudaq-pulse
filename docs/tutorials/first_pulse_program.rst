@@ -466,8 +466,8 @@ Each qudit has two lines:
          amplitude = 2 * 2.0 / (scale * 40)
          print(f"scale {scale:.4f} rad/ns, amplitude {amplitude:.4f}")
 
-      .. rust-code:: waived
-         :reason: The compile target does not expose the simulation model’s amplitude scale.
+      .. rust-code:: tutorials/first_pulse_program-cat-qubits.rs
+         :region: amplitude
 
       .. code-block:: text
          :class: output

@@ -37,10 +37,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     // [/docs:kernel]
 
+    // [docs:amplitude]
+    docs_snippets::region("amplitude"); // docs:hide
+    let scale = TAU * 0.02;
+    let amplitude = 2.0 * 2.0 / (scale * 40.0);
+    println!("scale {scale:.4} rad/ns, amplitude {amplitude:.4}");
+    // [/docs:amplitude]
+
     // [docs:schedule]
     docs_snippets::region("schedule"); // docs:hide
     let compiled = compile(&kernel, &CompileOptions::default())?;
-    let amplitude = 0.7957747154594768;
     let scheduled = compiled.lower(&[Argument::Float(amplitude)])?;
 
     println!("clock: {:.1} GHz", target.clock_ghz());
@@ -70,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             anharmonicity_hz: &[-10_000.0],
             t1_ns: &[100_000.0],
             t2_ns: &[150_000.0],
-            drive_scale_rad_per_ns: &[TAU * 0.02],
+            drive_scale_rad_per_ns: &[scale],
             ..CpuProgramOptions::default()
         },
         dt_ns: Some(0.1),
