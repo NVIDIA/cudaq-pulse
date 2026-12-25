@@ -216,6 +216,22 @@ def test_disabled_by_default_in_project(source):
     assert (output / "code_lang.json").is_file()
 
 
+def test_paired_snippet_can_have_rust_only_output(source):
+    page = source / "index.rst"
+    text = page.read_text(encoding="utf-8")
+    shared_output = (
+        "      .. code-block:: text\n         :class: output\n\n         Python result\n\n"
+    )
+    page.write_text(text.replace(shared_output, ""), encoding="utf-8")
+    output, _ = _run_sphinx(source)
+    rust_output = _html(output).select_one(".sd-tab-content .pulse-lang-rust .output")
+    assert rust_output is not None
+    assert "Rust result" in rust_output.get_text()
+
+    output, _ = _run_sphinx(source, "-D", "code_lang_enabled=0")
+    assert "Rust result" not in _html(output).get_text()
+
+
 def test_the_built_site_switches_the_rust_getting_started_and_tutorial():
     output = _ROOT / "build" / "docs" / "docs" / "html"
     if not (output / "index.html").is_file():

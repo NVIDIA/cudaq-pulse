@@ -275,6 +275,12 @@ def _pair_direction(app, doctree: nodes.document) -> None:
                 note = _note(status, row.get("reason", ""), issue)
             _replace_pair(holder, rust, note)
         if marker is not None:
+            output = _next(marker)
+            if status == "done" and _marker_kind(output, "output"):
+                if enabled:
+                    output.parent.replace(output, _variant("rust", output[0]))
+                else:
+                    output.parent.remove(output)
             marker.parent.remove(marker)
 
     for marker in list(
