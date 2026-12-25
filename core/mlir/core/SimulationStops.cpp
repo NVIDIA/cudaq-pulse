@@ -235,7 +235,8 @@ classical::CallableOp simulationCallable(mlir::ModuleOp module,
       module.lookupSymbol<classical::CallableOp>(submit.getCallee());
   if (!callable)
     throw InvalidValue("classical call has no callable declaration");
-  const bool rolled = static_cast<bool>(submit->getParentOfType<mlir::scf::ForOp>());
+  const bool rolled =
+      static_cast<bool>(submit->getParentOfType<mlir::scf::ForOp>());
   if (mode == SimulationCallMode::Emulation) {
     if (rolled)
       throw Unsupported("classical emulation requires distinct submit sites");
