@@ -17310,17 +17310,19 @@ static int64_t addSaturating(int64_t a, int64_t b) {
 }
 
 /// The length of a program in an error: `length`, the end on its longest
-/// path, and where that is past `scheduled`, the end as scheduled (each
-/// loop left at run time left in its first round), which it is not.
+/// path, and where that is past `scheduled`, the end of its latest op as
+/// scheduled: every round of a loop left at run time, and what follows the
+/// loop where the loop is left in its first round.
 static void nameLongest(mlir::InFlightDiagnostic &diagnostic, int64_t length,
                         int64_t scheduled) {
   if (length <= scheduled) {
     diagnostic << length << " cycles";
     return;
   }
-  diagnostic << "up to " << length << " cycles (" << scheduled
-             << " as scheduled, where each loop the program leaves at run "
-                "time is left in its first round)";
+  diagnostic << "up to " << length
+             << " cycles, where it runs each loop it leaves at run time to "
+                "the end (its latest op as scheduled ends at "
+             << scheduled << ")";
 }
 
 /// The clause of a budget's error that names `latency`, if any.

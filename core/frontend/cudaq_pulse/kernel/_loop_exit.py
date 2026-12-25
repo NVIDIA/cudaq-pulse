@@ -227,11 +227,13 @@ def _cannot_stay(prog: DecodedCode, branch: int, header: int) -> CompilationErro
         f"this loop is left when the program runs (line {_line(prog, branch)}), so it must stay "
         "one loop, and it cannot: it does not run over a range, its body reads the loop "
         f"variable {var!r} or updates a name in place (`+=`), or a round changes a Python "
-        "value the next round reads (a counter, a list it adds to), or binds again a name "
-        "that holds a condition on results as the loop begins (`c = not m`)",
+        "value the next round reads (a counter, a list it adds to, a tone it fetches with "
+        "`line.tones[...]`), or binds again a name that holds a condition on results as the "
+        "loop begins (`c = not m`)",
         code="runtime_value",
-        fix="loop over range(n), keep in the loop only what every round does alike, and test "
-        "a result itself (`if not m: break`) where a round binds the condition again",
+        fix="loop over range(n), keep in the loop only what every round does alike (fetch a "
+        "tone before the loop), and test a result itself (`if not m: break`) where a round "
+        "binds the condition again",
     )
 
 
@@ -508,8 +510,8 @@ def _nested(prog: DecodedCode, branch: int) -> CompilationError:
         "loop that stays a loop, which the control system cannot leave it in yet",
         code="unsupported_construct",
         fix='compile with loop_exit="run_out" to run the rest of its budget as waits, or '
-        "move the loop out of the other one: write its code once for each round of the "
-        "other loop instead of looping",
+        "have the other loop written out: an unroll threshold that it is within and this "
+        "loop's budget is over, or its code written once for each of its rounds",
     )
     error.pulse_source = (prog, branch)  # type: ignore[attr-defined]
     return error
@@ -605,15 +607,25 @@ def _several(prog: DecodedCode, index: int, header: int, exit_index: int) -> Com
     )
 
 
-def _too_short(prog: DecodedCode, branch: int, count: int, threshold: int) -> CompilationError:
+def _too_short(
+    prog: DecodedCode, branch: int, count: int, threshold: int, nested: bool
+) -> CompilationError:
+    # Inside another loop, keeping every loop one loop would keep that one
+    # too, which is refused (_nested): the budget is what can change.
+    fix = (
+        "give the loop a budget over the unroll threshold, so that it stays one loop while "
+        'the loop around it is written out, or compile with loop_exit="run_out"'
+        if nested
+        else "compile with unroll_threshold=0, which keeps every loop one loop, or give the "
+        "loop a larger budget"
+    )
     return CompilationError(
         f"this loop is left when the program runs (line {_line(prog, branch)}), and it is short "
         f"enough to be written out round by round ({count} round{'s' if count != 1 else ''}, "
         f"with an unroll threshold of {threshold}), which a loop that is left when the program "
         "runs cannot be",
         code="runtime_value",
-        fix="compile with unroll_threshold=0, which keeps every loop one loop, or give the "
-        "loop a larger budget",
+        fix=fix,
     )
 
 
@@ -713,7 +725,8 @@ def _kept_or_refused(
         and tracer._can_roll
         and tracer._unrolls(loop, prog, header, exit_index)
     ):
-        return _too_short(prog, branch, len(loop.rng), tracer._unroll)
+        nested = any(value.__class__ is _Loop and value is not loop for value in tracer.stack)
+        return _too_short(prog, branch, len(loop.rng), tracer._unroll, nested)
     return _cannot_stay(prog, branch, header)
 
 

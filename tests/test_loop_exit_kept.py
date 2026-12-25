@@ -302,16 +302,19 @@ def test_a_simulation_runs_what_follows_a_loop_left_late():
 
 
 def test_the_longest_program_counts_what_follows_a_loop_run_long():
-    # Left in its first round the program ends at 5440 cycles (the budget's
-    # rounds); run to the end of its budget, the drive after the loop ends
-    # at 5520 (timing.latest_end_cycles). The limit holds the longest.
+    # As scheduled its latest op ends at 5440 cycles (the budget's rounds,
+    # with what follows the loop placed after the first); run to the end of
+    # its budget, the drive after the loop ends at 5520
+    # (timing.latest_end_cycles). The limit holds the longest.
     program = pulse.compile(reset_until_zero, quantum_system=QS).lower(Q0, 8)
     assert program.timing.latest_end_cycles == 5520
     fits = _on(_controller(max_program_duration=2760.0))
     pulse.compile(reset_until_zero, quantum_system=fits).lower(fits.qudits[0], 8)
     over = _on(_controller(max_program_duration=2750.0))
     with pytest.raises(
-        pulse.CompilationError, match=r"lasts up to 5520 cycles \(5440 as scheduled"
+        pulse.CompilationError,
+        match=r"lasts up to 5520 cycles, where it runs each loop it leaves at run time to the end "
+        r"\(its latest op as scheduled ends at 5440\)",
     ):
         pulse.compile(reset_until_zero, quantum_system=over).lower(over.qudits[0], 8)
 
@@ -369,13 +372,25 @@ def reset_twice_written(qudit, tries: int):
         sync(d, r)
 
 
+def test_a_short_loop_left_at_run_time_inside_another_is_told_to_grow_its_budget():
+    # Keeping every loop one loop would keep the outer one too, which is
+    # refused: the advice is the budget, and a budget over the threshold is
+    # kept while the outer loop is written out.
+    with pytest.raises(pulse.CompilationError, match="short enough") as e:
+        pulse.compile(reset_twice, quantum_system=QS, unroll_threshold=12).lower(Q0, 4)
+    assert "unroll_threshold=0" not in str(e.value)
+    assert "budget over the unroll threshold" in str(e.value)
+    kept = pulse.compile(reset_twice, quantum_system=QS, unroll_threshold=12).lower(Q0, 20)
+    assert {point.cause for point in kept.timing.breaks} == {"loop_exit"}
+
+
 def test_a_loop_left_at_run_time_inside_a_kept_loop_is_refused():
     with pytest.raises(pulse.CompilationError, match="inside another loop that stays a loop") as e:
         pulse.compile(reset_twice, quantum_system=QS).lower(Q0, 4)
     assert e.value.code == "unsupported_construct"
     assert e.value.location.line == _break_line(reset_twice)
     # Its advice works: the loop moved out of the other one is kept.
-    assert "write its code once for each round" in str(e.value)
+    assert "its code written once for each of its rounds" in str(e.value)
     written = pulse.compile(reset_twice_written, quantum_system=QS).lower(Q0, 4)
     assert [point.cause for point in written.timing.breaks] == ["loop_exit", "loop_exit"]
     # Run out, the inner loop is a loop of rounds that run as waits once left.
@@ -431,8 +446,8 @@ def test_detail_lists_what_follows_a_left_loop_for_its_first_round():
     # Left in round 0: no turn of the tone yet.
     assert (after.start_cycles, after.phase_rad) == (600, 0.0)
     assert {(leave.round_cycles, leave.ran_out_cycles) for leave in leaves} == {(680, 1440)}
-    assert all(leave.phase_shifts == {after.line: pytest.approx(0.3)} for leave in leaves)
-    assert all(not leave.tones_by_round for leave in leaves)
+    assert after.tone_leaves == (leaves[0].index,)
+    assert after.tone_steps_rad == (pytest.approx(0.3),)
     # Left in round k, a backend moves it by k rounds: as the program that
     # runs those rounds written out plays it.
     shifts = leaves[0]
@@ -444,9 +459,7 @@ def test_detail_lists_what_follows_a_left_loop_for_its_first_round():
             if isinstance(event, Pulse) and event.kind == "drive"
         ][-1:]
         assert drive_after.start_cycles == after.start_cycles + k * shifts.round_cycles
-        assert drive_after.phase_rad == pytest.approx(
-            after.phase_rad + k * shifts.phase_shifts[after.line]
-        )
+        assert drive_after.phase_rad == pytest.approx(after.phase_rad + k * after.tone_steps_rad[0])
 
 
 def test_a_kept_loop_needs_no_runtime_phase_and_a_loop_run_out_does():
@@ -509,3 +522,25 @@ def test_what_follows_a_loop_left_at_once_is_not_spaced_from_the_rest_of_its_rou
         if isinstance(event, Pulse) and event.kind == "drive" and not event.iteration
     ]
     assert starts == [600]
+
+
+@pulse.kernel
+def second_tone_in_the_rounds(qudit, tries: int):
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        second = d.tones[(1, 2)]
+        drive(d, flip, tone=second)
+        sync(d, r)
+
+
+def test_a_tone_fetched_in_the_rounds_is_named_in_the_refusal():
+    with pytest.raises(pulse.CompilationError, match="so it must stay one loop") as e:
+        pulse.compile(second_tone_in_the_rounds, quantum_system=QS).lower(Q0, 3)
+    assert "fetch a tone before the loop" in str(e.value)
