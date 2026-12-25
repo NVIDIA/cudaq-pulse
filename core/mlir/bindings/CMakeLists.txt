@@ -33,7 +33,6 @@ nanobind_add_module(
   bindings.cpp
   bindingsCoupled.cpp
   "${CUDAQ_PULSE_BUILD_STAMP}"
-  ContextDialects.cpp
   DetectorLeases.cpp
   HoldWaits.cpp
   LengthInference.cpp
@@ -44,7 +43,6 @@ nanobind_add_module(
   ProgramLimitError.cpp
   SegmentBoundaries.cpp
   TimingBreaks.cpp
-  InPlacePool.cpp
   # The pulse-broadcast-lines pass, which registers itself (transforms/).
   $<TARGET_OBJECTS:CudaqPulseBroadcastLines>
   # Last, so that the code before them keeps its place in the module: makeCallee
@@ -61,11 +59,6 @@ nanobind_add_module(
   # Last too: what backends._without_coupling_lines reads.
   WithoutCouplingLines.cpp
 )
-
-# It derives from an LLVM class, whose type information an LLVM built
-# without RTTI does not have.
-set_source_files_properties(InPlacePool.cpp PROPERTIES COMPILE_OPTIONS
-  "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-rtti>")
 
 # The bytecode the extension writes states the dialect source.
 add_dependencies(_cudaq_pulse_native CudaqPulseDialectSourceInc CudaqPulseBuildStamp)
