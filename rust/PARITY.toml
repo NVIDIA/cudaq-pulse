@@ -185,14 +185,14 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.compiler.Detail" = { status = "pending", milestone = "M4" }
 "cudaq_pulse.compiler.IRLevel" = { status = "pending", milestone = "M4" }
 "cudaq_pulse.compiler.Line" = { status = "pending", milestone = "M4" }
-"cudaq_pulse.compiler.LoopTiming" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.LoopTiming" = { status = "done", rust = "cudaq_pulse::LoopTiming", test = "rust/cudaq-pulse/tests/compiler.rs::timing_preserves_loop_periods_and_the_initial_segment", milestone = "M4" }
 "cudaq_pulse.compiler.Pass" = { status = "pending", milestone = "M4" }
 "cudaq_pulse.compiler.Pulse" = { status = "pending", milestone = "M4" }
-"cudaq_pulse.compiler.ReservedAnswer" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.ReservedAnswer" = { status = "done", rust = "cudaq_pulse::ReservedAnswer", test = "rust/cudaq-pulse/tests/compiler.rs::timing_segments_accumulate_bounded_wait_shifts", milestone = "M4" }
 "cudaq_pulse.compiler.ScheduledEvent" = { status = "pending", milestone = "M4" }
-"cudaq_pulse.compiler.Segment" = { status = "pending", milestone = "M4" }
-"cudaq_pulse.compiler.Timing" = { status = "pending", milestone = "M4" }
-"cudaq_pulse.compiler.TimingBreak" = { status = "pending", milestone = "M4" }
+"cudaq_pulse.compiler.Segment" = { status = "done", rust = "cudaq_pulse::Segment", test = "rust/cudaq-pulse/tests/compiler.rs::timing_segments_accumulate_bounded_wait_shifts", milestone = "M4" }
+"cudaq_pulse.compiler.Timing" = { status = "done", rust = "cudaq_pulse::Timing", test = "rust/cudaq-pulse/tests/compiler.rs::timing_preserves_loop_periods_and_the_initial_segment", milestone = "M4" }
+"cudaq_pulse.compiler.TimingBreak" = { status = "done", rust = "cudaq_pulse::TimingBreak", test = "rust/cudaq-pulse/tests/compiler.rs::timing_segments_accumulate_bounded_wait_shifts", milestone = "M4" }
 "cudaq_pulse.compiler.ToneChange" = { status = "pending", milestone = "M4" }
 "cudaq_pulse.compiler.UnsupportedInterpreterError" = { status = "waived", reason = "Python bytecode validation is specific to the Python frontend", approval = "plan \u00a71.3, 2026-12-25", milestone = "M4" }
 "cudaq_pulse.compiler.Wait" = { status = "pending", milestone = "M4" }

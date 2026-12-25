@@ -14,11 +14,13 @@ mod control;
 mod limits;
 mod load;
 mod schedule;
+mod timing;
 
 pub(crate) use control::ControlAttributes;
 pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, ReadOptions};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
+pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
 /// Owned diagnostic from a failing native call.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -407,6 +409,65 @@ impl Drop for Module {
 struct Buffer(sys::cqp_buffer);
 
 impl Buffer {
+    /// Read a table column whose storage is owned by this buffer.
+    ///
+    /// SAFETY: `pointer` comes from the native table and points to initialized
+    /// values of `T` for the supplied length. This checks its byte extent and
+    /// alignment and ties the borrow to the allocation.
+    unsafe fn column<T>(
+        &self,
+        pointer: *const T,
+        len: usize,
+        operation: &'static str,
+    ) -> Result<&[T], Error> {
+        if len == 0 {
+            return Ok(&[]);
+        }
+        let bytes = len
+            .checked_mul(mem::size_of::<T>())
+            .filter(|&bytes| bytes <= isize::MAX as usize)
+            .ok_or(Error::InvalidNativeOutput {
+                operation,
+                reason: "invalid column length",
+            })?;
+        let within_storage = pointer
+            .addr()
+            .checked_sub(self.0.data.addr())
+            .and_then(|offset| offset.checked_add(bytes))
+            .is_some_and(|end| end <= self.0.size);
+        if self.0.data.is_null() || pointer.is_null() || !pointer.is_aligned() || !within_storage {
+            return Err(Error::InvalidNativeOutput {
+                operation,
+                reason: "column outside the owned allocation",
+            });
+        }
+        // SAFETY: The caller supplies the initialized column. The checks
+        // above bound the borrowed values to the owned allocation.
+        Ok(unsafe { slice::from_raw_parts(pointer, len) })
+    }
+
+    /// Read the packed UTF-8 string table owned by this buffer.
+    ///
+    /// SAFETY: `raw` is a native string table view into this allocation.
+    unsafe fn table_strings(
+        &self,
+        raw: sys::cqp_walk_strings,
+        operation: &'static str,
+    ) -> Result<TableStrings<'_>, Error> {
+        // SAFETY: The caller supplies the table view from the native API.
+        let (bytes, offsets) = unsafe {
+            (
+                self.column(raw.bytes.cast::<u8>(), raw.byte_count, operation)?,
+                self.column(raw.offsets, raw.count, operation)?,
+            )
+        };
+        Ok(TableStrings {
+            bytes,
+            offsets,
+            operation,
+        })
+    }
+
     fn bytes(&self) -> Result<&[u8], Error> {
         if self.0.size == 0 {
             return Ok(&[]);
@@ -431,5 +492,33 @@ impl Drop for Buffer {
             // and no slice borrows survive this guard's Drop.
             unsafe { sys::cqp_buffer_free(self.0) };
         }
+    }
+}
+
+struct TableStrings<'a> {
+    bytes: &'a [u8],
+    offsets: &'a [usize],
+    operation: &'static str,
+}
+
+impl TableStrings<'_> {
+    fn get(&self, index: usize) -> Result<&str, Error> {
+        let invalid = |reason| Error::InvalidNativeOutput {
+            operation: self.operation,
+            reason,
+        };
+        let offset = self
+            .offsets
+            .get(index)
+            .ok_or_else(|| invalid("invalid string index"))?;
+        let tail = self
+            .bytes
+            .get(*offset..)
+            .ok_or_else(|| invalid("invalid string offset"))?;
+        let end = tail
+            .iter()
+            .position(|&byte| byte == 0)
+            .ok_or_else(|| invalid("unterminated table string"))?;
+        str::from_utf8(&tail[..end]).map_err(|_| invalid("table string is not UTF-8"))
     }
 }

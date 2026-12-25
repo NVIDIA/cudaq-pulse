@@ -191,6 +191,16 @@ impl Scheduled {
         self.module.serialize()
     }
 
+    /// Read timing information for the concrete program.
+    pub fn timing(&self) -> Result<crate::Timing, Error> {
+        self.module.timing()
+    }
+
+    /// Read the schedule segments opened by variable and blocking waits.
+    pub fn segments(&self) -> Result<Vec<crate::Segment>, Error> {
+        self.module.segments()
+    }
+
     /// Check this program against a controller's hardware limits.
     pub fn check_limits(
         &self,

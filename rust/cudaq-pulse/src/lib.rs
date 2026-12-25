@@ -27,6 +27,7 @@ pub use module::{
     LoadOptions, LoadValue, Module, NativeError, PackedParameter, ReadOptions, ScheduleOptions,
 };
 pub use module::{ControllerLimitReport, ControllerLimits};
+pub use module::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
 use std::{ffi::CStr, fmt};
 
