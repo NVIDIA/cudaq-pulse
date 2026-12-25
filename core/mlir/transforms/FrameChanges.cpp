@@ -840,23 +840,36 @@ public:
 
   /// mayTakeFirstRound, for `change` in `round`, looked at on its own.
   bool mayTakeFirstRoundOf(mlir::Operation *change, mlir::scf::ForOp round) {
-    if (roundsProbed.try_emplace(round, 0, true).second) {
+    // The change is made on a version of its tone's line where the tone
+    // traces to one (LinesAtChanges::lineOfTone): of the lines the loops
+    // carry, only those versions. Else any of them.
+    mlir::Operation *acquired = lineTrace(change->getOperand(0));
+    std::pair<mlir::Operation *, mlir::Operation *> key{round, acquired};
+    if (roundsProbed.try_emplace(key, 0, true).second) {
       llvm::SmallVector<mlir::scf::ForOp, 2> loops =
           pulse::enclosingLoops(change);
       bool alike = true;
       for (size_t level = 0; alike && level < loops.size(); ++level) {
-        auto [it, first] = linesProbed.try_emplace(loops[level], true);
-        if (first)
+        auto [it, first] =
+            linesProbed.try_emplace({loops[level], acquired}, true);
+        if (first) {
+          bool carriedAlike = true;
           for (mlir::BlockArgument argument : loops[level].getRegionIterArgs())
-            if (isLine(argument) && !carriedAlikeProbed(argument, level + 1)) {
-              it->second = false;
+            if (isLine(argument) &&
+                (!acquired || lineTrace(argument) == acquired) &&
+                !carriedAlikeProbed(argument, level + 1)) {
+              carriedAlike = false;
               break;
             }
-        alike = it->second;
+          linesProbed[{loops[level], acquired}] = carriedAlike;
+          alike = carriedAlike;
+        } else {
+          alike = it->second;
+        }
       }
-      roundsProbed[round] = {loops.size(), alike};
+      roundsProbed[key] = {loops.size(), alike};
     }
-    auto [depth, linesAlike] = roundsProbed.find(round)->second;
+    auto [depth, linesAlike] = roundsProbed.find(key)->second;
     if (!linesAlike)
       return true;
     mlir::Value tone = beforeChanges(change->getOperand(0));
@@ -3388,7 +3401,6 @@ private:
   /// were placed later than it (at a pulse after it): made with it, as the
   /// rounds written out make them, no later than it.
   void pullBack(mlir::Operation *change) {
-    pullAround.clear();
     pullBack(change, change->getOperand(0), nullptr, timeOf(change, 0));
     pulledTo.insert(change);
   }
@@ -3425,13 +3437,17 @@ private:
       // round and later in none, over the rounds its loops make.
       Time was = timeOf(def, 0);
       // The loops around `def`'s block, and how many of them are around
-      // `change` too, found once a block (pullAround).
-      auto [around, first] = pullAround.try_emplace(def->getBlock());
-      AroundBlock &loops = around->second;
-      if (first) {
+      // `change` too, found once for the changes in a row in a block
+      // (pullAround).
+      AroundBlock &loops = pullAround;
+      if (loops.block != def->getBlock() || loops.change != change) {
+        loops.block = def->getBlock();
+        loops.change = change;
         loops.loops = pulse::enclosingLoops(def);
+        loops.shared = 0;
         for (mlir::scf::ForOp loop : loops.loops)
           loops.shared += loop->isAncestor(change);
+        loops.trips.reset();
       }
       Time with{at.base, {}};
       with.periods.assign(was.periods.size(), 0);
@@ -4787,12 +4803,16 @@ private:
   /// changes placed would time.
   bool probing = false;
   bool probeUnsure = false;
-  /// By loop, whether every line it carries is free alike in its rounds
-  /// (mayTakeFirstRound).
-  llvm::DenseMap<mlir::Operation *, bool> linesProbed;
+  /// By loop and acquisition (null for every line), whether the lines of
+  /// it the loop carries are free alike in its rounds (mayTakeFirstRound).
+  llvm::DenseMap<std::pair<mlir::Operation *, mlir::Operation *>, bool>
+      linesProbed;
   /// The loops around each round mayTakeFirstRound looked in, and whether
-  /// the lines they carry are free alike in every round.
-  llvm::DenseMap<mlir::Operation *, std::pair<size_t, bool>> roundsProbed;
+  /// the lines they carry are free alike in every round; by round and the
+  /// acquisition of the line looked at (null for every line).
+  llvm::DenseMap<std::pair<mlir::Operation *, mlir::Operation *>,
+                 std::pair<size_t, bool>>
+      roundsProbed;
   /// Whether each tone, where a run of changes begins, over that many
   /// loops, is free alike in every round (mayTakeFirstRound).
   llvm::DenseMap<std::pair<mlir::Value, size_t>, bool> tonesProbed;
@@ -4804,15 +4824,17 @@ private:
   llvm::DenseMap<std::pair<mlir::Operation *, unsigned>, bool> alone;
   /// The changes pullBack has pulled the changes before back to.
   llvm::SmallPtrSet<mlir::Operation *, 8> pulledTo;
-  /// pullBack's loops around a block, how many of them are around the
-  /// change it pulls back to, and their trips once a comparison needs them:
-  /// found once a block in each pull back.
+  /// pullBack's loops around the block it walks in, how many of them are
+  /// around the change it pulls back to, and their trips once a comparison
+  /// needs them: found once for the changes in a row in a block.
   struct AroundBlock {
+    mlir::Block *block = nullptr;
+    mlir::Operation *change = nullptr;
     llvm::SmallVector<mlir::scf::ForOp, 2> loops;
     size_t shared = 0;
     std::optional<llvm::SmallVector<std::optional<int64_t>, 2>> trips;
   };
-  llvm::DenseMap<mlir::Block *, AroundBlock> pullAround;
+  AroundBlock pullAround;
   /// tripsOf's answer by loop.
   llvm::DenseMap<mlir::Operation *, std::optional<int64_t>> tripCounts;
   /// The changes whose value is not chosen placed where carriedPlace
