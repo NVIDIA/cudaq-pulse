@@ -8,16 +8,21 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import shutil
 from collections.abc import Mapping
 from functools import wraps
 from pathlib import Path
 from tempfile import NamedTemporaryFile, mkdtemp
 
+import pytest
+
 GOLDENS = Path(__file__).with_name("golden")
 COMPRESS_ABOVE = 64 * 1024
 MAX_FIXTURE_FILE = 448 * 1024
 CHUNK_SIZE = 256 * 1024
+_CHILD_MODE = "CUDAQ_PULSE_TEST_EXPORT_V2_MODE"
+_CHILD_GOLDENS = "CUDAQ_PULSE_TEST_EXPORT_V2_GOLDENS"
 
 
 def canonical(program):
@@ -92,18 +97,26 @@ def compare_values(expected, actual, path=()):
 
 def install(mode, directory, report=None):
     from cudaq_pulse import controller
+    from cudaq_pulse._errors import UnsupportedError
 
     public_export = controller.export
     seen = set()
-    if mode == "compare":
-        from cudaq_pulse._export_v2_native import export as native_export
-        from cudaq_pulse._native._cudaq_pulse_native import controller_export_v2_canonical
-
     shadow = mode == "compare" and hasattr(controller, "_export_structured")
+    if shadow:
+        from cudaq_pulse._export_v2_native import export as native_export
+    if mode == "compare":
+        from cudaq_pulse._native._cudaq_pulse_native import controller_export_v2_canonical
 
     @wraps(public_export)
     def export(lowered, sample_rate_ghz=None, controller=None, version=1):
-        program = public_export(lowered, sample_rate_ghz, controller, version)
+        try:
+            program = public_export(lowered, sample_rate_ghz, controller, version)
+        except UnsupportedError as refusal:
+            if shadow and version == 2:
+                with pytest.raises(type(refusal)) as shadow_refusal:
+                    native_export(lowered, sample_rate_ghz, controller)
+                assert str(refusal) == str(shadow_refusal.value)
+            raise
         if version != 2:
             return program
         payload = canonical(program)
@@ -117,6 +130,7 @@ def install(mode, directory, report=None):
                 native = native_export(lowered, sample_rate_ghz, controller)
                 compare_values(program, native)
                 assert program == native, "format /2 dictionaries differ"
+                assert list(program) == list(native), "format /2 field order differs"
             assert controller_export_v2_canonical(native) == payload, (
                 "format /2 canonical bytes differ"
             )
@@ -133,6 +147,22 @@ def install(mode, directory, report=None):
     return finish
 
 
+def install_child():
+    """Install the parent's export checks in a subprocess that exports /2."""
+    mode = os.environ.get(_CHILD_MODE)
+    if mode is None:
+        return False
+    install(mode, Path(os.environ[_CHILD_GOLDENS]))
+    return True
+
+
+def child_hook():
+    """Set up a child script only when the parent is checking exports."""
+    if _CHILD_MODE in os.environ:
+        return "from tests.export_v2.plugin import install_child\ninstall_child()\n"
+    return ""
+
+
 def pytest_addoption(parser):
     parser.addoption("--export-v2-goldens", type=Path, default=GOLDENS)
     parser.addoption("--export-v2-mode", choices=("record", "compare"))
@@ -142,7 +172,10 @@ def pytest_addoption(parser):
 def pytest_configure(config):
     mode = config.getoption("--export-v2-mode")
     if mode is not None:
-        finish = install(
-            mode, config.getoption("--export-v2-goldens"), config.getoption("--export-v2-report")
-        )
+        directory = config.getoption("--export-v2-goldens").resolve()
+        finish = install(mode, directory, config.getoption("--export-v2-report"))
         config.add_cleanup(finish)
+        child = pytest.MonkeyPatch()
+        child.setenv(_CHILD_MODE, mode)
+        child.setenv(_CHILD_GOLDENS, str(directory))
+        config.add_cleanup(child.undo)

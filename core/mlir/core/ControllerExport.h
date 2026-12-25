@@ -23,8 +23,17 @@ inline Value assemble(CompactProgram body,
                       std::optional<SampleRatio> rate) {
   Value program = Value::Object{{"format", "cudaq-pulse.controller/2"}};
   auto fields = std::get<Value::Object>(std::move(metadata.data));
-  for (auto &[name, value] : fields)
-    program.set(std::move(name), std::move(value));
+  Value::Object afterEvents;
+  std::optional<Value> parameters;
+  for (auto &[name, value] : fields) {
+    if (name == "parameters")
+      parameters = std::move(value);
+    else if (name == "segments" || name == "calls" || name == "links" ||
+             name == "manifest" || name == "controller")
+      afterEvents.emplace_back(std::move(name), std::move(value));
+    else
+      program.set(std::move(name), std::move(value));
+  }
   Value::Array channels;
   channels.reserve(lines.size());
   for (size_t i = 0; i < lines.size(); ++i) {
@@ -38,11 +47,15 @@ inline Value assemble(CompactProgram body,
   program.set("waveforms", body.waveforms.identified());
   if (rate)
     program.set("samples", body.waveforms.samples(body.events, *rate));
+  if (parameters)
+    program.set("parameters", std::move(*parameters));
   program.set("events", std::move(body.events));
   if (!body.finalFrames.empty())
     program.set("frame_state", std::move(body.finalFrames));
   if (!std::get<Value::Object>(body.runtimeTones.data).empty())
     program.set("runtime_tones", std::move(body.runtimeTones));
+  for (auto &[name, value] : afterEvents)
+    program.set(std::move(name), std::move(value));
 
   if (auto *links = program.find("links")) {
     for (auto &[id, link] : std::get<Value::Object>(links->data)) {

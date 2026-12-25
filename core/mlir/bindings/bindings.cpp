@@ -5503,7 +5503,7 @@ public:
                 : std::nullopt;
       program =
           assemble(std::move(body), lines, std::move(nativeMetadata), rate);
-    } catch (const Unsupported &error) {
+    } catch (const cudaq_pulse::controller_export::Unsupported &error) {
       nb::object type =
           nb::module_::import_("cudaq_pulse._errors").attr("UnsupportedError");
       PyErr_SetString(type.ptr(), error.what());

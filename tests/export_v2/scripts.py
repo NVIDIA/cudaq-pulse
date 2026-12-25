@@ -51,7 +51,7 @@ def main():
 
     scripts = [
         path
-        for root in (ROOT / "docs/tutorials/scripts", ROOT / "examples")
+        for root in (ROOT / "docs", ROOT / "examples")
         for path in sorted(root.rglob("*.py"))
         if exports_v2(path)
     ]
@@ -77,7 +77,7 @@ def main():
                     str(script),
                 ],
                 cwd=cwd,
-                env=env,
+                env={**env, "PULSE_FIGURES_DIR": cwd},
                 check=True,
             )
 
