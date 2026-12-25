@@ -89,6 +89,15 @@ def t1_update(
     1 - exp(-Gamma t); the posterior is then the difference of two gamma
     distributions, and the result is the gamma distribution with its mean and
     variance.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        alpha, beta = 2.0, 40_000.0  # a prior T1 of 20 us
+        print(cal.t1_update(alpha, beta, True, 20_000))  # (2.0, 60000.0)
+        alpha, beta = cal.t1_update(alpha, beta, False, 20_000)
+        print(round(alpha, 3), round(beta))  # 2.854 45059
     """
     if alpha <= 0 or beta <= 0:
         raise InvalidValueError(f"alpha and beta must be positive, got {alpha}, {beta}")
@@ -111,7 +120,16 @@ def t1_update(
 
 def t1_wait(alpha: float, beta: float, scale: float = 1.0) -> float:
     """The next wait: *scale* times the estimated T1 (beta / alpha, in the
-    units of beta)."""
+    units of beta).
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        print(cal.t1_wait(2.0, 40_000.0))  # 20000.0
+        alpha, beta = cal.t1_update(2.0, 40_000.0, False, 20_000)
+        print(round(cal.t1_wait(alpha, beta)))  # 15789
+    """
     return scale * beta / alpha
 
 
@@ -189,7 +207,14 @@ def ramsey_setting(
 def survival_probability(wait_ns: float | Time, t1_us: float) -> float:
     """P(still excited) after exciting a qudit of *t1_us* and waiting
     *wait_ns* (a time, or a number of ns): exp(-wait / T1), the likelihood
-    ``t1_update`` uses. A T1 of 0 is no decay."""
+    ``t1_update`` uses. A T1 of 0 is no decay.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        print(round(cal.survival_probability(10_000, 20), 4))  # 0.6065
+    """
     t1_ns = t1_us * 1e3
     return math.exp(-float(wait_ns) / t1_ns) if t1_ns > 0 else 1.0
 
@@ -218,6 +243,19 @@ def three_point_decay(p0: float, p1: float, p2: float, spacing: float | Time) ->
     The ratio (p1 - p2) / (p0 - p1) is exp(-spacing / T) whatever A and B
     are. Points that do not decay give ``inf``. T is in the unit of
     *spacing*: ns when it is a time.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        import math
+
+
+        def p(t):
+            return 0.9 * math.exp(-t / 20_000) + 0.05
+
+
+        print(round(cal.three_point_decay(p(0), p(5_000), p(10_000), 5_000)))  # 20000
     """
     spacing = as_nanoseconds(spacing)
     if p0 == p1:
@@ -658,6 +696,16 @@ def adaptive_t1_update(
     short wait; it can then be far from the posterior, up to the shape of
     1e12. An infinite or NaN shape or rate is outside the function's
     domain: an infinite shape gives (nan, nan) for most shots.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        shape, rate = 2.0, 40_000.0  # a prior T1 of 20 us
+        one = cal.adaptive_t1_update(shape, rate, 1, 20_000, 0.02, 0.01)
+        zero = cal.adaptive_t1_update(shape, rate, 0, 20_000, 0.02, 0.01)
+        print(f"{one[0]:.3f} {one[1]:.0f}")  # 1.968 58379
+        print(f"{zero[0]:.3f} {zero[1]:.0f}")  # 2.810 44702
     """
     wait = as_nanoseconds(wait)
     if not (wait > 0.0 and math.isfinite(wait) and rate > 0.0 and shape > 0.0):
@@ -720,7 +768,16 @@ def adaptive_t1_update(
 
 def adaptive_t1_wait(shape: float, rate: float, scale: float = 0.51) -> float:
     """The next wait: *scale* times the estimated T1 (rate / shape). The
-    adaptive T1 tracker uses a fixed scale of 0.51."""
+    adaptive T1 tracker uses a fixed scale of 0.51.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        print(cal.adaptive_t1_wait(2.0, 40_000.0))  # 10200.0
+        shape, rate = cal.adaptive_t1_update(2.0, 40_000.0, 0, 20_000, 0.02, 0.01)
+        print(round(cal.adaptive_t1_wait(shape, rate)))  # 8114
+    """
     return scale * rate / shape
 
 
@@ -792,6 +849,20 @@ def decay_time(
     binomial noise of *shots_count* shots per point (error propagation), and
     whether an estimate was formed (1 < c < 3, and not within rounding of
     3). T is in the unit of *spacing*: ns when it is a time.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        import math
+
+
+        def p(t):
+            return 0.9 * math.exp(-t / 20_000) + 0.05
+
+
+        t, sigma, ok = cal.decay_time(p(0), p(5_000), p(15_000), 5_000, 1000)
+        print(round(t), round(sigma), ok)  # 20000 7561 True
     """
     spacing = as_nanoseconds(spacing)
     d1 = p1 - p0

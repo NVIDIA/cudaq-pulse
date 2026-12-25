@@ -926,7 +926,7 @@ jobs:
           tests/test_targets.py
           tests/test_docs_visuals.py tests/test_release_tools.py tests/test_readme_example.py
           tests/test_scheduling_page.py tests/test_exposure.py tests/test_sequencer_backend_example.py
-          tests/test_writing_backends_page.py
+          tests/test_writing_backends_page.py tests/test_kernels_page.py
           tests/test_api_docs.py tests/test_quantum_system_components_page.py
           tests/test_simulation_page.py
           tests/test_error_codes.py tests/test_third_party_notices.py
