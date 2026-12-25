@@ -70,6 +70,31 @@ const SURFACE_TARGET: &str = include_str!("../../../tests/parity/targets/transmo
 const DEFAULT_TRANSITION: [i64; 2] = [0, 1];
 
 #[test]
+fn named_drive_lines_reuse_their_own_acquisition() -> BuildResult<()> {
+    let target = Target::from_json(include_bytes!(
+        "../../../examples/rust/targets/qutrit_second_line.json"
+    ))
+    .unwrap();
+    let mut builder = KernelBuilder::for_target(&target);
+    let carrier = builder.qudit(0)?;
+    builder.drive_line(&carrier)?;
+    let plain = builder.words()?.to_vec();
+    builder.drive_line_named(&carrier, "ge")?;
+    assert_eq!(builder.words()?, plain);
+
+    builder.drive_line_named(&carrier, "ef")?;
+    let named = builder.words()?.to_vec();
+    assert_eq!(named.len() - plain.len(), 8);
+    builder.drive_line_named(&carrier, "ef")?;
+    assert_eq!(builder.words()?, named);
+    assert!(builder.drive_line_named(&carrier, "missing").is_err());
+    let other = builder.qudit(1)?;
+    assert!(builder.drive_line_named(&other, "ef").is_err());
+    assert_eq!(builder.words()?, named);
+    Ok(())
+}
+
+#[test]
 fn gate_catalogs_preserve_the_python_target_bytes() {
     for raw in [
         include_str!("../../../tests/parity/targets/atom_array.json"),

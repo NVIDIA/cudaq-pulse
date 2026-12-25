@@ -247,11 +247,12 @@ struct LineState {
     kind: LineKind,
     tone: Option<usize>,
     scope: usize,
+    custom_drive: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LineKind {
-    Qudit(i64, LineRole),
+    Qudit(i64, LineRole, i64),
     Coupling(CouplingPlacement, usize),
     Move(i64),
 }
@@ -259,8 +260,8 @@ enum LineKind {
 impl LineKind {
     fn sync_code(self) -> i64 {
         match self {
-            Self::Qudit(_, LineRole::Drive) | Self::Move(_) => packed::LINE_TYPE_DRIVE_LINE,
-            Self::Qudit(_, LineRole::Readout) => packed::LINE_TYPE_READOUT_LINE,
+            Self::Qudit(_, LineRole::Drive, _) | Self::Move(_) => packed::LINE_TYPE_DRIVE_LINE,
+            Self::Qudit(_, LineRole::Readout, _) => packed::LINE_TYPE_READOUT_LINE,
             Self::Coupling(..) => 2,
         }
     }
@@ -513,23 +514,56 @@ impl<'a> KernelBuilder<'a> {
     #[track_caller]
     #[doc = include_str!("../python_links/builder/KernelBuilder/drive_line.md")]
     pub fn drive_line(&mut self, qudit: &Qudit) -> BuildResult<DriveLine> {
-        let (key, tone) = self.allocate_line(qudit, LineRole::Drive)?;
+        let (key, tone) = self.allocate_line(qudit, LineRole::Drive, None)?;
+        Ok(DriveLine(key, tone))
+    }
+
+    /// Acquire a named dedicated drive line from a single-controller target.
+    /// Bind the physical carrier before recording the acquisition.
+    #[track_caller]
+    pub fn drive_line_named(&mut self, qudit: &Qudit, name: &str) -> BuildResult<DriveLine> {
+        self.check_scope(qudit.owner, qudit.scope)?;
+        let line = self
+            .target
+            .and_then(|target| target.named_drive_line(qudit.index, name))
+            .ok_or(BuildError::InvalidInput(
+                "the target does not publish a supported named drive line for this carrier",
+            ))?;
+        let (key, tone) = self.allocate_line(qudit, LineRole::Drive, Some(line))?;
         Ok(DriveLine(key, tone))
     }
 
     #[track_caller]
     #[doc = include_str!("../python_links/builder/KernelBuilder/readout_line.md")]
     pub fn readout_line(&mut self, qudit: &Qudit) -> BuildResult<ReadoutLine> {
-        let (key, tone) = self.allocate_line(qudit, LineRole::Readout)?;
+        let (key, tone) = self.allocate_line(qudit, LineRole::Readout, None)?;
         Ok(ReadoutLine(key, tone))
     }
 
     #[track_caller]
-    fn allocate_line(&mut self, qudit: &Qudit, role: LineRole) -> BuildResult<(LineKey, Tone)> {
+    fn allocate_line(
+        &mut self,
+        qudit: &Qudit,
+        role: LineRole,
+        specification: Option<crate::target::NamedDriveLine>,
+    ) -> BuildResult<(LineKey, Tone)> {
         self.check_scope(qudit.owner, qudit.scope)?;
-        let kind = LineKind::Qudit(qudit.index, role);
+        let number = specification.map_or(0, |line| line.number);
+        let specification = specification.filter(|line| {
+            line.number != 0
+                || line.frequency_hz.is_some()
+                || line.amplitude_scale_rad_per_ns.is_some()
+                || line.transition.is_some()
+        });
+        let custom_drive = specification.is_some();
+        let kind = LineKind::Qudit(qudit.index, role, number);
         for (index, line) in self.lines.iter().enumerate() {
             if line.kind == kind && self.scopes.contains(&line.scope) {
+                if line.custom_drive != custom_drive {
+                    return Err(BuildError::InvalidInput(
+                        "acquire this drive line consistently by name",
+                    ));
+                }
                 let key = LineKey {
                     owner: self.owner,
                     index,
@@ -554,13 +588,33 @@ impl<'a> KernelBuilder<'a> {
             LineRole::Drive => packed::write_alloc_drive,
             LineRole::Readout => packed::write_alloc_readout,
         };
-        self.op(write, &[qudit.index, line, line + 1], 0)?;
+        if let Some(specification) = specification {
+            let transition = specification
+                .transition
+                .map_or(-1, |[lower, upper]| (lower << 16) | upper);
+            self.op(
+                write,
+                &[
+                    qudit.index,
+                    line,
+                    line + 1,
+                    number,
+                    bits(specification.frequency_hz.unwrap_or(f64::NAN)),
+                    bits(specification.amplitude_scale_rad_per_ns.unwrap_or(f64::NAN)),
+                    transition,
+                ],
+                0,
+            )?;
+        } else {
+            self.op(write, &[qudit.index, line, line + 1], 0)?;
+        }
         let scope = self.scope();
         self.lines.push(LineState {
             id: line,
             kind,
             tone: Some(tone.index),
             scope,
+            custom_drive,
         });
         self.tones.push(ToneState {
             id: line + 1,
@@ -636,7 +690,7 @@ impl<'a> KernelBuilder<'a> {
     ) -> BuildResult<i64> {
         let state = self.line_state(line.key())?;
         let grid = match state.kind {
-            LineKind::Qudit(qudit, role) => self
+            LineKind::Qudit(qudit, role, _) => self
                 .target
                 .and_then(|target| target.line_grid(qudit, role))
                 .map_or(1, |grid| grid.grid_cycles),

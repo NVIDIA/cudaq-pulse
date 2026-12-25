@@ -329,6 +329,7 @@ impl KernelBuilder<'_> {
             kind,
             tone: None,
             scope: self.scope(),
+            custom_drive: false,
         });
         LineKey {
             owner: self.owner,

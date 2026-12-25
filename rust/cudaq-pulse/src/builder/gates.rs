@@ -14,7 +14,7 @@ impl DriveLine {
         gate: Gate,
         transition: [i64; 2],
     ) -> BuildResult<DriveCalibration> {
-        let LineKind::Qudit(carrier, _) = builder.line_state(self.0)?.kind else {
+        let LineKind::Qudit(carrier, ..) = builder.line_state(self.0)?.kind else {
             unreachable!("drive line carrier");
         };
         let calibration = builder
@@ -39,7 +39,7 @@ impl ReadoutLine {
         builder: &KernelBuilder<'_>,
         transition: [i64; 2],
     ) -> BuildResult<ReadoutCalibration> {
-        let LineKind::Qudit(carrier, _) = builder.line_state(self.0)?.kind else {
+        let LineKind::Qudit(carrier, ..) = builder.line_state(self.0)?.kind else {
             unreachable!("readout line carrier");
         };
         let calibration = builder

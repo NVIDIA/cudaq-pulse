@@ -66,9 +66,9 @@ pub(crate) fn needs_places(options: &ExportOptions<'_>) -> bool {
         .and_then(|target| controller(target).ok().flatten())
         .is_some_and(|own| {
             ["drive_lines", "readout_lines"].iter().any(|key| {
-                items(&own["limits"][key])
-                    .iter()
-                    .any(|line| line["qudits"].is_array())
+                items(&own["limits"][key]).iter().any(|line| {
+                    line["qudits"].is_array() || (*key == "drive_lines" && line["name"].is_string())
+                })
             })
         })
 }
@@ -129,6 +129,17 @@ pub(crate) fn finish(
         let grid = own["grid_cycles"].as_i64().unwrap_or(1);
         if grid > 1 {
             visit_events(&mut program["events"], &mut |event| on_grid(event, grid));
+        }
+        if let Some(lines) = program["lines"].as_array_mut() {
+            for (line, &number) in lines.iter_mut().zip(places) {
+                if line["role"] == "drive"
+                    && let [qudit] = items(&line["qudits"])
+                    && let (Some(qudit), Ok(number)) = (qudit.as_i64(), usize::try_from(number))
+                    && let Some(frequency) = target.named_drive_frequency(qudit, number)
+                {
+                    line["native_frequencies_hz"] = json!([frequency]);
+                }
+            }
         }
         let limits = controller_limits(own)?;
         sharing::renumber(&mut program, own, places, options)?;

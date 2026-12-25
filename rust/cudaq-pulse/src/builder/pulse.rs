@@ -573,12 +573,15 @@ impl KernelBuilder<'_> {
             }
             let before = lines.len();
             for role in [LineRole::Drive, LineRole::Readout] {
-                if let Some((index, line)) = self.lines.iter().enumerate().find(|(_, line)| {
-                    line.kind == LineKind::Qudit(qudit.index, role)
-                        && self.scopes.contains(&line.scope)
-                }) {
-                    lines.push((index, *line));
-                }
+                lines.extend(self.lines.iter().enumerate().filter_map(|(index, line)| {
+                    let LineKind::Qudit(carrier, line_role, _) = line.kind else {
+                        return None;
+                    };
+                    (carrier == qudit.index
+                        && line_role == role
+                        && self.scopes.contains(&line.scope))
+                    .then_some((index, *line))
+                }));
             }
             lineless |= lines.len() == before;
         }

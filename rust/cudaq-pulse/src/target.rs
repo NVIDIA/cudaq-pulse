@@ -156,6 +156,20 @@ struct GateCalibrationRow {
 }
 
 #[derive(Deserialize)]
+struct NamedDriveData {
+    transition: Option<[i64; 2]>,
+    amplitude_scale_rad_per_ns: Option<f64>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct NamedDriveLine {
+    pub(crate) number: i64,
+    pub(crate) frequency_hz: Option<f64>,
+    pub(crate) amplitude_scale_rad_per_ns: Option<f64>,
+    pub(crate) transition: Option<[i64; 2]>,
+}
+
+#[derive(Deserialize)]
 struct WireControlSystem {
     #[serde(flatten)]
     schedule: ScheduleSettings,
@@ -211,6 +225,75 @@ pub struct Target {
 impl Target {
     pub(crate) fn export_control_system(&self) -> &Value {
         &self.document["control_system"]
+    }
+
+    fn drive_lines_on(&self, qudit: i64) -> impl Iterator<Item = &Value> {
+        let controllers = self.export_control_system()["controllers"].as_array();
+        let lines = match controllers.map(Vec::as_slice) {
+            Some([controller]) => controller["limits"]["drive_lines"].as_array(),
+            _ => None,
+        };
+        lines.into_iter().flatten().filter(move |line| {
+            line.as_i64().or_else(|| line["qudit"].as_i64()) == Some(qudit)
+                || line["qudits"]
+                    .as_array()
+                    .is_some_and(|ids| ids.iter().any(|id| id.as_i64() == Some(qudit)))
+        })
+    }
+
+    fn resolve_named_drive_line(
+        &self,
+        qudit: i64,
+        number: usize,
+        line: &Value,
+    ) -> Option<NamedDriveLine> {
+        line["name"].as_str()?;
+        if line["qudit"].as_i64() != Some(qudit) || !line["calibrations"].is_null() {
+            return None;
+        }
+        let data = NamedDriveData::deserialize(line).ok()?;
+        let number = i64::try_from(number).ok()?;
+        let mut frequency_hz = None;
+        if let Some([lower, upper]) = data.transition {
+            if !(0..=0x3fff).contains(&lower) || !(lower + 1..=0xffff).contains(&upper) {
+                return None;
+            }
+            let tones = self.line_tones(qudit, LineRole::Drive)?;
+            let transition = [lower, upper];
+            if transition != tones.default_transition {
+                // Placement zero shares the default acquisition and its carrier.
+                if number == 0 {
+                    return None;
+                }
+                frequency_hz = Some(*tones.frequencies_hz.get(&transition)?);
+            }
+        }
+        if data
+            .amplitude_scale_rad_per_ns
+            .is_some_and(|scale| !scale.is_finite() || scale <= 0.0)
+        {
+            return None;
+        }
+        Some(NamedDriveLine {
+            number,
+            frequency_hz,
+            amplitude_scale_rad_per_ns: data.amplitude_scale_rad_per_ns,
+            transition: data.transition,
+        })
+    }
+
+    pub(crate) fn named_drive_line(&self, qudit: i64, name: &str) -> Option<NamedDriveLine> {
+        let (number, line) = self
+            .drive_lines_on(qudit)
+            .enumerate()
+            .find(|(_, line)| line["name"].as_str() == Some(name))?;
+        self.resolve_named_drive_line(qudit, number, line)
+    }
+
+    pub(crate) fn named_drive_frequency(&self, qudit: i64, number: usize) -> Option<f64> {
+        let line = self.drive_lines_on(qudit).nth(number)?;
+        self.resolve_named_drive_line(qudit, number, line)?
+            .frequency_hz
     }
 
     pub(crate) fn single_controller_detectors(&self) -> Option<BTreeMap<i64, i64>> {

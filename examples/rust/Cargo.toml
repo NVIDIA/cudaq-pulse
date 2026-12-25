@@ -194,6 +194,12 @@ test = true
 harness = false
 
 [[example]]
+name = "32_qutrit_second_line"
+path = "32_qutrit_second_line.rs"
+test = true
+harness = false
+
+[[example]]
 name = "33_drag_and_custom_readout"
 path = "33_drag_and_custom_readout.rs"
 test = true
