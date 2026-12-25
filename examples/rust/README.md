@@ -50,7 +50,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`cat_storage_mode_displacement`](cat/storage_mode_displacement.rs) | Drive a 30-level storage mode into a coherent state and read out its Poisson photon counts |
 | [`cat_storage_mode_loss`](cat/storage_mode_loss.rs) | Sweep an idle interval and check the photon number, amplitude, and purity of a decaying coherent state |
 | [`cat_photon_number_parity`](cat/photon_number_parity.rs) | Read the parity of cat and coherent states through an ancilla and reverse a storage displacement with a tone phase change |
-| [`35_isa_lowering`](35_isa_lowering.rs) | Lower feedback and repeated play operations through a toy backend |
+| [`isa_lowering_toy_isa`](isa_lowering/toy_isa.rs) | Lower feedback and repeated play operations through a toy backend |
 | [`custom_passes_schedule`](custom_passes/python_pass.rs) | Inspect a compiled schedule for concurrent-drive violations |
 
 The examples check schedules, operator counts, or simulation results against

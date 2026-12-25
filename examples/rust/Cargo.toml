@@ -272,7 +272,7 @@ test = true
 harness = false
 
 [[example]]
-name = "35_isa_lowering"
-path = "35_isa_lowering.rs"
+name = "isa_lowering_toy_isa"
+path = "isa_lowering/toy_isa.rs"
 test = true
 harness = false

@@ -35,7 +35,7 @@ All the code on this page is also one Python script,
 
    Run the Rust version from the repository with
    ``cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples
-   --example 35_isa_lowering``. Its lowering pass is in
+   --example isa_lowering_toy_isa``. Its lowering pass is in
    :example:`rust/src/toy_isa.rs`.
 
 A toy instruction set
