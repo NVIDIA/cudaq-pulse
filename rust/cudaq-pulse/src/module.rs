@@ -11,12 +11,14 @@ use cudaq_pulse_sys as sys;
 use crate::{Error, Target, check_abi};
 
 mod control;
+mod detail;
 mod limits;
 mod load;
 mod schedule;
 mod timing;
 
 pub(crate) use control::ControlAttributes;
+pub use detail::{Acquisition, Detail, DetailLine, Pulse, PulseKind};
 pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, ReadOptions};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};

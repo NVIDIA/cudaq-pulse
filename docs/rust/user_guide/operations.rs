@@ -10,19 +10,19 @@ use cudaq_pulse::{
 use serde_json::json;
 
 // [docs:probe]
-fn measure(chip: &Target, threshold: f64) -> BuildResult<Kernel<'_>> {
+fn measure(chip: &Target) -> BuildResult<Kernel<'_>> {
     Kernel::new("measure", chip, |kernel| {
         let qudit = kernel.qudit(0)?;
         let mut readout = kernel.readout_line(&qudit)?;
         let envelope = kernel.square(400, 0.05)?;
         let probe = kernel.probe(&mut readout, envelope)?;
         let weights = kernel.square_complex(320, 1.0, 0.0)?;
-        kernel.acquire(
-            probe,
-            weights,
-            64,
-            &[[0.0, 0.0, threshold], [1.0, 0.0, 0.0]],
-        )?;
+        let threshold = Param::<f64>::new(0, "threshold");
+        let levels = [
+            [0.0.into(), 0.0.into(), threshold.expr()],
+            [1.0.into(), 0.0.into(), 0.0.into()],
+        ];
+        kernel.acquire_with_level_expressions(probe, weights, 64, &levels)?;
         Ok(())
     })
 }
@@ -114,7 +114,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let chip = Target::from_json(include_str!("../targets/transmon_surface17.json"))?;
     let options = CompileOptions::default();
     docs_snippets::region("probe"); // docs:hide
-    let _ = compile(&measure(&chip, 0.2)?, &options)?.lower(&[])?;
+    let probe = compile(&measure(&chip)?, &options)?.lower(&[Argument::Float(0.2)])?;
+    let detail = probe.detail()?;
+    let window = &detail.acquisitions[0];
+    assert_eq!(window.window_start_cycles, Some(64));
+    assert_eq!(window.window_cycles, Some(320));
+    assert_eq!(window.levels[0], [0.0, 0.0, 0.2]);
     docs_snippets::region("detune"); // docs:hide
     let pair = Target::from_json(include_str!("../targets/operations_detune.json"))?;
     let _ = compile(&detune(&pair, 60)?, &options)?.lower(&[Argument::Float(0.31)])?;

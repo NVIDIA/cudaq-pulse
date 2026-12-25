@@ -393,10 +393,38 @@ impl KernelBuilder<'_> {
         offset: impl Into<Duration>,
         levels: &[[f64; 3]],
     ) -> BuildResult<Measurement> {
+        if levels.iter().flatten().any(|level| !level.is_finite()) {
+            return Err(BuildError::InvalidInput(
+                "acquisition needs finite discrimination levels",
+            ));
+        }
+        self.acquire_levels(probe, weights, offset.into(), levels)
+    }
+
+    /// Acquire with discriminator coefficients that may use kernel parameters.
+    #[track_caller]
+    pub fn acquire_with_level_expressions(
+        &mut self,
+        probe: Probe,
+        weights: Waveform,
+        offset: impl Into<Duration>,
+        levels: &[[Expr; 3]],
+    ) -> BuildResult<Measurement> {
+        self.acquire_levels(probe, weights, offset.into(), levels)
+    }
+
+    #[track_caller]
+    fn acquire_levels(
+        &mut self,
+        probe: Probe,
+        weights: Waveform,
+        offset: Duration,
+        levels: &[[impl Clone + Into<Expr>; 3]],
+    ) -> BuildResult<Measurement> {
         let probe = self.value_id(probe.0)?;
         let weights = self.value_id(weights.value)?;
-        let offset = self.duration(offset.into(), 0)?;
-        if levels.len() < 2 || levels.iter().flatten().any(|value| !value.is_finite()) {
+        let offset = self.duration(offset, 0)?;
+        if levels.len() < 2 {
             return Err(BuildError::InvalidInput(
                 "acquisition needs finite discrimination levels",
             ));
@@ -409,7 +437,7 @@ impl KernelBuilder<'_> {
         };
         let mut payload = vec![result, probe, weights, offset, word(levels.len())?];
         for value in levels.iter().flatten() {
-            payload.push(self.numeric(&(*value).into(), NumericType::F64)?);
+            payload.push(self.numeric(&value.clone().into(), NumericType::F64)?);
         }
         self.op(packed::write_acquire, &payload, 0)?;
         Ok(Measurement(self.value(result)))

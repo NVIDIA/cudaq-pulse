@@ -180,6 +180,12 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`33_drag_and_custom_readout.py <33_drag_and_custom_readout.py>`
 
+   .. grid-item-card:: ``33_drag_and_custom_readout.rs``
+
+      Build a DRAG x90 from a raised cosine and its derivative. Verify its I and Q samples and read the probe, acquisition window, and threshold from the scheduled program.
+
+      :example:`Rust source <rust/33_drag_and_custom_readout.rs>`
+
    .. grid-item-card:: ``transmon/transmon_surface17_multiplexed_readout.py``
 
       One readout feedline shared by the four X-check ancillas: the tones it plays at once, and each readout's tone slot in the controller export

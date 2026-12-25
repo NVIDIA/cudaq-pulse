@@ -150,3 +150,9 @@ name = "22_runtime_qudits"
 path = "22_runtime_qudits.rs"
 test = true
 harness = false
+
+[[example]]
+name = "33_drag_and_custom_readout"
+path = "33_drag_and_custom_readout.rs"
+test = true
+harness = false

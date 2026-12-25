@@ -224,6 +224,7 @@ pub struct Scheduled {
     metrics: CompileMetrics,
     schedule_policy: &'static str,
     clock_ghz: f64,
+    detectors: Option<Arc<BTreeMap<i64, i64>>>,
 }
 
 impl Scheduled {
@@ -245,6 +246,18 @@ impl Scheduled {
 
     pub fn events(&self, inline_limit: i64) -> Result<EventTable, Error> {
         self.module.events(inline_limit)
+    }
+
+    /// Read the scheduled pulses, envelope trees and acquisition windows.
+    pub fn detail(&self) -> Result<crate::Detail, Error> {
+        let mut detail = self.module.detail()?;
+        if let Some(detectors) = &self.detectors {
+            for acquisition in &mut detail.acquisitions {
+                let probe = &detail.pulses[acquisition.probe];
+                acquisition.detector = probe.qudit.and_then(|qudit| detectors.get(&qudit).copied());
+            }
+        }
+        Ok(detail)
     }
 
     pub fn serialize(&self) -> Result<Vec<u8>, Error> {
@@ -433,6 +446,7 @@ pub struct CompiledKernel {
     source: Arc<Module>,
     schedule: ScheduleOptions<'static>,
     clock_ghz: f64,
+    detectors: Option<Arc<BTreeMap<i64, i64>>>,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
     runtime_qudits: Option<RuntimeQudits>,
@@ -526,6 +540,7 @@ pub fn compile(
         source: Arc::new(module),
         schedule,
         clock_ghz: kernel.target.clock_ghz(),
+        detectors: kernel.target.single_controller_detectors().map(Arc::new),
         passes,
         parameters: kernel.parameters().to_vec(),
         runtime_qudits,
@@ -613,6 +628,7 @@ impl CompiledKernel {
                 metrics: self.metrics,
                 schedule_policy: self.schedule.policy,
                 clock_ghz: self.clock_ghz,
+                detectors: self.detectors.clone(),
             });
         }
 
@@ -674,6 +690,7 @@ impl CompiledKernel {
             metrics: self.metrics,
             schedule_policy: self.schedule.policy,
             clock_ghz: self.clock_ghz,
+            detectors: self.detectors.clone(),
         })
     }
 }

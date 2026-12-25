@@ -103,8 +103,18 @@ Scheduling Operations
    .. rust-code:: user_guide/operations.rs
       :region: probe
 
-   A backend reads the probe and its windows from
-   ``ScheduledKernel.detail()`` (:doc:`backend_program`).
+   .. lang-only:: python
+
+      A backend reads the probe and its windows from
+      ``ScheduledKernel.detail()`` (:doc:`backend_program`).
+
+   .. lang-only:: rust
+
+      Read the scheduled probe and its windows with ``Scheduled::detail``.
+      Each acquisition names the probe in ``Detail::pulses`` and the
+      integration weights by waveform index. Use ``Detail::waveform``
+      to get the envelope or the weights for sampling. A single-controller
+      target supplies the detector assignment for its acquired qudit.
 
 .. function:: wait(line, duration, bounds=None)
 

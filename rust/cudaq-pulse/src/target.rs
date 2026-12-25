@@ -201,6 +201,21 @@ impl Target {
         &self.document["control_system"]
     }
 
+    pub(crate) fn single_controller_detectors(&self) -> Option<BTreeMap<i64, i64>> {
+        let [controller] = self.export_control_system()["controllers"]
+            .as_array()?
+            .as_slice()
+        else {
+            return None;
+        };
+        let assignments = controller["limits"]["detectors"].as_object()?;
+        let detectors: BTreeMap<_, _> = assignments
+            .iter()
+            .filter_map(|(qudit, detector)| Some((qudit.parse().ok()?, detector.as_i64()?)))
+            .collect();
+        (!detectors.is_empty()).then_some(detectors)
+    }
+
     /// Read a target from a JSON file.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, TargetError> {
         let bytes = fs::read(path).map_err(TargetError::Io)?;

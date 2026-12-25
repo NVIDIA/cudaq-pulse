@@ -28,6 +28,7 @@ pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
 
 mod module;
 
+pub use module::{Acquisition, Detail, DetailLine, Pulse, PulseKind};
 pub use module::{
     BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,
     LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, Module, NativeError,
