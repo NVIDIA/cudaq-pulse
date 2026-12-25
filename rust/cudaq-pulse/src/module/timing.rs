@@ -32,6 +32,34 @@ impl Timing {
             .max()
             .unwrap_or(0)
     }
+
+    pub(crate) fn latest_end_cycles(&self, scheduled: i64) -> Result<Option<i64>, Error> {
+        let mut ends: Vec<_> = self
+            .lines
+            .iter()
+            .map(|line| line.end_cycles.unwrap_or(-1))
+            .collect();
+        for point in &self.breaks {
+            let Some(maximum) = point.max_duration_cycles else {
+                return Ok(None);
+            };
+            let delay = maximum
+                .checked_sub(point.min_duration_cycles)
+                .and_then(|shift| shift.checked_mul(point.trips))
+                .filter(|&shift| shift >= 0)
+                .ok_or_else(|| invalid(TIMING, "invalid cumulative timing shift"))?;
+            for &line in &point.moved_lines {
+                let end = usize::try_from(line)
+                    .ok()
+                    .and_then(|index| ends.get_mut(index))
+                    .ok_or_else(|| invalid(TIMING, "shifted line is outside the timing table"))?;
+                *end = end
+                    .checked_add(delay)
+                    .ok_or_else(|| invalid(TIMING, "latest end overflows"))?;
+            }
+        }
+        Ok(Some(ends.into_iter().max().unwrap_or(0).max(scheduled)))
+    }
 }
 
 /// One control line in the native event-table order.
@@ -124,6 +152,14 @@ fn indices(values: &[i64], range: sys::cqp_walk_range) -> Result<Vec<i64>, Error
 }
 
 impl Module {
+    /// Return the latest scheduled end across all paths, in program cycles.
+    pub fn duration_cycles(&self) -> Result<i64, Error> {
+        let mut cycles = -1;
+        // SAFETY: self owns the module and cycles is a writable output.
+        check_status(unsafe { sys::cqp_module_duration_cycles(self.raw.as_ptr(), &mut cycles) })?;
+        nonnegative(cycles).ok_or_else(|| invalid("read program duration", "negative cycle count"))
+    }
+
     /// Copy the native timing table, including retained loops and timing breaks.
     pub fn timing(&self) -> Result<Timing, Error> {
         // SAFETY: All members of the C record are integer values or nullable

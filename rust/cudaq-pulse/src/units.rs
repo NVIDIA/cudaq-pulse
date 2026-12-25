@@ -98,6 +98,14 @@ impl Time {
         Self::from_exact(decimal_ratio(nanoseconds)?)
     }
 
+    /// Convert compiled cycle counts with the clock's exact binary ratio.
+    pub(crate) fn from_program_cycles(cycles: i64, clock_ghz: f64) -> Result<Self, UnitError> {
+        let clock = BigRational::from_float(clock_ghz)
+            .filter(|clock| clock.numer() > &BigInt::ZERO)
+            .ok_or(UnitError::InvalidClock)?;
+        Self::from_exact(BigRational::from_integer(cycles.into()) / clock)
+    }
+
     /// Construct a time from an exact ratio of nanoseconds.
     pub fn from_ratio(numerator: BigInt, denominator: BigInt) -> Result<Self, UnitError> {
         if denominator.is_zero() {

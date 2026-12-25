@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, ClassicalAnswer, ClassicalFunction, ClassicalType, CompileError, CompileOptions,
-    Definition, DefinitionLines, EventKind, IrLevel, Kernel, NS, Param, Target, compile,
+    Argument, BuildInputs, ClassicalAnswer, ClassicalFunction, ClassicalType, CompileError,
+    CompileOptions, Definition, DefinitionLines, EventKind, IrLevel, Kernel, KernelBuilder, Module,
+    NS, Param, ScheduleOptions, SiteMove, Target, Time, compile,
 };
 
 const TARGET: &str = include_str!("../../../tests/parity/targets/transmon_surface17.json");
@@ -43,6 +44,7 @@ fn compile_and_lower_reuses_a_concrete_schedule() {
         other.mlir(IrLevel::Pulse).unwrap()
     );
     assert_eq!(first.events(10).unwrap(), other.events(10).unwrap());
+    assert_eq!(first.duration().unwrap(), Time::from(40));
     let events = first.events(10).unwrap();
     assert_eq!(events.root_events().len(), 1);
     assert!(matches!(&events.root_events()[0].kind, EventKind::Timed {
@@ -106,6 +108,7 @@ fn timing_preserves_loop_periods_and_the_initial_segment() {
     let timing = scheduled.timing().unwrap();
     assert!(timing.exact());
     assert_eq!(timing.scheduled_line_end_cycles(), 99_940);
+    assert_eq!(scheduled.duration_cycles().unwrap(), 99_940);
     assert_eq!(timing.lines.len(), 1);
     assert_eq!(timing.lines[0].qudit, Some(0));
     let [rounds] = timing.loops.as_slice() else {
@@ -131,6 +134,40 @@ fn timing_preserves_loop_periods_and_the_initial_segment() {
     assert_eq!(segments[0].opened_by, "start");
     assert_eq!(segments[0].max_shift_cycles, Some(0));
     assert_eq!(segments[0].previous, None);
+}
+
+#[test]
+fn duration_includes_rolled_motion_and_trailing_move_line_waits() {
+    let mut kernel = KernelBuilder::new(1.0).unwrap();
+    let qudit = kernel.qudit(0).unwrap();
+    let mut line = kernel.move_line(0).unwrap();
+    kernel
+        .repeat(0, 1000, 1, |kernel| {
+            kernel.move_qudits(
+                &mut line,
+                &[SiteMove {
+                    qudit,
+                    source: Some(0),
+                    destination: 1,
+                }],
+                100,
+            )?;
+            kernel.move_qudits(
+                &mut line,
+                &[SiteMove {
+                    qudit,
+                    source: Some(1),
+                    destination: 0,
+                }],
+                100,
+            )
+        })
+        .unwrap();
+    kernel.wait(&mut line, 40).unwrap();
+    let module =
+        Module::from_packed(kernel.words().unwrap(), &BuildInputs::new(1.0, 1, &[5.0e9])).unwrap();
+    module.schedule(&ScheduleOptions::default()).unwrap();
+    assert_eq!(module.duration_cycles().unwrap(), 200_040);
 }
 
 #[test]
@@ -178,4 +215,8 @@ fn timing_segments_accumulate_bounded_wait_shifts() {
     assert_eq!(segments[2].previous, Some(1));
     assert_eq!(segments[2].max_shift_cycles, Some(162));
     assert_eq!(segments[2].start_cycles - segments[1].start_cycles, 50);
+    assert_eq!(
+        scheduled.latest_end_cycles().unwrap(),
+        Some(scheduled.duration_cycles().unwrap() + 162),
+    );
 }

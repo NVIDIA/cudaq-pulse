@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     BuildInputs, Error, EventTable, IrLevel, Kernel, Module, NumericType, PackedParameter,
-    ParameterInfo, ScheduleOptions,
+    ParameterInfo, ScheduleOptions, Time,
 };
 
 /// The native scheduling policy used to place the program's operations.
@@ -177,6 +177,7 @@ pub struct Scheduled {
     module: Arc<Module>,
     metrics: CompileMetrics,
     schedule_policy: &'static str,
+    clock_ghz: f64,
 }
 
 impl Scheduled {
@@ -198,9 +199,28 @@ impl Scheduled {
         self.module.serialize()
     }
 
+    /// Read the latest scheduled end across both arms of every branch.
+    pub fn duration_cycles(&self) -> Result<i64, Error> {
+        self.module.duration_cycles()
+    }
+
+    /// Convert the scheduled duration exactly from the program clock.
+    pub fn duration(&self) -> Result<Time, Error> {
+        let cycles = self.duration_cycles()?;
+        Time::from_program_cycles(cycles, self.clock_ghz).map_err(|_| Error::InvalidNativeOutput {
+            operation: "read program duration",
+            reason: "duration cannot be represented as a finite time",
+        })
+    }
+
     /// Read timing information for the concrete program.
     pub fn timing(&self) -> Result<crate::Timing, Error> {
         self.module.timing()
+    }
+
+    /// Return the longest run time in cycles, or `None` for an unbounded wait.
+    pub fn latest_end_cycles(&self) -> Result<Option<i64>, Error> {
+        self.timing()?.latest_end_cycles(self.duration_cycles()?)
     }
 
     /// Read the schedule segments opened by variable and blocking waits.
@@ -226,6 +246,7 @@ impl Scheduled {
 pub struct CompiledKernel {
     source: Arc<Module>,
     schedule: ScheduleOptions<'static>,
+    clock_ghz: f64,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
     metrics: CompileMetrics,
@@ -310,6 +331,7 @@ pub fn compile(
     Ok(CompiledKernel {
         source: Arc::new(module),
         schedule,
+        clock_ghz: kernel.target.clock_ghz(),
         passes,
         parameters: kernel.parameters().to_vec(),
         metrics,
@@ -345,6 +367,7 @@ impl CompiledKernel {
                 module: Arc::clone(&self.source),
                 metrics: self.metrics,
                 schedule_policy: self.schedule.policy,
+                clock_ghz: self.clock_ghz,
             });
         }
 
@@ -392,6 +415,7 @@ impl CompiledKernel {
             module,
             metrics: self.metrics,
             schedule_policy: self.schedule.policy,
+            clock_ghz: self.clock_ghz,
         })
     }
 }
