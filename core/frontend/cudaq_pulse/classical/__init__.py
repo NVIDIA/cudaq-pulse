@@ -836,7 +836,7 @@ class ClassicalFunction[**P, R]:
             message = f"{name}: {label} must be a finite number >= 0, got {value!r}"
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise InvalidTypeError(message)
-            if not (math.isfinite(value) and value >= 0):
+            if not (math.isfinite(value) and float(value) >= 0):
                 raise InvalidValueError(message)
         if not min_latency_ns <= nominal <= max_latency_ns:
             raise InvalidValueError(
