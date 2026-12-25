@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "Module.h"
+#include "Contexts.h"
 #include "ControlSystemAttributes.h"
 #include "ControllerDetail.h"
 #include "Diagnostics.h"
@@ -461,10 +462,16 @@ specializeModuleArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
   if (mlir::failed(
           main.eraseArguments(llvm::BitVector(entry.getNumArguments(), true))))
     throw std::runtime_error("specialize: could not remove bound arguments");
-  mlir::PassManager canonicalizer(module.getContext());
-  canonicalizer.addPass(mlir::createCanonicalizerPass());
-  runPipelineVerifyingOnce(canonicalizer, *copy,
+  auto *context = module.getContext();
+  auto canonicalizer = ContextStore::takeSpecializationCanonicalizer(context);
+  if (!canonicalizer) {
+    canonicalizer = std::make_unique<mlir::PassManager>(context);
+    canonicalizer->addPass(mlir::createCanonicalizerPass());
+  }
+  runPipelineVerifyingOnce(*canonicalizer, *copy,
                            "specialize: canonicalization failed", verify);
+  ContextStore::keepSpecializationCanonicalizer(context,
+                                                std::move(canonicalizer));
   return copy;
 }
 
