@@ -47,7 +47,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   the tone it plays at, a line's second tone included, and with any change
   made after the loop. A loop kept this way needs no `"runtime_phase"`: the
   controller's phase register carries each round's change, while
-  `loop_exit="run_out"` still needs it. `schedule="rcp"` and
+  `loop_exit="run_out"` still needs it. Under `schedule="alap"` (the
+  default), what follows the last such loop is placed as late as the
+  rounds written out place it, for every way out, and loops left this way
+  back to back are placed alap too. `schedule="rcp"` and
   `schedule="alap_rcp"`, and a loop left this way inside another loop that
   stays a loop, are refused at the `break` with a `CompilationError`
   (code `"unsupported_construct"`).

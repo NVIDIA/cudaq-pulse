@@ -2331,20 +2331,22 @@ static mlir::LogicalResult checkLeaves(mlir::func::FuncOp function,
 }
 
 /// Whether alap places `function`, which holds a loop left at run time:
-/// one such loop, directly in its block, followed only by ops without
-/// regions, which keep their places after the leave point.
+/// such loops directly in its block, after the first of them only other
+/// such loops and ops without regions.
 static bool alapAroundLeaves(mlir::func::FuncOp function) {
   if (function.getBody().getBlocks().size() != 1)
     return false;
   int loops = 0;
   for (mlir::Operation &op : function.getBody().front()) {
-    if (loops > 0 && op.getNumRegions() != 0)
-      return false;
+    bool left = false;
     if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op))
       if (pulse::LeaveIfOp leave = leaveOf(loop); leave && !runsOut(leave))
-        ++loops;
+        left = true;
+    if (loops > 0 && op.getNumRegions() != 0 && !left)
+      return false;
+    loops += left;
   }
-  return loops == 1;
+  return loops > 0;
 }
 
 class RecentStates {
@@ -2480,24 +2482,54 @@ public:
     noteForwardCovers();
   }
 
-  /// backwardBlock() of the function's block, which holds a loop left at
-  /// run time (alap around such a loop): what follows the loop keeps its
-  /// forward start, tied to where the loop is left in its first round; the
+  /// backwardBlock() of the function's block, which holds loops left at run
+  /// time (alap around such loops): what follows the last of them is placed
+  /// as late as it can end by its own latest end, as placed forward where
+  /// the loops are left in their first rounds (as the rounds written out
+  /// place it before their end, whichever rounds leave the loops); each
   /// loop's last round ends where it ended forward, and the ops of its
-  /// rounds and those before it are placed as late as that allows.
+  /// rounds and those before it are placed as late as that allows. On
+  /// timelines that end apart (isolated), what follows the last loop keeps
+  /// its forward start.
   [[gnu::cold, gnu::noinline]] mlir::LogicalResult
   backwardAfterLeaves(mlir::Block &block) {
+    // The latest end of what follows the loop, forward.
+    int64_t tailEnd = -1;
+    bool past = false;
+    for (mlir::Operation &op : block.without_terminator()) {
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op))
+        if (pulse::LeaveIfOp leave = leaveOf(loop); leave && !runsOut(leave)) {
+          // What follows the last such loop.
+          past = true;
+          tailEnd = -1;
+        }
+      if (past && op.getNumRegions() == 0 && isTimedOp(&op) &&
+          forwardStarts.contains(&op))
+        tailEnd = std::max(tailEnd, forwardStartOf(&op) + durationOf(&op));
+    }
+    bool alapTail = tailEnd >= 0 && !isolated();
+    int64_t whole = makespan;
+    if (alapTail)
+      makespan = tailEnd;
     bool after = true;
     for (mlir::Operation &op : llvm::reverse(block.without_terminator())) {
+      // Each such loop ends where it ended forward, where it is left in its
+      // first round; what is between two of them is placed as late as the
+      // later one allows.
+      if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op))
+        if (pulse::LeaveIfOp leave = leaveOf(loop); leave && !runsOut(leave)) {
+          after = false;
+          makespan = whole;
+          for (mlir::Value result : loop.getResults())
+            if (auto it = leftLoopEnds.find(result); it != leftLoopEnds.end())
+              lateAt[result] = it->second;
+        }
       if (after) {
-        if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op))
-          if (pulse::LeaveIfOp leave = leaveOf(loop);
-              leave && !runsOut(leave)) {
-            after = false;
-            for (mlir::Value result : loop.getResults())
-              if (auto it = leftLoopEnds.find(result); it != leftLoopEnds.end())
-                lateAt[result] = it->second;
-          }
+        if (alapTail) {
+          if (mlir::failed(backwardOp(&op)))
+            return mlir::failure();
+          continue;
+        }
         if (after && op.getNumRegions() == 0 && forwardStarts.contains(&op)) {
           int64_t start = forwardStartOf(&op);
           pinned.insert(&op);
@@ -19284,10 +19316,12 @@ static mlir::LogicalResult schedule(mlir::func::FuncOp function,
   if (!withCalls && mlir::failed(pulse::refuseCalls(function))) [[unlikely]]
     return mlir::failure();
   // A loop that is left at run time is placed where the passes place one.
-  // Under alap, its rounds and what comes before it are placed as late as
-  // its last round allows, and what follows it keeps its place after the
-  // leave point (backwardAfterLeaves); where what follows is not a list of
-  // plain ops, the function is placed as soon as possible.
+  // Under alap, what follows the last such loop is placed as late as it
+  // can end by its own latest end, tied to the leave point; each loop ends
+  // where it ended forward, and what comes before it is placed as late as
+  // that allows (backwardAfterLeaves). Where what follows the first is not
+  // a list of plain ops and such loops, the function is placed as soon as
+  // possible.
   if (pulse::leaveIfVerified()) [[unlikely]] {
     bool kept = false;
     if (mlir::failed(checkLeaves(function, resources, withCalls, kept)))
