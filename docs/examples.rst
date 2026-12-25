@@ -294,7 +294,14 @@ For people who tune up and characterize qubits. Run first:
 
       Following a drifting qudit: a background process recompiles when the quantum system fingerprint changes, and the host swaps programs in between batches
 
-      Source: :example:`26_drift_following.py <26_drift_following.py>`
+      Source: :example:`Python <26_drift_following.py>`,
+      :example:`Rust <rust/26_drift_following.rs>`
+
+      .. lang-only:: rust
+
+         The Rust worker sends compiled bytecode to the host over a channel.
+         The example applies each completed calibration at the next batch
+         boundary and checks that history against a Python replay.
 
    .. grid-item-card:: ``transmon/transmon_surface17_flux_cz.py``
 
@@ -302,9 +309,10 @@ For people who tune up and characterize qubits. Run first:
 
       Source: :example:`transmon/transmon_surface17_flux_cz.py <transmon/transmon_surface17_flux_cz.py>`
 
-Examples 24 to 26 send compiled programs between processes, which works
-because programs pickle; their worker processes use the ``spawn`` start
-method.
+.. lang-only:: python
+
+   Examples 24 to 26 send pickled programs between processes started with
+   ``spawn``.
 
 Run feedback and error correction
 ---------------------------------

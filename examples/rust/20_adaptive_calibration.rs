@@ -20,7 +20,7 @@ use cudaq_pulse::{
     system::drift::{OrnsteinUhlenbeck, QuditParameter, Telegraph},
     wire::Value as WireValue,
 };
-use cudaq_pulse_examples::{ExampleResult, transmon_target};
+use cudaq_pulse_examples::{ExampleResult, shot_rng::Pcg64, transmon_target};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -88,20 +88,6 @@ struct Seed {
     state: String,
     increment: String,
     first_draws: [f64; 4],
-}
-
-#[derive(Clone, Copy)]
-struct Shots(u128, u128);
-
-impl Shots {
-    fn draw(&mut self) -> f64 {
-        // PCG XSL-RR 128/64, starting from the seeded state recorded by Python.
-        const MULTIPLIER: u128 = 47_026_247_687_942_121_848_144_207_491_837_523_525;
-        self.0 = self.0.wrapping_mul(MULTIPLIER).wrapping_add(self.1);
-        let word = (self.0 >> 64) as u64 ^ self.0 as u64;
-        let rotation = (self.0 >> 122) as u32;
-        (word.rotate_right(rotation) >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0)
-    }
 }
 
 fn scalar(value: &WireValue) -> Result<f64, Error> {
@@ -284,7 +270,7 @@ fn track_drift(reference: &Reference) -> ExampleResult {
         100e3,
         S.checked_scale(5.0)?,
     )?;
-    let mut shots = Shots(
+    let mut shots = Pcg64::from_state(
         reference.shot_rng.state.parse()?,
         reference.shot_rng.increment.parse()?,
     );

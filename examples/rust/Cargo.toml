@@ -212,6 +212,12 @@ test = true
 harness = false
 
 [[example]]
+name = "26_drift_following"
+path = "26_drift_following.rs"
+test = true
+harness = false
+
+[[example]]
 name = "28_t_state_injection"
 path = "28_t_state_injection.rs"
 test = true
