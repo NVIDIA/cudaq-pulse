@@ -40,6 +40,14 @@ The page builds on :doc:`../../../tutorials/measure_and_react` and :doc:`classic
 All the code on this page is also one Python script,
 :download:`t_state_injection.py <../../../tutorials/scripts/t_state_injection.py>`.
 
+.. lang-only:: rust
+
+   Run the Rust snippets from the repository root:
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets --example tutorials--t_state_injection
+
 Why T states
 ------------
 
@@ -87,10 +95,17 @@ This tutorial uses D5, the middle data qubit of the 17-qubit model:
    t_gate = qubit.get_calibration(pulse.gates.T)
    print(t_gate)
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: t_gate
+
 .. code-block:: text
    :class: output
 
    VirtualZ(phase_rad=0.7853981633974483)
+
+.. rust-output::
+
+   VirtualZ { phase_rad: 0.7853981633974483 }
 
 Preparing ``|T>`` takes a π/2 pulse about Y, which turns the ground state
 into ``|+>``, and then the T gate. List what the schedule plays:
@@ -113,6 +128,9 @@ into ``|+>``, and then the T gate. List what the schedule plays:
        start = event.start_cycles
        length = event.duration_cycles
        print(f"{event.kind:8} {start:>6} {length:>6}")
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: prepare_t
 
 .. code-block:: text
    :class: output
@@ -160,10 +178,17 @@ from ``|0>`` in the three levels simulated per transmon:
    same = np.allclose(with_t.density_matrix, without_t.density_matrix)
    print("same state with and without T:", same)
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: frame
+
 .. code-block:: text
    :class: output
 
    same state with and without T: True
+
+.. rust-output::
+
+   same state with and without T: true
 
 .. themed-figure:: ../../../tutorials/figures/t_reference.svg
    :alt: The Bloch vectors of with_t and without_t seen from above the pole, in two references. In D5's own reference, where the simulator reports them, both point along plus x, x 1.00: one state. Against the drive's tone, which the T gate advanced by pi/4, with_t points 45 degrees from plus x, at x 0.71 and y 0.71, the vector the tomography measures; without_t still points along plus x.
@@ -215,6 +240,9 @@ After the state, one pulse picks the axis:
        sync(drive_line, readout_line)
        readout(readout_line, measurement)
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: tomography
+
 .. pulse-visual:: ../../../tutorials/figures/t_state_injection.json
    :scene: tomography_axes
    :alt: One pulse picks the axis. X axis: −Y90 turns +X onto Z. The readout gives ⟨X⟩ = 0.71. Y axis: X90 turns +Y onto Z. The readout gives ⟨Y⟩ = 0.71. Z axis: no pulse. The T gate shows as a +π/4 phase shift of the tone. The readout gives ⟨Z⟩ = 0.01.
@@ -256,6 +284,9 @@ make the Bloch vector, and its overlap with ``|T>``'s gives the fidelity:
        unit = bloch / length
        return (1 + float(unit @ T_BLOCH)) / 2
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: bloch
+
 A branch lists a level for each readout of the program, and -1 for a
 readout its shot didn't reach. This kernel has one readout; the kernels
 further down have readouts in the arms of an ``if``.
@@ -286,12 +317,21 @@ all three axes from ``|0>``, both ways:
        measured = measured_fidelity(mode, initial_state=ground)
        print(f"{mode:7}  {1 - measured:.1e}")
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: ground
+
 .. code-block:: text
    :class: output
 
    readout  infidelity
    ideal    2.4e-05
    model    1.5e-03
+
+.. rust-output::
+
+   readout  infidelity
+   ideal    2.4e-5
+   model    1.5e-3
 
 What to notice:
 
@@ -327,6 +367,9 @@ Leave out ``initial_state`` and the simulation starts there:
    for mode in ("ideal", "model"):
        print(f"{mode:7}  {1 - measured_fidelity(mode):.1e}")
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: thermal
+
 .. code-block:: text
    :class: output
 
@@ -334,6 +377,13 @@ Leave out ``initial_state`` and the simulation starts there:
    readout  infidelity
    ideal    2.6e-02
    model    2.9e-02
+
+.. rust-output::
+
+   excited at the start: 0.027
+   readout  infidelity
+   ideal    2.6e-2
+   model    2.9e-2
 
 .. themed-figure:: ../../../tutorials/figures/thermal_start.svg
    :alt: The levels D5 starts in, as the first readout of the heralded kernel reads them: level 0, 97.2%; level 1, 2.7%; level 2, 7.5e-4. Everything not in level 0 is the error a herald removes.
@@ -369,6 +419,14 @@ few nanoseconds of fixed and feedback cost:
    links = {"controller": controller_link}
    control_system = pulse.ControlSystem(links=links)
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: controller_link
+
+.. lang-only:: rust
+
+   The exported compile target carries the controller link's latency and
+   capacity. The Rust declaration supplies the service's wire signature.
+
 The herald itself is one comparison, with a budget of tens of nanoseconds.
 The code from here on comes from :example:`28_t_state_injection.py`:
 
@@ -376,6 +434,9 @@ The code from here on comes from :example:`28_t_state_injection.py`:
    :language: python
    :start-after: # [start herald]
    :end-before: # [end herald]
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: herald
 
 .. _t-state-repeat-until-success:
 
@@ -391,6 +452,9 @@ does, and the shot is done. If it is no, a π pulse returns the qubit to
    :language: python
    :start-after: # [start repeat until success]
    :end-before: # [end repeat until success]
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: repeat
 
 What to notice:
 
@@ -409,6 +473,9 @@ Compile it against the control system with the controller link:
        quantum_system=system,
        control_system=control_system,
    )
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: compile_herald
 
 .. pulse-visual:: ../../../tutorials/figures/t_state_injection.json
    :scene: herald_loop
@@ -435,6 +502,8 @@ branches a test accepts:
 
    def succeeded(branch):
        return branch.answers("herald")[-1]
+
+.. rust-code:: pending
 
 .. pulse-visual:: ../../../tutorials/figures/t_state_injection.json
    :scene: herald_branches
@@ -465,6 +534,8 @@ their share, and how many attempts a shot took on average:
            taken += branch.probability * len(branch.answers("herald"))
        return fidelity(bloch), kept.acceptance, taken
 
+.. rust-code:: pending
+
 Try it with one attempt allowed, then two and three. Through the readout
 model a simulation follows every way a readout can misreport, so stop
 that one at two:
@@ -479,6 +550,8 @@ that one at two:
                f"{mode:7}  {attempts:7}  {share:9.4f}  "
                f"{1 - heralded:10.1e}  {taken:8.3f}"
            )
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -545,6 +618,9 @@ answer is due, here in nanoseconds:
        due_ns = call.due_cycles / system.clock_ghz
        slack = call.slack_cycles
        print(f"{call.function:8}  {sent_ns:9}  {due_ns:8}  {slack:5}")
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: answer_timing
 
 .. code-block:: text
    :class: output

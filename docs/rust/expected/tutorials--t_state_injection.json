@@ -1,0 +1,59 @@
+{
+  "regions": {
+    "answer_timing": {
+      "abridged": false,
+      "gpu": false,
+      "output": "function  sent (ns)  due (ns)  slack\nherald        300.0     352.0      0"
+    },
+    "bloch": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "compile_herald": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "controller_link": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "frame": {
+      "abridged": false,
+      "gpu": false,
+      "output": "same state with and without T: true"
+    },
+    "ground": {
+      "abridged": false,
+      "gpu": false,
+      "output": "readout  infidelity\nideal    2.4e-5\nmodel    1.5e-3"
+    },
+    "herald": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "prepare_t": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind      start length\ndrive         0     80"
+    },
+    "repeat": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "t_gate": {
+      "abridged": false,
+      "gpu": false,
+      "output": "VirtualZ { phase_rad: 0.7853981633974483 }"
+    },
+    "thermal": {
+      "abridged": false,
+      "gpu": false,
+      "output": "excited at the start: 0.027\nreadout  infidelity\nideal    2.6e-2\nmodel    2.9e-2"
+    },
+    "tomography": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "tutorials/t_state_injection.rs"
+}

@@ -148,6 +148,10 @@ name = "tutorials--storage_mode"
 path = "tutorials/storage_mode.rs"
 
 [[example]]
+name = "tutorials--t_state_injection"
+path = "tutorials/t_state_injection.rs"
+
+[[example]]
 name = "user_guide--calibrations"
 path = "user_guide/calibrations.rs"
 
