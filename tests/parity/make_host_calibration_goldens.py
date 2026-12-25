@@ -3,6 +3,7 @@
 """Record the Python host calibration functions for Rust differential tests."""
 
 import json
+import math
 import os
 from pathlib import Path
 
@@ -110,6 +111,40 @@ def payload() -> str:
             for a, b, c, spacing, theta, delta in [
                 (0.9, 0.65, 0.52, 5000.0, 1.57, 0.1),
                 (0.7, 0.55, 0.48, 2000.0, -0.7, 0.25),
+            ]
+        ],
+        "bit_counts": [[bits, cal.count_ones(bits)] for bits in ([], [0], [1], [1, 0, 1, 1])],
+        "decay_estimates": [
+            [p0, p1, p3, spacing, shots, *cal.decay_time(p0, p1, p3, spacing, shots)]
+            for p0, p1, p3, spacing, shots in [
+                (0.95, 0.05 + 0.9 * math.exp(-0.25), 0.05 + 0.9 * math.exp(-0.75), 5000.0, 1000),
+                (0.6, 0.55, 0.51, 20.0, 50),
+                (0.6, 0.6, 0.6, 20.0, 50),
+                (0.6, 0.55, 0.45, 20.0, 50),
+            ]
+        ],
+        "sparse_phases": [
+            [minus, zero, plus, shots, *cal.sparse_phase(minus, zero, plus, shots)]
+            for minus, zero, plus, shots in [
+                (0.1, 0.8, 0.4, 50),
+                (0.7, 0.2, 0.45, 1000),
+                (0.5, 0.5, 0.5, 30),
+            ]
+        ],
+        "pi_train_corrections": [
+            [amplitude, theta, turns, cal.pi_train_amplitude(amplitude, theta, turns)]
+            for amplitude, theta, turns in [
+                (math.pi / 20, -0.2, 21),
+                (0.15, 0.4, 21),
+                (0.1, 0.0, 1),
+            ]
+        ],
+        "ramsey_detunings": [
+            [mean, theta, wait, cal.ramsey_detuning(mean, theta, wait)]
+            for mean, theta, wait in [
+                (0.0, math.pi, 2000.0),
+                (60e3, -0.14, 2000.0),
+                (-20e3, 0.9, 1600.0),
             ]
         ],
     }

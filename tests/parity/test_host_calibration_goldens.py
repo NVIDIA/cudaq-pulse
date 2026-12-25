@@ -19,5 +19,7 @@ def test_host_calibration_oracle_matches_python():
             for value, reference in zip(actual, expected, strict=True):
                 if reference is None or isinstance(reference, bool):
                     assert value is reference, name
+                elif isinstance(reference, list):
+                    assert value == reference, name
                 else:
                     assert value == pytest.approx(reference, rel=1e-12, abs=1e-12), name

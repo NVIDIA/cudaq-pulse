@@ -293,3 +293,79 @@ pub fn binary_search_wait(sigma_hz: f64, coherence_ns: f64) -> f64 {
 pub fn binary_search_phase(mean_hz: f64, wait_ns: f64) -> f64 {
     (FRAC_PI_2 - TAU * mean_hz * wait_ns * 1e-9).rem_euclid(TAU)
 }
+
+/// Count the set bits in a decoded readout field.
+pub fn count_ones(bits: &[u8]) -> usize {
+    bits.iter().map(|&bit| usize::from(bit)).sum()
+}
+
+/// Estimate an exponential decay time from measurements separated by `spacing_ns`
+/// and three times that spacing. Return the estimate, its standard deviation,
+/// and whether the measurements allowed an estimate.
+pub fn decay_time(
+    p0: f64,
+    p1: f64,
+    p3: f64,
+    spacing_ns: f64,
+    shots_count: usize,
+) -> (f64, f64, bool) {
+    let d1 = p1 - p0;
+    let d3 = p3 - p0;
+    if d1 == 0.0 || shots_count == 0 {
+        return (0.0, 0.0, false);
+    }
+    let ratio = d3 / d1;
+    if !(1.0 < ratio && ratio < 3.0 - 1e-9) {
+        return (0.0, 0.0, false);
+    }
+    let root = (ratio - 0.75).sqrt();
+    let x = root - 0.5;
+    let log_x = x.ln();
+    let estimate = -spacing_ns / log_x;
+    let inv = d1.recip();
+    let dc0 = (p3 - p1) * inv * inv;
+    let dc1 = -d3 * inv * inv;
+    let dc3 = inv;
+    let variance =
+        (dc0 * dc0 * p0 * (1.0 - p0) + dc1 * dc1 * p1 * (1.0 - p1) + dc3 * dc3 * p3 * (1.0 - p3))
+            / shots_count as f64;
+    let slope = spacing_ns / (x * log_x * log_x) * 0.5 / root;
+    (estimate, slope.abs() * variance.sqrt(), true)
+}
+
+/// Estimate the phase and its binomial standard deviation from three fringe
+/// measurements offset by minus π/2, zero, and plus π/2.
+pub fn sparse_phase(p_minus: f64, p_zero: f64, p_plus: f64, shots_count: usize) -> (f64, f64) {
+    let y = p_minus - p_plus;
+    let x = 2.0 * p_zero - p_minus - p_plus;
+    let theta = y.atan2(x);
+    let r2 = x * x + y * y;
+    if r2 == 0.0 || shots_count == 0 {
+        return (theta, PI);
+    }
+    let count = shots_count as f64;
+    let v_minus = p_minus * (1.0 - p_minus) / count;
+    let v_zero = p_zero * (1.0 - p_zero) / count;
+    let v_plus = p_plus * (1.0 - p_plus) / count;
+    let from_minus = x + y;
+    let from_plus = y - x;
+    let variance =
+        (from_minus * from_minus * v_minus + from_plus * from_plus * v_plus + 4.0 * y * y * v_zero)
+            / (r2 * r2);
+    (theta, variance.sqrt())
+}
+
+/// Correct a pulse's amplitude from the sparse phase of an odd-π pulse train.
+pub fn pi_train_amplitude(amplitude: f64, theta: f64, turns: usize) -> f64 {
+    let target = turns as f64 * PI;
+    amplitude * target / (target + theta)
+}
+
+/// Convert a sparse phase estimated about `mean_hz` to a Ramsey detuning.
+pub fn ramsey_detuning(mean_hz: f64, theta: f64, wait_ns: f64) -> f64 {
+    let mut error = theta - PI;
+    if error <= -PI {
+        error += TAU;
+    }
+    mean_hz + error / (TAU * wait_ns * 1e-9)
+}

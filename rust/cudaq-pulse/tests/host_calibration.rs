@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 type AdaptiveT1Row = (f64, f64, bool, f64, f64, f64, f64, f64);
 type BinarySearchRow = (f64, f64, i8, f64, f64, f64, f64, f64, f64, f64, f64);
+type DecayEstimateRow = (f64, f64, f64, f64, usize, f64, f64, bool);
 
 #[derive(Deserialize)]
 struct Oracle {
@@ -17,6 +18,11 @@ struct Oracle {
     binary_search: Vec<BinarySearchRow>,
     probabilities: Vec<[f64; 9]>,
     fringes: Vec<[f64; 8]>,
+    bit_counts: Vec<(Vec<u8>, usize)>,
+    decay_estimates: Vec<DecayEstimateRow>,
+    sparse_phases: Vec<(f64, f64, f64, usize, f64, f64)>,
+    pi_train_corrections: Vec<(f64, f64, usize, f64)>,
+    ramsey_detunings: Vec<[f64; 4]>,
 }
 
 fn load() -> Oracle {
@@ -119,6 +125,33 @@ fn optimizer_states_and_steps_match_python() {
     assert!(GoldenSection::from_floats(&[0.0; 6]).is_err());
     assert!(NelderMead::from_floats(&[0.0; 5], 2).is_err());
     assert!(NelderMead::start(&[], 0.5, 1e-6).is_err());
+}
+
+#[test]
+fn controller_protocol_estimators_match_python() {
+    let oracle = load();
+    for (bits, expected) in oracle.bit_counts {
+        assert_eq!(count_ones(&bits), expected);
+    }
+    for (first, second, third, spacing, shots, expected, uncertainty, success) in
+        oracle.decay_estimates
+    {
+        let (actual, sigma, valid) = decay_time(first, second, third, spacing, shots);
+        equal(actual, expected);
+        equal(sigma, uncertainty);
+        assert_eq!(valid, success);
+    }
+    for (minus, zero, plus, shots, expected, uncertainty) in oracle.sparse_phases {
+        let (phase, sigma) = sparse_phase(minus, zero, plus, shots);
+        equal(phase, expected);
+        equal(sigma, uncertainty);
+    }
+    for (amplitude, theta, turns, expected) in oracle.pi_train_corrections {
+        equal(pi_train_amplitude(amplitude, theta, turns), expected);
+    }
+    for [mean, theta, wait, expected] in oracle.ramsey_detunings {
+        equal(ramsey_detuning(mean, theta, wait), expected);
+    }
 }
 
 #[test]
