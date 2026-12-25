@@ -1687,12 +1687,19 @@ def _export(
     split: list[int] | None = [] if system is None or len(system.controllers) == 1 else None
     lines, events, frames, off, problems = _walk(lowered, True, native, True, slots, split=split)
     walked = None if split and split[0] else (lines, events, frames, off, problems)
+    leaves = system is not None and lowered._module.leaves_loops()
+    if leaves:
+        # The checks place what follows a loop left at run time where the
+        # loop runs out, next to its last round, as a check's walk does:
+        # listed for the loop left in its first round, it would be checked
+        # against the rest of that round, which never runs before it.
+        walked = None
     if system is not None:
         if system._one_box:
             assert limits is not None
             _check_at_export(lowered, limits, clocks, walked)
         else:
-            whole = walked or _walk(lowered, True, native, True, None)
+            whole = walked or _walk(lowered, not leaves, native, True, None)
             violations = system._violations(
                 lowered, whole[0], whole[1], clocks, whole[3], whole[4], True, None, None
             )

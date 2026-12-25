@@ -508,7 +508,8 @@ def _nested(prog: DecodedCode, branch: int) -> CompilationError:
         "loop that stays a loop, which the control system cannot leave it in yet",
         code="unsupported_construct",
         fix='compile with loop_exit="run_out" to run the rest of its budget as waits, or '
-        "write the outer loop out (unroll_threshold= at least its rounds)",
+        "move the loop out of the other one: write its code once for each round of the "
+        "other loop instead of looping",
     )
     error.pulse_source = (prog, branch)  # type: ignore[attr-defined]
     return error
