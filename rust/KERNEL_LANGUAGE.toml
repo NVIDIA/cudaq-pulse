@@ -111,9 +111,10 @@ test = "rust/cudaq-pulse/tests/builder.rs::settled_measurement_arms_match_python
 
 [constructs.chosen_numbers]
 python = "Numbers chosen by results; arithmetic per outcome combination; if on them; at most 64 combinations"
-source = "kernels.rst:723-807, kernel/_chosen_numbers.py"
-rust = "Chosen<T> with std::ops traits, .map(f) for \"pure functions such as math.sqrt\", .contains(&[..]); k.if_(chosen.eq(2), ..); limit_exceeded past 64"
-status = "pending"
+source = "kernels.rst:854-900, kernel/_chosen_numbers.py"
+rust = "Chosen<T> with arithmetic operators, map and contains; convert Chosen<bool> to Cond for short-circuit branching; limit_exceeded past 64"
+status = "done"
+test = "rust/cudaq-pulse/tests/builder.rs::chosen_numbers_match_python_packed_words"
 
 [constructs.match_patterns]
 python = "match with literal and | patterns"

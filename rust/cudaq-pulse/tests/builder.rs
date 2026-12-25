@@ -7,10 +7,10 @@ use std::{
 };
 
 use cudaq_pulse::{
-    BlockPolicy, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
-    ClassicalType, Comparison, Cond, CouplingPump, Definition, DefinitionLines, ExitWhen, Expr,
-    Gate, GateCalibration, KernelBuilder, Line, LineRole, LoopExit, NumericType, Param, SiteMove,
-    Target, units::NS,
+    BlockPolicy, BuildError, BuildResult, Chosen, ClassicalAnswer, ClassicalArgument,
+    ClassicalFunction, ClassicalType, Comparison, Cond, CouplingPump, Definition, DefinitionLines,
+    ExitWhen, Expr, Gate, GateCalibration, KernelBuilder, Line, LineRole, LoopExit, NumericType,
+    Param, SiteMove, Target, units::NS,
 };
 use serde_json::Value;
 
@@ -486,6 +486,57 @@ fn selected_numeric_expression_is_emitted_on_first_use() -> BuildResult<()> {
     let x = k.square(20, amplitude)?;
     k.drive(&mut d, x)?;
     check_additional("selected_amplitude", k);
+    Ok(())
+}
+
+#[test]
+fn chosen_numbers_match_python_packed_words() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut d = k.drive_line(&q)?;
+    let mut r = k.readout_line(&q)?;
+    let probe = k.square(40, 0.05)?;
+    let first = k.readout(&mut r, probe)?;
+    let probe = k.square(40, 0.06)?;
+    let second = k.readout(&mut r, probe)?;
+    k.if_(first, |_, _| Ok(()))?;
+    let low = Chosen::select(first, Chosen::value(0.25), Chosen::value(0.125))?;
+    k.if_(second, |_, _| Ok(()))?;
+    let high = Chosen::select(second, Chosen::value(0.5), Chosen::value(0.25))?;
+    let amplitude = (low + high)?.map(|value| value * 0.5);
+    let pulse = k.square(20, amplitude.clone())?;
+    k.drive(&mut d, pulse)?;
+    let condition = Cond::from(&amplitude.contains(&[0.25, 0.3125]));
+    k.if_short_circuit(&condition, |k, reached| {
+        let pulse = k.square(20, if reached { 0.2 } else { 0.4 })?;
+        k.drive(&mut d, pulse)
+    })?;
+    check_additional("chosen_numeric_outcomes", k);
+    Ok(())
+}
+
+#[test]
+fn chosen_numbers_limit_distinct_outcomes() -> BuildResult<()> {
+    let mut k = KernelBuilder::new(2.0)?;
+    let q = k.qudit(0)?;
+    let mut r = k.readout_line(&q)?;
+    let mut value = Chosen::value(0);
+    for offset in 0..6 {
+        let probe = k.square(40, 0.05)?;
+        let measurement = k.readout(&mut r, probe)?;
+        let bit = Chosen::select(measurement, Chosen::value(1 << offset), Chosen::value(0))?;
+        value = (value + bit.clone())?;
+        // Reusing a measurement does not increase the number of possible outcomes.
+        value = (value - bit.clone())?;
+        value = (value + bit)?;
+    }
+    let probe = k.square(40, 0.05)?;
+    let measurement = k.readout(&mut r, probe)?;
+    let bit = Chosen::select(measurement, Chosen::value(64), Chosen::value(0))?;
+    assert_eq!(
+        (value + bit).unwrap_err(),
+        BuildError::LimitExceeded("a chosen value may have at most 64 outcome paths")
+    );
     Ok(())
 }
 

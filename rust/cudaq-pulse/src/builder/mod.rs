@@ -29,6 +29,7 @@
 //! Use a builder region for recorded loops, and use `if_` to branch on a
 //! measurement or a classical answer bit.
 
+mod chosen;
 mod classical;
 mod conditions;
 mod definitions;
@@ -50,6 +51,7 @@ use crate::{
     units::{RoundDirection, Time, UnitError},
 };
 
+pub use chosen::Chosen;
 pub use classical::{
     ClassicalAnswer, ClassicalArgument, ClassicalBit, ClassicalCall, ClassicalFunction,
     ClassicalReply, ClassicalType, Comparison, LatencyMode,

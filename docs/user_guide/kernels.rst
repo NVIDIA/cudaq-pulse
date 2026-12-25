@@ -866,6 +866,13 @@ while the kernel traces:
 .. rust-code:: user_guide/kernels.rs
    :region: measurement_math
 
+.. lang-only:: rust
+
+   Use ``Chosen::map`` to apply a host function to each outcome.
+   Use ``Chosen::contains`` to test the values against a slice.
+   Convert the resulting ``Chosen<bool>`` to ``Cond`` for
+   ``if_short_circuit``.
+
 This compiles to the ifs ``if not s0 and s1:`` gives. A result is not
 tested where the test comes out the same whichever way it went, given the
 results tested before it: ``if lo + hi >= 2:`` is ``if s1:``. No arithmetic runs with the

@@ -5,8 +5,7 @@
 use cudaq_pulse::{Argument, CompileOptions, Kernel, NS, Param, Target, compile};
 // [/docs:imports]
 use cudaq_pulse::{
-    Comparison, Cond, Error, EventKind, ExitWhen, Expr, Gate, Line, LoopExit, NumericType,
-    Scheduled,
+    Chosen, Cond, Error, EventKind, ExitWhen, Expr, Gate, Line, LoopExit, NumericType, Scheduled,
     simulation::{CpuProgramOptions, SimOptions, simulate},
 };
 
@@ -460,12 +459,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let s0 = kernel.readout(&mut readout, probe)?;
         let s1 = kernel.readout(&mut readout, probe)?;
         kernel.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-        let lo = Expr::select(s0, 1_i64, 0_i64);
-        let hi = Expr::select(s1, 2_i64, 0_i64);
-        let condition =
-            kernel.compare_classical(Comparison::Equal, lo + hi, 2, NumericType::I64)?;
+        let lo = Chosen::select(s0, Chosen::value(1), Chosen::value(0))?;
+        let hi = Chosen::select(s1, Chosen::value(2), Chosen::value(0))?;
+        let condition = Cond::from(&(lo + hi)?.eq(2));
         let pulse = kernel.square(40, 0.5)?;
-        kernel.if_(condition, |kernel, play| {
+        kernel.if_short_circuit(&condition, |kernel, play| {
             if play {
                 kernel.drive(&mut drive, pulse)?;
             }

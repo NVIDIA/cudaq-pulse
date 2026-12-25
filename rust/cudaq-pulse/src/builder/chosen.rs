@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{
+    ops::{Add, Div, Mul, Neg, Sub},
+    sync::Arc,
+};
+
+use super::{BuildError, BuildResult, Cond, Condition, Expr};
+
+const MAX_OUTCOMES: usize = 64;
+
+/// A recorded choice between host values. Arithmetic is evaluated separately
+/// for each possible outcome, before the chosen value is read by an operation.
+#[derive(Debug)]
+pub struct Chosen<T> {
+    node: Arc<Choice<T>>,
+    outcomes: usize,
+}
+
+#[derive(Debug)]
+enum Choice<T> {
+    Value(T),
+    Select {
+        condition: Condition,
+        yes: Chosen<T>,
+        no: Chosen<T>,
+    },
+}
+
+impl<T> Clone for Chosen<T> {
+    fn clone(&self) -> Self {
+        Self {
+            node: Arc::clone(&self.node),
+            outcomes: self.outcomes,
+        }
+    }
+}
+
+impl<T> Chosen<T> {
+    /// A value independent of any recorded condition.
+    pub fn value(value: T) -> Self {
+        Self {
+            node: Arc::new(Choice::Value(value)),
+            outcomes: 1,
+        }
+    }
+
+    /// Choose a value on a measurement or a classical answer condition.
+    /// At most 64 outcome paths may determine a chosen value.
+    pub fn select(condition: impl Into<Condition>, yes: Self, no: Self) -> BuildResult<Self> {
+        let condition = condition.into();
+        Self::branch(
+            condition,
+            yes.restrict(condition, true),
+            no.restrict(condition, false),
+        )
+    }
+
+    fn branch(condition: Condition, yes: Self, no: Self) -> BuildResult<Self> {
+        let outcomes = yes.outcomes + no.outcomes;
+        if outcomes > MAX_OUTCOMES {
+            return Err(BuildError::LimitExceeded(
+                "a chosen value may have at most 64 outcome paths",
+            ));
+        }
+        Ok(Self {
+            node: Arc::new(Choice::Select { condition, yes, no }),
+            outcomes,
+        })
+    }
+
+    fn restrict(&self, test: Condition, outcome: bool) -> Self {
+        match self.node.as_ref() {
+            Choice::Value(_) => self.clone(),
+            Choice::Select { condition, yes, no }
+                if condition.value.owner == test.value.owner
+                    && condition.value.id == test.value.id =>
+            {
+                (if outcome { yes } else { no }).restrict(test, outcome)
+            }
+            Choice::Select { condition, yes, no } => {
+                let restricted_yes = yes.restrict(test, outcome);
+                let restricted_no = no.restrict(test, outcome);
+                if Arc::ptr_eq(&yes.node, &restricted_yes.node)
+                    && Arc::ptr_eq(&no.node, &restricted_no.node)
+                {
+                    return self.clone();
+                }
+                Self {
+                    outcomes: restricted_yes.outcomes + restricted_no.outcomes,
+                    node: Arc::new(Choice::Select {
+                        condition: *condition,
+                        yes: restricted_yes,
+                        no: restricted_no,
+                    }),
+                }
+            }
+        }
+    }
+
+    /// Apply a host function to every possible value.
+    pub fn map<U>(&self, function: impl Fn(&T) -> U) -> Chosen<U> {
+        self.map_with(&function)
+    }
+
+    fn map_with<U>(&self, function: &impl Fn(&T) -> U) -> Chosen<U> {
+        let node = match self.node.as_ref() {
+            Choice::Value(value) => Choice::Value(function(value)),
+            Choice::Select { condition, yes, no } => Choice::Select {
+                condition: *condition,
+                yes: yes.map_with(function),
+                no: no.map_with(function),
+            },
+        };
+        Chosen {
+            node: Arc::new(node),
+            outcomes: self.outcomes,
+        }
+    }
+
+    /// Combine the values of two choices under the same recorded outcomes.
+    pub fn zip_with<U, V>(
+        &self,
+        other: &Chosen<U>,
+        function: impl Fn(&T, &U) -> V,
+    ) -> BuildResult<Chosen<V>> {
+        self.zip(other, &function)
+    }
+
+    fn zip<U, V>(
+        &self,
+        other: &Chosen<U>,
+        function: &impl Fn(&T, &U) -> V,
+    ) -> BuildResult<Chosen<V>> {
+        match self.node.as_ref() {
+            Choice::Value(value) => Ok(other.map(|other| function(value, other))),
+            Choice::Select { condition, yes, no } => Chosen::branch(
+                *condition,
+                yes.zip(&other.restrict(*condition, true), function)?,
+                no.zip(&other.restrict(*condition, false), function)?,
+            ),
+        }
+    }
+
+    /// Test each possible value for equality with a host value.
+    pub fn eq(&self, value: T) -> Chosen<bool>
+    where
+        T: PartialEq,
+    {
+        self.map(|choice| choice == &value)
+    }
+
+    /// Test each possible value for membership in a host collection.
+    pub fn contains(&self, values: &[T]) -> Chosen<bool>
+    where
+        T: PartialEq,
+    {
+        self.map(|choice| values.contains(choice))
+    }
+}
+
+impl From<&Chosen<bool>> for Cond {
+    fn from(chosen: &Chosen<bool>) -> Self {
+        match chosen.node.as_ref() {
+            Choice::Value(value) => (*value).into(),
+            Choice::Select { condition, yes, no } => {
+                let test = Self::from(*condition);
+                (test.clone() & Self::from(yes)) | (!test & Self::from(no))
+            }
+        }
+    }
+}
+
+impl<T: Clone + Into<Expr>> From<Chosen<T>> for Expr {
+    fn from(chosen: Chosen<T>) -> Self {
+        match chosen.node.as_ref() {
+            Choice::Value(value) => value.clone().into(),
+            Choice::Select { condition, yes, no } => {
+                Self::select(*condition, yes.clone(), no.clone())
+            }
+        }
+    }
+}
+
+macro_rules! chosen_operator {
+    ($trait:ident, $method:ident) => {
+        impl<T: Copy + $trait<U>, U: Copy> $trait<Chosen<U>> for Chosen<T> {
+            type Output = BuildResult<Chosen<T::Output>>;
+
+            fn $method(self, rhs: Chosen<U>) -> Self::Output {
+                self.zip_with(&rhs, |lhs, rhs| (*lhs).$method(*rhs))
+            }
+        }
+    };
+}
+
+chosen_operator!(Add, add);
+chosen_operator!(Sub, sub);
+chosen_operator!(Mul, mul);
+chosen_operator!(Div, div);
+
+impl<T: Copy + Neg> Neg for Chosen<T> {
+    type Output = Chosen<T::Output>;
+
+    fn neg(self) -> Self::Output {
+        self.map(|value| -*value)
+    }
+}

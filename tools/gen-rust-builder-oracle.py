@@ -139,6 +139,22 @@ def selected_amplitude(q):
 
 
 @pulse.kernel
+def chosen_numeric_outcomes(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    first = readout(r, square(40, 0.05))
+    second = readout(r, square(40, 0.06))
+    low = 0.25 if first else 0.125
+    high = 0.5 if second else 0.25
+    amplitude = (low + high) * 0.5
+    drive(d, square(20, amplitude))
+    if amplitude in (0.25, 0.3125):
+        drive(d, square(20, 0.2))
+    else:
+        drive(d, square(20, 0.4))
+
+
+@pulse.kernel
 def oracle_measure(amplitude: float, q: pulse.Qudit):
     return readout(get_readout_line(q), square(40, amplitude))
 
@@ -452,6 +468,7 @@ def timed_period(q0, q1):
         "classical_answer": oracle(classical_answer, [target.qudits[0]], target),
         "decoder_messages": oracle(decoder_messages, [target.qudits[0]], target),
         "selected_amplitude": oracle(selected_amplitude, [target.qudits[0]], target),
+        "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,
             [target_with_definition.qudits[0], Parameter("amplitude", 0, "f64")],
