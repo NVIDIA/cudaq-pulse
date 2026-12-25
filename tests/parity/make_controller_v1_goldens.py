@@ -6,9 +6,10 @@ From the checkout root, use the dev build's Python package on PYTHONPATH
 and run ``CUDAQ_PULSE_UPDATE_GOLDENS=1 python -m tests.parity.make_controller_v1_goldens``.
 
 The ABI index names the packed corpus records and supplies the scheduled
-Pulse MLIR and target for the validation programs. A controller index of
--1 selects the default export. The successful rows name canonical golden
-files and the refusal rows give the expected status and Python message.
+Pulse MLIR, target, and pre-placement role for the validation programs.
+A controller index of -1 selects the default export. The successful rows
+name canonical golden files and the refusal rows give the expected status
+and Python message.
 """
 
 from __future__ import annotations
@@ -159,12 +160,23 @@ def abi_fixture() -> bytes:
         expected[name] = row
         if case.source.startswith("validation--") and case.source not in inputs:
             program = case.program()
-            inputs[case.source] = {
+            source = {
                 "carriers": list(program.carriers or program.qudits),
                 "mlir": program.mlir(),
                 "schedule": program.options.schedule,
                 "target": export_target(program.quantum_system, program.options.machine._system),
             }
+            role = program._role
+            if role is not None:
+                source["role"] = {
+                    "arguments": list(program.arguments),
+                    "program_id": role.program_id,
+                    "slot_carriers": list(program.carriers),
+                    "slots": role.slots,
+                    "symbolic_mlir": program._module.print(),
+                    "symbols": list(role.symbols),
+                }
+            inputs[case.source] = source
     return canonical({"cases": expected, "validation_programs": inputs})
 
 
