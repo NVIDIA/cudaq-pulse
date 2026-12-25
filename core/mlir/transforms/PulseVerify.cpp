@@ -426,7 +426,12 @@ private:
       unwalked.insert(loop);
       return;
     }
-    auto trips = pulse::constantTripCount(loop);
+    // A loop inside one is checked in its first two iterations: its trips
+    // are found once.
+    auto [known, fresh] = tripCounts.try_emplace(loop, std::nullopt);
+    if (fresh)
+      known->second = pulse::constantTripCount(loop);
+    std::optional<int64_t> trips = known->second;
     if (!trips) {
       unwalked.insert(loop);
       for (mlir::Operation &inner : loop.getBody()->without_terminator())
@@ -625,6 +630,8 @@ private:
   /// Timed ops that end no line (a fault said why at their first visit),
   /// and loops that are not walked.
   llvm::DenseSet<mlir::Operation *> untimed, unwalked;
+  /// checkLoop's trips by loop.
+  llvm::DenseMap<mlir::Operation *, std::optional<int64_t>> tripCounts;
   /// A readout the branches around the operation visited wait for: its
   /// periods in the loops around it that are around the operation too, and
   /// its end in their first iteration.
