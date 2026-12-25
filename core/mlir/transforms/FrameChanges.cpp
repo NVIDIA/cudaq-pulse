@@ -4610,10 +4610,15 @@ private:
       // the loops around the sync, where one is, in a function where a
       // change waits for its value.
       llvm::SmallVector<std::optional<int64_t>, 2> trips;
+      // Whether a line is free where no one pattern tells (a kept loop
+      // hands it from round to round): bounded below.
+      bool unknown = false;
       for (mlir::Value line : sync.getLines()) {
         std::optional<Time> time = freeAt(line);
-        if (!time)
-          return std::nullopt;
+        if (!time) {
+          unknown = true;
+          continue;
+        }
         time->periods.resize(depth, 0);
         time->base -= outcomes.delayOf(line);
         if (latest && latest->periods != time->periods) {
@@ -4633,6 +4638,34 @@ private:
         }
         if (!latest || time->base > latest->base)
           latest = std::move(time);
+      }
+      // The sync is no later than the first drive, readout or wait on one of
+      // its lines after it: where that starts where the latest line known
+      // is free, in every round, the sync is there, whenever the line not
+      // known is free.
+      if (unknown && latest) {
+        std::optional<Time> bound;
+        for (mlir::Value result : sync->getResults())
+          for (mlir::OpOperand &use : result.getUses()) {
+            mlir::Operation *user = use.getOwner();
+            if (use.getOperandNumber() != 0 ||
+                !(isPulse(user) || mlir::isa<pulse::WaitOp>(user)) ||
+                !pulse::hasStart(user))
+              continue;
+            Time at = timeOf(user, 0);
+            at.periods.resize(depth, 0);
+            at.base -= outcomes.delayOf(result);
+            if (!bound ||
+                (at.periods == bound->periods && at.base < bound->base))
+              bound = std::move(at);
+            else if (at.periods != bound->periods)
+              return std::nullopt;
+          }
+        if (!bound || bound->base != latest->base ||
+            bound->periods != latest->periods)
+          return std::nullopt;
+      } else if (unknown) {
+        return std::nullopt;
       }
       if (latest)
         latest->base += outcomes.delayOf(tone);
