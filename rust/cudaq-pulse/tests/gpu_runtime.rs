@@ -1,9 +1,62 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{self, Command},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use cudaq_pulse::gpu::{GpuRuntime, GpuRuntimeError, GpuRuntimeOptions};
+
+struct FixtureDirectory(PathBuf);
+
+impl FixtureDirectory {
+    fn new() -> Self {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let path = env::temp_dir().join(format!(
+            "cudaq-pulse-mock-gpu-{}-{}",
+            process::id(),
+            stamp.as_nanos()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn build_runtime(&self, devices: i32) -> PathBuf {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let path = self
+            .0
+            .join(format!("runtime-{devices}.{}", env::consts::DLL_EXTENSION));
+        let shared = if cfg!(target_os = "macos") {
+            "-dynamiclib"
+        } else {
+            "-shared"
+        };
+        let output = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
+            .args(["-std=c++20", shared, "-fPIC", "-I"])
+            .arg(manifest.join("../../core/runtime/cudm"))
+            .arg(format!("-DMOCK_GPU_COUNT={devices}"))
+            .arg(manifest.join("tests/fixtures/gpu_runtime.cpp"))
+            .arg("-o")
+            .arg(&path)
+            .output()
+            .expect("run the C++ compiler for the mock runtime");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        path
+    }
+}
+
+impl Drop for FixtureDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 #[test]
 fn missing_explicit_gpu_runtime_is_a_load_error() {
@@ -14,6 +67,48 @@ fn missing_explicit_gpu_runtime_is_a_load_error() {
     })
     .unwrap_err();
     assert!(matches!(&error, GpuRuntimeError::Load(_)), "{error}");
+}
+
+#[test]
+fn runtime_abi_and_device_checks_do_not_require_cuda() {
+    let fixtures = FixtureDirectory::new();
+    let unavailable = fixtures.build_runtime(0);
+    let available = fixtures.build_runtime(1);
+    let no_device = GpuRuntime::load_with(&GpuRuntimeOptions {
+        library: Some(&unavailable),
+        ..GpuRuntimeOptions::default()
+    })
+    .unwrap_err();
+    assert!(
+        matches!(no_device, GpuRuntimeError::DeviceUnavailable(_)),
+        "{no_device}"
+    );
+
+    let mut options = GpuRuntimeOptions {
+        library: Some(&available),
+        expected_cudensitymat_abi: Some(400),
+        ..GpuRuntimeOptions::default()
+    };
+    let mismatch = GpuRuntime::load_with(&options).unwrap_err();
+    assert!(matches!(mismatch, GpuRuntimeError::Load(_)), "{mismatch}");
+    assert!(
+        mismatch
+            .to_string()
+            .contains("does not match the requested ABI")
+    );
+
+    options.expected_cudensitymat_abi = Some(300);
+    let absent_library = fixtures.0.join("absent-dependency");
+    let missing = GpuRuntime::load_with(&GpuRuntimeOptions {
+        dependencies: &[&absent_library],
+        ..options
+    })
+    .unwrap_err();
+    assert!(matches!(missing, GpuRuntimeError::Load(_)), "{missing}");
+
+    let runtime = GpuRuntime::load_with(&options).unwrap();
+    assert_eq!(runtime.device_count(), 1);
+    assert_eq!(runtime.cudensitymat_version(), 307);
 }
 
 #[test]
