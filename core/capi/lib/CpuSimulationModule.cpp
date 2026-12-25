@@ -76,6 +76,30 @@ void applyCollapseOperators(mlir::ModuleOp program,
                    mlir::DenseF64ArrayAttr::get(program.getContext(), encoded));
 }
 
+mlir::ArrayAttr staticZzTerms(mlir::MLIRContext *context,
+                              std::span<const cqp_static_zz> terms) {
+  llvm::SmallVector<mlir::Attribute> attributes;
+  for (const auto &term : terms) {
+    if (term.size != sizeof(term))
+      throw capi::AbiError("unsupported static ZZ input layout");
+    const auto [a, b] = term.carriers;
+    if (a < 0 || b < 0 || a == b)
+      throw InvalidValue(
+          "a static ZZ term requires two distinct physical carriers");
+    const auto levels = input(term.levels.data, term.levels.size);
+    if (!levels.empty() &&
+        (levels.size() != 2 || levels[0] < 0 || levels[1] < 0))
+      throw InvalidValue(
+          "a static ZZ term requires one valid level per carrier");
+    if (!std::isfinite(term.rate_hz))
+      throw InvalidValue("a static ZZ rate must be finite");
+    attributes.push_back(pulse::StaticTermAttr::get(
+        context, pulse::StaticTermKind::ZZ, term.carriers,
+        {levels.data(), levels.size()}, llvm::APFloat(term.rate_hz)));
+  }
+  return mlir::ArrayAttr::get(context, attributes);
+}
+
 } // namespace
 
 void cudaq_pulse::capi::applySimulationOptions(
@@ -124,8 +148,12 @@ void cudaq_pulse::capi::applySimulationOptions(
   if (opts.size >= collapseSize && opts.collapse_operator_count)
     applyCollapseOperators(
         program, input(opts.collapse_operators, opts.collapse_operator_count));
+  constexpr auto staticZzSize =
+      offsetof(cqp_cpu_program_options, static_zz_count) +
+      sizeof(opts.static_zz_count);
+  const bool hasStaticZz = opts.size >= staticZzSize && opts.static_zz_count;
   if (opts.level_counts.size || opts.anharmonicity_hz.size || opts.t1_ns.size ||
-      opts.t2_ns.size || opts.drive_scale_rad_per_ns.size) {
+      opts.t2_ns.size || opts.drive_scale_rad_per_ns.size || hasStaticZz) {
     auto system = program->getAttrOfType<pulse::QuantumSystemAttr>(
         pulse::kQuantumSystemAttr);
     if (!system)
@@ -141,7 +169,9 @@ void cudaq_pulse::capi::applySimulationOptions(
             floats(context, opts.t2_ns, system.getT2Ns()),
             floats(context, opts.drive_scale_rad_per_ns,
                    system.getDriveScaleRadPerNs()),
-            system.getStaticTerms()));
+            hasStaticZz ? staticZzTerms(context, input(opts.static_zz,
+                                                       opts.static_zz_count))
+                        : system.getStaticTerms()));
   }
 }
 

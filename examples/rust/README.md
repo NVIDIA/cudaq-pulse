@@ -30,6 +30,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`23_define_a_qpu`](23_define_a_qpu.rs) | Cross-controller feedback scheduling, single-controller /2 export, and inline wiring validation |
 | [`24_pipelined_calibration`](24_pipelined_calibration.rs) | Overlap Gaussian-process calibration suggestions and worker preparation with a CPU QPU stand-in |
 | [`25_precompiled_branches`](25_precompiled_branches.rs) | Prepare 15 calibration branches and check a simulated drift against Python |
+| [`31_pair_level_shift`](31_pair_level_shift.rs) | Compare a level-selective shift with the usual residual ZZ interaction in two qutrits |
 | [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |
 | [`transmon_surface17_rabi`](transmon/transmon_surface17_rabi.rs) | Published D5 calibration and operator lowering |
 | [`transmon_surface17_flux_cz_call`](transmon/transmon_surface17_flux_cz_call.rs) | Compile the authored and shipped flux CZ and compare their schedules |
@@ -39,6 +40,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`neutral_atom_drive_line_slew`](neutral_atom/drive_line_slew.rs) | Compare a square and Gaussian envelope against an optical drive slew limit |
 | [`neutral_atom_decay_per_transition`](neutral_atom/decay_per_transition.rs) | Evolve qutrit populations and coherences with transition-specific collapse operators |
 | [`neutral_atom_transition_carriers`](neutral_atom/transition_carriers.rs) | Select an independent carrier for each qutrit transition and compare CPU populations with Python |
+| [`neutral_atom_rydberg_blockade`](neutral_atom/rydberg_blockade.rs) | Drive two qutrits on their Rydberg tones and compare the blockaded and independent populations |
 
 Each example checks its timing or operator count against the Python program.
 Run the full suite with Cargo.

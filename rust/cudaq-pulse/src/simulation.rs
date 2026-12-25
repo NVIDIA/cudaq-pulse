@@ -10,6 +10,7 @@ use cudaq_pulse_sys as sys;
 use crate::{
     Error, check_abi,
     module::{Buffer, check_status},
+    system::ResidualZZ,
 };
 
 mod ensemble;
@@ -148,6 +149,8 @@ pub struct CpuProgramOptions<'a> {
     /// Explicit local Lindblad operators. These replace the program's explicit
     /// operators when provided and act alongside any scalar T1 and T2 decay.
     pub collapse_operators: &'a [CollapseOperator<'a>],
+    /// Static ZZ terms that replace the program's static terms when supplied.
+    pub residual_zz: &'a [ResidualZZ],
 }
 
 /// The propagated density matrix in row-major order.
@@ -285,6 +288,26 @@ pub(crate) fn with_program_options<T>(
             entry_count: entries.len(),
         })
         .collect();
+    let zz_levels: Vec<_> = options
+        .residual_zz
+        .iter()
+        // The native verifier rejects a level outside its signed index range.
+        .map(|term| {
+            term.levels
+                .map(|levels| levels.map(|level| i64::try_from(level).unwrap_or(-1)))
+        })
+        .collect();
+    let static_zz: Vec<_> = options
+        .residual_zz
+        .iter()
+        .zip(&zz_levels)
+        .map(|(term, levels)| sys::cqp_static_zz {
+            size: mem::size_of::<sys::cqp_static_zz>(),
+            carriers: term.qudits,
+            levels: integers(levels.as_ref().map_or(&[], |levels| levels.as_slice())),
+            rate_hz: term.rate_hz,
+        })
+        .collect();
     let inputs = sys::cqp_cpu_program_options {
         size: mem::size_of::<sys::cqp_cpu_program_options>(),
         version: sys::CQP_CPU_SIMULATION_VERSION,
@@ -302,6 +325,8 @@ pub(crate) fn with_program_options<T>(
         thermal_populations: floats(options.thermal_populations),
         collapse_operators: collapse_operators.as_ptr(),
         collapse_operator_count: collapse_operators.len(),
+        static_zz: static_zz.as_ptr(),
+        static_zz_count: static_zz.len(),
     };
     call(&inputs)
 }

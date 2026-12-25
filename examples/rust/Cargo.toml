@@ -152,6 +152,12 @@ test = true
 harness = false
 
 [[example]]
+name = "neutral_atom_rydberg_blockade"
+path = "neutral_atom/rydberg_blockade.rs"
+test = true
+harness = false
+
+[[example]]
 name = "transmon_surface17_multiplexed_readout"
 path = "transmon/transmon_surface17_multiplexed_readout.rs"
 test = true
@@ -172,6 +178,12 @@ harness = false
 [[example]]
 name = "25_precompiled_branches"
 path = "25_precompiled_branches.rs"
+test = true
+harness = false
+
+[[example]]
+name = "31_pair_level_shift"
+path = "31_pair_level_shift.rs"
 test = true
 harness = false
 

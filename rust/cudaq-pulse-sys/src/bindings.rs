@@ -364,6 +364,14 @@ pub struct cqp_collapse_operator {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct cqp_static_zz {
+    pub size: usize,
+    pub carriers: [i64; 2usize],
+    pub levels: cqp_span_i64,
+    pub rate_hz: f64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct cqp_cpu_program_options {
     pub size: usize,
     pub version: u32,
@@ -381,6 +389,8 @@ pub struct cqp_cpu_program_options {
     pub thermal_populations: cqp_span_f64,
     pub collapse_operators: *const cqp_collapse_operator,
     pub collapse_operator_count: usize,
+    pub static_zz: *const cqp_static_zz,
+    pub static_zz_count: usize,
 }
 unsafe extern "C" {
     pub fn cqp_module_simulate_cpu(

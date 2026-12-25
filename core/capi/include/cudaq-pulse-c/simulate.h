@@ -85,6 +85,15 @@ typedef struct {
 
 typedef struct {
   size_t size;
+  int64_t carriers[2];
+  /* Empty chooses the product of the two number operators. Otherwise give
+   * one level per carrier to shift only that pair state. */
+  cqp_span_i64 levels;
+  double rate_hz;
+} cqp_static_zz;
+
+typedef struct {
+  size_t size;
   uint32_t version;
   /* Physical carrier order. Omit to use the program's own modes. */
   cqp_span_i64 modes;
@@ -110,6 +119,9 @@ typedef struct {
    * program's explicit operators, while scalar T1 and T2 still apply. */
   const cqp_collapse_operator *collapse_operators;
   size_t collapse_operator_count;
+  /* Optional ZZ terms that replace the program's static terms when supplied. */
+  const cqp_static_zz *static_zz;
+  size_t static_zz_count;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.
