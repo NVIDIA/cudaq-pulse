@@ -1,0 +1,272 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value, json};
+
+use super::ExportOptions;
+use crate::{Error, Target, target::write_json};
+
+mod sharing;
+
+const ON_LINE: &[&str] = &["play", "drive", "readout", "wait", "frame_update"];
+
+fn controller(target: &Target) -> Result<Option<&Value>, Error> {
+    let controllers = items(&target.export_control_system()["controllers"]);
+    match controllers {
+        [] => Ok(None),
+        [own] => {
+            let ratio = items(&own["clock_ratio"]);
+            if ratio.len() != 2 || ratio[0] != ratio[1] {
+                return Err(Error::InvalidExport(
+                    "the controller must use the program clock",
+                ));
+            }
+            Ok(Some(own))
+        }
+        _ => Err(Error::InvalidExport(
+            "the program needs a single controller",
+        )),
+    }
+}
+
+pub(crate) fn qualify(options: &ExportOptions<'_>) -> Result<(), Error> {
+    let Some(target) = options.target else {
+        return Ok(());
+    };
+    if let Some(own) = controller(target)? {
+        if let (Some(rate), Some(requested)) = (
+            own["limits"]["sample_rate_ghz"].as_f64(),
+            options.sample_rate_ghz,
+        ) {
+            if rate != requested {
+                return Err(Error::InvalidExport(
+                    "the requested sample rate differs from the controller's rate",
+                ));
+            }
+        }
+        for key in ["drive_lines", "readout_lines"] {
+            if items(&own["limits"][key])
+                .iter()
+                .any(|line| line["delay_ns"].as_f64().is_some_and(|delay| delay != 0.0))
+            {
+                return Err(Error::InvalidExport(
+                    "the controller must have no line delays",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn needs_places(options: &ExportOptions<'_>) -> bool {
+    options
+        .target
+        .and_then(|target| controller(target).ok().flatten())
+        .is_some_and(|own| {
+            ["drive_lines", "readout_lines"].iter().any(|key| {
+                items(&own["limits"][key])
+                    .iter()
+                    .any(|line| line["qudits"].is_array())
+            })
+        })
+}
+
+pub(crate) fn refused_tone_capabilities(options: &ExportOptions<'_>) -> u8 {
+    let Some(supports) = options
+        .target
+        .and_then(|target| controller(target).ok().flatten())
+        .and_then(|own| own["limits"]["supports"].as_array())
+    else {
+        return 0;
+    };
+    if supports.iter().any(|name| name == "runtime_frame_update") {
+        return 0;
+    }
+    let denied = [
+        (
+            "runtime_frequency",
+            cudaq_pulse_sys::CQP_EXPORT_REFUSE_RUNTIME_FREQUENCY,
+        ),
+        (
+            "runtime_phase",
+            cudaq_pulse_sys::CQP_EXPORT_REFUSE_RUNTIME_PHASE,
+        ),
+    ];
+    denied
+        .into_iter()
+        .filter(|(capability, _)| !supports.iter().any(|name| name == *capability))
+        .fold(0, |flags, (_, bit)| flags | bit as u8)
+}
+
+pub(crate) fn finish(
+    options: &ExportOptions<'_>,
+    bytes: &[u8],
+    places: &[i64],
+) -> Result<Vec<u8>, Error> {
+    let Some(target) = options.target else {
+        return Ok(bytes.to_vec());
+    };
+    let own = controller(target)?;
+    let control = target.export_control_system();
+    let links = items(&control["links"]);
+    if own.is_none() && links.is_empty() {
+        return Ok(bytes.to_vec());
+    }
+    let mut program: Value =
+        serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
+            operation: "export_v2",
+            reason: "the native writer returned invalid controller JSON",
+        })?;
+    if let Some(own) = own {
+        if let Some(reference) = control["reference_clock_ghz"].as_f64() {
+            program["reference_clock_ghz"] = json!(reference);
+        }
+        if let Some(rate) = own["limits"]["sample_rate_ghz"].as_f64() {
+            program["sample_rate_ghz"] = json!(rate);
+        }
+        let grid = own["grid_cycles"].as_i64().unwrap_or(1);
+        if grid > 1 {
+            visit_events(&mut program["events"], &mut |event| on_grid(event, grid));
+        }
+        let limits = controller_limits(own)?;
+        sharing::renumber(&mut program, own, places, options)?;
+        program["controller"] = Value::Object(limits);
+    }
+    annotate_links(&mut program, links);
+    let mut text = String::with_capacity(bytes.len());
+    write_json(&program, &mut text);
+    Ok(text.into_bytes())
+}
+
+fn controller_limits(own: &Value) -> Result<Map<String, Value>, Error> {
+    let mut limits = own["limits"]
+        .as_object()
+        .cloned()
+        .ok_or(Error::InvalidExport(
+            "invalid controller limits in target data",
+        ))?;
+    for key in [
+        "max_line_instructions",
+        "max_condition_readouts",
+        "max_slew_per_ns",
+        "max_frequency_offset_hz",
+    ] {
+        limits.remove(key);
+    }
+    if limits.get("waveform_memory").and_then(Value::as_str) == Some("per_line") {
+        limits.remove("waveform_memory");
+    }
+    if own["persistent_tone_state"].as_bool() == Some(true) {
+        limits.insert("persistent_frames".into(), json!(true));
+    }
+    for key in ["drive_lines", "readout_lines"] {
+        if let Some(lines) = limits.get_mut(key).and_then(Value::as_array_mut) {
+            for line in lines {
+                if let Some(map) = line.as_object_mut() {
+                    map.retain(|name, _| {
+                        [
+                            "qudit",
+                            "qudits",
+                            "max_concurrent_tones",
+                            "delay_ns",
+                            "broadcast",
+                            "frequency_hz",
+                        ]
+                        .contains(&name.as_str())
+                    });
+                    if let Some(index) = map.get("qudit").and_then(Value::as_i64) {
+                        *line = json!(index);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(names) = limits.get_mut("supports").and_then(Value::as_array_mut) {
+        let frequency = names.iter().position(|value| value == "runtime_frequency");
+        let phase = names.iter().position(|value| value == "runtime_phase");
+        match (frequency, phase) {
+            (Some(a), Some(b)) => {
+                names.remove(a.max(b));
+                names[a.min(b)] = json!("runtime_frame_update");
+            }
+            (None, None) => {}
+            _ => {
+                return Err(Error::InvalidExport(
+                    "runtime frequency and phase support must agree in the frozen format",
+                ));
+            }
+        }
+    }
+    limits.entry("backend").or_insert(Value::Null);
+    limits.entry("processors").or_insert_with(|| json!([]));
+    Ok(limits)
+}
+
+fn items(value: &Value) -> &[Value] {
+    value.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn visit_events(events: &mut Value, visit: &mut impl FnMut(&mut Value)) {
+    if let Some(events) = events.as_array_mut() {
+        for event in events {
+            if event["kind"] == "loop" {
+                visit_events(&mut event["body"], visit);
+            } else {
+                visit(event);
+            }
+        }
+    }
+}
+
+fn on_grid(event: &mut Value, grid: i64) {
+    if event["kind"] != "wait" || event["length"].is_null() {
+        return;
+    }
+    let mut length = event["length"].take();
+    let terms = length.as_object_mut().and_then(|row| row.remove("terms"));
+    for (key, op) in [("min_cycles", "max"), ("max_cycles", "min")] {
+        if let Some(limit) = event[key].as_i64() {
+            length = json!({"op": op, "type": "int", "of": [length, {"const": limit}]});
+        }
+    }
+    let mut length = json!({"op": "controller_cycles", "type": "int", "of": [length], "num": 1, "den": 1, "timestep": grid});
+    if let Some(terms) = terms {
+        length["terms"] = terms;
+    }
+    event["length"] = length;
+}
+
+fn annotate_links(program: &mut Value, target_links: &[Value]) {
+    let links: BTreeMap<_, _> = target_links
+        .iter()
+        .filter_map(|link| link["id"].as_i64().map(|id| (id, link)))
+        .collect();
+    if let Some(exported) = program["links"].as_object_mut() {
+        for (id, row) in exported {
+            if let Some(link) = id.parse().ok().and_then(|id| links.get(&id)) {
+                row["name"] = link["name"].clone();
+            }
+        }
+    }
+    if let Some(calls) = program["calls"].as_array_mut() {
+        for call in calls {
+            if let Some(link) = call["link"].as_i64().and_then(|id| links.get(&id)) {
+                call["link_name"] = link["name"].clone();
+            }
+        }
+    }
+    if let Some(functions) = program["manifest"]["functions"].as_array_mut() {
+        for function in functions {
+            if let Some(link) = function["link"].as_i64().and_then(|id| links.get(&id)) {
+                let name = function["name"].as_str().unwrap_or_default();
+                let key = &link["dispatch_keys"][name];
+                if key["key"] == function["dispatch_key"] && !key["source"].is_null() {
+                    function["dispatch_key_fixed_by"] = key["source"].clone();
+                }
+                function["link_name"] = link["name"].clone();
+            }
+        }
+    }
+}

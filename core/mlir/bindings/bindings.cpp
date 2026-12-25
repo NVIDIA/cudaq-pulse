@@ -5895,140 +5895,16 @@ public:
     return out;
   }
 
-  /// (function, link, iteration, submit start, submit duration, due,
-  /// taken, first use, deadline, segment) for every execution of a classical
-  /// call, in program order; times in cycles. `taken` is the wait's start
-  /// (absent for an answer never taken), `first use` the earliest start of a
-  /// pulse computed from the answer, `deadline` the latest due time the
-  /// function's deadline allows, and `segment` the segment it is submitted in.
-  using ClassicalCall =
-      std::tuple<std::string, int64_t, std::vector<int64_t>, int64_t, int64_t,
-                 int64_t, std::optional<int64_t>, std::optional<int64_t>,
-                 std::optional<int64_t>, int64_t, std::optional<int64_t>>;
+  using ClassicalCall = cudaq_pulse::ClassicalCall;
 
   std::vector<ClassicalCall> classical_calls() {
     std::lock_guard<std::recursive_mutex> guard(*lock_);
-    std::vector<ClassicalCall> calls;
     if (!classical::declaresClassicalCalls(*module_))
-      return calls;
-    double clock = classical::moduleClockGHz(*module_);
-    mlir::SymbolTable symbols(*module_);
-    // The timed ops computed from each wait's answer, found once.
-    llvm::DenseMap<mlir::Operation *, llvm::SmallVector<mlir::Operation *>>
-        consumers;
-    auto consumersOf = [&](classical::WaitOp wait) {
-      auto [it, inserted] = consumers.try_emplace(wait);
-      if (!inserted)
-        return it->second;
-      llvm::SmallVector<mlir::Value> work(wait.getValues().begin(),
-                                          wait.getValues().end());
-      llvm::DenseSet<mlir::Operation *> seen;
-      while (!work.empty()) {
-        mlir::Value value = work.pop_back_val();
-        for (mlir::Operation *user : value.getUsers()) {
-          if (!seen.insert(user).second)
-            continue;
-          if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp, pulse::ProbeOp,
-                             pulse::WaitOp, classical::SubmitOp>(user)) {
-            it->second.push_back(user);
-          } else if (user->getNumRegions() > 0) {
-            user->walk([&it = it](mlir::Operation *inner) {
-              if (pulse::isOneOf<pulse::DriveOp, pulse::ReadoutOp,
-                                 pulse::ProbeOp, pulse::WaitOp,
-                                 classical::SubmitOp>(inner))
-                it->second.push_back(inner);
-            });
-          } else {
-            work.append(user->getResults().begin(), user->getResults().end());
-          }
-        }
-      }
-      return it->second;
-    };
-    SegmentWalk segments(*module_);
-    const AttrNames &names = segments.names;
-    auto startOf = [&](mlir::Operation *op, llvm::ArrayRef<int64_t> iteration) {
-      llvm::SmallVector<int64_t, 2> at(iteration.begin(), iteration.end());
-      at.resize(pulse::enclosingLoops(op).size(), 0);
-      return pulse::scheduledStart(op, at);
-    };
-    llvm::SmallVector<int64_t, 2> iteration;
-    llvm::DenseMap<mlir::Operation *, bool> busy;
-    auto callsOrBoundaries = [&](mlir::scf::ForOp loop) {
-      auto [it, inserted] = busy.try_emplace(loop, false);
-      if (inserted)
-        it->second =
-            loop->walk([&](mlir::Operation *inner) {
-                  return mlir::isa<classical::SubmitOp>(inner) ||
-                                 AttrNames::has(inner, names.variable) ||
-                                 AttrNames::has(inner, names.blocking)
-                             ? mlir::WalkResult::interrupt()
-                             : mlir::WalkResult::advance();
-                })
-                .wasInterrupted();
-      return it->second;
-    };
-    std::function<void(mlir::Block &)> collect = [&](mlir::Block &block) {
-      for (mlir::Operation &op : block) {
-        if (auto submit = mlir::dyn_cast<classical::SubmitOp>(op)) {
-          int64_t segment = segments.visit(&op, iteration);
-          auto start = pulse::scheduledStart(&op, iteration);
-          if (!start)
-            continue;
-          auto callable =
-              symbols.lookup<classical::CallableOp>(submit.getCallee());
-          int64_t duration = pulse::scheduledDuration(&op).value_or(1);
-          int64_t due =
-              *start + duration + classical::intAttr(&op, names.budget);
-          std::optional<int64_t> taken, firstUse, deadline;
-          for (mlir::Operation *user : submit.getFuture().getUsers())
-            if (auto wait = mlir::dyn_cast<classical::WaitOp>(user)) {
-              taken = startOf(wait, iteration);
-              for (mlir::Operation *consumer : consumersOf(wait))
-                if (auto at = startOf(consumer, iteration))
-                  firstUse = firstUse ? std::min(*firstUse, *at) : *at;
-            }
-          if (callable)
-            if (auto limit = callable.getDeadlineNs())
-              deadline = *start + std::min(classical::ceilCycles(
-                                               limit->convertToDouble(), clock),
-                                           INT64_MAX - *start);
-          calls.emplace_back(
-              submit.getCallee().str(), classical::intAttr(&op, names.device),
-              std::vector<int64_t>(iteration.begin(), iteration.end()), *start,
-              duration, due, taken, firstUse, deadline, segment,
-              AttrNames::has(&op, names.instance)
-                  ? std::optional<int64_t>(
-                        classical::intAttr(&op, names.instance))
-                  : std::nullopt);
-        } else if (mlir::isa<classical::WaitOp, pulse::WaitOp>(op)) {
-          segments.visit(&op, iteration);
-        } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(op)) {
-          // A loop without calls or segment boundaries adds nothing.
-          if (!callsOrBoundaries(loop))
-            continue;
-          int64_t trips = pulse::constantTripCount(loop).value_or(0);
-          iteration.push_back(0);
-          for (int64_t k = 0; k < trips; ++k) {
-            iteration.back() = k;
-            collect(*loop.getBody());
-          }
-          iteration.pop_back();
-        } else {
-          for (mlir::Region &region : op.getRegions())
-            for (mlir::Block &nested : region)
-              collect(nested);
-        }
-      }
-    };
-    collect(*module_->getBody());
-    // A call has a first use only if an op is computed from its answer: the
-    // ops found for the waits of the calls listed. Without any, no call has.
-    calls_ = {version_.load(), static_cast<int64_t>(calls.size()),
-              llvm::any_of(consumers, [](const auto &found) {
-                return !found.second.empty();
-              })};
-    return calls;
+      return {};
+    auto found = cudaq_pulse::readClassicalCalls(*module_);
+    calls_ = {version_.load(), static_cast<int64_t>(found.calls.size()),
+              found.hasFirstUse};
+    return std::move(found.calls);
   }
 
   /// The boundaries between segments, in program order, once per loop

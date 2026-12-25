@@ -2,9 +2,14 @@
 // All rights reserved. SPDX-License-Identifier: Apache-2.0
 
 #include "cudaq-pulse-c/module.h"
+#include "cudaq-pulse-c/export.h"
 #include "cudaq-pulse-c/schema.h"
 
+#include "CheckedArithmetic.h"
 #include "Contexts.h"
+#include "ControllerExport.h"
+#include "ControllerExportClassical.h"
+#include "EventTiming.h"
 #include "Handle.h"
 #include "Loader.h"
 #include "Lowering.h"
@@ -13,6 +18,7 @@
 #include "PassPipeline.h"
 #include "Schedule.h"
 #include "Status.h"
+#include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Passes.h"
 #include "llvm/ADT/SmallVector.h"
@@ -70,6 +76,67 @@ void giveBuffer(const std::string &text, cqp_buffer &result) {
   std::memcpy(data.get(), text.data(), text.size());
   data[text.size()] = '\0';
   result = {data.release(), text.size()};
+}
+
+std::optional<controller_export::SampleRatio> exportSampleRatio(double sample,
+                                                                double clock) {
+  if (!(sample > 0) || !std::isfinite(sample))
+    throw InvalidValue("sample_rate_ghz must be positive and finite");
+  double error = std::numeric_limits<double>::infinity();
+  controller_export::SampleRatio best{};
+  for (int64_t den = 1; den <= 10000; ++den) {
+    double num = std::round((sample / clock) * static_cast<double>(den));
+    if (!(num > 0 && num < 0x1p63))
+      continue;
+    double difference =
+        std::abs((num / static_cast<double>(den)) * clock - sample);
+    if (difference < error) {
+      error = difference;
+      best = {static_cast<int64_t>(num), den};
+      if (difference == 0)
+        break;
+    }
+  }
+  if (error > 1e-9 * sample)
+    throw InvalidValue(
+        "sample rate has no whole-cycle ratio to the program clock");
+  return best;
+}
+
+controller_export::Value::Array exportSegments(mlir::ModuleOp module) {
+  using controller_export::Value;
+  Value::Array segments;
+  std::vector<std::optional<int64_t>> shifts;
+  auto add = [&](std::string kind, int64_t line, int64_t start,
+                 std::optional<int64_t> shift, int64_t before) {
+    const auto index = static_cast<int64_t>(segments.size());
+    Value row =
+        Value::Object{{"index", Value(index)},
+                      {"opened_by", Value(std::move(kind))},
+                      {"line", Value(line)},
+                      {"start_cycles", Value(start)},
+                      {"min_shift_cycles", Value(int64_t{0})},
+                      {"max_shift_cycles", shift ? Value(*shift) : Value{}}};
+    if (before >= 0 && before != index - 1)
+      row.set("after", Value(before));
+    segments.push_back(std::move(row));
+    shifts.push_back(shift);
+  };
+  add("start", -1, 0, 0, -1);
+  if (!module->hasAttr("pulse.coupling_lines")) {
+    for (auto &[kind, line, start, low, high, before] : readSegments(module)) {
+      auto shift = shifts.at(static_cast<size_t>(before));
+      if (shift && high >= 0)
+        shift = checkedAdd(*shift, high - low);
+      else
+        shift.reset();
+      auto actualStart = checkedAdd(start, low);
+      if (!actualStart)
+        throw InvalidValue("segment start is outside the supported range");
+      add(std::move(kind), line, *actualStart, shift, before);
+    }
+  }
+  return segments;
 }
 
 cqp_module derivedModule(cqp_module_s &source,
@@ -326,6 +393,191 @@ cqp_status cqp_module_check_program_limits(cqp_module module,
     auto &handle = require(module, "module");
     std::lock_guard guard(handle.mutex);
     checkProgramLimits(*handle.decoded.module, readout_latency);
+  });
+}
+
+cqp_status cqp_export_controller_v2(cqp_module module,
+                                    const cqp_export_options *options,
+                                    cqp_buffer *out, cqp_buffer *line_places) {
+  using namespace controller_export;
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = {};
+    if (line_places == out)
+      throw InvalidValue("controller export outputs must be separate");
+    if (line_places)
+      *line_places = {};
+    auto &handle = require(module, "module");
+    const auto &input = require(options, "options");
+    if (input.size < sizeof(input))
+      throw capi::AbiError(
+          "cqp_export_options is smaller than this ABI requires");
+    const auto *systemName = &require(input.quantum_system, "quantum_system");
+    const auto *schedule = &require(input.schedule, "schedule");
+    auto qudits = inputSpan(input.qudits.data, input.qudits.size, "qudits");
+    auto drive =
+        inputSpan(input.drive_frequencies_hz.data,
+                  input.drive_frequencies_hz.size, "drive_frequencies_hz");
+    auto readout =
+        inputSpan(input.readout_frequencies_hz.data,
+                  input.readout_frequencies_hz.size, "readout_frequencies_hz");
+    auto depletion =
+        inputSpan(input.readout_depletion_ns.data,
+                  input.readout_depletion_ns.size, "readout_depletion_ns");
+    std::lock_guard guard(handle.mutex);
+    auto ir = *handle.decoded.module;
+    if (auto fn = ir.lookupSymbol<mlir::func::FuncOp>("main");
+        !fn || fn.getNumArguments())
+      throw InvalidValue(
+          "format /2 takes a scheduled module with concrete arguments");
+    if (auto control = pulse::controlSystemOf(ir)) {
+      if (control.getControllers().size() > 1 ||
+          llvm::any_of(control.getControllers(),
+                       [](auto controller) {
+                         return controller.getClockRatioNumerator() !=
+                                controller.getClockRatioDenominator();
+                       }) ||
+          llvm::any_of(control.getLines(), [](auto line) {
+            return line.getFineCycles() != 0 || line.getDelayCycles() != 0;
+          }))
+        throw cudaq_pulse::Unsupported("format /2 requires one controller on "
+                                       "the program clock without line delays");
+    }
+
+    const double clock = pulse::clockGHz(ir);
+    const auto rate = input.sample
+                          ? exportSampleRatio(input.sample_rate_ghz, clock)
+                          : std::nullopt;
+    Value metadata = Value::Object{
+        {"quantum_system", Value(systemName)},
+        {"clock_ghz", Value(clock)},
+        {"sample_rate_ghz", Value(rate ? input.sample_rate_ghz : clock)},
+        {"schedule", Value(schedule)},
+        {"segments", exportSegments(ir)},
+        {"calls", Value::Array{}},
+        {"links", Value::Object{}},
+        {"manifest", Value::Object{{"format", "cudaq-pulse.call-manifest/1"},
+                                   {"functions", Value::Array{}}}},
+        {"controller", Value{}}};
+    addClassicalData(ir, metadata, depletion);
+    auto program = fromModule(ir, handle.decoded.runTime, std::move(metadata),
+                              rate, input.refused_tone_capabilities);
+    std::vector<int64_t> used;
+    for (auto &line : std::get<Value::Array>(program.find("lines")->data)) {
+      const auto &ids = std::get<Value::Array>(line.find("qudits")->data);
+      const auto &role = std::get<std::string>(line.find("role")->data);
+      const auto frequencies = role == "drive" ? drive : readout;
+      Value::Array hz;
+      for (const auto &id : ids) {
+        const auto qudit = std::get<int64_t>(id.data);
+        if (qudit < 0 || static_cast<size_t>(qudit) >= frequencies.size())
+          throw InvalidValue(
+              "native frequency table does not cover a program line");
+        hz.emplace_back(frequencies[static_cast<size_t>(qudit)]);
+        used.push_back(qudit);
+      }
+      line.set("native_frequencies_hz", std::move(hz));
+    }
+    if (qudits.empty()) {
+      std::sort(used.begin(), used.end());
+      used.erase(std::unique(used.begin(), used.end()), used.end());
+      qudits = used;
+    }
+    Value::Array carriers;
+    for (auto qudit : qudits)
+      carriers.emplace_back(qudit);
+    program.set("qudits", std::move(carriers));
+    std::unique_ptr<char[]> placesData;
+    size_t placesBytes = 0;
+    if (line_places) {
+      const auto places = readLinePlaces(ir);
+      if (!places.empty()) {
+        auto count = checkedMul(places.size(), sizeof(int64_t));
+        if (!count)
+          throw InvalidValue("line places buffer is too large");
+        placesBytes = *count;
+        placesData = std::make_unique<char[]>(placesBytes);
+        std::memcpy(placesData.get(), places.data(), placesBytes);
+      }
+    }
+    giveBuffer(canonicalJson(program), result);
+    if (line_places)
+      *line_places = {placesData.release(), placesBytes};
+  });
+}
+
+cqp_status cqp_sample_waveform(const cqp_waveform_input_node *nodes,
+                               size_t node_count, int64_t duration,
+                               int64_t rate_num, int64_t rate_den,
+                               cqp_buffer *out) {
+  using namespace controller_export;
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = {};
+    const auto source = inputSpan(nodes, node_count, "nodes");
+    if (source.empty())
+      throw InvalidValue("waveform tree is empty");
+    std::vector<Value> trees;
+    trees.reserve(source.size());
+    auto array = [](cqp_span_f64 slice, const char *name) {
+      Value::Array values;
+      for (double value : inputSpan(slice.data, slice.size, name))
+        values.emplace_back(value);
+      return values;
+    };
+    for (const auto &node : source) {
+      Value item = Value::Object{{"shape", &require(node.shape, "shape")}};
+      if (node.name)
+        item.set("name", Value(node.name));
+      if (node.parameter_count) {
+        Value::Object parameters;
+        for (const auto &parameter :
+             inputSpan(node.parameters, node.parameter_count, "parameters"))
+          parameters.emplace_back(&require(parameter.name, "parameter name"),
+                                  Value(parameter.value));
+        item.set("params", std::move(parameters));
+      }
+      if (node.values.size)
+        item.set("values", array(node.values, "values"));
+      if (node.samples.size)
+        item.set("samples", array(node.samples, "samples"));
+      if (node.children.size) {
+        Value::Array children;
+        for (int64_t child :
+             inputSpan(node.children.data, node.children.size, "children")) {
+          if (child < 0 || static_cast<size_t>(child) >= trees.size())
+            throw InvalidValue("waveform child is not earlier than its parent");
+          if (std::holds_alternative<std::monostate>(trees[child].data))
+            throw InvalidValue("waveform child is used more than once");
+          children.push_back(std::move(trees[child]));
+          trees[child] = Value{};
+        }
+        item.set("of", std::move(children));
+      }
+      trees.push_back(std::move(item));
+    }
+    for (const auto &unused : std::span(trees).first(trees.size() - 1))
+      if (!std::holds_alternative<std::monostate>(unused.data))
+        throw InvalidValue("waveform tree has an unreferenced node");
+    Value sampled =
+        sampleWaveform(trees.back(), duration, {rate_num, rate_den});
+    const auto &re = std::get<Value::Array>(sampled.find("re")->data);
+    const auto &im = std::get<Value::Array>(sampled.find("im")->data);
+    const auto bytes = checkedMul(re.size(), 2 * sizeof(double));
+    if (!bytes)
+      throw InvalidValue("waveform sample buffer is too large");
+    if (!*bytes)
+      return;
+    auto storage = std::make_unique<char[]>(*bytes);
+    char *next = storage.get();
+    for (const auto &channel : {&re, &im}) {
+      for (const auto &value : *channel) {
+        double sample = std::get<double>(value.data);
+        std::memcpy(next, &sample, sizeof(sample));
+        next += sizeof(sample);
+      }
+    }
+    result = {storage.release(), *bytes};
   });
 }
 

@@ -1,0 +1,68 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES.
+ * All rights reserved.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef CUDAQ_PULSE_C_EXPORT_H
+#define CUDAQ_PULSE_C_EXPORT_H
+
+#include "types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+  size_t size;
+  const char *quantum_system;
+  const char *schedule;
+  cqp_span_i64 qudits; /* Empty uses the carriers reached by program lines. */
+  cqp_span_f64 drive_frequencies_hz;
+  cqp_span_f64 readout_frequencies_hz;
+  cqp_span_f64 readout_depletion_ns;
+  uint8_t sample; /* Zero omits the sample table. */
+  double sample_rate_ghz;
+  uint8_t refused_tone_capabilities;
+} cqp_export_options;
+
+#define CQP_EXPORT_REFUSE_RUNTIME_FREQUENCY 1U
+#define CQP_EXPORT_REFUSE_RUNTIME_PHASE 2U
+
+/* Write canonical controller /2 JSON from a concrete scheduled module.
+ * If line_places is provided, it receives the native int64 line places in
+ * walk order. Inputs are borrowed for the call. Free both output buffers
+ * with cqp_buffer_free. */
+CQP_API cqp_status cqp_export_controller_v2(cqp_module module,
+                                            const cqp_export_options *options,
+                                            cqp_buffer *out,
+                                            cqp_buffer *line_places);
+
+typedef struct {
+  const char *name;
+  double value;
+} cqp_waveform_parameter;
+
+typedef struct {
+  const char *shape;
+  const char *name;
+  const cqp_waveform_parameter *parameters;
+  size_t parameter_count;
+  cqp_span_f64 values;
+  cqp_span_f64 samples;
+  cqp_span_i64 children;
+} cqp_waveform_input_node;
+
+/* Sample a postorder waveform tree. The output buffer contains first the
+ * real samples then the imaginary samples as native doubles. Call
+ * cqp_buffer_free to release it. */
+CQP_API cqp_status cqp_sample_waveform(const cqp_waveform_input_node *nodes,
+                                       size_t node_count, int64_t duration,
+                                       int64_t rate_num, int64_t rate_den,
+                                       cqp_buffer *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CUDAQ_PULSE_C_EXPORT_H */

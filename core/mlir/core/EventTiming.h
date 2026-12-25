@@ -5,6 +5,7 @@
 #define CUDAQ_PULSE_CORE_EVENTTIMING_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -23,6 +24,20 @@ using SegmentBoundary =
 /// source location. The first six fields are cycle counts or table indices.
 using LoopTiming = std::tuple<int64_t, int64_t, int64_t, int64_t, int64_t,
                               int64_t, std::string, int64_t>;
+
+/// A scheduled host call occurrence and its dependency and timing facts.
+using ClassicalCall =
+    std::tuple<std::string, int64_t, std::vector<int64_t>, int64_t, int64_t,
+               int64_t, std::optional<int64_t>, std::optional<int64_t>,
+               std::optional<int64_t>, int64_t, std::optional<int64_t>>;
+
+struct ClassicalCalls {
+  std::vector<ClassicalCall> calls;
+  bool hasFirstUse = false;
+};
+
+/// The caller holds the module lock.
+ClassicalCalls readClassicalCalls(mlir::ModuleOp module);
 
 /// The caller holds the module's lock and validates whether it supports the
 /// operation. Segment export refuses coupled programs at the entry point.

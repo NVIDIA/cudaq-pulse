@@ -430,6 +430,17 @@ private:
 
 } // namespace
 
+cqp_status cqp_module_duration_cycles(cqp_module module, int64_t *out) {
+  return capi::protect([&] {
+    if (!out)
+      throw std::invalid_argument("out must be provided");
+    *out = 0;
+    if (!module)
+      throw std::invalid_argument("module must be provided");
+    *out = readModule(module, readDurationCycles);
+  });
+}
+
 cqp_status cqp_module_events(cqp_module module, int64_t inline_limit,
                              cqp_event_table *out) {
   return capi::protect([&] {

@@ -9,6 +9,7 @@ add_library(CudaqPulseCore STATIC
   ControlSystemAttributes.cpp
   ControllerDetail.cpp
   ControllerDetailCoupled.cpp
+  ControllerExportClassical.cpp
   ControllerExportHash.cpp
   ControllerExportValue.cpp
   ControllerExportWaveforms.cpp

@@ -98,7 +98,7 @@ pub(crate) fn check_status(status: sys::cqp_status) -> Result<(), Error> {
     Err(Error::Native(error))
 }
 
-fn c_string(text: &str, argument: &'static str) -> Result<CString, Error> {
+pub(crate) fn c_string(text: &str, argument: &'static str) -> Result<CString, Error> {
     CString::new(text).map_err(|error| Error::InteriorNul {
         argument,
         position: error.nul_position(),
@@ -300,6 +300,72 @@ unsafe impl Send for Module {}
 unsafe impl Sync for Module {}
 
 impl Module {
+    /// Write the scheduled module as canonical controller /2 bytes.
+    pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
+        self.export_with_schedule(options, options.schedule.as_str())
+    }
+
+    pub(crate) fn export_with_schedule(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        schedule: &str,
+    ) -> Result<Vec<u8>, Error> {
+        use crate::export::metadata;
+        metadata::qualify(options)?;
+        let system = c_string(options.quantum_system, "quantum system")?;
+        let schedule = c_string(schedule, "schedule policy")?;
+        let drive = options.drive_frequencies_hz;
+        let readout = options.readout_frequencies_hz;
+        let native = sys::cqp_export_options {
+            size: mem::size_of::<sys::cqp_export_options>(),
+            quantum_system: system.as_ptr(),
+            schedule: schedule.as_ptr(),
+            qudits: sys::cqp_span_i64 {
+                data: options.qudits.as_ptr(),
+                size: options.qudits.len(),
+            },
+            drive_frequencies_hz: sys::cqp_span_f64 {
+                data: drive.as_ptr(),
+                size: drive.len(),
+            },
+            readout_frequencies_hz: sys::cqp_span_f64 {
+                data: readout.as_ptr(),
+                size: readout.len(),
+            },
+            readout_depletion_ns: sys::cqp_span_f64 {
+                data: options.readout_depletion_ns.as_ptr(),
+                size: options.readout_depletion_ns.len(),
+            },
+            sample: u8::from(options.sample_rate_ghz.is_some()),
+            sample_rate_ghz: options.sample_rate_ghz.unwrap_or_default(),
+            refused_tone_capabilities: metadata::refused_tone_capabilities(options),
+        };
+        let mut out = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        let mut places = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        let place_out = if metadata::needs_places(options) {
+            &raw mut places.0
+        } else {
+            ptr::null_mut()
+        };
+        // SAFETY: The borrowed module and all the input slices and strings
+        // outlive the call. The native function initializes the output guard.
+        check_status(unsafe {
+            sys::cqp_export_controller_v2(self.raw.as_ptr(), &native, &mut out.0, place_out)
+        })?;
+        let places = places
+            .bytes()?
+            .chunks_exact(8)
+            .map(|value| i64::from_ne_bytes(value.try_into().expect("native line place width")))
+            .collect::<Vec<_>>();
+        metadata::finish(options, out.bytes()?, &places)
+    }
+
     /// Acquire a context and build a module from the supplied packed words.
     pub fn from_packed(words: &[i64], inputs: &BuildInputs<'_>) -> Result<Self, Error> {
         Context::acquire()?.build(words, inputs)

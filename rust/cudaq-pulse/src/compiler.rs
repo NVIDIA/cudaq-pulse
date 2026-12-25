@@ -176,9 +176,16 @@ const CACHE_SIZE: usize = 8;
 pub struct Scheduled {
     module: Arc<Module>,
     metrics: CompileMetrics,
+    schedule_policy: &'static str,
 }
 
 impl Scheduled {
+    /// Write canonical controller /2 bytes for this concrete program.
+    pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
+        self.module
+            .export_with_schedule(options, self.schedule_policy)
+    }
+
     pub fn mlir(&self, level: IrLevel) -> Result<String, Error> {
         self.module.print(level)
     }
@@ -327,6 +334,7 @@ impl CompiledKernel {
             return Ok(Scheduled {
                 module: Arc::clone(&self.source),
                 metrics: self.metrics,
+                schedule_policy: self.schedule.policy,
             });
         }
 
@@ -373,6 +381,7 @@ impl CompiledKernel {
         Ok(Scheduled {
             module,
             metrics: self.metrics,
+            schedule_policy: self.schedule.policy,
         })
     }
 }

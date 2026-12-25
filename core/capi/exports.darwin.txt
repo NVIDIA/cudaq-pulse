@@ -10,12 +10,14 @@ _cqp_context_release
 _cqp_control_system_attributes
 _cqp_dispatch_key
 _cqp_error_code_name
+_cqp_export_controller_v2
 _cqp_last_error
 _cqp_module_bind
 _cqp_module_build_packed
 _cqp_module_check_program_limits
 _cqp_module_controller_check
 _cqp_module_detail
+_cqp_module_duration_cycles
 _cqp_module_events
 _cqp_module_free
 _cqp_module_held_calls
@@ -33,6 +35,7 @@ _cqp_module_serialize
 _cqp_module_set_attributes
 _cqp_module_specialize
 _cqp_module_timing
+_cqp_sample_waveform
 _cqp_wire_decode_request
 _cqp_wire_decode_response
 _cqp_wire_encode_request
