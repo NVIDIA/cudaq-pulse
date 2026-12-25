@@ -10,19 +10,32 @@ Write a Pulse Kernel
 .. meta::
    :description: Write a pulse kernel with the @pulse.kernel decorator: drive lines, readouts, waveforms, loops, branches and arguments in plain Python, traced to MLIR.
 
-The ``@pulse.kernel`` decorator is the entry point for writing
-pulse-level quantum programs. It captures the decorated function's
-Python bytecode and traces it into an intermediate representation
-that can be compiled to MLIR.
+.. lang-only:: python
+
+   The ``@pulse.kernel`` decorator is the entry point for writing
+   pulse-level quantum programs. It captures the decorated function's
+   Python bytecode and traces it into an intermediate representation
+   that can be compiled to MLIR.
+
+.. lang-only:: rust
+
+   ``Kernel::new`` records pulse operations through a builder closure.
+   Compile the kernel for its target and lower it to a concrete schedule.
+   The :download:`complete Rust example <../rust/user_guide/kernels.rs>`
+   uses the :download:`transmon target <../rust/targets/transmon_surface17.json>`.
+   Put the target in ``../targets/`` relative to the Rust source.
 
 Import Convention
 -----------------
 
-A single import gives you everything:
+Import the frontend before you write the kernel:
 
 .. code-block:: python
 
    import cudaq_pulse as pulse
+
+.. rust-code:: user_guide/kernels.rs
+   :region: imports
 
 Inside ``@pulse.kernel`` functions, DSL operations (``drive``,
 ``gaussian``, ``get_drive_line``, etc.) are used as bare names, which
@@ -41,6 +54,9 @@ Infrastructure stays behind the ``pulse.`` prefix:
    sigma = 8 * pulse.ns
    rabi_oscillation(qs.qudits[0], duration, sigma)
 
+.. rust-code:: user_guide/kernels.rs
+   :region: rabi
+
 Defining a Kernel
 -----------------
 
@@ -57,6 +73,9 @@ Defining a Kernel
    x_duration = 20 * pulse.ns
    x_sigma = 5 * pulse.ns
    my_kernel(qs.qudits[0], x_duration, x_sigma)
+
+.. rust-code:: user_guide/kernels.rs
+   :region: define
 
 The kernels on this page take their pulse values as arguments, and the calls
 pass these; see :ref:`durations`.
@@ -77,10 +96,19 @@ described in :doc:`compilation`.
    reg = qs.qudits[0:2]
    two(reg[0], reg[1], 0.3)
 
+.. rust-code:: user_guide/kernels.rs
+   :region: two
+
 A ``*qudits`` parameter takes any number of qudits, one argument each. In
 the kernel it is a register of the call's qudits, so it indexes, slices,
 iterates, has a ``len()`` and passes on to another kernel as ``*qudits``;
 parameters after it are keyword-only:
+
+.. lang-only:: rust
+
+   Record each kernel's slot count with ``runtime_qudit``. ``lower_placed``
+   takes the physical carrier IDs in slot order and requires the recorded
+   number of carriers.
 
 .. code-block:: python
 
@@ -101,6 +129,9 @@ parameters after it are keyword-only:
    x_then_measure_first(
        *qs.qudits[0:4], duration=x_duration, sigma=x_sigma, readout_duration=readout_duration
    )
+
+.. rust-code:: user_guide/kernels.rs
+   :region: placement_width
 
 Annotated ``Qudit``, the qudits are runtime, as for a ``Register``
 parameter: one compilation serves every call with the same number of
@@ -133,6 +164,9 @@ system of the qudit handles it uses. It gets them in one of three ways:
 
    rabi()                                    # one shot on system
    assert rabi.lower().quantum_system is system
+
+.. rust-code:: user_guide/kernels.rs
+   :region: target
 
 A global is read when the kernel is called, as Python reads it: bound to another
 quantum system (or a helper that reads another's handles), the next call runs
@@ -168,6 +202,9 @@ qudits. Each is that qudit of the quantum system the kernel compiles for:
    def pump(s, duration):
        drive(get_drive_line(BUFFER[s]), square(duration, 0.2))
 
+.. rust-code:: user_guide/kernels.rs
+   :region: lookup
+
 Such a handle goes wherever the kernel's own qudits go: ``get_drive_line``,
 ``get_readout_line``, ``get_coupling_line`` (as in
 ``get_coupling_line(s, BUFFER[s])``) and ``expectation``. This holds for a
@@ -195,6 +232,12 @@ runs unchanged on quantum systems with different clocks. Shape parameters
 Keep durations out of the kernel body: pass them as arguments, or read
 them from a calibration the kernel closes over.
 
+.. lang-only:: rust
+
+   ``NS.checked_scale`` creates a time value. The same durations are lowered
+   against the supplied 2 GHz target and
+   :download:`the 1 GHz target <../rust/targets/transmon_surface17_clock_1.json>`.
+
 .. code-block:: python
 
    @pulse.kernel
@@ -211,6 +254,9 @@ them from a calibration the kernel closes over.
    gap = 100 * pulse.ns
    x_then_wait.lower(fast.qudits[0], gap, x_duration, x_sigma, x_amp)  # 40, 200, 40 cycles
    x_then_wait.lower(slow.qudits[0], gap, x_duration, x_sigma, x_amp)  # 20, 100, 20 cycles
+
+.. rust-code:: user_guide/kernels.rs
+   :region: clock
 
 - A plain float in a duration is an error, since it could be cycles or
   nanoseconds; the error shows both spellings::
@@ -284,6 +330,9 @@ at trace time:
            drive(drive_line, gaussian(x_duration, 0.3, x_sigma))
            wait(drive_line, gap)
 
+.. rust-code:: user_guide/kernels.rs
+   :region: echo_loop
+
 A loop whose induction variable is never read, like the one above, is
 captured once as a structured ``scf.for`` in the kernel IR, so the IR size
 does not depend on the trip count, unless it is small: when the trip count
@@ -333,6 +382,9 @@ the most rounds the loop runs.
            drive(d, flip)
            sync(d, r)
 
+.. rust-code:: user_guide/kernels.rs
+   :region: loop_exit
+
 The ``break`` may be anywhere directly in the round. The loop stays one
 loop, at any budget: a compilation with ``loop_exit=`` keeps every loop of
 the kernel one loop, as ``unroll_threshold=0`` does (any other
@@ -368,6 +420,12 @@ level is ever -1.
 readout the program can take, so a shot that left the loop early holds -1 in
 the columns of the rounds it did not run:
 
+.. lang-only:: rust
+
+   ``leave_if`` records the loop exit. Read the CPU simulation's shot rows
+   from ``records``. Each row has six entries, including a ``-1`` for each
+   skipped readout.
+
 .. code-block:: python
    :class: fragment
 
@@ -389,11 +447,21 @@ the columns of the rounds it did not run:
    records = result.records
    print(records[:3])
 
+.. rust-code:: user_guide/kernels.rs
+   :region: loop_records
+
 .. code-block:: text
+   :class: output
 
    [[ 0 -1 -1 -1 -1 -1]
     [ 1  1  1  0 -1 -1]
     [ 1  0 -1 -1 -1 -1]]
+
+.. rust-output::
+
+   [0, -1, -1, -1, -1, -1]
+   [0, -1, -1, -1, -1, -1]
+   [1, 1, 1, 0, -1, -1]
 
 The -1 entries are padding, not levels, and plain NumPy reads around them:
 ``records != -1`` is where a level is held, ``np.ma.masked_equal(records,
@@ -409,12 +477,28 @@ took the measurement, and ``row[row != -1]`` is one shot's levels alone:
    for row in records[:3]:
        print(row[row != -1], end=" ")
 
+.. rust-code:: user_guide/kernels.rs
+   :region: mask_records
+
 .. code-block:: text
+   :class: output
 
    [2000  987  476  227  100   55]
    [ 0.494 -0.268 -0.648 -0.836 -0.922 -0.96 ]
    [0.494 0.482 0.477 0.441 0.55 0.455]
    [0] [1 1 1 0] [1 0]
+
+.. rust-output::
+
+   2000 0.473 0.473
+   947 -0.293 0.493
+   467 -0.655 0.478
+   223 -0.836 0.475
+   106 -0.924 0.434
+   46 -0.964 0.587
+   [0]
+   [0]
+   [1, 1, 1, 0]
 
 The second line is the mean with the padding counted as a level, which is
 not a population. An entry is -1 for either reason, a round that did not
@@ -450,6 +534,9 @@ is read and not run, is known to change nothing:
        drive_line = get_drive_line(qubit)
        for _ in range(1000):  # stays one loop
            drive(drive_line, square(x_duration, amplitude("low")))
+
+.. rust-code:: user_guide/kernels.rs
+   :region: host_math
 
 Such a helper holds, through its arguments, defaults, closure and global
 names, only numbers, strings, bytes, ``None``, ranges, and tuples,
@@ -579,6 +666,9 @@ held in lists stay threaded through the loop:
            for line in lines:
                drive(line, square(x_duration, amplitude))
 
+.. rust-code:: user_guide/kernels.rs
+   :region: lines
+
 **If/else** with compile-time conditions:
 
 .. code-block:: python
@@ -591,6 +681,9 @@ held in lists stay threaded through the loop:
        else:
            waveform = gaussian(x_duration, 0.3, x_sigma)
        drive(drive_line, waveform)
+
+.. rust-code:: user_guide/kernels.rs
+   :region: host_branch
 
 **Measurement feedback**: an ``if`` on a measurement result (``if result:`` or
 ``if not result:``) is kept as a conditional region:
@@ -606,6 +699,9 @@ held in lists stay threaded through the loop:
        if result:
            x = drag(x_duration, 0.5, x_sigma, x_beta)
            drive(drive_line, x)
+
+.. rust-code:: user_guide/kernels.rs
+   :region: runtime_branch
 
 An ``if`` on the answer of a classical call is kept the same way
 (``if correction:``, ``if flip[0]:``, or the in-time flag of
@@ -630,6 +726,9 @@ the branch that ran:
        else:
            amp = 0.0
        drive(drive_line, square(40, amp))
+
+.. rust-code:: user_guide/kernels.rs
+   :region: select_amplitude
 
 The number is one value the measurement selects. On a quantum system that takes it
 at run time (an amplitude, a phase or a frequency), every op given it, or a
@@ -678,6 +777,9 @@ once or in several ``if`` statements:
    if flip:
        drive(drive_line, x)
 
+.. rust-code:: user_guide/kernels.rs
+   :region: both_conditions
+
 ``and``, ``or``, ``not``, a conditional expression, ``any()`` and
 ``all()`` of results keep their truth, whether each observed a nonzero
 level, as an ``if`` tests it; ``&``, ``|``, ``^``, ``==`` and ``!=``
@@ -704,6 +806,14 @@ the way to an arm:
        drive(drive_line, y)
    elif s0:
        drive(drive_line, z)  # no outcome reaches this arm
+
+.. rust-code:: user_guide/kernels.rs
+   :region: exhaustive_conditions
+
+.. lang-only:: rust
+
+   Use an inner ``if_`` to exhaust both outcomes of ``s1`` once ``s0`` is
+   true. The builder records two arms inside that branch.
 
 The program tests ``s0`` and, where it is set, ``s1``. No outcome reaches
 the third arm, so it is not traced: its ops are not in the program, it
@@ -732,6 +842,9 @@ while the kernel traces:
    hi = 2 if s1 else 0
    if lo + hi == 2:
        drive(drive_line, x)
+
+.. rust-code:: user_guide/kernels.rs
+   :region: measurement_math
 
 This compiles to the ifs ``if not s0 and s1:`` gives. A result is not
 tested where the test comes out the same whichever way it went, given the
@@ -857,6 +970,11 @@ makes it an error.
 Wait lengths
 ~~~~~~~~~~~~
 
+.. lang-only:: rust
+
+   ``variable_wait`` takes an expression in program cycles. Multiply the
+   time in nanoseconds by the target's clock in GHz before recording it.
+
 A ``wait`` whose length is computed from ``float`` arguments keeps them
 runtime parameters, so a sweep over a delay compiles once:
 
@@ -884,6 +1002,9 @@ runtime parameters, so a sweep over a delay compiles once:
    for tau in np.linspace(0, 10_000, 1000):  # nanoseconds
        # one compilation for the whole sweep
        compiled_echo.lower(q, tau, x_duration, x_sigma, x_beta, readout_duration)
+
+.. rust-code:: user_guide/kernels.rs
+   :region: parametric_wait
 
 .. themed-figure:: figures/runtime_wait.svg
    :alt: Three timelines of the echo kernel on a drive and a readout line, one per call of the compiled kernel: an x90 pulse, a wait, an x180 pulse, a wait, an x90 pulse, then the start of the 500 ns readout, which runs past the right edge at 325 ns. tau = 0 ns: no wait, readout from 60 ns; tau = 100.1 ns: two waits of 50 ns, readout from 160 ns; tau = 200.2 ns: two waits of 100 ns, readout from 260 ns. The x180 pulse's Q quadrature is drawn dashed.
@@ -953,6 +1074,8 @@ program again, as a wait's does:
    call = pulse.compile(flux_step).lower(q, 60.0, 0.1)
    longer = call.rebind({"length": 68.0})
    print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output

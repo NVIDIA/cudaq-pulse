@@ -1,0 +1,91 @@
+{
+  "regions": {
+    "both_conditions": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "clock": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "define": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "echo_loop": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "exhaustive_conditions": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "host_branch": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "host_math": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "imports": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "lines": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "lookup": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "loop_exit": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "loop_records": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[0, -1, -1, -1, -1, -1]\n[0, -1, -1, -1, -1, -1]\n[1, 1, 1, 0, -1, -1]"
+    },
+    "mask_records": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2000 0.473 0.473\n947 -0.293 0.493\n467 -0.655 0.478\n223 -0.836 0.475\n106 -0.924 0.434\n46 -0.964 0.587\n[0]\n[0]\n[1, 1, 1, 0]"
+    },
+    "measurement_math": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "parametric_wait": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "placement_width": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "rabi": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "runtime_branch": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "select_amplitude": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "target": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "two": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/kernels.rs"
+}
