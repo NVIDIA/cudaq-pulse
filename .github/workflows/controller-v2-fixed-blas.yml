@@ -41,12 +41,12 @@ jobs:
           gh run download 51846839626 --repo "$GITHUB_REPOSITORY" \
             --name build-export-v2-equivalence --dir "$RUNNER_TEMP/build"
           tar -xf "$RUNNER_TEMP/build/build.tar"
-      - name: Compare and record three BLAS dispatch modes
+      - name: Check the eigensolver and exact exports by dispatch mode
         run: |
           result="$RUNNER_TEMP/blas-replay"
           mkdir -p "$result"
           lscpu > "$result/cpu.txt"
-          for core in automatic HASWELL NEHALEM; do
+          for core in automatic SKYLAKEX NEHALEM HASWELL; do
             if [[ "$core" == automatic ]]; then
               unset OPENBLAS_CORETYPE
             else
@@ -56,6 +56,14 @@ jobs:
             mkdir -p "$directory"
             uv run --no-sync python -c 'import numpy as np; np.linalg.eigh(np.eye(3)); np.show_runtime()' \
               > "$directory/numpy.log" 2>&1
+            if uv run --no-sync python -m pytest -q \
+              tests/test_dressed_level_groups.py::test_levels_match_a_scan_of_every_coupling \
+              > "$directory/eigh.log" 2>&1; then
+              echo "passed" > "$directory/eigh-status.txt"
+            else
+              echo "failed" > "$directory/eigh-status.txt"
+              continue
+            fi
             for mode in record compare; do
               uv run --no-sync python -m pytest -p tests.export_v2.plugin \
                 --level 3 --export-v2-mode="$mode" --export-v2-goldens="$directory/goldens" \
