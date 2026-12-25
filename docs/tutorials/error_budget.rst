@@ -133,6 +133,9 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
          program = round_on(system)
          print(program.exposure)
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: transmon_round
+
       .. code-block:: text
          :class: output
 
@@ -142,6 +145,16 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
              6     -       1    1624     80        0  1544    95.1    yes  2.12e-02   0.00e+00
              7     -       1    1624     80        0  1544    95.1    yes  2.31e-02   3.48e-03
             14     -       1    1624    160      400  1064    65.5     no  1.24e-02   4.90e-03
+
+      .. rust-output::
+
+         round: 1624 cycles
+         qudit  drive  readout  idle  exact
+         D4        80        0  1544    yes
+         D5        80        0  1544    yes
+         D7        80        0  1544    yes
+         D8        80        0  1544    yes
+         Z2       160      400  1064    no
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -193,6 +206,9 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
          program = check.lower(storage, ancilla)
          print(program.exposure)
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: cat_round
+
       .. code-block:: text
          :class: output
 
@@ -201,6 +217,21 @@ the probability ``1 - exp(-t / T1)`` that an excited qudit relaxes, and
          qudit  loop  rounds  cycles  drive  readout  idle  idle %  exact     decay  dephasing
              0     -       1     780     40        0   740    94.9    yes  7.37e-03   6.16e-04
              4     -       1     780     40      200   540    69.2     no  1.07e-02   6.26e-03
+
+      .. rust-output::
+
+         C0: T1 100 us, T2* 150 us
+         A01: T1 50 us, T2* 30 us
+         round: 780 cycles
+         qudit  drive  readout  idle  exact
+         C0        40        0   740    yes
+         A01       40      200   540    no
+
+.. lang-only:: rust
+
+   The Rust code reads pulse intervals and the conditional reset from the
+   typed controller program for each single round. Its idle bound uses the
+   full round length and counts the pulses in the arm without the reset.
 
 What to notice: the rows say ``exact: no`` where a branch keeps the qudit
 busy for different lengths; ``exposure`` then counts the less busy arm, so
@@ -263,6 +294,9 @@ system's description:
                  + f" {sum(parts):9.2e}"
              )
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: transmon_budget
+
       .. code-block:: text
          :class: output
 
@@ -272,6 +306,15 @@ system's description:
          D7     2.12e-02  0.00e+00  1.11e-03  0.00e+00  2.23e-02
          D8     2.31e-02  3.48e-03  1.21e-03  0.00e+00  2.77e-02
          Z2     1.24e-02  4.90e-03  6.54e-03  1.32e-03  2.51e-02
+
+      .. rust-output::
+
+         qudit     decay   dephase    pulses   readout       sum
+         D4      1.29e-2   1.94e-3   6.74e-4    0.00e0   1.55e-2
+         D5      2.37e-2   2.37e-3   1.24e-3    0.00e0   2.73e-2
+         D7      2.12e-2    0.00e0   1.11e-3    0.00e0   2.23e-2
+         D8      2.31e-2   3.48e-3   1.21e-3    0.00e0   2.77e-2
+         Z2      1.24e-2   4.90e-3   6.54e-3   1.32e-3   2.51e-2
 
       .. themed-figure:: figures/error_budget_round.svg
          :alt: One bar per qudit of the transmon round, its error a round split into its parts: D4: idle decay 1.29%, idle dephasing 0.19%, pulse time, a bound 0.07%, readout 0.00%, 1.55% in all; D5: idle decay 2.37%, idle dephasing 0.24%, pulse time, a bound 0.12%, readout 0.00%, 2.73% in all; D7: idle decay 2.12%, idle dephasing 0.00%, pulse time, a bound 0.11%, readout 0.00%, 2.23% in all; D8: idle decay 2.31%, idle dephasing 0.35%, pulse time, a bound 0.12%, readout 0.00%, 2.77% in all; Z2: idle decay 1.24%, idle dephasing 0.49%, pulse time, a bound 0.65%, readout 0.13%, 2.51% in all.
@@ -320,12 +363,22 @@ system's description:
              )
          print(f"A01 / C0: {sum(rows['A01']) / sum(rows['C0']):.1f}")
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: cat_budget
+
       .. code-block:: text
          :class: output
 
          qudit       decay   dephase    pulses   readout       sum
          C0       7.37e-03  6.16e-04  4.00e-04  0.00e+00  8.39e-03
          A01      1.07e-02  6.26e-03  4.79e-03  2.00e-02  4.18e-02
+         A01 / C0: 5.0
+
+      .. rust-output::
+
+         qudit     decay   dephase    pulses   readout       sum
+         C0      7.37e-3   6.16e-4   4.00e-4    0.00e0   8.39e-3
+         A01     1.07e-2   6.26e-3   4.79e-3   2.00e-2   4.18e-2
          A01 / C0: 5.0
 
       For the storage, ``decay`` is the probability that one photon is
@@ -370,11 +423,19 @@ every qudit waits longer in it:
                  f"mean data decay {mean:.2e}"
              )
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: transmon_feedback
+
       .. code-block:: text
          :class: output
 
          100 ns of feedback: 812 ns, mean data decay 2.02e-02
          400 ns of feedback: 1112 ns, mean data decay 2.80e-02
+
+      .. rust-output::
+
+         100 ns of feedback: 812 ns, mean data decay 2.02e-2
+         400 ns of feedback: 1112 ns, mean data decay 2.80e-2
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -395,11 +456,19 @@ every qudit waits longer in it:
                  f"storage decay {mode.decay:.2e}"
              )
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: cat_feedback
+
       .. code-block:: text
          :class: output
 
          100 ns of feedback: 880 ns, storage decay 8.36e-03
          400 ns of feedback: 1180 ns, storage decay 1.13e-02
+
+      .. rust-output::
+
+         100 ns of feedback: 880 ns, storage decay 8.36e-3
+         400 ns of feedback: 1180 ns, storage decay 1.13e-2
 
 Many rounds
 -----------
@@ -408,6 +477,11 @@ In a kept loop, ``exposure`` gives one row per loop, with its ``rounds``
 and the figures of one round. The per-round budget is the number to keep:
 over ``N`` rounds, the chance that a qudit decays at least once is
 ``1 - (1 - p) ** N``, which nears 1 for any ``p`` given rounds enough.
+
+.. lang-only:: rust
+
+   The kept-loop sections await the Rust exposure report, including its
+   handling of round periods and the schedule outside the loop.
 
 .. tab-set::
    :sync-group: target
@@ -440,6 +514,8 @@ over ``N`` rounds, the chance that a qudit decays at least once is
                      f"{at_least_once:.2f} at least once"
                  )
 
+      .. rust-code:: pending
+
       .. code-block:: text
          :class: output
 
@@ -470,6 +546,8 @@ over ``N`` rounds, the chance that a qudit decays at least once is
                      f"{row.decay:.2e} a round, "
                      f"{at_least_once:.2f} at least once"
                  )
+
+      .. rust-code:: pending
 
       .. code-block:: text
          :class: output
@@ -528,11 +606,19 @@ wait a float sets, and compare:
          )
          print(f"simulated P(0): {relaxed:.4e}")
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: transmon_idle
+
       .. code-block:: text
          :class: output
 
          idle 772 ns: decay 2.3690e-02, (1 - p) x decay 2.3050e-02
          simulated P(0): 2.3050e-02
+
+      .. rust-output::
+
+         idle 772 ns: decay 2.3690e-2, (1 - p) x decay 2.3050e-2
+         simulated P(0): 2.3050e-2
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -573,10 +659,17 @@ wait a float sets, and compare:
              f"simulated {lost:.4e}"
          )
 
+      .. rust-code:: tutorials/error_budget.rs
+         :region: cat_idle
+
       .. code-block:: text
          :class: output
 
          idle 740 ns: n x exposure 2.9491e-02, simulated 2.9491e-02
+
+      .. rust-output::
+
+         idle 740 ns: n x exposure 2.9491e-2, simulated 2.9491e-2
 
 What to notice: the idle error ``exposure`` computes is what the model
 evolves. ``exposure`` reads a wait a float sets at the call's own length,

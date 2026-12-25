@@ -1,0 +1,45 @@
+{
+  "regions": {
+    "cat_budget": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit     decay   dephase    pulses   readout       sum\nC0      7.37e-3   6.16e-4   4.00e-4    0.00e0   8.39e-3\nA01     1.07e-2   6.26e-3   4.79e-3   2.00e-2   4.18e-2\nA01 / C0: 5.0"
+    },
+    "cat_feedback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "100 ns of feedback: 880 ns, storage decay 8.36e-3\n400 ns of feedback: 1180 ns, storage decay 1.13e-2"
+    },
+    "cat_idle": {
+      "abridged": false,
+      "gpu": false,
+      "output": "idle 740 ns: n x exposure 2.9491e-2, simulated 2.9491e-2"
+    },
+    "cat_round": {
+      "abridged": false,
+      "gpu": false,
+      "output": "C0: T1 100 us, T2* 150 us\nA01: T1 50 us, T2* 30 us\nround: 780 cycles\nqudit  drive  readout  idle  exact\nC0        40        0   740    yes\nA01       40      200   540    no"
+    },
+    "transmon_budget": {
+      "abridged": false,
+      "gpu": false,
+      "output": "qudit     decay   dephase    pulses   readout       sum\nD4      1.29e-2   1.94e-3   6.74e-4    0.00e0   1.55e-2\nD5      2.37e-2   2.37e-3   1.24e-3    0.00e0   2.73e-2\nD7      2.12e-2    0.00e0   1.11e-3    0.00e0   2.23e-2\nD8      2.31e-2   3.48e-3   1.21e-3    0.00e0   2.77e-2\nZ2      1.24e-2   4.90e-3   6.54e-3   1.32e-3   2.51e-2"
+    },
+    "transmon_feedback": {
+      "abridged": false,
+      "gpu": false,
+      "output": "100 ns of feedback: 812 ns, mean data decay 2.02e-2\n400 ns of feedback: 1112 ns, mean data decay 2.80e-2"
+    },
+    "transmon_idle": {
+      "abridged": false,
+      "gpu": false,
+      "output": "idle 772 ns: decay 2.3690e-2, (1 - p) x decay 2.3050e-2\nsimulated P(0): 2.3050e-2"
+    },
+    "transmon_round": {
+      "abridged": false,
+      "gpu": false,
+      "output": "round: 1624 cycles\nqudit  drive  readout  idle  exact\nD4        80        0  1544    yes\nD5        80        0  1544    yes\nD7        80        0  1544    yes\nD8        80        0  1544    yes\nZ2       160      400  1064    no"
+    }
+  },
+  "source": "tutorials/error_budget.rs"
+}
