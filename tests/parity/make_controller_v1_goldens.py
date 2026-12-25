@@ -37,6 +37,10 @@ from tests.parity.make_goldens import UPDATE_VAR, corpus
 GOLDENS = Path(__file__).with_name("controller_v1")
 ABI_CASES = GOLDENS.with_name("controller_v1_abi.json")
 FORMAT = "cudaq-pulse.controller/1"
+REFUSALS = {
+    "CQP_ERR_INVALID_VALUE": pulse.InvalidValueError,
+    "CQP_ERR_UNSUPPORTED": pulse.UnsupportedError,
+}
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,12 @@ def _validation_program(name: str, system: ControlSystem) -> ScheduledKernel:
         _validation._corpus()[name], quantum_system=target, control_system=system
     )
     return compiled.lower(*target.qudits[: _validation._QUDITS])
+
+
+def _probe_program() -> ScheduledKernel:
+    from tests.test_probe_acquire import acquired, load
+
+    return load(acquired(4))
 
 
 def export_cases() -> dict[str, ExportCase]:
@@ -112,6 +122,9 @@ def abi_cases() -> dict[str, ExportCase]:
     cases["invalid--negative-controller-index"] = replace(
         split, controller=-2, expected_status=invalid
     )
+    cases["unsupported--probe-acquire"] = ExportCase(
+        "validation--probe-acquire", cache(_probe_program), expected_status="CQP_ERR_UNSUPPORTED"
+    )
     return cases
 
 
@@ -153,7 +166,7 @@ def abi_fixture() -> bytes:
         else:
             try:
                 case.execute()
-            except pulse.InvalidValueError as error:
+            except REFUSALS[case.expected_status] as error:
                 row["message"] = str(error)
             else:
                 raise ValueError(f"{name} unexpectedly exported a program")
