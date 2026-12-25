@@ -242,8 +242,8 @@ readRecordHeader(const int64_t *d, size_t cur, size_t len) {{
 
 
 def named_line_payload(schema: dict) -> int:
-    lengths = {r["name"]: r["payload"] for r in opcodes(schema)}
-    return max(lengths["ALLOC_DRIVE"])
+    payloads = {r["name"]: r["payload"] for r in opcodes(schema)}
+    return max(payloads["ALLOC_DRIVE"])
 
 
 def cpp_extract(layout: dict[str, int], name: str) -> str:

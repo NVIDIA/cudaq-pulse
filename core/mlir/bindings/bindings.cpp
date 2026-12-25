@@ -13566,13 +13566,19 @@ public:
     using cudaq_pulse::PackedRetry;
     std::lock_guard<std::mutex> guard(lock_);
     std::span<const int64_t> words(stream.data(), stream.shape(0));
-    cudaq_pulse::PackedInputs inputs{
-        clock_ghz, qudit_count, {qubit_freqs.data(), qubit_freqs.shape(0)},
-        param_names, param_types, name, slot_count, std::nullopt,
-        lostLines_, definitionCalls_};
+    cudaq_pulse::PackedInputs inputs{clock_ghz,
+                                     qudit_count,
+                                     {qubit_freqs.data(), qubit_freqs.shape(0)},
+                                     param_names,
+                                     param_types,
+                                     name,
+                                     slot_count,
+                                     std::nullopt,
+                                     lostLines_,
+                                     definitionCalls_};
     if (readout_freqs)
       inputs.readoutFrequencies.emplace(readout_freqs->data(),
-                                       readout_freqs->shape(0));
+                                        readout_freqs->shape(0));
     const auto wordCount = static_cast<int64_t>(words.size());
     SharedContextPool::charge(ctx_.get(), wordCount);
     auto decoded = cudaq_pulse::decodePacked(*builder_, words, inputs);
@@ -13594,16 +13600,17 @@ private:
                        : SharedContextPool::acquireCoupled();
     if (!context->getLoadedDialect<simulation::SimulationDialect>() &&
         cudaq_pulse::packedHasExpectation(words)) [[unlikely]]
-      context = SimulationContextPool::acquire(static_cast<int64_t>(words.size()));
+      context =
+          SimulationContextPool::acquire(static_cast<int64_t>(words.size()));
     mlir::OpBuilder builder(context.get());
     return fromDecoded(context,
                        cudaq_pulse::decodePackedCoupled(builder, words, inputs),
                        /*coupled=*/true);
   }
 
-  static PulseModule fromDecoded(
-      const std::shared_ptr<mlir::MLIRContext> &context,
-      cudaq_pulse::DecodedModule decoded, bool coupled) {
+  static PulseModule
+  fromDecoded(const std::shared_ptr<mlir::MLIRContext> &context,
+              cudaq_pulse::DecodedModule decoded, bool coupled) {
     PulseModule result(context, std::move(decoded.module));
     result.runTime_ = decoded.runTime;
     result.shape_.loops = decoded.loops;
