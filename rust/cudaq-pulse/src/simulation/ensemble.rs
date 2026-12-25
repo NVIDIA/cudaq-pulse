@@ -37,6 +37,10 @@ pub enum SimulationBackend<'a> {
 pub struct SimOptions<'a> {
     /// Register, initial density, time window and numeric propagation settings.
     pub program: CpuProgramOptions<'a>,
+    /// Optional unit state vector in basis order.
+    ///
+    /// Leave the program's initial density empty when supplying a vector.
+    pub initial_state_vector: Option<&'a [Complex64]>,
     /// Number of shots to draw. An empty count requests the exact ensemble alone.
     pub shots_count: Option<usize>,
     /// Optional maximum integration step in nanoseconds.
@@ -113,6 +117,11 @@ pub struct SimulationResult {
 }
 
 impl SimulationResult {
+    /// Shot outcomes before the ideal readout reports them.
+    pub fn true_records(&self) -> Option<&[Vec<i64>]> {
+        self.records.as_deref()
+    }
+
     /// Populations of one physical carrier, ordered by level.
     pub fn level_populations(&self, qudit: i64) -> Option<Vec<f64>> {
         let mode = self.qudits.iter().position(|&id| id == qudit)?;
@@ -246,6 +255,39 @@ struct Operator<'a> {
 
 fn invalid(reason: impl Into<String>) -> Error {
     Error::InvalidSimulationInput(reason.into())
+}
+
+fn initial_vector(
+    values: &[Complex64],
+    dimension: usize,
+    density: &mut Vec<Complex64>,
+) -> Result<(), Error> {
+    if values.len() != dimension
+        || values
+            .iter()
+            .any(|entry| !(entry.real.is_finite() && entry.imaginary.is_finite()))
+    {
+        return Err(invalid(
+            "initial state vector must be finite and match the register",
+        ));
+    }
+    let norm = values
+        .iter()
+        .map(|term| term.real * term.real + term.imaginary * term.imaginary)
+        .sum::<f64>()
+        .sqrt();
+    if (norm - 1.0).abs() > 1e-9 {
+        return Err(invalid("initial state vector must have norm 1"));
+    }
+    for row in values {
+        density.extend(values.iter().map(|column| {
+            Complex64::new(
+                row.real * column.real + row.imaginary * column.imaginary,
+                row.imaginary * column.real - row.real * column.imaginary,
+            )
+        }));
+    }
+    Ok(())
 }
 
 fn mode(modes: &[i64], qudit: i64) -> Result<usize, Error> {
@@ -508,7 +550,14 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         .try_reserve_exact(cells)
         .map_err(|_| invalid("density matrix exceeds the available storage"))?;
     let initial = options.program.initial_density;
-    if initial.is_empty() {
+    if let Some(vector) = options.initial_state_vector {
+        if !initial.is_empty() {
+            return Err(invalid(
+                "specify an initial state vector or a density matrix",
+            ));
+        }
+        initial_vector(vector, dimension, &mut density)?;
+    } else if initial.is_empty() {
         density.resize(cells, Complex64::default());
         if thermal.is_empty() {
             density[0].real = 1.0;
@@ -540,9 +589,26 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                 "initial density must be finite and match the register",
             ));
         }
-        let trace: f64 = initial.iter().step_by(dimension + 1).map(|x| x.real).sum();
-        if (trace - 1.0).abs() > 1e-12 {
+        let trace =
+            initial
+                .iter()
+                .step_by(dimension + 1)
+                .fold(Complex64::default(), |trace, entry| {
+                    Complex64::new(trace.real + entry.real, trace.imaginary + entry.imaginary)
+                });
+        if (trace.real - 1.0).hypot(trace.imaginary) > 1e-9 {
             return Err(invalid("initial density must have unit trace"));
+        }
+        for (row, entries) in initial.chunks_exact(dimension).enumerate() {
+            for (column, value) in entries.iter().take(row).enumerate() {
+                let other = initial[column * dimension + row];
+                if (value.real - other.real).hypot(value.imaginary + other.imaginary) > 1e-9 {
+                    return Err(invalid("initial density must be Hermitian"));
+                }
+            }
+            if entries[row].imaginary.abs() > 0.5e-9 {
+                return Err(invalid("initial density must be Hermitian"));
+            }
         }
         density.extend_from_slice(initial);
     }
@@ -563,15 +629,16 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .total_cmp(&b.time)
             .then_with(|| (a.readouts_before, a.number).cmp(&(b.readouts_before, b.number)))
     });
+    let has_expectations = !operators.is_empty();
     operators.retain(|op| op.time <= times[1]);
     let sampled = options.branches == BranchCoverage::Sampled;
     let shots = options.shots_count.unwrap_or_default();
-    if sampled && (shots == 0 || !operators.is_empty()) {
+    if sampled && (shots == 0 || has_expectations) {
         return Err(invalid(
             "sampled branches require positive shots and no expectation stops",
         ));
     }
-    if !operators.is_empty() && matches!(options.backend, SimulationBackend::Gpu(_)) {
+    if has_expectations && matches!(options.backend, SimulationBackend::Gpu(_)) {
         return Err(invalid("expectation stops require CPU simulation"));
     }
     let mut sampler = Sampler(options.seed.unwrap_or_else(|| {

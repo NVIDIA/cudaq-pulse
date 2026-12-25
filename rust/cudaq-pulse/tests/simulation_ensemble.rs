@@ -42,11 +42,12 @@ fn active_reset_follows_either_readout_path() {
     let settings = CpuProgramOptions {
         modes: &[0],
         level_counts: &[2],
-        initial_density: &[Complex64::new(0.5, 0.0); 4],
         ..CpuProgramOptions::default()
     };
+    let vector = [Complex64::new(std::f64::consts::FRAC_1_SQRT_2, 0.0); 2];
     let options = SimOptions {
         program: settings,
+        initial_state_vector: Some(&vector),
         shots_count: Some(96),
         seed: Some(7),
         ..SimOptions::default()
@@ -66,6 +67,7 @@ fn active_reset_follows_either_readout_path() {
     .unwrap();
     close(sampled.level_population(0, 0).unwrap(), 1.0);
     assert_eq!(sampled.records.as_ref().unwrap().len(), 96);
+    assert_eq!(sampled.true_records(), sampled.records.as_deref());
     for branch in &sampled.branches {
         let count = sampled
             .records
@@ -76,6 +78,16 @@ fn active_reset_follows_either_readout_path() {
             .count();
         close(branch.probability, count as f64 / 96.0);
     }
+    assert!(
+        simulate(
+            &scheduled,
+            &SimOptions {
+                initial_state_vector: Some(&[Complex64::new(1.0, 0.0); 2]),
+                ..options
+            },
+        )
+        .is_err()
+    );
 }
 
 #[derive(Deserialize)]
