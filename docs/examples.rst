@@ -534,9 +534,10 @@ first: ``09_compilation_pipeline.py``.
 
    .. grid-item-card:: ``custom_passes/python_pass.py``
 
-      A schedule check written in Python over ``ScheduledKernel.schedule``
+      Check a schedule against a concurrent-drive limit
 
-      Source: :example:`custom_passes/python_pass.py <custom_passes/python_pass.py>`
+      Source: :example:`Python <custom_passes/python_pass.py>`,
+      :example:`Rust <rust/custom_passes/python_pass.rs>`
 
    .. grid-item-card:: ``custom_passes/cpp/DriveCount.cpp``
 

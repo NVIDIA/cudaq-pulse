@@ -242,6 +242,12 @@ test = true
 harness = false
 
 [[example]]
+name = "custom_passes_schedule"
+path = "custom_passes/python_pass.rs"
+test = true
+harness = false
+
+[[example]]
 name = "cat_dispersive_shift"
 path = "cat/dispersive_shift.rs"
 test = true

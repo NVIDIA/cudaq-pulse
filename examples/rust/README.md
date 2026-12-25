@@ -50,6 +50,8 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`cat_storage_mode_displacement`](cat/storage_mode_displacement.rs) | Drive a 30-level storage mode into a coherent state and read out its Poisson photon counts |
 | [`cat_storage_mode_loss`](cat/storage_mode_loss.rs) | Sweep an idle interval and check the photon number, amplitude, and purity of a decaying coherent state |
 | [`cat_photon_number_parity`](cat/photon_number_parity.rs) | Read the parity of cat and coherent states through an ancilla and reverse a storage displacement with a tone phase change |
+| [`35_isa_lowering`](35_isa_lowering.rs) | Lower feedback and repeated play operations through a toy backend |
+| [`custom_passes_schedule`](custom_passes/python_pass.rs) | Inspect a compiled schedule for concurrent-drive violations |
 
 The examples check schedules, operator counts, or simulation results against
 the corresponding Python programs or closed forms.
@@ -63,14 +65,12 @@ cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 
 - `10_scheduling_comparison.py`, `16_visualization.py` and
   `29_waveform_envelopes.py` use plotting and waveform visualization.
-- `19_classical_calls.py`, `21_calibration_protocol.py`,
-  `27_realtime_decoding.py` and `28_t_state_injection.py` use Python
+- `19_classical_calls.py`, `21_calibration_protocol.py` and
+  `27_realtime_decoding.py` use Python
   emulation, usage reports or CUDA-Q QEC.
 - `20_adaptive_calibration.py` and `26_drift_following.py` simulate
   classical host functions.
 - `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`
   compose control electronics in Python.
-- The three examples in `controller_backend/`, plus
-  `isa_lowering/toy_isa.py` and `custom_passes/python_pass.py`, implement
-  Python backends or plugins.
+- The three examples in `controller_backend/` implement Python backends.
 - `cat/stabilized_cat.py` uses idle replacement.

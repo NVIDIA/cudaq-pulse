@@ -8,10 +8,7 @@ Write Your Own Passes
 =====================
 
 .. meta::
-   :description: Extend the CUDA-Q Pulse compiler with your own passes: checks written in Python and C++ MLIR passes on the Pulse-dialect module, with examples.
-
-.. rust-page:: python-only
-   :reason: The frontend examples register and load custom passes from Python.
+   :description: Extend the CUDA-Q Pulse compiler with Python or Rust schedule checks and C++ MLIR passes on the Pulse-dialect module.
 
 Compiling a kernel runs the built-in pipeline (the passes of ``passes=`` and
 a schedule) on an in-memory Pulse-dialect MLIR module. You can extend it in
@@ -20,9 +17,9 @@ two ways, each shown by a runnable example in ``examples/custom_passes/``.
 Checks in Python
 ----------------
 
-The module of a kernel call exposes its schedule as a list of
-:class:`~cudaq_pulse.compiler.ScheduledEvent` records (kind, line, qubit, start and
-duration), so a pass that inspects the schedule is a plain Python function:
+Inspect the scheduled events to compute the total number of drive cycles.
+Python exposes :class:`~cudaq_pulse.compiler.ScheduledEvent` records through
+``ScheduledKernel.schedule``. Rust exposes activity through ``Scheduled::events``.
 
 .. code-block:: python
 
@@ -31,9 +28,14 @@ duration), so a pass that inspects the schedule is a plain Python function:
    def total_drive_time(scheduled: pulse.ScheduledKernel) -> int:
        return sum(e.end - e.start for e in scheduled.schedule if e.kind == "drive")
 
-``examples/custom_passes/python_pass.py`` enforces a concurrent-drive limit
-the scheduler does not know about and shows the ``rcp`` schedule satisfying
-it.
+.. rust-code:: user_guide/custom_passes.rs
+   :region: total_drive_time
+   :example-source: custom_passes/python_pass.rs
+
+The runnable :example:`Python check <custom_passes/python_pass.py>` and
+:example:`Rust check <rust/custom_passes/python_pass.rs>` report the same
+concurrent-drive violations for the ASAP schedule. Both checks pass under
+resource-constrained scheduling (RCP) with the two-drive limit configured.
 
 Transforms in C++
 -----------------
