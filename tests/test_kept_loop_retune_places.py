@@ -400,6 +400,41 @@ PROGRAMS = {
             shift_frequency(d.tone, 1e5)
             _two(d)
 """,
+    # A round that sets the phase of a detuned tone, then a measured if
+    # whose one arm only shifts its frequency and whose other arm drives.
+    "phase_set_before_an_arm_that_only_retunes": """\
+    set_frequency(d.tone, 5000200000.0)
+    for _ in range(2):
+        set_phase(d.tone, 0.7)
+        if readout(r, square(24, 0.05)):
+            shift_frequency(d.tone, 1e5)
+        else:
+            _two(d)
+""",
+    # A retune each round, then an arm that only sets the phase while the
+    # other drives a second tone in a loop; the line is busy after the if.
+    "retune_before_an_arm_that_only_sets_the_phase": """\
+    for _ in range(3):
+        set_phase(t12, 0.7)
+        set_frequency(t12, 4700200000.0)
+        for _ in range(2):
+            if readout(r, square(24, 0.05)):
+                for _ in range(2):
+                    _read(r)
+                    shift_frequency(d.tone, 1e5)
+                    _two12(d, t12)
+            else:
+                set_phase(t12, -0.2)
+        for _ in range(3):
+            _two(d)
+""",
+}
+
+# Programs whose phases after an arm that changes a tone depend on the
+# outcome (unknown written out): how many phases are known, written out.
+BRANCH_PHASES = {
+    "phase_set_before_an_arm_that_only_retunes": 4,
+    "retune_before_an_arm_that_only_sets_the_phase": 42,
 }
 
 
@@ -412,7 +447,11 @@ def test_kept_loop_retunes_as_written_out(name: str, policy: str) -> None:
     # Each phase is known written out (an unknown phase on both sides would
     # compare equal), but for the closing drives after a change in an arm.
     closing = 1 + ("t12" in body)
-    assert all(event["phase_rad"] is not None for event in written[:-closing])
+    if name in BRANCH_PHASES:
+        known = sum(event["phase_rad"] is not None for event in written)
+        assert known == BRANCH_PHASES[name]
+    else:
+        assert all(event["phase_rad"] is not None for event in written[:-closing])
     assert written_out_differs(written, kept) == []
 
 

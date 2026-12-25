@@ -3579,6 +3579,14 @@ private:
   /// Where crossed notes its loops; none outside loopsAnswersCross.
   llvm::SmallVectorImpl<pulse::AnswerCrossing> *crossings = nullptr;
 
+  /// Whether `change`'s value is not one known before the program runs.
+  static bool valueChosenBy(mlir::Operation *change) {
+    if (change->getNumOperands() < 2)
+      return false;
+    mlir::Operation *def = change->getOperand(1).getDefiningOp();
+    return !def || !def->hasTrait<mlir::OpTrait::ConstantLike>();
+  }
+
   static bool valueChosen(mlir::Operation *change) {
     if (change->getNumOperands() >= 2) {
       mlir::Operation *def = change->getOperand(1).getDefiningOp();
@@ -4288,30 +4296,34 @@ private:
       // and where the tone and its line are free, which the other arm's
       // first pulse with that value waits for too.
       auto beforeArmChanges = [&](mlir::Value value, mlir::Region &arm) {
+        // Back through the arm's changes, and its loops, which hold only
+        // such changes: the value the arm was given.
         mlir::Value before = value;
-        while (mlir::Operation *change = before.getDefiningOp()) {
-          if (!isFrameChange(change) ||
-              !arm.isAncestor(change->getParentRegion()))
+        while (mlir::Operation *def = before.getDefiningOp()) {
+          if (!arm.isAncestor(def->getParentRegion()))
             break;
-          // A value from elsewhere can be in later than the outcome.
-          if (change->getNumOperands() >= 2) {
-            mlir::Operation *amount = change->getOperand(1).getDefiningOp();
-            if (!amount || !amount->hasTrait<mlir::OpTrait::ConstantLike>())
-              return value;
+          if (isFrameChange(def)) {
+            before = def->getOperand(0);
+          } else if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
+            before = loop.getInitArgs()[mlir::cast<mlir::OpResult>(before)
+                                            .getResultNumber()];
+          } else {
+            break;
           }
-          before = change->getOperand(0);
         }
         if (before == value)
           return value;
-        bool pulses = false;
-        arm.walk([&](mlir::Operation *op) {
-          if (isPulse(op) || mlir::isa<pulse::WaitOp>(op)) {
-            pulses = true;
-            return mlir::WalkResult::interrupt();
-          }
-          return mlir::WalkResult::advance();
-        });
-        return pulses ? value : before;
+        // No pulse in the arm, and changes by values known before the
+        // program runs: a value from elsewhere can be in later than the
+        // outcome.
+        bool alone = !arm.walk([&](mlir::Operation *op) {
+                           if (isPulse(op) || mlir::isa<pulse::WaitOp>(op) ||
+                               (isFrameChange(op) && valueChosenBy(op)))
+                             return mlir::WalkResult::interrupt();
+                           return mlir::WalkResult::advance();
+                         })
+                          .wasInterrupted();
+        return alone ? before : value;
       };
       if (then && !otherwise && plays(thenValue) &&
           handsOn(beforeArmChanges(elseValue, branch.getElseRegion()),
