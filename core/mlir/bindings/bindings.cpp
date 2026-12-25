@@ -176,6 +176,18 @@
 
 namespace nb = nanobind;
 
+#if PULSE_BINDINGS_EXITS
+// The controller walks of a program that leaves a loop at run time run with
+// the GIL and the module's lock held throughout (exitsWalk): they keep the
+// GIL where the other compilations give it up, so that no walk takes the
+// GIL back while it holds the lock that a thread holding the GIL waits for.
+struct WalkRelease {
+  WalkRelease() {}
+};
+#else
+using WalkRelease = nb::gil_scoped_release;
+#endif
+
 // Generated at build time by cmake/write_build_stamp.cmake.
 extern const char *const cudaqPulseBuildStamp;
 
@@ -7798,18 +7810,19 @@ public:
   exitsWalk(R (PulseModule::*method)(P...), cudaq_pulse::ExitsWalk walk,
             const A &...args) {
     (void)method;
+    // With the GIL, which a walk bound without it (controller_check) does
+    // not hold: the arguments and the result cross as Python objects.
+    nb::gil_scoped_acquire gil;
     nb::object packed = nb::make_tuple(args...);
     cudaq_pulse::CoupledFailure failure;
     PyObject *out;
     {
       // Held for the whole walk, so that no other thread replaces the
-      // module the third compilation walks while it does; taken without
-      // the GIL, as the walks take it.
-      std::unique_lock<std::recursive_mutex> guard(*lock_, std::defer_lock);
-      {
-        nb::gil_scoped_release release;
-        guard.lock();
-      }
+      // module the third compilation walks while it does. Taken with the
+      // GIL held, as event_tree() takes it, and the third compilation's
+      // walks keep the GIL (WalkRelease): this thread never waits for the
+      // GIL while it holds the lock.
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
       cudaq_pulse::ExitsState state;
       state.lock = lock_;
       state.version = version_.load();
@@ -8711,7 +8724,7 @@ public:
     std::vector<int64_t> found;
     bool once = !repeats.is_none();
     {
-      nb::gil_scoped_release release;
+      WalkRelease release;
       // A check (which asks for phases) needs no frame changes.
       walk = controllerWalk(lines, slots.is_none() ? nullptr : &found, once,
                             once && !periods.is_none(),
@@ -9083,7 +9096,7 @@ public:
                        promoted, tied);
 #endif
     Ties ties = tiesOf(tied);
-    nb::gil_scoped_release release;
+    WalkRelease release;
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     return withCallsInlined(
         [&] { return rolledDependencies(segments, promoted, ties); });
@@ -9492,7 +9505,7 @@ public:
     RolledWalk::Firsts first;
     bool tooLong = false, runTime = false;
     {
-      nb::gil_scoped_release release;
+      WalkRelease release;
       std::lock_guard<std::recursive_mutex> guard(*lock_);
       tooLong = decided(segments);
       runTime = runTime_;
@@ -9528,7 +9541,7 @@ public:
       return exitsWalk(&PulseModule::rolled_again,
                        cudaq_pulse::ExitsWalk::RolledAgain, segments);
 #endif
-    nb::gil_scoped_release release;
+    WalkRelease release;
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     if (!checkKept(segments)) {
       std::vector<ControllerLine> lines;
@@ -9552,7 +9565,7 @@ public:
 #endif
     std::vector<std::tuple<int64_t, std::string, int64_t>> out;
     Ties ties = tiesOf(tied);
-    nb::gil_scoped_release release;
+    WalkRelease release;
     std::lock_guard<std::recursive_mutex> guard(*lock_);
     const RolledWalk *fresh = ties.split ? nullptr : checkKept(segments);
     RolledWalk &kept = keptWalk(false, segments, ties.split);
@@ -9704,7 +9717,7 @@ public:
     std::vector<OffGridEvent> offGrid;
     std::vector<int64_t> found;
     {
-      nb::gil_scoped_release release;
+      WalkRelease release;
       std::vector<int64_t> *slotsOut = slots.is_none() ? nullptr : &found;
       if (rolled) {
         // The export refuses a loop it would write out past a bound; a check
@@ -9838,7 +9851,7 @@ public:
     std::vector<std::tuple<int64_t, int64_t>> ends;
     bool once = !repeats.is_none();
     {
-      nb::gil_scoped_release release;
+      WalkRelease release;
       walk = controllerWalk(lines, slots.is_none() ? nullptr : &found, once,
                             once && !periods.is_none(), repeats.is_none());
       if (!ownRepeats(*walk, num, den, grid)) {
@@ -17949,13 +17962,17 @@ namespace {
 /// (BindingsExits.h): it holds the module but never destroys it.
 struct ExitsMirror {
   PulseModule held;
-  /// The module it holds: a module the asking PulseModule holds in its
-  /// place is walked by a new ExitsMirror, which keeps nothing of this one.
+  /// The module it holds, and its version: another module, or the module
+  /// at another version (a module that replaced it may sit at its freed
+  /// address), is walked by a new ExitsMirror, which keeps nothing of this
+  /// one.
   mlir::Operation *of;
+  uint64_t version;
   ExitsMirror(const std::shared_ptr<mlir::MLIRContext> &context,
-              mlir::ModuleOp module, std::shared_ptr<std::recursive_mutex> lock)
+              mlir::ModuleOp module, uint64_t version,
+              std::shared_ptr<std::recursive_mutex> lock)
       : held(context, mlir::OwningOpRef<mlir::ModuleOp>()),
-        of(module.getOperation()) {
+        of(module.getOperation()), version(version) {
     held.mirrorOf(module, std::move(lock));
   }
   ~ExitsMirror() { held.giveBack(); }
@@ -17993,10 +18010,11 @@ cudaq_pulse::exitsWalk(std::shared_ptr<void> &mirror,
                        mlir::ModuleOp module, ExitsState &state, ExitsWalk walk,
                        PyObject *args, CoupledFailure &failure) {
   // The caller holds the module's lock (state.lock) throughout.
-  if (!mirror ||
-      static_cast<ExitsMirror *>(mirror.get())->of != module.getOperation())
+  auto *kept = static_cast<ExitsMirror *>(mirror.get());
+  if (!kept || kept->of != module.getOperation() ||
+      kept->version != state.version)
     mirror = std::shared_ptr<void>(
-        new ExitsMirror(context, module, state.lock),
+        new ExitsMirror(context, module, state.version, state.lock),
         [](void *made) { delete static_cast<ExitsMirror *>(made); });
   PulseModule *held = &static_cast<ExitsMirror *>(mirror.get())->held;
   held->mirror(state);
