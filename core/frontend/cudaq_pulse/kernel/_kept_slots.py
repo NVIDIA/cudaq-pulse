@@ -28,7 +28,6 @@ from ._emitter import (
     _container_unchanged,
     _NotRollableError,
     _slot_changes,
-    _subclass_slot_changes,
 )
 from .ir_builder import LINEAR_TYPES, IRValue
 
@@ -71,8 +70,13 @@ def left_places(
                 return None
             continue
         if obj.__class__ is not list:
+            # A list subclass's places cross as a list's do.
+            first = len(changes)
             if not _subclass_slot_changes(obj, copy, changes):
                 return None
+            for _, i, new in changes[first:]:
+                if new.chan is not copy[i].chan:
+                    crossed(tracer, obj, new, copy[i])
             continue
         for i in compress(count(), map(_IS_NOT, obj, copy)):
             new = obj[i]
@@ -124,7 +128,13 @@ def old_entering(
     for obj, i, new in changes:
         chan = new.chan
         old = originals[id(obj)][i]
-        if chan is not None and old.chan is chan and before.get(id(chan), old) is not old:
+        if (
+            chan is not None
+            and old.chan is chan
+            and (new is old or before.get(id(chan), old) is not old)
+        ):
+            # (A place left on an old value of the channel it entered on,
+            # which names the value it entered with, is no change.)
             return same_channel(changes, originals, entering)
     return True
 
@@ -154,11 +164,29 @@ def same_channel(
                 copy[i] = entry
                 old = entry
             if new is old:
-                obj[i] = new
+                list.__setitem__(obj, i, new)
                 continue
         kept.append((obj, i, new))
     changes[:] = kept
     return bool(kept)
+
+
+# ``_slot_changes`` of a list subclass, read as list's own methods read
+# it, not as the subclass iterates: False for any change but a linear
+# value replaced.
+def _subclass_slot_changes(obj: list[Any], copy: list[Any], changes: list[Any]) -> bool:
+    for i, (new, old) in enumerate(zip(list.__iter__(obj), copy, strict=False)):
+        if new is old:
+            continue
+        if not (
+            isinstance(new, IRValue)
+            and isinstance(old, IRValue)
+            and new.vtype == old.vtype
+            and new.vtype in LINEAR_TYPES
+        ):
+            return False
+        changes.append((obj, i, new))
+    return True
 
 
 def _seen(
@@ -173,9 +201,9 @@ def _seen(
     before = {id(cell): value for cell, value in entering}
     places = []
     for obj, copy in containers:
-        if obj.__class__ is not list or len(obj) != len(copy):
+        if not isinstance(obj, list) or len(obj) != len(copy):
             continue
-        for i, (new, old) in enumerate(zip(obj, copy, strict=True)):
+        for i, (new, old) in enumerate(zip(list.__iter__(obj), copy, strict=True)):
             if (
                 new is not old
                 and new.__class__ is IRValue
@@ -246,7 +274,7 @@ class _Entered:
         """``tracer._roll(*roll)``, with each place entering on its new
         channel's value."""
         for obj, i, _, now in self.places:
-            obj[i] = now
+            list.__setitem__(obj, i, now)
         self.roll = roll
         call: Any = tracer._roll
         kept: bool = call(*roll, self)
@@ -289,7 +317,7 @@ class _Entered:
     def back(self) -> None:
         """Each place holds what it held entering the loop again."""
         for obj, i, old, _ in self.places:
-            obj[i] = old
+            list.__setitem__(obj, i, old)
 
 
 def _left(tracer: PulseIREmitter, checkpoint: tuple[Any, ...], containers: Any) -> Any:

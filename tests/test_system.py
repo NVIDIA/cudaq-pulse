@@ -4030,11 +4030,42 @@ def test_a_system_file_from_another_description_version_is_noticed_once():
 # ── doctor --system ──────────────────────────────────────────────────────────
 
 
-def _doctor(path, *flags):
+def _doctor(spec, *flags):
     from cudaq_pulse.doctor import main
 
     out = io.StringIO()
-    return main(["--system", str(path), *flags], out=out), out.getvalue()
+    return main(["--system", str(spec), *flags], out=out), out.getvalue()
+
+
+def test_doctor_checks_a_registered_system_like_a_file(tmp_path):
+    name = "transmon_lattice:4"
+    code, text = _doctor(name)
+    assert code == 0, text
+    assert f"{name}: ok, quantum system {name} with 4 qudits" in text
+
+    path = tmp_path / "system"
+    path.write_text(json.dumps({"name": name}))
+    code, text = _doctor(path, "--json")
+    assert code == 0, text
+    file_report = json.loads(text)
+    code, text = _doctor(name, "--json")
+    assert code == 0, text
+    assert json.loads(text) == {**file_report, "file": name}
+
+
+def test_doctor_reports_an_unknown_system_name():
+    code, text = _doctor("no_such_name")
+    assert code == 1
+    assert "no registered quantum system 'no_such_name'" in text
+    assert "the registered names are" in text
+
+
+def test_doctor_reports_a_missing_system_argument_as_json():
+    code, text = _doctor("transmon_lattice", "--json")
+    assert code == 1
+    report = json.loads(text)
+    assert report["ok"] is False and report["quantum_system"] is None
+    assert "needs a qudit count" in report["problems"][0]["message"]
 
 
 def test_doctor_checks_a_system_file(tmp_path):

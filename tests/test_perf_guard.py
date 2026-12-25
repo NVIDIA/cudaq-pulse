@@ -404,6 +404,21 @@ def test_a_wide_sync_traces_in_linear_time():
 
 
 @pytest.mark.scaling
+def test_building_a_transmon_lattice_is_linear_in_its_size():
+    # The dressed frequencies wait for their first read: building one is
+    # flat per qudit, as atom_array and cat_chain are, not a dense n x n solve.
+    # Each build is a system of its own name, so no table is reused.
+    names = iter(range(10**9))
+
+    def build(n: int):
+        lattice = pulse.systems.transmon_lattice(n)
+        return lambda: lattice.replace(name=f"lattice-{next(names)}").qudits
+
+    # Eight times the qudits: about 8x the time when linear, 512x for the solve.
+    _assert_linear("build", {n: build(n) for n in (200, 1600)}, 16)
+
+
+@pytest.mark.scaling
 def test_augmented_assignments_are_decoded_in_linear_time():
     def decoding(n: int):
         scope = {}
