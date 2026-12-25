@@ -94,7 +94,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ]))?;
     let names: Vec<_> = system.mlir_definitions().keys().collect();
     println!("{names:?}");
-    println!("{}", system.mlir_definitions()["x"].trim_end());
+    let definition = &system.mlir_definitions()["x"];
+    let body = definition
+        .lines()
+        .skip_while(|line| line.starts_with("// SPDX-") || line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    println!("{body}");
     // [/docs:definitions]
 
     // [docs:save]
