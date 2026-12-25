@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-//! Controller format /2, with typed readers for programs and runtime values.
+//! Controller exports, with typed readers for compact programs and runtime values.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::{Schedule, Target};
+use crate::{Module, Schedule, Target};
 
 mod expression;
 pub(crate) mod metadata;
@@ -55,6 +55,33 @@ impl<'a> ExportOptions<'a> {
             schedule: Schedule::Alap,
         }
     }
+}
+
+/// One binding of a symbol declared in a symbolic controller program.
+#[derive(Clone, Copy, Debug)]
+pub enum ExportSymbolValue {
+    Slot(usize),
+    Float(f64),
+    VectorElement(f64),
+}
+
+/// A symbol declaration and its value in the current specialization.
+#[derive(Clone, Copy, Debug)]
+pub struct ExportSymbol<'a> {
+    pub name: &'a str,
+    pub parameter: &'a str,
+    pub position: Option<usize>,
+    pub value: ExportSymbolValue,
+}
+
+/// Provenance for a concrete /1 export. The original symbolic module
+/// supplies dependencies while the role supplies the values that were bound.
+#[derive(Clone, Copy, Debug)]
+pub struct ExportRole<'a> {
+    pub symbolic_module: &'a Module,
+    pub program_id: &'a str,
+    pub slot_carriers: &'a [i64],
+    pub symbols: &'a [ExportSymbol<'a>],
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]

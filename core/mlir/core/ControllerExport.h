@@ -8,6 +8,7 @@
 
 namespace mlir {
 class ModuleOp;
+class Operation;
 }
 
 namespace cudaq_pulse::controller_export {
@@ -16,8 +17,26 @@ namespace cudaq_pulse::controller_export {
 Value fromModule(mlir::ModuleOp module, bool runtime, Value metadata,
                  std::optional<SampleRatio> rate, uint8_t refusedTones);
 
+struct RoleSymbol {
+  enum class Kind { Slot, Float, Vector };
+  std::string_view name, parameter;
+  Kind kind;
+  int64_t position, slot;
+  double value;
+};
+
+struct FlatRole {
+  mlir::Operation *symbolic;
+  bool runtime;
+  std::string_view programId;
+  std::span<const int64_t> carriers;
+  std::span<const RoleSymbol> symbols;
+  std::span<const double> driveFrequencies, readoutFrequencies;
+};
+
 /// Build the /1 event stream of a concrete scheduled module, expanding loops.
-Value flatFromModule(mlir::ModuleOp module, bool runtime, Value metadata);
+Value flatFromModule(mlir::ModuleOp module, bool runtime, Value metadata,
+                     const FlatRole *role);
 
 /// Keep a controller's /1 occurrences and convert times to its clock.
 void selectFlatController(mlir::ModuleOp module, Value &program,

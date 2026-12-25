@@ -565,9 +565,115 @@ std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
                                        const PulseMemorySpec &limits);
 } // namespace coupled_controller
 
+namespace {
+
+bool referencesLine(std::string_view kind) {
+  return kind == "drive" || kind == "readout" || kind == "wait" ||
+         kind == "frame_update";
+}
+
+/// A specialization that changes the occurrence sequence still names each
+/// live carrier slot without guessing its numeric dependencies.
+void addFlatRole(controller_export::Value &program,
+                 controller_export::ExportedEvents &body,
+                 const ControllerWalk &concrete,
+                 const std::vector<ControllerLine> &lines,
+                 const std::vector<int64_t> &slots,
+                 const controller_export::FlatRole &role) {
+  using namespace controller_export;
+  std::set<std::pair<int64_t, std::string_view>> reached;
+  for (size_t i = 0; i < lines.size(); ++i)
+    if (slots[i] >= 0)
+      reached.insert({slots[i], std::get<0>(lines[i])});
+  Value::Array entries;
+  std::vector<std::string> dependencies;
+  for (const auto &symbol : role.symbols) {
+    using Kind = RoleSymbol::Kind;
+    Value entry =
+        Value::Object{{"symbol", Value(std::string(symbol.name))},
+                      {"parameter", Value(std::string(symbol.parameter))},
+                      {"kind", symbol.kind == Kind::Slot    ? "slot"
+                               : symbol.kind == Kind::Float ? "float"
+                                                            : "vector"}};
+    if (symbol.position >= 0)
+      entry.set("position", Value(symbol.position));
+    if (symbol.kind != Kind::Slot) {
+      entry.set("value", Value(symbol.value));
+      entries.push_back(std::move(entry));
+      dependencies.emplace_back(symbol.name);
+      continue;
+    }
+    auto carrier = role.carriers[static_cast<size_t>(symbol.slot)];
+    entry.set("value", Value(carrier));
+    entries.push_back(std::move(entry));
+    for (const auto &[lineRole, suffix] :
+         {std::pair{"drive", ".f01"}, std::pair{"readout", ".f_ro"}}) {
+      if (!reached.contains({symbol.slot, lineRole}))
+        continue;
+      auto frequencies = std::string_view(lineRole) == "drive"
+                             ? role.driveFrequencies
+                             : role.readoutFrequencies;
+      if (static_cast<uint64_t>(carrier) >= frequencies.size())
+        throw InvalidValue(
+            "native frequency table does not cover a carrier symbol");
+      entries.emplace_back(Value::Object{
+          {"symbol", Value(std::string(symbol.name) + suffix)},
+          {"kind", "frequency"},
+          {"slot", Value(std::string(symbol.name))},
+          {"value", Value(frequencies[static_cast<size_t>(carrier)])}});
+    }
+  }
+  for (const char *suffix : {".f01", ".f_ro"})
+    for (size_t slot = 0; slot < role.carriers.size(); ++slot)
+      dependencies.push_back("s" + std::to_string(slot) + suffix);
+  program.set("program_id", Value(std::string(role.programId)));
+  program.set("symbols", std::move(entries));
+
+  auto symbolic = mlir::cast<mlir::ModuleOp>(role.symbolic);
+  ControllerWalk generic(symbolic, ControllerWalk::Walk::Every);
+  generic.track = true;
+  generic.splitLoops = concrete.splitLoops;
+  generic.runTime = generic.splitLoops && role.runtime;
+  generic.recordLimit = ControllerEventWalk::kMaxEvents;
+  std::vector<ControllerLine> genericLines;
+  walkControllerRecords(symbolic, generic, genericLines, nullptr);
+  bool aligned = std::equal(
+      concrete.result.begin(), concrete.result.end(), generic.result.begin(),
+      generic.result.end(),
+      [](const ControllerRecord &event, const ControllerRecord &token) {
+        return sameKind(event.kind, token.kind) &&
+               (!referencesLine(event.kind) || event.line == token.line);
+      });
+  constexpr std::array fields{"frequency_hz", "phase_rad", "waveform"};
+  for (size_t i = 0; i < body.events.size(); ++i) {
+    const auto &record = concrete.result[i];
+    Value symbols = Value::Object{};
+    if (referencesLine(record.kind) && record.line >= 0 &&
+        slots[record.line] >= 0)
+      symbols.set("qudit", Value("s" + std::to_string(slots[record.line])));
+    if (aligned) {
+      for (size_t field = 0; field < fields.size(); ++field) {
+        Value::Array names;
+        for (int64_t index : generic.dependencies[i][field]) {
+          if (static_cast<uint64_t>(index) >= dependencies.size())
+            throw InvalidValue(
+                "symbolic module arguments do not match the export role");
+          names.emplace_back(dependencies[index]);
+        }
+        if (!names.empty())
+          symbols.set(fields[field], std::move(names));
+      }
+    }
+    if (!std::get<Value::Object>(symbols.data).empty())
+      body.events[i].set("symbols", std::move(symbols));
+  }
+}
+
+} // namespace
+
 controller_export::Value
 controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
-                                  Value metadata) {
+                                  Value metadata, const FlatRole *role) {
   if (holdsProbe(module))
     throw cudaq_pulse::Unsupported(
         "format /1 does not carry acquisition windows");
@@ -586,8 +692,15 @@ controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
   }
   std::vector<ControllerLine> lines;
   ControllerWaveforms waveforms;
+  std::vector<int64_t> slots;
   try {
-    walkControllerRecords(module, walk, lines, &waveforms);
+    walkControllerRecords(module, walk, lines, &waveforms,
+                          role ? &slots : nullptr);
+    if (role && llvm::any_of(slots, [&](int64_t slot) {
+          return slot >= 0 &&
+                 static_cast<uint64_t>(slot) >= role->carriers.size();
+        }))
+      throw InvalidValue("a concrete line has no carrier in the export role");
     if (module->hasAttr(pulse::kTransitionTonesAttr))
       for (const auto &[root, state] : walk.frames)
         if (root && root->hasAttr(pulse::kTransitionAttr))
@@ -595,7 +708,9 @@ controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
               "format /1 cannot identify the carrier of this transition tone");
     auto body =
         ExportEvents<ControllerWalk, ControllerWaveforms>(walk, waveforms)
-            .buildFlat(lines);
+            .buildFlat(lines, slots);
+    if (role)
+      addFlatRole(metadata, body, walk, lines, slots, *role);
     Value::Array channels;
     channels.reserve(lines.size());
     for (const auto &[role, qudit] : lines)

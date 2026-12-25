@@ -87,7 +87,8 @@ public:
     return std::move(out);
   }
 
-  ExportedEvents buildFlat(const std::vector<ControllerLine> &lines) {
+  ExportedEvents buildFlat(const std::vector<ControllerLine> &lines,
+                           std::span<const int64_t> slots) {
     flat = true;
     flatWaveforms.resize(waveforms.distinct.size());
     ExportedEvents flatProgram;
@@ -100,7 +101,7 @@ public:
         runtime(record, walk.known[record.known], event);
       flatProgram.events.push_back(std::move(event));
     }
-    finishFrames(flatProgram, lines, {});
+    finishFrames(flatProgram, lines, slots);
     return flatProgram;
   }
 

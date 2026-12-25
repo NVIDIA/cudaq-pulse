@@ -16,6 +16,7 @@
     cqp_dispatch_key;
     cqp_error_code_name;
     cqp_export_controller_v1;
+    cqp_export_controller_v1_with_role;
     cqp_export_controller_v2;
     cqp_gpu_runtime_free;
     cqp_gpu_runtime_load;

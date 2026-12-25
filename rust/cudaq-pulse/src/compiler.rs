@@ -269,7 +269,18 @@ impl Scheduled {
         controller: Option<usize>,
     ) -> Result<Vec<u8>, Error> {
         self.module
-            .export_flat_with_schedule(options, self.schedule_policy, controller)
+            .export_flat_with_schedule(options, self.schedule_policy, controller, None)
+    }
+
+    /// Write /1 with the symbolic provenance of this specialization.
+    pub fn export_v1_with_role(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        controller: Option<usize>,
+        role: &crate::export::ExportRole<'_>,
+    ) -> Result<Vec<u8>, Error> {
+        self.module
+            .export_flat_with_schedule(options, self.schedule_policy, controller, Some(role))
     }
 
     #[doc = include_str!("python_links/compiler/Scheduled/mlir.md")]

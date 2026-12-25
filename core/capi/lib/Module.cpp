@@ -422,9 +422,11 @@ cqp_status cqp_module_check_program_limits(cqp_module module,
   });
 }
 
-cqp_status cqp_export_controller_v1(cqp_module module,
-                                    const cqp_export_options *options,
-                                    int64_t controller_index, cqp_buffer *out) {
+static cqp_status exportControllerV1(cqp_module module,
+                                     const cqp_export_options *options,
+                                     int64_t controller_index,
+                                     const cqp_export_role *role,
+                                     cqp_buffer *out) {
   using namespace controller_export;
   return capi::protect([&] {
     auto &result = require(out, "out");
@@ -446,7 +448,67 @@ cqp_status cqp_export_controller_v1(cqp_module module,
     auto depletion =
         inputSpan(input.readout_depletion_ns.data,
                   input.readout_depletion_ns.size, "readout_depletion_ns");
-    std::lock_guard guard(handle.mutex);
+    std::unique_lock guard(handle.mutex, std::defer_lock);
+    std::unique_lock<std::mutex> symbolicGuard;
+    std::optional<FlatRole> provenance;
+    std::vector<RoleSymbol> symbols;
+    if (role) {
+      if (role->size < sizeof(*role))
+        throw capi::AbiError("cqp_export_role is too small");
+      auto &symbolic = require(role->symbolic_module, "symbolic module");
+      if (&handle == &symbolic)
+        throw InvalidValue(
+            "the concrete and symbolic modules must be distinct");
+      symbolicGuard = std::unique_lock(symbolic.mutex, std::defer_lock);
+      std::lock(guard, symbolicGuard);
+      const char *id = &require(role->program_id, "program ID");
+      auto carriers = inputSpan(role->slot_carriers.data,
+                                role->slot_carriers.size, "slot carriers");
+      if (!*id ||
+          llvm::any_of(carriers, [](int64_t carrier) { return carrier < 0; }))
+        throw InvalidValue(
+            "the export role requires a program ID and valid carriers");
+      std::set<std::string_view> names;
+      std::set<int64_t> slots;
+      for (const auto &symbol :
+           inputSpan(role->symbols, role->symbol_count, "symbols")) {
+        const char *name = &require(symbol.name, "symbol name");
+        const char *parameter = &require(symbol.parameter, "symbol parameter");
+        if (!*name || !*parameter || symbol.position < -1 ||
+            !names.emplace(name).second)
+          throw InvalidValue("invalid or duplicate controller symbol");
+        RoleSymbol::Kind kind;
+        switch (symbol.kind) {
+        case CQP_EXPORT_SYMBOL_SLOT:
+          kind = RoleSymbol::Kind::Slot;
+          if (static_cast<uint64_t>(symbol.slot) >= carriers.size() ||
+              std::string_view(name) != "s" + std::to_string(symbol.slot) ||
+              !slots.insert(symbol.slot).second)
+            throw InvalidValue("invalid controller carrier symbol");
+          break;
+        case CQP_EXPORT_SYMBOL_FLOAT:
+          kind = RoleSymbol::Kind::Float;
+          break;
+        case CQP_EXPORT_SYMBOL_VECTOR:
+          kind = RoleSymbol::Kind::Vector;
+          break;
+        default:
+          throw InvalidValue("unknown controller symbol type");
+        }
+        if (kind != RoleSymbol::Kind::Slot && !std::isfinite(symbol.value))
+          throw InvalidValue("the controller symbol value must be finite");
+        symbols.push_back({name, parameter, kind, symbol.position, symbol.slot,
+                           symbol.value});
+      }
+      if (slots.size() != carriers.size())
+        throw InvalidValue(
+            "the export role requires a symbol for each carrier slot");
+      provenance.emplace(FlatRole{*symbolic.decoded.module,
+                                  symbolic.decoded.runTime, id, carriers,
+                                  symbols, drive, readout});
+    } else {
+      guard.lock();
+    }
     auto ir = *handle.decoded.module;
     if (auto fn = ir.lookupSymbol<mlir::func::FuncOp>("main");
         !fn || fn.getNumArguments())
@@ -471,7 +533,8 @@ cqp_status cqp_export_controller_v1(cqp_module module,
                        input.sample ? Value(input.sample_rate_ghz) : Value(),
                        depletion, false);
     auto program =
-        flatFromModule(ir, handle.decoded.runTime, std::move(metadata));
+        flatFromModule(ir, handle.decoded.runTime, std::move(metadata),
+                       provenance ? &*provenance : nullptr);
     selectFlatController(ir, program, controller_index);
     auto &events = std::get<Value::Array>(program.find("events")->data);
     if (input.refused_tone_capabilities)
@@ -511,8 +574,9 @@ cqp_status cqp_export_controller_v1(cqp_module module,
       if (qudit < 0 || static_cast<size_t>(qudit) >= frequencies.size())
         throw InvalidValue(
             "native frequency table does not cover a program line");
-      line.set("native_frequency_hz",
-               Value(frequencies[static_cast<size_t>(qudit)]));
+      if (!provenance || provenance->carriers.empty())
+        line.set("native_frequency_hz",
+                 Value(frequencies[static_cast<size_t>(qudit)]));
       used.insert(qudit);
     }
     Value::Array carriers;
@@ -525,6 +589,25 @@ cqp_status cqp_export_controller_v1(cqp_module module,
     program.set("qudits", std::move(carriers));
     giveBuffer(canonicalJson(program), result);
   });
+}
+
+cqp_status cqp_export_controller_v1(cqp_module module,
+                                    const cqp_export_options *options,
+                                    int64_t controller_index, cqp_buffer *out) {
+  return exportControllerV1(module, options, controller_index, nullptr, out);
+}
+
+cqp_status cqp_export_controller_v1_with_role(cqp_module module,
+                                              const cqp_export_options *options,
+                                              int64_t controller_index,
+                                              const cqp_export_role *role,
+                                              cqp_buffer *out) {
+  if (!role)
+    return capi::protect([&] {
+      require(out, "out") = {};
+      require(role, "role");
+    });
+  return exportControllerV1(module, options, controller_index, role, out);
 }
 
 cqp_status cqp_export_controller_v2(cqp_module module,

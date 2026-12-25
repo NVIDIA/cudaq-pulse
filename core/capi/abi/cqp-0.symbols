@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# CQP_ABI_MINOR = 16
+# CQP_ABI_MINOR = 17
 cqp_abi_version
 cqp_buffer_free
 cqp_build_stamp
@@ -13,6 +13,7 @@ cqp_control_system_attributes_with_capabilities
 cqp_dispatch_key
 cqp_error_code_name
 cqp_export_controller_v1
+cqp_export_controller_v1_with_role
 cqp_export_controller_v2
 cqp_gpu_runtime_free
 cqp_gpu_runtime_load

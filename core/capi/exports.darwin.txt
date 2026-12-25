@@ -12,6 +12,7 @@ _cqp_control_system_attributes_with_capabilities
 _cqp_dispatch_key
 _cqp_error_code_name
 _cqp_export_controller_v1
+_cqp_export_controller_v1_with_role
 _cqp_export_controller_v2
 _cqp_gpu_runtime_free
 _cqp_gpu_runtime_load

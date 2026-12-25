@@ -404,7 +404,17 @@ impl Module {
         options: &crate::export::ExportOptions<'_>,
         controller: Option<usize>,
     ) -> Result<Vec<u8>, Error> {
-        self.export_flat_with_schedule(options, options.schedule.as_str(), controller)
+        self.export_flat_with_schedule(options, options.schedule.as_str(), controller, None)
+    }
+
+    /// Write controller /1 with the symbolic provenance of a specialization.
+    pub fn export_v1_with_role(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        controller: Option<usize>,
+        role: &crate::export::ExportRole<'_>,
+    ) -> Result<Vec<u8>, Error> {
+        self.export_flat_with_schedule(options, options.schedule.as_str(), controller, Some(role))
     }
 
     pub(crate) fn export_flat_with_schedule(
@@ -412,6 +422,7 @@ impl Module {
         options: &crate::export::ExportOptions<'_>,
         schedule: &str,
         controller: Option<usize>,
+        role: Option<&crate::export::ExportRole<'_>>,
     ) -> Result<Vec<u8>, Error> {
         use crate::export::metadata;
         let system = c_string(options.quantum_system, "quantum system")?;
@@ -426,12 +437,85 @@ impl Module {
             data: ptr::null(),
             size: 0,
         });
-        // SAFETY: The borrowed module, strings and input slices are live
-        // through the call, which initializes the output buffer.
-        check_status(unsafe {
-            sys::cqp_export_controller_v1(self.raw.as_ptr(), &native, selector, &mut out.0)
-        })?;
+        if let Some(role) = role {
+            self.export_with_role(&native, selector, role, &mut out.0)?;
+        } else {
+            // SAFETY: The module and the inputs remain live through the call.
+            check_status(unsafe {
+                sys::cqp_export_controller_v1(self.raw.as_ptr(), &native, selector, &mut out.0)
+            })?;
+        }
         metadata::finish_flat(options, out.bytes()?)
+    }
+
+    fn export_with_role(
+        &self,
+        options: &sys::cqp_export_options,
+        selector: i64,
+        role: &crate::export::ExportRole<'_>,
+        out: &mut sys::cqp_buffer,
+    ) -> Result<(), Error> {
+        use crate::export::ExportSymbolValue;
+        let program_id = c_string(role.program_id, "program ID")?;
+        let names = role
+            .symbols
+            .iter()
+            .map(|symbol| {
+                Ok((
+                    c_string(symbol.name, "symbol name")?,
+                    c_string(symbol.parameter, "symbol parameter")?,
+                ))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let symbols = role
+            .symbols
+            .iter()
+            .zip(&names)
+            .map(|(symbol, (name, parameter))| {
+                let index = |i| {
+                    i64::try_from(i).map_err(|_| Error::InvalidExport("symbol index is too large"))
+                };
+                let (kind, slot, value) = match symbol.value {
+                    ExportSymbolValue::Slot(slot) => {
+                        (sys::CQP_EXPORT_SYMBOL_SLOT, index(slot)?, 0.0)
+                    }
+                    ExportSymbolValue::Float(value) => (sys::CQP_EXPORT_SYMBOL_FLOAT, -1, value),
+                    ExportSymbolValue::VectorElement(value) => {
+                        (sys::CQP_EXPORT_SYMBOL_VECTOR, -1, value)
+                    }
+                };
+                Ok(sys::cqp_export_symbol {
+                    name: name.as_ptr(),
+                    parameter: parameter.as_ptr(),
+                    kind,
+                    position: symbol.position.map(index).transpose()?.unwrap_or(-1),
+                    slot,
+                    value,
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let input = sys::cqp_export_role {
+            size: mem::size_of::<sys::cqp_export_role>(),
+            symbolic_module: role.symbolic_module.raw.as_ptr(),
+            program_id: program_id.as_ptr(),
+            slot_carriers: sys::cqp_span_i64 {
+                data: role.slot_carriers.as_ptr(),
+                size: role.slot_carriers.len(),
+            },
+            symbols: symbols.as_ptr(),
+            symbol_count: symbols.len(),
+        };
+        // SAFETY: Both modules, the strings and the input arrays remain
+        // alive through the native call, which initializes `out`.
+        check_status(unsafe {
+            sys::cqp_export_controller_v1_with_role(
+                self.raw.as_ptr(),
+                options,
+                selector,
+                &input,
+                out,
+            )
+        })
     }
 
     /// Acquire a context and build a module from the supplied packed words.

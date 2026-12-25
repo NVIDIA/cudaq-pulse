@@ -34,6 +34,36 @@ CQP_API cqp_status cqp_export_controller_v1(cqp_module module,
                                             int64_t controller_index,
                                             cqp_buffer *out);
 
+typedef enum {
+  CQP_EXPORT_SYMBOL_SLOT = 0,
+  CQP_EXPORT_SYMBOL_FLOAT = 1,
+  CQP_EXPORT_SYMBOL_VECTOR = 2
+} cqp_export_symbol_kind;
+
+typedef struct {
+  const char *name;
+  const char *parameter;
+  cqp_export_symbol_kind kind;
+  int64_t position; /* -1 when this symbol is scalar. */
+  int64_t slot;     /* Only read for a carrier slot. */
+  double value;     /* Only read for floating-point symbols. */
+} cqp_export_symbol;
+
+typedef struct {
+  size_t size;
+  cqp_module symbolic_module;
+  const char *program_id;
+  cqp_span_i64 slot_carriers;
+  const cqp_export_symbol *symbols;
+  size_t symbol_count;
+} cqp_export_role;
+
+/* Write /1 and resolve symbols against a distinct, unbound symbolic module.
+ * Both modules and all role inputs are borrowed through the call. */
+CQP_API cqp_status cqp_export_controller_v1_with_role(
+    cqp_module module, const cqp_export_options *options,
+    int64_t controller_index, const cqp_export_role *role, cqp_buffer *out);
+
 /* Write canonical controller /2 JSON from a concrete scheduled module.
  * If line_places is provided, it receives the native int64 line places in
  * walk order. Inputs are borrowed for the call. Free both output buffers
