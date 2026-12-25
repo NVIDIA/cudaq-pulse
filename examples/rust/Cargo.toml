@@ -128,6 +128,12 @@ test = true
 harness = false
 
 [[example]]
+name = "transmon_surface17_full_pipeline"
+path = "transmon/transmon_surface17_full_pipeline.rs"
+test = true
+harness = false
+
+[[example]]
 name = "neutral_atom_drive_line_slew"
 path = "neutral_atom/drive_line_slew.rs"
 test = true
