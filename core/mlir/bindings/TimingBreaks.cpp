@@ -175,13 +175,13 @@ struct Read {
   std::optional<int64_t> startOf(mlir::Operation &op) {
     if (couplings.empty() || !isBaseband(op)) [[likely]]
       return pulse::scheduledStart(&op, last);
-    auto start = mlir::dyn_cast_or_null<mlir::IntegerAttr>(
-        op.getInherentAttr("start_cycles").value_or(mlir::Attribute()));
+    auto start =
+        mlir::dyn_cast_or_null<mlir::IntegerAttr>(property(op, "start_cycles"));
     if (!start)
       return std::nullopt;
     int64_t at = start.getInt();
     if (auto periods = mlir::dyn_cast_or_null<mlir::DenseI64ArrayAttr>(
-            op.getInherentAttr("period_cycles").value_or(mlir::Attribute())))
+            property(op, "period_cycles")))
       for (size_t k = 0;
            k < last.size() && k < static_cast<size_t>(periods.size()); ++k)
         at = plus(at, times(last[k], periods[k]));
@@ -191,8 +191,15 @@ struct Read {
     if (couplings.empty() || !isBaseband(op)) [[likely]]
       return pulse::scheduledDuration(&op).value_or(0);
     auto duration = mlir::dyn_cast_or_null<mlir::IntegerAttr>(
-        op.getInherentAttr("duration_cycles").value_or(mlir::Attribute()));
+        property(op, "duration_cycles"));
     return duration ? duration.getInt() : 0;
+  }
+  /// A timing property of `op` by name, as its properties print: they are
+  /// properties, not attributes, so getInherentAttr does not give them.
+  static mlir::Attribute property(mlir::Operation &op, llvm::StringRef name) {
+    auto properties = mlir::dyn_cast_or_null<mlir::DictionaryAttr>(
+        op.getPropertiesAsAttribute());
+    return properties ? properties.get(name) : mlir::Attribute();
   }
   static bool isBaseband(mlir::Operation &op) {
     return op.getName().getStringRef() == "pulse.drive_baseband";
