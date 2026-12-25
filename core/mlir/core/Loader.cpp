@@ -76,6 +76,13 @@
 #endif
 #if CUDAQ_PULSE_TSAN
 #include <sanitizer/tsan_interface.h>
+#if defined(__clang__)
+#define CUDAQ_PULSE_TSAN_TRANSITION                                            \
+  __attribute__((disable_sanitizer_instrumentation, noinline))
+#else
+#define CUDAQ_PULSE_TSAN_TRANSITION                                            \
+  __attribute__((no_sanitize_thread, noinline))
+#endif
 #endif
 #define CUDAQ_PULSE_UNSANITIZED                                                \
   __attribute__((no_sanitize("address", "thread")))
@@ -334,13 +341,9 @@ public:
     __sanitizer_start_switch_fiber(&fake, stack.base_, stack.size_);
 #endif
 #if CUDAQ_PULSE_TSAN
-    call.thread = __tsan_get_current_fiber();
-    void *fiber = __tsan_create_fiber(0);
-    __tsan_switch_to_fiber(fiber, 0);
-#endif
+    runOnTsanFiber(stack.base_ + stack.size_, call);
+#else
     cudaq_pulse_call_on_stack(stack.base_ + stack.size_, enter, &call);
-#if CUDAQ_PULSE_TSAN
-    __tsan_destroy_fiber(fiber);
 #endif
 #if CUDAQ_PULSE_ASAN
     __sanitizer_finish_switch_fiber(fake, nullptr, nullptr);
@@ -376,6 +379,9 @@ private:
   };
   /// The first frame on the stack: the task runs from here, and nothing it
   /// throws goes past.
+#if CUDAQ_PULSE_TSAN
+  [[gnu::noinline]]
+#endif
   static void enter(void *raw) {
     auto *call = static_cast<Call *>(raw);
 #if CUDAQ_PULSE_ASAN
@@ -386,13 +392,31 @@ private:
     } catch (...) {
       call->error = std::current_exception();
     }
-#if CUDAQ_PULSE_TSAN
-    __tsan_switch_to_fiber(call->thread, 0);
-#endif
 #if CUDAQ_PULSE_ASAN
     __sanitizer_start_switch_fiber(nullptr, call->bottom, call->size);
 #endif
   }
+
+#if CUDAQ_PULSE_TSAN
+  // Keep the parser instrumented. Its frame must exit on the same sanitizer
+  // fiber that it entered, before the transition restores the caller's fiber.
+  static CUDAQ_PULSE_TSAN_TRANSITION void enterTsanFiber(void *raw) {
+    enter(raw);
+    auto *call = static_cast<Call *>(raw);
+    __tsan_switch_to_fiber(call->thread, 0);
+  }
+
+  // These transitions have no sanitizer frames or memory instrumentation of
+  // their own. The stack-switching assembly changes the machine stack.
+  static CUDAQ_PULSE_TSAN_TRANSITION void runOnTsanFiber(void *top,
+                                                         Call &call) {
+    call.thread = __tsan_get_current_fiber();
+    void *fiber = __tsan_create_fiber(0);
+    __tsan_switch_to_fiber(fiber, 0);
+    cudaq_pulse_call_on_stack(top, enterTsanFiber, &call);
+    __tsan_destroy_fiber(fiber);
+  }
+#endif
 
   /// This thread's stack, mapped at its first parse.
   static DeepStack &keptHere() {
