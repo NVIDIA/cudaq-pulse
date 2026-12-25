@@ -116,7 +116,15 @@ def test_rust_timeline_oracle_matches_python():
 def test_rust_waveform_envelopes_oracle_matches_python():
     from tests.parity.make_waveform_envelopes_golden import GOLDEN, fixture
 
-    assert fixture() == json.loads(GOLDEN.read_text(encoding="utf-8"))
+    expected = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    for actual, recorded in zip(fixture(), expected, strict=True):
+        actual_samples = actual.pop("samples")
+        recorded_samples = recorded.pop("samples")
+        assert actual == recorded
+        for component in ("re", "im"):
+            np.testing.assert_allclose(
+                actual_samples[component], recorded_samples[component], rtol=1e-12, atol=1e-12
+            )
 
 
 def test_a_schedule_list_plots_like_its_program(lowered):

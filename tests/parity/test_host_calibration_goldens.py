@@ -16,4 +16,8 @@ def test_host_calibration_oracle_matches_python():
     assert computed.keys() == recorded.keys()
     for name, rows in computed.items():
         for actual, expected in zip(rows, recorded[name], strict=True):
-            assert actual == pytest.approx(expected, rel=1e-12, abs=1e-12), name
+            for value, reference in zip(actual, expected, strict=True):
+                if reference is None or isinstance(reference, bool):
+                    assert value is reference, name
+                else:
+                    assert value == pytest.approx(reference, rel=1e-12, abs=1e-12), name
