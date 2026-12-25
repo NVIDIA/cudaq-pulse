@@ -1466,8 +1466,10 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     auto literal = [&](int slot) { return !(pmask & (1 << slot)); };
     auto finite = [&](int slot, const char *what) {
       if (literal(slot) && !std::isfinite(i2f(p[slot]))) [[unlikely]] {
-        const auto failure = opcode >= kOpWfGaussian && opcode <= kOpWfGaussSquare
-            ? PackedFailure::InvalidWaveform : PackedFailure::WrongArgument;
+        const auto failure =
+            opcode >= kOpWfGaussian && opcode <= kOpWfGaussSquare
+                ? PackedFailure::InvalidWaveform
+                : PackedFailure::WrongArgument;
         rejectFloat(what, "must be finite", i2f(p[slot]), cur, failure);
       }
       return getF64Arg(slot);
@@ -2079,8 +2081,7 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfGaussian: {
       requirePayload(4);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude =
-          finite(2, "gaussian amplitude");
+      mlir::Value amplitude = finite(2, "gaussian amplitude");
       mlir::Value sigma = positive(3, "gaussian sigma");
       auto op = pulse::GaussianPulseOp::create(*builder, loc, wfTy, duration,
                                                amplitude, sigma);
@@ -2091,8 +2092,7 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfSquare: {
       requirePayload(4);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value ampReal =
-          finite(2, "square amplitude");
+      mlir::Value ampReal = finite(2, "square amplitude");
       mlir::Value ampImag = finite(3, "square amplitude's imaginary part");
       auto op = pulse::SquarePulseOp::create(*builder, loc, wfTy, duration,
                                              ampReal, ampImag);
@@ -2103,8 +2103,7 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfDrag: {
       requirePayload(5);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude =
-          finite(2, "drag amplitude");
+      mlir::Value amplitude = finite(2, "drag amplitude");
       mlir::Value sigma = positive(3, "drag sigma");
       mlir::Value beta = finite(4, "drag beta");
       auto op = pulse::DRAGPulseOp::create(*builder, loc, wfTy, duration,
@@ -2116,8 +2115,7 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfCosine: {
       requirePayload(3);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude =
-          finite(2, "cosine amplitude");
+      mlir::Value amplitude = finite(2, "cosine amplitude");
       auto op = pulse::CosinePulseOp::create(*builder, loc, wfTy, duration,
                                              amplitude);
       bind(p[0], op.getResult());
@@ -2127,8 +2125,7 @@ DecodedModule decodePacked(mlir::OpBuilder &opBuilder,
     case kOpWfTanhRamp: {
       requirePayload(4);
       mlir::Value duration = getI64Arg(1);
-      mlir::Value amplitude =
-          finite(2, "tanh_ramp amplitude");
+      mlir::Value amplitude = finite(2, "tanh_ramp amplitude");
       mlir::Value sigma = positive(3, "tanh_ramp sigma");
       auto op = pulse::TanhRampOp::create(*builder, loc, wfTy, duration,
                                           amplitude, sigma);

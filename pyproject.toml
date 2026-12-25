@@ -282,7 +282,8 @@ test-command = [
 ]
 
 [tool.codespell]
-ignore-words-list = "anc,ans,atleast,collet,expandin,fo,incase,ket,nd,notin,olt,ot,precess,precesses,retuned,startin,statics,stretchin,te"
+# num-rational exposes Ratio::numer.
+ignore-words-list = "anc,ans,atleast,collet,expandin,fo,incase,ket,nd,notin,numer,olt,ot,precess,precesses,retuned,startin,statics,stretchin,te"
 skip = "*.svg,*.json,uv.lock,LICENSES/*,THIRD_PARTY_NOTICES"
 
 [tool.ruff]
