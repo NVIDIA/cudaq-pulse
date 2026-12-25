@@ -6,6 +6,7 @@ _cqp_build_stamp
 _cqp_classical_schema_build
 _cqp_context_acquire
 _cqp_context_release
+_cqp_control_system_attributes
 _cqp_dispatch_key
 _cqp_error_code_name
 _cqp_last_error

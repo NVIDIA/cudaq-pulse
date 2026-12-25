@@ -468,7 +468,12 @@ class _MachineModel:
         def _clocked_builder(self, builder: Any, target: QuantumSystem) -> Any: ...
 
         def _clocked_module(
-            self, module: Any, target: QuantumSystem, clocks: Any, max_duration_cycles: int | None
+            self,
+            module: Any,
+            target: QuantumSystem,
+            clocks: Any,
+            max_duration_cycles: int | None,
+            used_links: Sequence[int] = (),
         ) -> Mapping[tuple[str, int], float] | None: ...
 
     else:
@@ -2363,18 +2368,14 @@ def _build(
         if cause is None:
             raise
         raise cause from None
-    if links:
-        system = machine._system
-        module.set_attributes(
-            machine.links_attribute(links)
-            if system is None or machine.controller is not None
-            else system._links_attribute(machine, links, target.clock_ghz)
+    if plain and max_duration_cycles is None:
+        fine_delays = None
+        if links:
+            _set_classical_link_attributes(module, machine, links, target.clock_ghz)
+    else:
+        fine_delays = machine._clocked_module(
+            module, target, clocks, max_duration_cycles, links or ()
         )
-    fine_delays = (
-        None
-        if plain and max_duration_cycles is None
-        else machine._clocked_module(module, target, clocks, max_duration_cycles)
-    )
     metrics.ffi_ms = (time.perf_counter() - t0) * 1000
 
     t0 = time.perf_counter()
@@ -2923,30 +2924,144 @@ def _clocked_module(
     target: QuantumSystem,
     clocks: _clocks.ClockPlan | None,
     max_duration_cycles: int | None,
+    used_links: Sequence[int] = (),
 ) -> Mapping[tuple[str, int], float] | None:
-    from . import _clocks
-
     shifts: Mapping[tuple[str, int], int] = {}
     fine_delays = None
     if self._line_delays:
         shifts, fine_delays = _line_delays(self, target, clocks)
-    lines = _lines(self, shifts, fine_delays, target.clock_ghz)
-    system = self._system
-    if system is not None and self.controller is None:
-        controllers = system._controllers_attribute(target.clock_ghz, max_duration_cycles)
-    else:
-        controllers = _controller_attribute(self.controller, clocks, max_duration_cycles)
-    if limits := _program_limits(self, target.clock_ghz):
-        module.set_attributes(limits)
-    if lines or controllers:
-        text = "{pulse.control_system = #pulse.control_system<clock_period_fs = "
-        text += _clocks.clock_period_fs(target.clock_ghz)
-        if lines:
-            text += f", lines = {lines}"
-        if controllers:
-            text += f", controllers = {controllers}"
-        module.set_attributes(text + ">}")
+    program_ghz = target.clock_ghz
+    line_facts = _control_line_facts(self, shifts, fine_delays)
+    controllers = _control_controller_facts(self, clocks, program_ghz)
+    limits = _control_program_limit_facts(self)
+    links = _control_link_facts(self, used_links, program_ghz)
+    if line_facts or controllers or limits or links or max_duration_cycles is not None:
+        module.set_control_system_attributes(
+            program_ghz,
+            None if max_duration_cycles is None else int(max_duration_cycles),
+            line_facts,
+            controllers,
+            limits,
+            sorted(set(used_links)),
+            links,
+        )
     return fine_delays
+
+
+def _control_line_facts(
+    machine: _MachineModel,
+    shifts: Mapping[tuple[str, int], int],
+    fine_delays: Mapping[tuple[str, int], float] | None,
+) -> list[tuple[bool, int, int, int, float]]:
+    system = machine._system if machine.controller is None else None
+    owners = {} if system is None else system._line_owners
+    fine = {
+        key: float(ns) for key, ns in (fine_delays or {}).items() if key[0] == "readout" and ns > 0
+    }
+    rows: list[tuple[bool, int, int, int, float]] = []
+    for role, qudit in sorted({*owners, *shifts, *fine}):
+        key = (role, qudit)
+        rows.append(
+            (role == "readout", qudit, owners.get(key, 0), shifts.get(key, 0), fine.get(key, 0.0))
+        )
+    return rows
+
+
+type _ControllerFact = tuple[int, int, int, int, int | None, list[tuple[int, int]], int, bool, bool]
+
+
+def _control_controller_facts(
+    machine: _MachineModel, clocks: _clocks.ClockPlan | None, program_ghz: float
+) -> list[_ControllerFact]:
+    controller, system = machine.controller, machine._system
+    if system is None or controller is not None:
+        grid = 1 if clocks is None else clocks.controllers[0].grid
+        persistent = controller is not None and controller.persistent_frames
+        blocks = controller is not None and controller.blocks_on_calls
+        if grid > 1 or persistent or blocks:
+            return [(grid, 1, 1, 0, None, [], 0, persistent, blocks)]
+        return []
+
+    clocks = system._clock_plan(program_ghz)
+    extra = 0 if system.reference_clock_ghz is not None else 1
+    system._latencies_fit(clocks, extra)
+    rows: list[_ControllerFact] = []
+    for index, item in enumerate(system.controllers):
+        clock = None if clocks is None else clocks.controllers[index]
+        numerator, denominator = (1, 1) if clock is None else clock.ratio.as_integer_ratio()
+        peers = item.peer_latency_cycles
+        scalar = None if isinstance(peers, Mapping) else peers
+        by_index = sorted(peers.items()) if isinstance(peers, Mapping) else []
+        rows.append(
+            (
+                1 if clock is None else clock.grid,
+                numerator,
+                denominator,
+                item.feedback_latency_cycles,
+                scalar,
+                by_index,
+                item.clock_skew_cycles + extra,
+                False,
+                item.blocks_on_calls,
+            )
+        )
+    return rows
+
+
+def _control_program_limit_facts(machine: _MachineModel) -> list[tuple[int, float, str]]:
+    from ._system import _label
+
+    system = machine._system
+    controllers = (
+        (machine.controller,)
+        if machine.controller is not None or system is None
+        else system.controllers
+    )
+    return [
+        (index, float(controller.max_program_duration), _label(index, controller))
+        for index, controller in enumerate(controllers)
+        if controller is not None and controller.max_program_duration is not None
+    ]
+
+
+def _control_link_facts(
+    machine: _MachineModel, used: Sequence[int], program_ghz: float
+) -> list[tuple[int, float, float, float, float, int, int, bool, str]]:
+    if not used:
+        return []
+    system = machine._system
+    if system is not None and machine.controller is None:
+        rows = system._link_facts(machine, used, program_ghz)
+    else:
+        rows = [(link, machine.link(link), 0.0, None) for link in sorted(set(used))]
+    return [
+        (
+            index,
+            float(link.fixed_ns),
+            float(link.bytes_per_ns),
+            float(link.feedback_ns),
+            uncertainty,
+            link.slots,
+            link.slot_bytes,
+            link.per_controller,
+            name or "",
+        )
+        for index, link, uncertainty, name in rows
+    ]
+
+
+def _set_classical_link_attributes(
+    module: Any, machine: _MachineModel, used: Sequence[int], program_ghz: float
+) -> None:
+    module.set_control_system_attributes(
+        program_ghz,
+        None,
+        (),
+        (),
+        (),
+        sorted(set(used)),
+        _control_link_facts(machine, used, program_ghz),
+    )
 
 
 # Methods of the model, so that the model of a control system with a

@@ -458,14 +458,10 @@ def load(
                 # not valid as written here comes with the verifier's reasons.
                 raise CompilationError(str(error), code="wrong_argument") from None
             if declared:
-                # The links the calls travel on are the control system's.
+                from .compiler import _set_classical_link_attributes
+
                 used = [row[2] for row in declared]
-                system = machine._system
-                bound.set_attributes(
-                    machine.links_attribute(used)
-                    if system is None or machine.controller is not None
-                    else system._links_attribute(machine, used, target.clock_ghz)
-                )
+                _set_classical_link_attributes(bound, machine, used, target.clock_ghz)
             traced = _NoTrace()
             clocks = machine._clocked_builder(traced, target)
             # Whether a coupling line has a delay: the control system's line delays

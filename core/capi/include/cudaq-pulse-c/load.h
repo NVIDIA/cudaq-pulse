@@ -10,8 +10,8 @@
 extern "C" {
 #endif
 
-#define CQP_LOAD_OPTIONS_VERSION UINT32_C(1)
-#define CQP_LOAD_COPY_CALLED_FUNCTIONS UINT32_C(1)
+#define CQP_LOAD_OPTIONS_VERSION 1U
+#define CQP_LOAD_COPY_CALLED_FUNCTIONS 1U
 
 typedef struct {
   const char *data;
@@ -38,9 +38,9 @@ typedef struct {
   size_t line_count;
 } cqp_read_options;
 
-#define CQP_LOAD_FLOAT UINT32_C(0)
-#define CQP_LOAD_INTEGER UINT32_C(1)
-#define CQP_LOAD_WAVEFORM UINT32_C(2)
+#define CQP_LOAD_FLOAT 0U
+#define CQP_LOAD_INTEGER 1U
+#define CQP_LOAD_WAVEFORM 2U
 
 typedef struct {
   cqp_load_text name;
