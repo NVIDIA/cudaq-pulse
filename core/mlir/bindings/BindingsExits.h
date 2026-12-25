@@ -64,8 +64,9 @@ struct ExitsState {
 
 /// The walk `walk` of `module`, which leaves a loop at run time, called
 /// with the Python tuple `args` on the PulseModule of this unit `mirror`
-/// keeps (made on first use, in `context`): a new reference, or null with
-/// `failure` set. A Python error propagates out of this function.
+/// keeps (made on first use, in `context`, and again for another module):
+/// a new reference, or null with `failure` set. The caller holds the lock
+/// `state.lock` throughout. A Python error propagates out of this function.
 PyObject *exitsWalk(std::shared_ptr<void> &mirror,
                     const std::shared_ptr<mlir::MLIRContext> &context,
                     mlir::ModuleOp module, ExitsState &state, ExitsWalk walk,

@@ -791,9 +791,11 @@ private:
         append(out, tuple(word("if"), std::move(then), std::move(other)));
 #if PULSE_EXITS
       } else if (mlir::isa<pulse::LeaveIfOp>(op)) {
-        // By its class: a module the walk parses is not verified, so
-        // pulse::isLeaveIf, which asks whether one has been, would not
-        // see it.
+        // By its class, not by pulse::isLeaveIf: that asks whether a
+        // pulse.leave_if has been verified in this library, and the walk
+        // parses its module without verifying it (readProgram), so the
+        // walk's flag stays unset even where the module holds one. This
+        // variant runs only for a module that leaves a loop (exits).
         leaveIf(op, out);
 #endif
       } else {

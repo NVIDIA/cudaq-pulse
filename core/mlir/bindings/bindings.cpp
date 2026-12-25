@@ -7799,9 +7799,18 @@ public:
             const A &...args) {
     (void)method;
     nb::object packed = nb::make_tuple(args...);
-    cudaq_pulse::ExitsState state;
+    cudaq_pulse::CoupledFailure failure;
+    PyObject *out;
     {
-      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      // Held for the whole walk, so that no other thread replaces the
+      // module the third compilation walks while it does; taken without
+      // the GIL, as the walks take it.
+      std::unique_lock<std::recursive_mutex> guard(*lock_, std::defer_lock);
+      {
+        nb::gil_scoped_release release;
+        guard.lock();
+      }
+      cudaq_pulse::ExitsState state;
       state.lock = lock_;
       state.version = version_.load();
       state.runTime = runTime_;
@@ -7810,12 +7819,8 @@ public:
       state.firstLimit = firstLimit_.load();
       state.writeOutLimit = ControllerWalk::mostWrittenOut.load();
       state.recordLimit = recordLimit_;
-    }
-    cudaq_pulse::CoupledFailure failure;
-    PyObject *out = cudaq_pulse::exitsWalk(exitsMirror_, ctx_, *module_, state,
-                                           walk, packed.ptr(), failure);
-    {
-      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      out = cudaq_pulse::exitsWalk(exitsMirror_, ctx_, *module_, state, walk,
+                                   packed.ptr(), failure);
       rolledWalks_ += state.walks;
     }
     throwCoupled(failure);
@@ -7825,16 +7830,17 @@ public:
   }
 #endif
 #if PULSE_BINDINGS_EXITS
-  /// This PulseModule as the one that asked (BindingsExits.h) holds it: its
-  /// module, which this one never destroys (giveBack()), its lock, and what
-  /// the walks read. The caller holds the lock. What the walks kept is kept
-  /// where the module is as it was.
-  void mirror(mlir::ModuleOp module, const cudaq_pulse::ExitsState &state) {
-    if (module_.get() != module) {
-      (void)module_.release();
-      module_ = mlir::OwningOpRef<mlir::ModuleOp>(module);
-    }
-    lock_ = state.lock;
+  /// This PulseModule, made for the module `module` of the one that asked
+  /// (BindingsExits.h), which this one never destroys (giveBack()), with
+  /// its lock `lock`: set once, before any walk.
+  void mirrorOf(mlir::ModuleOp module,
+                std::shared_ptr<std::recursive_mutex> lock) {
+    module_ = mlir::OwningOpRef<mlir::ModuleOp>(module);
+    lock_ = std::move(lock);
+  }
+  /// What the walks read, as the one that asked holds it. The caller holds
+  /// the lock. What the walks kept is kept where the module is as it was.
+  void mirror(const cudaq_pulse::ExitsState &state) {
     version_.value.store(state.version);
     runTime_ = state.runTime;
     kernelCalls_ = state.kernelCalls;
@@ -17943,8 +17949,15 @@ namespace {
 /// (BindingsExits.h): it holds the module but never destroys it.
 struct ExitsMirror {
   PulseModule held;
-  explicit ExitsMirror(const std::shared_ptr<mlir::MLIRContext> &context)
-      : held(context, mlir::OwningOpRef<mlir::ModuleOp>()) {}
+  /// The module it holds: a module the asking PulseModule holds in its
+  /// place is walked by a new ExitsMirror, which keeps nothing of this one.
+  mlir::Operation *of;
+  ExitsMirror(const std::shared_ptr<mlir::MLIRContext> &context,
+              mlir::ModuleOp module, std::shared_ptr<std::recursive_mutex> lock)
+      : held(context, mlir::OwningOpRef<mlir::ModuleOp>()),
+        of(module.getOperation()) {
+    held.mirrorOf(module, std::move(lock));
+  }
   ~ExitsMirror() { held.giveBack(); }
   ExitsMirror(const ExitsMirror &) = delete;
   ExitsMirror &operator=(const ExitsMirror &) = delete;
@@ -17979,18 +17992,15 @@ cudaq_pulse::exitsWalk(std::shared_ptr<void> &mirror,
                        const std::shared_ptr<mlir::MLIRContext> &context,
                        mlir::ModuleOp module, ExitsState &state, ExitsWalk walk,
                        PyObject *args, CoupledFailure &failure) {
-  PulseModule *held;
-  uint64_t before;
-  {
-    std::lock_guard<std::recursive_mutex> guard(*state.lock);
-    if (!mirror)
-      mirror = std::shared_ptr<void>(new ExitsMirror(context), [](void *made) {
-        delete static_cast<ExitsMirror *>(made);
-      });
-    held = &static_cast<ExitsMirror *>(mirror.get())->held;
-    held->mirror(module, state);
-    before = held->walksMade();
-  }
+  // The caller holds the module's lock (state.lock) throughout.
+  if (!mirror ||
+      static_cast<ExitsMirror *>(mirror.get())->of != module.getOperation())
+    mirror = std::shared_ptr<void>(
+        new ExitsMirror(context, module, state.lock),
+        [](void *made) { delete static_cast<ExitsMirror *>(made); });
+  PulseModule *held = &static_cast<ExitsMirror *>(mirror.get())->held;
+  held->mirror(state);
+  uint64_t before = held->walksMade();
   nb::object out;
   switch (walk) {
   case ExitsWalk::Events:
@@ -18029,10 +18039,7 @@ cudaq_pulse::exitsWalk(std::shared_ptr<void> &mirror,
     out = callHeld(*held, &PulseModule::controller_check, args, failure);
     break;
   }
-  {
-    std::lock_guard<std::recursive_mutex> guard(*state.lock);
-    state.walks = held->walksMade() - before;
-  }
+  state.walks = held->walksMade() - before;
   return out.release().ptr();
 }
 
