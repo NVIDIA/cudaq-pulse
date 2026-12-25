@@ -19,6 +19,12 @@ cudaq-pulse-sys = { path = "../../rust/cudaq-pulse-sys" }
 workspace = true
 
 [[example]]
+name = "01_single_qubit_rabi"
+path = "01_single_qubit_rabi.rs"
+test = true
+harness = false
+
+[[example]]
 name = "02_two_qubit_cross_resonance"
 path = "02_two_qubit_cross_resonance.rs"
 test = true

@@ -3,7 +3,7 @@
 
 use cudaq_pulse::{
     CompileOptions, Kernel, Target, compile,
-    simulation::{Complex64, CpuProgramOptions, SimOptions, simulate},
+    simulation::{BranchCoverage, Complex64, CpuProgramOptions, SimOptions, simulate},
 };
 use serde::Deserialize;
 
@@ -11,6 +11,71 @@ use serde::Deserialize;
 struct Fixture {
     target: serde_json::Value,
     cases: Vec<Case>,
+}
+
+#[test]
+fn active_reset_follows_either_readout_path() {
+    let fixture: Fixture = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/parity/simulation_ensemble.json"
+    )))
+    .unwrap();
+    let target = Target::from_json(fixture.target.to_string()).unwrap();
+    let kernel = Kernel::new("active_reset", &target, |builder| {
+        let q = builder.qudit(0)?;
+        let mut d = builder.drive_line(&q)?;
+        let mut r = builder.readout_line(&q)?;
+        let readout = builder.square(32, 0.05)?;
+        let measured = builder.readout(&mut r, readout)?;
+        builder.sync(&mut [(&mut d).into(), (&mut r).into()])?;
+        builder.if_(measured, |builder, excited| {
+            if excited {
+                let inversion = builder.square(40, std::f64::consts::PI / 20.0)?;
+                builder.drive(&mut d, inversion)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let compiled = compile(&kernel, &CompileOptions::default()).unwrap();
+    let scheduled = compiled.lower(&[]).unwrap();
+    let settings = CpuProgramOptions {
+        modes: &[0],
+        level_counts: &[2],
+        initial_density: &[Complex64::new(0.5, 0.0); 4],
+        ..CpuProgramOptions::default()
+    };
+    let options = SimOptions {
+        program: settings,
+        shots_count: Some(96),
+        seed: Some(7),
+        ..SimOptions::default()
+    };
+    let exact = simulate(&scheduled, &options).unwrap();
+    close(exact.level_population(0, 0).unwrap(), 1.0);
+    for branch in exact.branches {
+        close(branch.probability, 0.5);
+    }
+    let sampled = simulate(
+        &scheduled,
+        &SimOptions {
+            branches: BranchCoverage::Sampled,
+            ..options
+        },
+    )
+    .unwrap();
+    close(sampled.level_population(0, 0).unwrap(), 1.0);
+    assert_eq!(sampled.records.as_ref().unwrap().len(), 96);
+    for branch in &sampled.branches {
+        let count = sampled
+            .records
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|row| **row == branch.levels)
+            .count();
+        close(branch.probability, count as f64 / 96.0);
+    }
 }
 
 #[derive(Deserialize)]

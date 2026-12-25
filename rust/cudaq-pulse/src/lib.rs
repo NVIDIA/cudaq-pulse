@@ -21,7 +21,7 @@ pub use compiler::{
     Schedule, Scheduled, compile,
 };
 pub use gates::{DragCalibration, DriveCalibration, Gate, GateCalibration, ReadoutCalibration};
-pub use simulation::{SimOptions, SimulationResult, simulate};
+pub use simulation::{SimOptions, SimulationResult, SweepResult, simulate, simulate_sweep};
 pub use target::{LineGrid, LineRole, LineTones, ScheduleSettings, Target, TargetError};
 pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
 
