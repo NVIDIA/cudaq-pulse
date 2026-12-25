@@ -3160,13 +3160,11 @@ private:
   /// into the loop. A loop whose rounds change a tone with tone changes
   /// only, which take no time, hands it on where it came in. A loop whose
   /// first round differs from the rest is added to `peeled`: that round is
-  /// taken off the loop, and the rest are at one start and period, and
-  /// `firstRound` (where given) is where `value` is free in that round. None
+  /// taken off the loop, and the rest are at one start and period. None
   /// where that is not known in some round.
   std::optional<Time>
   carriedFree(mlir::Value value, size_t depth,
-              llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled,
-              std::optional<Time> *firstRound = nullptr) {
+              llvm::SmallVectorImpl<mlir::scf::ForOp> &peeled) {
     if (std::optional<Time> known = freeAt(value)) {
       known->periods.resize(depth, 0);
       return known;
@@ -3213,10 +3211,6 @@ private:
         return first;
       }
       peeled.push_back(loop);
-      if (firstRound) {
-        *firstRound = first;
-        (*firstRound)->periods.resize(depth, 0);
-      }
     }
     after->periods.resize(depth, 0);
     return after;
@@ -3451,32 +3445,19 @@ private:
   std::optional<Time> carriedPlace(mlir::Operation *change, mlir::Value line,
                                    size_t depth) {
     llvm::SmallVector<mlir::Value, 8> found;
-    llvm::SmallVector<mlir::scf::ForOp, 2> peeled, linePeeled;
+    llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
     fresh = &found;
     placing = change;
-    std::optional<Time> toneFirst;
-    std::optional<Time> at = carriedFree(beforeChanges(change->getOperand(0)),
-                                         depth, peeled, &toneFirst);
+    std::optional<Time> at =
+        carriedFree(beforeChanges(change->getOperand(0)), depth, peeled);
     if (at && line) {
-      std::optional<Time> reached = carriedFree(line, depth, linePeeled);
-      if (!reached) {
+      std::optional<Time> reached = carriedFree(line, depth, peeled);
+      if (!reached)
         at.reset();
-      } else if (notBefore(*reached, *at)) {
-        // The line, free alike in every round and with the tone's period,
-        // is free no earlier than the tone in the first round too: the
-        // tone's first round, other than the rest, places the change in
-        // none, so no round is taken off. Only in a loop inside no other:
-        // there the first round of one inside is also in each round of the
-        // loop around it.
-        if (depth == 1 && linePeeled.empty() && peeled.size() == 1 &&
-            toneFirst && reached->periods == at->periods &&
-            notBefore(*reached, *toneFirst))
-          peeled.clear();
+      else if (notBefore(*reached, *at))
         at = std::move(reached);
-      } else if (!notBefore(*at, *reached)) {
+      else if (!notBefore(*at, *reached))
         at.reset();
-      }
-      peeled.append(linePeeled.begin(), linePeeled.end());
     }
     fresh = nullptr;
     placing = nullptr;

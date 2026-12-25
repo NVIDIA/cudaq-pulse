@@ -102,11 +102,14 @@ def _kept_frames(a):
 
 @pulse.kernel
 def _first_differs(a):
+    # The wait before the drive: the tone is free at the start of every
+    # round, so the schedule keeps every round in the loop, and only the
+    # frequency the first round starts at differs.
     d = get_drive_line(a)
     for _ in range(5):
         set_frequency(d.tone, 5.01e9)
-        drive(d, square(8, 0.1))
         wait(d, 3)
+        drive(d, square(8, 0.1))
 
 
 @pulse.kernel
