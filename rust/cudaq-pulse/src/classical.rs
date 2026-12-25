@@ -4,3 +4,4 @@
 //! Host libraries for classical pulse workflows.
 
 pub mod calibration;
+pub mod calibration_loop;
