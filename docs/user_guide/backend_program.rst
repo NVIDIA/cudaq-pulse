@@ -101,11 +101,18 @@ each round, as it lists the round's pulses. A record has the place in the walk
 the leave point. It also has the lines the loop holds (``lines``), which meet
 there as at a sync, and the ``index`` of each readout record its condition
 is computed from (``readouts``). A backend lowers it to a test of those
-outcomes that jumps past the loop. Events after the loop are placed
-for the loop left in its first round. When a shot leaves the loop in round
-``k``, those events start ``k`` periods of the loop later, plus the
-controller's ``loop_exit_cycles``. ``program.timing.breaks`` gives that
-range as a break of cause ``"loop_exit"``.
+outcomes that jumps past the loop. Events after the loop are listed as a
+shot that leaves the loop in its first round plays them: their starts, and
+the frequency and phase of each tone. When a shot leaves the loop in round
+``k``, each of those events starts ``k * round_cycles`` later, and the tone
+of each line in ``phase_shifts`` is ``k * phase_shifts[line]`` radians
+further on (``frequency_shifts_hz`` likewise, in Hz). A shot that runs the
+loop's whole budget without leaving it starts them ``ran_out_cycles``
+later, its tones as left in round ``k`` = the loop's rounds.
+``program.timing.breaks`` gives the range of starts as a break of cause
+``"loop_exit"``. A kept loop needs no ``runtime_phase`` for the phases its
+rounds change: the controller's own phase register carries each round's
+change.
 
 A program compiled with ``loop_exit="run_out"``, for a controller that
 cannot leave a loop early, lists the same ``Leave`` record with

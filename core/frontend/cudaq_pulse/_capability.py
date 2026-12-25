@@ -34,7 +34,12 @@ class Capability(enum.StrEnum):
     waveform is stored once per shape however often it plays, so only the
     pulse count goes up. ``loop_exit``: leave a counted loop before its
     last round, at a ``break`` on a value known only while the QPU runs; a
-    controller without it needs ``loop_exit=`` on the compilation.
+    controller without it needs ``loop_exit=`` on the compilation. A loop
+    left this way needs no ``runtime_phase`` for a tone its rounds change:
+    the controller's phase register carries each round's change, as it does
+    in a loop that runs every round. The same loop compiled with
+    ``loop_exit="run_out"`` does: after the place it is left, its rounds
+    play in branches of a measured ``if``.
     """
 
     PLAY = "play"

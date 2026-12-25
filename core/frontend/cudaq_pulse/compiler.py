@@ -1758,7 +1758,11 @@ class ScheduledKernel:
         its ``events`` in program order (``compiler.Pulse``,
         ``compiler.Wait`` and ``compiler.ToneChange`` records) and its
         ``acquisitions`` (``compiler.Acquisition`` records). A tone change
-        takes no time: the wait after it starts where it is.
+        takes no time: the wait after it starts where it is. A loop left at
+        run time has a ``compiler.Leave`` record at each round's leave
+        point; what follows it is listed as a shot that leaves it in its
+        first round plays it, and the ``Leave`` says what each later round
+        adds to those starts and tones.
 
         Example::
 

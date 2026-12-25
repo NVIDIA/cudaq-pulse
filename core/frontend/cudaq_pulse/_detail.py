@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ._errors import _hide
@@ -83,7 +83,21 @@ class Leave:
     it is left, the rest of the round and the rounds after it do nothing and
     take the time they would have taken, the events of the rest of the round
     are listed after the ``Leave`` as the round runs them, and what follows
-    the loop keeps its place."""
+    the loop keeps its place.
+
+    A loop left by the control system (``runs_out`` ``False``) is listed
+    round by round, and what follows it, as the path that leaves it in its
+    first round runs it: its starts, and the frequency and phase of each
+    tone, are those of that path. Left in round ``k`` instead, each start
+    after the loop is ``k * round_cycles`` later and the tone of each line
+    ``line`` in ``phase_shifts`` is ``k * phase_shifts[line]`` radians
+    further on (in ``frequency_shifts_hz``, ``k * frequency_shifts_hz[line]``
+    Hz higher) at every event after the loop: what one round moves them by.
+    Run to the end of its budget without being left, each start after it is
+    ``ran_out_cycles`` later (the highest of ``TimingBreak.bounds_cycles``
+    less the lowest) and its tones are as left in round ``k`` = its rounds.
+    A line not named is not changed by a round. Every ``Leave`` of one loop
+    carries the same values."""
 
     index: int
     start_cycles: int
@@ -91,6 +105,10 @@ class Leave:
     readouts: tuple[int, ...]
     iteration: tuple[int, ...]
     runs_out: bool = False
+    round_cycles: int = 0
+    phase_shifts: Mapping[int, float] = field(default_factory=dict)
+    frequency_shifts_hz: Mapping[int, float] = field(default_factory=dict)
+    ran_out_cycles: int = 0
 
 
 @dataclass(frozen=True)
@@ -168,6 +186,7 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
     # as a symbol instead, and is not changed.
     _native_frequencies(program, lowered.quantum_system)
     events: list[Pulse | Wait | ToneChange | Leave] = []
+    leaves = False
     acquisitions: list[Acquisition] = []
     detectors: Mapping[int, int] | None = None
     # Where a readout line states its qudits' return delays, a window opens
@@ -212,6 +231,7 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
             )
             continue
         if kind == "leave":
+            leaves = True
             events.append(
                 Leave(
                     event["index"],
@@ -256,9 +276,100 @@ def detail(lowered: ScheduledKernel, controller: int | None = None) -> Detail:
                     detectors.get(pulse.qudit),
                 )
             )
+    if leaves:
+        exits = [point for point in lowered.timing.breaks if point.cause == "loop_exit"]
+        events = _left_in_first_round(events, exits)
     return Detail(
         float(program["clock_ghz"]), tuple(program["lines"]), tuple(events), tuple(acquisitions)
     )
+
+
+def _left_in_first_round(
+    events: list[Pulse | Wait | ToneChange | Leave], exits: list[Any]
+) -> list[Pulse | Wait | ToneChange | Leave]:
+    """*events*, with what follows each loop left by the control system as
+    the path that leaves it in its first round plays it (``Leave``), and each
+    of its ``Leave`` events with what one round adds and what running it
+    out adds (from its ``TimingBreak`` in *exits*, in order). The walk places what
+    follows the loop there already, but its tones are those of every round
+    run: each line's tone after the loop is set back to what it was where
+    the first round is left."""
+    # Each line's tone as the walk last gave it: [frequency, phase].
+    tones: dict[int, list[float | None]] = {}
+    # What each line's tone after the loops already passed is set back by.
+    back: dict[int, list[float]] = {}
+    out: list[Pulse | Wait | ToneChange | Leave] = []
+    found = iter(exits)
+    # The open loop: its depth, its Leave events and the tones at each.
+    depth = -1
+    left: list[int] = []
+    at: list[dict[int, list[float | None]]] = []
+
+    def close() -> None:
+        # The loop's rounds are walked: its tones at the end of the last
+        # one, set back to those where the first is left.
+        first = at[0]
+        for line, (frequency, phase) in tones.items():
+            was = first.get(line, [None, 0.0])
+            for k, (now, then) in enumerate(((frequency, was[0]), (phase, was[1]))):
+                if now is not None and then is not None and now != then:
+                    back.setdefault(line, [0.0, 0.0])[k] += then - now
+        shifts: tuple[dict[int, float], dict[int, float]] = ({}, {})
+        if len(at) > 1:
+            for line, (frequency, phase) in at[1].items():
+                was = first.get(line, [None, 0.0])
+                for k, (now, then) in enumerate(((frequency, was[0]), (phase, was[1]))):
+                    if now is not None and then is not None and now != then:
+                        shifts[k][line] = now - then
+        rounds = out[left[1]].start_cycles - out[left[0]].start_cycles if len(left) > 1 else 0
+        point = next(found, None)
+        bounds = None if point is None else point.bounds_cycles
+        ran_out = 0 if bounds is None or bounds[1] is None else bounds[1] - bounds[0]
+        for place in left:
+            leave = out[place]
+            assert isinstance(leave, Leave)
+            out[place] = replace(
+                leave,
+                round_cycles=rounds,
+                phase_shifts=shifts[1],
+                frequency_shifts_hz=shifts[0],
+                ran_out_cycles=ran_out,
+            )
+
+    for event in events:
+        if depth >= 0 and len(event.iteration) < depth:
+            close()
+            depth = -1
+        if isinstance(event, Leave):
+            if not event.runs_out and event.iteration:
+                if event.iteration[-1] == 0 and depth < 0:
+                    depth, left, at = len(event.iteration), [], []
+                if depth == len(event.iteration):
+                    left.append(len(out))
+                    at.append({line: list(tone) for line, tone in tones.items()})
+            out.append(event)
+            continue
+        if isinstance(event, Wait) or event.line is None:
+            out.append(event)
+            continue
+        # The walk's own tone, before it is set back.
+        tone = tones.setdefault(event.line, [None, None])
+        if event.frequency_hz is not None:
+            tone[0] = event.frequency_hz
+        if event.phase_rad is not None:
+            tone[1] = event.phase_rad
+        moved = back.get(event.line)
+        if moved is not None:
+            frequency, phase = event.frequency_hz, event.phase_rad
+            event = replace(
+                event,
+                frequency_hz=None if frequency is None else frequency + moved[0],
+                phase_rad=None if phase is None else phase + moved[1],
+            )
+        out.append(event)
+    if depth >= 0:
+        close()
+    return out
 
 
 def _detectors(lowered: ScheduledKernel, program: Mapping[str, Any]) -> Mapping[int, int]:
