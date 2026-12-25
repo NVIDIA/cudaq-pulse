@@ -551,6 +551,9 @@ the requests are the messages of CUDA-Q QEC's decoding server.
        in_time, fix = get_corrections.submit(0, 3, False).result(timeout=deadline_ns * pulse.ns)
        ...
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: qec_messages
+
 The calls take CUDA-Q QEC's arguments:
 ``enqueue_syndromes(decoder_id, syndromes, tag)`` sends one round's
 measurements and answers nothing; ``get_corrections(decoder_id,

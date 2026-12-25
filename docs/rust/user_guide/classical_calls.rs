@@ -349,6 +349,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .contains("pulse.variable_wait")
     );
 
+    let qec_system = QuantumSystem::from_dict(&json!({
+        "format": "cudaq-pulse.system/1", "name": "two-ancillas", "clock_ghz": 2.0,
+        "qudits": [
+            {"index": 0, "frequency_hz": 5e9, "anharmonicity_hz": -2e8, "t1_us": 0.0, "t2_star_us": 0.0},
+            {"index": 1, "frequency_hz": 5.1e9, "anharmonicity_hz": -2e8, "t1_us": 0.0, "t2_star_us": 0.0},
+        ],
+        "control_system": {"links": {"gpu": {"fixed_ns": 100.0, "bytes_per_ns": 10.0}}},
+    }))?;
+    let qec_target = qec_system.target()?;
+    let deadline_ns = 75_000.0;
+    // [docs:qec_messages]
+    docs_snippets::region("qec_messages"); // docs:hide
+    use cudaq_pulse::classical::qec::{DecoderEndpoint, enqueue_syndromes, get_corrections};
+
+    let decoder = DecoderEndpoint::new(0, 0)?; // decoder 0 on the GPU link
+    let qec_round = Kernel::new("qec_round", &qec_target, |builder| {
+        let first = builder.qudit(0)?;
+        let second = builder.qudit(1)?;
+        let mut first_line = builder.readout_line(&first)?;
+        let mut second_line = builder.readout_line(&second)?;
+        let pulse = builder.square(NS.checked_scale(400.0)?, 0.05)?;
+        let s0 = builder.readout(&mut first_line, pulse)?;
+        let s1 = builder.readout(&mut second_line, pulse)?;
+        enqueue_syndromes(builder, decoder, &[s0, s1], 0)?;
+        let mut call = get_corrections(builder, decoder, 3, false, 75_000.0)?;
+        let reply = builder.wait_classical(&mut call, Some(deadline_ns))?;
+        assert_eq!(reply.answers.len(), 3);
+        Ok(())
+    })?;
+    let scheduled = compile(&qec_round, &CompileOptions::default())?.lower(&[])?;
+    // [/docs:qec_messages]
+    let ir = scheduled.mlir(IrLevel::Pulse)?;
+    assert!(ir.contains("enqueue_syndromes__0_2"));
+    assert!(ir.contains("get_corrections__0_3"));
+
     let controller = links
         .iter()
         .position(|link| link["name"] == "controller")

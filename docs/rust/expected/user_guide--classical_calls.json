@@ -29,6 +29,10 @@
       "gpu": false,
       "output": "wait: 2000 ns\nwait: 3000 ns"
     },
+    "qec_messages": {
+      "gpu": false,
+      "print_comments": []
+    },
     "simulate_timeout": {
       "abridged": false,
       "gpu": false,

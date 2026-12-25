@@ -124,6 +124,13 @@ impl Operator {
 }
 
 impl Expr {
+    pub(crate) fn literal_integer(&self) -> Option<i64> {
+        match self.0.as_ref() {
+            Node::Integer(value) => Some(*value),
+            _ => None,
+        }
+    }
+
     /// Choose between two expressions when a recorded condition runs.
     pub fn select(
         condition: impl Into<Condition>,

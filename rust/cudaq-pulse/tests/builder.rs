@@ -45,6 +45,62 @@ fn recording_assertions_match_python_diagnostics() -> BuildResult<()> {
     Ok(())
 }
 
+#[test]
+fn decoder_messages_match_python_packed_words() -> BuildResult<()> {
+    use cudaq_pulse::classical::qec::{
+        DecoderEndpoint, enqueue_syndromes, enqueue_syndromes_mapped, get_corrections,
+        get_logical_measurements, reset_decoder,
+    };
+
+    let mut builder = KernelBuilder::new(2.0)?;
+    let qudit = builder.qudit(0)?;
+    let mut readout = builder.readout_line(&qudit)?;
+    let pulse = builder.square(100, 0.05)?;
+    let measurement = builder.readout(&mut readout, pulse)?;
+    let first = DecoderEndpoint::new(0, 0)?;
+    let second = DecoderEndpoint::new(1, 0)?;
+    enqueue_syndromes(&mut builder, first, &[measurement], 5)?;
+    enqueue_syndromes_mapped(&mut builder, second, &[measurement, measurement], 4, 9)?;
+    let mut corrections = get_corrections(&mut builder, first, 1, false, 100.0)?;
+    builder.wait_classical(&mut corrections, Some(70.0))?;
+    let mut logical = get_logical_measurements(&mut builder, second, 4, 2, true, 100.0)?;
+    builder.wait_classical(&mut logical, None)?;
+    reset_decoder(&mut builder, first)?;
+    check_additional("decoder_messages", builder);
+    Ok(())
+}
+
+#[test]
+fn decoder_keys_are_reserved_for_matching_message_versions() -> BuildResult<()> {
+    let mut builder = KernelBuilder::new(2.0)?;
+    let mut corrections = ClassicalFunction::new("user_function", 100.0);
+    corrections.fixed_dispatch_key = Some(0x882d5ba1);
+    corrections.args = vec![ClassicalType::I64, ClassicalType::I64, ClassicalType::U8];
+    corrections.results = vec![ClassicalType::Bits(1)];
+    assert_eq!(
+        builder.declare_classical(&corrections).unwrap_err(),
+        BuildError::InvalidInput("the classical dispatch key is reserved")
+    );
+
+    corrections.name = "get_corrections__3_1".into();
+    let call = builder.submit_classical(
+        &corrections,
+        &[
+            ClassicalArgument::Numbers(&[4.into()]),
+            ClassicalArgument::Numbers(&[1.into()]),
+            ClassicalArgument::Numbers(&[0.into()]),
+        ],
+    );
+    assert_eq!(
+        call.err(),
+        Some(BuildError::InvalidInput(
+            "decoder ID or width differs from its message version"
+        ))
+    );
+    assert!(builder.words()?.is_empty());
+    Ok(())
+}
+
 fn report_opcodes(case: &str, mut words: &[i64]) {
     use cudaq_pulse_sys::packed_schema::{
         EXTENDED_PAYLOAD, OPCODE_MASK, PAYLOAD_LEN_MASK, PAYLOAD_LEN_SHIFT,

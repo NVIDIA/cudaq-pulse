@@ -5,3 +5,4 @@
 
 pub mod calibration;
 pub mod calibration_loop;
+pub mod qec;

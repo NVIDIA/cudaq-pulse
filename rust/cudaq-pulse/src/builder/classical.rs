@@ -5,6 +5,7 @@ use super::{
     BuildError, BuildResult, Condition, ConditionKind, Expr, KernelBuilder, Measurement,
     NumericType, Value, bits, regions::text_words, word,
 };
+use crate::classical::qec;
 use crate::packed_schema as packed;
 
 /// A fixed classical wire descriptor used by the native compiler.
@@ -178,7 +179,9 @@ impl ClassicalFunction {
         }
         let default_key = crate::wire::dispatch_key(&self.name)?;
         let key = self.fixed_dispatch_key.unwrap_or(default_key);
-        if [0x7ed8be82, 0x882d5ba1, 0x3056a149, 0x977a59cf].contains(&key) {
+        if [0x7ed8be82, 0x882d5ba1, 0x3056a149, 0x977a59cf].contains(&key)
+            && !qec::is_decoder_function(self)
+        {
             return Err(BuildError::InvalidInput(
                 "the classical dispatch key is reserved",
             ));
@@ -284,6 +287,9 @@ impl KernelBuilder<'_> {
             return Err(BuildError::InvalidInput(
                 "classical call has the wrong number of arguments",
             ));
+        }
+        if function.fixed_dispatch_key.is_some() {
+            qec::verify_arguments(function, arguments)?;
         }
         let mut operands = Vec::new();
         for (argument, descriptor) in arguments.iter().zip(&function.args) {
@@ -455,7 +461,10 @@ impl KernelBuilder<'_> {
                     "two classical functions have the same name",
                 ));
             }
-            if function.link == other.link && function.dispatch_key()? == other.dispatch_key()? {
+            if function.link == other.link
+                && function.dispatch_key()? == other.dispatch_key()?
+                && !(qec::is_decoder_function(function) && qec::is_decoder_function(other))
+            {
                 return Err(BuildError::InvalidInput(
                     "two classical functions have the same route",
                 ));

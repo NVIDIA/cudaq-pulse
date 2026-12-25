@@ -22,8 +22,26 @@ from cudaq_pulse.kernel.packed_ir_builder import _WF_CUSTOM, PackedIRBuilder
 from cudaq_pulse.ops import expectation
 from cudaq_pulse.quantum_systems import PhysicalQudit
 
+from tests.classical.fake_cudaq_qec import qec
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+
+_enqueue = pulse.classical(qec.enqueue_syndromes)
+_enqueue_mapped = pulse.classical(qec.enqueue_syndromes_mapped)
+_get = pulse.classical(qec.get_corrections, max_latency_ns=100)
+_get_logical = pulse.classical(qec.get_logical_measurements, max_latency_ns=100)
+_reset = pulse.classical(qec.reset_decoder)
+
+
+@pulse.kernel
+def decoder_messages(q):
+    measurement = readout(get_readout_line(q), square(100, 0.05))
+    _enqueue.submit(0, [measurement], 5)
+    _enqueue_mapped.submit(1, [measurement, measurement], 4, 9)
+    _get.submit(0, 1, False).result(timeout=70 * pulse.ns)
+    _get_logical.submit(1, 4, 2, True).result()
+    _reset.submit(0)
 
 
 def photon_number(a):
@@ -432,6 +450,7 @@ def timed_period(q0, q1):
         "complex_baseband": oracle(complex_baseband, [target.qudit("Z2")], target),
         "classical_calls_declaration": declaration_oracle(_unpickled_version(decode, 1), 0),
         "classical_answer": oracle(classical_answer, [target.qudits[0]], target),
+        "decoder_messages": oracle(decoder_messages, [target.qudits[0]], target),
         "selected_amplitude": oracle(selected_amplitude, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,
