@@ -22,8 +22,10 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`06_phase_frequency_control`](06_phase_frequency_control.rs) | Absolute and relative phase and frequency changes |
 | [`07_multi_qubit_sync`](07_multi_qubit_sync.rs) | Parallel drives, parameter binding and sync barriers |
 | [`09_compilation_pipeline`](09_compilation_pipeline.rs) | Passes, scheduling and lowering to LLVM |
+| [`10_scheduling_comparison`](10_scheduling_comparison.rs) | Compare the ASAP, ALAP and two-lane RCP scheduling policies |
 | [`12_error_detection`](12_error_detection.rs) | Invalid pulses, loop periods and controller duration limits |
 | [`13_dynamical_decoupling`](13_dynamical_decoupling.rs) | XY4, Uhrig, CPMG and Knill refocusing |
+| [`16_visualization`](16_visualization.rs) | Print schedule timelines and optionally write the ALAP timeline to an SVG path |
 | [`17_ghz_state_prep`](17_ghz_state_prep.rs) | Cross-resonance and counted gate loops |
 | [`18_per_kernel_schedules`](18_per_kernel_schedules.rs) | Grouped ASAP and ALAP schedules beside flattened ALAP |
 | [`22_runtime_qudits`](22_runtime_qudits.rs) | One compiled kernel placed on four carriers with their tones in /2 exports |
@@ -63,8 +65,7 @@ cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 
 ## Python-only examples
 
-- `10_scheduling_comparison.py`, `16_visualization.py` and
-  `29_waveform_envelopes.py` use plotting and waveform visualization.
+- `29_waveform_envelopes.py` plots waveform envelopes.
 - `19_classical_calls.py`, `21_calibration_protocol.py` and
   `27_realtime_decoding.py` use Python
   emulation, usage reports or CUDA-Q QEC.

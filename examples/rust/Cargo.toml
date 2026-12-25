@@ -75,6 +75,12 @@ test = true
 harness = false
 
 [[example]]
+name = "10_scheduling_comparison"
+path = "10_scheduling_comparison.rs"
+test = true
+harness = false
+
+[[example]]
 name = "12_error_detection"
 path = "12_error_detection.rs"
 test = true
@@ -89,6 +95,12 @@ harness = false
 [[example]]
 name = "14_randomized_benchmarking"
 path = "14_randomized_benchmarking.rs"
+test = true
+harness = false
+
+[[example]]
+name = "16_visualization"
+path = "16_visualization.rs"
 test = true
 harness = false
 

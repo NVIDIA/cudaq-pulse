@@ -14,6 +14,7 @@ pub mod simulation;
 pub mod system;
 mod target;
 pub mod units;
+pub mod viz;
 pub mod wire;
 
 pub use builder::*;

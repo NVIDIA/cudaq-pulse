@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import sysconfig
@@ -103,6 +104,13 @@ def test_each_line_is_a_row_and_each_event_a_bar(lowered):
     end = max(e.start_cycles + e.duration_cycles for e in lowered.schedule)
     assert ax.get_xlim() == pytest.approx((-0.02 * end, 1.05 * end))
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["Drive", "Readout", "Wait"]
+
+
+def test_rust_timeline_oracle_matches_python():
+    from tests.parity.make_timeline_golden import GOLDEN, fixture
+
+    actual = json.loads(json.dumps(fixture()))
+    assert actual == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
 def test_a_schedule_list_plots_like_its_program(lowered):
