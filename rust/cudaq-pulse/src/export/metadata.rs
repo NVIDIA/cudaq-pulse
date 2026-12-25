@@ -247,6 +247,16 @@ fn annotate_links(program: &mut Value, target_links: &[Value]) {
         for (id, row) in exported {
             if let Some(link) = id.parse().ok().and_then(|id| links.get(&id)) {
                 row["name"] = link["name"].clone();
+                let costs = &link["export_integer_costs"];
+                for (target_key, output_key) in [
+                    ("fixed_ns", "send_ns"),
+                    ("bytes_per_ns", "bandwidth_bytes_per_ns"),
+                    ("feedback_ns", "answer_delay_ns"),
+                ] {
+                    if let Some(cost) = costs.get(target_key) {
+                        row[output_key] = cost.clone();
+                    }
+                }
             }
         }
     }

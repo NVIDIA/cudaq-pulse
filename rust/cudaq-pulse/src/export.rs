@@ -48,7 +48,7 @@ impl<'a> ExportOptions<'a> {
             quantum_system,
             drive_frequencies_hz: target.qudit_frequencies_hz(),
             readout_frequencies_hz: target.readout_frequencies_hz(),
-            readout_depletion_ns: &[],
+            readout_depletion_ns: target.readout_depletion_ns(),
             target: Some(target),
             qudits: &[],
             sample_rate_ghz: None,

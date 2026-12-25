@@ -161,6 +161,8 @@ struct WireTarget {
     own_carrier: bool,
     qudit_frequencies_hz: Vec<Option<f64>>,
     readout_frequencies_hz: Vec<Option<f64>>,
+    #[serde(default)]
+    readout_depletion_ns: Vec<f64>,
     line_tones: Vec<ToneRow>,
     line_grids: Vec<GridRow>,
     control_system: WireControlSystem,
@@ -185,6 +187,7 @@ pub struct Target {
     own_carrier: bool,
     qudit_frequencies_hz: Vec<f64>,
     readout_frequencies_hz: Vec<f64>,
+    readout_depletion_ns: Vec<f64>,
     tones: BTreeMap<(i64, bool), LineTones>,
     grids: BTreeMap<(i64, LineRole), LineGrid>,
     schedule: ScheduleSettings,
@@ -255,6 +258,17 @@ impl Target {
         )?;
         let tones = resolve_tones(ids, wire.line_tones, derived.line_tones)?;
         let grids = resolve_grids(ids, wire.line_grids)?;
+        if !wire.readout_depletion_ns.is_empty()
+            && (wire.readout_depletion_ns.len() != readout_frequencies_hz.len()
+                || wire
+                    .readout_depletion_ns
+                    .iter()
+                    .any(|value| !value.is_finite() || *value < 0.0))
+        {
+            return Err(invalid(
+                "readout depletion times must cover the frequency table and be finite and nonnegative",
+            ));
+        }
         let mut gate_calibrations = BTreeMap::new();
         for row in wire.gate_calibrations {
             let [lower, upper] = row.transition;
@@ -293,6 +307,7 @@ impl Target {
             own_carrier: wire.own_carrier,
             qudit_frequencies_hz,
             readout_frequencies_hz,
+            readout_depletion_ns: wire.readout_depletion_ns,
             tones,
             grids,
             schedule,
@@ -347,6 +362,11 @@ impl Target {
     /// Dense resolved readout frequencies in Hz.
     pub fn readout_frequencies_hz(&self) -> &[f64] {
         &self.readout_frequencies_hz
+    }
+
+    /// Readout depletion in ns, indexed by carrier. An empty table means zero.
+    pub fn readout_depletion_ns(&self) -> &[f64] {
+        &self.readout_depletion_ns
     }
 
     /// Frequencies of the transitions available on a drive or readout line.

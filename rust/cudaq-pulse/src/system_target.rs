@@ -9,7 +9,7 @@ use super::{
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
-use serde_json::{Number, Value, json};
+use serde_json::{Map, Number, Value, json};
 use std::{collections::BTreeSet, f64::consts::PI};
 
 const PULSE_SHAPE_FIX: &str = "give finite pulse parameters or a published gate amplitude";
@@ -120,7 +120,7 @@ fn links(control: &Value, order: &[String]) -> Vec<Value> {
         .enumerate()
         .map(|(id, name)| {
             let link = &links[name];
-            json!({
+            let mut row = json!({
                 "id": id,
                 "name": name,
                 "controllers": if link["controllers"].is_array() { Some([0]) } else { None },
@@ -131,7 +131,18 @@ fn links(control: &Value, order: &[String]) -> Vec<Value> {
                 "slot_bytes": link["slot_bytes"].as_i64().unwrap_or(1024),
                 "per_controller": link["per_controller"].as_bool().unwrap_or(false),
                 "dispatch_keys": {},
-            })
+            });
+            let integer_costs: Map<String, Value> = ["fixed_ns", "bytes_per_ns", "feedback_ns"]
+                .into_iter()
+                .filter_map(|key| {
+                    let number = link.get(key)?.as_number()?;
+                    (!number.is_f64()).then(|| (key.into(), Value::Number(number.clone())))
+                })
+                .collect();
+            if !integer_costs.is_empty() {
+                row["export_integer_costs"] = Value::Object(integer_costs);
+            }
+            row
         })
         .collect()
 }
@@ -598,10 +609,28 @@ pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Va
     let mut derived_readouts = Vec::new();
     let mut tones = Vec::new();
     let mut derived_tones = Vec::new();
+    let mut depletion = Vec::new();
 
     for &id in &ids {
         let index = usize::try_from(id).expect("validated carrier index");
         let qudit = &system.qudits[&id];
+        if let Some(readout) = &qudit.readout {
+            let fields = readout.fields();
+            let delay = fields
+                .get("depletion_ns")
+                .and_then(Value::as_f64)
+                .unwrap_or_else(|| {
+                    fields
+                        .get("linewidth_hz")
+                        .and_then(Value::as_f64)
+                        .filter(|width| *width > 0.0)
+                        .map_or(0.0, |width| 100.0_f64.ln() / (2.0 * PI * width * 1e-9))
+                });
+            if delay > 0.0 {
+                depletion.resize(size, 0.0);
+                depletion[index] = delay;
+            }
+        }
         let frequency = spectrum.frequency(id).expect("validated spectrum");
         let readout = qudit.readout.as_ref().and_then(|r| r.frequency);
         let readout_hz = readout.map_or(frequency, Frequency::compiler_hz);
@@ -654,7 +683,7 @@ pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Va
     }
     let clock = BigRational::from_float(system.clock_ghz)
         .ok_or_else(|| fail("clock_ghz", "invalid program clock"))?;
-    Ok(json!({
+    let mut target = json!({
         "format": "cudaq-pulse.target/1",
         "written_by": "cudaq-pulse target/1",
         "system_format": if system.definitions.is_empty() { SYSTEM_FORMAT } else { CALIBRATION_FORMAT },
@@ -680,5 +709,9 @@ pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Va
             "readout_frequencies_hz": derived_readouts,
             "line_tones": derived_tones,
         }
-    }))
+    });
+    if !depletion.is_empty() {
+        target["readout_depletion_ns"] = json!(depletion);
+    }
+    Ok(target)
 }
