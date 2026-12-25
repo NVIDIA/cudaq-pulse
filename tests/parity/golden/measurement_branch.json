@@ -1,0 +1,205 @@
+{
+ "bind": [],
+ "build_inputs": {
+  "clock_ghz": 2.0,
+  "flags": 0,
+  "lost_lines": [],
+  "name": "measurement_branch",
+  "param_names": [],
+  "param_types": [],
+  "qubit_freqs": [
+   5000000000.0
+  ],
+  "qudit_count": 1,
+  "readout_freqs": [
+   5000000000.0
+  ],
+  "schema_major": 1,
+  "schema_minor": 0,
+  "slot_count": 0
+ },
+ "lowering_attributes": "{pulse.path = [array<i64: 0, 0>]}",
+ "mlir": {
+  "cudm": {
+   "line_count": 24,
+   "sha256": "bea7d1b15720ba815b801e9891fafb0f606dcdda029c01ead8fe7519bbef9b2f",
+   "text": "module @measurement_branch attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.path = [array<i64: 0, 0>], pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64, qop.integrator = \"rk4\", qop.step_count = 100 : i64, qop.t_end = 5.000000e+00 : f64, qop.t_start = 0.000000e+00 : f64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %c0_i64 = arith.constant 0 : i64\n    %0 = cudm.init_handle : !cudm.handle\n    %1 = cudm.create_state %0 {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, purity = #cudm<purity pure>} : (!cudm.handle) -> !cudm.state\n    %2 = cudm.create_state %0 {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, purity = #cudm<purity pure>} : (!cudm.handle) -> !cudm.state\n    %3 = cudm.create_workspace %0 : (!cudm.handle) -> !cudm.workspace\n    %4 = cudm.create_operator %0 {mode_extents = array<i64: 2>} : (!cudm.handle) -> !cudm.operator\n    %cst = arith.constant dense<[[[1.000000e+00, 0.000000e+00], [0.000000e+00, 0.000000e+00]], [[0.000000e+00, 0.000000e+00], [1.000000e+00, 0.000000e+00]]]> : tensor<2x2x2xf64>\n    %5 = cudm.create_elementary_op %0, %cst {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, sparsity = #cudm<sparsity none>} : !cudm.handle, tensor<2x2x2xf64> -> !cudm.elementary_op\n    %6 = cudm.create_op_term %0 {mode_extents = array<i64: 2>} : (!cudm.handle) -> !cudm.op_term\n    cudm.append_elementary_product %0, %6, %5 {coeff_imag = 0.000000e+00 : f64, coeff_real = 0.000000e+00 : f64, duality = array<i32: 0>, modes_acted_on = array<i32: 0>} : !cudm.handle, !cudm.op_term, !cudm.elementary_op\n    cudm.operator_append_term %0, %4, %6 {coeff_imag = -1.000000e+00 : f64, coeff_real = 0.000000e+00 : f64, duality = 0 : i32} : !cudm.handle, !cudm.operator, !cudm.op_term\n    %7 = cudm.evolve %0, %4, %1, %2, %3 {integrator = #cudm<integrator rk4>, step_count = 100 : i64, t_end = 5.000000e+00 : f64, t_start = 0.000000e+00 : f64} : !cudm.handle, !cudm.operator, !cudm.state, !cudm.state, !cudm.workspace -> !cudm.state\n    cudm.destroy_operator %4 : !cudm.operator\n    cudm.destroy_op_term %6 : !cudm.op_term\n    cudm.destroy_elementary_op %5 : !cudm.elementary_op\n    cudm.destroy_workspace %3 : !cudm.workspace\n    cudm.destroy_state %2 : !cudm.state\n    cudm.destroy_state %1 : !cudm.state\n    cudm.destroy_handle %0 : !cudm.handle\n    return\n  }\n}\n"
+  },
+  "llvm": {
+   "line_count": 98,
+   "sha256": "23308fa003c6ec98ea46f08d2b1d3b53c40438b8aa7250a36b0f1ffdbda775a3"
+  },
+  "optimized": {
+   "line_count": 20,
+   "sha256": "a60f1f78ad25ace8076885d06f4abc2573fb1b248f1989996eb2b67f318772f3",
+   "text": "module @measurement_branch attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() {\n    %cst = arith.constant 0.000000e+00 : f64\n    %cst_0 = arith.constant 2.000000e-01 : f64\n    %c10_i64 = arith.constant 10 : i64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_readout_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)\n    %1 = pulse.square %c10_i64, %cst_0, %cst : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone, %result = pulse.readout %line, %1, %tone, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement\n    %2 = pulse.is_set %result : !pulse.measurement -> i1\n    %3 = scf.if %2 -> (!pulse.readout_line) {\n      %4 = pulse.duration_from_int %c10_i64 : (i64) -> !pulse.duration\n      %5 = pulse.wait %updated_line, %4 : (!pulse.readout_line, !pulse.duration) -> !pulse.readout_line\n      scf.yield %5 : !pulse.readout_line\n    } else {\n      scf.yield %updated_line : !pulse.readout_line\n    }\n    return\n  }\n}\n"
+  },
+  "packed": {
+   "line_count": 21,
+   "sha256": "b52365b2121cf93b72f81a7b14276c5b08dc053d165db427f0a8ab36308ff2d9",
+   "text": "module @measurement_branch attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() {\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_readout_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)\n    %c10_i64 = arith.constant 10 : i64\n    %cst = arith.constant 2.000000e-01 : f64\n    %cst_0 = arith.constant 0.000000e+00 : f64\n    %1 = pulse.square %c10_i64, %cst, %cst_0 : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone, %result = pulse.readout %line, %1, %tone, iq : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement\n    %2 = pulse.is_set %result : !pulse.measurement -> i1\n    %3 = scf.if %2 -> (!pulse.readout_line) {\n      %c10_i64_1 = arith.constant 10 : i64\n      %4 = pulse.duration_from_int %c10_i64_1 : (i64) -> !pulse.duration\n      %5 = pulse.wait %updated_line, %4 : (!pulse.readout_line, !pulse.duration) -> !pulse.readout_line\n      scf.yield %5 : !pulse.readout_line\n    } else {\n      scf.yield %updated_line : !pulse.readout_line\n    }\n    return\n  }\n}\n"
+  },
+  "pulse": {
+   "line_count": 20,
+   "sha256": "3dc59ff96990c6f31048dfaa1363d0b79af6c2ec213678b29a38eb601d96c2c8",
+   "text": "module @measurement_branch attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 0.000000e+00 : f64\n    %cst_0 = arith.constant 2.000000e-01 : f64\n    %c10_i64 = arith.constant 10 : i64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_readout_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)\n    %1 = pulse.square %c10_i64, %cst_0, %cst : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone, %result = pulse.readout %line, %1, %tone, iq <{duration_cycles = 10 : i64, start_cycles = 0 : i64}> : !pulse.readout_line, !pulse.waveform, !pulse.tone -> !pulse.readout_line, !pulse.tone, !pulse.measurement\n    %2 = pulse.is_set %result : !pulse.measurement -> i1\n    %3 = scf.if %2 -> (!pulse.readout_line) {\n      %4 = pulse.duration_from_int %c10_i64 : (i64) -> !pulse.duration\n      %5 = pulse.wait %updated_line, %4 <{duration_cycles = 10 : i64, start_cycles = 10 : i64}> : (!pulse.readout_line, !pulse.duration) -> !pulse.readout_line\n      scf.yield %5 : !pulse.readout_line\n    } else {\n      scf.yield %updated_line : !pulse.readout_line\n    }\n    return\n  }\n}\n"
+  },
+  "qop": {
+   "line_count": 12,
+   "sha256": "bde3d214947e4425cb7e42314ae1c9881b6bcda8be0e426899f5abfd9cc70cb5",
+   "text": "module @measurement_branch attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.path = [array<i64: 0, 0>], pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64, qop.integrator = \"rk4\", qop.step_count = 100 : i64, qop.t_end = 5.000000e+00 : f64, qop.t_start = 0.000000e+00 : f64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %c0_i64 = arith.constant 0 : i64\n    %0 = qop.spin(%c0_i64) {kind = #qop<handler_kind spin_i>} : !qop.handler\n    %1 = qop.const_scalar {imag = 0.000000e+00 : f64, real = 0.000000e+00 : f64} : !qop.scalar\n    %2 = qop.make_product(%1, %0) : !qop.product\n    %3 = qop.make_sum(%2) : !qop.op\n    %4 = qop.lindblad(%3, ) : !qop.super_op\n    qop.evolve %4 : !qop.super_op\n    return\n  }\n}\n"
+  }
+ },
+ "op_count": 7,
+ "packed_words": [
+  769,
+  0,
+  1,
+  2,
+  1028,
+  3,
+  10,
+  4596373779694328218,
+  0,
+  1547,
+  1,
+  3,
+  2,
+  4,
+  5,
+  6,
+  287,
+  6,
+  781,
+  4,
+  7,
+  10,
+  32,
+  1057,
+  1,
+  7,
+  4,
+  8
+ ],
+ "passes": [
+  "pulse-verify",
+  "pulse-fold-constants",
+  "pulse-remove-unused",
+  "pulse-fold-phases",
+  "pulse-fuse-pulses"
+ ],
+ "schedule": {
+  "detail": {
+   "acquisitions": [],
+   "clock_ghz": 2.0,
+   "events": {
+    "count": 2,
+    "rows": [
+     {
+      "conditions": [],
+      "duration_cycles": 10,
+      "frequency_hz": 5000000000.0,
+      "index": 0,
+      "iteration": [],
+      "kind": "readout",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 0,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.2,
+        "amplitude_imag": 0.0,
+        "duration": 10.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [
+       {
+        "answers": [],
+        "arm": true,
+        "branch": 0,
+        "readouts": [
+         0
+        ],
+        "test": "is_set"
+       }
+      ],
+      "duration_cycles": 10,
+      "index": 1,
+      "iteration": [],
+      "line": 0,
+      "start_cycles": 10,
+      "type": "Wait"
+     }
+    ],
+    "sha256": "c43918cb553f37ef1dc025031a6866225763a77e261a59c8ee09cc581f39de53"
+   },
+   "lines": [
+    {
+     "line": 0,
+     "native_frequency_hz": 5000000000.0,
+     "qudit": 0,
+     "role": "readout"
+    }
+   ]
+  },
+  "duration_ns": [
+   10,
+   1
+  ],
+  "events": {
+   "count": 2,
+   "rows": [
+    {
+     "duration_cycles": 10,
+     "kind": "readout",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 0
+    },
+    {
+     "duration_cycles": 10,
+     "kind": "wait",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 10
+    }
+   ],
+   "sha256": "ec1d218bfff2be5a97a8ebcb39d47f1e070ddce34b9a80d355168eb89fdb785b"
+  },
+  "segments": [
+   {
+    "index": 0,
+    "line": -1,
+    "max_shift_cycles": 0,
+    "min_shift_cycles": 0,
+    "opened_by": "start",
+    "start_cycles": 0
+   }
+  ],
+  "timing": {
+   "breaks": [],
+   "exact": true,
+   "latest_end_cycles": 20,
+   "lines": [
+    [
+     "readout",
+     0
+    ]
+   ],
+   "loops": [],
+   "reserved": []
+  }
+ },
+ "schedule_args": [
+  "alap",
+  4,
+  2,
+  0,
+  0
+ ]
+}
