@@ -3475,6 +3475,28 @@ def test_a_missing_qudit_key_is_not_reported_again_for_its_lines():
 
 
 @pytest.mark.level1
+@pytest.mark.parametrize(
+    ("qudit", "path"),
+    [
+        ({}, "qudits[0].index"),
+        ({"indexx": 0}, "qudits[0].indexx"),
+        (None, "qudits[0]"),
+    ],
+)
+def test_a_qudit_without_an_index_is_not_reported_again_where_it_is_named(qudit, path):
+    data = _coupled_key_example()
+    data["control_system"] = ControlSystem(controllers=[Controller(drive_lines=[0, 1])]).as_dict()
+    pulse.QuantumSystem.from_dict(data)
+    del data["qudits"][0]["index"]
+    data["qudits"][0] = qudit if qudit is None else data["qudits"][0] | qudit
+
+    with pytest.raises(QuantumSystemDefinitionError) as found:
+        pulse.QuantumSystem.from_dict(data)
+
+    assert [p.path for p in found.value.problems] == [path]
+
+
+@pytest.mark.level1
 def test_a_coupling_of_a_qudit_the_file_never_declares_is_still_reported():
     data = _coupled_key_example()
     del data["qudits"][0]["t1_us"]
