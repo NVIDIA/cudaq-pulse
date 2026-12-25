@@ -23,6 +23,26 @@
       "gpu": false,
       "output": "wait (ns)  excited\n        0  0.022\n      500  0.031\n     1000  0.035\n     1500  0.047\n     2000  0.048\n     2500  0.055\n     3000  0.061\n     3500  0.074\n     4000  0.073"
     },
+    "gate_drift": {
+      "abridged": false,
+      "gpu": false,
+      "output": "as simulate reports it: +0.000 rad\nthe wait against the identity: error 7.75e-2\nX at +100 kHz: error 7.79e-4"
+    },
+    "gate_error": {
+      "abridged": false,
+      "gpu": false,
+      "output": "error 7.57e-4, leakage 1.45e-4\nX: 3.45e-4\nY: 3.05e-4\nZ: 2.68e-4"
+    },
+    "gate_process": {
+      "abridged": false,
+      "gpu": false,
+      "output": "F_pro 0.998937, 1 - F 7.57e-4"
+    },
+    "gate_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "lowest error 3.20e-3 at amplitude 0.165"
+    },
     "model": {
       "abridged": false,
       "gpu": false,

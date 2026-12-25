@@ -585,7 +585,8 @@ against an ideal X:
    for label, p in x_result.pauli_error(pulse.gates.X).items():
        print(f"{label}: {p:.2e}")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/coherence.rs
+   :region: gate_error
 
 .. code-block:: text
    :class: output
@@ -594,6 +595,13 @@ against an ideal X:
    X: 3.45e-04
    Y: 3.05e-04
    Z: 2.68e-04
+
+.. rust-output::
+
+   error 7.57e-4, leakage 1.45e-4
+   X: 3.45e-4
+   Y: 3.05e-4
+   Z: 2.68e-4
 
 What to notice: ``gate_error`` is one minus the average gate fidelity,
 with the population that leaves for level 2 counted; ``pauli_error``
@@ -630,7 +638,8 @@ behind, a Z rotation the readers count as an error of the wait:
    x_moved = pulse.simulate(x_gate, qubit, quantum_system=moved)
    print(f"X at +100 kHz: error {x_moved.gate_error(pulse.gates.X):.2e}")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/coherence.rs
+   :region: gate_drift
 
 .. code-block:: text
    :class: output
@@ -638,6 +647,18 @@ behind, a Z rotation the readers count as an error of the wait:
    as simulate reports it: +0.000 rad
    the wait against the identity: error 7.75e-02
    X at +100 kHz: error 7.79e-04
+
+.. rust-output::
+
+   as simulate reports it: +0.000 rad
+   the wait against the identity: error 7.75e-2
+   X at +100 kHz: error 7.79e-4
+
+.. lang-only:: rust
+
+   ``qudit_frequency_hz`` moves the simulation frame while the compiled
+   drive tone stays at its calibrated frequency. Pass the phase the
+   simulation frame gains on that tone to ``qubit_gate_metrics``.
 
 What to notice: the wait's error is mostly the 0.628 rad turn against the
 tone, which ``density_matrix`` does not show: a Z rotation by that angle

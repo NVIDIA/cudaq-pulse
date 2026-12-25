@@ -5,7 +5,7 @@ use cudaq_pulse::{
     CompileOptions, Kernel, Scheduled, Target, compile,
     simulation::{
         BranchCoverage, Complex64, CpuProgramOptions, ReadoutAssignment, SimOptions,
-        SimulationResult, simulate,
+        SimulationResult, qubit_gate_metrics, simulate,
     },
 };
 use serde::Deserialize;
@@ -14,6 +14,50 @@ use serde::Deserialize;
 struct Fixture {
     target: serde_json::Value,
     cases: Vec<Case>,
+}
+
+#[test]
+fn qubit_gate_metrics_rotate_the_output_into_the_requested_reference() {
+    let fixture: Fixture = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/parity/simulation_ensemble.json"
+    )))
+    .unwrap();
+    let target = Target::from_json(fixture.target.to_string()).unwrap();
+    let idle = Kernel::new("gate_reference", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut line = builder.drive_line(&qudit)?;
+        builder.wait(&mut line, 8)
+    })
+    .unwrap();
+    let program = compile(&idle, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let options = SimOptions {
+        program: CpuProgramOptions {
+            modes: &[0],
+            level_counts: &[3],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let zero = Complex64::default();
+    let one = Complex64::new(1.0, 0.0);
+    let turn = 0.7_f64;
+    let identity = [[one, zero], [zero, one]];
+    let metrics = qubit_gate_metrics(&program, &options, identity, turn).unwrap();
+    let phase_error = (turn / 2.0).sin().powi(2);
+    close(metrics.error, 2.0 * phase_error / 3.0);
+    close(metrics.leakage, 0.0);
+    close(metrics.process_fidelity, 1.0 - phase_error);
+    close(metrics.pauli_errors[0], 0.0);
+    close(metrics.pauli_errors[1], 0.0);
+    close(metrics.pauli_errors[2], phase_error);
+
+    let expected = [[one, zero], [zero, Complex64::new(turn.cos(), -turn.sin())]];
+    let metrics = qubit_gate_metrics(&program, &options, expected, turn).unwrap();
+    close(metrics.error, 0.0);
 }
 
 #[test]

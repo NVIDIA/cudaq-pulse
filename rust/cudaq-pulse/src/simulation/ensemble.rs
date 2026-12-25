@@ -459,7 +459,7 @@ fn mode(modes: &[i64], qudit: i64) -> Result<usize, Error> {
     })
 }
 
-fn dimensions(program: &CpuProgramOptions<'_>) -> Result<Vec<usize>, Error> {
+pub(super) fn dimensions(program: &CpuProgramOptions<'_>) -> Result<Vec<usize>, Error> {
     let mut dims = Vec::with_capacity(program.modes.len());
     for (index, qudit) in program.modes.iter().copied().enumerate() {
         if program.modes[..index].contains(&qudit) {

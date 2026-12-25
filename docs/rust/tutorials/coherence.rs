@@ -1,10 +1,15 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+use std::f64::consts::{FRAC_1_SQRT_2, TAU};
+
 use cudaq_pulse::{
     Argument, BuildError, BuildResult, CompileOptions, CompiledKernel, DriveCalibration, Expr,
-    Gate, GateCalibration, Kernel, NumericType, Param, Target, compile,
-    simulation::{CpuProgramOptions, SimOptions, SweepResult, simulate_sweep},
+    Gate, GateCalibration, Kernel, NS, NumericType, Param, Target, US, compile,
+    simulation::{
+        Complex64, CpuProgramOptions, SimOptions, SweepResult, qubit_gate_metrics, simulate,
+        simulate_sweep,
+    },
 };
 
 // [docs:t1_kernel]
@@ -314,6 +319,110 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         echo_t2_us(&two_level_echo)?
     );
     // [/docs:t2_fit]
+
+    // [docs:gate_error]
+    docs_snippets::region("gate_error"); // docs:hide
+    let x_gate = Kernel::new("x_gate", &target, |kernel| {
+        let qubit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qubit)?;
+        let flip = drive.calibration(kernel, Gate::X, [0, 1])?;
+        kernel.drive_calibrated(&mut drive, flip)
+    })?;
+    let x_gate = compile(&x_gate, &compile_options)?.lower(&[])?;
+    let gate_options = SimOptions {
+        program: CpuProgramOptions {
+            anharmonicity_hz: &[-183_995_398.735_497_47],
+            ..options.program
+        },
+        dt_ns: Some(0.05),
+        ..options
+    };
+    let zero = Complex64::default();
+    let one = Complex64::new(1.0, 0.0);
+    let ideal_x = [[zero, one], [one, zero]];
+    let gate = qubit_gate_metrics(&x_gate, &gate_options, ideal_x, 0.0)?;
+    println!("error {:.2e}, leakage {:.2e}", gate.error, gate.leakage);
+    for (label, probability) in ["X", "Y", "Z"].into_iter().zip(gate.pauli_errors) {
+        println!("{label}: {probability:.2e}");
+    }
+    // [/docs:gate_error]
+
+    // [docs:gate_process]
+    docs_snippets::region("gate_process"); // docs:hide
+    let survival = 1.0 - gate.leakage;
+    let process = survival - gate.pauli_errors.iter().sum::<f64>();
+    let error = 1.0 - (2.0 * process + survival) / 3.0;
+    println!("F_pro {process:.6}, 1 - F {error:.2e}");
+    // [/docs:gate_process]
+    assert!((process - gate.process_fidelity).abs() < 1e-12);
+
+    // [docs:gate_sweep]
+    docs_snippets::region("gate_sweep"); // docs:hide
+    let flip = Kernel::new("flip", &target, |kernel| {
+        let qubit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qubit)?;
+        let amplitude = Param::<f64>::new(0, "amplitude");
+        let pulse = kernel.gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
+        kernel.drive(&mut drive, pulse)
+    })?;
+    let flip = compile(&flip, &compile_options)?;
+    let amplitudes = [0.15, 0.155, 0.16, 0.165, 0.17, 0.175, 0.18];
+    let mut errors = Vec::with_capacity(amplitudes.len());
+    for amplitude in amplitudes {
+        let program = flip.lower(&[Argument::Float(amplitude)])?;
+        errors.push(qubit_gate_metrics(&program, &gate_options, ideal_x, 0.0)?.error);
+    }
+    let (best, error) = errors
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| a.total_cmp(b))
+        .unwrap();
+    println!(
+        "lowest error {error:.2e} at amplitude {:.3}",
+        amplitudes[best]
+    );
+    // [/docs:gate_sweep]
+
+    // [docs:gate_drift]
+    docs_snippets::region("gate_drift"); // docs:hide
+    let idle = Kernel::new("idle", &target, |kernel| {
+        let qudit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qudit)?;
+        kernel.wait(&mut drive, US.checked_scale(1.0)?)
+    })?;
+    let idle = compile(&idle, &compile_options)?.lower(&[])?;
+    let tone_hz = target.qudit_frequencies_hz()[0];
+    // Dressed values after moving the physical qudit 100 kHz above calibration.
+    let moved_hz = 3_885_068_863.657_022;
+    let moved = SimOptions {
+        program: CpuProgramOptions {
+            qudit_frequency_hz: &[moved_hz],
+            anharmonicity_hz: &[-183_995_393.893_241_88],
+            ..gate_options.program
+        },
+        ..gate_options
+    };
+    let half = Complex64::new(FRAC_1_SQRT_2, 0.0);
+    let reported = simulate(
+        &idle,
+        &SimOptions {
+            initial_state_vector: Some(&[half, half, zero]),
+            ..moved
+        },
+    )?;
+    let coherence = reported.density.density()[1];
+    let phase = coherence.imaginary.atan2(coherence.real);
+    let rounded = (phase * 1000.0).round() / 1000.0 + 0.0;
+    println!("as simulate reports it: {rounded:+.3} rad");
+    let radians_per_ns = TAU * (moved_hz - tone_hz) * 1e-9;
+    let idle_turn = radians_per_ns * idle.duration()?.as_nanoseconds();
+    let identity = [[one, zero], [zero, one]];
+    let waited = qubit_gate_metrics(&idle, &moved, identity, idle_turn)?;
+    println!("the wait against the identity: error {:.2e}", waited.error);
+    let x_turn = radians_per_ns * x_gate.duration()?.as_nanoseconds();
+    let x_moved = qubit_gate_metrics(&x_gate, &moved, ideal_x, x_turn)?;
+    println!("X at +100 kHz: error {:.2e}", x_moved.error);
+    // [/docs:gate_drift]
 
     Ok(())
 }

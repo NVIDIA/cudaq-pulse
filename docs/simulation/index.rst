@@ -48,6 +48,12 @@ gate's error against its ideal, the population it leaks, the Pauli errors
 that follow it. The kernel here is the calibrated X of
 ``transmon_surface17``:
 
+.. lang-only:: rust
+
+   ``qubit_gate_metrics`` evolves six input states on levels 0 and 1
+   of one carrier. Pass the ideal unitary on those levels and the output
+   reference turn. Use zero when the drive tone and simulation frames agree.
+
 .. code-block:: python
 
    import numpy as np
@@ -69,7 +75,8 @@ that follow it. The kernel here is the calibrated X of
    for label, p in pauli.items():
        print(f"{label}: {p:.2e}")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/coherence.rs
+   :region: gate_error
 
 .. code-block:: text
    :class: output
@@ -78,6 +85,13 @@ that follow it. The kernel here is the calibrated X of
    X: 3.45e-04
    Y: 3.05e-04
    Z: 2.68e-04
+
+.. rust-output::
+
+   error 7.57e-4, leakage 1.45e-4
+   X: 3.45e-4
+   Y: 3.05e-4
+   Z: 2.68e-4
 
 They read the computational subspace, levels 0 and 1 of each qudit;
 ``gate_error`` and ``pauli_error`` take the ideal, a gate of
@@ -96,12 +110,17 @@ one minus the average gate fidelity F, with the leakage counted:
    process = 1 - leakage - sum(pauli.values())
    print(f"F_pro {process:.6f}, 1 - F {1 - (d * process + 1 - leakage) / (d + 1):.2e}")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/coherence.rs
+   :region: gate_process
 
 .. code-block:: text
    :class: output
 
    F_pro 0.998937, 1 - F 7.57e-04
+
+.. rust-output::
+
+   F_pro 0.998937, 1 - F 7.57e-4
 
 Over a sweep each reader gives an array, one entry per member: here the
 error of a Gaussian pulse against an X, for amplitudes around the π pulse
@@ -121,14 +140,19 @@ of the kernel of :doc:`../getting_started`:
    print(f"lowest error {errors[best]:.2e} at amplitude {amplitudes[best]:.3f}")
    assert errors.shape == amplitudes.shape
 
-.. rust-code:: pending
+.. rust-code:: tutorials/coherence.rs
+   :region: gate_sweep
 
 .. code-block:: text
    :class: output
 
    lowest error 3.20e-03 at amplitude 0.165
 
-What the readers cost, and what they refuse:
+.. rust-output::
+
+   lowest error 3.20e-3 at amplitude 0.165
+
+What the Python readers cost, and what they refuse:
 
 - ``simulate`` itself does no extra work for them. The first of the three
   read on a result simulates the program again from L**2 states, L the
