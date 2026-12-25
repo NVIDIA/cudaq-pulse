@@ -983,7 +983,7 @@ public:
     if (pulse::leaveIfVerified()) [[unlikely]]
       function.getBody().walk([&](mlir::Operation *op) {
         if (op->getName().getStringRef() ==
-            pulse::LeaveIfOp::getOperationName())
+            llvm::StringLiteral("pulse.leave_if"))
           throw std::invalid_argument(
               "load: " + name +
               " leaves a loop at run time with pulse.leave_if, which is not "
