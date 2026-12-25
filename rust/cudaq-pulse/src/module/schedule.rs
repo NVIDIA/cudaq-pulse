@@ -155,6 +155,25 @@ impl Module {
         Ok(Self { raw })
     }
 
+    /// Bind numeric arguments and fold a copy before scheduling its durations.
+    pub fn specialize(&self, floats: &[f64], integers: &[i64]) -> Result<Self, Error> {
+        let real = sys::cqp_span_f64 {
+            data: floats.as_ptr(),
+            size: floats.len(),
+        };
+        let integer = sys::cqp_span_i64 {
+            data: integers.as_ptr(),
+            size: integers.len(),
+        };
+        let mut out = ptr::null_mut();
+        // SAFETY: The module and both slices stay live through the call.
+        // `out` points to a writable slot for the independently owned module.
+        check_status(unsafe {
+            sys::cqp_module_specialize(self.raw.as_ptr(), real, integer, &mut out)
+        })?;
+        Self::from_raw(out, "specialize module")
+    }
+
     /// Copy the native event table. A negative limit retains loops. A
     /// nonnegative limit bounds expansion of a schedule containing loops.
     pub fn events(&self, inline_limit: i64) -> Result<EventTable, Error> {

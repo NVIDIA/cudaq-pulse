@@ -17,7 +17,7 @@ mod module;
 
 pub use module::{
     BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,
-    Module, NativeError, PackedParameter, ScheduleOptions,
+    LoadOptions, LoadValue, Module, NativeError, PackedParameter, ReadOptions, ScheduleOptions,
 };
 
 use std::{ffi::CStr, fmt};

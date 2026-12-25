@@ -33,6 +33,7 @@
     cqp_module_segments;
     cqp_module_serialize;
     cqp_module_set_attributes;
+    cqp_module_specialize;
     cqp_module_timing;
     cqp_wire_decode_request;
     cqp_wire_decode_response;

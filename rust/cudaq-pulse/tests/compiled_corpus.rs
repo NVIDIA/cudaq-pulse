@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{collections::BTreeMap, fs, path::Path};
+
+use cudaq_pulse::{
+    BuildInputs, EventKind, EventLayout, IrLevel, Module, PackedParameter, ScheduleOptions,
+};
+use serde::Deserialize;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+#[derive(Deserialize)]
+struct ReferenceInputs {
+    schema_major: u32,
+    schema_minor: u32,
+    clock_ghz: f64,
+    qudit_count: i64,
+    qubit_freqs: Vec<f64>,
+    readout_freqs: Vec<f64>,
+    param_names: Vec<String>,
+    param_types: Vec<String>,
+    name: String,
+    slot_count: i64,
+    flags: u32,
+    lost_lines: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct ReferenceText {
+    sha256: String,
+    line_count: usize,
+}
+
+#[derive(Deserialize)]
+struct ReferenceEvents {
+    sha256: String,
+    count: usize,
+}
+
+#[derive(Deserialize)]
+struct ReferenceSchedule {
+    events: ReferenceEvents,
+}
+
+#[derive(Deserialize)]
+struct ReferenceProgram {
+    packed_words: Vec<i64>,
+    build_inputs: ReferenceInputs,
+    passes: Vec<String>,
+    schedule_args: (String, i64, i64, i64, i64),
+    bind: Vec<serde_json::Value>,
+    lowering_attributes: String,
+    mlir: BTreeMap<String, ReferenceText>,
+    schedule: ReferenceSchedule,
+}
+
+fn compare_ir(case: &str, stage: &str, text: &str, expected: &ReferenceText) {
+    assert_eq!(
+        text.lines().count(),
+        expected.line_count,
+        "{case} {stage} lines"
+    );
+    assert_eq!(
+        format!("{:x}", Sha256::digest(text)),
+        expected.sha256,
+        "{case} {stage} IR"
+    );
+}
+
+fn compare_events(case: &str, module: &Module, expected: &ReferenceEvents) {
+    // Corpus cases fit in the bounded flat walk. The JSON object keys follow
+    // the sorted Python oracle spelling, with the same integer and null values.
+    let table = module
+        .events(100_000)
+        .unwrap_or_else(|error| panic!("{case} events: {error}"));
+    assert_eq!(table.layout, EventLayout::Flat, "{case} event layout");
+    let rows = table
+        .root_events()
+        .iter()
+        .map(|event| match &event.kind {
+            EventKind::Timed {
+                kind,
+                line,
+                qudit,
+                duration_cycles,
+            } => json!({
+                "duration_cycles": duration_cycles,
+                "kind": kind,
+                "line": line,
+                "qudit": qudit,
+                "start_cycles": event.start_cycles,
+            }),
+            _ => panic!("{case} contains a retained event"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), expected.count, "{case} event count");
+    let serialized = serde_json::to_vec(&rows).unwrap();
+    assert_eq!(
+        format!("{:x}", Sha256::digest(serialized)),
+        expected.sha256,
+        "{case} event order or values"
+    );
+}
+
+fn check_program(case: &str, reference: ReferenceProgram) {
+    let inputs = reference.build_inputs;
+    assert_eq!(inputs.param_names.len(), inputs.param_types.len(), "{case}");
+    let parameters = inputs
+        .param_names
+        .iter()
+        .zip(&inputs.param_types)
+        .map(|(name, ty)| PackedParameter { name, ty })
+        .collect::<Vec<_>>();
+    let inputs = BuildInputs {
+        schema_major: inputs.schema_major,
+        schema_minor: inputs.schema_minor,
+        clock_ghz: inputs.clock_ghz,
+        qudit_count: inputs.qudit_count,
+        qudit_frequencies_hz: &inputs.qubit_freqs,
+        readout_frequencies_hz: Some(&inputs.readout_freqs),
+        parameters: &parameters,
+        name: Some(&inputs.name),
+        slot_count: inputs.slot_count,
+        allow_definition_calls: inputs.flags != 0,
+        lost_lines: &inputs.lost_lines,
+    };
+    let module = Module::from_packed(&reference.packed_words, &inputs)
+        .unwrap_or_else(|error| panic!("{case} packed build: {error}"));
+    compare_ir(
+        case,
+        "packed",
+        &module.print(IrLevel::Pulse).unwrap(),
+        &reference.mlir["packed"],
+    );
+    let (policy, max_drives, max_readouts, readout_latency, switch_penalty) =
+        reference.schedule_args;
+    let schedule = ScheduleOptions {
+        policy: &policy,
+        max_drives,
+        max_readouts,
+        readout_latency,
+        switch_penalty,
+    };
+    let module = if reference.bind.is_empty() {
+        module
+    } else {
+        assert_eq!(
+            parameters.len(),
+            reference.bind.len(),
+            "{case} specialization arity"
+        );
+        let mut floats = Vec::new();
+        let mut integers = Vec::new();
+        for (param, value) in parameters.iter().zip(&reference.bind) {
+            match param.ty {
+                "f64" => floats.push(value.as_f64().unwrap()),
+                "i64" => integers.push(value.as_i64().unwrap()),
+                _ => panic!("{case} fixture binds unsupported type {}", param.ty),
+            }
+        }
+        let bound = module
+            .specialize(&floats, &integers)
+            .unwrap_or_else(|error| panic!("{case} binding: {error}"));
+        bound
+            .schedule(&schedule)
+            .unwrap_or_else(|error| panic!("{case} specialization scheduling: {error}"));
+        bound
+    };
+    let pulse = || {
+        module
+            .print(IrLevel::Pulse)
+            .unwrap_or_else(|error| panic!("{case} Pulse IR: {error}"))
+    };
+    let passes = reference
+        .passes
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    module
+        .run_passes(&passes)
+        .unwrap_or_else(|error| panic!("{case} passes: {error}"));
+    compare_ir(case, "optimized", &pulse(), &reference.mlir["optimized"]);
+    module
+        .schedule(&schedule)
+        .unwrap_or_else(|error| panic!("{case} scheduling: {error}"));
+    compare_ir(case, "pulse", &pulse(), &reference.mlir["pulse"]);
+    compare_events(case, &module, &reference.schedule.events);
+
+    if !reference.lowering_attributes.is_empty() {
+        module
+            .set_attributes(&reference.lowering_attributes)
+            .unwrap();
+    }
+    for (stage, level) in [
+        ("qop", IrLevel::Qop),
+        ("cudm", IrLevel::Cudm),
+        ("llvm", IrLevel::Llvm),
+    ] {
+        if let Some(expected) = reference.mlir.get(stage) {
+            let text = module
+                .print(level)
+                .unwrap_or_else(|error| panic!("{case} {stage} lowering: {error}"));
+            compare_ir(case, stage, &text, expected);
+        }
+    }
+}
+
+#[test]
+fn python_packed_corpus_matches_rust_abi_outputs() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/parity/golden");
+    let mut cases = fs::read_dir(corpus)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    cases.sort();
+    let mut programs = 0;
+    let mut trace_errors = 0;
+    for path in cases {
+        let case = path.file_stem().unwrap().to_str().unwrap();
+        let reference = fs::read(&path).unwrap();
+        let reference: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+        if let Some(error) = reference.get("error") {
+            assert!(
+                error["code"].as_str().is_some_and(|code| !code.is_empty()),
+                "{case} error code"
+            );
+            trace_errors += 1;
+        } else {
+            let program = serde_json::from_value(reference)
+                .unwrap_or_else(|error| panic!("{case} fixture: {error}"));
+            check_program(case, program);
+            programs += 1;
+        }
+    }
+    assert_eq!(programs, 27);
+    assert_eq!(trace_errors, 4);
+}

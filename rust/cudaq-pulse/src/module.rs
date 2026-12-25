@@ -10,8 +10,10 @@ use cudaq_pulse_sys as sys;
 
 use crate::{Error, Target, check_abi};
 
+mod load;
 mod schedule;
 
+pub use load::{LoadOptions, LoadValue, ReadOptions};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
 
 /// Owned diagnostic from a failing native call.
@@ -292,6 +294,14 @@ impl Module {
         Context::acquire()?.build(words, inputs)
     }
 
+    fn from_raw(raw: sys::cqp_module, operation: &'static str) -> Result<Self, Error> {
+        let raw = ptr::NonNull::new(raw).ok_or(Error::InvalidNativeOutput {
+            operation,
+            reason: "missing module handle",
+        })?;
+        Ok(Self { raw })
+    }
+
     /// Merge a textual MLIR dictionary attribute into this module.
     pub fn set_attributes(&self, attributes: &str) -> Result<(), Error> {
         let attributes = c_string(attributes, "attributes")?;
@@ -314,6 +324,46 @@ impl Module {
             sys::cqp_module_run_passes(self.raw.as_ptr(), pointers.as_ptr(), pointers.len())
         };
         check_status(status)
+    }
+
+    /// Lower select operations while retaining the kinds evaluated at runtime.
+    pub fn lower_selects(&self, runtime_kinds: &[&str]) -> Result<bool, Error> {
+        let kinds = runtime_kinds
+            .iter()
+            .map(|kind| c_string(kind, "select kind"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let pointers = string_pointers(&kinds);
+        let mut kept = 0;
+        // SAFETY: The handle and C strings stay live throughout the call.
+        // `kept` is a local output and the pointer array covers its length.
+        check_status(unsafe {
+            sys::cqp_module_lower_selects(
+                self.raw.as_ptr(),
+                pointers.as_ptr(),
+                pointers.len(),
+                &mut kept,
+            )
+        })?;
+        Ok(kept != 0)
+    }
+
+    /// Check the scheduled program against its attached limits.
+    pub fn check_program_limits(&self, readout_latency_cycles: i64) -> Result<(), Error> {
+        // SAFETY: The borrowed module owns a live native handle.
+        check_status(unsafe {
+            sys::cqp_module_check_program_limits(self.raw.as_ptr(), readout_latency_cycles)
+        })
+    }
+
+    /// Serialize the native module as Pulse MLIR bytecode.
+    pub fn serialize(&self) -> Result<Vec<u8>, Error> {
+        let mut out = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        // SAFETY: The handle stays live and `out` is a writable native buffer record.
+        check_status(unsafe { sys::cqp_module_serialize(self.raw.as_ptr(), &mut out.0) })?;
+        Ok(out.bytes()?.to_vec())
     }
 
     /// Copy MLIR text at the requested level into an owned Rust string.
@@ -352,7 +402,7 @@ impl Buffer {
         }
         if self.0.data.is_null() || self.0.size > isize::MAX as usize {
             return Err(Error::InvalidNativeOutput {
-                operation: "print module",
+                operation: "read native buffer",
                 reason: "invalid native buffer extent",
             });
         }

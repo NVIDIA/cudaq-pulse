@@ -68,6 +68,21 @@ void giveBuffer(const std::string &text, cqp_buffer &result) {
   data[text.size()] = '\0';
   result = {data.release(), text.size()};
 }
+
+cqp_module derivedModule(cqp_module_s &source,
+                         mlir::OwningOpRef<mlir::ModuleOp> module) {
+  DecodedModule decoded;
+  decoded.module = std::move(module);
+  decoded.runTime = source.decoded.runTime;
+  decoded.loops = source.decoded.loops;
+  decoded.kernelCalls = source.decoded.kernelCalls;
+  auto result =
+      std::make_unique<cqp_module_s>(source.context, std::move(decoded));
+  result->readBytes = source.readBytes;
+  result->rewrites = source.rewrites;
+  result->rewritePatterns = source.rewritePatterns;
+  return result.release();
+}
 } // namespace
 
 cqp_status cqp_context_acquire(cqp_context *out) {
@@ -300,18 +315,26 @@ cqp_status cqp_module_bind(cqp_module module, const double *values,
     auto &handle = require(module, "module");
     auto span = inputSpan(values, count, "values");
     std::lock_guard guard(handle.mutex);
-    DecodedModule bound;
-    bound.module =
-        bindModuleValues(*handle.decoded.module, {span.data(), span.size()});
-    bound.runTime = handle.decoded.runTime;
-    bound.loops = handle.decoded.loops;
-    bound.kernelCalls = handle.decoded.kernelCalls;
-    auto resultHandle =
-        std::make_unique<cqp_module_s>(handle.context, std::move(bound));
-    resultHandle->readBytes = handle.readBytes;
-    resultHandle->rewrites = handle.rewrites;
-    resultHandle->rewritePatterns = handle.rewritePatterns;
-    result = resultHandle.release();
+    result =
+        derivedModule(handle, bindModuleValues(*handle.decoded.module,
+                                               {span.data(), span.size()}));
+  });
+}
+
+cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,
+                                 cqp_span_i64 integers, cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    const auto real = inputSpan(floats.data, floats.size, "floating values");
+    const auto integer =
+        inputSpan(integers.data, integers.size, "integer values");
+    std::lock_guard guard(handle.mutex);
+    result = derivedModule(
+        handle, specializeNumericArguments(*handle.decoded.module,
+                                           {real.data(), real.size()},
+                                           {integer.data(), integer.size()}));
   });
 }
 

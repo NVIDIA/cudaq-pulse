@@ -59,6 +59,11 @@ mlir::OwningOpRef<mlir::ModuleOp>
 bindModuleValues(mlir::ModuleOp module, llvm::ArrayRef<double> f64_args,
                  const std::map<int64_t, std::vector<double>> &samples = {});
 
+/// Specialize and fold a copy before it is scheduled with concrete durations.
+mlir::OwningOpRef<mlir::ModuleOp>
+specializeNumericArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
+                           llvm::ArrayRef<int64_t> integers);
+
 } // namespace cudaq_pulse
 
 #endif // CUDAQ_PULSE_CORE_MODULE_H
