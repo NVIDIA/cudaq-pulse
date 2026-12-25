@@ -812,14 +812,17 @@ class ClassicalFunction[**P, R]:
             ("min_latency_ns", min_latency_ns),
             ("nominal_latency_ns", nominal),
         ):
-            if not (isinstance(value, (int, float)) and math.isfinite(value) and value >= 0):
-                raise InvalidValueError(
-                    f"{name}: {label} must be a finite number >= 0, got {value!r}"
-                )
+            # A latency is a number of ns, so a bool is a type error, not 0 or 1.
+            message = f"{name}: {label} must be a finite number >= 0, got {value!r}"
+            if isinstance(value, bool) or not isinstance(value, numbers.Real):
+                raise InvalidTypeError(message)
+            if not (math.isfinite(value) and value >= 0):
+                raise InvalidValueError(message)
         if not min_latency_ns <= nominal <= max_latency_ns:
             raise InvalidValueError(
-                f"{name}: latencies must satisfy min <= nominal <= max, got "
-                f"{min_latency_ns}, {nominal}, {max_latency_ns}"
+                f"{name}: min_latency_ns ({min_latency_ns!r}) must be at most "
+                f"nominal_latency_ns ({nominal!r}), which is at most "
+                f"max_latency_ns ({max_latency_ns!r})"
             )
         self.min_latency_ns = float(min_latency_ns)
         self.nominal_latency_ns = float(nominal)

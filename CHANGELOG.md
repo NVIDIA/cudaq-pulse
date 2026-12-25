@@ -2304,6 +2304,14 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
 
 ### Changed
 
+- **A classical function's latency that is not a number is a `TypeError`, and a
+  bool no longer passes as 0 or 1 ns.** `@pulse.classical(max_latency_ns=True)`
+  now raises `InvalidTypeError`, as do a str and a list for any of the three
+  latencies; a negative, nan or inf latency stays `InvalidValueError`.
+  `InvalidTypeError` is a `TypeError`, so an `except ValueError` that caught a
+  string latency before no longer catches it. The order check names each value:
+  "f: min_latency_ns (50) must be at most nominal_latency_ns (10), which is at
+  most max_latency_ns (10)".
 - **A driven range of a simulation finds its stretches of constant
   coefficients without a Python step per time step.** The CPU stepper
   looked at every step of a driven range in turn for the start of a
