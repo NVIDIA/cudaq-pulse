@@ -253,16 +253,19 @@ fn main() -> ExampleResult<()> {
         json!({"feedback_latency_cycles": feedback, "max_pulses": 6}),
         Some(2),
     )?;
-    let refused = rounds_of(&tight, 1, false, Schedule::Rcp)?;
-    let report = refused.check_limits(&ControllerLimits {
-        max_events: Some(6),
-        ..Default::default()
-    })?;
-    for violation in &report.violations {
+    let refused = rounds_of(&tight, 1, false, Schedule::Rcp).unwrap_err();
+    let Some(CompileError::Native {
+        error: Error::ControllerLimit { violations },
+        ..
+    }) = refused.downcast_ref::<CompileError>()
+    else {
+        return Err(refused);
+    };
+    for violation in violations {
         println!("{violation}");
     }
     // [/docs:past_limit]
-    assert_eq!(report.violations.len(), 1);
+    assert_eq!(violations.len(), 1);
 
     // [docs:many_rounds]
     docs_snippets::region("many_rounds"); // docs:hide
@@ -276,7 +279,8 @@ fn main() -> ExampleResult<()> {
     }
 
     // Inspect the unconstrained placement to see which resource bounds it exceeds.
-    let written = rounds_of(&chip, 20, false, Schedule::Alap)?;
+    let plain = attach_controller(&base, json!({"feedback_latency_cycles": feedback}), None)?;
+    let written = rounds_of(&plain, 20, false, Schedule::Alap)?;
     let report = written.check_limits(&limits)?;
     for violation in &report.violations {
         println!("{violation}");
@@ -314,7 +318,6 @@ fn main() -> ExampleResult<()> {
 
     // [docs:export]
     docs_snippets::region("export"); // docs:hide
-    let plain = attach_controller(&base, json!({"feedback_latency_cycles": feedback}), None)?;
     for rounds in [1, 10, 100, 1000] {
         let kept = rounds_of(&plain, rounds, rounds > 1, Schedule::Alap)?;
         let bytes = kept.export_v2(&ExportOptions::new("transmon_surface17", &plain))?;

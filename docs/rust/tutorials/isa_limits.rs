@@ -3,8 +3,8 @@
 
 use cudaq_pulse::{
     Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
-    ClassicalType, CompileError, CompileOptions, ControllerLimits, Error, ErrorKind, EventKind,
-    Kernel, Param, Scheduled, Target, compile,
+    ClassicalType, CompileError, CompileOptions, Error, ErrorKind, EventKind, Kernel, Param,
+    Scheduled, Target, compile,
     export::{ControllerProgram, EventKind as ExportEventKind, ExportOptions, Scalar, shape_key},
 };
 use serde_json::Value;
@@ -289,17 +289,20 @@ fn main() -> ExampleResult {
 
     docs_snippets::region("train"); // docs:hide
     // [docs:train_refused]
-    let executed = lower(&train(&single)?)?;
-    let limits = ControllerLimits {
-        max_events: first["max_pulses"].as_i64(),
-        ..Default::default()
-    };
-    let report = executed.check_limits(&limits)?;
-    assert_eq!(
-        report.violations,
-        ["1000 drives and readouts; the controller plays at most 256"]
-    );
+    docs_snippets::region("train_refused"); // docs:hide
+    let error = lower(&train(&qpu)?).unwrap_err();
+    show(&error.to_string());
     // [/docs:train_refused]
+    assert_eq!(error.kind(), ErrorKind::ControllerLimit);
+    assert_eq!(
+        error.to_string(),
+        concat!(
+            "controllers[0] (toy.sequencer): 1000 drives and readouts; ",
+            "the controller plays at most 256. It does not support 'loop', ",
+            "so rolled loops are unrolled for it: the loop of 1000 iterations ",
+            "from cycle 0 plays 999 more"
+        )
+    );
 
     // [docs:train_kept]
     let looping = Target::from_json(targets["looping"].to_string())?;

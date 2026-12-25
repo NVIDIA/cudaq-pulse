@@ -96,19 +96,24 @@ cqp_buffer collectMessages(const ControllerLimitResult &result) {
   return {owner.release(), bytes.size()};
 }
 
+size_t prepareResult(cqp_controller_limit_result *out) {
+  if (!out)
+    throw std::invalid_argument("out must be provided");
+  if (out->size < sizeof(*out))
+    throw capi::AbiError("cqp_controller_limit_result is too small");
+  const size_t size = out->size;
+  *out = {};
+  out->size = size;
+  return size;
+}
+
 } // namespace
 
 cqp_status cqp_module_controller_check(cqp_module module,
                                        const cqp_controller_limits *input,
                                        cqp_controller_limit_result *out) {
   return capi::protect([&] {
-    if (!out)
-      throw std::invalid_argument("out must be provided");
-    if (out->size < sizeof(*out))
-      throw capi::AbiError("cqp_controller_limit_result is too small");
-    const size_t size = out->size;
-    *out = {};
-    out->size = size;
+    const size_t size = prepareResult(out);
     if (!module || !input)
       throw std::invalid_argument("module and limits must be provided");
     if (input->size < sizeof(*input))
@@ -122,5 +127,42 @@ cqp_status cqp_module_controller_check(cqp_module module,
     cqp_buffer messages = collectMessages(result);
     *out = {size, result.violations.size(), result.unresolved.size(),
             result.needsSummary, messages};
+  });
+}
+
+cqp_status cqp_module_check_pulse_memory(cqp_module module,
+                                         const cqp_pulse_memory_limits *input,
+                                         cqp_controller_limit_result *out) {
+  return capi::protect([&] {
+    prepareResult(out);
+    if (!module || !input)
+      throw std::invalid_argument(
+          "module and pulse memory limits must be provided");
+    if (input->size < sizeof(*input))
+      throw capi::AbiError("cqp_pulse_memory_limits is too small");
+    if (input->max_pulses < 0 || input->clock_num < 1 || input->clock_den < 1 ||
+        input->runs_loops > 1)
+      throw std::invalid_argument("invalid pulse memory limit");
+    PulseMemorySpec limits{input->max_pulses,
+                           input->clock_num,
+                           input->clock_den,
+                           input->runs_loops != 0,
+                           {}};
+    for (const auto &[qudit, readout] :
+         entries(input->lines, input->line_count, "pulse memory lines")) {
+      if (qudit < 0 || readout > 1 ||
+          !limits.lines.emplace(readout != 0, qudit).second)
+        throw std::invalid_argument("invalid or duplicate pulse memory line");
+    }
+    auto message = [&] {
+      std::lock_guard guard(module->mutex);
+      return checkControllerPulseMemory(*module->decoded.module,
+                                        module->decoded.runTime, limits);
+    }();
+    if (!message.empty()) {
+      ControllerLimitResult result{{std::move(message)}, {}, false};
+      out->messages = collectMessages(result);
+      out->violation_count = 1;
+    }
   });
 }

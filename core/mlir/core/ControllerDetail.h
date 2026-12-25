@@ -172,6 +172,19 @@ ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
                                              ControllerLimitSpec limits,
                                              bool resolve);
 
+struct PulseMemorySpec {
+  int64_t maxPulses;
+  int64_t clockNum, clockDen;
+  bool runsLoops;
+  // (readout, qudit). An empty set checks the whole program.
+  std::set<std::pair<bool, int64_t>> lines;
+};
+
+/// Pulse-memory usage from the same summarized events used by Python.
+/// An empty message means the program fits. The caller holds the lock.
+std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
+                                       const PulseMemorySpec &limits);
+
 } // namespace cudaq_pulse
 
 #endif // CUDAQ_PULSE_CORE_CONTROLLERDETAIL_H

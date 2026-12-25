@@ -64,6 +64,31 @@ CQP_API cqp_status cqp_module_controller_check(
     cqp_module module, const cqp_controller_limits *limits,
     cqp_controller_limit_result *out);
 
+typedef struct {
+  int64_t qudit;
+  /* Zero for a drive line, one for a readout line. */
+  uint8_t readout;
+} cqp_pulse_memory_line;
+
+typedef struct {
+  size_t size;
+  int64_t max_pulses;
+  /* Controller cycles per program cycle, for diagnostic times. */
+  int64_t clock_num;
+  int64_t clock_den;
+  uint8_t runs_loops;
+  /* A null pointer with zero lines selects the whole program. */
+  const cqp_pulse_memory_line *lines;
+  size_t line_count;
+} cqp_pulse_memory_limits;
+
+/* Count timed drives and readouts. A loop-capable controller counts its
+ * first body occurrence. Otherwise every execution counts. Initialize
+ * both size fields. The result contains at most one violation. */
+CQP_API cqp_status cqp_module_check_pulse_memory(
+    cqp_module module, const cqp_pulse_memory_limits *limits,
+    cqp_controller_limit_result *out);
+
 CQP_API cqp_status cqp_module_check_program_limits(cqp_module module,
                                                    int64_t readout_latency);
 

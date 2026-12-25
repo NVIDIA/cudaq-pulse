@@ -422,7 +422,8 @@ the train is refused, with the reason:
    except ControllerLimitError as error:
        show(error)
 
-.. rust-code:: pending
+.. rust-code:: tutorials/isa_limits.rs
+   :region: train_refused
 
 .. code-block:: text
    :class: output
@@ -431,18 +432,6 @@ the train is refused, with the reason:
    controller plays at most 256. It does not support 'loop', so
    rolled loops are unrolled for it: the loop of 1000 iterations
    from cycle 0 plays 999 more
-
-.. lang-only:: rust
-
-   Rust checks the executed-pulse limit on the scheduled train.
-   Automatic controller validation would also need to apply the controller's
-   loop capability and choose between executed pulses and stored pulses.
-
-   .. literalinclude:: ../rust/tutorials/isa_limits.rs
-      :language: rust
-      :start-after: // [docs:train_refused]
-      :end-before: // [/docs:train_refused]
-      :dedent: 4
 
 .. _isa-limits-loops:
 

@@ -23,6 +23,7 @@
     cqp_module_bind_classical_call;
     cqp_module_build_packed;
     cqp_module_check_program_limits;
+    cqp_module_check_pulse_memory;
     cqp_module_controller_check;
     cqp_module_detail;
     cqp_module_duration_cycles;

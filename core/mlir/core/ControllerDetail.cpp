@@ -266,6 +266,160 @@ ControllerLimitResult checkLimits(mlir::ModuleOp module,
   return limitsOfControllerWalk(walk, limits, resolve);
 }
 
+// The Python check counts every timed pulse, including copies represented
+// by summarized intervals. For loop-capable controllers it counts only
+// events outside loops or at iteration zero of every enclosing loop.
+class PulseMemoryCount {
+public:
+  PulseMemoryCount(ControllerEventWalk &walk, const PulseMemorySpec &limits)
+      : walk(walk), limits(limits) {
+    std::erase_if(walk.repeats, [](const auto &r) { return r[0] == r[1]; });
+    llvm::sort(walk.repeats, [](const auto &a, const auto &b) {
+      return std::tuple(a[0], -a[1], a[4]) < std::tuple(b[0], -b[1], b[4]);
+    });
+  }
+
+  std::string violation() {
+    auto most = static_cast<uint64_t>(limits.maxPulses);
+    if (limits.runsLoops) {
+      uint64_t held = llvm::count_if(walk.result, [&](const auto &event) {
+        return selected(event) && firstRound(std::get<5>(event));
+      });
+      if (held <= most)
+        return {};
+      return std::to_string(held) +
+             " drives and readouts, a rolled loop's body counted once; the "
+             "controller holds at most " +
+             std::to_string(most);
+    }
+    size_t event = 0;
+    uint64_t played = playedThrough(event, walk.result.size());
+    if (played <= most)
+      return {};
+    std::string message =
+        std::to_string(played) +
+        " drives and readouts; the controller plays at most " +
+        std::to_string(most);
+    const char *separator = ". It does not support 'loop', so rolled loops "
+                            "are unrolled for it: ";
+    for (const auto &[trips, start, extra] : loops) {
+      if (extra == 0)
+        continue;
+      message += separator +
+                 ("the loop of " + std::to_string(trips) +
+                  " iterations from cycle " + std::to_string(ownCycle(start)) +
+                  " plays " + std::to_string(extra) + " more");
+      separator = "; ";
+    }
+    return message;
+  }
+
+private:
+  bool selected(const ControllerEventWalk::Event &event) const {
+    const auto &[kind, line, qudit, start, duration, iteration, nodes,
+                 frequency, phase, branches, joined, refs, callee, mode,
+                 timeout] = event;
+    bool readout = kind == "readout";
+    return start && duration &&
+           (readout || kind == "drive" || kind == "play") &&
+           (limits.lines.empty() || limits.lines.contains({readout, qudit}));
+  }
+
+  static bool firstRound(llvm::ArrayRef<int64_t> iteration) {
+    return llvm::all_of(iteration, [](int64_t round) { return round == 0; });
+  }
+
+  int64_t ownCycle(int64_t cycle) const {
+    auto product = static_cast<__int128>(cycle) * limits.clockNum;
+    auto result = product / limits.clockDen + (product % limits.clockDen > 0);
+    if (result > INT64_MAX || result < INT64_MIN)
+      throw std::overflow_error("pulse-memory diagnostic cycle overflows");
+    return static_cast<int64_t>(result);
+  }
+
+  static uint64_t add(uint64_t a, uint64_t b) {
+    if (auto total = checkedAdd(a, b))
+      return *total;
+    throw std::overflow_error("pulse count overflows");
+  }
+
+  // Keep the same loop grouping as Python's _rolled_loops: a decrease in
+  // the outermost iteration or a pulse outside loops starts a new group.
+  uint64_t playedThrough(size_t &event, size_t end) {
+    uint64_t played = 0;
+    while (event < end) {
+      if (nextRepeat < walk.repeats.size()) {
+        const auto &[begin, stop, copies, period, depth, branch, branches] =
+            walk.repeats[nextRepeat];
+        if (event == static_cast<size_t>(begin) &&
+            static_cast<size_t>(stop) <= end) {
+          ++nextRepeat;
+          uint64_t body = playedThrough(event, static_cast<size_t>(stop));
+          if (body == 0)
+            continue;
+          auto more = checkedMul(body, static_cast<uint64_t>(copies - 1));
+          if (!more)
+            throw std::overflow_error("pulse count overflows");
+          auto &loop = loops.back();
+          loop.extra = add(loop.extra, *more);
+          if (depth == 0) {
+            previous += copies - 1;
+            loop.trips = std::max(loop.trips, previous + 1);
+          }
+          played = add(played, add(body, *more));
+          continue;
+        }
+      }
+      const auto &pulse = walk.result[event++];
+      if (!selected(pulse))
+        continue;
+      played = add(played, 1);
+      const auto &iteration = std::get<5>(pulse);
+      if (iteration.empty()) {
+        previous = -1;
+        continue;
+      }
+      int64_t round = iteration.front();
+      if (previous < 0 || round < previous)
+        loops.push_back({0, *std::get<3>(pulse), 0});
+      auto &loop = loops.back();
+      loop.trips = std::max(loop.trips, round + 1);
+      loop.extra = add(loop.extra, !firstRound(iteration));
+      previous = round;
+    }
+    return played;
+  }
+
+  ControllerEventWalk &walk;
+  const PulseMemorySpec &limits;
+  size_t nextRepeat = 0;
+  int64_t previous = -1;
+  struct Loop {
+    int64_t trips, start;
+    uint64_t extra;
+  };
+  std::vector<Loop> loops;
+};
+
+std::string checkPulseMemory(mlir::ModuleOp module, bool runtime,
+                             const PulseMemorySpec &limits) {
+  ControllerEventWalk walk(module.getContext(), module);
+  walk.holdsProbe = holdsProbe(module);
+  walk.summarize = true;
+  walk.unsynced = true;
+  walk.trackFrames = false;
+  if (classical::declaresClassicalCalls(module)) {
+    walk.segmentWalk.emplace(module);
+    walk.followSegments();
+  }
+  std::vector<ControllerLine> lines;
+  if (runtime)
+    walkControllerEvents<true>(module, walk, lines, nullptr);
+  else
+    walkControllerEvents<false>(module, walk, lines, nullptr);
+  return PulseMemoryCount(walk, limits).violation();
+}
+
 controller_export::Value
 exportV2(mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
          std::optional<controller_export::SampleRatio> rate,
@@ -375,6 +529,11 @@ ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
                                              bool resolve) {
   return checkLimits(module, std::move(limits), resolve);
 }
+
+std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
+                                       const PulseMemorySpec &limits) {
+  return checkPulseMemory(module, runtime, limits);
+}
 } // namespace coupled_controller
 #else
 namespace coupled_controller {
@@ -387,6 +546,8 @@ ControllerDetail readControllerDetail(mlir::ModuleOp module,
 ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
                                              ControllerLimitSpec limits,
                                              bool resolve);
+std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
+                                       const PulseMemorySpec &limits);
 } // namespace coupled_controller
 
 controller_export::Value
@@ -413,6 +574,14 @@ ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
     return coupled_controller::checkControllerProgram(module, std::move(limits),
                                                       resolve);
   return checkLimits(module, std::move(limits), resolve);
+}
+
+std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
+                                       const PulseMemorySpec &limits) {
+  if (pulse::holdsCouplingLine(module))
+    return coupled_controller::checkControllerPulseMemory(module, runtime,
+                                                          limits);
+  return checkPulseMemory(module, runtime, limits);
 }
 #endif
 } // namespace cudaq_pulse
