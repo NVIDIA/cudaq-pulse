@@ -78,6 +78,15 @@ typedef struct {
   double value;
 } cqp_waveform_parameter;
 
+/* Write canonical cudaq-pulse.emulation/1 JSON from a concrete schedule.
+ * A controller index of -1 leaves the selection implicit. Of the export
+ * options, only size and readout_depletion_ns are read. Free the output
+ * with cqp_buffer_free. */
+CQP_API cqp_status cqp_export_emulator(cqp_module module,
+                                       const cqp_export_options *options,
+                                       int64_t controller_index,
+                                       cqp_buffer *out);
+
 typedef struct {
   const char *shape;
   const char *name;

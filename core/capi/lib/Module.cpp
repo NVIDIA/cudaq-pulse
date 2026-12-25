@@ -610,6 +610,50 @@ cqp_status cqp_export_controller_v1_with_role(cqp_module module,
   return exportControllerV1(module, options, controller_index, role, out);
 }
 
+cqp_status cqp_export_emulator(cqp_module module,
+                               const cqp_export_options *options,
+                               int64_t controller_index, cqp_buffer *out) {
+  using namespace controller_export;
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = {};
+    auto &handle = require(module, "module");
+    const auto &input = require(options, "options");
+    if (input.size < sizeof(input))
+      throw capi::AbiError(
+          "cqp_export_options is smaller than this ABI requires");
+    auto depletion =
+        inputSpan(input.readout_depletion_ns.data,
+                  input.readout_depletion_ns.size, "readout_depletion_ns");
+    std::lock_guard guard(handle.mutex);
+    auto ir = *handle.decoded.module;
+    if (auto fn = ir.lookupSymbol<mlir::func::FuncOp>("main");
+        !fn || fn.getNumArguments())
+      throw InvalidValue(
+          "emulator export takes a scheduled module with concrete arguments");
+    if (pulse::holdsCouplingLine(ir))
+      throw cudaq_pulse::Unsupported(
+          "this program holds a coupling line, which is not exported in "
+          "cudaq-pulse.emulation/1");
+    if (ir->hasAttr("pulse.moves"))
+      throw cudaq_pulse::Unsupported(
+          "the emulator artifact does not carry qudit moves");
+    auto control = pulse::controlSystemOf(ir);
+    size_t count = control ? control.getControllers().size() : 0;
+    if (controller_index < -1 ||
+        (controller_index >= 0 &&
+         static_cast<uint64_t>(controller_index) >= std::max<size_t>(1, count)))
+      throw InvalidValue("controller index is outside the control system");
+
+    auto metadata = exportMetadata(ir, "", "", Value{}, depletion, false);
+    auto program =
+        flatFromModule(ir, handle.decoded.runTime, std::move(metadata), nullptr,
+                       /*emulator=*/true);
+    selectFlatController(ir, program, controller_index);
+    giveBuffer(canonicalJson(emulatorArtifact(std::move(program))), result);
+  });
+}
+
 cqp_status cqp_export_controller_v2(cqp_module module,
                                     const cqp_export_options *options,
                                     cqp_buffer *out, cqp_buffer *line_places) {

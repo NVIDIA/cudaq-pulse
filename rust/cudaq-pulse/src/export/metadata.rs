@@ -201,6 +201,32 @@ pub(crate) fn finish_flat(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<V
     Ok(text.into_bytes())
 }
 
+pub(crate) fn finish_emulator(options: &ExportOptions<'_>, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let Some(target) = options.target else {
+        return Ok(bytes.to_vec());
+    };
+    let control = target.export_control_system();
+    let links = items(&control["links"]);
+    let reference_clock = control["reference_clock_ghz"].as_f64();
+    if reference_clock.is_none() && links.is_empty() {
+        return Ok(bytes.to_vec());
+    }
+    let mut program: Value =
+        serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
+            operation: "export_emulator",
+            reason: "the native writer returned invalid emulator JSON",
+        })?;
+    if let Some(reference_clock) = reference_clock
+        && !items(&control["controllers"]).is_empty()
+    {
+        program["reference_clock_ghz"] = json!(reference_clock);
+    }
+    annotate_links(&mut program, links, false);
+    let mut text = String::with_capacity(bytes.len());
+    write_json(&program, &mut text);
+    Ok(text.into_bytes())
+}
+
 fn read_program<'a, T: serde::Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, Error> {
     serde_json::from_slice(bytes).map_err(|_| Error::InvalidNativeOutput {
         operation: "export_v2",

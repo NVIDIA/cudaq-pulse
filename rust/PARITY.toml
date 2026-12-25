@@ -824,7 +824,11 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.compiler.ScheduledKernel.detail" = { status = "pending", options = { "controller" = { status = "pending" } } }
 "cudaq_pulse.compiler.ScheduledKernel.duration" = { status = "pending" }
 "cudaq_pulse.compiler.ScheduledKernel.export_to_controller" = { status = "pending", options = { "controller" = { status = "pending" }, "sample_rate_ghz" = { status = "pending" }, "version" = { status = "pending" } } }
-"cudaq_pulse.compiler.ScheduledKernel.export_to_emulator" = { status = "pending", options = { "controller" = { status = "pending" } } }
+# M11 covers concrete schedules with rolled events, variable waits, probe
+# acquisitions, broadcast drives, mixed-clock parts, and already scheduled
+# line delays at the program clock. Mixed-clock delayed targets, virtual-time
+# transport, and random-service manifest fields have separate parity work.
+"cudaq_pulse.compiler.ScheduledKernel.export_to_emulator" = { status = "done", rust = "cudaq_pulse::Scheduled::export_emulator", test = "rust/cudaq-pulse/tests/export.rs::emulator_artifacts_match_python_canonical_bytes", rust_kind = "value", milestone = "M11", options = { "controller" = { status = "done", rust = "controller", test = "rust/cudaq-pulse/tests/export.rs::emulator_artifacts_match_python_canonical_bytes" } } }
 "cudaq_pulse.compiler.ScheduledKernel.exposure" = { status = "pending" }
 "cudaq_pulse.compiler.ScheduledKernel.fine_delays" = { status = "pending" }
 "cudaq_pulse.compiler.ScheduledKernel.generic" = { status = "pending" }

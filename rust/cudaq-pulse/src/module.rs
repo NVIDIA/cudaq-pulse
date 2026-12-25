@@ -325,6 +325,15 @@ unsafe impl Send for Module {}
 // requires exclusive ownership after every borrowed call has completed.
 unsafe impl Sync for Module {}
 
+fn controller_selector(controller: Option<usize>) -> Result<i64, Error> {
+    match controller {
+        Some(index) => {
+            i64::try_from(index).map_err(|_| Error::InvalidExport("controller index is too large"))
+        }
+        None => Ok(-1),
+    }
+}
+
 fn controller_export_input(
     options: &crate::export::ExportOptions<'_>,
     system: &std::ffi::CStr,
@@ -409,26 +418,23 @@ impl Module {
         self.export_flat_with_schedule(options, options.schedule.as_str(), controller, None)
     }
 
-    /// Write a canonical emulator artifact from a concrete flat controller schedule.
-    /// Accepts the same controller partitions and operations as `export_v1`.
+    /// Write a canonical emulator artifact from a concrete schedule.
     pub fn export_emulator(
         &self,
         options: &crate::export::ExportOptions<'_>,
         controller: Option<usize>,
     ) -> Result<Vec<u8>, Error> {
-        self.export_emulator_with_schedule(options, options.schedule.as_str(), controller)
-    }
-
-    pub(crate) fn export_emulator_with_schedule(
-        &self,
-        options: &crate::export::ExportOptions<'_>,
-        schedule: &str,
-        controller: Option<usize>,
-    ) -> Result<Vec<u8>, Error> {
-        let mut options = options.clone();
-        options.sample_rate_ghz = None;
-        let flat = self.export_flat_with_schedule(&options, schedule, controller, None)?;
-        crate::export::emulator::from_flat(&flat)
+        let native = controller_export_input(options, c"", c"");
+        let selector = controller_selector(controller)?;
+        let mut out = Buffer(sys::cqp_buffer {
+            data: ptr::null_mut(),
+            size: 0,
+        });
+        // SAFETY: The module and the inputs remain live through the call.
+        check_status(unsafe {
+            sys::cqp_export_emulator(self.raw.as_ptr(), &native, selector, &mut out.0)
+        })?;
+        crate::export::metadata::finish_emulator(options, out.bytes()?)
     }
 
     /// Write controller /1 with the symbolic provenance of a specialization.
@@ -452,11 +458,7 @@ impl Module {
         let system = c_string(options.quantum_system, "quantum system")?;
         let schedule = c_string(schedule, "schedule policy")?;
         let native = controller_export_input(options, &system, &schedule);
-        let selector = match controller {
-            Some(index) => i64::try_from(index)
-                .map_err(|_| Error::InvalidExport("controller index is too large"))?,
-            None => -1,
-        };
+        let selector = controller_selector(controller)?;
         let mut out = Buffer(sys::cqp_buffer {
             data: ptr::null(),
             size: 0,

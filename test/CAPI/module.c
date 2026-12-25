@@ -80,6 +80,15 @@ static void check_modules(void) {
   assert(strstr((const char *)controller.data, "cudaq-pulse.controller/1"));
   cqp_buffer_free(controller);
 
+  cqp_buffer emulator = {0};
+  assert(cqp_export_emulator(first, &export, -2, &emulator) ==
+         CQP_ERR_INVALID_VALUE);
+  assert(emulator.data == NULL && emulator.size == 0);
+  assert(cqp_export_emulator(first, &export, 0, &emulator) == CQP_OK);
+  assert(strstr((const char *)emulator.data, "cudaq-pulse.emulation/1"));
+  assert(strstr((const char *)emulator.data, "\"events\":[]"));
+  cqp_buffer_free(emulator);
+
   cqp_event_table events = {0};
   events.size = sizeof(events);
   assert(cqp_module_events(first, 100, &events) == CQP_OK);

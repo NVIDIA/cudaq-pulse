@@ -724,8 +724,10 @@ void addFlatRole(controller_export::Value &program,
 
 controller_export::Value
 controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
-                                  Value metadata, const FlatRole *role) {
-  if (holdsProbe(module))
+                                  Value metadata, const FlatRole *role,
+                                  bool emulator) {
+  const bool probe = holdsProbe(module);
+  if (probe && !emulator)
     throw cudaq_pulse::Unsupported(
         "format /1 does not carry acquisition windows");
   if (module->hasAttr("pulse.moves"))
@@ -734,8 +736,10 @@ controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
   ControllerWalk walk(module, ControllerWalk::Walk::Every);
   walk.runTime = runtime;
   auto control = pulse::controlSystemOf(module);
-  walk.splitLoops = !control || control.getControllers().size() < 2;
-  walk.persistent = pulse::persistentFrames(module);
+  walk.splitLoops =
+      !emulator && (!control || control.getControllers().size() < 2);
+  walk.holdsProbe = probe;
+  walk.persistent = !emulator && pulse::persistentFrames(module);
   walk.recordLimit = ControllerEventWalk::kMaxEvents;
   if (classical::declaresClassicalCalls(module)) {
     walk.segments.emplace(module);
@@ -745,21 +749,40 @@ controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
   ControllerWaveforms waveforms;
   std::vector<int64_t> slots;
   try {
-    walkControllerRecords(module, walk, lines, &waveforms,
+    walkControllerRecords(module, walk, lines, emulator ? nullptr : &waveforms,
                           role ? &slots : nullptr);
     if (role && llvm::any_of(slots, [&](int64_t slot) {
           return slot >= 0 &&
                  static_cast<uint64_t>(slot) >= role->carriers.size();
         }))
       throw InvalidValue("a concrete line has no carrier in the export role");
-    if (module->hasAttr(pulse::kTransitionTonesAttr))
+    if (!emulator && module->hasAttr(pulse::kTransitionTonesAttr))
       for (const auto &[root, state] : walk.frames)
         if (root && root->hasAttr(pulse::kTransitionAttr))
           throw cudaq_pulse::Unsupported(
               "format /1 cannot identify the carrier of this transition tone");
     auto body =
         ExportEvents<ControllerWalk, ControllerWaveforms>(walk, waveforms)
-            .buildFlat(lines, slots);
+            .buildFlat(lines, slots, !emulator);
+    if (emulator) {
+      std::map<int64_t, Value::Array> broadcast;
+      for (const auto &[allocation, index] : walk.lineIndex) {
+        auto line = mlir::dyn_cast<pulse::GetDriveLineOp>(allocation);
+        if (!line || line.getOthers().empty())
+          continue;
+        auto &qudits = broadcast[index];
+        for (auto operand : line->getOperands())
+          qudits.emplace_back(static_cast<int64_t>(
+              operand.getDefiningOp<pulse::QuditAllocOp>().getQudit()));
+      }
+      for (size_t i = 0; i < walk.result.size(); ++i) {
+        const auto &record = walk.result[i];
+        auto group = broadcast.find(record.line);
+        if (std::string_view(record.kind) == "drive" &&
+            group != broadcast.end())
+          body.events[i].set("qudits", group->second);
+      }
+    }
     if (role)
       addFlatRole(metadata, body, walk, lines, slots, *role);
     Value::Array channels;

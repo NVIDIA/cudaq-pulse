@@ -88,7 +88,8 @@ public:
   }
 
   ExportedEvents buildFlat(const std::vector<ControllerLine> &lines,
-                           std::span<const int64_t> slots) {
+                           std::span<const int64_t> slots,
+                           bool emitWaveforms = true) {
     flat = true;
     flatWaveforms.resize(waveforms.distinct.size());
     ExportedEvents flatProgram;
@@ -96,12 +97,14 @@ public:
     for (size_t i = 0; i < walk.result.size(); ++i) {
       const auto &record = walk.result[i];
       auto event = flatRecord(record, i);
-      details(record, event);
+      if (emitWaveforms || !record.played())
+        details(record, event);
       if (record.known >= 0)
-        runtime(record, walk.known[record.known], event);
+        runtime(record, walk.known[record.known], event, emitWaveforms);
       flatProgram.events.push_back(std::move(event));
     }
-    finishFrames(flatProgram, lines, slots);
+    if (emitWaveforms)
+      finishFrames(flatProgram, lines, slots);
     return flatProgram;
   }
 
@@ -309,22 +312,31 @@ private:
     }
   }
 
-  void runtime(const Record &record, const Known &known, Value &event) const {
+  void runtime(const Record &record, const Known &known, Value &event,
+               bool emitWaveforms = true) const {
     if (record.played() && !known.waveform.empty()) {
-      const auto &nodes = waveforms.distinct[waveforms.of.lookup(record.op)];
-      auto operands = known.waveform;
-      std::stable_sort(operands.begin(), operands.end(),
-                       [](const auto &a, const auto &b) {
-                         return std::tie(std::get<0>(a), std::get<1>(a)) <
-                                std::tie(std::get<0>(b), std::get<1>(b));
-                       });
-      Value::Array path, resolved;
-      paths(nodes, static_cast<int64_t>(nodes.size()) - 1, path, resolved,
-            operands);
-      if (flat)
-        attachWaveformRuntime(*event.find("waveform"), resolved);
-      else
-        event.set("runtime", std::move(resolved));
+      if (emitWaveforms) {
+        const auto &nodes = waveforms.distinct[waveforms.of.lookup(record.op)];
+        auto operands = known.waveform;
+        std::stable_sort(operands.begin(), operands.end(),
+                         [](const auto &a, const auto &b) {
+                           return std::tie(std::get<0>(a), std::get<1>(a)) <
+                                  std::tie(std::get<0>(b), std::get<1>(b));
+                         });
+        Value::Array path, resolved;
+        paths(nodes, static_cast<int64_t>(nodes.size()) - 1, path, resolved,
+              operands);
+        if (flat)
+          attachWaveformRuntime(*event.find("waveform"), resolved);
+        else
+          event.set("runtime", std::move(resolved));
+      } else {
+        // Partitioning still needs to see which answers the pulse reads.
+        Value::Array dependencies;
+        for (const auto &[node, operand, input] : known.waveform)
+          dependencies.push_back(expression(input));
+        event.set("waveform", std::move(dependencies));
+      }
     }
     if (known.tone >= 0) {
       event.set("tone", Value(known.tone));

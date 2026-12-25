@@ -273,7 +273,7 @@ const EMULATOR_ARTIFACTS: &str = include_str!("../../../tests/parity/emulator_ar
 
 #[test]
 fn emulator_artifacts_match_python_canonical_bytes() {
-    use cudaq_pulse::Schedule;
+    use cudaq_pulse::{Error, Schedule};
     use serde_json::Value;
 
     let reference: Value = serde_json::from_str(EMULATOR_ARTIFACTS).unwrap();
@@ -297,9 +297,15 @@ fn emulator_artifacts_match_python_canonical_bytes() {
             ..ExportOptions::new(source["quantum_system"].as_str().unwrap(), &target)
         };
         let controller = expected["controller"].as_u64().map(|index| index as usize);
-        let actual = module
-            .export_emulator(&options, controller)
-            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        let result = module.export_emulator(&options, controller);
+        if expected["unsupported"] == true {
+            let Error::Native(error) = result.unwrap_err() else {
+                panic!("{case}: expected a native refusal");
+            };
+            assert_eq!(error.status, cudaq_pulse_sys::CQP_ERR_UNSUPPORTED);
+            continue;
+        }
+        let actual = result.unwrap_or_else(|error| panic!("{case}: {error}"));
         assert_eq!(
             std::str::from_utf8(&actual).unwrap(),
             expected["artifact"].as_str().unwrap(),

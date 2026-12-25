@@ -36,7 +36,10 @@ struct FlatRole {
 
 /// Build the /1 event stream of a concrete scheduled module, expanding loops.
 Value flatFromModule(mlir::ModuleOp module, bool runtime, Value metadata,
-                     const FlatRole *role);
+                     const FlatRole *role, bool emulator = false);
+
+/// Project the selected event occurrences into an emulator artifact.
+Value emulatorArtifact(Value program);
 
 /// Keep a controller's /1 occurrences and convert times to its clock.
 void selectFlatController(mlir::ModuleOp module, Value &program,

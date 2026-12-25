@@ -612,10 +612,12 @@ installs alone, without ``cudaq_qec``.
 Emulation
 ---------
 
-``ScheduledKernel.export_to_emulator()`` writes what a controller or an emulator runs
-the program from, as JSON-ready data: the static schedule, each event's
-segment, the segments, the calls, the links and the call manifest (every
-function's dispatch key, link, payload sizes, latency and slots).
+Use ``ScheduledKernel.export_to_emulator()`` in Python or
+``Scheduled::export_emulator()`` in Rust to export the static schedule,
+each event's segment, the segment table, the calls, the links and the
+call manifest. The manifest records each function's dispatch key, link,
+payload sizes, latency and slots. Python returns JSON-ready data and
+Rust returns canonical JSON bytes.
 
 ``cudaq_pulse.classical.emulation.emulate`` runs the program shot by shot in
 virtual time without physics. Outcomes come from a source you give; each

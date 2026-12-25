@@ -18,6 +18,7 @@
     cqp_export_controller_v1;
     cqp_export_controller_v1_with_role;
     cqp_export_controller_v2;
+    cqp_export_emulator;
     cqp_gpu_runtime_free;
     cqp_gpu_runtime_load;
     cqp_last_error;

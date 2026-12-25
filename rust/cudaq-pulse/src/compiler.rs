@@ -278,14 +278,13 @@ impl Scheduled {
     }
 
     /// Write the timed events, segments, and call manifest for a controller emulator.
-    /// Accepts the same controller partitions and operations as `export_v1`.
+    #[doc = include_str!("python_links/Scheduled/export_emulator.md")]
     pub fn export_emulator(
         &self,
         options: &crate::export::ExportOptions<'_>,
         controller: Option<usize>,
     ) -> Result<Vec<u8>, Error> {
-        self.module
-            .export_emulator_with_schedule(options, self.schedule.policy, controller)
+        self.module.export_emulator(options, controller)
     }
 
     /// Write /1 with the symbolic provenance of this specialization.

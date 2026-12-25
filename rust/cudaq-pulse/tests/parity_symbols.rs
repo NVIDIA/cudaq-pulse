@@ -60,6 +60,7 @@ pub use cudaq_pulse::wire::dispatch_key as Symbol51;
 fn parity_value_symbols() {
     let _ = cudaq_pulse::ErrorKind::Compilation;
     let _ = cudaq_pulse::ErrorKind::InvalidValue;
+    let _ = cudaq_pulse::Scheduled::export_emulator;
     let _ = cudaq_pulse::Scheduled::export_v2;
     let _: fn(_, _, _, i64, _) -> _ = cudaq_pulse::builder::KernelBuilder::acquire;
     let _ = cudaq_pulse::builder::KernelBuilder::call;

@@ -9,7 +9,6 @@ use serde::Deserialize;
 
 use crate::{Module, Schedule, Target};
 
-pub(crate) mod emulator;
 mod expression;
 pub(crate) mod metadata;
 mod waveform;

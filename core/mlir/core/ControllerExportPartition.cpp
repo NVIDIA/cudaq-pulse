@@ -43,7 +43,8 @@ std::optional<int64_t> integer(const Value &item, std::string_view key) {
 int64_t indexOf(const Value &value) { return std::get<int64_t>(value.data); }
 
 bool onLine(std::string_view kind) {
-  return kind == "drive" || kind == "readout" || kind == "wait";
+  return kind == "drive" || kind == "readout" || kind == "probe" ||
+         kind == "wait";
 }
 
 /// The reference writer rounds every upper time field up and lower bounds
@@ -339,6 +340,39 @@ void selectFlatController(mlir::ModuleOp module, Value &program,
   else
     selector = 0;
   ControllerClock(controllers[selector]).apply(program);
+}
+
+Value emulatorArtifact(Value program) {
+  Value::Array events;
+  const auto &segments = array(program, "segments");
+  for (const auto &source : array(program, "events")) {
+    auto kind = text(source, "kind");
+    if (!onLine(kind) && kind != "submit" && kind != "answer")
+      continue;
+    int64_t segment = integer(source, "segment").value_or(0);
+    if (segment < 0 || static_cast<uint64_t>(segment) >= segments.size())
+      throw InvalidValue("emulator event refers to an unknown timing segment");
+    Value event = Value::Object{
+        {"kind", *source.find("kind")},
+        {"line", *source.find("line")},
+        {"link", source.find("link") ? *source.find("link") : Value{}},
+        {"qudit", *source.find("qudit")},
+        {"start_cycles", *source.find("start_cycles")},
+        {"duration_cycles", *source.find("duration_cycles")},
+        {"segment", Value(segment)},
+        {"segment_start_cycles", *segments[segment].find("start_cycles")}};
+    if (auto *qudits = source.find("qudits"))
+      event.set("qudits", *qudits);
+    events.push_back(std::move(event));
+  }
+  Value artifact = Value::Object{{"format", "cudaq-pulse.emulation/1"},
+                                 {"events", std::move(events)}};
+  for (const char *key :
+       {"clock_ghz", "program_clock_ghz", "reference_clock_ghz", "controller",
+        "links", "segments", "calls", "manifest"})
+    if (auto *field = program.find(key))
+      artifact.set(key, std::move(*field));
+  return artifact;
 }
 
 } // namespace cudaq_pulse::controller_export
