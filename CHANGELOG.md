@@ -2529,6 +2529,10 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   once, and the buffer for the changes to each link's request order is
   reused from round to round instead of made anew. Schedules are
   unchanged.
+- **Example 18 checks what flattening the schedules changes.** The first
+  layer starts at zero on every data line with per-kernel schedules and
+  at distinct times when flattened. The makespan, ancilla readout window
+  and XY4 pulse starts stay the same (#1276).
 - **Example 30 asserts the differences between its control systems.** A
   reset with 400 ns of feedback is 300 ns longer than one with 100 ns and
   leaves less population in 0, a controller per feedline gives the row of
