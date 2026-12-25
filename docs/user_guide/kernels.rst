@@ -971,6 +971,11 @@ Besides the control flow above, a kernel body may use:
   them the kernel passes. ``append``, ``insert``, ``extend``, ``pop``,
   ``remove`` and ``del xs[i]`` work on lists of lines.
 
+.. lang-only:: rust
+
+   Use ``kernel.check(n > 0, "msg")?`` to check a host value during
+   recording. The error carries the source location of the check.
+
 A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and

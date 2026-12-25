@@ -82,6 +82,13 @@ pub enum BuildError {
     ValueOverflow,
     UnfinishedRegion,
     Aborted,
+    /// A check of a host value failed while recording a kernel.
+    AssertionFailed {
+        /// Detail supplied by the kernel, possibly empty.
+        message: String,
+        /// Source location of the check.
+        location: &'static SourceLocation<'static>,
+    },
     Encoding(packed::RecordError),
     Units(UnitError),
     Native(crate::Error),
@@ -100,6 +107,12 @@ impl fmt::Display for BuildError {
             Self::ValueOverflow => f.write_str("a packed value exceeds the native word size"),
             Self::UnfinishedRegion => f.write_str("the packed program has an unfinished region"),
             Self::Aborted => f.write_str("the kernel builder stopped after an incomplete record"),
+            Self::AssertionFailed { message, .. } if message.is_empty() => {
+                f.write_str("assertion failed in kernel")
+            }
+            Self::AssertionFailed { message, .. } => {
+                write!(f, "assertion failed in kernel: {message}")
+            }
             Self::Encoding(error) => write!(f, "cannot encode a packed record ({error:?})"),
             Self::Units(error) => fmt::Display::fmt(error, f),
             Self::Native(error) => fmt::Display::fmt(error, f),
@@ -108,6 +121,17 @@ impl fmt::Display for BuildError {
 }
 
 impl std::error::Error for BuildError {}
+
+impl BuildError {
+    /// Return the stable diagnostic code, when one was assigned.
+    pub fn error_code(&self) -> Option<crate::ErrorCode> {
+        match self {
+            Self::AssertionFailed { .. } => Some(crate::ErrorCode::KernelRaised),
+            Self::Native(error) => error.error_code(),
+            _ => None,
+        }
+    }
+}
 
 impl From<UnitError> for BuildError {
     fn from(error: UnitError) -> Self {
@@ -418,6 +442,22 @@ impl<'a> KernelBuilder<'a> {
 
     pub fn op_count(&self) -> usize {
         self.op_count
+    }
+
+    /// Assert a build-time condition while recording a kernel.
+    ///
+    /// Use an empty message for a bare assertion. Runtime conditions are
+    /// recorded with [`Self::if_cond`].
+    #[track_caller]
+    pub fn check(&self, condition: bool, message: impl Into<String>) -> BuildResult<()> {
+        self.ready()?;
+        if condition {
+            return Ok(());
+        }
+        Err(BuildError::AssertionFailed {
+            message: message.into(),
+            location: SourceLocation::caller(),
+        })
     }
 
     pub fn words(&self) -> BuildResult<&[i64]> {

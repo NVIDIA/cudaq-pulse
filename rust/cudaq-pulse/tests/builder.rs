@@ -14,6 +14,37 @@ use cudaq_pulse::{
 };
 use serde_json::Value;
 
+#[test]
+fn recording_assertions_match_python_diagnostics() -> BuildResult<()> {
+    let builder = KernelBuilder::new(2.0)?;
+    let line = line!() + 1;
+    let error = builder.check(false, "boom").unwrap_err();
+    assert_eq!(error.to_string(), "assertion failed in kernel: boom");
+    assert_eq!(
+        error.error_code(),
+        Some(cudaq_pulse::ErrorCode::KernelRaised)
+    );
+    let BuildError::AssertionFailed { location, .. } = error else {
+        panic!("expected a recording assertion");
+    };
+    assert_eq!(location.file(), file!());
+    assert_eq!(location.line(), line);
+    assert_eq!(
+        builder.check(false, "").unwrap_err().to_string(),
+        "assertion failed in kernel"
+    );
+    assert_eq!(
+        builder
+            .check(false, format!("{} rounds, need 2", 0))
+            .unwrap_err()
+            .to_string(),
+        "assertion failed in kernel: 0 rounds, need 2"
+    );
+    builder.check(true, "")?;
+    assert!(builder.words()?.is_empty());
+    Ok(())
+}
+
 fn report_opcodes(case: &str, mut words: &[i64]) {
     use cudaq_pulse_sys::packed_schema::{
         EXTENDED_PAYLOAD, OPCODE_MASK, PAYLOAD_LEN_MASK, PAYLOAD_LEN_SHIFT,
