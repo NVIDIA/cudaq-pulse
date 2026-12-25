@@ -15,17 +15,17 @@ from cudaq_pulse.ops import drive, get_drive_line, get_readout_line, readout, sq
 
 
 @pulse.kernel
-def x(amplitude: float, q: Qudit):
+def square_x(amplitude: float, q: Qudit):
     drive(get_drive_line(q), square(40, amplitude))
 
 
 @pulse.kernel
-def mz(amplitude: float, q: Qudit):
+def square_mz(amplitude: float, q: Qudit):
     return readout(get_readout_line(q), square(64, amplitude))
 
 
 device = pulse.quantum_system("transmon_surface17").replace(
-    mlir_definitions={"x": x, "mz": mz}
+    mlir_definitions={"x": square_x, "mz": square_mz}
 )
 print(device.mlir_definitions["mz"].splitlines()[-3].strip())
 
@@ -34,28 +34,15 @@ print(device.mlir_definitions["mz"].splitlines()[-3].strip())
 
 
 # %% A shot that reacts to its readout
-DRIVE = "!pulse.drive_line, !pulse.tone"
-READ = "!pulse.readout_line, !pulse.tone"
-NAMES = '["q0.x_amplitude", "q0.readout_amplitude"]'
-SHOT = f"""module attributes {{pulse.param_names = {NAMES}}} {{
-  func.func @shot(%amp: f64, %ro: f64, %q: !pulse.qudit) {{
-    %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> ({DRIVE})
-    %r, %rt = pulse.get_readout_line %q : (!pulse.qudit) -> ({READ})
-    %d1, %t1 = pulse.call @x(%amp, %d, %t)
-        : (f64, {DRIVE}) -> ({DRIVE})
-    %d2, %t2, %r1, %rt1, %m = pulse.call @mz(%ro, %d1, %t1, %r, %rt)
-        : (f64, {DRIVE}, {READ}) -> ({DRIVE}, {READ}, !pulse.measurement)
-    %bit = pulse.is_set %m : !pulse.measurement -> i1
-    %k:2 = scf.if %bit -> ({DRIVE}) {{
-      %z0, %z1 = pulse.call @x(%amp, %d2, %t2)
-          : (f64, {DRIVE}) -> ({DRIVE})
-      scf.yield %z0, %z1 : {DRIVE}
-    }} else {{
-      scf.yield %d2, %t2 : {DRIVE}
-    }}
-    return
-  }}
-}}"""
+x = device.gate("x")
+mz = device.gate("mz")
+
+
+@pulse.kernel
+def shot(q, x_amplitude: float, readout_amplitude: float):
+    x(q, amplitude=x_amplitude)
+    if mz(q, amplitude=readout_amplitude):
+        x(q, amplitude=x_amplitude)
 
 
 # %% When the correction starts
@@ -73,15 +60,11 @@ def control_system(latency):
     )
 
 
-def load(latency):
-    return pulse.load(
-        SHOT,
-        entry="shot",
-        qudits=[device.qudits[0]],
-        control_system=control_system(latency),
-        schedule="asap",
-        values={"q0.x_amplitude": 0.25, "q0.readout_amplitude": 0.1},
+def run(latency):
+    compiled = pulse.compile(
+        shot, control_system=control_system(latency), schedule="asap"
     )
+    return compiled.lower(device.qudits[0], 0.25, 0.1)
 
 
 def pulses(program):
@@ -90,7 +73,7 @@ def pulses(program):
     return sorted(kept, key=lambda e: e["start_cycles"])
 
 
-for event in pulses(load(37)):
+for event in pulses(run(37)):
     arms = [condition["arm"] for condition in event["conditions"]]
     print(event["kind"], event["start_cycles"], event["duration_cycles"],
           arms)
@@ -102,7 +85,7 @@ for event in pulses(load(37)):
 
 
 for latency in (0, 37, 100):
-    corrections = [e for e in pulses(load(latency)) if e["conditions"]]
+    corrections = [e for e in pulses(run(latency)) if e["conditions"]]
     print(latency, corrections[0]["start_cycles"])
 # 0 104
 # 37 141

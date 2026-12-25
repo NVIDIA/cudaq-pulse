@@ -5,6 +5,9 @@
 Control Electronics API
 =======================
 
+.. meta::
+   :description: API reference for pulse.electronics: compose control hardware from parts and derive the ControlSystem a quantum system compiles against.
+
 ``pulse.electronics`` composes control hardware from parts and derives the
 ``pulse.ControlSystem`` a quantum system compiles against. It is loaded on
 first use: ``import cudaq_pulse`` does not import it.

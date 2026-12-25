@@ -5,10 +5,14 @@
 // pulse-simplify-control-flow (redundant syncs, untimed schedule blocks, and
 // the is_set and scf.for patterns).
 
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/Hashing.h"
+#include "llvm/ADT/STLExtras.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/PatternMatch.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 
 #include "cudaq-pulse/Transforms/Passes.h"
 
@@ -176,9 +180,102 @@ struct InlineUntimedScheduleBlock
   }
 };
 
+/// MLIR's RemoveDuplicateSuccessorInputUses (a region branch op's inputs
+/// that every predecessor gives the same value are one input), which
+/// compares every pair of an op's inputs: a loop that carries a value per
+/// line was compared in time of its lines squared. It makes no change unless
+/// two inputs are duplicates when it starts, so for an op of many results
+/// they are looked for first, each input once by a hash of what it is
+/// given; only an op that has two is handed to MLIR's pattern, which then
+/// rewrites it as before.
+struct DuplicateInputsFirst : public mlir::RewritePattern {
+  explicit DuplicateInputsFirst(std::unique_ptr<mlir::RewritePattern> inner)
+      : RewritePattern(inner->getRootKind()->getStringRef(),
+                       inner->getBenefit(), inner->getContext()),
+        inner(std::move(inner)) {
+    setDebugName(this->inner->getDebugName());
+    addDebugLabels(this->inner->getDebugLabels());
+    setHasBoundedRewriteRecursion(this->inner->hasBoundedRewriteRecursion());
+  }
+
+  mlir::LogicalResult
+  matchAndRewrite(mlir::Operation *op,
+                  mlir::PatternRewriter &rewriter) const override {
+    // Few inputs are compared faster pair by pair.
+    if (op->getNumResults() >= kManyResults &&
+        !hasDuplicates(mlir::cast<mlir::RegionBranchOpInterface>(op)))
+      return mlir::failure();
+    return inner->matchAndRewrite(op, rewriter);
+  }
+
+  /// Whether MLIR's pattern changes `branch`: whether two inputs that one
+  /// block or op owns are given the same value by every predecessor (its
+  /// test of a duplicate), the later of which is used.
+  static bool hasDuplicates(mlir::RegionBranchOpInterface branch) {
+    mlir::RegionBranchInverseSuccessorMapping inputsToOperands;
+    branch.getSuccessorInputOperandMapping(inputsToOperands);
+    using Given =
+        llvm::SmallVector<std::pair<mlir::Operation *, mlir::Value>, 2>;
+    auto given = [&](mlir::Value input) {
+      Given pairs;
+      for (mlir::OpOperand *operand : inputsToOperands.find(input)->second)
+        pairs.emplace_back(operand->getOwner(), operand->get());
+      llvm::sort(pairs, [](const auto &a, const auto &b) {
+        return a.first < b.first;
+      });
+      return pairs;
+    };
+    auto owner = [](mlir::Value value) -> void * {
+      if (auto arg = mlir::dyn_cast<mlir::BlockArgument>(value))
+        return arg.getOwner();
+      return value.getDefiningOp();
+    };
+    auto number = [](mlir::Value value) -> unsigned {
+      if (auto result = mlir::dyn_cast<mlir::OpResult>(value))
+        return result.getResultNumber();
+      return mlir::cast<mlir::BlockArgument>(value).getArgNumber();
+    };
+    llvm::DenseMap<size_t, llvm::SmallVector<mlir::Value, 1>> byHash;
+    for (auto &entry : inputsToOperands) {
+      mlir::Value input = entry.first;
+      llvm::hash_code hash = llvm::hash_value(owner(input));
+      for (auto &[from, value] : given(input))
+        hash = llvm::hash_combine(hash, from, value.getAsOpaquePointer());
+      byHash[static_cast<size_t>(hash)].push_back(input);
+    }
+    for (auto &bucket : byHash) {
+      llvm::ArrayRef<mlir::Value> inputs = bucket.second;
+      for (size_t i = 0; i < inputs.size(); ++i)
+        for (size_t j = i + 1; j < inputs.size(); ++j) {
+          mlir::Value a = inputs[i], b = inputs[j];
+          if (owner(a) != owner(b) || given(a) != given(b))
+            continue;
+          // MLIR's pattern replaces the later of two duplicates, if used.
+          mlir::Value later = number(a) < number(b) ? b : a;
+          if (!later.use_empty())
+            return true;
+        }
+    }
+    return false;
+  }
+
+  /// The results of an op from which its inputs are looked over first.
+  static constexpr unsigned kManyResults = 16;
+  std::unique_ptr<mlir::RewritePattern> inner;
+};
+
 } // namespace
 
 namespace pulse {
+void linearRegionBranchPatterns(mlir::RewritePatternSet &patterns,
+                                size_t from) {
+  for (std::unique_ptr<mlir::RewritePattern> &pattern :
+       llvm::drop_begin(patterns.getNativePatterns(), from))
+    if (pattern->getRootKind() && pattern->getDebugName().ends_with(
+                                      "::RemoveDuplicateSuccessorInputUses"))
+      pattern = std::make_unique<DuplicateInputsFirst>(std::move(pattern));
+}
+
 void populateMergeWaitsPatterns(mlir::RewritePatternSet &patterns) {
   patterns.add<MergeAdjacentWaits>(patterns.getContext());
 }
@@ -191,6 +288,8 @@ void populateSimplifyControlFlowPatterns(mlir::RewritePatternSet &patterns) {
   // never. scf.if patterns are left out: they may turn a branch over
   // lines and tones into arith.select.
   pulse::IsSetOp::getCanonicalizationPatterns(patterns, ctx);
+  size_t from = patterns.getNativePatterns().size();
   mlir::scf::ForOp::getCanonicalizationPatterns(patterns, ctx);
+  linearRegionBranchPatterns(patterns, from);
 }
 } // namespace pulse

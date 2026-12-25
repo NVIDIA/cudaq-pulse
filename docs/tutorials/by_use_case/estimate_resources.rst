@@ -5,6 +5,9 @@
 Estimate resources
 ==================
 
+.. meta::
+   :description: Estimate a pulse program's resources before it runs: length, line use, controller limits, a feedback round's stages, error budget and simulation size.
+
 For people who size a program before it runs: what it takes of their
 control electronics, of their qubits' coherence, or of a simulator. Read
 first: :doc:`../schedule_resources`.

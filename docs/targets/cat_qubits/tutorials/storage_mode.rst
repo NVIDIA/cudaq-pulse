@@ -5,6 +5,9 @@
 A Storage Mode and Its Ancilla
 ==============================
 
+.. meta::
+   :description: Simulate a cat qubit's storage mode: drive a coherent state, count photons, model photon loss and the dispersive shift, and read photon-number parity.
+
 A cat qubit lives in a *storage mode*: a microwave resonator with many
 photons in it, read through a transmon ancilla. This tutorial simulates the
 parts of that device that run today, with ``OscillatorModel``: a storage

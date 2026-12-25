@@ -114,6 +114,18 @@ using AnswerCrossing =
     std::tuple<mlir::Operation *, int64_t, int64_t, mlir::Operation *>;
 llvm::SmallVector<AnswerCrossing> loopsAnswersCross(mlir::Operation *function,
                                                     int64_t latency);
+/// Whether a round of the scf.for `op` hands a line, tone or link it
+/// carries on in another place than it took it (PermutedRounds.cpp).
+bool handsLinesOn(mlir::Operation *op);
+/// The rounds after which they are all back in their places; 1 where
+/// each stays, 0 where such a loop is refused (PermutedRounds.cpp).
+int64_t permutedRounds(mlir::scf::ForOp loop);
+/// Whether such a loop is written out whole rather than as runs of `order`
+/// rounds (PermutedRounds.cpp).
+bool writtenWhole(mlir::scf::ForOp loop, int64_t trips, int64_t order);
+/// Whether a schedule block in a loop holds a loop or branch that hands
+/// lines on in other places (PermutedRounds.cpp).
+bool blockHandsLinesOn(mlir::Operation *op, mlir::Operation *top);
 } // namespace pulse
 
 #if PULSE_COUPLED == 0
@@ -1405,16 +1417,73 @@ struct LoopGroups {
   }
 };
 
-/// The waits of calls whose answers `value` is computed from.
-static void conditionWaits(mlir::Value value,
-                           llvm::SmallVectorImpl<mlir::Operation *> &found,
-                           llvm::DenseSet<mlir::Value> &seen) {
-  // As conditionMeasurements follows: the next value last.
+/// The waits of calls whose answers a value is computed from, in the order
+/// a walk of what it is computed from (operands in order, each to its end
+/// before the next) first meets them.
+using WaitsOf =
+    llvm::DenseMap<mlir::Value, llvm::SmallVector<mlir::Operation *, 1>>;
+
+/// The waits of calls whose answers `value` is computed from. `memo` keeps
+/// every value's waits once found, so that the branches of a body, whose
+/// conditions share most of what they are computed from (every line a sync
+/// joins), walk each value once between them rather than once each.
+static llvm::ArrayRef<mlir::Operation *> conditionWaits(mlir::Value value,
+                                                        WaitsOf &memo) {
+  // Each value with whether its operands' waits are found: a value is
+  // finished after them, its waits theirs in operand order, each once.
+  llvm::SmallVector<std::pair<mlir::Value, bool>, 16> todo{{value, false}};
+  while (!todo.empty()) {
+    auto [next, ready] = todo.pop_back_val();
+    if (ready) {
+      llvm::SmallVector<mlir::Operation *, 1> waits;
+      for (mlir::Value operand : next.getDefiningOp()->getOperands())
+        for (mlir::Operation *wait : memo.find(operand)->second)
+          if (!llvm::is_contained(waits, wait))
+            waits.push_back(wait);
+      memo[next] = std::move(waits);
+      continue;
+    }
+    if (memo.contains(next))
+      continue;
+    mlir::Operation *def = next.getDefiningOp();
+    if (!def) {
+      memo[next];
+      continue;
+    }
+    if (mlir::isa<classical::WaitOp>(def)) {
+      memo[next] = {def};
+      continue;
+    }
+    // Marked as found (with no waits yet) until its operands are: what it
+    // is computed from is defined before it, so none of them reaches it.
+    memo[next];
+    todo.push_back({next, true});
+    for (mlir::Value operand : llvm::reverse(def->getOperands()))
+      if (!memo.contains(operand))
+        todo.push_back({operand, false});
+  }
+  return memo.find(value)->second;
+}
+
+/// The waits of calls whose answers `value` is computed from, in the order
+/// conditionWaits gives them, found by a walk of at most `budget` values;
+/// false, with `found` cleared, if the walk would take more. A condition
+/// computed from few values costs no more than its walk.
+static bool
+conditionWaitsWithin(mlir::Value value,
+                     llvm::SmallVectorImpl<mlir::Operation *> &found,
+                     size_t budget) {
+  // The next value last, as conditionMeasurements follows.
   llvm::SmallVector<mlir::Value, 16> todo{value};
+  llvm::DenseSet<mlir::Value> seen;
   while (!todo.empty()) {
     mlir::Value next = todo.pop_back_val();
     if (!seen.insert(next).second)
       continue;
+    if (seen.size() > budget) {
+      found.clear();
+      return false;
+    }
     mlir::Operation *def = next.getDefiningOp();
     if (!def)
       continue;
@@ -1425,6 +1494,7 @@ static void conditionWaits(mlir::Value value,
     for (mlir::Value operand : llvm::reverse(def->getOperands()))
       todo.push_back(operand);
   }
+  return true;
 }
 
 /// Whether `value` is computed from a measurement other than through the
@@ -1704,6 +1774,10 @@ loopGroups(mlir::scf::ForOp loop, const llvm::SmallBitVector &carriesOutcome,
         bits |= callOf.lookup(wait);
     return bits;
   };
+  // The waits each branch condition is computed from (conditionWaits),
+  // once a condition is computed from more than kWalkedAlone values.
+  WaitsOf waitsOf;
+  constexpr size_t kWalkedAlone = 64;
   bool ok = true;
   std::function<void(mlir::Block &, const llvm::SmallBitVector &)> visit =
       [&](mlir::Block &block, const llvm::SmallBitVector &ambient) {
@@ -1775,9 +1849,13 @@ loopGroups(mlir::scf::ForOp loop, const llvm::SmallBitVector &carriesOutcome,
             }
             for (size_t i = mark; i < related.size(); ++i)
               decided |= related[i].second;
+            // A condition computed from many values (a readout's line,
+            // the sync before it, every line it joins) is walked once
+            // between the branches.
             llvm::SmallVector<mlir::Operation *> waits;
-            llvm::DenseSet<mlir::Value> seen;
-            conditionWaits(branch.getCondition(), waits, seen);
+            if (!conditionWaitsWithin(branch.getCondition(), waits,
+                                      kWalkedAlone))
+              waits.assign(conditionWaits(branch.getCondition(), waitsOf));
             for (mlir::Operation *wait : waits) {
               auto [it, inserted] = waitDecides.try_emplace(wait, n);
               it->second |= decided;
@@ -10896,6 +10974,33 @@ private:
       }
   }
 
+  /// Backward, in the steady test of `loop`: the tone it carries to or
+  /// from a change in it whose line a loop around the change does not carry
+  /// (heldAcrossLoops) is needed where each round's change is made
+  /// (heldLate), so it moves with the rounds, as a timed value does, as
+  /// forward (timeHeldTone); in each loop from the change out to the
+  /// outermost such loop. Kept as a tone, a round that left it where it was
+  /// while the rest moved would be taken as steady, and the rounds left out
+  /// would move the changes with the rest.
+  [[gnu::noinline]] void timeHeldTones(mlir::scf::ForOp loop,
+                                       llvm::MutableArrayRef<Carried> kinds) {
+    for (auto &[change, across] : heldAcrossLoops) {
+      if (!loop->isProperAncestor(change) ||
+          !across.first->isAncestor(loop.getOperation()))
+        continue;
+      mlir::Operation *root = rootOf(change->getOperand(0));
+      if (!root)
+        continue;
+      for (auto [at, result] : llvm::enumerate(loop.getResults()))
+        if (at < kinds.size() && kinds[at] == Carried::Tone &&
+            mlir::isa<pulse::ToneType>(result.getType()) &&
+            rootOf(result) == root) {
+          kinds[at] = Carried::Timed;
+          break;
+        }
+    }
+  }
+
   /// After `loop`: a line held at a change in it that the loop does not
   /// carry starts no earlier than the tone the loop hands on is ready, as
   /// after its rounds written out.
@@ -13982,6 +14087,8 @@ private:
     llvm::ArrayRef<mlir::Value> bodyValues = facts.bodyValues;
     bool readsOutside = facts.readsOutside;
     llvm::SmallVector<Carried> kinds(facts.kinds.begin(), facts.kinds.end());
+    if (!heldAcrossLoops.empty()) [[unlikely]]
+      timeHeldTones(loop, kinds);
     llvm::SmallVector<int64_t> carried;
     // The values carried from a measurement (backwardFactsOf).
     llvm::ArrayRef<unsigned> outcomes = facts.outcomes;
@@ -15869,7 +15976,15 @@ static void peelFront(mlir::scf::ForOp loop) {
   for (mlir::Value value : loop.getBody()->getTerminator()->getOperands())
     next.push_back(map.lookupOrDefault(value));
   loop.getInitArgsMutable().assign(next);
-  loop.setLowerBound(indexConstant(builder, loop.getLoc(), lb + step));
+  // The last round peeled, where the bound after it would not fit in 64
+  // bits: the loop goes, as one of no rounds left does.
+  int64_t after;
+  if (__builtin_add_overflow(lb, step, &after)) {
+    loop.replaceAllUsesWith(next);
+    eraseSpent(loop);
+    return;
+  }
+  loop.setLowerBound(indexConstant(builder, loop.getLoc(), after));
   if (pulse::constantTripCount(loop) == 0) {
     loop.replaceAllUsesWith(next);
     eraseSpent(loop);
@@ -16021,6 +16136,35 @@ static void unrollFully(mlir::scf::ForOp loop) {
   }
 }
 
+/// A loop each of whose rounds hands the lines (tones, links) it carries on
+/// in other places than it took them, `a, b = b, a` in a kernel: a round's
+/// ops play on other lines than the round before's. The schedule passes,
+/// and everything that reads a schedule, take a value a loop carries to be
+/// a version of the one it starts from (linearPredecessor): each such loop
+/// of `region` is written as the rounds after which every line is back in
+/// its place (pulse::permutedRounds), run as one round of a loop of that
+/// many fewer rounds, the rounds left over written out after it (unrollBy).
+/// Every line then stays in its place, and the program is the one written.
+/// The loops in a loop are written first: a loop's lines are then where the
+/// rounds of the loops in it leave them.
+[[gnu::cold, gnu::noinline]] static mlir::LogicalResult
+keepLinesInPlace(mlir::Region &region) {
+  llvm::SmallVector<mlir::scf::ForOp> loops;
+  region.walk([&](mlir::scf::ForOp loop) { loops.push_back(loop); });
+  for (mlir::scf::ForOp loop : loops) {
+    int64_t order = pulse::permutedRounds(loop);
+    if (order == 0)
+      return mlir::failure();
+    if (order == 1)
+      continue;
+    if (pulse::writtenWhole(loop, *pulse::constantTripCount(loop), order))
+      unrollFully(loop);
+    else
+      unrollBy(loop, order);
+  }
+  return mlir::success();
+}
+
 /// The loops in which two ops on one physical line move by different
 /// periods per iteration, but none inside another of them. Each op's timing
 /// is affine, but the line's timeline is not one pattern repeated, which
@@ -16159,7 +16303,7 @@ static bool walkPreOrder(mlir::Region &region, Fn &&fn) {
 [[gnu::always_inline]] static inline mlir::FailureOr<
     llvm::SmallVector<pulse::ScheduleBlockOp>>
 placeableBlocks(mlir::Region &region, bool &readsOutcomes, bool mayRead,
-                bool &changesWait) {
+                bool &changesWait, bool &permuted) {
   llvm::SmallVector<pulse::ScheduleBlockOp> blocks;
   changesWait = false;
   // A function's body reads nothing from outside it (readsReadout).
@@ -16180,8 +16324,14 @@ placeableBlocks(mlir::Region &region, bool &readsOutcomes, bool mayRead,
       readsOutcomes = settled = true;
     if (!changesWait && isToneChange(op)) [[unlikely]]
       changesWait = toneChangeMayWait(op);
+    // A loop whose rounds hand its lines on in other places
+    // (keepLinesInPlace).
+    if (!permuted && mlir::isa<mlir::scf::ForOp>(op)) [[unlikely]]
+      permuted = pulse::handsLinesOn(op);
     if (auto block = mlir::dyn_cast<pulse::ScheduleBlockOp>(op)) {
       blocks.push_back(block);
+      if (!permuted)
+        permuted = pulse::blockHandsLinesOn(op, region.getParentOp());
       if (!settled)
         block.getBody().walk([&](mlir::Operation *inner) {
           if (!settled && readsReadout(inner, region, outside))
@@ -18113,10 +18263,20 @@ scheduleRegionOf(mlir::Region &region, mlir::Operation *root,
                  Resources resources, bool isAlap, bool classical,
                  const Timelines &timelines, const pulse::LineGrid &grid,
                  const pulse::Controllers &controllers, bool mayRead) {
-  bool readsOutcomes = true, changesWait = true;
-  auto blocks = placeableBlocks(region, readsOutcomes, mayRead, changesWait);
+  bool readsOutcomes = true, changesWait = true, permuted = false;
+  auto blocks =
+      placeableBlocks(region, readsOutcomes, mayRead, changesWait, permuted);
   if (mlir::failed(blocks))
     return mlir::failure();
+  // Its blocks are copied with the loops written out.
+  if (permuted) [[unlikely]] {
+    if (mlir::failed(keepLinesInPlace(region)))
+      return mlir::failure();
+    blocks =
+        placeableBlocks(region, readsOutcomes, mayRead, changesWait, permuted);
+    if (mlir::failed(blocks))
+      return mlir::failure();
+  }
   for (pulse::ScheduleBlockOp block : *blocks) {
     // A call's wrapper states its definition's shape already.
     if (Calls && block->hasAttr(pulse::kCallProxyAttr)) [[unlikely]]

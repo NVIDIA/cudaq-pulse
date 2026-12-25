@@ -5,6 +5,9 @@
 Compilation Pipeline
 ====================
 
+.. meta::
+   :description: The CUDA-Q Pulse compilation pipeline: Python kernel to MLIR, passes, scheduling in clock cycles, then control electronics or a simulator.
+
 CUDA-Q Pulse compiles ``@pulse.kernel`` functions through a multi-stage pipeline
 that goes from Python source to a scheduled program: every operation with
 its line and its start in clock cycles. From there the program goes one of

@@ -5,6 +5,9 @@
 The cat_chain Quantum System
 ============================
 
+.. meta::
+   :description: cat_chain, a line of cat qubits with buffers, pumps and transmon ancillas: the two-photon exchange, a held cat, parity checks and a control system.
+
 ``cat_chain:N`` is the cat-qubit quantum system that comes with CUDA-Q
 Pulse: a line of N cat qubits, each a storage mode and its buffer joined
 by the two-photon exchange, with a transmon ancilla between neighbours

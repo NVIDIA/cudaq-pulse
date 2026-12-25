@@ -5,6 +5,9 @@
 Getting More out of Your Controller's Instruction Set
 =====================================================
 
+.. meta::
+   :description: Meet controller limits with a small instruction set: feedback latency across controllers, loops, decoder deadlines and waveform memory, checked at compile time.
+
 .. note::
 
    Experimental, as is :doc:`isa_lowering`, which this page builds on.

@@ -39,12 +39,14 @@ llvm_update_compile_flags(CudaqPulseProgramWindow)
 add_mlir_dialect_library(CudaqPulsePulseTransforms
   PulseVerify.cpp
   StatedPeriods.cpp
+  PermutedRounds.cpp
   PulseCallCheck.cpp
   PulseVerifyCoupled.cpp
   PulseProgramLimits.cpp
   Canonicalize.cpp
   VirtualZ.cpp
   Fusion.cpp
+  FuseRounds.cpp
   Rewrite.cpp
   ScheduleAlap.cpp
   ScheduleCalls.cpp

@@ -5,6 +5,9 @@
 Your First Pulse Program
 ========================
 
+.. meta::
+   :description: A first pulse-level quantum program in Python: drive one qudit, simulate its populations, sweep the pulse amplitude for Rabi oscillations, read the schedule.
+
 This tutorial goes from installing CUDA-Q Pulse to a first simulated pulse
 program on one qudit: one pulse, the population of the qudit's levels after
 it, a sweep of the pulse's amplitude, shots, and the schedule the compiler

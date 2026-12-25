@@ -168,6 +168,9 @@ class _MappingBackend(_simulate._CpuBackend):
         self.module = _Mapping(module, target)
         self._given = dt_ns
         self._cycle_ns = 1.0 / float(compiled.quantum_system.clock_ghz)
+        # Each interval may shorten the step for a fast mapped coefficient.
+        # That step is the one the interval integrates at.
+        self.fixed_step = True
 
     def evolve(self, state: Any, entries: list[list[int]], t0: float, t1: float) -> Any:
         with self.lock:

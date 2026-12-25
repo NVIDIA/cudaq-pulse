@@ -5,21 +5,27 @@
 A Flux CZ in the Calibration Database
 =====================================
 
+.. meta::
+   :description: Calibrate a flux-tuned CZ gate on transmons: one calibration-database definition with coupling-line pulses, its phase corrections, and its leakage.
+
 On a chip of flux-tunable transmons, a CZ is not a microwave pulse. Each
 transmon has a flux line, a current that threads its SQUID and moves its
 frequency. A CZ moves two coupled qubits for a short time to where two of
 their states have the same energy, lets those states swap and
 come back, and moves the qubits home. This tutorial writes that gate for one
-pair of ``transmon_surface17`` as one definition of the device's calibration
-database, calls it by name from a shot, sets its phase corrections, and
-reads its error as a CZ from the simulator.
+pair of ``transmon_surface17`` as a kernel, keeps it as one definition of
+the device's calibration database, calls it from a shot, checks it against
+the library's own CZ, sets its phase corrections, and reads its error as a
+CZ from the simulator.
 
 What you'll learn:
 
 - what a flux CZ does on the chip, and which lines it uses;
-- how one definition drives the coupling line of each qudit, with every
-  number of the gate a named value;
-- how a shot calls the gate by name, and what the simulator says of it;
+- how one kernel kept as a definition drives the coupling line of each
+  qudit, with every number of the gate a named value and its lengths
+  ``int`` values;
+- how a shot calls the gate by a name of its own, and what the simulator
+  says of it;
 - how the phase corrections are set, and how the simulation's
   ``gate_error`` gives the gate's error;
 - how ``rebind`` gives the gate new numbers, and new lengths.
@@ -80,151 +86,52 @@ The pair and its interaction point
    :start-after: # [start constants]
    :end-before: # [end constants]
 
-The pair's values are named after it, ``X2__D4.cz.<name>``, as the
-calibration values of other devices are named after their gates' loci.
+The numbers a call of the gate gives are named after the pair,
+``X2__D4.cz.<name>``, as the calibration values of other devices are named
+after their gates' loci.
 
-The gate as one definition
---------------------------
+The gate as a kernel
+--------------------
 
-The gate is Pulse MLIR, one function ``@cz`` of the two qudits and of the
-gate's numbers. It gets the drive line and the coupling line of each qudit,
-and states the start and length of each operation:
+The gate is written as any program is, as a ``@pulse.kernel`` of the two
+qudits (``Qudit`` parameters) and of the gate's numbers. It gets the drive
+line and the coupling line of each qudit:
 
-- on the data qubit's coupling line, a ramp up to ``%amplitude``, a plateau
-  there, two transition sections at ``%transition`` and its negative, a
-  plateau at ``-%amplitude`` and a ramp back to 0, between two buffers;
-- on the auxiliary's coupling line, a ramp up to ``%park``, ``%park`` and
-  then ``-%park`` for the two halves, and a ramp back;
+- on the data qubit's coupling line, a ramp up to ``amplitude``, a plateau
+  there, two transition sections at ``transition`` and its negative, a
+  plateau at ``-amplitude`` and a ramp back to 0, between two buffers;
+- on the auxiliary's coupling line, a ramp up to ``park``, ``park`` and
+  then ``-park`` for the two halves, and a ramp back;
 - both drive lines held for the whole gate, so that no other pulse drives
   the qubits while their frequencies move;
-- after the gate, a turn of each drive tone, ``%phase_aux`` and
-  ``%phase_data``: the single-qubit phases the gate leaves, corrected in the
+- after the gate, a turn of each drive tone, ``phase_aux`` and
+  ``phase_data``: the single-qubit phases the gate leaves, corrected in the
   pulses that follow.
 
-A ramp is ``pulse.tanh_ramp`` over ``%ramp`` cycles, eight of its sigmas,
-and the ramp down is the ramp up less its top (``pulse.sub``). The ramp down
+A ramp is a ``tanh_ramp`` over ``ramp`` cycles, eight of its sigmas, and
+the ramp down is the ramp up less its top (``wf_sub``). The ramp down
 starts at the top, so the second plateau is one cycle shorter than the
 first, and the samples of each pulse add up to zero.
 
-The lengths are ``i64`` values: ``%plateau``, ``%step`` (a transition
-section), ``%ramp`` and ``%buffer``, summed in the definition for the waits
-that span them. The definition is written at plateaus of 51 cycles of the
-program clock, transition sections of 2, ramps of 32 and buffers of 8, and
-a load times it for the lengths a call passes.
-``transmon_surface17_flux_cz()`` gives its text; a quantum system has it
-only when it is given it, so a system without it reads and checks nothing
-more:
+The ``float`` parameters are the gate's values, in flux quanta and
+radians. The lengths are ``int`` parameters: ``plateau``, ``step`` (a
+transition section), ``ramp`` and ``buffer``, in cycles of the program
+clock, summed in the kernel for the waits that span them. Each one's
+default is the length the gate is written at: plateaus of 51 cycles,
+transition sections of 2, ramps of 32 and buffers of 8. A call that leaves
+a length out runs the gate at it, as a Python default; one that passes
+other lengths runs the gate timed for them.
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
    :start-after: # [start cz definition]
    :end-before: # [end cz definition]
 
-.. code-block:: text
-   :class: output
-
-   module attributes {pulse.coupling_lines} {
-     func.func @cz(%amplitude: f64, %transition: f64, %park: f64, %phase_aux: f64,
-         %phase_data: f64, %plateau: i64, %step: i64, %ramp: i64, %buffer: i64,
-         %aux: !pulse.qudit, %data: !pulse.qudit)
-             attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
-       %zero = arith.constant 0.0 : f64
-       %sigmas = arith.constant 8.0 : f64
-       %one = arith.constant 1 : i64
-       %second = arith.subi %plateau, %one : i64
-       %held = arith.addi %plateau, %step : i64
-       %held_second = arith.addi %second, %step : i64
-       %half_ramped = arith.addi %held, %ramp : i64
-       %half = arith.addi %half_ramped, %buffer : i64
-       %twice = arith.addi %half, %half : i64
-       %whole = arith.subi %twice, %one : i64
-       %buffer_time = pulse.duration_from_int %buffer : (i64) -> !pulse.duration
-       %whole_time = pulse.duration_from_int %whole : (i64) -> !pulse.duration
-       %ramp_f = arith.sitofp %ramp : i64 to f64
-       %sigma = arith.divf %ramp_f, %sigmas : f64
-       %da, %ta = pulse.get_drive_line %aux
-           : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-       %dd, %td = pulse.get_drive_line %data
-           : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-       %fa = pulse.get_coupling_line %aux : (!pulse.qudit) -> !pulse.coupling_line
-       %fd = pulse.get_coupling_line %data : (!pulse.qudit) -> !pulse.coupling_line
-       %minus_amplitude = arith.negf %amplitude : f64
-       %minus_transition = arith.negf %transition : f64
-       %minus_park = arith.negf %park : f64
-       %rise = pulse.tanh_ramp %ramp, %amplitude, %sigma : i64, f64, f64 -> !pulse.waveform
-       %top = pulse.square %ramp, %amplitude, %zero : i64, f64, f64 -> !pulse.waveform
-       %fall = pulse.sub %rise, %top : !pulse.waveform
-       %up = pulse.square %plateau, %amplitude, %zero : i64, f64, f64 -> !pulse.waveform
-       %mid_up = pulse.square %step, %transition, %zero : i64, f64, f64 -> !pulse.waveform
-       %mid_down = pulse.square %step, %minus_transition, %zero
-           : i64, f64, f64 -> !pulse.waveform
-       %down = pulse.square %second, %minus_amplitude, %zero
-           : i64, f64, f64 -> !pulse.waveform
-       %park_rise = pulse.tanh_ramp %ramp, %park, %sigma : i64, f64, f64 -> !pulse.waveform
-       %park_top = pulse.square %ramp, %park, %zero : i64, f64, f64 -> !pulse.waveform
-       %park_fall = pulse.sub %park_rise, %park_top : !pulse.waveform
-       %park_up = pulse.square %held, %park, %zero : i64, f64, f64 -> !pulse.waveform
-       %park_down = pulse.square %held_second, %minus_park, %zero : i64, f64, f64 -> !pulse.waveform
-       %fd1 = pulse.wait %fd, %buffer_time
-           <{duration_cycles = 8 : i64, start_cycles = 0 : i64}>
-           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-       %fd2 = pulse.drive_baseband %fd1, %rise
-           <{duration_cycles = 32 : i64, start_cycles = 8 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fd3 = pulse.drive_baseband %fd2, %up
-           <{duration_cycles = 51 : i64, start_cycles = 40 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fd4 = pulse.drive_baseband %fd3, %mid_up
-           <{duration_cycles = 2 : i64, start_cycles = 91 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fd5 = pulse.drive_baseband %fd4, %mid_down
-           <{duration_cycles = 2 : i64, start_cycles = 93 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fd6 = pulse.drive_baseband %fd5, %down
-           <{duration_cycles = 50 : i64, start_cycles = 95 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fd7 = pulse.drive_baseband %fd6, %fall
-           <{duration_cycles = 32 : i64, start_cycles = 145 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fd8 = pulse.wait %fd7, %buffer_time
-           <{duration_cycles = 8 : i64, start_cycles = 177 : i64}>
-           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-       %fa1 = pulse.wait %fa, %buffer_time
-           <{duration_cycles = 8 : i64, start_cycles = 0 : i64}>
-           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-       %fa2 = pulse.drive_baseband %fa1, %park_rise
-           <{duration_cycles = 32 : i64, start_cycles = 8 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fa3 = pulse.drive_baseband %fa2, %park_up
-           <{duration_cycles = 53 : i64, start_cycles = 40 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fa4 = pulse.drive_baseband %fa3, %park_down
-           <{duration_cycles = 52 : i64, start_cycles = 93 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fa5 = pulse.drive_baseband %fa4, %park_fall
-           <{duration_cycles = 32 : i64, start_cycles = 145 : i64}>
-           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-       %fa6 = pulse.wait %fa5, %buffer_time
-           <{duration_cycles = 8 : i64, start_cycles = 177 : i64}>
-           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-       %da1 = pulse.wait %da, %whole_time
-           <{duration_cycles = 185 : i64, start_cycles = 0 : i64}>
-           : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line
-       %dd1 = pulse.wait %dd, %whole_time
-           <{duration_cycles = 185 : i64, start_cycles = 0 : i64}>
-           : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line
-       %ta1 = pulse.shift_phase %ta, %phase_aux
-           <{duration_cycles = 0 : i64, start_cycles = 185 : i64}>
-           : !pulse.tone, f64 -> !pulse.tone
-       %td1 = pulse.shift_phase %td, %phase_data
-           <{duration_cycles = 0 : i64, start_cycles = 185 : i64}>
-           : !pulse.tone, f64 -> !pulse.tone
-       return
-     }
-   }
-
-The quantum system keeps it under its name, and a system file keeps it in
-its ``"calibrations"`` block (:doc:`../../../user_guide/calibrations`):
+``replace(mlir_definitions=...)`` compiles the kernel on the quantum
+system to the gate's definition, Pulse MLIR, which the system keeps under
+the gate's name and a system file keeps in its ``"calibrations"`` block
+(:doc:`../../../user_guide/calibrations`); a system without it reads and
+checks nothing more:
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
@@ -259,10 +166,15 @@ gate picked (below):
 A shot that calls the gate by name
 ----------------------------------
 
-The shot holds no pulse of its own. It fetches the lines of its two qudits
-and calls ``@cz``, which it does not define, so ``pulse.load`` runs the
-system's definition there. The shot names each of the gate's numbers after
-the pair in ``pulse.param_names``, and ``values=`` gives them:
+``system.gate("cz")`` gives the system's gate, which the program binds to
+the name ``cz``. The shot is a kernel that holds no pulse of its own:
+``cz(aux, data, ...)`` runs the system's definition on the two qudits, and
+the call fetches the drive line and the coupling line of each and hands
+them to the gate. The amplitudes and the phase corrections are the shot's ``float``
+arguments, which keep their names; the lengths are numbers the call gives,
+which it names after the pair, ``X2__D4.cz.plateau`` and the others. The
+shot gives them, so that it also runs the library's text definition,
+which states no defaults:
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
@@ -295,6 +207,25 @@ plateaus 51 cycles and the auxiliary's 1-2 transition 1.125 MHz below the
 interaction frequency: the values a calibration of the simulated gate
 picked. The sweeps below vary two of them.
 
+The same gate as the library's
+------------------------------
+
+The library ships this gate written as Pulse MLIR text,
+``transmon_surface17_flux_cz()``. The shot compiled on a system that keeps
+that text under ``cz`` places the same pulses, at the lengths the gate is
+written at and at others, and the simulator ends in the same state:
+
+.. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
+   :language: python
+   :start-after: # [start same as shipped]
+   :end-before: # [end same as shipped]
+
+.. code-block:: text
+   :class: output
+
+   plateau 51: same schedule True, largest difference of the simulated states 0.0e+00
+   plateau 53: same schedule True, largest difference of the simulated states 0.0e+00
+
 What the simulator says
 -----------------------
 
@@ -323,8 +254,8 @@ level; the pulses alone leak 3.9e-5.
 The phase corrections and the gate's error
 ------------------------------------------
 
-The phases each qubit gathers alone are what ``%phase_data`` and
-``%phase_aux`` correct: each drive tone turns by **minus** the phase its
+The phases each qubit gathers alone are what ``phase_data`` and
+``phase_aux`` correct: each drive tone turns by **minus** the phase its
 qubit gathered, so that the gates that follow drive in the qubit's new
 phase. On the chip they are measured with a Ramsey sequence on each qubit
 around the CZ. The simulation of the whole gate then gives its error
@@ -364,8 +295,8 @@ over the gate sets the rest of its error.
 Sweeping the named values
 -------------------------
 
-Each number of the gate is a value of the loaded program, so ``rebind``
-gives a program with another one, without loading or scheduling it again.
+Each amplitude of the gate is a value of the program, so ``rebind``
+gives a program with another one, without compiling or scheduling it again.
 The transition amplitude moves the conditional phase and leaves the
 leakage small:
 
@@ -401,10 +332,11 @@ These two sweeps are the two knobs a calibration of the chip's CZ turns.
 A new length
 ------------
 
-A value that sets a length is put into the program when it is loaded.
-``rebind`` of a plateau's length loads the shot again with it and
-schedules it, and the gate gets longer by twice the change, one for each
-plateau. A new amplitude keeps every operation where it was:
+A value that sets a length is put into the program when it is compiled.
+``rebind`` of a plateau's length, by the name the call gives it, compiles
+the shot again with it and schedules it, and the gate gets longer by twice
+the change, one for each plateau. A new amplitude keeps every operation
+where it was:
 
 .. literalinclude:: ../../../../examples/transmon/transmon_surface17_flux_cz.py
    :language: python
@@ -435,7 +367,7 @@ On a chip with tunable couplers
 On chips whose pairs are joined by a tunable coupler, the CZ is a flux
 pulse on the coupler instead: a line that reaches the pair, not one qudit.
 The same gate name maps to that device's definition, which gets the pair's
-coupling line, ``pulse.get_coupling_line %a, %b``, and drives it at
+coupling line, ``get_coupling_line(a, b)``, and drives it at
 baseband as above; a shot of that device hands the call the pair's line.
 A coupling whose exchange such a line turns on states it with ``control=``
 (:doc:`../../../user_guide/quantum_systems`).
@@ -454,7 +386,7 @@ What this gate does not model
 - **Flux noise.** Away from its sweet spot a qubit dephases faster; the
   simulator dephases it at its T2* wherever it is.
 - **The auxiliary's change of sign.** The coupling line takes one sample
-  per cycle, so the change from ``%park`` to ``-%park`` at the middle of
+  per cycle, so the change from ``park`` to ``-park`` at the middle of
   the gate is a one-sample jump that moves no frequency here; on hardware
   the filtered line passes it through the auxiliary's sweet spot.
 - **The calibrated ``FluxCZ`` of the system is unchanged.** It still holds

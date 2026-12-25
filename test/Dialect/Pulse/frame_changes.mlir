@@ -107,8 +107,9 @@ func.func @one_arm(%m: i1) {
 
 // -----
 
-// In a loop whose iterations do not play its tone, a change is at the start
-// of each iteration, though the tone is free only later.
+// In a loop whose iterations do not play its tone, a phase shift is at the
+// start of each iteration, though the tone is free only later: it does the
+// same whenever it is made.
 
 // CHECK-LABEL: func.func @idle
 func.func @idle() {
@@ -131,6 +132,38 @@ func.func @idle() {
     %t2 = pulse.shift_phase %tone, %ph : !pulse.tone, f64 -> !pulse.tone
     scf.yield %t2, %l1, %v1 : !pulse.tone, !pulse.drive_line, !pulse.tone
   }
+  return
+}
+
+// -----
+
+// A frequency change there is where its tone is free, at one time in every
+// iteration (period 0), as the iterations written out make it: at the start
+// of each, the tone would run detuned from later than written out, and gain
+// another phase by its next drive.
+
+// CHECK-LABEL: func.func @idle_retune
+func.func @idle_retune() {
+  %q = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+  %r = pulse.qudit_alloc {qudit = 1 : i64} : !pulse.qudit
+  %d, %t = pulse.get_drive_line %q : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %e, %u = pulse.get_drive_line %r : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
+  %df = arith.constant 1.000000e+06 : f64
+  %duration = arith.constant 16 : i64
+  %amplitude = arith.constant 1.000000e-01 : f64
+  %wf = pulse.gaussian %duration, %amplitude, %amplitude : i64, f64, f64 -> !pulse.waveform
+  %d1, %t1 = pulse.drive %d, %wf, %t <{duration_cycles = 16 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c4 = arith.constant 4 : index
+  %res:3 = scf.for %i = %c0 to %c4 step %c1 iter_args(%tone = %t1, %l = %e, %v = %u) -> (!pulse.tone, !pulse.drive_line, !pulse.tone) {
+    %l1, %v1 = pulse.drive %l, %wf, %v <{duration_cycles = 16 : i64, period_cycles = array<i64: 16>, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
+    // CHECK: pulse.shift_frequency
+    // CHECK-SAME: <{duration_cycles = 0 : i64, period_cycles = array<i64: 0>, start_cycles = 16 : i64}>
+    %t2 = pulse.shift_frequency %tone, %df : !pulse.tone, f64 -> !pulse.tone
+    scf.yield %t2, %l1, %v1 : !pulse.tone, !pulse.drive_line, !pulse.tone
+  }
+  %d2, %t3 = pulse.drive %d1, %wf, %res#0 <{duration_cycles = 16 : i64, start_cycles = 64 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
   return
 }
 

@@ -5,6 +5,9 @@
 Sizing a Simulation Before It Runs
 ==================================
 
+.. meta::
+   :description: Size a pulse-level simulation before it runs: qudits and levels, state memory, integration steps and measurement branches, on a CPU or an NVIDIA GPU.
+
 Before ``pulse.simulate()`` runs, the compiled program already says how
 large its simulation is: which qudits it holds and how many levels each,
 how much memory its state takes, how many steps it integrates and how many
@@ -341,7 +344,9 @@ program of length ``T`` takes at least ``T / 0.05 ns`` steps where the
 steps are fixed: given a ``dt_ns``, or on a register of at most 4 levels in
 all. On a larger register, without a ``dt_ns``, the CPU backend takes
 longer steps where an error estimate allows them and they cost less (its
-``dt_ns`` says how):
+``dt_ns`` says how). Given an ``accuracy``, a register of at most 4 levels
+in all may also take longer steps on its shaped stretches (its
+``accuracy`` says how); the counts below are then an upper bound:
 
 .. tab-set::
    :sync-group: target

@@ -5,6 +5,9 @@
 User Guide
 ==========
 
+.. meta::
+   :description: The CUDA-Q Pulse user guide: describe your hardware, write pulse kernels, compile and schedule them, lower them to electronics, measure and feed back.
+
 The guide explains each part of CUDA-Q Pulse in depth and is where to look
 something up; start with :doc:`kernels`. It follows the order of the work: describe your hardware,
 write kernels, compile and schedule them, lower them to your electronics,

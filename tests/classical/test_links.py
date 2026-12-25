@@ -85,6 +85,30 @@ def test_unknown_names_and_bad_keys_are_errors():
         ControlSystem(links={-1: DECODER})  # type: ignore[dict-item]
 
 
+@pytest.mark.parametrize(
+    ("link", "message"),
+    [
+        (
+            "estimatr",
+            "no link named 'estimatr' in the control system; did you mean 'estimator'? "
+            "Its links: 'estimator', 'decoder'. Add a link to ControlSystem(links={...}) "
+            "or name one of these.",
+        ),
+        (
+            "xyz",
+            "no link named 'xyz' in the control system (its links: 'estimator', 'decoder'); "
+            "add it to ControlSystem(links={...})",
+        ),
+    ],
+)
+def test_a_misspelled_link_suggests_the_close_name(link, message):
+    machine = ControlSystem(links={"estimator": CONTROLLER, "decoder": DECODER})
+    with pytest.raises(CompilationError) as caught:
+        pulse.compile(_kernel(_function(link)), control_system=machine).lower(Q[0])
+    assert message in str(caught.value)
+    assert caught.value.code == "control_system"
+
+
 def test_names_are_part_of_a_control_systems_identity():
     a = ControlSystem(links={"decoder": DECODER, "controller": CONTROLLER})
     b = ControlSystem(links={"decoder": DECODER, "controller": CONTROLLER})

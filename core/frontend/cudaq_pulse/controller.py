@@ -1179,7 +1179,8 @@ def _walk(
         if lowered.parameters:
             raise InvalidValueError(
                 "the module has float parameters "
-                f"({', '.join(lowered.parameters)}); lower it with their values first"
+                f"({', '.join(lowered.parameters)}); give their values first, as in "
+                "program.bind([0.5]), or lower the kernel with them"
             )
         if lowered._role is not None and lowered._unbound():
             raise InvalidValueError("the module has runtime qudits; lower it with handles first")
@@ -1329,7 +1330,8 @@ def _walk_structured(
     if lowered.parameters:
         raise InvalidValueError(
             "the module has float parameters "
-            f"({', '.join(lowered.parameters)}); lower it with their values first"
+            f"({', '.join(lowered.parameters)}); give their values first, as in "
+            "program.bind([0.5]), or lower the kernel with them"
         )
     if lowered._role is not None and lowered._unbound():
         raise InvalidValueError("the module has runtime qudits; lower it with handles first")
@@ -4710,6 +4712,21 @@ def _flattened(
             weights.append((times, first and not any(item.get("iteration", ())), outer))
 
 
+def _holds_coupling_line(lowered: ScheduledKernel, system: ControlSystem) -> bool:
+    """Whether *lowered* may hold a coupling line, which the walk of its
+    check refuses and its own check then refuses by name: its module holds
+    one, whatever the controllers declare, or a controller of *system*
+    declares one (``coupling_pulses`` reads None of a module with a move
+    line)."""
+    if any(c.coupling_lines for c in system.controllers):
+        return True
+    try:
+        return lowered._module.coupling_pulses() is not None
+    except Exception:
+        # Its own walk raises what this one does.
+        return True
+
+
 def _compile_check(
     lowered: ScheduledKernel, limits: Controller | None, system: ControlSystem | None = None
 ) -> tuple[Sequence[str], bool]:
@@ -4737,6 +4754,16 @@ def _compile_check(
 
         clocks = _clocks.plan(limits, lowered.quantum_system.clock_ghz, machine.reference_clock_ghz)
     slots = lowered._role is not None and lowered._role.slots > 0
+    if (
+        system is not None
+        and slots
+        and not system._plays_everything
+        and not _holds_coupling_line(lowered, system)
+    ):
+        # Which controller plays a line depends on the qudits a call binds:
+        # each call is checked when it binds them (``_call_violations``). A
+        # walk here would play every iteration of every loop for nothing.
+        return [], False
     if system is None and not slots:
         assert limits is not None
         maybe: list[str] = []

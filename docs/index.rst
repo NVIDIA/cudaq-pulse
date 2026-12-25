@@ -2,8 +2,11 @@
    SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    SPDX-License-Identifier: Apache-2.0
 
-CUDA-Q Pulse
-============
+CUDA-Q Pulse: Pulse-Level Quantum Control in Python for NVIDIA CUDA-Q
+=====================================================================
+
+.. meta::
+   :description: CUDA-Q Pulse is pulse-level quantum control in Python for NVIDIA CUDA-Q: write pulse kernels, compile them for your control electronics, and simulate them.
 
 .. image:: _static/cudaq-pulse-banner.svg
    :alt: CUDA-Q Pulse: a Python pulse kernel above a timeline of drive, readout and GPU lanes. As the kernel describes it, a readout result goes to a decoder on a GPU over NVQLink within a latency budget, and the answer conditions the next drive pulse. What Runs Today says which parts of this run.
@@ -25,6 +28,16 @@ compiler schedules the program, checks it against that control system, and
 hands a controller backend a timed program to turn into what your
 sequencers execute. The same compiled program can also be simulated and
 emulated.
+
+CUDA-Q Pulse is released as a community-driven research project, for a
+stable, universal pulse dialect that separates Python front ends from
+quantum control interfaces.
+
+Read the announcement: `Introducing CUDA-Q Pulse
+<https://nvidia.github.io/cuda-quantum/blogs/blog/2026/11/16/introducing-cudaq-pulse/>`__.
+
+If CUDA-Q Pulse is useful to you, a ⭐ on `GitHub
+<https://github.com/NVIDIA/cudaq-pulse>`__ helps others find it.
 
 Start here
 ----------

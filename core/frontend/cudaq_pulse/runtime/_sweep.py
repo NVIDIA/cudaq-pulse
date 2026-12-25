@@ -43,9 +43,22 @@ if TYPE_CHECKING:
 
 __all__ = ["SweepResult"]
 
-# What a swept argument is: one value per member (float), or one list per
-# member (list[float]).
-_FLOAT, _LIST = "float", "list[float]"
+# What a swept argument is: one value per member (float), one list per
+# member (list[float]), or an int parameter (which a sweep does not sweep).
+_FLOAT, _LIST, _INT = "float", "list[float]", "int"
+
+
+def _is_int_annotation(annotation: Any, scope: dict[str, Any]) -> bool:
+    if annotation is int:
+        return True
+    if isinstance(annotation, str):
+        if annotation == "int":
+            return True
+        try:
+            return eval(annotation, scope) is int
+        except Exception:
+            return False
+    return False
 
 
 def _kinds(program: Any, count: int) -> tuple[list[str | None], list[str]]:
@@ -69,16 +82,24 @@ def _kinds(program: Any, count: int) -> tuple[list[str | None], list[str]]:
         return [None] * count, [""] * count
     kinds_by_index = getattr(kernel, "_kinds", {})
     names_all = getattr(kernel, "_names", ())
+    annotations = getattr(fn, "__annotations__", {})
+    scope = getattr(fn, "__globals__", {})
     code = fn.__code__
     positional = code.co_argcount
     kinds: list[str | None] = []
     names: list[str] = []
     for i in range(count):
         kind = kinds_by_index.get(i) if i < positional else None
-        kinds.append(
-            _FLOAT if kind == _kernel._FLOAT else _LIST if kind == _kernel._VECTOR else None
-        )
-        names.append(names_all[i] if i < len(names_all) else f"argument {i}")
+        name = names_all[i] if i < len(names_all) else f"argument {i}"
+        if kind == _kernel._FLOAT:
+            kinds.append(_FLOAT)
+        elif kind == _kernel._VECTOR:
+            kinds.append(_LIST)
+        elif i < positional and _is_int_annotation(annotations.get(name), scope):
+            kinds.append(_INT)
+        else:
+            kinds.append(None)
+        names.append(name)
     return kinds, names
 
 
@@ -87,6 +108,15 @@ def _swept_array(value: Any, kind: str | None, name: str) -> npt.NDArray[np.floa
     where it is one value."""
     if kind is None:
         return None
+    if kind == _INT:
+        if isinstance(value, np.ndarray) and value.ndim == 0:
+            # An array of no dimensions is one value, left to the kernel.
+            return None
+        raise InvalidTypeError(
+            f"{name!r} is an int parameter, which a sweep does not sweep; got {_shown(value)}. "
+            "Sweep a float parameter instead (e.g. duration_ns: float, then "
+            "wait(line, duration_ns * pulse.ns)), or call simulate once per value"
+        )
     if kind == _FLOAT and isinstance(value, np.ndarray) and value.ndim == 0:
         # An array of no dimensions is one value, whatever its class.
         return None
@@ -163,6 +193,19 @@ def swept(program: Any, args: tuple[Any, ...]) -> _Sweep | None:
         if isinstance(value, (list, tuple, np.ndarray)):
             array = _swept_array(value, kinds[i], names[i])
             if array is not None:
+                finite = np.isfinite(array)
+                if not finite.all():
+                    index = tuple(
+                        int(axis) for axis in np.unravel_index(finite.argmin(), array.shape)
+                    )
+                    bad = float(array[index])
+                    member = index if kinds[i] == _FLOAT else index[:-1]
+                    kernel = getattr(program, "kernel", program)
+                    name = getattr(kernel, "__name__", "simulate")
+                    raise InvalidValueError(
+                        f"{name}(): the sweep of {names[i]!r} holds {bad!r} at index {member}; "
+                        "a float argument must be a finite number"
+                    )
                 arrays[i] = array
     if not arrays:
         return None
@@ -351,7 +394,14 @@ class SweepResult:
         if name.startswith("_"):
             raise AttributeError(name)
         members = self._members.reshape(-1)
-        first = getattr(members[0], name)
+        try:
+            first = getattr(members[0], name)
+        except AttributeError as error:
+            if error.obj is not members[0] or error.name != name:
+                raise
+            raise AttributeError(
+                f"{type(self).__name__!r} object has no attribute {name!r}", name=name, obj=self
+            ) from None
         if callable(first):
 
             def each(*args: Any, **kwargs: Any) -> Any:
@@ -392,9 +442,13 @@ def simulated(program: Any, sweep: _Sweep, **options: Any) -> SweepResult:
     """``simulate(program, *args, **options)`` of a call whose arguments
     sweep: every member's result, simulated together where ``simulate``
     can (``simulate._simulate_members``), else one by one."""
+    from ._state import _SharedStart
     from .simulate import _ORIGIN_OPTIONS, _Members, _Origin, _simulate_lowered, _UnbatchedError
 
     lowered = lowered_members(program, sweep)
+    # The start every member takes, checked once for all of them.
+    if options["initial_state"] is not None:
+        options = {**options, "initial_state": _SharedStart(options["initial_state"])}
     members = _Members(options["initial_state"], lowered)
     together = {**options, "initial_state": members}
     try:

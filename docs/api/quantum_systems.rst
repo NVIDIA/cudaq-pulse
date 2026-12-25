@@ -5,6 +5,9 @@
 Quantum system API
 ==================
 
+.. meta::
+   :description: API reference for quantum systems: pulse.quantum_system, the shipped systems such as transmon_surface17, registering your own, and drift models.
+
 .. autofunction:: cudaq_pulse.quantum_system
 
 .. autoclass:: cudaq_pulse.QuantumSystem

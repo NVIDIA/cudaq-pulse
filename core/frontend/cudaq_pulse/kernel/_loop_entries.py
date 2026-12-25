@@ -81,7 +81,7 @@ def _body(prog: bc.DecodedCode, for_idx: int, exit_idx: int) -> tuple[tuple[str,
     ops = list(map(_OP, body))
     stored: set[str] = set()
     if bc.STORE_SUBSCR not in ops:
-        stored.update(compress(map(_ARG, body), map(_STORES, ops)))
+        stored.update(compress(map(_ARG, body), map(_STORES, ops)), bc.targets_in(body))
     found = (tuple(sorted(stored)), bc.FOR_ITER in ops)
     if len(_BODIES) >= _BODIES_LIMIT:
         _BODIES.clear()

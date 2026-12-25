@@ -31,6 +31,7 @@ from . import (
     _LazyTypes,
     _resolve,
     _unsized_names,
+    _whole_answer,
     _wrong_length,
 )
 
@@ -151,6 +152,11 @@ def _pack(
         else:
             if spec.descriptor.startswith("iq:") and len(items) == spec.count:
                 items = [c for point in items for c in _iq_pair(point)]
+            if answering is not None and spec.answer == "i64":
+                items = [
+                    item if item.__class__ is int else _whole_answer(answering, spec, item)
+                    for item in items
+                ]
             out += struct.pack("<" + fmt * len(items), *items)
     return bytes(out)
 

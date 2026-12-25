@@ -5,6 +5,9 @@
 Simulation Dialects
 ===================
 
+.. meta::
+   :description: The qop and cudm MLIR dialects: how a scheduled pulse program is lowered to cuDensityMat calls for simulation on an NVIDIA GPU, level by level.
+
 The ``qop`` and ``cudm`` dialects are the simulation lowering: a scheduled
 program in the ``pulse`` dialect is lowered through ``qop`` to ``cudm`` and
 then to LLVM calls into the cuDensityMat runtime when it is simulated on a

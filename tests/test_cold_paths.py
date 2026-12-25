@@ -815,7 +815,36 @@ _FIRST_COMPILE = {
     # acquired through the tracer's channels (_branch_journal.JournalLines.
     # drop_acquired), which keeps those of lines first fetched in arms for a
     # fetch after the if (kernel/_arm_lines.py).
-    "cudaq_pulse.kernel._emitter": 31_102,
+    # And 15 nodes (31,102 -> 31,117): a name a kept loop's body binds to a
+    # value of a line made before the loop, which the body left as it was
+    # (fetched, never driven), is not carried through the loop
+    # (_stale_names): carried, it was a second value of the line, and the
+    # loops around used the one from before them. The test is one compare
+    # more for such a name only. And 25 nodes (31,117 -> 31,142): where two
+    # names a kept loop's body left hold one value of a line (``p = d``),
+    # the loop carries the line once (kernel/_line_names.py, loaded there):
+    # carried for each name, the line had two values in the loop. The test
+    # is one compare of two lengths a kept loop, after the names.
+    # Less 289 nodes (31,142 -> 30,853; the tracer had 31,128): the loops a
+    # trace is writing out now, read off the call stack for the error of a
+    # trace past its limit, are in kernel/_unrolled_loops.py, loaded there
+    # (721 nodes). Names a kept loop's body rebinds add 446: after a kept
+    # loop, a list its body made holds each line's value after the loop, as
+    # a name does (run by a kept loop whose body changed a list); a body
+    # that changed a list, or is traced again with list places entering on
+    # new channels, has its list places looked at in kernel/_kept_slots.py
+    # (loaded there); a waveform left by the body, a name an arm binds
+    # alone, a choice of too many values and a line both arms fetch are each
+    # an import and a call in the branch that meets them
+    # (kernel/_kept_waveforms.py, _round_joins.py, _settled.py,
+    # _arm_lines.py); a roll undone gives back the rounds its trace counted
+    # as written out; and a loop the default threshold writes out, written
+    # out kept as its rounds differ, is not traced as one body again (one
+    # look per roll at a set that is None until then, and its slot of
+    # _Lines). Plus 8 (30,853 -> 30,861) from main: the count of changes
+    # a kept loop's ifs compare is kept per trace, in the list the emitters
+    # share.
+    "cudaq_pulse.kernel._emitter": 30_861,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if

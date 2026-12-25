@@ -69,6 +69,16 @@ def test_the_function_arguments_are_checked_as_the_name_s_are():
         pulse.systems.transmon_lattice(4, topology="star")
 
 
+@pytest.mark.parametrize(("topology", "hint"), [("loop", ""), ("Ring", "; did you mean 'ring'?")])
+def test_an_unknown_lattice_topology_names_the_forms_and_a_close_name(topology, hint):
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        pulse.quantum_system(f"transmon_lattice:4:{topology}")
+    assert str(caught.value) == (
+        "quantum system 'transmon_lattice' is a line, a ring or a grid ('transmon_lattice:4', "
+        f"'transmon_lattice:4:ring' or 'transmon_lattice:4:grid'); got {topology!r}{hint}"
+    )
+
+
 def test_systems_loads_on_first_use_and_cats_and_atoms_on_first_call():
     code = (
         "import sys, cudaq_pulse as pulse\n"

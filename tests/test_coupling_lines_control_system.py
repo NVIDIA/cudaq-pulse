@@ -147,6 +147,65 @@ def test_how_fast_the_output_changes_is_checked_in_volts_per_ns():
     _lower(net_zero, _box(CouplingLine(0), max_slew_per_ns=0.01))
 
 
+def _exceeded(kernel, *controllers):
+    """The entries of the refusal of *kernel* on *controllers*: each limit,
+    its line, count, value, bound, unit and first cycle."""
+    with pytest.raises(pulse.controller.ControllerLimitError) as raised:
+        _lower(kernel, *controllers)
+    fields = ("where", "limit", "line", "count", "value", "bound", "unit", "cycle")
+    return [tuple(entry[k] for k in fields) for entry in raised.value.exceeded]
+
+
+def test_exceeded_reads_a_coupling_lines_volts_and_how_fast_they_change():
+    line = CouplingLine(0, amplitude_per_volt=0.52, max_volts=0.5)
+    assert _exceeded(flux, _box(line)) == [
+        ("controllers[0]", "max_volts", 0, 1, 0.596154, 0.5, "V", 0)
+    ]
+    # From idle and into idle: one entry of two.
+    line = CouplingLine(0, amplitude_per_volt=0.5, max_volts_per_ns=0.5)
+    assert _exceeded(flux, _box(line)) == [
+        ("controllers[0]", "max_volts_per_ns", 0, 2, 0.62, 0.5, "V per ns", 0)
+    ]
+    # From the pulse it follows.
+    line = CouplingLine(0, amplitude_per_volt=1.0, max_volts_per_ns=0.3)
+    assert _exceeded(net_zero, _box(line)) == [
+        ("controllers[0]", "max_volts_per_ns", 0, 1, 0.4, 0.3, "V per ns", 40)
+    ]
+
+
+def test_exceeded_reads_a_coupling_lines_timing_and_memory():
+    assert _exceeded(net_zero, _box(CouplingLine(0, min_pulse_cycles=50))) == [
+        ("controllers[0]", "min_pulse_cycles", 0, 2, 40, 50, "cycles", 0)
+    ]
+    assert _exceeded(flux, _box(CouplingLine(0, max_pulse_cycles=50))) == [
+        ("controllers[0]", "max_pulse_cycles", 0, 1, 60, 50, "cycles", 0)
+    ]
+    assert _exceeded(net_zero, _box(CouplingLine(0), min_idle_cycles=50)) == [
+        ("controllers[0]", "min_idle_cycles", 0, 1, 40, 51, "cycles", 40)
+    ]
+    # The line's own idle and timestep, as the line states them.
+    assert _exceeded(net_zero, _box(CouplingLine(0, min_idle_cycles=50))) == [
+        ("controllers[0]", "min_idle_cycles", 0, 1, 40, 51, "cycles", 40)
+    ]
+    assert _exceeded(flux, _box(CouplingLine(0, cycles_per_timestep=7))) == [
+        ("controllers[0]", "cycles_per_timestep", 0, 1, 60, 7, "cycles", 0)
+    ]
+    assert _exceeded(net_zero, _box(CouplingLine(0, cycles_per_timestep=16))) == [
+        ("controllers[0]", "cycles_per_timestep", 0, 2, 40, 16, "cycles", 0)
+    ]
+    assert _exceeded(flux, _box(CouplingLine(0, waveform_memory_samples=50))) == [
+        ("controllers[0]", "waveform_memory_samples", 0, 1, 60, 50, "samples", None)
+    ]
+    # On a control system of several controllers, the one that plays it.
+    first = pulse.Controller(drive_lines=[1])
+    second = pulse.Controller(drive_lines=[0]).with_coupling_lines(
+        [CouplingLine(0, amplitude_per_volt=0.52, max_volts=0.5)]
+    )
+    assert _exceeded(flux, first, second) == [
+        ("controllers[1]", "max_volts", 0, 1, 0.596154, 0.5, "V", 0)
+    ]
+
+
 def test_pulse_lengths_bind_as_on_a_drive_line_unless_the_line_states_its_own():
     assert _refused(flux, _box(CouplingLine(0), min_pulse_cycles=50)) == [
         "line 1 (drive of qudit 1): the drive at 20 lasts 40 cycles; the controller plays none "

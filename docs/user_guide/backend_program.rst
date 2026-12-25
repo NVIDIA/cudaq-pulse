@@ -5,6 +5,9 @@
 The Program a Backend Reads
 ===========================
 
+.. meta::
+   :description: The program a controller backend reads: every key, event and run-time expression of the exported scheduled pulse program, for backend authors.
+
 This page covers the program that ``ScheduledKernel.export_to_controller()``
 gives a controller backend: every key, event and run-time expression of its
 two formats. It is for people who write the software that turns that
@@ -285,9 +288,19 @@ plays on another line earlier, where its previous drive or readout ends. A frequ
 after it so runs shifted through the wait, and the drives after it have
 the phase gained. The next drive or readout on
 its tone takes it in its ``frequency_hz`` and ``phase_rad``; in a loop, the
-next iteration's do. In a loop whose iterations do not play its tone, a
-change is at the start of each iteration, or, where it depends on
-readouts, once they complete. A change written after a wait whose length
+next iteration's do. A change in a kept loop has the place it has in the
+loop written out: where its tone and line are free or its readouts
+complete, at one time in every iteration where the loop plays nothing on
+its tone or line (``period_cycles`` 0 for that loop). So a tone whose
+frequency such a loop shifts gains the same phase by its next drive or
+readout, the loop kept or written out. In a program that changes no
+frequency and sets no phase, a phase shift in a loop whose iterations do
+not play its tone is at the start of each iteration instead, or, where it
+depends on readouts, once they complete: it does the same whenever it is
+made. So is a change whose line the loop moves without a pulse on its tone
+(a sync, or a branch that waits on it), one in a loop whose iterations
+each open a segment, and one held back to space an update bus. A
+change written after a wait whose length
 is an answer, or after an answer waited for as long as it takes, is no
 earlier than the segment that point opens starts, however early its tone
 and its line are free: the controller reaches it only then. So the time

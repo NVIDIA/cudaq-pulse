@@ -5,6 +5,9 @@
 Glossary
 ========
 
+.. meta::
+   :description: Glossary of CUDA-Q Pulse terms: kernels, lines, tones, readouts, control systems, calibrations and the other words the docs use with a precise meaning.
+
 Words that have a specific meaning in CUDA-Q Pulse, and the pages that explain
 them in full.
 

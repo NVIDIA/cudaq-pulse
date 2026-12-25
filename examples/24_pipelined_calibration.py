@@ -293,10 +293,14 @@ if __name__ == "__main__":
         )
 
     print("\n=== Comparison ===")
-    exact = [true_p1(program, true_system, i) for i in range(len(settings))]
+    # Arrays for the float parameters sweep them: one call simulates the whole grid.
+    sweep = pulse.simulate(
+        program, settings[:, 0], settings[:, 1], levels=3, dt_ns=0.25, quantum_system=true_system
+    )
+    exact = np.clip(sweep.level_population(1), 0.0, 1.0)
     amplitude, detuning_hz = settings[int(np.argmax(exact))]
     print(
-        f"  best on the whole grid (simulated exactly): P(1) {max(exact):.4f} at "
+        f"  best on the whole grid (simulated exactly): P(1) {exact.max():.4f} at "
         f"amplitude {amplitude / pi_amplitude:.3f} x nominal, detuning {detuning_hz / 1e6:+.2f} MHz"
     )
     serial, piped = results["serial"], results["pipelined"]

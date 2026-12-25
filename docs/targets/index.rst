@@ -5,6 +5,9 @@
 Targets
 ========
 
+.. meta::
+   :description: The device types CUDA-Q Pulse compiles for and simulates: superconducting transmons, cat qubits and neutral atoms, each with its systems and tutorials.
+
 A *target* is a kind of device CUDA-Q Pulse is built to describe, compile
 for and simulate: its qudits, how they are driven, read and coupled, and
 the model the simulator evolves. The compiler, the scheduler, the control

@@ -498,11 +498,16 @@ def test_link_validation():
         {"bytes_per_ns": math.nan},
         {"slots": 0},
         {"slot_bytes": 24},
-        {"slots": 2.0},
     ):
         with pytest.raises(pulse.InvalidValueError):
             Link(**bad)
-    for bad in ({"fixed_ns": "4"}, {"slots": "64"}, {"slot_bytes": None}, {"feedback_ns": True}):
+    for bad in (
+        {"fixed_ns": "4"},
+        {"slots": "64"},
+        {"slots": 2.0},
+        {"slot_bytes": None},
+        {"feedback_ns": True},
+    ):
         with pytest.raises(pulse.InvalidTypeError):
             Link(**bad)
 
@@ -528,6 +533,22 @@ def test_a_link_equals_and_hashes_by_its_fields_not_its_repr():
     assert Link(fixed_ns=0) == Link() and hash(Link(fixed_ns=0)) == hash(Link())
     assert Link(fixed_ns=4) != Link(fixed_ns=5) and Link(fixed_ns=4) != Link()
     assert {Link(slots=64): 1}[Link()] == 1
+
+
+def test_a_link_needs_whole_slots_of_one_or_more():
+    # The same sentence is true for every refused value: 1.5 is at least 1, what
+    # is wrong with it is that it is not an int.
+    sentence = "Link.slots is how many requests the link holds at once, an int of 1 or more"
+    for slots in (0, -1):
+        with pytest.raises(pulse.InvalidValueError, match=f"{sentence}; got {slots}$"):
+            Link(slots=slots)
+    for slots in (1.5, 2.0, True, "2"):
+        with pytest.raises(
+            pulse.InvalidTypeError, match=f"{sentence}; got {re.escape(repr(slots))}$"
+        ):
+            Link(slots=slots)
+    # A whole slot is still accepted, and 2.0 stays refused as a type error.
+    assert Link(slots=2).slots == 2
 
 
 def test_a_link_with_controllers_names_them_in_its_repr():

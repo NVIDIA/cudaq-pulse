@@ -7,6 +7,9 @@
 Set Up Your Editor
 ==================
 
+.. meta::
+   :description: Set up your editor for CUDA-Q Pulse: completion, hover and Pyright or mypy type checking for the bare-name pulse operations inside @pulse.kernel functions.
+
 Inside a ``@pulse.kernel`` the operations (``drive``, ``gaussian``,
 ``get_drive_line``, ...) are used by bare name, as extensions of the
 language, with only ``import cudaq_pulse as pulse`` at the top of the file.

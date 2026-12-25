@@ -75,8 +75,8 @@ For people who tune up and characterize qubits.
 | [`24_pipelined_calibration.py`](24_pipelined_calibration.py) | Closed-loop calibration whose programs worker processes bind and export from one pickled compile, while the QPU runs the last batch | CPU, simulates |
 | [`25_precompiled_branches.py`](25_precompiled_branches.py) | Every next program of an adaptive experiment compiled ahead in worker processes, looked up by the check's outcome | CPU, simulates |
 | [`26_drift_following.py`](26_drift_following.py) | A background process recompiles on drift, by quantum system fingerprint; programs are swapped in between batches | CPU, simulates |
-| [`transmon/transmon_surface17_flux_cz.py`](transmon/transmon_surface17_flux_cz.py) | A flux CZ of one `transmon_surface17` pair as one calibration definition on both qudits' coupling lines, called by name: its phase corrections, its error as a CZ from the simulation's `gate_error`, and a sweep of its named values with `rebind` | CPU, simulates |
-| [`transmon/transmon_surface17_flux_cz_call.py`](transmon/transmon_surface17_flux_cz_call.py) | A flux CZ kept as a calibration definition, run from a kernel with `call`, against the shot that calls it by hand; values rebound by name | CPU, simulates |
+| [`transmon/transmon_surface17_flux_cz.py`](transmon/transmon_surface17_flux_cz.py) | A flux CZ of one `transmon_surface17` pair written as a kernel on both qudits' coupling lines, kept as a calibration definition and called by name; the same schedule and state as the library's CZ, its phase corrections, its error as a CZ from the simulation's `gate_error`, and a sweep of its named values with `rebind` | CPU, simulates |
+| [`transmon/transmon_surface17_flux_cz_call.py`](transmon/transmon_surface17_flux_cz_call.py) | A flux CZ kernel kept as a calibration definition, called from a shot with `cz = system.gate("cz")`; values rebound by name | CPU |
 
 ## Run feedback and error correction
 
@@ -134,7 +134,7 @@ For people who read or change what the compiler does with a kernel.
 | [`09_compilation_pipeline.py`](09_compilation_pipeline.py) | `pulse.compile`, `lower()` and the compiler stages | CPU |
 | [`10_scheduling_comparison.py`](10_scheduling_comparison.py) | ASAP, ALAP and resource-constrained schedules side by side | CPU |
 | [`18_per_kernel_schedules.py`](18_per_kernel_schedules.py) | Per-kernel ASAP and ALAP policies in a stabilizer cycle | CPU |
-| [`12_error_detection.py`](12_error_detection.py) | `pulse-verify` diagnostics for malformed Pulse MLIR | CPU |
+| [`12_error_detection.py`](12_error_detection.py) | Kernels with mistakes and the errors the compiler gives for them | CPU |
 | [`custom_passes/python_pass.py`](custom_passes/python_pass.py) | A schedule check written in Python | CPU |
 | [`custom_passes/cpp/`](custom_passes/cpp) | An MLIR pass plugin for `cudaq-pulse-opt --load-pass-plugin` | CPU (builds with CMake) |
 

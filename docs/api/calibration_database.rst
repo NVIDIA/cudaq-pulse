@@ -5,6 +5,9 @@
 Calibration database API
 ========================
 
+.. meta::
+   :description: API reference for the calibration database: the Python names, system-file block and attributes that keep and run a device's gates as Pulse MLIR.
+
 This page lists what reads, keeps and runs a device's gates as Pulse MLIR
 definitions: the Python names, the system-file block, the attributes of
 the functions a call runs, and the C++ step every host shares.

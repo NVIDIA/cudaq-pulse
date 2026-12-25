@@ -7,6 +7,9 @@
 Operations and Waveforms
 ========================
 
+.. meta::
+   :description: Every pulse operation a kernel calls: lines, drives, readouts, waits, phase and frequency changes of a tone, and waveforms such as Gaussian and DRAG.
+
 All operations listed here are used as bare names inside ``@pulse.kernel``
 functions. They are intercepted during bytecode tracing and lowered
 to MLIR operations in the Pulse dialect.
