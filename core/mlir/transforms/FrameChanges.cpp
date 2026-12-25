@@ -840,14 +840,21 @@ public:
 
   /// mayTakeFirstRound, for `change` in `round`, looked at on its own.
   bool mayTakeFirstRoundOf(mlir::Operation *change, mlir::scf::ForOp round) {
+    llvm::SmallVector<mlir::scf::ForOp, 2> loops =
+        pulse::enclosingLoops(change);
     // The change is made on a version of its tone's line where the tone
     // traces to one (LinesAtChanges::lineOfTone): of the lines the loops
-    // carry, only those versions. Else any of them.
-    mlir::Operation *acquired = lineTrace(change->getOperand(0));
+    // carry, only those versions. Else any of them. Traced only where the
+    // loops carry more than one line: the trace walks the tone back
+    // through every change and pulse on it.
+    size_t carried = 0;
+    for (mlir::scf::ForOp loop : loops)
+      for (mlir::BlockArgument argument : loop.getRegionIterArgs())
+        carried += isLine(argument);
+    mlir::Operation *acquired =
+        carried > 1 ? lineTrace(change->getOperand(0)) : nullptr;
     std::pair<mlir::Operation *, mlir::Operation *> key{round, acquired};
     if (roundsProbed.try_emplace(key, 0, true).second) {
-      llvm::SmallVector<mlir::scf::ForOp, 2> loops =
-          pulse::enclosingLoops(change);
       bool alike = true;
       for (size_t level = 0; alike && level < loops.size(); ++level) {
         auto [it, first] =
@@ -3889,11 +3896,11 @@ private:
   }
 
   /// Whether `def`, what gives a change its value, is a constant. The
-  /// constant a kernel's literal is, arith.constant, is told by its name
+  /// constant a kernel's literal is, arith.constant, is told by its class
   /// first: asking for the trait looks through every trait of the op, and
   /// each change asks this several times.
   static bool constantValue(mlir::Operation *def) {
-    return def && (def->getName().getStringRef() == "arith.constant" ||
+    return def && (mlir::isa<mlir::arith::ConstantOp>(def) ||
                    def->hasTrait<mlir::OpTrait::ConstantLike>());
   }
 
