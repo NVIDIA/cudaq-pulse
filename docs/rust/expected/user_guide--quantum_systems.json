@@ -1,0 +1,38 @@
+{
+  "regions": {
+    "change_description": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "embedded": {
+      "abridged": false,
+      "gpu": false,
+      "output": "transmon_surface17 17\ntransmon_lattice:4 4\ncat_chain:2 5\natom_array:4:grid 4"
+    },
+    "gates": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "layout": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "pair": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "retune": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "transition_decay": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "transition_gate": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/quantum_systems.rs"
+}

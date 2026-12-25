@@ -147,6 +147,10 @@ name = "user_guide--operations"
 path = "user_guide/operations.rs"
 
 [[example]]
+name = "user_guide--quantum_systems"
+path = "user_guide/quantum_systems.rs"
+
+[[example]]
 name = "user_guide--scheduling"
 path = "user_guide/scheduling.rs"
 
