@@ -1,0 +1,189 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""The Rust performance ledger covers the live Python case registry."""
+
+import json
+import math
+from dataclasses import replace
+from hashlib import sha256
+from inspect import getclosurevars
+from pathlib import Path
+from runpy import run_path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKER = ROOT / "tools" / "perf-gate-rust.py"
+FIXTURES = ROOT / "rust" / "cudaq-pulse-bench" / "fixtures"
+if not CHECKER.is_file():
+    pytest.skip("the Rust performance ledger check needs the source tree", allow_module_level=True)
+
+
+def test_the_python_performance_cases_have_rust_twin_entries():
+    assert run_path(str(CHECKER))["main"](["--check-twins"]) == 0
+
+
+def test_a_new_python_case_without_a_rust_twin_entry_fails(monkeypatch, capsys):
+    from benchmarks.perf_gate import cases
+
+    extra = replace(cases.CASES[0], name="injected_python_gate_case")
+    monkeypatch.setattr(cases, "CASES", (*cases.CASES, extra))
+
+    assert run_path(str(CHECKER))["main"](["--check-twins"]) == 1
+    assert "missing Rust twin entry for injected_python_gate_case" in capsys.readouterr().err
+
+
+def test_the_rust_lowering_fixtures_match_the_python_performance_gate():
+    from cudaq_pulse._target import canonical_bytes, export
+
+    from benchmarks.perf_gate import cases
+
+    mlir_cases = {"specialize_amplitude", "specialize_length_and_amplitude"}
+    names = {"bind_cached", "bind_new_value", "specialize_wait"} | mlir_cases
+    expected = json.loads((FIXTURES / "lowering.json").read_bytes())
+    assert set(expected) == names
+    assert (FIXTURES / "target.json").read_bytes() == canonical_bytes(export(cases._DEVICE))
+    observed = set()
+    for case in cases.CASES:
+        if case.name not in names:
+            continue
+        row = expected[case.name]
+        assert case.sizes is not None
+        operation = case.setup()
+        result = operation(0)
+        assert case.reps == row["repetitions"]
+        assert case.sizes(result) == row["sizes"]
+        if case.name in mlir_cases:
+            assert row["mlir"] == [result, *(operation(i) for i in range(1, len(row["mlir"])))]
+        observed.add(case.name)
+    assert observed == names
+
+
+def test_the_rust_controller_exports_match_the_python_performance_gate():
+    from cudaq_pulse._target import canonical_bytes, export
+
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    expected = json.loads((FIXTURES / "controller_exports.json").read_bytes())
+    assert set(expected) == {
+        "export_to_controller",
+        "export_to_controller_sampled",
+        "export_to_controller_detuned",
+        "export_to_emulator",
+        "export_to_controller_v2",
+        "export_to_controller_v2_sampled",
+    }
+    compiled = cases._feedback_program(64)
+    machine = compiled.options.machine
+    control = machine._system if machine._system is not None else machine.controller
+    target = export(compiled.quantum_system, control)
+    assert (FIXTURES / "feedback-target.json").read_bytes() == canonical_bytes(target)
+    observed = set()
+    for case in cases.CASES:
+        if case.name not in expected:
+            continue
+        row = expected[case.name]
+        assert case.sizes is not None
+        program = case.setup()(0)
+        assert case.reps == row["repetitions"]
+        assert case.sizes(program) == row["sizes"]
+        if "golden" in row:
+            assert (FIXTURES / row["golden"]).read_bytes() == canonical(program)
+        else:
+            if case.name == "export_to_controller_detuned":
+                phase_step = 0.37 + math.tau * 3.0e-3 * 16 / program["clock_ghz"]
+                for i, event in enumerate(program["events"]):
+                    assert math.remainder(event["phase_rad"] - i * phase_step, math.tau) == (
+                        pytest.approx(0.0, abs=1.0e-10)
+                    )
+                    event["phase_rad"] = 0.0
+            assert sha256(canonical(program)).hexdigest() == row["sha256"]
+        observed.add(case.name)
+    assert observed == set(expected)
+
+
+def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatch):
+    from cudaq_pulse.kernel.packed_ir_builder import PackedIRBuilder
+
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    expected = json.loads((FIXTURES / "compile.json").read_bytes())
+    assert set(expected) == {
+        "first_compile",
+        "compile_bell",
+        "compile_cnot_cr",
+        "compile_qaoa4",
+        "compile_syndrome",
+        "compile_dd_cpmg8",
+        "compile_vqe_hea",
+        "compile_tone_list",
+        "compile_drifting_nest",
+        "compile_surface_d5",
+        "compile_calls_small",
+        "compile_calls_large",
+        "compile_arm_first_fetches",
+        "compile_constant_tone_chains",
+        "compile_kept_requests",
+    }
+    original = PackedIRBuilder.get_buffer
+    packed_sizes: list[int] = []
+
+    def capture(builder):
+        buffer = original(builder)
+        packed_sizes.append(len(buffer) * buffer.itemsize)
+        return buffer
+
+    observed = set()
+    for case in cases.CASES:
+        if case.name not in expected:
+            continue
+        row = expected[case.name]
+        assert case.sizes is not None
+        packed_sizes.clear()
+        with monkeypatch.context() as patch:
+            patch.setattr(PackedIRBuilder, "get_buffer", capture)
+            scheduled = case.setup()(0)
+        assert case.reps == row["repetitions"]
+        if case.name == "first_compile":
+            assert case.warmup == 0
+        assert packed_sizes == [row["sizes"]["packed_bytes"]]
+        assert case.sizes(scheduled) == {"op_count": row["sizes"]["op_count"]}
+        payload = canonical(scheduled.export_to_controller(version=2))
+        if "export" in row:
+            assert payload == row["export"].encode()
+        else:
+            assert sha256(payload).hexdigest() == row["export_sha256"]
+        observed.add(case.name)
+    assert observed == set(expected)
+
+
+def test_the_rust_bytecode_load_matches_the_python_performance_gate():
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    case = next(case for case in cases.CASES if case.name == "load_bytecode")
+    operation = case.setup()
+    bytecode = getclosurevars(operation).nonlocals["bytecode"]
+    expected = json.loads((FIXTURES / "loading.json").read_bytes())
+    assert (FIXTURES / "load_bytecode.mlirbc").read_bytes() == bytecode
+    program = operation(0)
+    assert case.reps == expected["repetitions"]
+    assert len(bytecode) == expected["input_bytes"]
+    assert program.metrics.op_count == expected["op_count"]
+    assert canonical(program.export_to_controller(version=2)) == expected["export"].encode()
+
+
+def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
+    from benchmarks.perf_gate import cases
+
+    case = next(case for case in cases.CASES if case.name == "simulate_setup")
+    result = case.setup()(0)
+    expected = json.loads((FIXTURES / "simulation.json").read_bytes())
+    assert case.reps == expected["repetitions"]
+    assert result.times_ns == tuple(expected["times_ns"])
+    actual = [complex(value) for value in result.density_matrix.flat]
+    assert actual == pytest.approx(
+        [complex(*value) for value in expected["density_matrix"]], abs=1e-10, rel=0
+    )

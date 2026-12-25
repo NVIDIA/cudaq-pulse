@@ -20,6 +20,7 @@ repos:
             | tests/parity/controller_v1/[^/]+\.json$
             | tests/parity/controller_v1_abi\.json$
             | (docs|examples)/rust/targets/[^/]+\.json$
+            | rust/cudaq-pulse-bench/fixtures/[^/]+\.json$
             | tests/parity/targets/[^/]+\.json$
             | tests/parity/systems/[^/]+\.(system|target)\.json$
           )

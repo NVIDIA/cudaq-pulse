@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use cudaq_pulse_bench::{
+    Case, CompilationCase, ControllerExportCase, Prepared, PreparedBytecodeLoad,
+    PreparedCompilation, PreparedControllerExport, PreparedSimulation, PreparedSpecialization,
+    SpecializationCase,
+};
+use divan::{Bencher, counter::ItemsCount};
+
+fn main() {
+    divan::main();
+}
+
+#[divan::bench(args = [Case::BindCached, Case::BindNewValue, Case::SpecializeWait], sample_size = 1)]
+fn lower(bencher: Bencher, case: Case) {
+    bencher
+        .counter(ItemsCount::new(case.repetitions()))
+        .with_inputs(|| Prepared::new(case))
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(
+    args = [
+        ControllerExportCase::Flat,
+        ControllerExportCase::FlatSampled,
+        ControllerExportCase::Detuned,
+        ControllerExportCase::Emulator,
+        ControllerExportCase::Structured,
+        ControllerExportCase::Sampled,
+    ],
+    sample_size = 1
+)]
+fn controller_export(bencher: Bencher, case: ControllerExportCase) {
+    bencher
+        .counter(ItemsCount::new(case.repetitions()))
+        .with_inputs(|| PreparedControllerExport::new(case))
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(args = [SpecializationCase::Amplitude, SpecializationCase::LengthAndAmplitude], sample_size = 1)]
+fn specialize(bencher: Bencher, case: SpecializationCase) {
+    bencher
+        .counter(ItemsCount::new(case.repetitions()))
+        .with_inputs(|| PreparedSpecialization::new(case))
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(
+    args = [
+        CompilationCase::Bell,
+        CompilationCase::CnotCr,
+        CompilationCase::Qaoa4,
+        CompilationCase::Syndrome,
+        CompilationCase::DdCpmg8,
+        CompilationCase::VqeHea,
+        CompilationCase::ToneList,
+        CompilationCase::DriftingNest,
+        CompilationCase::SurfaceD5,
+        CompilationCase::CallsSmall,
+        CompilationCase::CallsLarge,
+        CompilationCase::ArmFirstFetches,
+        CompilationCase::ConstantToneChains,
+        CompilationCase::KeptRequests,
+    ],
+    sample_size = 1
+)]
+fn compile(bencher: Bencher, case: CompilationCase) {
+    bencher
+        .counter(ItemsCount::new(case.repetitions()))
+        .with_inputs(|| PreparedCompilation::new(case))
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(sample_size = 1)]
+fn load_bytecode(bencher: Bencher) {
+    bencher
+        .counter(ItemsCount::new(PreparedBytecodeLoad::REPETITIONS))
+        .with_inputs(PreparedBytecodeLoad::prepare)
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(sample_size = 1)]
+fn simulate_setup(bencher: Bencher) {
+    bencher
+        .counter(ItemsCount::new(PreparedSimulation::REPETITIONS))
+        .with_inputs(PreparedSimulation::prepare)
+        .bench_local_refs(|prepared| prepared.run());
+}

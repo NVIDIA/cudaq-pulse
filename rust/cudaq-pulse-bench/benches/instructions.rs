@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use cudaq_pulse_bench::{
+    Case, CompilationCase, ControllerExportCase, Prepared, PreparedBytecodeLoad,
+    PreparedCompilation, PreparedControllerExport, PreparedSimulation, PreparedSpecialization,
+    SpecializationCase,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = Prepared::new)]
+#[bench::bind_cached(args = (Case::BindCached,))]
+#[bench::bind_new_value(args = (Case::BindNewValue,))]
+#[bench::specialize_wait(args = (Case::SpecializeWait,))]
+fn lower(prepared: Prepared) -> Prepared {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = lowering; benchmarks = lower);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedControllerExport::new)]
+#[bench::export_to_controller(args = (ControllerExportCase::Flat,))]
+#[bench::export_to_controller_sampled(args = (ControllerExportCase::FlatSampled,))]
+#[bench::export_to_controller_detuned(args = (ControllerExportCase::Detuned,))]
+#[bench::export_to_emulator(args = (ControllerExportCase::Emulator,))]
+#[bench::export_to_controller_v2(args = (ControllerExportCase::Structured,))]
+#[bench::export_to_controller_v2_sampled(args = (ControllerExportCase::Sampled,))]
+fn controller_export(prepared: PreparedControllerExport) -> PreparedControllerExport {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = controller; benchmarks = controller_export);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedSpecialization::new)]
+#[bench::specialize_amplitude(args = (SpecializationCase::Amplitude,))]
+#[bench::specialize_length_and_amplitude(args = (SpecializationCase::LengthAndAmplitude,))]
+fn specialize(prepared: PreparedSpecialization) -> PreparedSpecialization {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = specialization; benchmarks = specialize);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedCompilation::new)]
+#[bench::first_compile(args = (CompilationCase::FirstCompile,))]
+#[bench::compile_bell(args = (CompilationCase::Bell,))]
+#[bench::compile_cnot_cr(args = (CompilationCase::CnotCr,))]
+#[bench::compile_qaoa4(args = (CompilationCase::Qaoa4,))]
+#[bench::compile_syndrome(args = (CompilationCase::Syndrome,))]
+#[bench::compile_dd_cpmg8(args = (CompilationCase::DdCpmg8,))]
+#[bench::compile_vqe_hea(args = (CompilationCase::VqeHea,))]
+#[bench::compile_tone_list(args = (CompilationCase::ToneList,))]
+#[bench::compile_drifting_nest(args = (CompilationCase::DriftingNest,))]
+#[bench::compile_surface_d5(args = (CompilationCase::SurfaceD5,))]
+#[bench::compile_calls_small(args = (CompilationCase::CallsSmall,))]
+#[bench::compile_calls_large(args = (CompilationCase::CallsLarge,))]
+#[bench::compile_arm_first_fetches(args = (CompilationCase::ArmFirstFetches,))]
+#[bench::compile_constant_tone_chains(args = (CompilationCase::ConstantToneChains,))]
+#[bench::compile_kept_requests(args = (CompilationCase::KeptRequests,))]
+fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = compilation; benchmarks = compile);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedBytecodeLoad::prepare)]
+#[bench::load_bytecode(args = ())]
+fn load(prepared: PreparedBytecodeLoad) -> PreparedBytecodeLoad {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = loading; benchmarks = load);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedSimulation::prepare)]
+#[bench::simulate_setup(args = ())]
+fn simulate(prepared: PreparedSimulation) -> PreparedSimulation {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = simulation; benchmarks = simulate);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+main!(
+    config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
+    library_benchmark_groups = lowering, controller, specialization, compilation, loading, simulation
+);
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn main() {
+    eprintln!("Instruction counting uses the Linux x86-64 performance runner.");
+}
