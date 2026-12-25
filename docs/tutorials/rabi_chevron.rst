@@ -6,13 +6,13 @@ A Rabi Chevron: Sweeping Two Values
 ===================================
 
 .. meta::
-   :description: Simulate a Rabi chevron in Python: sweep a drive pulse's amplitude and detuning over a grid and read the excited-state population with one simulate call.
+   :description: Simulate a Rabi chevron by sweeping a drive pulse's amplitude and detuning and reading the excited-state population across the grid.
 
 A Rabi chevron drives a qubit at a range of amplitudes and, for each, at a
 range of detunings from its frequency. On resonance the population turns
 fully over at the π amplitude; off resonance it turns faster but less far,
 and the excited-state population over the two values draws a chevron. This
-tutorial simulates the whole grid with one call of ``pulse.simulate``.
+tutorial simulates the whole grid on the CPU.
 
 Each step is the same for every type of QPU; its code is that QPU's own.
 Pick the QPU here: every step of the page, and every tutorial with the same
@@ -28,8 +28,20 @@ choice, then shows that QPU's code.
       ``transmon_surface17`` with a 32 ns Gaussian pulse.
       :doc:`../targets/transmons/target` describes the target.
 
-      All the code of this tab is also one Python script,
-      :download:`rabi_chevron-transmons.py <scripts/rabi_chevron-transmons.py>`.
+      .. lang-only:: python
+
+         Download the complete :download:`Python example <scripts/rabi_chevron-transmons.py>`.
+
+      .. lang-only:: rust
+
+         Download the :download:`Rust example <../rust/tutorials/rabi_chevron-transmons.rs>`
+         and its :download:`compile target <../rust/targets/transmon_surface17.json>`
+         or run it from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--rabi_chevron-transmons
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -40,8 +52,20 @@ choice, then shows that QPU's code.
       development: :doc:`../targets/cat_qubits/target` says what of it
       runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`rabi_chevron-cat-qubits.py <scripts/rabi_chevron-cat-qubits.py>`.
+      .. lang-only:: python
+
+         Download the complete :download:`Python example <scripts/rabi_chevron-cat-qubits.py>`.
+
+      .. lang-only:: rust
+
+         Download the :download:`Rust example <../rust/tutorials/rabi_chevron-cat-qubits.rs>`
+         and its :download:`compile target <../rust/targets/cat_chain_2.json>`
+         or run it from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--rabi_chevron-cat-qubits
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -51,12 +75,24 @@ choice, then shows that QPU's code.
       The target is in development: :doc:`../targets/neutral_atoms/target`
       says what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`rabi_chevron-neutral-atoms.py <scripts/rabi_chevron-neutral-atoms.py>`.
+      .. lang-only:: python
+
+         Download the complete :download:`Python example <scripts/rabi_chevron-neutral-atoms.py>`.
+
+      .. lang-only:: rust
+
+         Download the :download:`Rust example <../rust/tutorials/rabi_chevron-neutral-atoms.rs>`
+         and its :download:`compile target <../rust/targets/one_atom.json>`
+         or run it from the repository root.
+
+         .. code-block:: bash
+
+            cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+                --example tutorials--rabi_chevron-neutral-atoms
 
 What you'll learn:
 
-- how two arrays from ``np.meshgrid`` sweep two parameters of one kernel;
+- how to sweep two parameters of one compiled kernel;
 - how to read the grid of results, and one member of it;
 - that a member of the sweep is the simulation of its values alone.
 
@@ -66,9 +102,9 @@ page extends, and sweeps one amplitude.
 The kernel
 ----------
 
-The kernel takes the two values as ``float`` parameters: the pulse's
-amplitude, and a frequency change of the drive's tone before the pulse,
-which detunes the drive from the qubit:
+The kernel takes two floating-point parameters. One sets the pulse's
+amplitude and the other changes the drive tone's frequency before the
+pulse, detuning the drive from the qubit.
 
 .. tab-set::
    :sync-group: target
@@ -92,6 +128,9 @@ which detunes the drive from the qubit:
              shift_frequency(drive_line.tone, detuning_hz)
              drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
 
+      .. rust-code:: tutorials/rabi_chevron-transmons.rs
+         :region: kernel
+
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -100,6 +139,13 @@ which detunes the drive from the qubit:
       puts more than 1/e of the population in its level 1, at any
       amplitude. What a π pulse turns over on this target is the transmon
       ancilla, which the model simulates with two levels.
+
+      .. lang-only:: rust
+
+         Set ``modes`` to ``[4]`` to simulate just the ancilla. The CPU
+         simulation uses its two levels. The per-carrier options use
+         physical carrier IDs as indexes, so the ancilla's values go at
+         index four.
 
       ``A01`` has no X calibration to start from, so the π pulse comes
       from its Rabi rate. At amplitude 1 its drive turns it by
@@ -132,6 +178,9 @@ which detunes the drive from the qubit:
              drive_line = get_drive_line(qudit)
              shift_frequency(drive_line.tone, detuning_hz)
              drive(drive_line, square(25 * pulse.ns, amplitude))
+
+      .. rust-code:: tutorials/rabi_chevron-cat-qubits.rs
+         :region: kernel
 
       .. code-block:: text
          :class: output
@@ -197,6 +246,9 @@ which detunes the drive from the qubit:
              shift_frequency(drive_line.tone, detuning_hz)
              drive(drive_line, square(250 * pulse.ns, amplitude))
 
+      .. rust-code:: tutorials/rabi_chevron-neutral-atoms.rs
+         :region: kernel
+
       .. code-block:: text
          :class: output
 
@@ -205,9 +257,18 @@ which detunes the drive from the qubit:
 The grid
 --------
 
-``np.meshgrid`` makes the grid: two arrays of one shape, 17 amplitudes by
-9 detunings, which pair up member for member. Give them to
-``pulse.simulate`` where the kernel takes one amplitude and one detuning:
+The grid has 17 amplitudes and 9 detunings. Each member binds one amplitude
+and one detuning to the same kernel.
+
+.. lang-only:: python
+
+   ``np.meshgrid`` makes two arrays of the same shape. Pass both arrays to
+   ``pulse.simulate``.
+
+.. lang-only:: rust
+
+   Use ``flat_map`` to pair each amplitude with every detuning. Pass the
+   grid shape and the argument rows to ``simulate_sweep``.
 
 .. tab-set::
    :sync-group: target
@@ -227,11 +288,18 @@ The grid
          print(grid)
          print("compilations:", chevron.cache_info().compiled)
 
+      .. rust-code:: tutorials/rabi_chevron-transmons.rs
+         :region: grid
+
       .. code-block:: text
          :class: output
 
          <SweepResult of 153 members, shape (17, 9), qudits (0,), dims (3,)>
          compilations: 1
+
+      .. rust-output::
+
+         members: 153, shape: [17, 9]
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -248,11 +316,18 @@ The grid
          print(grid)
          print("compilations:", chevron.cache_info().compiled)
 
+      .. rust-code:: tutorials/rabi_chevron-cat-qubits.rs
+         :region: grid
+
       .. code-block:: text
          :class: output
 
          <SweepResult of 153 members, shape (17, 9), qudits (4,), dims (2,)>
          compilations: 1
+
+      .. rust-output::
+
+         members: 153, shape: [17, 9]
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -269,21 +344,40 @@ The grid
          print(grid)
          print("compilations:", chevron.cache_info().compiled)
 
+      .. rust-code:: tutorials/rabi_chevron-neutral-atoms.rs
+         :region: grid
+
       .. code-block:: text
          :class: output
 
          <SweepResult of 153 members, shape (17, 9), qudits (0,), dims (2,)>
          compilations: 1
 
-The kernel compiled once; each of the 153 members bound its own two values.
-The members ran together on the CPU, their states stacked, as
-:ref:`simulation-sweeps` describes.
+      .. rust-output::
+
+         members: 153, shape: [17, 9]
+
+The kernel compiles once and each of the 153 members binds its own values.
+
+.. lang-only:: python
+
+   The CPU evolves the stacked states together. See :ref:`simulation-sweeps`.
+
+.. lang-only:: rust
+
+   The CPU evolves each member in turn. The results retain the order of
+   the supplied argument rows.
 
 Reading the grid
 ----------------
 
-Every reader of the result gives an array of the grid's shape: a row per
-amplitude and a column per detuning. Every fourth amplitude:
+The results have a row per amplitude and a column per detuning. The code
+prints every fourth amplitude.
+
+.. lang-only:: rust
+
+   ``level_population`` gives the populations as a flat vector. Group it
+   into rows of nine values to recover the amplitude axis.
 
 .. tab-set::
    :sync-group: target
@@ -297,6 +391,9 @@ amplitude and a column per detuning. Every fourth amplitude:
          print(excited.shape)
          print(excited[::4].round(2))
 
+      .. rust-code:: tutorials/rabi_chevron-transmons.rs
+         :region: populations
+
       .. code-block:: text
          :class: output
 
@@ -307,6 +404,15 @@ amplitude and a column per detuning. Every fourth amplitude:
           [0.09 0.2  0.34 0.47 0.56 0.56 0.49 0.37 0.23]
           [0.08 0.05 0.02 0.02 0.03 0.03 0.03 0.02 0.02]]
 
+      .. rust-output::
+
+         [17, 9]
+         0.02 0.02 0.02 0.02 0.02 0.02 0.02 0.02 0.02
+         0.21 0.30 0.39 0.45 0.48 0.46 0.40 0.31 0.22
+         0.34 0.53 0.73 0.90 0.97 0.95 0.82 0.63 0.43
+         0.09 0.20 0.34 0.47 0.56 0.56 0.49 0.37 0.23
+         0.08 0.05 0.02 0.02 0.03 0.03 0.03 0.02 0.02
+
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -315,6 +421,9 @@ amplitude and a column per detuning. Every fourth amplitude:
          excited = grid.level_population(1)
          print(excited.shape)
          print(excited[::4].round(2))
+
+      .. rust-code:: tutorials/rabi_chevron-cat-qubits.rs
+         :region: populations
 
       .. code-block:: text
          :class: output
@@ -326,6 +435,15 @@ amplitude and a column per detuning. Every fourth amplitude:
           [0.18 0.02 0.06 0.34 0.5  0.34 0.06 0.02 0.18]
           [0.46 0.32 0.11 0.01 0.   0.01 0.11 0.32 0.46]]
 
+      .. rust-output::
+
+         [17, 9]
+         0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+         0.00 0.04 0.19 0.40 0.50 0.40 0.19 0.04 0.00
+         0.03 0.03 0.32 0.77 1.00 0.77 0.32 0.03 0.03
+         0.18 0.02 0.06 0.34 0.50 0.34 0.06 0.02 0.18
+         0.46 0.32 0.11 0.01 0.00 0.01 0.11 0.32 0.46
+
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
@@ -334,6 +452,9 @@ amplitude and a column per detuning. Every fourth amplitude:
          excited = grid.level_population(1)
          print(excited.shape)
          print(excited[::4].round(2))
+
+      .. rust-code:: tutorials/rabi_chevron-neutral-atoms.rs
+         :region: populations
 
       .. code-block:: text
          :class: output
@@ -345,6 +466,15 @@ amplitude and a column per detuning. Every fourth amplitude:
           [0.18 0.04 0.08 0.35 0.5  0.35 0.08 0.04 0.18]
           [0.46 0.32 0.12 0.03 0.02 0.03 0.12 0.32 0.46]]
 
+
+      .. rust-output::
+
+         [17, 9]
+         0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00
+         0.00 0.04 0.19 0.39 0.49 0.39 0.19 0.04 0.00
+         0.03 0.04 0.32 0.77 0.98 0.77 0.32 0.04 0.03
+         0.18 0.04 0.08 0.35 0.50 0.35 0.08 0.04 0.18
+         0.46 0.32 0.12 0.03 0.02 0.03 0.12 0.32 0.46
 
 The middle column is on resonance. Take its π amplitude, and read that row
 across the detunings:
@@ -364,6 +494,9 @@ across the detunings:
              print(f"  {detuning_hz / 1e6:+3.0f} MHz: P(1) {p:.3f}")
          assert np.argmax(excited[best]) == 4
          assert excited[best, 0] < 0.5 and excited[best, -1] < 0.5
+
+      .. rust-code:: tutorials/rabi_chevron-transmons.rs
+         :region: peak
 
       .. code-block:: text
          :class: output
@@ -392,6 +525,9 @@ across the detunings:
          print(two[best].round(3))
          assert np.allclose(two, two[:, ::-1], atol=1e-9)
 
+      .. rust-code:: tutorials/rabi_chevron-transmons.rs
+         :region: symmetry
+
       .. code-block:: text
          :class: output
 
@@ -410,6 +546,9 @@ across the detunings:
          assert on_resonance[best] > 0.9
          assert np.argmax(excited[best]) == 4
          assert excited[best, 0] < 0.5 and excited[best, -1] < 0.5
+
+      .. rust-code:: tutorials/rabi_chevron-cat-qubits.rs
+         :region: peak
 
       .. code-block:: text
          :class: output
@@ -433,6 +572,9 @@ across the detunings:
 
          assert np.allclose(excited, excited[:, ::-1], atol=1e-9)
 
+      .. rust-code:: tutorials/rabi_chevron-cat-qubits.rs
+         :region: symmetry
+
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
 
@@ -446,6 +588,9 @@ across the detunings:
          assert on_resonance[best] > 0.9
          assert np.argmax(excited[best]) == 4
          assert excited[best, 0] < 0.5 and excited[best, -1] < 0.5
+
+      .. rust-code:: tutorials/rabi_chevron-neutral-atoms.rs
+         :region: peak
 
       .. code-block:: text
          :class: output
@@ -470,12 +615,15 @@ across the detunings:
          assert np.allclose(excited, excited[:, ::-1], atol=1e-9)
 
 
+      .. rust-code:: tutorials/rabi_chevron-neutral-atoms.rs
+         :region: symmetry
+
 One member
 ----------
 
-Indexed by a row and a column, the grid gives one member's
-``SimulationResult``: the same simulation ``pulse.simulate`` gives for its
-two values alone.
+Index the grid by a row and a column to read one member's
+``SimulationResult``. The result agrees with simulating those two values
+alone.
 
 .. tab-set::
    :sync-group: target
@@ -492,11 +640,19 @@ two values alone.
          print("the member is the simulation alone:", difference < 1e-12)
          assert difference < 1e-12
 
+      .. rust-code:: tutorials/rabi_chevron-transmons.rs
+         :region: member
+
       .. code-block:: text
          :class: output
 
          <SimulationResult qudits (0,), dims (3,), 0 measurements, 1 branch, no records, 0.0 to 32.0 ns>
          the member is the simulation alone: True
+
+      .. rust-output::
+
+         qudits: [0], levels: [3]
+         the member is the simulation alone: true
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -510,11 +666,19 @@ two values alone.
          print("the member is the simulation alone:", difference < 1e-12)
          assert difference < 1e-12
 
+      .. rust-code:: tutorials/rabi_chevron-cat-qubits.rs
+         :region: member
+
       .. code-block:: text
          :class: output
 
          <SimulationResult qudits (4,), dims (2,), 0 measurements, 1 branch, no records, 0.0 to 25.0 ns>
          the member is the simulation alone: True
+
+      .. rust-output::
+
+         qudits: [4], levels: [2]
+         the member is the simulation alone: true
 
    .. tab-item:: Neutral Atoms
       :sync: neutral-atoms
@@ -528,6 +692,9 @@ two values alone.
          print("the member is the simulation alone:", difference < 1e-12)
          assert difference < 1e-12
 
+      .. rust-code:: tutorials/rabi_chevron-neutral-atoms.rs
+         :region: member
+
       .. code-block:: text
          :class: output
 
@@ -535,12 +702,24 @@ two values alone.
          the member is the simulation alone: True
 
 
+      .. rust-output::
+
+         qudits: [0], levels: [2]
+         the member is the simulation alone: true
+
 The same grid, and a row of it
 ------------------------------
 
-The arrays broadcast as NumPy broadcasts a ufunc's arguments, so a column
-of amplitudes against a row of detunings makes the same grid without
-``np.meshgrid``, and one amplitude against the detunings makes one row:
+.. lang-only:: python
+
+   NumPy broadcasts a column of amplitudes against a row of detunings to
+   make the same grid without ``np.meshgrid``. Pair a single amplitude with
+   the detunings to make one row.
+
+.. lang-only:: rust
+
+   Simulate one row by pairing the selected amplitude with each detuning.
+   The new shape has one axis of length nine.
 
 .. code-block:: python
 
@@ -550,13 +729,28 @@ of amplitudes against a row of detunings makes the same grid without
    assert np.allclose(same.level_population(1), excited, atol=1e-12)
    assert np.allclose(row.level_population(1), excited[best], atol=1e-12)
 
+.. rust-code:: tutorials/rabi_chevron-transmons.rs
+   :region: row
+
 .. code-block:: text
    :class: output
 
    (17, 9) (9,)
 
-Arrays that do not broadcast are refused, with each swept parameter's
-shape:
+.. rust-output::
+
+   [17, 9] [9]
+
+.. lang-only:: python
+
+   When arrays cannot broadcast together, the error reports each swept
+   parameter's shape.
+
+.. lang-only:: rust
+
+   The grid shape specifies how many argument rows the sweep needs.
+   Pairing the axes with ``zip`` supplies only nine rows to the 153-member
+   grid, so the sweep returns an error.
 
 .. code-block:: python
 
@@ -565,10 +759,17 @@ shape:
    except pulse.InvalidValueError as error:
        print(error)
 
+.. rust-code:: tutorials/rabi_chevron-transmons.rs
+   :region: shape_error
+
 .. code-block:: text
    :class: output
 
    the swept arguments do not broadcast together: amplitude (17,), detuning_hz (9,). Arrays broadcast as NumPy's do: give arrays of the same shape, or a grid from np.meshgrid (or a[:, None] against b) to sweep every pair
+
+.. rust-output::
+
+   simulation: sweep shape requires 153 argument rows
 
 Where to go next
 ----------------

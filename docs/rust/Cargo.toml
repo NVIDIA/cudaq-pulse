@@ -95,6 +95,18 @@ name = "tutorials--own_quantum_system"
 path = "tutorials/own_quantum_system.rs"
 
 [[example]]
+name = "tutorials--rabi_chevron-cat-qubits"
+path = "tutorials/rabi_chevron-cat-qubits.rs"
+
+[[example]]
+name = "tutorials--rabi_chevron-neutral-atoms"
+path = "tutorials/rabi_chevron-neutral-atoms.rs"
+
+[[example]]
+name = "tutorials--rabi_chevron-transmons"
+path = "tutorials/rabi_chevron-transmons.rs"
+
+[[example]]
 name = "tutorials--schedule_resources"
 path = "tutorials/schedule_resources.rs"
 
