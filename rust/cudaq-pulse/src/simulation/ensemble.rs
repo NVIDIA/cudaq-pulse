@@ -767,8 +767,11 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             ));
         }
     }
-    if !handlers.is_empty() && matches!(options.backend, SimulationBackend::Gpu(_)) {
-        return Err(invalid("classical host callbacks require CPU simulation"));
+    if matches!(options.backend, SimulationBackend::Gpu(_)) {
+        program.check_gpu_support()?;
+        if !handlers.is_empty() {
+            return Err(invalid("classical host callbacks require CPU simulation"));
+        }
     }
     let assignments = assignment_tables(options.readout_assignments)?;
     let thermal = options.program.thermal_populations;

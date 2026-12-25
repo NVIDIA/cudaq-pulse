@@ -716,6 +716,12 @@ fn atoms(reference: &Atoms) -> Result {
     }
     // [/docs:atom_timing]
 
+    // [docs:atom_gpu_refusal]
+    docs_snippets::region("atom_gpu_refusal"); // docs:hide
+    let error = check.check_gpu_support().unwrap_err();
+    println!("{error}");
+    // [/docs:atom_gpu_refusal]
+
     // [docs:atom_vector]
     docs_snippets::region("atom_vector"); // docs:hide
     println!("{:.2} MB", (16 * 2_u128.pow(20)) as f64 / 1e6);

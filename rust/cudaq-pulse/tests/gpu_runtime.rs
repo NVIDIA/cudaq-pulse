@@ -70,6 +70,51 @@ fn missing_explicit_gpu_runtime_is_a_load_error() {
 }
 
 #[test]
+fn neutral_atom_model_refuses_gpu_without_opening_a_runtime() {
+    use cudaq_pulse::{
+        Argument, CompileOptions, Error, ErrorKind, Kernel, Param, Target, compile,
+        simulation::CpuProgramOptions,
+    };
+
+    let mut document: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/parity/targets/atom_array.json"
+    ))
+    .unwrap();
+    let schedule = |target: &Target| {
+        let kernel = Kernel::new("target_model", target, |builder| {
+            let atom = builder.qudit(0)?;
+            let mut line = builder.drive_line(&atom)?;
+            let amplitude = Param::<f64>::new(0, "amplitude");
+            let pulse = builder.square(2, &amplitude)?;
+            builder.drive(&mut line, pulse)
+        })
+        .unwrap();
+        compile(&kernel, &CompileOptions::default())
+            .unwrap()
+            .lower(&[Argument::Float(0.0)])
+            .unwrap()
+    };
+    let neutral = Target::from_json(document.to_string()).unwrap();
+    let program = schedule(&neutral);
+    let error = program.check_gpu_support().unwrap_err();
+    assert_eq!(error, Error::CpuOnlySimulationModel("NeutralAtomModel"));
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    let cpu = program
+        .propagate_cpu(&CpuProgramOptions {
+            modes: &[0],
+            level_counts: &[2],
+            ..CpuProgramOptions::default()
+        })
+        .unwrap();
+    assert_eq!(cpu.probability(0), Some(1.0));
+
+    document.as_object_mut().unwrap().remove("simulation_model");
+    let generic = Target::from_json(document.to_string()).unwrap();
+    assert!(generic.has_own_carrier());
+    assert!(schedule(&generic).check_gpu_support().is_ok());
+}
+
+#[test]
 fn runtime_abi_and_device_checks_do_not_require_cuda() {
     let fixtures = FixtureDirectory::new();
     let unavailable = fixtures.build_runtime(0);

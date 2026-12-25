@@ -247,6 +247,7 @@ pub struct Scheduled {
     schedule_policy: &'static str,
     clock_ghz: f64,
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
+    cpu_only_model: Option<&'static str>,
 }
 
 impl Scheduled {
@@ -304,12 +305,19 @@ impl Scheduled {
         self.module.propagate_cpu(options)
     }
 
+    /// Check the target's model before opening a GPU runtime.
+    pub fn check_gpu_support(&self) -> Result<(), Error> {
+        self.cpu_only_model
+            .map_or(Ok(()), |model| Err(Error::CpuOnlySimulationModel(model)))
+    }
+
     /// Evolve the density through one interval using the loaded GPU runtime.
     pub fn propagate_gpu(
         &self,
         runtime: &crate::gpu::GpuRuntime,
         options: &crate::simulation::CpuProgramOptions<'_>,
     ) -> Result<crate::simulation::DensityResult, Error> {
+        self.check_gpu_support()?;
         self.module.propagate_gpu(runtime, options)
     }
 
@@ -469,6 +477,7 @@ pub fn load(
         schedule_policy: policy.as_str(),
         clock_ghz: target.clock_ghz(),
         detectors: target.single_controller_detectors().map(Arc::new),
+        cpu_only_model: target.cpu_only_model(),
     })
 }
 
@@ -502,6 +511,7 @@ pub struct CompiledKernel {
     schedule: ScheduleOptions<'static>,
     clock_ghz: f64,
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
+    cpu_only_model: Option<&'static str>,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
     runtime_qudits: Option<RuntimeQudits>,
@@ -634,6 +644,7 @@ pub fn compile(
         schedule,
         clock_ghz: kernel.target.clock_ghz(),
         detectors: kernel.target.single_controller_detectors().map(Arc::new),
+        cpu_only_model: kernel.target.cpu_only_model(),
         passes,
         parameters: kernel.parameters().to_vec(),
         runtime_qudits,
@@ -723,6 +734,7 @@ impl CompiledKernel {
                 schedule_policy: self.schedule.policy,
                 clock_ghz: self.clock_ghz,
                 detectors: self.detectors.clone(),
+                cpu_only_model: self.cpu_only_model,
             });
         }
 
@@ -786,6 +798,7 @@ impl CompiledKernel {
             schedule_policy: self.schedule.policy,
             clock_ghz: self.clock_ghz,
             detectors: self.detectors.clone(),
+            cpu_only_model: self.cpu_only_model,
         })
     }
 }

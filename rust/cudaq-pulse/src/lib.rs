@@ -122,6 +122,8 @@ pub enum Error {
     InvalidLoadInput(&'static str),
     /// A simulation option is inconsistent with the scheduled program.
     InvalidSimulationInput(String),
+    /// The target model requires CPU simulation.
+    CpuOnlySimulationModel(&'static str),
     /// The target or program cannot be represented in controller format /2.
     InvalidExport(&'static str),
     /// The linked library and the checked-in bindings disagree on the ABI version.
@@ -145,6 +147,7 @@ impl fmt::Display for Error {
             Self::InvalidWireInput(reason) => write!(f, "classical wire input: {reason}"),
             Self::InvalidLoadInput(reason) => write!(f, "load: {reason}"),
             Self::InvalidSimulationInput(reason) => write!(f, "simulation: {reason}"),
+            Self::CpuOnlySimulationModel(model) => write!(f, "{model} simulates on the CPU only"),
             Self::InvalidExport(reason) => write!(f, "controller format /2: {reason}"),
             Self::AbiMismatch { expected, found } => {
                 write!(f, "CUDA-Q Pulse requires C ABI {expected}, found {found}")
@@ -170,6 +173,7 @@ impl Error {
             Self::Native(error) => error.kind(),
             Self::Compilation { .. } => ErrorKind::Compilation,
             Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
+            Self::CpuOnlySimulationModel(_) => ErrorKind::Unsupported,
             Self::InteriorNul { .. }
             | Self::InvalidWireInput(_)
             | Self::InvalidLoadInput(_)

@@ -960,6 +960,10 @@ has no GPU. From sizes alone:
 
       The atoms' model runs on the CPU only, and says so:
 
+      .. lang-only:: rust
+
+         Check the model's GPU support before opening a GPU runtime.
+
       .. code-block:: python
 
          try:
@@ -967,17 +971,13 @@ has no GPU. From sizes alone:
          except pulse.UnsupportedError as error:
              print(str(error).split(";")[0])
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/simulation_size.rs
+         :region: atom_gpu_refusal
 
       .. code-block:: text
          :class: output
 
          NeutralAtomModel simulates on the CPU only
-
-      .. lang-only:: rust
-
-         This diagnostic needs model-aware backend selection for neutral
-         atoms in Rust.
 
       Its state would take ``16 * D * D`` bytes all the same: 80 GB holds up to
       16 atoms, ``2 ** 16`` dimensions.

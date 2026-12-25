@@ -223,6 +223,11 @@ pub struct Target {
 }
 
 impl Target {
+    pub(crate) fn cpu_only_model(&self) -> Option<&'static str> {
+        (self.document["simulation_model"].as_str() == Some("neutral_atom"))
+            .then_some("NeutralAtomModel")
+    }
+
     pub(crate) fn export_control_system(&self) -> &Value {
         &self.document["control_system"]
     }

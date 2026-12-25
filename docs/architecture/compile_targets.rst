@@ -56,6 +56,10 @@ two or more digits. Nonfinite values are invalid. The shared writer
 identifier is ``cudaq-pulse target/1``, and ``system_format`` identifies
 the corresponding Python system-file format.
 
+Targets exported from ``NeutralAtomModel`` carry
+``"simulation_model": "neutral_atom"``. Rust uses this field to check
+GPU support before opening a runtime.
+
 Frequencies from LAPACK have ``null`` at their positions in the canonical
 tables. Their values appear under ``derived_numeric``, keyed by carrier
 for the frequency arrays and by carrier, readout role and transition for

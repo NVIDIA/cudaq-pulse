@@ -5,6 +5,11 @@
       "gpu": false,
       "output": "1 readouts: 2 branches\n2 readouts: 4 branches\n3 readouts: 8 branches"
     },
+    "atom_gpu_refusal": {
+      "abridged": false,
+      "gpu": false,
+      "output": "NeutralAtomModel simulates on the CPU only"
+    },
     "atom_register": {
       "abridged": false,
       "gpu": false,

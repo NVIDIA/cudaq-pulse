@@ -336,6 +336,7 @@ def export(
 ) -> dict[str, Any]:
     """Return the data compilation reads from a quantum and control system."""
     from ._device import QuantumSystem
+    from .quantum_systems.neutral_atom import NeutralAtomModel
 
     if not isinstance(quantum_system, QuantumSystem):
         raise InvalidTypeError(
@@ -381,6 +382,11 @@ def export(
         "format": FORMAT,
         "written_by": WRITTEN_BY,
         "system_format": _system_format(quantum_system),
+        **(
+            {"simulation_model": "neutral_atom"}
+            if isinstance(quantum_system.model, NeutralAtomModel)
+            else {}
+        ),
         "clock_ghz": clock,
         "clock_ratio": list(clock.as_integer_ratio()),
         "layout": list(quantum_system.layout),
