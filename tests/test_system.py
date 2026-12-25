@@ -2027,7 +2027,7 @@ def test_phase_changes_held_back_otherwise_from_round_to_round_keep_the_loop_one
 
 
 def test_the_unknown_tone_version_2_refuses_is_the_one_the_native_walk_reports():
-    from cudaq_pulse.controller import _export_structured, _refuse_unknown_tones
+    from cudaq_pulse.controller import _refuse_unknown_tones, _write_structured
 
     # v's phase is changed in an arm of a measured if: unknown until it runs.
     def k(a, b, f: float):
@@ -2042,9 +2042,8 @@ def test_the_unknown_tone_version_2_refuses_is_the_one_the_native_walk_reports()
         drive(da, square(10, 0.05), tone=v)
 
     lowered = _kept_program(k)
-    from cudaq_pulse.classical.wire import _export as emulation
 
-    program, unknown = _export_structured(lowered, None, emulation, lowered._role)
+    program, unknown = _write_structured(lowered)
     (first, _) = _plays(program["events"], [])
     assert first["tones"][0]["phase_rad"] is None
     # For the frequency, then the phase: the capability and the first drive
@@ -2298,10 +2297,9 @@ def _accepted_iff_known(kernel, values=(1e5,)):
     full = _kept_program(kernel, values=values)
     # The drive or readout the export refuses is the first the native walk
     # leaves unknown, as lower() reads it.
-    from cudaq_pulse.classical.wire import _export as emulation
-    from cudaq_pulse.controller import _export_structured
+    from cudaq_pulse.controller import _write_structured
 
-    _, unknown = _export_structured(full, None, emulation, full._role)
+    _, unknown = _write_structured(full)
     assert full._concrete().unknown_tone(False) == (unknown or [])
     try:
         lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES, values=values)
@@ -2532,10 +2530,9 @@ def _export_refusal(lowered):
     """What export_to_controller(version=2) of *lowered* says to a
     controller without runtime_frequency and runtime_phase: None where it
     knows every tone."""
-    from cudaq_pulse.classical.wire import _export as emulation
-    from cudaq_pulse.controller import _export_structured, _unknown_tone_texts
+    from cudaq_pulse.controller import _unknown_tone_texts, _write_structured
 
-    _, unknown = _export_structured(lowered, None, emulation, lowered._role)
+    _, unknown = _write_structured(lowered)
     return None if unknown is None else _unknown_tone_texts(unknown, (), False)
 
 
@@ -4014,11 +4011,42 @@ def test_a_system_file_from_another_description_version_is_noticed_once():
 # ── doctor --system ──────────────────────────────────────────────────────────
 
 
-def _doctor(path, *flags):
+def _doctor(spec, *flags):
     from cudaq_pulse.doctor import main
 
     out = io.StringIO()
-    return main(["--system", str(path), *flags], out=out), out.getvalue()
+    return main(["--system", str(spec), *flags], out=out), out.getvalue()
+
+
+def test_doctor_checks_a_registered_system_like_a_file(tmp_path):
+    name = "transmon_lattice:4"
+    code, text = _doctor(name)
+    assert code == 0, text
+    assert f"{name}: ok, quantum system {name} with 4 qudits" in text
+
+    path = tmp_path / "system"
+    path.write_text(json.dumps({"name": name}))
+    code, text = _doctor(path, "--json")
+    assert code == 0, text
+    file_report = json.loads(text)
+    code, text = _doctor(name, "--json")
+    assert code == 0, text
+    assert json.loads(text) == {**file_report, "file": name}
+
+
+def test_doctor_reports_an_unknown_system_name():
+    code, text = _doctor("no_such_name")
+    assert code == 1
+    assert "no registered quantum system 'no_such_name'" in text
+    assert "the registered names are" in text
+
+
+def test_doctor_reports_a_missing_system_argument_as_json():
+    code, text = _doctor("transmon_lattice", "--json")
+    assert code == 1
+    report = json.loads(text)
+    assert report["ok"] is False and report["quantum_system"] is None
+    assert "needs a qudit count" in report["problems"][0]["message"]
 
 
 def test_doctor_checks_a_system_file(tmp_path):

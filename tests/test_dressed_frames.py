@@ -7,6 +7,7 @@ which the Hamiltonian keeps bare."""
 from __future__ import annotations
 
 import math
+import sys
 import warnings
 
 import cudaq_pulse as pulse
@@ -15,6 +16,7 @@ import pytest
 from cudaq_pulse.quantum_systems.base import (
     _exchange_pairs,
     _single_excitation,
+    _single_excitation_weights,
     dressed_frequencies,
     layout_frequencies,
 )
@@ -69,6 +71,98 @@ def test_the_dressed_frequency_is_the_exact_single_excitation_eigenvalue():
     assert reference - d.frequency_hz == pytest.approx(
         g**2 / (d.frequency_hz - z.frequency_hz), rel=1e-3
     )
+
+
+def _dense_reference(frequencies, pairs):
+    # The whole matrix solved at once, each qudit taking the state that holds
+    # most of it, in order of weight over all n^2 (row, state) pairs.
+    qudits = sorted(frequencies)
+    row = {q: i for i, q in enumerate(qudits)}
+    mean = sum(frequencies.values()) / len(qudits)
+    matrix = np.diag([frequencies[q] - mean for q in qudits])
+    for (a, b), strength in pairs:
+        matrix[row[a], row[b]] += strength
+        matrix[row[b], row[a]] += strength
+    values, vectors = np.linalg.eigh(matrix)
+    squared = vectors**2
+    ranked = sorted(
+        ((squared[i, k], i, k) for i in range(len(qudits)) for k in range(len(qudits))),
+        reverse=True,
+    )
+    out, weights, rows, states = {}, {}, set(), set()
+    for _, i, k in ranked:
+        if i not in rows and k not in states:
+            rows.add(i)
+            states.add(k)
+            out[qudits[i]] = values[k] + mean
+            weights[qudits[i]] = {q: squared[r, k] for r, q in enumerate(qudits)}
+    return out, weights
+
+
+def _assert_matches_dense(frequencies, pairs):
+    out, weights = _single_excitation_weights(frequencies, pairs)
+    reference, reference_weights = _dense_reference(frequencies, pairs)
+    for q in frequencies:
+        assert out[q] == pytest.approx(reference[q], abs=1.0), q
+        for r, w in reference_weights[q].items():
+            assert weights[q].get(r, 0.0) == pytest.approx(w, abs=1e-9), (q, r)
+
+
+def test_a_lattice_is_dressed_as_the_whole_matrix_solved_at_once():
+    description = pulse.quantum_system("transmon_lattice:64")._description
+    frequencies = {q: p._frame_hz for q, p in description.qudits.items()}
+    _assert_matches_dense(frequencies, _exchange_pairs(description))
+
+
+def test_resonant_qudits_each_take_one_state_as_the_dense_order_gives():
+    # A chain of 40 (past the plain-Python solver) with runs of qudits at one
+    # frequency: their states hold them equally, so ties decide who takes which.
+    frequencies = {q: 5e9 + (q // 4) * 3e7 for q in range(40)}
+    pairs = [((q, q + 1), 2e6) for q in range(39)]
+    _assert_matches_dense(frequencies, pairs)
+
+
+def test_building_a_coupled_system_leaves_its_dressed_table_for_its_first_read():
+    qs = pulse.quantum_system("transmon_lattice:16")
+    assert "frequencies" not in qs.__dict__
+    assert qs.frequencies == dressed_frequencies(qs._description)
+    assert qs.frequencies[0] != qs._description.qudits[0].frequency_hz
+
+
+def test_no_line_of_the_first_read_shows_the_frequencies_without_the_dressed_table():
+    # Another thread that sees the frequencies stored reads the dressed table:
+    # at each line the first read runs, either both are stored or neither.
+    qs = pulse.quantum_system("transmon_lattice:4")
+    code = type(qs)._dress.__code__
+    seen = []
+
+    def lines(frame, event, arg):
+        if event == "line":
+            stored = vars(frame.f_locals["self"])
+            seen.append(("frequencies" in stored, "_dressed" in stored))
+        return lines
+
+    def calls(frame, event, arg):
+        return lines if frame.f_code is code else None
+
+    before = sys.gettrace()
+    sys.settrace(calls)
+    try:
+        qs.frequencies  # noqa: B018
+    finally:
+        sys.settrace(before)
+    assert seen and (True, False) not in seen
+    assert qs._dressed is not None
+
+
+def test_a_coupled_variant_whose_couplings_move_nothing_keeps_that_it_is_not_dressed():
+    # Its tones go through the dressed method, which then reads None from
+    # the system itself, not through __getattr__.
+    bare = pulse.quantum_system("transmon_surface17", frames="bare").replace(name="bare17")
+    assert "_line_tones" in vars(bare)
+    bare.qudits  # noqa: B018
+    assert "_dressed" in vars(bare) and bare._dressed is None
+    assert bare._line_tones(0, False)[1][0, 1] == bare.physical_qudits[0].frequency_hz
 
 
 def test_a_system_without_couplings_is_left_as_it_is():
@@ -206,12 +300,13 @@ def test_a_variant_plays_dressed_tones_whatever_it_is_first_asked():
 
 def test_a_dressed_system_keeps_the_fingerprint_it_had():
     # The default adds nothing to the fingerprint (the shipped system's
-    # changed once since, when its readouts took a confusion matrix).
+    # changed once since, when its readouts took a confusion matrix;
+    # the lattice's when it came to publish X and X90).
     assert pulse.quantum_system("transmon_surface17").fingerprint == (
         "27b8d67383fb02d91563be0399c358f9"
     )
     assert pulse.quantum_system("transmon_lattice:4").fingerprint == (
-        "c3f8edd5695e3391f1501b05425e3313"
+        "c003426959a49da64cd762047cbdd3ad"
     )
 
 

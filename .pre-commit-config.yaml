@@ -12,7 +12,7 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
-        exclude: ^LICENSES/  # third-party license texts stay verbatim
+        exclude: ^(LICENSES/|tests/export_v2/golden/)  # byte-exact data
       - id: trailing-whitespace
         exclude: ^LICENSES/  # third-party license texts stay verbatim
 
@@ -20,6 +20,7 @@ repos:
     rev: v2.4.3
     hooks:
       - id: codespell
+        exclude: ^tests/export_v2/golden/
 
   # Keep in step with the ruff version in uv.lock (tests/test_release_tools.py).
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -76,6 +77,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(tests/.*\.py|tools/check-ir-asserts\.py|tools/ir-asserts-allowlist\.txt)$
+      - id: changelog-fragments
+        name: changelog fragments named <id>.<section>.md, written as entries
+        entry: python3 tools/changelog.py check
+        language: system
+        pass_filenames: false
+        files: ^(changelog\.d/|CHANGELOG\.md$|tools/changelog\.py$)
       - id: workflow-pins
         name: actions and images pinned by commit or digest
         entry: python3 tools/check-workflow-pins.py

@@ -1054,17 +1054,10 @@ def _sample_envelope(
     duration: Any, envelope: Any, rate: tuple[int, int] | None = None
 ) -> list[float]:
     scale = 1.0
-    if isinstance(envelope, str):
-        raise CompilationError(
-            f"custom(): got the name {envelope!r}; pass a callable f(t) that returns "
-            "the envelope at t clock cycles, or the samples to custom_samples()",
-            code="wrong_argument",
-        )
-    if not callable(envelope):
-        raise CompilationError(
-            f"custom(): argument 2 must be a callable f(t), got {_describe(envelope)}",
-            code="wrong_argument",
-        )
+    if isinstance(envelope, str) or not callable(envelope):
+        from ._emit_errors import envelope_refused
+
+        raise envelope_refused(envelope)
     if is_symbolic(duration):
         raise CompilationError(
             "custom(): the duration must be known while tracing, since the envelope "
@@ -1078,21 +1071,25 @@ def _sample_envelope(
             f"custom(): the duration must be an int number of clock cycles, got {duration!r}",
             code="invalid_duration",
         ) from None
+    given = envelope
     if rate is not None:
         from ._durations import at_rate
 
         count, scale, envelope = at_rate(count, rate, envelope)
     if count > MAX_CUSTOM_SAMPLES:
-        raise CompilationError(
-            f"custom(): a duration of {count} clock cycles is over the limit of "
-            f"{MAX_CUSTOM_SAMPLES}, one sample per cycle; split the envelope into "
-            "consecutive drives of at most that length",
-            code="limit_exceeded",
-        )
+        from ._emit_errors import too_many_samples
+
+        raise too_many_samples(count)
     samples = []
     for k in range(count):
         t = k + 0.5
-        value = envelope(t)
+        try:
+            value = envelope(t)
+        except Exception as error:
+            from ._emit_errors import envelope_raised
+
+            envelope_raised(given, t * scale, error)
+            raise
         if is_symbolic(value):
             raise CompilationError(
                 "custom(): the envelope returned a value that depends on a kernel "
@@ -1100,9 +1097,11 @@ def _sample_envelope(
                 "wf_scale(custom(duration, f), amplitude)",
                 code="invalid_waveform",
             )
-        try:
+        # Only a float is read here; anything else, a NumPy complex included,
+        # goes through complex() in envelope_number, so no imaginary part is lost.
+        if isinstance(value, float):
             number: complex = value.__float__()
-        except (AttributeError, TypeError, ValueError):
+        else:
             from ._emit_errors import envelope_number
 
             number = envelope_number(value, t * scale)
@@ -4798,7 +4797,7 @@ def _bound(fn: Any, args: list[StackVal], kwargs: dict[str, StackVal]) -> inspec
     except TypeError as e:
         from ._emit_errors import bind_error
 
-        raise bind_error(fn, kwargs, e) from e
+        raise bind_error(hit, args, kwargs, e) from e
     bound.apply_defaults()
     return bound
 

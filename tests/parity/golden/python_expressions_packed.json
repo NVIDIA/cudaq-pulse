@@ -1,0 +1,354 @@
+{
+ "bind": [],
+ "build_inputs": {
+  "clock_ghz": 2.0,
+  "flags": 0,
+  "lost_lines": [],
+  "name": "python_expressions",
+  "param_names": [],
+  "param_types": [],
+  "qubit_freqs": [
+   5000000000.0
+  ],
+  "qudit_count": 1,
+  "readout_freqs": [
+   5000000000.0
+  ],
+  "schema_major": 1,
+  "schema_minor": 0,
+  "slot_count": 0
+ },
+ "lowering_attributes": "",
+ "mlir": {
+  "cudm": {
+   "line_count": 38,
+   "sha256": "ea3fe9da9162ddad5ee74facac479da6b2b0bed899bec49f8c1c3b42f1c07634",
+   "text": "module @python_expressions attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64, qop.integrator = \"rk4\", qop.step_count = 146 : i64, qop.t_end = 7.300000e+01 : f64, qop.t_start = 0.000000e+00 : f64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %c0_i64 = arith.constant 0 : i64\n    %c0_i64_0 = arith.constant 0 : i64\n    %c0_i64_1 = arith.constant 0 : i64\n    %c0_i64_2 = arith.constant 0 : i64\n    %c0_i64_3 = arith.constant 0 : i64\n    %c0_i64_4 = arith.constant 0 : i64\n    %c0_i64_5 = arith.constant 0 : i64\n    %c0_i64_6 = arith.constant 0 : i64\n    %0 = cudm.init_handle : !cudm.handle\n    %1 = cudm.create_state %0 {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, purity = #cudm<purity pure>} : (!cudm.handle) -> !cudm.state\n    %2 = cudm.create_state %0 {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, purity = #cudm<purity pure>} : (!cudm.handle) -> !cudm.state\n    %3 = cudm.create_workspace %0 : (!cudm.handle) -> !cudm.workspace\n    %4 = cudm.create_operator %0 {mode_extents = array<i64: 2>} : (!cudm.handle) -> !cudm.operator\n    %cst = arith.constant dense<[[[0.000000e+00, 0.000000e+00], [1.000000e+00, 0.000000e+00]], [[1.000000e+00, 0.000000e+00], [0.000000e+00, 0.000000e+00]]]> : tensor<2x2x2xf64>\n    %5 = cudm.create_elementary_op %0, %cst {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, sparsity = #cudm<sparsity none>} : !cudm.handle, tensor<2x2x2xf64> -> !cudm.elementary_op\n    %6 = cudm.create_op_term %0 {mode_extents = array<i64: 2>} : (!cudm.handle) -> !cudm.op_term\n    cudm.append_elementary_product %0, %6, %5 {coeff_imag = 0.000000e+00 : f64, coeff_real = 1.000000e+00 : f64, cudm.callback_kind = 512 : i32, cudm.callback_params = array<f64: 4.000000e+00, 1.000000e+00, 1.000000e+01, 0.000000e+00, 1.000000e+01, 1.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 1.000000e+01, 1.000000e+01, 1.400000e+01, 3.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 1.000000e+01, 2.400000e+01, 1.600000e+01, -4.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 7.000000e+00, 2.600000e+01, 6.500000e+01, 8.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01>, duality = array<i32: 0>, modes_acted_on = array<i32: 0>} : !cudm.handle, !cudm.op_term, !cudm.elementary_op\n    cudm.operator_append_term %0, %4, %6 {coeff_imag = -1.000000e+00 : f64, coeff_real = 0.000000e+00 : f64, duality = 0 : i32} : !cudm.handle, !cudm.operator, !cudm.op_term\n    %cst_7 = arith.constant dense<[[[0.000000e+00, 0.000000e+00], [0.000000e+00, 1.000000e+00]], [[0.000000e+00, -1.000000e+00], [0.000000e+00, 0.000000e+00]]]> : tensor<2x2x2xf64>\n    %7 = cudm.create_elementary_op %0, %cst_7 {data_type = #cudm<compute_type f64>, mode_extents = array<i64: 2>, sparsity = #cudm<sparsity none>} : !cudm.handle, tensor<2x2x2xf64> -> !cudm.elementary_op\n    %8 = cudm.create_op_term %0 {mode_extents = array<i64: 2>} : (!cudm.handle) -> !cudm.op_term\n    cudm.append_elementary_product %0, %8, %7 {coeff_imag = 0.000000e+00 : f64, coeff_real = 1.000000e+00 : f64, cudm.callback_kind = 512 : i32, cudm.callback_params = array<f64: 4.000000e+00, 1.000000e+00, 1.000000e+01, 0.000000e+00, 1.000000e+01, 1.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00, 1.000000e+00, 1.000000e+01, 1.000000e+01, 1.400000e+01, 3.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00, 1.000000e+00, 1.000000e+01, 2.400000e+01, 1.600000e+01, -4.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00, 7.000000e+00, 2.600000e+01, 6.500000e+01, 8.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00, 5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01>, duality = array<i32: 0>, modes_acted_on = array<i32: 0>} : !cudm.handle, !cudm.op_term, !cudm.elementary_op\n    cudm.operator_append_term %0, %4, %8 {coeff_imag = -1.000000e+00 : f64, coeff_real = 0.000000e+00 : f64, duality = 0 : i32} : !cudm.handle, !cudm.operator, !cudm.op_term\n    %9 = cudm.evolve %0, %4, %1, %2, %3 {integrator = #cudm<integrator rk4>, step_count = 146 : i64, t_end = 7.300000e+01 : f64, t_start = 0.000000e+00 : f64} : !cudm.handle, !cudm.operator, !cudm.state, !cudm.state, !cudm.workspace -> !cudm.state\n    cudm.destroy_operator %4 : !cudm.operator\n    cudm.destroy_op_term %8 : !cudm.op_term\n    cudm.destroy_op_term %6 : !cudm.op_term\n    cudm.destroy_elementary_op %7 : !cudm.elementary_op\n    cudm.destroy_elementary_op %5 : !cudm.elementary_op\n    cudm.destroy_workspace %3 : !cudm.workspace\n    cudm.destroy_state %2 : !cudm.state\n    cudm.destroy_state %1 : !cudm.state\n    cudm.destroy_handle %0 : !cudm.handle\n    return\n  }\n}\n"
+  },
+  "llvm": {
+   "line_count": 424,
+   "sha256": "2a0d381838c95ef5e284e328f8d2a698f38bcb1f6f56afb0fb39acb8597be432"
+  },
+  "optimized": {
+   "line_count": 27,
+   "sha256": "b029f624232e703b0a6faaf2da1c345190cc12a7d648fd3f14960c59e9f53359",
+   "text": "module @python_expressions attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() {\n    %cst = arith.constant 1.000000e+06 : f64\n    %c50_i64 = arith.constant 50 : i64\n    %cst_0 = arith.constant -4.000000e-01 : f64\n    %c32_i64 = arith.constant 32 : i64\n    %cst_1 = arith.constant 3.000000e-01 : f64\n    %c28_i64 = arith.constant 28 : i64\n    %cst_2 = arith.constant 0.000000e+00 : f64\n    %cst_3 = arith.constant 1.000000e-01 : f64\n    %c20_i64 = arith.constant 20 : i64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_drive_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %1 = pulse.square %c20_i64, %cst_3, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %1, %tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %2 = pulse.square %c28_i64, %cst_1, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_4, %updated_tone_5 = pulse.drive %updated_line, %2, %updated_tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %3 = pulse.square %c32_i64, %cst_0, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_6, %updated_tone_7 = pulse.drive %updated_line_4, %3, %updated_tone_5 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %4 = pulse.duration_from_int %c50_i64 : (i64) -> !pulse.duration\n    %5 = pulse.wait %updated_line_6, %4 : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %6 = pulse.custom_samples [5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01] : !pulse.waveform\n    %updated_line_8, %updated_tone_9 = pulse.drive %5, %6, %updated_tone_7 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %7 = pulse.shift_frequency %updated_tone_9, %cst : !pulse.tone, f64 -> !pulse.tone\n    return\n  }\n}\n"
+  },
+  "packed": {
+   "line_count": 29,
+   "sha256": "265ee52815ade0ea809e50e7deeb992850251f27b81ab64e75c4871c39fb7de1",
+   "text": "module @python_expressions attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() {\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_drive_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %c20_i64 = arith.constant 20 : i64\n    %cst = arith.constant 1.000000e-01 : f64\n    %cst_0 = arith.constant 0.000000e+00 : f64\n    %1 = pulse.square %c20_i64, %cst, %cst_0 : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %1, %tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %c28_i64 = arith.constant 28 : i64\n    %cst_1 = arith.constant 3.000000e-01 : f64\n    %cst_2 = arith.constant 0.000000e+00 : f64\n    %2 = pulse.square %c28_i64, %cst_1, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_3, %updated_tone_4 = pulse.drive %updated_line, %2, %updated_tone : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %c32_i64 = arith.constant 32 : i64\n    %cst_5 = arith.constant -4.000000e-01 : f64\n    %cst_6 = arith.constant 0.000000e+00 : f64\n    %3 = pulse.square %c32_i64, %cst_5, %cst_6 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_7, %updated_tone_8 = pulse.drive %updated_line_3, %3, %updated_tone_4 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %c50_i64 = arith.constant 50 : i64\n    %4 = pulse.duration_from_int %c50_i64 : (i64) -> !pulse.duration\n    %5 = pulse.wait %updated_line_7, %4 : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %6 = pulse.custom_samples [5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01] : !pulse.waveform\n    %updated_line_9, %updated_tone_10 = pulse.drive %5, %6, %updated_tone_8 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %cst_11 = arith.constant 1.000000e+06 : f64\n    %7 = pulse.shift_frequency %updated_tone_10, %cst_11 : !pulse.tone, f64 -> !pulse.tone\n    return\n  }\n}\n"
+  },
+  "pulse": {
+   "line_count": 27,
+   "sha256": "dd01ed88722d05e4a370338bcf7c4bedf00ec9dd6e96cc67175f93805c36937f",
+   "text": "module @python_expressions attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %cst = arith.constant 1.000000e+06 : f64\n    %c50_i64 = arith.constant 50 : i64\n    %cst_0 = arith.constant -4.000000e-01 : f64\n    %c32_i64 = arith.constant 32 : i64\n    %cst_1 = arith.constant 3.000000e-01 : f64\n    %c28_i64 = arith.constant 28 : i64\n    %cst_2 = arith.constant 0.000000e+00 : f64\n    %cst_3 = arith.constant 1.000000e-01 : f64\n    %c20_i64 = arith.constant 20 : i64\n    %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit\n    %line, %tone = pulse.get_drive_line %0 {frequency_hz = 5.000000e+09 : f64} : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)\n    %1 = pulse.square %c20_i64, %cst_3, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line, %updated_tone = pulse.drive %line, %1, %tone <{duration_cycles = 20 : i64, start_cycles = 0 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %2 = pulse.square %c28_i64, %cst_1, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_4, %updated_tone_5 = pulse.drive %updated_line, %2, %updated_tone <{duration_cycles = 28 : i64, start_cycles = 20 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %3 = pulse.square %c32_i64, %cst_0, %cst_2 : i64, f64, f64 -> !pulse.waveform\n    %updated_line_6, %updated_tone_7 = pulse.drive %updated_line_4, %3, %updated_tone_5 <{duration_cycles = 32 : i64, start_cycles = 48 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %4 = pulse.duration_from_int %c50_i64 : (i64) -> !pulse.duration\n    %5 = pulse.wait %updated_line_6, %4 <{duration_cycles = 50 : i64, start_cycles = 80 : i64}> : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line\n    %6 = pulse.custom_samples [5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01] : !pulse.waveform\n    %updated_line_8, %updated_tone_9 = pulse.drive %5, %6, %updated_tone_7 <{duration_cycles = 16 : i64, start_cycles = 130 : i64}> : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone\n    %7 = pulse.shift_frequency %updated_tone_9, %cst <{duration_cycles = 0 : i64, start_cycles = 146 : i64}> {pulse.unconsumed} : !pulse.tone, f64 -> !pulse.tone\n    return\n  }\n}\n"
+  },
+  "qop": {
+   "line_count": 40,
+   "sha256": "6bed42b6774328f19c29483847ed8208f8a48d2712bb9c7b0ef2fdbd9c6cd10d",
+   "text": "module @python_expressions attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 500000>, pulse.quantum_system = #pulse.quantum_system<qudit_frequency_hz = [5.000000e+09]>, pulse.qudit_count = 1 : i64, qop.integrator = \"rk4\", qop.step_count = 146 : i64, qop.t_end = 7.300000e+01 : f64, qop.t_start = 0.000000e+00 : f64} {\n  func.func @main() attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {\n    %0 = qop.callback_scalar @drive_envelope_0_x {cudm.callback_kind = 1 : i32, cudm.callback_params = array<f64: 0.000000e+00, 1.000000e+01, 1.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00>} : !qop.scalar\n    %c0_i64 = arith.constant 0 : i64\n    %1 = qop.spin(%c0_i64) {kind = #qop<handler_kind spin_x>} : !qop.handler\n    %2 = qop.make_product(%0, %1) : !qop.product\n    %3 = qop.callback_scalar @drive_envelope_0_y {cudm.callback_kind = 1 : i32, cudm.callback_params = array<f64: 0.000000e+00, 1.000000e+01, 1.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00>} : !qop.scalar\n    %c0_i64_0 = arith.constant 0 : i64\n    %4 = qop.spin(%c0_i64_0) {kind = #qop<handler_kind spin_y>} : !qop.handler\n    %5 = qop.make_product(%3, %4) : !qop.product\n    %6 = qop.callback_scalar @drive_envelope_1_x {cudm.callback_kind = 1 : i32, cudm.callback_params = array<f64: 1.000000e+01, 1.400000e+01, 3.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00>} : !qop.scalar\n    %c0_i64_1 = arith.constant 0 : i64\n    %7 = qop.spin(%c0_i64_1) {kind = #qop<handler_kind spin_x>} : !qop.handler\n    %8 = qop.make_product(%6, %7) : !qop.product\n    %9 = qop.callback_scalar @drive_envelope_1_y {cudm.callback_kind = 1 : i32, cudm.callback_params = array<f64: 1.000000e+01, 1.400000e+01, 3.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00>} : !qop.scalar\n    %c0_i64_2 = arith.constant 0 : i64\n    %10 = qop.spin(%c0_i64_2) {kind = #qop<handler_kind spin_y>} : !qop.handler\n    %11 = qop.make_product(%9, %10) : !qop.product\n    %12 = qop.callback_scalar @drive_envelope_2_x {cudm.callback_kind = 1 : i32, cudm.callback_params = array<f64: 2.400000e+01, 1.600000e+01, -4.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00>} : !qop.scalar\n    %c0_i64_3 = arith.constant 0 : i64\n    %13 = qop.spin(%c0_i64_3) {kind = #qop<handler_kind spin_x>} : !qop.handler\n    %14 = qop.make_product(%12, %13) : !qop.product\n    %15 = qop.callback_scalar @drive_envelope_2_y {cudm.callback_kind = 1 : i32, cudm.callback_params = array<f64: 2.400000e+01, 1.600000e+01, -4.000000e-01, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00>} : !qop.scalar\n    %c0_i64_4 = arith.constant 0 : i64\n    %16 = qop.spin(%c0_i64_4) {kind = #qop<handler_kind spin_y>} : !qop.handler\n    %17 = qop.make_product(%15, %16) : !qop.product\n    %18 = qop.callback_scalar @drive_envelope_3_x {cudm.callback_kind = 7 : i32, cudm.callback_params = array<f64: 6.500000e+01, 8.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01>} : !qop.scalar\n    %c0_i64_5 = arith.constant 0 : i64\n    %19 = qop.spin(%c0_i64_5) {kind = #qop<handler_kind spin_x>} : !qop.handler\n    %20 = qop.make_product(%18, %19) : !qop.product\n    %21 = qop.callback_scalar @drive_envelope_3_y {cudm.callback_kind = 7 : i32, cudm.callback_params = array<f64: 6.500000e+01, 8.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 0.000000e+00, 1.000000e+00, 0.000000e+00, 5.000000e-03, 1.500000e-02, 2.500000e-02, 3.500000e-02, 4.500000e-02, 5.500000e-02, 6.500000e-02, 0.074999999999999997, 8.500000e-02, 9.500000e-02, 1.050000e-01, 1.150000e-01, 1.250000e-01, 1.350000e-01, 1.450000e-01, 1.550000e-01>} : !qop.scalar\n    %c0_i64_6 = arith.constant 0 : i64\n    %22 = qop.spin(%c0_i64_6) {kind = #qop<handler_kind spin_y>} : !qop.handler\n    %23 = qop.make_product(%21, %22) : !qop.product\n    %24 = qop.make_sum(%2, %5, %8, %11, %14, %17, %20, %23) : !qop.op\n    %25 = qop.lindblad(%24, ) : !qop.super_op\n    qop.evolve %25 : !qop.super_op\n    return\n  }\n}\n"
+  }
+ },
+ "op_count": 11,
+ "packed_words": [
+  768,
+  0,
+  1,
+  2,
+  1028,
+  3,
+  20,
+  4591870180066957722,
+  0,
+  1802,
+  1,
+  3,
+  2,
+  4,
+  5,
+  -1,
+  -1,
+  1028,
+  6,
+  28,
+  4599075939470750515,
+  0,
+  1802,
+  4,
+  6,
+  5,
+  7,
+  8,
+  -1,
+  -1,
+  1028,
+  9,
+  32,
+  -4622494657533077094,
+  0,
+  1802,
+  7,
+  9,
+  8,
+  10,
+  11,
+  -1,
+  -1,
+  781,
+  10,
+  12,
+  50,
+  4631,
+  13,
+  16,
+  4572414629676717179,
+  4579800533065604792,
+  4582862980812216730,
+  4585204852618449388,
+  4586646004499207946,
+  4588087156379966505,
+  4589348164275630244,
+  4590068740216009523,
+  4590789316156388803,
+  4591509892096768082,
+  4592230468037147361,
+  4592951043977526641,
+  4593671619917905920,
+  4594031907888095560,
+  4594392195858285199,
+  4594752483828474839,
+  1802,
+  12,
+  13,
+  11,
+  14,
+  15,
+  -1,
+  -1,
+  784,
+  15,
+  16,
+  4696837146684686336
+ ],
+ "passes": [
+  "pulse-verify",
+  "pulse-fold-constants",
+  "pulse-remove-unused",
+  "pulse-fold-phases",
+  "pulse-fuse-pulses"
+ ],
+ "schedule": {
+  "detail": {
+   "acquisitions": [],
+   "clock_ghz": 2.0,
+   "events": {
+    "count": 6,
+    "rows": [
+     {
+      "conditions": [],
+      "duration_cycles": 20,
+      "frequency_hz": 5000000000.0,
+      "index": 0,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 0,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "amplitude_imag": 0.0,
+        "duration": 20.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 28,
+      "frequency_hz": 5000000000.0,
+      "index": 1,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 20,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.3,
+        "amplitude_imag": 0.0,
+        "duration": 28.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 32,
+      "frequency_hz": 5000000000.0,
+      "index": 2,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 48,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.4,
+        "amplitude_imag": 0.0,
+        "duration": 32.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 50,
+      "index": 3,
+      "iteration": [],
+      "line": 0,
+      "start_cycles": 80,
+      "type": "Wait"
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 16,
+      "frequency_hz": 5000000000.0,
+      "index": 4,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 130,
+      "type": "Pulse",
+      "waveform": {
+       "samples": [
+        0.005,
+        0.015,
+        0.025,
+        0.035,
+        0.045,
+        0.055,
+        0.065,
+        0.075,
+        0.085,
+        0.095,
+        0.105,
+        0.115,
+        0.125,
+        0.135,
+        0.145,
+        0.155
+       ],
+       "shape": "custom_samples"
+      }
+     },
+     {
+      "change": "shift_frequency",
+      "conditions": [],
+      "frequency_hz": 5001000000.0,
+      "index": 5,
+      "iteration": [],
+      "line": 0,
+      "phase_rad": 0.0,
+      "start_cycles": 146,
+      "type": "ToneChange",
+      "value": 1000000
+     }
+    ],
+    "sha256": "ef898d3bd4a27c4390f68d196dcc018101a5ed8e364c16113869536919072ae2"
+   },
+   "lines": [
+    {
+     "line": 0,
+     "native_frequency_hz": 5000000000.0,
+     "qudit": 0,
+     "role": "drive"
+    }
+   ]
+  },
+  "duration_ns": [
+   73,
+   1
+  ],
+  "events": {
+   "count": 5,
+   "rows": [
+    {
+     "duration_cycles": 20,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 0
+    },
+    {
+     "duration_cycles": 28,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 20
+    },
+    {
+     "duration_cycles": 32,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 48
+    },
+    {
+     "duration_cycles": 50,
+     "kind": "wait",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 80
+    },
+    {
+     "duration_cycles": 16,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 130
+    }
+   ],
+   "sha256": "7791385804eb4d2984735bb1d2fe02a3ac994e9f7913dbdba2fa8c5a6e59d7f2"
+  },
+  "segments": [
+   {
+    "index": 0,
+    "line": -1,
+    "max_shift_cycles": 0,
+    "min_shift_cycles": 0,
+    "opened_by": "start",
+    "start_cycles": 0
+   }
+  ],
+  "timing": {
+   "breaks": [],
+   "exact": true,
+   "latest_end_cycles": 146,
+   "lines": [
+    [
+     "drive",
+     0
+    ]
+   ],
+   "loops": [],
+   "reserved": []
+  }
+ },
+ "schedule_args": [
+  "alap",
+  4,
+  2,
+  0,
+  0
+ ]
+}

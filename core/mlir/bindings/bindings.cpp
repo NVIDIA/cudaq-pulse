@@ -116,6 +116,7 @@
 #include "BindingsCoupled.h"
 #include "CalibrationDefinitions.h"
 #include "ContextDialects.h"
+#include "ControllerExport.h"
 #include "CoupledSites.h"
 #include "DetectorLeases.h"
 #include "DriveTones.h"
@@ -6331,6 +6332,7 @@ struct Slots {
   const double *readoutFrequencies = nullptr;
   size_t readoutCount = 0;
 };
+#include "ControllerExportObjects.h"
 #include "ControllerProgram.h"
 
 /// Raises UnsupportedError: a program that moves qudits has no export.
@@ -9409,6 +9411,68 @@ public:
     return programWith(parameters, amplitudes, segments, rolled,
                        std::move(waveform), own, std::move(slots), exportable,
                        nb::none(), std::move(split), std::move(tied));
+  }
+
+  // The format /2 equivalence path. The public export still uses
+  // controller_program_split and the Python writer.
+  nb::tuple
+  controller_export_v2(bool segments, nb::dict metadata,
+                       std::optional<std::pair<int64_t, int64_t>> ratio,
+                       bool includeSlots, nb::handle tied) {
+    using namespace cudaq_pulse::controller_export;
+    if (takesMoveLine()) [[unlikely]]
+      refuseMoves();
+    auto nativeMetadata = controller_export_objects::fromPython(metadata);
+    const auto ties = tiesOf(tied, true);
+    std::vector<ControllerLine> lines;
+    ControllerWaveforms waveforms;
+    std::vector<int64_t> slots;
+    std::unique_ptr<ControllerWalk> walked;
+    {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      const auto observedWalks = rolledWalks_;
+      // The differential runs on the same module after its public export.
+      // Its observation does not count as a second public controller walk.
+      auto restoreCount =
+          llvm::scope_exit([&] { rolledWalks_ = observedWalks; });
+      walked = rolledWalk(segments, false, lines, &waveforms,
+                          includeSlots ? &slots : nullptr, nullptr, false, true,
+                          &ties);
+    }
+    if ((*module_)->hasAttr(pulse::kTransitionTonesAttr))
+      refuseTransitionTones(*walked);
+    CompactProgram body;
+    Value program;
+    std::array<std::optional<UnknownTone>, 2> unknown;
+    try {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      body =
+          CompactEvents<ControllerWalk, ControllerWaveforms>(*walked, waveforms)
+              .build(lines, slots);
+      unknown = std::move(body.firstUnknown);
+      const auto rate =
+          ratio ? std::optional(SampleRatio{ratio->first, ratio->second})
+                : std::nullopt;
+      program =
+          assemble(std::move(body), lines, std::move(nativeMetadata), rate);
+    } catch (const cudaq_pulse::controller_export::Unsupported &error) {
+      nb::object type =
+          nb::module_::import_("cudaq_pulse._errors").attr("UnsupportedError");
+      PyErr_SetString(type.ptr(), error.what());
+      throw nb::python_error();
+    }
+    static constexpr const char *capabilities[] = {"runtime_frequency",
+                                                   "runtime_phase"};
+    nb::list findings;
+    for (size_t i = 0; i < unknown.size(); ++i)
+      if (const auto &tone = unknown[i])
+        findings.append(
+            nb::make_tuple(capabilities[i], tone->kind, tone->line,
+                           tone->start ? nb::cast(*tone->start) : nb::none()));
+    return nb::make_tuple(controller_export_objects::toPython(program),
+                          nb::cast(slots), std::move(findings));
   }
 
   nb::tuple
@@ -18295,6 +18359,9 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "The lines and the events of the program, for a controller; a "
            "list `slots` gets each line's runtime-qudit slot, a list `ids` "
            "each event's op number (with_holds)")
+      .def("controller_export_v2", &PulseModule::controller_export_v2,
+           nb::arg("segments"), nb::arg("metadata"), nb::arg("ratio"),
+           nb::arg("include_slots"), nb::arg("tied").none() = nb::none())
       .def("controller_program_split", &PulseModule::controller_program_split,
            nb::arg("parameters"), nb::arg("amplitudes"), nb::arg("segments"),
            nb::arg("rolled") = false, nb::arg("waveform").none() = nb::none(),
@@ -18877,6 +18944,12 @@ NB_MODULE(_cudaq_pulse_native, m) {
       nb::call_guard<nb::gil_scoped_release>(),
       "Evaluate a drive-envelope callback at the given times (ns)",
       nb::arg("kind"), nb::arg("params"), nb::arg("times"));
+
+  m.def("controller_export_v2_canonical", [](nb::dict program) {
+    auto data = controller_export_objects::fromPython(program);
+    auto serialized = cudaq_pulse::controller_export::canonicalJson(data);
+    return nb::bytes(serialized.data(), serialized.size());
+  });
 
   m.def(
       "sample_envelope",

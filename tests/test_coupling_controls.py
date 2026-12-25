@@ -244,9 +244,10 @@ def test_the_published_system_and_untuned_systems_are_unchanged():
     assert pulse.quantum_system("transmon_surface17").fingerprint == (
         "27b8d67383fb02d91563be0399c358f9"
     )
-    # Fingerprints of systems without tunings, as before tunings existed.
+    # Fingerprints of systems without tunings. The lattice's changed when it
+    # came to publish X and X90.
     assert pulse.quantum_system("transmon_lattice:3").fingerprint == (
-        "9814de8af8ac7d098baf74228631cfd4"
+        "de741c19f038ae14e7f86524e31b72a7"
     )
     assert published.fingerprint == "4883a0a9567fc7c2b58d1ef919154605"
     assert _pair().fingerprint == "0cc289b040d470cdc776a0bc3d7526ca"

@@ -387,14 +387,21 @@ def call(name: str, /, *qudits: Any, **values: Numeric) -> Any:
 
     Example::
 
+        from cudaq_pulse.quantum_systems.transmon import transmon_surface17_flux_cz
+
+        qs = pulse.quantum_system("transmon_surface17").replace(
+            mlir_definitions={"cz": transmon_surface17_flux_cz()}
+        )
+
         @pulse.kernel
         def k(aux, data, transition: float):
             call("cz", aux, data, amplitude=0.21, transition=transition,
                  park=0.33, phase_aux=0.0, phase_data=0.0,
-                 plateau=62, edge=2, buffer=8)
+                 plateau=51, step=2, ramp=32, buffer=8)
             d = get_drive_line(data)
             drive(d, gaussian(40, 0.3, 10))
 
+        aux, data = qs.qudit("X2"), qs.qudit("D4")
         program = pulse.compile(k).lower(aux, data, 0.199)
         stronger = program.rebind({"X2__D4.cz.amplitude": 0.22})
 
@@ -1180,6 +1187,12 @@ def custom(
     its samples, one per clock cycle, times the cycle.
 
     Example::
+
+        import math
+
+        def triangle(t):
+            # 0 at the ends of the 80 cycles (40 ns at 2 GHz), 1 at the middle
+            return 1 - abs(t - 40) / 40
 
         @pulse.kernel
         def k(qudit):

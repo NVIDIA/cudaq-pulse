@@ -75,6 +75,15 @@ jobs:
       # workflow-pin, release-hygiene and classical-remnant checks, and
       # zizmor offline.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+      # A pull request adds its changelog entries as files in changelog.d/
+      # (CONTRIBUTING.md, Changelog). An entry added to CHANGELOG.md itself
+      # is a warning, so that pull requests opened before changelog.d/ still
+      # pass.
+      - name: changelog entries in changelog.d/
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/changelog.py check --base "$BASE"
       # pre-commit runs zizmor offline; online, it also checks that every
       # pinned commit belongs to its action's repository.
       - name: zizmor (online audits)
@@ -166,13 +175,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - if: env.PART == 'checks' || env.PART == 'tests'
+      - if: env.PART == 'checks' || env.PART == 'tests' || env.PART == 'guard'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build-${{ matrix.platform }}-py${{ matrix.python }}
           path: ${{ runner.temp }}/build
       - name: Unpack the build tree
-        if: env.PART == 'checks' || env.PART == 'tests'
+        if: env.PART == 'checks' || env.PART == 'tests' || env.PART == 'guard'
         run: tar -xf "$RUNNER_TEMP/build/build.tar"
 
       # The paths a pull request changes, as the changes action lists them
@@ -299,7 +308,7 @@ jobs:
             --repeats 1 --qudits 1 --levels 2 --rounds 2 --shots 1
           uv run --no-sync python benchmarks/simulation/sweep_batching.py --members 41 401
           uv run --no-sync python benchmarks/simulation/sweep_batching.py --members 20 \
-            --registers 2q-2l 2q 3q-2l 3q
+            --registers 2q-2l 2q 3q-2l 3q 2q-wait
           uv run --no-sync python benchmarks/compiler/controller_export.py --small
 
       # Scaling guards compare two sizes in one process, so a shared
@@ -310,9 +319,12 @@ jobs:
       # (test-free-threaded) included, and on macOS (another allocator and
       # libc). The Linux aarch64 legs run versions an x86-64 leg runs, on
       # the same libc and allocator; no guard depends on the architecture
-      # (a guard that did would be marked to run there too).
+      # (a guard that did would be marked to run there too). On a push and a
+      # manual run the guards are a part of their own (guard), beside the
+      # checks, which they made the longest job of the run (6 of 14 min on
+      # macOS, 6.5 of 11.5 on Linux).
       - name: Perf guard (scaling and memory)
-        if: (env.PART == 'checks' || env.PART == 'all') && matrix.platform != 'linux-aarch64'
+        if: (env.PART == 'guard' || env.PART == 'all') && matrix.platform != 'linux-aarch64'
         run: >
           PYTHONPATH=build/dev/python uv run --no-sync python -m pytest
           tests/test_perf_guard.py --run-benchmarks -m scaling -q
@@ -386,10 +398,11 @@ jobs:
 
   # On a push to main and a manual run, the pytest suite of each leg of the
   # build job, in SHARDS parts of about equal time (tests/_shard.py,
-  # tests/durations.json), and the leg's checks as part 0. A pull request
-  # runs test level 0 of the pytest suite (CONTRIBUTING.md, Test levels)
-  # on every leg, and with it the test files it adds or changes, up to
-  # level 2 (tools/ci-changed-tests.py), in the build job. Level 3, the
+  # tests/durations.json), the leg's checks as part 0 and its perf guard as
+  # part guard. A pull request runs test level 0 of the pytest suite
+  # (CONTRIBUTING.md, Test levels) on every leg, and with it the test files
+  # it adds or changes, up to level 2 (tools/ci-changed-tests.py), in the
+  # build job. Level 3, the
   # suite under two hash seeds and coverage run every night
   # (property-nightly.yml).
   #
@@ -397,7 +410,7 @@ jobs:
   # whole matrix it needs), but not for its success: a leg whose build
   # failed fails at the download, and the other legs still run their tests.
   test:
-    name: test (${{ matrix.platform }}, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || format('shard {0}', matrix.shard) }})
+    name: test (${{ matrix.platform }}, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'perf guard' || format('shard {0}', matrix.shard) }})
     if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build]
     runs-on: ${{ matrix.runner }}
@@ -414,17 +427,23 @@ jobs:
         include:
           - { platform: linux-x86_64, runner: ubuntu-24.04 }
           - { platform: linux-aarch64, runner: ubuntu-24.04-arm }
+          # The perf guard of each leg that runs it (not linux-aarch64's),
+          # a part of its own.
+          - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.12", shard: guard }
+          - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.13", shard: guard }
+          - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.14", shard: guard }
+          - { platform: linux-x86_64, runner: ubuntu-24.04, python: "3.15", shard: guard }
         # 0 to SHARDS.
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      PART: ${{ matrix.shard == 0 && 'checks' || 'tests' }}
+      PART: ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'guard' || 'tests' }}
       SHARDS: 16
     steps: *leg-steps
 
   # The macOS legs of the test job, after build-macos.
   test-macos:
-    name: test (macos-aarch64, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || format('shard {0}', matrix.shard) }})
+    name: test (macos-aarch64, py${{ matrix.python }}, ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'perf guard' || format('shard {0}', matrix.shard) }})
     if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && github.event_name != 'pull_request' && needs.changes.outputs.python == 'true' }}
     needs: [changes, build-macos]
     runs-on: macos-15
@@ -437,9 +456,12 @@ jobs:
         # 0 to SHARDS: fewer parts than the test job's, as macOS runners
         # are few and queue.
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        # The leg's perf guard, a part of its own.
+        include:
+          - { platform: macos-aarch64, python: "3.12", shard: guard }
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      PART: ${{ matrix.shard == 0 && 'checks' || 'tests' }}
+      PART: ${{ matrix.shard == 0 && 'checks' || matrix.shard == 'guard' && 'guard' || 'tests' }}
       SHARDS: 8
     steps: *leg-steps
 
@@ -500,11 +522,14 @@ jobs:
       - run: uv sync --locked --no-default-groups --group build
       - uses: ./.github/actions/mlir-toolchain
       # ccache hands back the objects the compiler made from the same
-      # inputs, so the counts are those of a fresh build.
+      # inputs, so the counts are those of a fresh build. The base cache
+      # (perf-gate-base's) beneath, read only, for a base the gate builds
+      # here (--base-dir, the same folder).
       - uses: ./.github/actions/ccache
         with:
           step: setup
           key: perf-gate
+          also: base-perf-gate
 
       # The gate builds a base it compares by calls the same way (GATE_CMAKE_ARGS),
       # with the extension's symbols kept so that its functions have names.
@@ -574,6 +599,7 @@ jobs:
           fi
           uv run --no-sync python tools/perf-gate.py --baseline "$baseline" ${anchor:+--anchor "$anchor"} \
             ${strict:+--strict} ${base:+--base-commit "$base"} \
+            --base-dir /tmp/perf-gate-base \
             --base-measured perf-gate/base \
             --fetch-base "sh tools/perf-gate-fetch-base.sh perf-gate/base perf-gate-base-" \
             --out perf-gate/perf_gate.json --dumps perf-gate/callgrind \
@@ -582,6 +608,7 @@ jobs:
         with:
           step: save
           key: perf-gate
+          also: base-perf-gate
 
       # This run's measurements in the baseline's format; the summary of a
       # failed run gives the command that makes them the baseline.
@@ -616,6 +643,8 @@ jobs:
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      built: ${{ steps.built.outputs.built }}
     container:
       image: ghcr.io/nvidia/cudaq-pulse/perf-gate@sha256:ced99b381105a44c1f08fc82f8e7cba598e9e484c2f2f65668328443dcd81dfa
       options: --security-opt seccomp=unconfined
@@ -633,13 +662,21 @@ jobs:
           python-version: "3.12.15"
       - run: uv sync --locked --no-default-groups --group build
       - uses: ./.github/actions/mlir-toolchain
-      # The perf-gate job's cache, read only.
+      # The cache of the base built beside the tree, over the perf-gate
+      # job's (read only), which builds the tree when the base runs on it.
+      # The base is built at one path (--base-dir) in every run, the
+      # compiler's command lines with it, so main's last base build hands
+      # back every object whose sources the change's base shares (a base
+      # at a new temporary path hit 14 of 98). No key is another's prefix
+      # (restore-keys match by prefix), hence base-perf-gate.
       - uses: ./.github/actions/ccache
         with:
           step: setup
-          key: perf-gate
+          key: base-perf-gate
+          also: perf-gate
 
-      # The perf-gate job's base commit, found as there.
+      # The perf-gate job's base commit, found as there, built in the same
+      # folder as there.
       - name: Measure the base
         env:
           BEFORE: ${{ github.event.before }}
@@ -650,15 +687,30 @@ jobs:
             base="$(git merge-base HEAD origin/main)"
           fi
           if [ -n "$base" ]; then
-            uv run --no-sync python tools/perf-gate.py --base-commit "$base" --base-only perf-gate/base
+            uv run --no-sync python tools/perf-gate.py --base-commit "$base" --base-only perf-gate/base \
+              --base-dir /tmp/perf-gate-base
           fi
-      # The hit rate; the perf-gate job saves the cache.
+      # On main, this push is the base of the changes made after it: it is
+      # built here as a base, so that the cache saved below holds what they
+      # compile (the base measured above is the push's previous tip). A
+      # failure leaves the base measured above and its cache as they are.
+      - name: Build this commit as the next changes' base (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: uv run --no-sync python tools/perf-gate.py --base-build HEAD --base-dir /tmp/perf-gate-base
+      # Whether a base's build succeeded here (perf-gate.py's BASE_BUILT),
+      # and so whether the cache holds a whole base.
+      - id: built
+        if: ${{ !cancelled() }}
+        run: echo "built=$([ -f /tmp/perf-gate-base/base-built ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # The hit rate, and on main the cache, when a base was built.
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/ccache
         with:
           step: save
-          key: perf-gate
-          save: "false"
+          key: base-perf-gate
+          also: perf-gate
+          save: ${{ steps.built.outputs.built == 'true' }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -667,6 +719,38 @@ jobs:
           path: perf-gate/base
           if-no-files-found: ignore
           retention-days: 3
+
+  # One base cache at a time: once perf-gate-base saved this push's, main
+  # deletes the older ones, so the repository's caches do not grow by one
+  # per push. Its own job, the only one that may write to the repository's
+  # caches; housekeeping that gates nothing, so the summary does not wait
+  # for it. It deletes nothing unless this push's cache is listed, only
+  # caches saved before it, and a cache already gone is no error.
+  perf-gate-base-cache:
+    name: perf gate base cache (main)
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.perf-gate-base.outputs.built == 'true'
+    needs: perf-gate-base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ccache-v1-base-perf-gate-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          caches="repos/$GITHUB_REPOSITORY/actions/caches"
+          list="$(gh api "$caches?key=ccache-v1-base-perf-gate-&ref=refs/heads/main&per_page=100")"
+          kept="$(jq -r --arg k "$KEEP" '.actions_caches[] | select(.key == $k) | .created_at' <<< "$list")"
+          if [ -z "$kept" ]; then
+            echo "$KEEP is not listed: nothing deleted"
+            exit 0
+          fi
+          jq -r --arg t "$kept" '.actions_caches[] | select(.created_at < $t) | .id' <<< "$list" |
+            while read -r id; do gh api -X DELETE "$caches/$id" || true; done
 
   # Free-threaded CPython: the extension is built to run without the GIL and
   # the CPU suite, at the levels of the test job, runs with the GIL off; any
@@ -926,9 +1010,9 @@ jobs:
           tests/test_targets.py
           tests/test_docs_visuals.py tests/test_release_tools.py tests/test_readme_example.py
           tests/test_scheduling_page.py tests/test_exposure.py tests/test_sequencer_backend_example.py
-          tests/test_writing_backends_page.py
+          tests/test_writing_backends_page.py tests/test_kernels_page.py
           tests/test_api_docs.py tests/test_quantum_system_components_page.py
-          tests/test_simulation_page.py
+          tests/test_simulation_page.py tests/test_operations_page.py
           tests/test_error_codes.py tests/test_third_party_notices.py
           tests/test_ci_changes.py tests/test_perf_gate.py
           -q -m "not gpu" -p no:cacheprovider -n auto --dist worksteal
@@ -946,7 +1030,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers]
+    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -960,6 +1044,101 @@ jobs:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: python3 tools/ci-ok.py summary
+
+  export-v2-equivalence-build:
+    name: build for export-v2-equivalence
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: linux-x86_64-py3.12
+      - name: Build
+        run: |
+          uv run --no-sync cmake --preset dev
+          uv run --no-sync cmake --build --preset dev
+      - name: Pack the build tree
+        run: tar -cf "$RUNNER_TEMP/build.tar" --exclude='*.o' build/dev
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-export-v2-equivalence
+          path: ${{ runner.temp }}/build.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  export-v2-equivalence:
+    name: export-v2-equivalence (${{ matrix.shard }})
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
+    needs: [changes, export-v2-equivalence-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+    env:
+      PYTHONPATH: ${{ github.workspace }}/build/dev/python
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-export-v2-equivalence
+          path: ${{ runner.temp }}/build
+      - name: Unpack the build tree
+        id: unpack
+        run: tar -xf "$RUNNER_TEMP/build/build.tar"
+      - name: Compare every CPU test export and the packed parity corpus
+        id: compare-tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=compare
+          -m 'not gpu' --level 3 -n 2 --dist worksteal tests -q
+          --shard="$SHARD" --durations-log="$RUNNER_TEMP/export-v2-durations.tsv"
+      - name: Compare documentation and example script exports
+        id: compare-scripts
+        if: ${{ !cancelled() && matrix.shard == '1/8' && steps.unpack.outcome == 'success' }}
+        run: uv run --no-sync python -m tests.export_v2.scripts compare
+      # The replay captures Python reference bytes for review after a failed comparison.
+      - name: Record Python exports for failed tests
+        if: failure() && steps.compare-tests.outcome == 'failure'
+        run: >-
+          uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=record
+          --export-v2-goldens="$RUNNER_TEMP/export-v2-reference" -m 'not gpu' --level 3
+          --last-failed --last-failed-no-failures=none -n 2 --dist worksteal tests -q
+      - name: Record Python exports for documentation and examples
+        if: failure() && steps.compare-scripts.outcome == 'failure'
+        run: >-
+          uv run --no-sync python -m tests.export_v2.scripts record
+          --goldens "$RUNNER_TEMP/export-v2-reference"
+      - if: failure() && (steps.compare-tests.outcome == 'failure' || steps.compare-scripts.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: export-v2-reference-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/export-v2-reference
+          if-no-files-found: ignore
+          retention-days: 3
 
   # A source build with GPU support and the GPU tests (gpu-tests.yml), in the
   # CUDA 12.9 development image on a GPU runner, once the GPU_RUNNERS
