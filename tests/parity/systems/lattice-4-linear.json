@@ -1,0 +1,90 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.1.dev4199",
+  "name": "transmon_lattice:4",
+  "model": {
+    "kind": "transmon"
+  },
+  "attribution": "",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000.0,
+      "anharmonicity_hz": -330000000.0,
+      "t1_us": 25.0,
+      "t2_star_us": 15.0,
+      "label": "Q0",
+      "drive": null,
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 1,
+      "frequency_hz": 5033333333.333333,
+      "anharmonicity_hz": -330000000.0,
+      "t1_us": 25.0,
+      "t2_star_us": 15.0,
+      "label": "Q1",
+      "drive": null,
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 2,
+      "frequency_hz": 5066666666.666667,
+      "anharmonicity_hz": -330000000.0,
+      "t1_us": 25.0,
+      "t2_star_us": 15.0,
+      "label": "Q2",
+      "drive": null,
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    },
+    {
+      "index": 3,
+      "frequency_hz": 5100000000.0,
+      "anharmonicity_hz": -330000000.0,
+      "t1_us": 25.0,
+      "t2_star_us": 15.0,
+      "label": "Q3",
+      "drive": null,
+      "readout": null,
+      "t2_echo_us": null,
+      "thermal_population": 0.0
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        0,
+        1
+      ],
+      "strength_hz": 3000000.0
+    },
+    {
+      "qudits": [
+        1,
+        2
+      ],
+      "strength_hz": 3000000.0
+    },
+    {
+      "qudits": [
+        2,
+        3
+      ],
+      "strength_hz": 3000000.0
+    }
+  ],
+  "residual_zz": [],
+  "layout": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "clock_ghz": 2.0
+}

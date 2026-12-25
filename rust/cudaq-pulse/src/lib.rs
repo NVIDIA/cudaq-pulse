@@ -4,11 +4,17 @@
 //! Rust frontend for CUDA-Q Pulse.
 
 pub mod builder;
+pub mod compiler;
 pub mod gates;
+pub mod system;
 mod target;
 pub mod units;
 
 pub use builder::*;
+pub use compiler::{
+    Argument, CompileError, CompileMetrics, CompileOptions, CompiledKernel, DEFAULT_PASSES, Pass,
+    Schedule, Scheduled, compile,
+};
 pub use gates::{DragCalibration, DriveCalibration, Gate, GateCalibration, ReadoutCalibration};
 pub use target::{LineGrid, LineRole, LineTones, ScheduleSettings, Target, TargetError};
 pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
@@ -19,10 +25,12 @@ pub use module::{
     BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,
     LoadOptions, LoadValue, Module, NativeError, PackedParameter, ReadOptions, ScheduleOptions,
 };
+pub use module::{ControllerLimitReport, ControllerLimits};
 
 use std::{ffi::CStr, fmt};
 
 use cudaq_pulse_sys as sys;
+pub use sys::error_codes::ErrorCode;
 use sys::packed_schema;
 
 /// Major and minor version of the C ABI.

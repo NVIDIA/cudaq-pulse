@@ -112,6 +112,11 @@ CQP_API cqp_status cqp_module_read(const void *data, size_t byte_count,
                                    const cqp_read_options *options,
                                    cqp_module *out);
 
+/* Copy the definitions for a packed module's named calls. The scheduler
+ * resolves them after the pre-schedule passes. The packed entry is main. */
+CQP_API cqp_status cqp_module_resolve_definitions(
+    cqp_module module, const cqp_read_options *options);
+
 /* Select an entry and apply the loader's values and link overrides on a
  * copy of source. Request a new module, bytecode, or both. Release outputs
  * with cqp_module_free and cqp_buffer_free, respectively. */
@@ -119,6 +124,11 @@ CQP_API cqp_status cqp_module_load_function(cqp_module source,
                                             const cqp_load_options *options,
                                             cqp_module *out,
                                             cqp_buffer *bytecode);
+
+/* Check a borrowed calibration module as a named callee on clock_ghz.
+ * An invalid definition returns CQP_ERR_INVALID_VALUE with its diagnostic. */
+CQP_API cqp_status cqp_check_calibration_definition(
+    const cqp_load_definition *definition, double clock_ghz);
 
 /* Initialize out->size. The distinct call names are in first occurrence
  * order. Release the storage with cqp_buffer_free. */

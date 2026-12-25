@@ -4,6 +4,7 @@
 #ifndef CUDAQ_PULSE_C_HANDLE_H
 #define CUDAQ_PULSE_C_HANDLE_H
 
+#include "CalibrationDefinitionsCore.h"
 #include "Packed.h"
 #include "llvm/ADT/SmallVector.h"
 #include "mlir/Rewrite/FrozenRewritePatternSet.h"
@@ -15,6 +16,11 @@ namespace pulse {
 struct RewriteStage;
 }
 
+struct cqp_pending_definitions {
+  cudaq_pulse::DefinitionTexts definitions;
+  std::vector<std::pair<bool, bool>> lines;
+};
+
 struct cqp_module_s {
   cqp_module_s(std::shared_ptr<mlir::MLIRContext> context,
                cudaq_pulse::DecodedModule decoded)
@@ -24,6 +30,7 @@ struct cqp_module_s {
   size_t readBytes = 0;
   std::shared_ptr<mlir::MLIRContext> context;
   cudaq_pulse::DecodedModule decoded;
+  std::shared_ptr<const cqp_pending_definitions> pendingDefinitions;
   llvm::SmallVector<const pulse::RewriteStage *> rewrites;
   std::shared_ptr<const mlir::FrozenRewritePatternSet> rewritePatterns;
 };

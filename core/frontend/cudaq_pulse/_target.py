@@ -15,7 +15,14 @@ from . import _clocks
 from ._calibration_definitions import SYSTEM_FORMAT as SYSTEM_WITH_DEFINITIONS
 from ._errors import InvalidTypeError, NotFoundError, PulseError, UnsupportedError
 from ._system import BACKEND_SYSTEM_FORMAT, SYSTEM_FORMAT, Controller, _label
-from .compiler import CompileOptions, _dispatch_tables
+from .compiler import (
+    CompileOptions,
+    _control_controller_facts,
+    _control_line_facts,
+    _control_link_facts,
+    _control_program_limit_facts,
+    _dispatch_tables,
+)
 from .controller import _samples_per_own_cycle
 from .kernel._coupling import line_grid as _coupling_grid
 from .kernel._coupling import own_grid as _coupling_own_grid
@@ -346,6 +353,13 @@ def export(
     if clocks is not None and clocks.readout_latency_cycles is not None:
         latency = clocks.readout_latency_cycles
     frequencies = _frequency_data(quantum_system)
+    links = _link_data(machine, control)
+    native_control = {
+        "lines": _control_line_facts(machine, {}, None),
+        "controllers": _control_controller_facts(machine, clocks, clock),
+        "program_limits": _control_program_limit_facts(machine),
+        "links": _control_link_facts(machine, [link["id"] for link in links], clock),
+    }
     return {
         "format": FORMAT,
         "written_by": WRITTEN_BY,
@@ -385,7 +399,8 @@ def export(
                 {"role": role, "qudit": qudit, "controller": index}
                 for (role, qudit), index in sorted(owners.items())
             ],
-            "links": _link_data(machine, control),
+            "links": links,
+            **({"native": native_control} if any(native_control.values()) else {}),
         },
         "calibration_definitions": dict(quantum_system.mlir_definitions),
         "gate_calibrations": _gate_calibrations(quantum_system, frequencies["carrier_ids"]),

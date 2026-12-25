@@ -75,6 +75,7 @@ impl Snapshot {
 
 impl KernelBuilder<'_> {
     /// Give a condition a distinct name before a counted loop can rebind it.
+    #[track_caller]
     pub fn stand_in_condition(
         &mut self,
         condition: impl Into<Condition>,
@@ -93,6 +94,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Resolve a temporary loop name after its last use.
+    #[track_caller]
     pub fn serve_condition_stand_in(
         &mut self,
         stand_in: StandInCondition,
@@ -116,6 +118,7 @@ impl KernelBuilder<'_> {
 
     /// Set a line's Python source name for exact carried-state ordering when porting a kernel.
     /// Unnamed states keep their acquisition order after the named states.
+    #[track_caller]
     pub fn name_line<'line>(
         &mut self,
         line: impl Into<Line<'line>>,
@@ -133,6 +136,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Set the source name of an explicitly named tone for exact carried-state ordering.
+    #[track_caller]
     pub fn name_tone(&mut self, tone: Tone, name: impl Into<String>) -> BuildResult<()> {
         self.tone_id(tone)?;
         self.carried_names
@@ -142,6 +146,7 @@ impl KernelBuilder<'_> {
 
     /// Record a counted loop whose body has a fixed packed shape.
     /// Use a Rust `for` loop when each round should be emitted separately.
+    #[track_caller]
     pub fn repeat(
         &mut self,
         lower: i64,
@@ -157,6 +162,7 @@ impl KernelBuilder<'_> {
 
     /// Record a loop and retain the measurement of its last iteration.
     /// The empty range has no measurement.
+    #[track_caller]
     pub fn repeat_measurement(
         &mut self,
         lower: i64,
@@ -168,6 +174,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Retain the last measurement at the position of its Python source name.
+    #[track_caller]
     pub fn repeat_named_measurement(
         &mut self,
         lower: i64,
@@ -179,6 +186,7 @@ impl KernelBuilder<'_> {
         self.repeat_measurement_inner([lower, upper, step], Some(name), body)
     }
 
+    #[track_caller]
     fn repeat_measurement_inner(
         &mut self,
         range: [i64; 3],
@@ -192,6 +200,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Carry a condition from one iteration to the next and return its final value.
+    #[track_caller]
     pub fn repeat_condition(
         &mut self,
         lower: i64,
@@ -207,6 +216,7 @@ impl KernelBuilder<'_> {
         Ok(result.unwrap_or(entering))
     }
 
+    #[track_caller]
     fn repeat_inner(
         &mut self,
         range: [i64; 3],
@@ -309,6 +319,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Leave the current counted loop on a condition recorded directly in its body.
+    #[track_caller]
     pub fn leave_if(
         &mut self,
         condition: impl Into<Condition>,
@@ -349,6 +360,7 @@ impl KernelBuilder<'_> {
     }
 
     /// State a period with explicit source coordinates for a recorded kernel.
+    #[track_caller]
     pub fn round_period_at(
         &mut self,
         duration: impl Into<Duration>,
@@ -377,6 +389,7 @@ impl KernelBuilder<'_> {
 
     /// Record a branch on a runtime condition. The authoring closure receives `true`
     /// for the then arm and `false` for the else arm.
+    #[track_caller]
     pub fn if_(
         &mut self,
         condition: impl Into<Condition>,
@@ -397,6 +410,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Give the body's operations their own scheduling policy.
+    #[track_caller]
     pub fn block(
         &mut self,
         policy: BlockPolicy,
@@ -421,6 +435,7 @@ impl KernelBuilder<'_> {
         self.emit(packed::write_block_end, &[], 0)
     }
 
+    #[track_caller]
     fn in_scope<T>(&mut self, body: impl FnOnce(&mut Self) -> BuildResult<T>) -> BuildResult<T> {
         let mark = self.numeric_order.len();
         self.scopes.push(self.next_scope);
@@ -443,6 +458,7 @@ impl KernelBuilder<'_> {
         }
     }
 
+    #[track_caller]
     fn restore(&mut self, snapshot: &Snapshot) {
         for (line, id) in self.lines.iter_mut().zip(&snapshot.lines) {
             line.id = *id;
@@ -496,6 +512,7 @@ impl KernelBuilder<'_> {
         locations
     }
 
+    #[track_caller]
     fn rejoin(
         &mut self,
         changed: &[Location],

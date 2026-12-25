@@ -95,11 +95,9 @@ fn load_value(name: &str, value: LoadValue<'_>) -> sys::cqp_load_value {
     row
 }
 
-impl Module {
-    /// Read a verified Pulse module from MLIR text or bytecode.
-    pub fn read(bytes: &[u8], options: &ReadOptions<'_>) -> Result<Self, Error> {
-        check_abi()?;
-        let definitions = options
+impl ReadOptions<'_> {
+    fn with_native<T>(&self, call: impl FnOnce(&sys::cqp_read_options) -> T) -> T {
+        let definitions = self
             .definitions
             .into_iter()
             .flatten()
@@ -108,7 +106,7 @@ impl Module {
                 module: text(module),
             })
             .collect::<Vec<_>>();
-        let lines = options
+        let lines = self
             .lines
             .iter()
             .map(|&(drive, readout)| sys::cqp_load_qudit_lines {
@@ -116,22 +114,40 @@ impl Module {
                 readout: readout.into(),
             })
             .collect::<Vec<_>>();
-        let options = sys::cqp_read_options {
+        call(&sys::cqp_read_options {
             size: mem::size_of::<sys::cqp_read_options>(),
             version: sys::CQP_LOAD_OPTIONS_VERSION,
-            entry: text(options.entry.unwrap_or_default()),
+            entry: text(self.entry.unwrap_or_default()),
             definitions: definitions.as_ptr(),
             definition_count: definitions.len(),
             lines: lines.as_ptr(),
             line_count: lines.len(),
-        };
+        })
+    }
+}
+
+impl Module {
+    /// Read a verified Pulse module from MLIR text or bytecode.
+    pub fn read(bytes: &[u8], options: &ReadOptions<'_>) -> Result<Self, Error> {
+        check_abi()?;
         let mut out = ptr::null_mut();
-        // SAFETY: The byte slice, options, and every nested borrowed array
-        // remain live through the call. `out` is a valid handle output slot.
-        check_status(unsafe {
-            sys::cqp_module_read(bytes.as_ptr().cast(), bytes.len(), &options, &mut out)
+        options.with_native(|options| {
+            // SAFETY: The options and borrowed byte slice stay live throughout
+            // the call. `out` is a valid handle output slot.
+            check_status(unsafe {
+                sys::cqp_module_read(bytes.as_ptr().cast(), bytes.len(), options, &mut out)
+            })
         })?;
         Self::from_raw(out, "read module")
+    }
+
+    /// Supply named calibration definitions for resolution during scheduling.
+    pub fn resolve_definitions(&self, options: &ReadOptions<'_>) -> Result<(), Error> {
+        options.with_native(|options| {
+            // SAFETY: The module and options' inputs stay live. The native
+            // library copies the definitions before returning.
+            check_status(unsafe { sys::cqp_module_resolve_definitions(self.raw.as_ptr(), options) })
+        })
     }
 
     /// Select and load an entry from this module without mutating it.

@@ -40,6 +40,7 @@ mod regions;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fmt,
+    panic::Location as SourceLocation,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -318,6 +319,7 @@ pub struct KernelBuilder<'a> {
     target: Option<&'a Target>,
     clock_ghz: f64,
     words: Vec<i64>,
+    sources: Vec<(usize, &'static SourceLocation<'static>)>,
     last_opcode: Option<i64>,
     next_id: i64,
     qudit_count: i64,
@@ -363,6 +365,7 @@ impl<'a> KernelBuilder<'a> {
             target,
             clock_ghz,
             words: Vec::new(),
+            sources: Vec::new(),
             last_opcode: None,
             next_id: 0,
             qudit_count: 0,
@@ -414,6 +417,7 @@ impl<'a> KernelBuilder<'a> {
 
     /// Record a target's longest supported program duration. A later limit
     /// tightens the same record, and each line acquired counts toward it.
+    #[track_caller]
     pub fn limit_cycles(&mut self, max_cycles: i64) -> BuildResult<()> {
         self.ready()?;
         if max_cycles <= 0 {
@@ -435,6 +439,7 @@ impl<'a> KernelBuilder<'a> {
         Ok(())
     }
 
+    #[track_caller]
     fn update_cycle_limit(&mut self) {
         if let Some(limit) = &self.cycle_limit {
             let carriers = self
@@ -453,6 +458,7 @@ impl<'a> KernelBuilder<'a> {
 
     /// Bind a physical qudit. Bind input qudits in argument order before
     /// beginning the kernel body, as the Python tracer does.
+    #[track_caller]
     pub fn qudit(&mut self, index: i64) -> BuildResult<Qudit> {
         if index < 0
             || self
@@ -467,13 +473,15 @@ impl<'a> KernelBuilder<'a> {
     }
 
     /// Bind a runtime qudit slot. Its packed carrier is `-1 - slot`.
+    #[track_caller]
     pub fn runtime_qudit(&mut self, slot: i64) -> BuildResult<Qudit> {
         if slot < 0 {
             return Err(BuildError::InvalidInput("runtime slot cannot be negative"));
         }
-        self.bind_qudit(-1 - slot)
+        self.bind_qudit(-slot.checked_add(1).ok_or(BuildError::ValueOverflow)?)
     }
 
+    #[track_caller]
     fn bind_qudit(&mut self, index: i64) -> BuildResult<Qudit> {
         self.ready()?;
         for scope in self.scopes.iter().rev() {
@@ -494,16 +502,19 @@ impl<'a> KernelBuilder<'a> {
         Ok(qudit)
     }
 
+    #[track_caller]
     pub fn drive_line(&mut self, qudit: &Qudit) -> BuildResult<DriveLine> {
         let (key, tone) = self.allocate_line(qudit, LineRole::Drive)?;
         Ok(DriveLine(key, tone))
     }
 
+    #[track_caller]
     pub fn readout_line(&mut self, qudit: &Qudit) -> BuildResult<ReadoutLine> {
         let (key, tone) = self.allocate_line(qudit, LineRole::Readout)?;
         Ok(ReadoutLine(key, tone))
     }
 
+    #[track_caller]
     fn allocate_line(&mut self, qudit: &Qudit, role: LineRole) -> BuildResult<(LineKey, Tone)> {
         self.check_scope(qudit.owner, qudit.scope)?;
         let kind = LineKind::Qudit(qudit.index, role);
@@ -551,11 +562,13 @@ impl<'a> KernelBuilder<'a> {
     }
 
     /// Allocate a separate, explicitly configured tone state.
+    #[track_caller]
     pub fn tone(&mut self, frequency_hz: f64, phase_rad: f64) -> BuildResult<Tone> {
         self.new_tone(frequency_hz, phase_rad, None)
     }
 
     /// Allocate a tone at a target's carrier for the given transition.
+    #[track_caller]
     pub fn transition_tone(
         &mut self,
         qudit: &Qudit,
@@ -574,6 +587,7 @@ impl<'a> KernelBuilder<'a> {
         self.new_tone(frequency, 0.0, Some(transition))
     }
 
+    #[track_caller]
     fn new_tone(
         &mut self,
         frequency: f64,
@@ -707,6 +721,7 @@ impl<'a> KernelBuilder<'a> {
         Ok(())
     }
 
+    #[track_caller]
     fn reserve(&mut self, count: usize) -> BuildResult<i64> {
         self.ready()?;
         let first = self.next_id;
@@ -716,6 +731,7 @@ impl<'a> KernelBuilder<'a> {
         Ok(first)
     }
 
+    #[track_caller]
     fn emit(&mut self, write: Writer, payload: &[i64], mask: u16) -> BuildResult<()> {
         self.ready()?;
         let start = self.words.len();
@@ -724,14 +740,100 @@ impl<'a> KernelBuilder<'a> {
             self.aborted = true;
         } else {
             self.last_opcode = Some(self.words[start] & packed::OPCODE_MASK);
+            self.sources.push((start, SourceLocation::caller()));
         }
         result
     }
 
+    #[track_caller]
     fn op(&mut self, write: Writer, payload: &[i64], mask: u16) -> BuildResult<()> {
         self.emit(write, payload, mask)?;
         self.op_count += 1;
         Ok(())
+    }
+}
+
+/// A Rust closure's recorded pulse program and its compile target.
+pub struct Kernel<'a> {
+    pub(crate) target: &'a Target,
+    pub(crate) name: String,
+    pub(crate) words: Vec<i64>,
+    pub(crate) parameters: Vec<ParameterInfo>,
+    pub(crate) sources: Vec<(usize, &'static SourceLocation<'static>)>,
+    pub(crate) used_links: Vec<i64>,
+    pub(crate) qudit_count: i64,
+    pub(crate) slot_count: i64,
+    pub(crate) op_count: usize,
+    pub(crate) has_definition_calls: bool,
+    pub(crate) has_selects: bool,
+    pub(crate) max_duration_cycles: Option<i64>,
+}
+
+impl<'a> Kernel<'a> {
+    /// Record a closure once using the target's carriers, calibrations, and clock.
+    pub fn new(
+        name: impl Into<String>,
+        target: &'a Target,
+        record: impl FnOnce(&mut KernelBuilder<'a>) -> BuildResult<()>,
+    ) -> BuildResult<Self> {
+        let mut builder = KernelBuilder::for_target(target);
+        record(&mut builder)?;
+        builder.words()?;
+        let used_links = builder
+            .classical_functions
+            .iter()
+            .map(|function| i64::from(function.link))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let slot_count = builder
+            .qudits
+            .keys()
+            .filter(|(_, id)| *id < 0)
+            .map(|(_, id)| -id)
+            .max()
+            .unwrap_or_default();
+        let has_selects = builder
+            .sources
+            .iter()
+            .any(|&(start, _)| builder.words[start] & packed::OPCODE_MASK == packed::OP_SELECT);
+        Ok(Self {
+            target,
+            name: name.into(),
+            words: builder.words,
+            parameters: builder
+                .parameters
+                .into_values()
+                .map(|(info, _)| info)
+                .collect(),
+            sources: builder.sources,
+            used_links,
+            qudit_count: builder.qudit_count,
+            slot_count,
+            op_count: builder.op_count,
+            has_definition_calls: builder.has_definition_calls,
+            has_selects,
+            max_duration_cycles: builder.cycle_limit.map(|limit| limit.max_cycles),
+        })
+    }
+
+    /// Packed words in the native compiler's shared record format.
+    pub fn packed_words(&self) -> &[i64] {
+        &self.words
+    }
+
+    /// Numeric parameters in declaration order.
+    pub fn parameters(&self) -> &[ParameterInfo] {
+        &self.parameters
+    }
+
+    pub(crate) fn source_at(&self, word: u64) -> Option<&'static SourceLocation<'static>> {
+        let word = usize::try_from(word).ok()?;
+        let index = self
+            .sources
+            .partition_point(|&(start, _)| start <= word)
+            .checked_sub(1)?;
+        Some(self.sources[index].1)
     }
 }
 

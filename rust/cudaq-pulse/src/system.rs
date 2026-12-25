@@ -1,0 +1,702 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Inline quantum-system inputs and their compile-facing spectral data.
+
+#[path = "dressing.rs"]
+mod dressing;
+#[path = "system_reader.rs"]
+mod reader;
+#[path = "system_target.rs"]
+mod target;
+
+use dressing::{BareQudit, Exchange, Spectrum};
+pub use dressing::{Frequency, ModelKind};
+use serde_json::{Map, Value, json};
+use std::{collections::BTreeMap, fmt, fs, io, path::Path};
+
+const SYSTEM_FORMAT: &str = "cudaq-pulse.system/1";
+const CALIBRATION_FORMAT: &str = "cudaq-pulse.system/2";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProblemKind {
+    Invalid,
+    Unsupported,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Problem {
+    pub path: String,
+    pub kind: ProblemKind,
+    pub message: String,
+    pub fix: Option<String>,
+}
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum SystemError {
+    Io(io::Error),
+    Json(serde_json::Error),
+    Definition(Vec<Problem>),
+    Target(crate::TargetError),
+    Native(crate::Error),
+}
+
+impl SystemError {
+    pub fn problems(&self) -> &[Problem] {
+        match self {
+            Self::Definition(problems) => problems,
+            _ => &[],
+        }
+    }
+}
+
+impl fmt::Display for SystemError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "could not read quantum system: {error}"),
+            Self::Json(error) => write!(f, "invalid quantum system JSON: {error}"),
+            Self::Target(error) => write!(f, "{error}"),
+            Self::Native(error) => write!(f, "could not validate calibration definitions: {error}"),
+            Self::Definition(problems) => {
+                write!(f, "{} quantum system problem(s)", problems.len())?;
+                for problem in problems {
+                    write!(f, "\n{}: {}", problem.path, problem.message)?;
+                    if let Some(fix) = &problem.fix {
+                        write!(f, " ({fix})")?;
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl std::error::Error for SystemError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Json(error) => Some(error),
+            Self::Target(error) => Some(error),
+            Self::Native(error) => Some(error),
+            Self::Definition(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drive {
+    /// Whether the named kind is a microwave drive.
+    pub microwave: bool,
+    /// The amplitude scale, if published, in radians per nanosecond.
+    pub amplitude_scale_rad_per_ns: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DispersiveReadout {
+    pub frequency: Option<Frequency>,
+    fields: Map<String, Value>,
+}
+
+impl DispersiveReadout {
+    /// Read the validated component fields in their system-file form.
+    pub fn fields(&self) -> &Map<String, Value> {
+        &self.fields
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calibration {
+    pub gate: String,
+    pub transition: Option<[usize; 2]>,
+    fields: Map<String, Value>,
+}
+
+impl Calibration {
+    /// Read the validated pulse fields in their system-file form.
+    pub fn fields(&self) -> &Map<String, Value> {
+        &self.fields
+    }
+
+    fn as_value(&self) -> Value {
+        let mut fields = self.fields.clone();
+        fields.insert("gate".into(), json!(self.gate));
+        if let Some(transition) = self.transition {
+            fields.insert("transition".into(), json!(transition));
+        }
+        Value::Object(fields)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhysicalQudit {
+    pub index: i64,
+    pub frequency: Frequency,
+    pub anharmonicity_hz: Option<f64>,
+    pub label: String,
+    pub drive: Option<Drive>,
+    pub readout: Option<DispersiveReadout>,
+    pub calibrations: Vec<Calibration>,
+    /// The decay and dephasing specifications preserve their scalar or
+    /// per-transition form.
+    pub t1_us: Value,
+    pub t2_star_us: Value,
+    pub t2_echo_us: Value,
+    pub thermal_population: f64,
+    pub metadata: Map<String, Value>,
+}
+
+impl PhysicalQudit {
+    pub fn gate(&self, gate: &str, transition: [usize; 2]) -> Option<&Calibration> {
+        self.calibrations
+            .iter()
+            .rev()
+            .find(|row| row.gate == gate && row.transition.unwrap_or([0, 1]) == transition)
+    }
+
+    fn as_value(&self) -> Value {
+        let drive = self.drive.as_ref().map(|drive| {
+            json!({
+                "kind": if drive.microwave { "microwave" } else { "drive" },
+                "amplitude_scale_rad_per_ns": drive.amplitude_scale_rad_per_ns
+            })
+        });
+        let mut fields = json!({
+            "index": self.index,
+            "frequency_hz": frequency_value(self.frequency),
+            "anharmonicity_hz": self.anharmonicity_hz,
+            "t1_us": self.t1_us,
+            "t2_star_us": self.t2_star_us,
+            "t2_echo_us": self.t2_echo_us,
+            "thermal_population": self.thermal_population,
+            "label": self.label,
+            "drive": drive,
+            "readout": self.readout.as_ref().map(|readout| &readout.fields)
+        });
+        if !self.metadata.is_empty() {
+            fields["metadata"] = json!(self.metadata);
+        }
+        if !self.calibrations.is_empty() {
+            fields["calibrations"] = Value::Array(
+                self.calibrations
+                    .iter()
+                    .map(Calibration::as_value)
+                    .collect(),
+            );
+        }
+        fields
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coupling {
+    pub qudits: [i64; 2],
+    pub strength_hz: Option<f64>,
+    pub calibrations: Vec<Calibration>,
+}
+
+impl Coupling {
+    fn as_value(&self) -> Value {
+        let mut value = json!({"qudits": self.qudits, "strength_hz": self.strength_hz});
+        if !self.calibrations.is_empty() {
+            value["calibrations"] = Value::Array(
+                self.calibrations
+                    .iter()
+                    .map(Calibration::as_value)
+                    .collect(),
+            );
+        }
+        value
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResidualZZ {
+    pub qudits: [i64; 2],
+    pub rate_hz: f64,
+    pub levels: Option<[usize; 2]>,
+}
+
+impl ResidualZZ {
+    fn as_value(&self) -> Value {
+        let mut value = json!({"qudits": self.qudits, "rate_hz": self.rate_hz});
+        if let Some(levels) = self.levels {
+            value["levels"] = json!(levels);
+        }
+        value
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SystemModel {
+    pub kind: Option<ModelKind>,
+    pub levels: BTreeMap<i64, usize>,
+}
+
+impl SystemModel {
+    pub fn levels_of(&self, qudit: i64) -> usize {
+        self.levels
+            .get(&qudit)
+            .copied()
+            .unwrap_or_else(|| self.kind.unwrap_or(ModelKind::Generic).default_levels())
+    }
+
+    fn as_value(&self) -> Value {
+        let Some(kind) = self.kind else {
+            return Value::Null;
+        };
+        let mut model = json!({"kind": match kind {
+            ModelKind::Generic => "generic",
+            ModelKind::Oscillator => "oscillator",
+            ModelKind::Transmon => "transmon",
+        }});
+        if !self.levels.is_empty() {
+            model["levels"] = json!(self.levels);
+        }
+        model
+    }
+}
+
+enum CompileData {
+    Inline(Spectrum),
+    Registered(Box<crate::Target>),
+}
+
+/// A validated quantum-system input and its compiler-facing definitions.
+/// Physical descriptions are available for inline systems.
+pub struct QuantumSystem {
+    name: String,
+    attribution: String,
+    model: SystemModel,
+    qudits: BTreeMap<i64, PhysicalQudit>,
+    layout: Vec<i64>,
+    couplings: Vec<Coupling>,
+    residual_zz: Vec<ResidualZZ>,
+    dress: bool,
+    clock_ghz: f64,
+    written_by: Option<String>,
+    control_system: Option<Value>,
+    link_order: Vec<String>,
+    definitions: BTreeMap<String, String>,
+    compile_data: CompileData,
+}
+
+impl QuantumSystem {
+    pub fn from_dict(input: &Value) -> Result<Self, SystemError> {
+        reader::read(input)
+    }
+
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, SystemError> {
+        let data = fs::read(path).map_err(SystemError::Io)?;
+        let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;
+        let mut result = Self::from_dict(&value)?;
+        if let Some(names) = reader::file_link_order(&data) {
+            result.link_order = names;
+        }
+        Ok(result)
+    }
+
+    fn from_registered_target(
+        name: String,
+        written_by: Option<String>,
+        target: crate::Target,
+    ) -> Self {
+        Self {
+            name,
+            attribution: String::new(),
+            model: SystemModel {
+                kind: None,
+                levels: BTreeMap::new(),
+            },
+            qudits: BTreeMap::new(),
+            layout: target.layout().to_vec(),
+            couplings: Vec::new(),
+            residual_zz: Vec::new(),
+            dress: true,
+            clock_ghz: target.clock_ghz(),
+            written_by,
+            control_system: None,
+            link_order: Vec::new(),
+            definitions: BTreeMap::new(),
+            compile_data: CompileData::Registered(Box::new(target)),
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn clock_ghz(&self) -> f64 {
+        self.clock_ghz
+    }
+
+    pub fn model(&self) -> &SystemModel {
+        &self.model
+    }
+
+    pub fn qudits(&self) -> &BTreeMap<i64, PhysicalQudit> {
+        &self.qudits
+    }
+
+    pub fn qudit(&self, index: i64) -> Option<&PhysicalQudit> {
+        self.qudits.get(&index)
+    }
+
+    /// Whether each transition of the drive line uses its own carrier.
+    pub fn per_transition_carrier(&self, id: i64) -> Option<bool> {
+        let qudit = self.qudit(id)?;
+        Some(
+            BareQudit {
+                frequency: qudit.frequency,
+                anharmonicity_hz: qudit.anharmonicity_hz,
+                levels: self.model.levels_of(id),
+            }
+            .per_transition(self.model.kind.unwrap_or(ModelKind::Generic)),
+        )
+    }
+
+    pub fn layout(&self) -> &[i64] {
+        &self.layout
+    }
+
+    pub fn register(&self, layout_indices: &[usize]) -> Option<Register<'_>> {
+        let carriers = layout_indices
+            .iter()
+            .map(|&index| {
+                self.layout
+                    .get(index)
+                    .copied()
+                    .filter(|id| self.qudits.contains_key(id))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Register {
+            system: self,
+            carriers,
+        })
+    }
+
+    pub fn coupling(&self, a: i64, b: i64) -> Option<&Coupling> {
+        self.couplings
+            .iter()
+            .find(|c| c.qudits == [a, b] || c.qudits == [b, a])
+    }
+
+    pub fn residual_zz(&self) -> &[ResidualZZ] {
+        &self.residual_zz
+    }
+
+    pub fn control_system(&self) -> Option<&Value> {
+        self.control_system.as_ref()
+    }
+
+    /// Named calibration definitions published with the system.
+    pub fn mlir_definitions(&self) -> &BTreeMap<String, String> {
+        match &self.compile_data {
+            CompileData::Inline(_) => &self.definitions,
+            CompileData::Registered(target) => target.calibration_definitions(),
+        }
+    }
+
+    /// Replace the definitions on an inline system after checking each callee.
+    pub fn replace_mlir_definitions(
+        &mut self,
+        definitions: BTreeMap<String, String>,
+    ) -> Result<(), SystemError> {
+        if matches!(self.compile_data, CompileData::Registered(_)) {
+            return Err(SystemError::Definition(vec![Problem {
+                path: "calibrations".into(),
+                kind: ProblemKind::Unsupported,
+                message: "a registered system with overrides requires a Python target".into(),
+                fix: Some(reader::BUILD_IN_PYTHON.into()),
+            }]));
+        }
+        reader::check_definitions(&definitions, self.clock_ghz)?;
+        self.definitions = definitions;
+        Ok(())
+    }
+
+    /// The bare 0-1 frequencies available from the inline description, in layout order.
+    pub fn qudit_freq(&self) -> Vec<f64> {
+        self.layout
+            .iter()
+            .filter_map(|id| {
+                self.qudits
+                    .get(id)
+                    .map(|qudit| qudit.frequency.compiler_hz())
+            })
+            .collect()
+    }
+
+    /// The compiler's possibly dressed frequency of one physical carrier.
+    pub fn carrier_frequency(&self, id: i64) -> Option<f64> {
+        match &self.compile_data {
+            CompileData::Inline(spectrum) => spectrum.frequency(id),
+            CompileData::Registered(target) => {
+                target.carrier_ids().binary_search(&id).ok()?;
+                target
+                    .qudit_frequencies_hz()
+                    .get(usize::try_from(id).ok()?)
+                    .copied()
+            }
+        }
+    }
+
+    /// The compiler's tone table of one physical drive line, ordered by transition.
+    pub fn line_tones(&self, id: i64) -> Result<BTreeMap<[usize; 2], f64>, SystemError> {
+        match &self.compile_data {
+            CompileData::Inline(spectrum) => spectrum.transition_frequencies(id),
+            CompileData::Registered(target) => target
+                .line_tones(id, crate::LineRole::Drive)
+                .ok_or(dressing::SpectrumError::MissingCarrier(id))
+                .map(|tones| {
+                    tones
+                        .frequencies_hz
+                        .iter()
+                        .map(|(&transition, &hz)| (transition.map(|level| level as usize), hz))
+                        .collect()
+                }),
+        }
+        .map_err(|error| spectral_problem(id, error))
+    }
+
+    pub fn target(&self) -> Result<crate::Target, SystemError> {
+        let spectrum = match &self.compile_data {
+            CompileData::Inline(spectrum) => spectrum,
+            CompileData::Registered(target) => return Ok(target.as_ref().clone()),
+        };
+        let value = target::document(self, spectrum)?;
+        let bytes = serde_json::to_vec(&value).map_err(SystemError::Json)?;
+        crate::Target::from_json(bytes).map_err(SystemError::Target)
+    }
+
+    /// Return the inline definition or registered reference as system-file data.
+    pub fn as_dict(&self) -> Value {
+        if matches!(self.compile_data, CompileData::Registered(_)) {
+            let mut fields = json!({"format": SYSTEM_FORMAT, "name": self.name});
+            if let Some(writer) = &self.written_by {
+                fields["written_by"] = json!(writer);
+            }
+            return fields;
+        }
+        let mut fields = json!({
+            "format": if self.definitions.is_empty() { SYSTEM_FORMAT } else { CALIBRATION_FORMAT },
+            "name": self.name,
+            "model": self.model.as_value(),
+            "attribution": self.attribution,
+            "qudits": self.qudits.values().map(PhysicalQudit::as_value).collect::<Vec<_>>(),
+            "couplings": self.couplings.iter().map(Coupling::as_value).collect::<Vec<_>>(),
+            "residual_zz": self.residual_zz.iter().map(ResidualZZ::as_value).collect::<Vec<_>>(),
+            "layout": self.layout,
+            "clock_ghz": self.clock_ghz,
+        });
+        if let Some(writer) = &self.written_by {
+            fields["written_by"] = json!(writer);
+        }
+        if let Some(control) = &self.control_system {
+            fields["control_system"] = target::system_control(control);
+        }
+        if !self.definitions.is_empty() {
+            let definitions: BTreeMap<_, _> = self
+                .definitions
+                .iter()
+                .map(|(name, source)| (name, source.split('\n').collect::<Vec<_>>()))
+                .collect();
+            fields["calibrations"] = json!({
+                "format": "cudaq-pulse.calibrations/1",
+                "definitions": definitions,
+            });
+        }
+        if !self.dress && !self.couplings.is_empty() {
+            fields["frames"] = json!("bare");
+        }
+        fields
+    }
+}
+
+/// A sequence of logical qudits from a system, retaining their carrier IDs.
+pub struct Register<'a> {
+    system: &'a QuantumSystem,
+    carriers: Vec<i64>,
+}
+
+impl<'a> Register<'a> {
+    pub fn carriers(&self) -> &[i64] {
+        &self.carriers
+    }
+
+    pub fn qudits(&self) -> impl ExactSizeIterator<Item = &'a PhysicalQudit> + '_ {
+        let system = self.system;
+        self.carriers.iter().map(move |id| &system.qudits[id])
+    }
+}
+
+fn spectral_problem(id: i64, error: dressing::SpectrumError) -> SystemError {
+    SystemError::Definition(vec![Problem {
+        path: format!("qudits[{id}]"),
+        kind: ProblemKind::Invalid,
+        message: error.to_string(),
+        fix: None,
+    }])
+}
+
+fn frequency_value(frequency: Frequency) -> Value {
+    match frequency {
+        Frequency::Absolute(value) => json!(value),
+        Frequency::Offset(value) => json!({"offset_hz": value}),
+        Frequency::OwnCarrier => Value::Null,
+    }
+}
+
+fn derive_spectrum(
+    model: &SystemModel,
+    qudits: &BTreeMap<i64, PhysicalQudit>,
+    couplings: &[Coupling],
+    dress: bool,
+) -> Result<Spectrum, SystemError> {
+    let bare = qudits
+        .iter()
+        .map(|(&index, qudit)| {
+            (
+                index,
+                BareQudit {
+                    frequency: qudit.frequency,
+                    anharmonicity_hz: qudit.anharmonicity_hz,
+                    levels: model.levels_of(index),
+                },
+            )
+        })
+        .collect();
+    let exchanges = couplings
+        .iter()
+        .filter_map(|row| {
+            Some(Exchange {
+                qudits: row.qudits,
+                strength_hz: row.strength_hz?,
+            })
+        })
+        .collect();
+    Spectrum::new(
+        model.kind.unwrap_or(ModelKind::Generic),
+        bare,
+        exchanges,
+        dress,
+    )
+    .map_err(|error| {
+        SystemError::Definition(vec![Problem {
+            path: "couplings".into(),
+            kind: ProblemKind::Invalid,
+            message: error.to_string(),
+            fix: None,
+        }])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registered_system_references_reuse_embedded_targets() {
+        for (name, count) in [
+            ("atom_array:4:grid", 4),
+            ("cat_chain:2", 5),
+            ("transmon_lattice:4", 4),
+            ("transmon_surface17", 17),
+        ] {
+            let reference = json!({"name": name, "format": SYSTEM_FORMAT});
+            let system = QuantumSystem::from_dict(&reference).unwrap();
+            let target = system.target().unwrap();
+            assert_eq!(system.name(), name);
+            assert_eq!(system.layout(), target.layout());
+            assert_eq!(target.carrier_count(), count);
+            assert_eq!(
+                target.canonical_json(),
+                super::target::registered(name).unwrap()
+            );
+            assert_eq!(system.as_dict(), reference);
+            for &id in target.carrier_ids() {
+                assert_eq!(
+                    system.carrier_frequency(id),
+                    Some(target.qudit_frequencies_hz()[id as usize])
+                );
+                assert!(!system.line_tones(id).unwrap().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn registered_overrides_and_unembedded_names_require_python() {
+        for data in [
+            json!({"name": "transmon_lattice:4", "clock_ghz": 2.0}),
+            json!({"name": "transmon_lattice:12"}),
+        ] {
+            let error = QuantumSystem::from_dict(&data).err().unwrap();
+            assert_eq!(error.problems()[0].path, "name");
+            assert_eq!(error.problems()[0].kind, ProblemKind::Unsupported);
+        }
+    }
+
+    fn calibration_input() -> Value {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/systems/calibration.json",
+        )))
+        .unwrap()
+    }
+
+    #[test]
+    fn checks_calibration_callees_and_replaces_definitions_atomically() {
+        let mut input = calibration_input();
+        let mut system = QuantumSystem::from_dict(&input).unwrap();
+        let definitions = system.mlir_definitions().clone();
+        assert!(definitions.contains_key("gate"));
+        let rejects = BTreeMap::from([
+            ("empty".into(), "module {}".into()),
+            ("syntax".into(), "malformed".into()),
+        ]);
+        let error = system.replace_mlir_definitions(rejects).unwrap_err();
+        let paths: Vec<_> = error
+            .problems()
+            .iter()
+            .map(|problem| problem.path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "calibrations.definitions.empty",
+                "calibrations.definitions.syntax"
+            ]
+        );
+        assert_eq!(system.mlir_definitions(), &definitions);
+        system.replace_mlir_definitions(BTreeMap::new()).unwrap();
+        assert_eq!(system.as_dict()["format"], SYSTEM_FORMAT);
+
+        let wrong_clock = definitions["gate"].replacen(
+            "module {",
+            "module attributes {pulse.control_system = #pulse.control_system<clock_period_fs = 1000000>} {",
+            1,
+        );
+        input["calibrations"]["definitions"]["gate"] = json!(wrong_clock);
+        let error = QuantumSystem::from_dict(&input).err().unwrap();
+        assert_eq!(error.problems()[0].path, "calibrations.definitions.gate");
+        assert!(
+            error.problems()[0]
+                .message
+                .contains("program clock is 2 GHz")
+        );
+    }
+
+    #[test]
+    fn calibration_blocks_require_the_format_and_definition_names() {
+        let mut input = calibration_input();
+        input["calibrations"]["definitions"]["bad-name"] = json!("module {}");
+        let error = QuantumSystem::from_dict(&input).err().unwrap();
+        assert_eq!(
+            error.problems()[0].path,
+            "calibrations.definitions.bad-name"
+        );
+        input["format"] = json!(SYSTEM_FORMAT);
+        let error = QuantumSystem::from_dict(&input).err().unwrap();
+        assert_eq!(error.problems()[0].path, "calibrations");
+    }
+}

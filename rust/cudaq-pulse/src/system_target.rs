@@ -1,0 +1,684 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use super::dressing::Spectrum;
+use super::{
+    CALIBRATION_FORMAT, Frequency, PhysicalQudit, Problem, ProblemKind, QuantumSystem,
+    SYSTEM_FORMAT, SystemError,
+};
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{Signed, ToPrimitive, Zero};
+use serde_json::{Number, Value, json};
+use std::{collections::BTreeSet, f64::consts::PI};
+
+const PULSE_SHAPE_FIX: &str = "give finite pulse parameters or a published gate amplitude";
+
+pub(super) fn registered(name: &str) -> Option<&'static str> {
+    let target = match name {
+        "atom_array:4:grid" => include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/targets/atom_array.json"
+        )),
+        "cat_chain:2" => include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/targets/cat_chain.json"
+        )),
+        "transmon_lattice:4" => include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/targets/transmon_lattice.json"
+        )),
+        "transmon_surface17" => include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/targets/transmon_surface17.json"
+        )),
+        _ => return None,
+    };
+    Some(target)
+}
+
+fn fail(path: &str, message: &str) -> SystemError {
+    SystemError::Definition(vec![Problem {
+        path: path.into(),
+        kind: ProblemKind::Invalid,
+        message: message.into(),
+        fix: None,
+    }])
+}
+
+fn ratio_json(value: &BigRational) -> Value {
+    let numerator: Number = value
+        .numer()
+        .to_string()
+        .parse()
+        .expect("a decimal integer");
+    let denominator: Number = value
+        .denom()
+        .to_string()
+        .parse()
+        .expect("a decimal integer");
+    json!([numerator, denominator])
+}
+
+/// The continued-fraction denominator bound used for controller clocks.
+pub(super) fn controller_ratio(own: f64, program: f64) -> Option<[u64; 2]> {
+    let value = BigRational::from_float(own / program)?;
+    if !value.is_positive() {
+        return None;
+    }
+    let max = BigInt::from(10_000u64);
+    let (mut a, mut b, mut c, mut d) = (0.into(), 1.into(), 1.into(), 0.into());
+    let (mut n, mut den) = (value.numer().clone(), value.denom().clone());
+    let chosen = loop {
+        let term = &n / &den;
+        let next_den = &b + &term * &d;
+        if next_den > max {
+            let k = (&max - &b) / &d;
+            let first = BigRational::new(&a + &k * &c, &b + &k * &d);
+            let second = BigRational::new(c, d);
+            break if (&second - &value).abs() <= (&first - &value).abs() {
+                second
+            } else {
+                first
+            };
+        }
+        (a, c) = (c.clone(), &a + &term * &c);
+        (b, d) = (d, next_den);
+        let remainder = n - &term * &den;
+        if remainder.is_zero() {
+            break BigRational::new(c, d);
+        }
+        (n, den) = (den, remainder);
+    };
+    if (chosen.to_f64()? * program - own).abs() > 1e-9 * own {
+        return None;
+    }
+    let numerator = chosen.numer().to_u64()?;
+    (numerator != 0).then_some([numerator, chosen.denom().to_u64()?])
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+fn grid_of(ratio: [u64; 2], steps: u64, sample_step: u64) -> Option<u64> {
+    let stride = ratio[1].checked_mul(steps)?;
+    let grid = stride / gcd(ratio[0], stride);
+    let common = (grid / gcd(grid, sample_step)).checked_mul(sample_step)?;
+    (common <= 1 << 40).then_some(common)
+}
+
+fn links(control: &Value, order: &[String]) -> Vec<Value> {
+    let Some(links) = control["links"].as_object() else {
+        return Vec::new();
+    };
+    order
+        .iter()
+        .enumerate()
+        .map(|(id, name)| {
+            let link = &links[name];
+            json!({
+                "id": id,
+                "name": name,
+                "controllers": if link["controllers"].is_array() { Some([0]) } else { None },
+                "fixed_ns": link["fixed_ns"].as_f64().unwrap_or(0.0),
+                "bytes_per_ns": link["bytes_per_ns"].as_f64().unwrap_or(0.0),
+                "feedback_ns": link["feedback_ns"].as_f64().unwrap_or(0.0),
+                "slots": link["slots"].as_i64().unwrap_or(64),
+                "slot_bytes": link["slot_bytes"].as_i64().unwrap_or(1024),
+                "per_controller": link["per_controller"].as_bool().unwrap_or(false),
+                "dispatch_keys": {},
+            })
+        })
+        .collect()
+}
+
+fn line_ids(lines: &Value) -> Vec<i64> {
+    let mut carriers = BTreeSet::new();
+    if let Some(lines) = lines.as_array() {
+        for line in lines {
+            if let Some(id) = line.as_i64().or_else(|| line["qudit"].as_i64()) {
+                carriers.insert(id);
+            }
+            if let Some(ids) = line["qudits"].as_array() {
+                carriers.extend(ids.iter().filter_map(Value::as_i64));
+            }
+        }
+    }
+    carriers.into_iter().collect()
+}
+
+pub(super) fn system_control(control: &Value) -> Value {
+    let mut controllers = Vec::new();
+    if let Some(input) = control["controllers"].as_array() {
+        for controller in input {
+            let mut row = controller_limits(controller);
+            let fields = row
+                .as_object_mut()
+                .expect("controller limits are a mapping");
+            for key in [
+                "max_condition_readouts",
+                "max_slew_per_ns",
+                "max_frequency_offset_hz",
+            ] {
+                if fields.get(key).is_some_and(Value::is_null) {
+                    fields.remove(key);
+                }
+            }
+            if fields
+                .get("max_line_instructions")
+                .and_then(Value::as_object)
+                .is_some_and(|v| v.is_empty())
+            {
+                fields.remove("max_line_instructions");
+            }
+            if fields["waveform_memory"].as_str() == Some("per_line") {
+                fields.remove("waveform_memory");
+            }
+            if controller["peer_latency_cycles"].is_null() {
+                fields.remove("peer_latency_cycles");
+            }
+            row["backend"] = controller["backend"].clone();
+            if controller["persistent_frames"].as_bool() == Some(true) {
+                row["persistent_frames"] = json!(true);
+            }
+            if controller["fine_delay_step_ns"]
+                .as_f64()
+                .is_some_and(|v| v != 0.0)
+            {
+                row["fine_delay_step_ns"] = controller["fine_delay_step_ns"].clone();
+            }
+            controllers.push(row);
+        }
+    }
+    let mut links = serde_json::Map::new();
+    if let Some(input) = control["links"].as_object() {
+        for (name, link) in input {
+            let mut row = json!({
+                "fixed_ns": link.get("fixed_ns").cloned().unwrap_or(json!(0.0)),
+                "bytes_per_ns": link.get("bytes_per_ns").cloned().unwrap_or(json!(0.0)),
+                "feedback_ns": link.get("feedback_ns").cloned().unwrap_or(json!(0.0)),
+                "slots": link.get("slots").cloned().unwrap_or(json!(64)),
+                "slot_bytes": link.get("slot_bytes").cloned().unwrap_or(json!(1024)),
+            });
+            if link["controllers"].is_array() {
+                row["controllers"] = link["controllers"].clone();
+            }
+            if link["per_controller"].as_bool() == Some(true) {
+                row["per_controller"] = json!(true);
+            }
+            links.insert(name.clone(), row);
+        }
+    }
+    let mut result = json!({
+        "controllers": controllers,
+        "links": links,
+        "max_concurrent_drives": control["max_concurrent_drives"],
+        "max_concurrent_readouts": control["max_concurrent_readouts"],
+        "line_switch_penalty_cycles": control["line_switch_penalty_cycles"].as_u64().unwrap_or(0),
+    });
+    if !control["reference_clock_ghz"].is_null() {
+        result["reference_clock_ghz"] = control["reference_clock_ghz"].clone();
+    }
+    result
+}
+
+fn controller_limits(controller: &Value) -> Value {
+    let mut limits = json!({
+        "clock_ghz": null, "clock_skew_cycles": 0, "cycles_per_timestep": 1,
+        "instruction_cycles": 1, "min_idle_cycles": 0, "sample_rate_ghz": null,
+        "waveform_memory_samples": null, "max_frequencies_per_line": null,
+        "detectors": {}, "detector_recovery_cycles": 0, "feedback_latency_cycles": 0,
+        "max_pulses": null, "max_fine_delay_ns": 0.0, "alignment_tolerance_cycles": 0,
+        "supports_timeouts": true, "drive_lines": [], "readout_lines": [],
+        "supports": null, "model": null, "version": null, "peer_latency_cycles": 0,
+        "waveform_memory": "per_line", "max_line_instructions": {},
+        "max_condition_readouts": null, "max_slew_per_ns": null, "max_frequency_offset_hz": null,
+    });
+    if let Some(fields) = controller.as_object() {
+        for (key, value) in fields {
+            if matches!(
+                key.as_str(),
+                "backend" | "persistent_frames" | "fine_delay_step_ns"
+            ) {
+                continue;
+            }
+            if value.is_null() && (limits.get(key).is_none() || key == "peer_latency_cycles") {
+                continue;
+            }
+            if value.as_array().is_some_and(Vec::is_empty)
+                && matches!(key.as_str(), "update_buses" | "processors")
+            {
+                continue;
+            }
+            if (value.as_bool() == Some(false)
+                && matches!(key.as_str(), "blocks_on_calls" | "space_updates"))
+                || (key == "min_pulse_cycles" && value.as_u64() == Some(0))
+            {
+                continue;
+            }
+            limits[key] = value.clone();
+        }
+    }
+    limits
+}
+
+fn control(system: &QuantumSystem) -> Result<(Value, u64, [u64; 2]), SystemError> {
+    let input = system.control_system.as_ref().unwrap_or(&Value::Null);
+    let controllers = input["controllers"].as_array();
+    let mut rows = Vec::new();
+    let mut owners = Vec::new();
+    let mut native_controllers = Vec::new();
+    let mut program_limits = Vec::new();
+    let mut latency = 0u64;
+    let mut grid = 1;
+    let mut sample_rate = [1, 1];
+    if let Some(controller) = controllers.and_then(|values| values.first()) {
+        let own = controller["clock_ghz"].as_f64().unwrap_or(system.clock_ghz);
+        let ratio = controller_ratio(own, system.clock_ghz).ok_or_else(|| {
+            fail(
+                "clock_ghz",
+                "controller and program clocks have no integral ratio",
+            )
+        })?;
+        let sampling = controller["sample_rate_ghz"].as_f64();
+        if let Some(frequency) = sampling {
+            sample_rate = controller_ratio(frequency, system.clock_ghz).ok_or_else(|| {
+                fail(
+                    "control_system.controllers[0].sample_rate_ghz",
+                    "sample rate has no integral ratio",
+                )
+            })?;
+        } else {
+            sample_rate = ratio;
+        }
+        let samples_per_own_cycle = match sampling {
+            Some(frequency) => controller_ratio(frequency, own).ok_or_else(|| {
+                fail(
+                    "control_system.controllers[0].sample_rate_ghz",
+                    "sample rate has no controller-cycle ratio",
+                )
+            })?,
+            None => [1, 1],
+        };
+        let steps = controller["cycles_per_timestep"].as_u64().unwrap_or(1);
+        grid = grid_of(
+            ratio,
+            steps,
+            if sampling.is_some() {
+                sample_rate[1]
+            } else {
+                1
+            },
+        )
+        .ok_or_else(|| {
+            fail(
+                "control_system.controllers[0].cycles_per_timestep",
+                "invalid common timestep",
+            )
+        })?;
+        let feedback = controller["feedback_latency_cycles"].as_u64().unwrap_or(0);
+        let ready = (u128::from(feedback) * u128::from(ratio[1])).div_ceil(u128::from(ratio[0]));
+        latency = u64::try_from(ready).map_err(|_| {
+            fail(
+                "control_system.controllers[0].feedback_latency_cycles",
+                "feedback latency is too large",
+            )
+        })?;
+
+        let duration_ns = controller["max_program_duration"].as_f64();
+        let duration_cycles =
+            duration_ns.map(|ns| ((ns * system.clock_ghz + 1e-9).floor() as u64).max(1));
+        let label = match controller["model"].as_str().filter(|v| !v.is_empty()) {
+            Some(model) => format!("controllers[0] ({model})"),
+            None => "controllers[0]".to_owned(),
+        };
+        let persistent = controller["persistent_frames"].as_bool().unwrap_or(false);
+        let blocks = controller["blocks_on_calls"].as_bool().unwrap_or(false);
+        // Python's one-controller compile path records its grid and state flags.
+        // Peer latency, clock skew, and placement apply to multiple controllers.
+        if grid > 1 || persistent || blocks {
+            native_controllers.push(json!([grid, 1, 1, 0, null, [], 0, persistent, blocks]));
+        }
+        if let Some(duration) = duration_ns {
+            program_limits.push(json!([0, duration, label]));
+        }
+        rows.push(json!({
+            "index": 0,
+            "name": label,
+            "grid_cycles": grid,
+            "clock_ratio": ratio,
+            "sample_rate": sample_rate,
+            "samples_per_controller_cycle": samples_per_own_cycle,
+            "min_spacing_cycles": controller["instruction_cycles"].as_u64().unwrap_or(1)
+                + controller["min_idle_cycles"].as_u64().unwrap_or(0),
+            "max_program_duration_cycles": duration_cycles,
+            "persistent_tone_state": persistent,
+            "limits": controller_limits(controller),
+        }));
+        for (role, field) in [("drive", "drive_lines"), ("readout", "readout_lines")] {
+            for carrier in line_ids(&controller[field]) {
+                owners.push(json!({"role": role, "qudit": carrier, "controller": 0}));
+            }
+        }
+    }
+    let links = links(input, &system.link_order);
+    let native_links: Vec<_> = links
+        .iter()
+        .map(|link| {
+            json!([
+                link["id"],
+                link["fixed_ns"],
+                link["bytes_per_ns"],
+                link["feedback_ns"],
+                0.0,
+                link["slots"],
+                link["slot_bytes"],
+                link["per_controller"],
+                ""
+            ])
+        })
+        .collect();
+    let mut value = json!({
+        "drive_lanes": input["max_concurrent_drives"].as_u64().unwrap_or(4),
+        "readout_lanes": input["max_concurrent_readouts"].as_u64().unwrap_or(2),
+        "max_concurrent_drives": input["max_concurrent_drives"],
+        "max_concurrent_readouts": input["max_concurrent_readouts"],
+        "readout_latency_cycles": latency,
+        "line_switch_penalty_cycles": input["line_switch_penalty_cycles"].as_u64().unwrap_or(0),
+        "reference_clock_ghz": input["reference_clock_ghz"],
+        "controllers": rows,
+        "line_owners": owners,
+        "links": links,
+    });
+    if !(native_controllers.is_empty() && program_limits.is_empty() && native_links.is_empty()) {
+        value["native"] = json!({
+            "lines": [],
+            "controllers": native_controllers,
+            "program_limits": program_limits,
+            "links": native_links,
+        });
+    }
+    Ok((value, grid, sample_rate))
+}
+
+#[cfg_attr(target_os = "linux", link(name = "m"))]
+unsafe extern "C" {
+    #[link_name = "erf"]
+    fn c_erf(value: f64) -> f64;
+}
+
+fn gaussian_area(duration: f64, sigma: f64) -> f64 {
+    let scaled = duration / (2.0 * 2.0_f64.sqrt() * sigma);
+    // SAFETY: erf takes and returns one f64 and has no pointer preconditions.
+    sigma * (2.0 * PI).sqrt() * unsafe { c_erf(scaled) }
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    length: f64,
+    width: f64,
+    amplitude: f64,
+    beta: f64,
+    phase: f64,
+}
+
+fn drag(q: &PhysicalQudit, name: &str, at: [usize; 2]) -> Result<Option<Drag>, SystemError> {
+    if let Some(calibration) = q.gate(name, at) {
+        let fields = &calibration.fields;
+        let path = format!("qudits[{}].calibrations", q.index);
+        let length = fields
+            .get("duration_ns")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| fail(&path, PULSE_SHAPE_FIX))?;
+        let width = fields
+            .get("sigma_ns")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| fail(&path, PULSE_SHAPE_FIX))?;
+        if length <= 0.0 || width <= 0.0 {
+            return Err(fail(&path, PULSE_SHAPE_FIX));
+        }
+        let beta = fields.get("beta_ns").and_then(Value::as_f64).unwrap_or(0.0);
+        let phase = fields
+            .get("phase_rad")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let amplitude = if let Some(amplitude) = fields.get("amplitude").and_then(Value::as_f64) {
+            amplitude
+        } else {
+            let mut scale = q
+                .drive
+                .as_ref()
+                .and_then(|d| d.amplitude_scale_rad_per_ns)
+                .unwrap_or(1.0);
+            if q.drive
+                .as_ref()
+                .is_some_and(|d| d.amplitude_scale_rad_per_ns.is_none())
+            {
+                if let Some(x) = q.gate("x", [0, 1]) {
+                    let amplitude = x
+                        .fields
+                        .get("amplitude")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0);
+                    if amplitude != 0.0 {
+                        let l = x
+                            .fields
+                            .get("duration_ns")
+                            .and_then(Value::as_f64)
+                            .ok_or_else(|| fail(&path, PULSE_SHAPE_FIX))?;
+                        let w = x
+                            .fields
+                            .get("sigma_ns")
+                            .and_then(Value::as_f64)
+                            .ok_or_else(|| fail(&path, PULSE_SHAPE_FIX))?;
+                        scale = PI / (amplitude * gaussian_area(l, w));
+                    }
+                }
+            }
+            if at[1] == at[0] + 1
+                && (q.frequency != Frequency::OwnCarrier || q.anharmonicity_hz.is_some())
+            {
+                scale *= (at[1] as f64).sqrt();
+            }
+            let divisor = if matches!(name, "x90" | "y90") {
+                2.0
+            } else {
+                1.0
+            };
+            let area = fields
+                .get("area_rad")
+                .and_then(Value::as_f64)
+                .unwrap_or(PI / divisor);
+            area / (scale * gaussian_area(length, width))
+        };
+        if !amplitude.is_finite() {
+            return Err(fail(&path, PULSE_SHAPE_FIX));
+        }
+        return Ok(Some(Drag {
+            length,
+            width,
+            amplitude,
+            beta,
+            phase,
+        }));
+    }
+    match name {
+        "x90" => Ok(drag(q, "x", at)?.map(|mut result| {
+            result.amplitude /= 2.0;
+            result
+        })),
+        "y" | "y90" => Ok(
+            drag(q, if name == "y" { "x" } else { "x90" }, at)?.map(|mut result| {
+                result.phase += PI / 2.0;
+                result
+            }),
+        ),
+        _ => Ok(None),
+    }
+}
+
+fn gate_rows(system: &QuantumSystem) -> Result<Vec<Value>, SystemError> {
+    let mut rows = Vec::new();
+    for (id, qudit) in &system.qudits {
+        let mut transitions = BTreeSet::from([[0, 1]]);
+        transitions.extend(qudit.calibrations.iter().filter_map(|c| c.transition));
+        for gate in ["readout", "s", "t", "x", "x90", "y", "y90", "z"] {
+            for &at in &transitions {
+                let pulse = match gate {
+                    "s" | "t" | "z" => {
+                        let default = match gate {
+                            "s" => PI / 2.0,
+                            "t" => PI / 4.0,
+                            _ => PI,
+                        };
+                        let phase = qudit
+                            .gate(gate, at)
+                            .and_then(|c| c.fields.get("phase_rad"))
+                            .and_then(Value::as_f64)
+                            .unwrap_or(default);
+                        json!({"shape": "virtual_z", "phase_rad": phase})
+                    }
+                    "readout" => {
+                        let Some(calibration) = qudit.gate(gate, at) else {
+                            continue;
+                        };
+                        json!({
+                            "shape": "readout",
+                            "duration_ns": calibration.fields.get("duration_ns").and_then(Value::as_f64),
+                            "amplitude": calibration.fields.get("amplitude").and_then(Value::as_f64),
+                            "sigma_ns": calibration.fields.get("sigma_ns").and_then(Value::as_f64),
+                            "integration_ns": calibration.fields.get("integration_ns").and_then(Value::as_f64),
+                        })
+                    }
+                    _ => {
+                        let Some(result) = drag(qudit, gate, at)? else {
+                            continue;
+                        };
+                        let phase = result.phase;
+                        json!({
+                            "shape": "drag",
+                            "duration_ns": result.length,
+                            "sigma_ns": result.width,
+                            "amplitude": result.amplitude,
+                            "beta_ns": result.beta,
+                            "phase_rad": phase,
+                            "phase_rotation": (phase != 0.0).then(|| [phase.cos(), phase.sin()]),
+                        })
+                    }
+                };
+                rows.push(json!({"qudit": id, "gate": gate, "transition": at, "pulse": pulse}));
+            }
+        }
+    }
+    Ok(rows)
+}
+
+pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Value, SystemError> {
+    let ids: Vec<_> = system.qudits.keys().copied().collect();
+    let carrier_count = ids.iter().zip(0..).take_while(|(id, n)| **id == *n).count();
+    let size = ids.last().map_or(Ok(0), |&id| {
+        usize::try_from(id)
+            .ok()
+            .and_then(|n| n.checked_add(1))
+            .ok_or_else(|| fail("qudits", "carrier table is too large"))
+    })?;
+    let mut frequencies = Vec::new();
+    let mut readouts = Vec::new();
+    for table in [&mut frequencies, &mut readouts] {
+        table
+            .try_reserve_exact(size)
+            .map_err(|_| fail("qudits", "carrier table is too large"))?;
+        table.resize(size, json!(0.0));
+    }
+    let mut derived_frequencies = Vec::new();
+    let mut derived_readouts = Vec::new();
+    let mut tones = Vec::new();
+    let mut derived_tones = Vec::new();
+
+    for &id in &ids {
+        let index = usize::try_from(id).expect("validated carrier index");
+        let qudit = &system.qudits[&id];
+        let frequency = spectrum.frequency(id).expect("validated spectrum");
+        let readout = qudit.readout.as_ref().and_then(|r| r.frequency);
+        let readout_hz = readout.map_or(frequency, Frequency::compiler_hz);
+        let derived = spectrum.is_derived_frequency(id);
+        let readout_derived = derived && readout.is_none();
+        if derived {
+            derived_frequencies.push(json!({"qudit": id, "frequency_hz": frequency}));
+            frequencies[index] = Value::Null;
+        } else {
+            frequencies[index] = json!(frequency);
+        }
+        if readout_derived {
+            derived_readouts.push(json!({"qudit": id, "frequency_hz": readout_hz}));
+            readouts[index] = Value::Null;
+        } else {
+            readouts[index] = json!(readout_hz);
+        }
+
+        let mut drive_tones = Vec::new();
+        for (transition, tone) in system.line_tones(id)? {
+            let derived = spectrum.is_derived_tone(id, transition);
+            if derived {
+                derived_tones.push(json!({
+                    "qudit": id, "is_readout": false, "transition": transition, "frequency_hz": tone,
+                }));
+            }
+            drive_tones.push(
+                json!({"transition": transition, "frequency_hz": (!derived).then_some(tone)}),
+            );
+        }
+        tones.push(json!({"qudit": id, "is_readout": false, "default_transition": [0, 1], "tones": drive_tones}));
+        if readout_derived {
+            derived_tones.push(json!({
+                "qudit": id, "is_readout": true, "transition": [0, 1], "frequency_hz": readout_hz,
+            }));
+        }
+        tones.push(json!({
+            "qudit": id, "is_readout": true, "default_transition": [0, 1],
+            "tones": [{"transition": [0, 1], "frequency_hz": (!readout_derived).then_some(readout_hz)}],
+        }));
+    }
+    let (control, grid, sample_rate) = control(system)?;
+    let mut grids = Vec::new();
+    for role in ["drive", "readout"] {
+        for &id in &ids {
+            grids.push(
+                json!({"role": role, "qudit": id, "grid_cycles": grid, "sample_rate": sample_rate}),
+            );
+        }
+    }
+    let clock = BigRational::from_float(system.clock_ghz)
+        .ok_or_else(|| fail("clock_ghz", "invalid program clock"))?;
+    Ok(json!({
+        "format": "cudaq-pulse.target/1",
+        "written_by": "cudaq-pulse target/1",
+        "system_format": if system.definitions.is_empty() { SYSTEM_FORMAT } else { CALIBRATION_FORMAT },
+        "clock_ghz": system.clock_ghz,
+        "clock_ratio": ratio_json(&clock),
+        "layout": system.layout,
+        "sites": [],
+        "zones": {},
+        "carrier_count": carrier_count,
+        "carrier_ids": ids,
+        "qudit_frequencies_hz": frequencies,
+        "readout_frequencies_hz": readouts,
+        "own_carrier": system.qudits.values().next().is_some_and(|q| q.frequency == Frequency::OwnCarrier),
+        "line_tones": tones,
+        "line_grids": grids,
+        "control_system": control,
+        "calibration_definitions": system.definitions,
+        "gate_calibrations": gate_rows(system)?,
+        "coupling_lines": [],
+        "move_lines": [],
+        "derived_numeric": {
+            "qudit_frequencies_hz": derived_frequencies,
+            "readout_frequencies_hz": derived_readouts,
+            "line_tones": derived_tones,
+        }
+    }))
+}

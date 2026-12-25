@@ -10,9 +10,13 @@ use cudaq_pulse_sys as sys;
 
 use crate::{Error, Target, check_abi};
 
+mod control;
+mod limits;
 mod load;
 mod schedule;
 
+pub(crate) use control::ControlAttributes;
+pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, ReadOptions};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
 
@@ -44,7 +48,14 @@ impl fmt::Display for NativeError {
 
 impl std::error::Error for NativeError {}
 
-fn check_status(status: sys::cqp_status) -> Result<(), Error> {
+impl NativeError {
+    /// The versioned native diagnostic code, when the library recognizes it.
+    pub fn error_code(&self) -> Option<crate::ErrorCode> {
+        crate::ErrorCode::try_from(self.code).ok()
+    }
+}
+
+pub(crate) fn check_status(status: sys::cqp_status) -> Result<(), Error> {
     if status == sys::CQP_OK {
         return Ok(());
     }

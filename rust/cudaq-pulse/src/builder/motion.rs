@@ -54,10 +54,12 @@ impl<'a> From<&'a mut MoveLine> for Line<'a> {
 }
 
 impl KernelBuilder<'_> {
+    #[track_caller]
     pub fn coupling_line(&mut self, qudits: &[Qudit]) -> BuildResult<CouplingLine> {
         self.coupling_line_with_placement(qudits, CouplingPlacement::default())
     }
 
+    #[track_caller]
     pub fn coupling_line_with_placement(
         &mut self,
         qudits: &[Qudit],
@@ -138,6 +140,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Allocate the line's own tone from the target's resolved pump facts.
+    #[track_caller]
     pub fn coupling_tone(&mut self, line: &CouplingLine, pump: CouplingPump) -> BuildResult<Tone> {
         let state = self.line_state(line.key)?;
         let [(a, sa), (b, sb)] = pump.followers;
@@ -185,6 +188,7 @@ impl KernelBuilder<'_> {
         })
     }
 
+    #[track_caller]
     pub fn drive_coupling(
         &mut self,
         line: &mut CouplingLine,
@@ -213,6 +217,7 @@ impl KernelBuilder<'_> {
         Ok(())
     }
 
+    #[track_caller]
     pub fn drive_coupling_with_tone(
         &mut self,
         line: &mut CouplingLine,
@@ -247,6 +252,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Fetch a move line by its resolved control-system index.
+    #[track_caller]
     pub fn move_line(&mut self, index: i64) -> BuildResult<MoveLine> {
         self.ready()?;
         if index < 0 {
@@ -271,6 +277,7 @@ impl KernelBuilder<'_> {
     }
 
     /// Record a move with its source sites and duration already resolved.
+    #[track_caller]
     pub fn move_qudits(
         &mut self,
         line: &mut MoveLine,
@@ -311,6 +318,7 @@ impl KernelBuilder<'_> {
         Ok(())
     }
 
+    #[track_caller]
     fn hold_timed_line(&mut self, id: i64, kind: LineKind) -> LineKey {
         let index = self.lines.len();
         self.lines.push(LineState {

@@ -30,6 +30,7 @@ impl KernelBuilder<'_> {
         self.has_definition_calls
     }
 
+    #[track_caller]
     pub fn call(
         &mut self,
         definition: &Definition<'_>,

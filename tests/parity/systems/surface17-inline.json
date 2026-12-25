@@ -1,0 +1,1057 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "written_by": "cudaq-pulse 0.1.dev4199",
+  "name": "transmon_surface17",
+  "model": {
+    "kind": "transmon"
+  },
+  "attribution": "S. Krinner, N. Lacroix et al., 'Realizing repeated quantum error correction in a distance-three surface code', Nature 605, 669 (2022). arXiv:2112.03708",
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 3885000000.0,
+      "anharmonicity_hz": -184000000.0,
+      "t1_us": 29.1,
+      "t2_star_us": 35.0,
+      "label": "D1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6769000000.0,
+        "dispersive_shift_hz": -2000000.0,
+        "linewidth_hz": 6300000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 46.2,
+      "thermal_population": 0.021,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "frequency_hz": 3994000000.0,
+      "anharmonicity_hz": -184000000.0,
+      "t1_us": 33.0,
+      "t2_star_us": 13.5,
+      "label": "D2",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6979000000.0,
+        "dispersive_shift_hz": -2200000.0,
+        "linewidth_hz": 7200000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 52.2,
+      "thermal_population": 0.006999999999999999,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "frequency_hz": 3952000000.0,
+      "anharmonicity_hz": -183000000.0,
+      "t1_us": 65.5,
+      "t2_star_us": 33.9,
+      "label": "D3",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6880000000.0,
+        "dispersive_shift_hz": -1900000.0,
+        "linewidth_hz": 8300000.000000001,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 49.3,
+      "thermal_population": 0.015,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "frequency_hz": 3878000000.0,
+      "anharmonicity_hz": -184000000.0,
+      "t1_us": 59.3,
+      "t2_star_us": 74.3,
+      "label": "D4",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7120000000.0,
+        "dispersive_shift_hz": -1600000.0,
+        "linewidth_hz": 8700000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 75.5,
+      "thermal_population": 0.038,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "frequency_hz": 3895000000.0,
+      "anharmonicity_hz": -186000000.0,
+      "t1_us": 32.2,
+      "t2_star_us": 46.1,
+      "label": "D5",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7180000000.0,
+        "dispersive_shift_hz": -1500000.0,
+        "linewidth_hz": 3500000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 56.1,
+      "thermal_population": 0.027000000000000003,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "frequency_hz": 3740000000.0,
+      "anharmonicity_hz": -184000000.0,
+      "t1_us": 60.2,
+      "t2_star_us": 78.1,
+      "label": "D6",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7032000000.0,
+        "dispersive_shift_hz": -1600000.0,
+        "linewidth_hz": 9000000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 89.3,
+      "thermal_population": 0.022000000000000002,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "frequency_hz": 4056000000.0,
+      "anharmonicity_hz": -181000000.0,
+      "t1_us": 36.0,
+      "t2_star_us": 74.8,
+      "label": "D7",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6910000000.0,
+        "dispersive_shift_hz": -2300000.0,
+        "linewidth_hz": 8600000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 72.5,
+      "thermal_population": 0.0,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "frequency_hz": 3993000000.0,
+      "anharmonicity_hz": -183000000.0,
+      "t1_us": 33.1,
+      "t2_star_us": 41.4,
+      "label": "D8",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7075000000.0,
+        "dispersive_shift_hz": -2000000.0,
+        "linewidth_hz": 8199999.999999999,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 59.1,
+      "thermal_population": 0.008,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "frequency_hz": 4143000000.0,
+      "anharmonicity_hz": -181000000.0,
+      "t1_us": 25.9,
+      "t2_star_us": 31.7,
+      "label": "D9",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6868000000.0,
+        "dispersive_shift_hz": -2400000.0,
+        "linewidth_hz": 8900000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 36.3,
+      "thermal_population": 0.016,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 300.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "frequency_hz": 6097000000.0,
+      "anharmonicity_hz": -170000000.0,
+      "t1_us": 12.4,
+      "t2_star_us": 5.6,
+      "label": "X1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7372000000.0,
+        "dispersive_shift_hz": -2800000.0,
+        "linewidth_hz": 15100000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 15.8,
+      "thermal_population": 0.002,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 10,
+      "frequency_hz": 5885000000.0,
+      "anharmonicity_hz": -174000000.0,
+      "t1_us": 17.4,
+      "t2_star_us": 14.3,
+      "label": "X2",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7554000000.0,
+        "dispersive_shift_hz": -1900000.0,
+        "linewidth_hz": 20100000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 33.0,
+      "thermal_population": 0.002,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "frequency_hz": 6022000000.0,
+      "anharmonicity_hz": -170000000.0,
+      "t1_us": 18.5,
+      "t2_star_us": 20.7,
+      "label": "X3",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7258000000.0,
+        "dispersive_shift_hz": -3200000.0,
+        "linewidth_hz": 13000000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 16.1,
+      "thermal_population": 0.005,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 12,
+      "frequency_hz": 6049000000.0,
+      "anharmonicity_hz": -170000000.0,
+      "t1_us": 12.6,
+      "t2_star_us": 28.9,
+      "label": "X4",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7461000000.0,
+        "dispersive_shift_hz": -2600000.0,
+        "linewidth_hz": 11000000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 33.1,
+      "thermal_population": 0.003,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 13,
+      "frequency_hz": 6328000000.0,
+      "anharmonicity_hz": -163000000.0,
+      "t1_us": 17.0,
+      "t2_star_us": 29.3,
+      "label": "Z1",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7316000000.0,
+        "dispersive_shift_hz": -4700000.0,
+        "linewidth_hz": 11200000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 31.5,
+      "thermal_population": 0.006,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 14,
+      "frequency_hz": 6192000000.0,
+      "anharmonicity_hz": -168000000.0,
+      "t1_us": 42.7,
+      "t2_star_us": 33.1,
+      "label": "Z2",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7502000000.0,
+        "dispersive_shift_hz": -2900000.0,
+        "linewidth_hz": 12200000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 26.0,
+      "thermal_population": 0.005,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 15,
+      "frequency_hz": 5956000000.0,
+      "anharmonicity_hz": -171000000.0,
+      "t1_us": 29.7,
+      "t2_star_us": 48.0,
+      "label": "Z3",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7200000000.0,
+        "dispersive_shift_hz": -3200000.0,
+        "linewidth_hz": 14300000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 53.6,
+      "thermal_population": 0.002,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    },
+    {
+      "index": 16,
+      "frequency_hz": 6037000000.0,
+      "anharmonicity_hz": -170000000.0,
+      "t1_us": 27.5,
+      "t2_star_us": 28.9,
+      "label": "Z4",
+      "drive": {
+        "kind": "microwave",
+        "amplitude_scale_rad_per_ns": null
+      },
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 7412000000.0,
+        "dispersive_shift_hz": -2800000.0,
+        "linewidth_hz": 10000000.0,
+        "confusion": null,
+        "depletion_ns": null
+      },
+      "t2_echo_us": 53.6,
+      "thermal_population": 0.009000000000000001,
+      "calibrations": [
+        {
+          "gate": "x",
+          "duration_ns": 40.0,
+          "sigma_ns": 10.0,
+          "amplitude": null,
+          "beta_ns": 0.0,
+          "phase_rad": 0.0
+        },
+        {
+          "gate": "readout",
+          "duration_ns": 200.0,
+          "amplitude": null,
+          "sigma_ns": 10.0,
+          "integration_ns": 400.0
+        }
+      ]
+    }
+  ],
+  "couplings": [
+    {
+      "qudits": [
+        13,
+        0
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4885000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        14,
+        4
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4676000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        15,
+        2
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5293000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        13,
+        3
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4785000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        14,
+        7
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5313000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        15,
+        4
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4320000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        14,
+        3
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4792000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        15,
+        1
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5249000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        16,
+        5
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4815000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        14,
+        6
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4317000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        15,
+        5
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4979000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        16,
+        8
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5446000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        10,
+        0
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5423000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        11,
+        4
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4487000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        12,
+        6
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4336000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        10,
+        1
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5495000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        11,
+        5
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4931000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        12,
+        7
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4354000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        9,
+        2
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5197000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        10,
+        4
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4891000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        11,
+        8
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5598000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        9,
+        1
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4693000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        10,
+        3
+      ],
+      "strength_hz": 5232590.180780452,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 5276000000.0
+        }
+      ]
+    },
+    {
+      "qudits": [
+        11,
+        7
+      ],
+      "strength_hz": 4949747.468305833,
+      "calibrations": [
+        {
+          "gate": "cz",
+          "duration_ns": 98.0,
+          "buffer_ns": 15.0,
+          "interaction_frequency_hz": 4560000000.0
+        }
+      ]
+    }
+  ],
+  "residual_zz": [],
+  "layout": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "clock_ghz": 2.0
+}
