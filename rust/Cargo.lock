@@ -116,6 +116,7 @@ dependencies = [
  "divan",
  "iai-callgrind",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, DriveLine, Kernel, KernelBuilder, Schedule, Scheduled, Target, compile,
+    BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalBit, ClassicalFunction,
+    ClassicalType, CompileOptions, DriveLine, Kernel, KernelBuilder, Measurement, ReadoutLine,
+    Schedule, Scheduled, Target, compile,
 };
 use std::{
     f64::consts::{FRAC_PI_2, PI},
@@ -26,12 +27,13 @@ pub enum CompilationCase {
     CallsLarge,
     ArmFirstFetches,
     ConstantToneChains,
+    KeptRequests,
 }
 
 impl CompilationCase {
     pub const fn repetitions(self) -> usize {
         match self {
-            Self::FirstCompile | Self::SurfaceD5 | Self::CallsLarge => 1,
+            Self::FirstCompile | Self::SurfaceD5 | Self::CallsLarge | Self::KeptRequests => 1,
             Self::Bell | Self::CnotCr | Self::DdCpmg8 => 10,
             Self::Qaoa4
             | Self::Syndrome
@@ -43,6 +45,14 @@ impl CompilationCase {
             | Self::ConstantToneChains => 5,
         }
     }
+
+    fn target(self) -> Target {
+        let source = match self {
+            Self::KeptRequests => include_str!("../fixtures/kept-requests-target.json"),
+            _ => super::TARGET,
+        };
+        Target::from_json(source).expect("load the Python gate's target")
+    }
 }
 
 /// Rebuild and compile one program on each iteration, using the shared target.
@@ -53,7 +63,7 @@ pub struct PreparedCompilation {
 
 impl PreparedCompilation {
     pub fn new(case: CompilationCase) -> Self {
-        let target = Target::from_json(super::TARGET).expect("load the Python gate's target");
+        let target = case.target();
         let prepared = Self { case, target };
         if !matches!(case, CompilationCase::FirstCompile) {
             for _ in 0..super::WARMUP {
@@ -84,6 +94,7 @@ impl PreparedCompilation {
             CompilationCase::ConstantToneChains => {
                 Kernel::new("chains", &self.target, constant_tone_chains)
             }
+            CompilationCase::KeptRequests => Kernel::new("kept", &self.target, kept_requests),
         }
         .expect("record the compilation benchmark")
     }
@@ -128,18 +139,69 @@ fn calls_small(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
     let mut decode = ClassicalFunction::new("decode", 200.0);
     decode.args = vec![ClassicalType::Bits(1)];
     decode.results = vec![ClassicalType::Bits(1)];
-    let mut call =
-        builder.submit_classical(&decode, &[ClassicalArgument::Measurements(&[observed])])?;
-    let decoded = builder.wait_classical(&mut call, None)?;
-    let ClassicalAnswer::Bit(bit) = decoded.answers[0] else {
-        unreachable!("the decoder returns one bit");
-    };
+    let bit = decode_bit(builder, &decode, observed)?;
     builder.if_(bit, |builder, then_arm| {
         if then_arm {
             let reset = builder.square(40, PI / 20.0)?;
             builder.drive(&mut drive, reset)?;
         }
         Ok(())
+    })
+}
+
+fn decode_bit(
+    builder: &mut KernelBuilder<'_>,
+    function: &ClassicalFunction,
+    observed: Measurement,
+) -> BuildResult<ClassicalBit> {
+    let mut call =
+        builder.submit_classical(function, &[ClassicalArgument::Measurements(&[observed])])?;
+    let decoded = builder.wait_classical(&mut call, None)?;
+    let ClassicalAnswer::Bit(bit) = decoded.answers[0] else {
+        unreachable!("the decoder returns one bit");
+    };
+    Ok(bit)
+}
+
+fn conditional_drive(
+    builder: &mut KernelBuilder<'_>,
+    function: &ClassicalFunction,
+    drive: &mut DriveLine,
+    readout: &mut ReadoutLine,
+    length: i64,
+    amplitude: f64,
+) -> BuildResult<()> {
+    let probe = builder.square(16, 0.05)?;
+    let observed = builder.readout(readout, probe)?;
+    let bit = decode_bit(builder, function, observed)?;
+    builder.if_(bit, |builder, then_arm| {
+        if then_arm {
+            let square = builder.square(length, amplitude)?;
+            builder.drive(drive, square)?;
+        }
+        Ok(())
+    })
+}
+
+fn kept_requests(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = builder.qudit(0)?;
+    let mut drive = builder.drive_line(&qudit)?;
+    let mut readout = builder.readout_line(&qudit)?;
+    let mut ask = ClassicalFunction::new("perf_gate_ask", 10.0);
+    ask.args = vec![ClassicalType::Bits(1)];
+    ask.results = vec![ClassicalType::Bits(1)];
+    builder.repeat(0, 100, 1, |builder| {
+        let probe = builder.square(8, 0.05)?;
+        let observed = builder.readout(&mut readout, probe)?;
+        builder.if_(observed, |builder, then_arm| {
+            if then_arm {
+                builder.repeat(0, 7, 1, |builder| {
+                    conditional_drive(builder, &ask, &mut drive, &mut readout, 20, 0.1)
+                })
+            } else {
+                conditional_drive(builder, &ask, &mut drive, &mut readout, 8, 0.2)
+            }
+        })
     })
 }
 
@@ -415,6 +477,7 @@ mod tests {
     use super::*;
     use cudaq_pulse::export::ExportOptions;
     use serde_json::Value;
+    use sha2::{Digest, Sha256};
     use std::mem::size_of_val;
 
     #[test]
@@ -442,8 +505,9 @@ mod tests {
                 "compile_constant_tone_chains",
                 CompilationCase::ConstantToneChains,
             ),
+            ("compile_kept_requests", CompilationCase::KeptRequests),
         ] {
-            let target = Target::from_json(crate::TARGET).unwrap();
+            let target = case.target();
             let prepared = PreparedCompilation { case, target };
             let kernel = prepared.build();
             let scheduled = prepared.lower(&kernel);
@@ -461,8 +525,13 @@ mod tests {
             );
             let options = ExportOptions::new("perf-gate", &prepared.target);
             let bytes = scheduled.export_v2(&options).unwrap();
-            let exported = std::str::from_utf8(&bytes).unwrap();
-            assert_eq!(row["export"].as_str().unwrap(), exported, "{name}");
+            if let Some(expected) = row["export"].as_str() {
+                let exported = std::str::from_utf8(&bytes).unwrap();
+                assert_eq!(expected, exported, "{name}");
+            } else {
+                let digest = format!("{:x}", Sha256::digest(bytes));
+                assert_eq!(row["export_sha256"], digest, "{name}");
+            }
         }
     }
 }

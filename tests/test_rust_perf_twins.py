@@ -4,6 +4,7 @@
 
 import json
 from dataclasses import replace
+from hashlib import sha256
 from inspect import getclosurevars
 from pathlib import Path
 from runpy import run_path
@@ -106,6 +107,7 @@ def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatc
         "compile_calls_large",
         "compile_arm_first_fetches",
         "compile_constant_tone_chains",
+        "compile_kept_requests",
     }
     original = PackedIRBuilder.get_buffer
     packed_sizes: list[int] = []
@@ -130,7 +132,11 @@ def test_the_rust_compilation_cases_match_the_python_performance_gate(monkeypatc
             assert case.warmup == 0
         assert packed_sizes == [row["sizes"]["packed_bytes"]]
         assert case.sizes(scheduled) == {"op_count": row["sizes"]["op_count"]}
-        assert canonical(scheduled.export_to_controller(version=2)) == row["export"].encode()
+        payload = canonical(scheduled.export_to_controller(version=2))
+        if "export" in row:
+            assert payload == row["export"].encode()
+        else:
+            assert sha256(payload).hexdigest() == row["export_sha256"]
         observed.add(case.name)
     assert observed == set(expected)
 

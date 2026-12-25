@@ -63,6 +63,7 @@ library_benchmark_group!(name = specialization; benchmarks = specialize);
 #[bench::compile_calls_large(args = (CompilationCase::CallsLarge,))]
 #[bench::compile_arm_first_fetches(args = (CompilationCase::ArmFirstFetches,))]
 #[bench::compile_constant_tone_chains(args = (CompilationCase::ConstantToneChains,))]
+#[bench::compile_kept_requests(args = (CompilationCase::KeptRequests,))]
 fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
     prepared.run();
     prepared

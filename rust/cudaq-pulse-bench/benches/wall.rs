@@ -51,6 +51,7 @@ fn specialize(bencher: Bencher, case: SpecializationCase) {
         CompilationCase::CallsLarge,
         CompilationCase::ArmFirstFetches,
         CompilationCase::ConstantToneChains,
+        CompilationCase::KeptRequests,
     ],
     sample_size = 1
 )]

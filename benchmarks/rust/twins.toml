@@ -161,10 +161,11 @@ capability = "missing"
 note = "The four-link workload needs the M11 emulator export."
 
 [twins.simulate_setup]
-status = "pending"
+status = "measured"
 milestone = "M17"
 capability = "available"
-note = "The Rust harness matches the two-level Python density, the time bounds, and the fixed step. Hosted instruction counts are pending."
+rust_case = "simulate_setup"
+note = "Hosted Callgrind run 51856411714 measured the fixed-step, two-level simulation after matching the Python density and time bounds."
 
 [twins.load_calls_asap]
 status = "pending"
@@ -243,7 +244,7 @@ note = "Rust can compile kept coupling-line loops. The backend-facing loop recon
 status = "pending"
 milestone = "M17"
 capability = "available"
-note = "The builder can keep loops and conditionally await typed requests. The twin must preserve the link's two-slot limit."
+note = "The Rust harness matches the packed size, operation count, and canonical export digest for the 100-round program on a two-slot link. Hosted instruction counts are pending."
 
 [twins.compile_constant_tone_chains]
 status = "pending"
