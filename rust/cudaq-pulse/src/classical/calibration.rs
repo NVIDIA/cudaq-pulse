@@ -1,0 +1,292 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+//! Posterior updates, shot settings, and outcome probabilities for calibration.
+
+use std::{
+    f64::consts::{FRAC_PI_2, PI, TAU},
+    fmt,
+};
+
+/// An invalid prior for a calibration update.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CalibrationError {
+    /// The gamma shape and rate must be positive.
+    GammaPrior {
+        /// Prior shape.
+        alpha: f64,
+        /// Prior rate in nanoseconds.
+        beta: f64,
+    },
+    /// The prior standard deviation must be positive.
+    GaussianPrior {
+        /// Prior standard deviation in Hertz.
+        sigma_hz: f64,
+    },
+}
+
+impl fmt::Display for CalibrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GammaPrior { alpha, beta } => {
+                write!(f, "alpha and beta must be positive, got {alpha}, {beta}")
+            }
+            Self::GaussianPrior { sigma_hz } => {
+                write!(f, "sigma_hz must be positive, got {sigma_hz}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CalibrationError {}
+
+/// Update a gamma prior over the inverse T1 after an ideal readout.
+#[doc = include_str!("../python_links/classical/calibration/t1_update.md")]
+pub fn t1_update(
+    alpha: f64,
+    beta: f64,
+    survived: bool,
+    wait_ns: f64,
+) -> Result<(f64, f64), CalibrationError> {
+    if alpha <= 0.0 || beta <= 0.0 {
+        return Err(CalibrationError::GammaPrior { alpha, beta });
+    }
+    let wait = if wait_ns < 0.0 { 0.0 } else { wait_ns };
+    let grown = beta + wait;
+    if survived {
+        return Ok((alpha, grown));
+    }
+    if wait == 0.0 {
+        return Ok((alpha, beta));
+    }
+    let survival = (beta / grown).powf(alpha);
+    if survival >= 1.0 {
+        return Ok((alpha, beta));
+    }
+    let mean = (alpha / beta - survival * alpha / grown) / (1.0 - survival);
+    let second = (alpha * (alpha + 1.0) / beta.powf(2.0)
+        - survival * alpha * (alpha + 1.0) / grown.powf(2.0))
+        / (1.0 - survival);
+    let variance = second - mean * mean;
+    if variance > 0.0 {
+        Ok((mean * mean / variance, mean / variance))
+    } else {
+        Ok((alpha + 1.0, beta))
+    }
+}
+
+/// Return the next T1 wait in nanoseconds for a rate in nanoseconds.
+#[doc = include_str!("../python_links/classical/calibration/t1_wait.md")]
+pub fn t1_wait(alpha: f64, beta: f64, scale: f64) -> f64 {
+    scale * beta / alpha
+}
+
+/// Update a Gaussian detuning prior after one ideal Ramsey shot.
+#[doc = include_str!("../python_links/classical/calibration/frequency_update.md")]
+pub fn frequency_update(
+    mean_hz: f64,
+    sigma_hz: f64,
+    excited: bool,
+    wait_ns: f64,
+    phase: f64,
+) -> Result<(f64, f64), CalibrationError> {
+    if sigma_hz <= 0.0 {
+        return Err(CalibrationError::GaussianPrior { sigma_hz });
+    }
+    let k = TAU * wait_ns * 1e-9;
+    if k == 0.0 {
+        return Ok((mean_hz, sigma_hz));
+    }
+    let mean = k * mean_hz;
+    let spread = (k * sigma_hz).powf(2.0);
+    let sign = if excited { -1.0 } else { 1.0 };
+    let damp = (-spread / 2.0).exp();
+    let cosine = (mean + phase).cos() * damp;
+    let sine = (mean + phase).sin() * damp;
+    let first = mean * cosine - spread * sine;
+    let second = (mean * mean - spread * spread + spread) * cosine - 2.0 * mean * spread * sine;
+    let norm = 0.5 * (1.0 + sign * cosine);
+    if norm <= 1e-300 || norm.is_nan() {
+        return Ok((mean_hz, sigma_hz));
+    }
+    let after = 0.5 * (mean + sign * first) / norm;
+    let after_squared = 0.5 * (mean * mean + spread + sign * second) / norm;
+    let variance = after_squared - after * after;
+    if after.is_finite() && variance.is_finite() && variance > 0.0 {
+        Ok((after / k, variance.sqrt() / k))
+    } else {
+        Ok((mean_hz, sigma_hz))
+    }
+}
+
+/// Return the next Ramsey wait in nanoseconds and phase in radians.
+#[doc = include_str!("../python_links/classical/calibration/ramsey_setting.md")]
+pub fn ramsey_setting(
+    mean_hz: f64,
+    sigma_hz: f64,
+    scale: f64,
+    max_wait_ns: Option<f64>,
+) -> (f64, f64) {
+    let wait_ns = scale * 1e9 / sigma_hz;
+    let wait_ns = match max_wait_ns {
+        Some(limit) if limit < wait_ns => limit,
+        _ => wait_ns,
+    };
+    let phase = (-TAU * mean_hz * wait_ns * 1e-9 + FRAC_PI_2).rem_euclid(TAU);
+    (wait_ns, phase)
+}
+
+/// Probability of survival after free decay. Zero T1 denotes no decay.
+#[doc = include_str!("../python_links/classical/calibration/survival_probability.md")]
+pub fn survival_probability(wait_ns: f64, t1_us: f64) -> f64 {
+    let t1_ns = t1_us * 1e3;
+    if t1_ns > 0.0 {
+        (-wait_ns / t1_ns).exp()
+    } else {
+        1.0
+    }
+}
+
+/// Probability of an excited outcome in an ideal Ramsey shot.
+#[doc = include_str!("../python_links/classical/calibration/ramsey_probability.md")]
+pub fn ramsey_probability(wait_ns: f64, phase: f64, detuning_hz: f64) -> f64 {
+    0.5 * (1.0 - (TAU * detuning_hz * wait_ns * 1e-9 + phase).cos())
+}
+
+/// Excited-state population after a resonant Rabi rotation.
+#[doc = include_str!("../python_links/classical/calibration/rabi_probability.md")]
+pub fn rabi_probability(angle: f64, amplitude_scale: f64) -> f64 {
+    (amplitude_scale * angle / 2.0).sin().powf(2.0)
+}
+
+/// Estimate an exponential decay constant from three equally spaced samples.
+/// Returns infinity when the points do not describe a decay.
+#[doc = include_str!("../python_links/classical/calibration/three_point_decay.md")]
+pub fn three_point_decay(p0: f64, p1: f64, p2: f64, spacing_ns: f64) -> f64 {
+    let ratio = (p1 - p2) / (p0 - p1);
+    if 0.0 < ratio && ratio < 1.0 {
+        -spacing_ns / ratio.ln()
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// Infer a fringe phase error from three sampled phases in radians.
+#[doc = include_str!("../python_links/classical/calibration/three_point_phase.md")]
+pub fn three_point_phase(p_minus: f64, p_zero: f64, p_plus: f64, theta: f64, delta: f64) -> f64 {
+    let difference = p_plus - p_minus;
+    let curvature = p_plus + p_minus - 2.0 * p_zero;
+    let angle = (difference * (1.0 - delta.cos())).atan2(curvature * delta.sin());
+    let error = angle - theta;
+    (error + PI).rem_euclid(TAU) - PI
+}
+
+/// Update a gamma inverse-T1 prior with a readout confusion model.
+#[doc = include_str!("../python_links/classical/calibration/adaptive_t1_update.md")]
+pub fn adaptive_t1_update(
+    shape: f64,
+    rate: f64,
+    excited: bool,
+    wait_ns: f64,
+    error_1to0: f64,
+    error_0to1: f64,
+) -> (f64, f64) {
+    if !(wait_ns > 0.0 && wait_ns.is_finite() && rate > 0.0 && shape > 0.0) {
+        return (shape, rate);
+    }
+    let (after_decay, still_excited) = if excited {
+        (error_0to1, 1.0 - error_1to0)
+    } else {
+        (1.0 - error_0to1, error_1to0)
+    };
+    if after_decay <= 0.0 || after_decay.is_nan() {
+        return if still_excited > 0.0 {
+            (shape, rate + wait_ns)
+        } else {
+            (shape, rate)
+        };
+    }
+    let ratio = wait_ns / rate;
+    if !ratio.is_finite() {
+        return (shape, rate);
+    }
+    let grown = 1.0 + ratio;
+    let exponent = if grown == 1.0 {
+        -shape * ratio
+    } else {
+        -shape * grown.ln() * ratio / (grown - 1.0)
+    };
+    let survival = exponent.exp();
+    let decay = if survival == 1.0 {
+        -exponent
+    } else if survival > 0.5 {
+        (1.0 - survival) * exponent / survival.ln()
+    } else {
+        1.0 - survival
+    };
+    let norm = after_decay * decay + still_excited * survival;
+    if norm <= 0.0 || norm.is_nan() {
+        return if still_excited == 0.0 {
+            (shape + 1.0, rate)
+        } else {
+            (shape, rate)
+        };
+    }
+    let r = 1.0 / grown;
+    let s = ratio * r;
+    let first = after_decay * (s + r * decay) + still_excited * survival * r;
+    let second = after_decay * (s * (r + r + s) + r * r * decay) + still_excited * survival * r * r;
+    if first <= 0.0 || first.is_nan() {
+        return (shape, rate);
+    }
+    let scale = first / norm;
+    let inverse = 1.0 / (shape * scale);
+    let spread = (shape + 1.0) * (second / first) * inverse - 1.0;
+    let spread = if spread < 1e-12 { 1e-12 } else { spread };
+    let after = 1.0 / spread;
+    (after, after * rate * inverse)
+}
+
+/// Set the next adaptive T1 wait from a prior and a dimensionless scale.
+#[doc = include_str!("../python_links/classical/calibration/adaptive_t1_wait.md")]
+pub fn adaptive_t1_wait(shape: f64, rate: f64, scale: f64) -> f64 {
+    scale * rate / shape
+}
+
+/// Update the detuning prior for a binary-search shot with signed outcome.
+#[doc = include_str!("../python_links/classical/calibration/binary_search_update.md")]
+pub fn binary_search_update(
+    mean_hz: f64,
+    sigma_hz: f64,
+    outcome: i8,
+    wait_ns: f64,
+    offset: f64,
+    contrast: f64,
+    coherence_ns: f64,
+) -> (f64, f64) {
+    let outcome = f64::from(outcome);
+    let t = wait_ns * 1e-9;
+    let variance = sigma_hz * sigma_hz;
+    let damp = (-wait_ns / coherence_ns - 2.0 * PI * PI * variance * t * t).exp();
+    let norm = 1.0 + outcome * offset;
+    let mean = mean_hz + TAU * outcome * contrast * variance * t * damp / norm;
+    let shrink = TAU * contrast * variance * t * damp / norm;
+    let variance = variance - shrink * shrink;
+    let variance = if variance < 1.0 { 1.0 } else { variance };
+    (mean, variance.sqrt())
+}
+
+/// Return the next binary-search wait in nanoseconds.
+#[doc = include_str!("../python_links/classical/calibration/binary_search_wait.md")]
+pub fn binary_search_wait(sigma_hz: f64, coherence_ns: f64) -> f64 {
+    let variance = sigma_hz * sigma_hz;
+    let inverse_t = 1e9 / coherence_ns;
+    let root = (16.0 * PI * PI * variance + inverse_t * inverse_t).sqrt();
+    2e9 / (root + inverse_t)
+}
+
+/// Return the Ramsey phase for a binary-search shot in radians.
+#[doc = include_str!("../python_links/classical/calibration/binary_search_phase.md")]
+pub fn binary_search_phase(mean_hz: f64, wait_ns: f64) -> f64 {
+    (FRAC_PI_2 - TAU * mean_hz * wait_ns * 1e-9).rem_euclid(TAU)
+}

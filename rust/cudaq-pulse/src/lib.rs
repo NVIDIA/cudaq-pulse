@@ -5,6 +5,7 @@
 #![doc = include_str!("python_links.rs")]
 
 pub mod builder;
+pub mod classical;
 pub mod compiler;
 pub mod export;
 #[doc = include_str!("python_links/gates.md")]

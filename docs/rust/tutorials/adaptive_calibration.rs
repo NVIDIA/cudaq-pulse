@@ -4,6 +4,7 @@
 use cudaq_pulse::{
     Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
     ClassicalType, CompileOptions, Error, Expr, Gate, Kernel, NumericType, Param, S, Target,
+    classical::calibration::{adaptive_t1_update, adaptive_t1_wait},
     compile,
     export::{ControllerProgram, ExportOptions},
     simulation::{ClassicalHandler, CpuProgramOptions, SimOptions, simulate},
@@ -66,21 +67,9 @@ fn estimator() -> ClassicalFunction {
 }
 
 fn update_t1(bit: bool, shape: f64, rate: f64, wait_ns: f64) -> [f64; 3] {
-    let (after_decay, still_excited) = if bit { (0.14, 0.89) } else { (0.86, 0.11) };
-    let ratio = wait_ns / rate;
-    let exponent = -shape * ratio.ln_1p();
-    let survival = exponent.exp();
-    let decay = -exponent.exp_m1();
-    let norm = after_decay * decay + still_excited * survival;
-    let r = 1.0 / (1.0 + ratio);
-    let s = ratio * r;
-    let first = after_decay * (s + r * decay) + still_excited * survival * r;
-    let second =
-        after_decay * (s * (2.0 * r + s) + r * r * decay) + still_excited * survival * r * r;
-    let inverse = norm / (shape * first);
-    let shape = 1.0 / ((shape + 1.0) * (second / first) * inverse - 1.0).max(1e-12);
-    let rate = shape * rate * inverse;
-    [shape, rate, (0.51 * rate / shape).clamp(100.0, 200_000.0)]
+    let (shape, rate) = adaptive_t1_update(shape, rate, bit, wait_ns, 0.11, 0.14);
+    let wait = adaptive_t1_wait(shape, rate, 0.51).clamp(100.0, 200_000.0);
+    [shape, rate, wait]
 }
 // [/docs:estimator]
 
