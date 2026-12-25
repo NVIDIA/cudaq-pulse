@@ -3310,7 +3310,6 @@ private:
     llvm::SmallVector<mlir::scf::ForOp, 2> peeled;
     fresh = &found;
     placing = change;
-    unplacedLeft = kMostUnplacedRead;
     std::optional<Time> at =
         carriedFree(beforeChanges(change->getOperand(0)), depth, peeled);
     if (at && line) {
@@ -4133,11 +4132,25 @@ private:
       // made where its tone is free hands it on free where it came in.
       if (placing && !placedBefore(def, placing)) {
         taintedNow = true;
-        // So many of them, it looks no further (a long run of changes
-        // after the one placed would be walked again for each change).
-        if (def == placing || valueChosen(def) || --unplacedLeft < 0)
+        if (def == placing || valueChosen(def))
           return std::nullopt;
-        return freeAt(def->getOperand(0));
+        // A change after the one placed, on the same tone: the tone is
+        // handed on through that one, which holds no time yet. Found from
+        // where the run of changes began (beforeChanges, found once a
+        // value), so a run is not walked again for each change in it.
+        if (beforeChanges(def->getOperand(0)) ==
+            beforeChanges(placing->getOperand(0)))
+          return std::nullopt;
+        // On another tone: free where it came into the changes not placed
+        // yet, each made where it is free.
+        mlir::Value tone = def->getOperand(0);
+        while (mlir::Operation *before = tone.getDefiningOp()) {
+          if (!isFrameChange(before) || valueChosen(before) ||
+              placedBefore(before, placing))
+            break;
+          tone = before->getOperand(0);
+        }
+        return freeAt(tone);
       }
       if (!pulse::hasStart(def))
         return std::nullopt;
@@ -4362,10 +4375,7 @@ private:
   /// (freeAt), and whether the value being found is one.
   llvm::DenseSet<mlir::Value> tainted;
   bool taintedNow = false;
-  /// While carriedPlace looks, how many more changes not placed yet it
-  /// reads through.
-  int64_t unplacedLeft = 0;
-  static constexpr int64_t kMostUnplacedRead = 32;
+
   struct ReadoutNode {
     mlir::Operation *readout;
     llvm::SmallVector<unsigned, 2> from;
