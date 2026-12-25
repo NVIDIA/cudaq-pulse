@@ -114,8 +114,14 @@ class Shape:
     between: list[str] = field(default_factory=list)
     # Whether a sync of the first loop's lines follows the loops.
     synced: bool = True
-    # The second loop on q1's lines alone, apart from the first's.
+    # The second loop on q1's lines alone, apart from the first's (on two
+    # controllers, the second controller's).
     apart: bool = False
+    # How many drives of q1 before the loops, on a line the loops do not
+    # use, busy past the first one's first leave point.
+    busy: int = 0
+    # The controller's loop_exit_cycles.
+    exit: int = 0
     sources: dict[Any, str] = field(default_factory=dict)
 
 
@@ -177,17 +183,55 @@ def shape(seed: int, natives: dict[str, float]) -> Shape:
     out.synced = r.random() < 0.7
     if r.random() < 0.15:
         out.post, out.final = [], []
-    if loops == 2 and system != "two" and r.random() < 0.3:
+    if loops == 2 and r.random() < 0.3:
         out.apart = True
         out.before[1] = changes(("d1",), 1)
         out.after[1] = changes(("d1",), 2) + pulses(("d1",), 1)
         r.shuffle(out.after[1])
+    if system in ("one", "plain") and not nested and not out.apart and r.random() < 0.25:
+        # The loops leave q1's drive line alone, and it is busy before them.
+        own = ("d0", "t12", "r0")
+        out.busy = r.choice((8, 9, 12))
+        out.loop_lines = "d0, r0"
+        out.before = [changes(own, 1) for _ in range(count)]
+        out.after = [changes(own, 2) + pulses(("d0", "t12"), 2) for _ in range(count)]
+        for body in out.after:
+            r.shuffle(body)
+    if system in ("one", "plain") and r.random() < 0.25:
+        out.exit = r.choice((8, 40))
     return out
 
 
 def _lines(ops: Sequence[str], indent: int) -> str:
     pad = " " * indent
     return "".join(f"{pad}{op}\n" for op in ops) or f"{pad}pass\n"
+
+
+def _line(op: str) -> str:
+    """The line a drive or readout of the generator plays on."""
+    return op[op.index("(") + 1 : op.index("(") + 3]
+
+
+def _controller_of(s: Shape, line: str) -> int:
+    return 1 if s.system == "two" and line in ("d1", "r1") else 0
+
+
+def _held(s: Shape, j: int) -> str:
+    """Every line loop j holds: every line of the controllers of its own."""
+    if s.system != "two":
+        return _EVERY_LINE
+    return "d1, r1" if s.apart and j == 1 else "d0, r0"
+
+
+def _views(s: Shape) -> list[tuple[int | None, set[int]]]:
+    """The detail() calls a program is checked by, each with the loops it
+    lists: on two controllers each controller's own."""
+    every = set(range(len(s.rounds)))
+    if s.system != "two":
+        return [(None, every)]
+    if s.apart:
+        return [(0, {0}), (1, {1})]
+    return [(0, every)]
 
 
 def _final_sync(s: Shape) -> str:
@@ -212,7 +256,7 @@ def _read(s: Shape, j: int) -> str:
 
 
 def kept_source(s: Shape) -> str:
-    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4)
+    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4) + _busy(s)
     out += f"    drive(d0, x0)\n    sync({s.loop_lines})\n"
     loops = []
     for j in range(len(s.after)):
@@ -237,17 +281,19 @@ def kept_source(s: Shape) -> str:
 def written_source(s: Shape, path: Sequence[int]) -> str:
     """The program `s` that leaves loop j in round path[j] (its rounds:
     runs it out), its rounds written out."""
-    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4)
+    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4) + _busy(s)
     out += f"    drive(d0, x0)\n    sync({s.loop_lines})\n"
     for j, k in enumerate(path):
         n = s.rounds[j]
         body = s.after[0 if s.nested else j]
         before = s.before[0 if s.nested else j]
         lines, read = _loop_lines(s, j), _read(s, j)
-        # What comes before the loop ends by the first point it may be left
-        # at, and what follows it waits for where it is left.
-        every = "d0, r0" if s.system == "two" else _EVERY_LINE
-        first = f"    sync({every})\n"
+        # The loop holds every line of its controllers: each meets at its
+        # leave points (what comes before it on a line it does not use ends
+        # by the first), and what follows it waits for where it is left,
+        # the controller's exit cycles after a leave.
+        held = _held(s, j)
+        first = f"    sync({held})\n"
         for i in range(k):
             out += _lines(before, 4)
             out += f"    {read}\n    sync({lines})\n" + (first if i == 0 else "")
@@ -257,9 +303,22 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
             out += f"    {read}\n    sync({lines})\n"
         if n:
             out += first
+            if k < n and s.exit:
+                out += "".join(f"    wait({line}, {s.exit})\n" for line in held.split(", "))
+                out += first
         if j == 0:
             out += _between(s)
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
+
+
+def _busy(s: Shape) -> str:
+    return "    drive(d1, h1)\n" * s.busy
+
+
+def _system(s: Shape, **limits: Any) -> Any:
+    if s.exit:
+        limits["loop_exit_cycles"] = s.exit
+    return _controllers(s.system, **limits)
 
 
 def _controllers(system: str, **limits: Any) -> Any:
@@ -291,38 +350,40 @@ def _lower(source: str, system: Any, threshold: int | None = None, schedule: str
     return compiled.lower(system.qudits[0], system.qudits[1])
 
 
-def _detail(lowered: Any, system: str) -> Any:
-    return lowered.detail(controller=0) if system == "two" else lowered.detail()
+def _detail(lowered: Any, controller: int | None) -> Any:
+    return lowered.detail() if controller is None else lowered.detail(controller=controller)
 
 
-def _labels(s: Shape, path: Sequence[int] | None) -> list[tuple[int | None, int, bool, int]]:
-    """Each pulse the program plays in program order: (loop, round, after
-    the break, how many loops come before it), for every round (``path``
-    None: as detail() lists a kept loop) or for the rounds of the way out
-    `path`."""
+def _labels(s: Shape, view: tuple[int | None, set[int]]) -> list[tuple[int | None, int, bool, int]]:
+    """Each pulse detail() lists for `view` (a controller, or None for
+    all, and the loops it lists), in program order: (loop, round, after the
+    break, the loops it lists that come before it), every round of a kept
+    loop."""
+    controller, visible = view
 
     def kinds(ops: Sequence[str]) -> list[str]:
-        # On two controllers, detail(controller=0) lists the first qudit's.
-        other = s.system == "two"
         return [
             op
             for op in ops
-            if op.startswith(("drive(", "readout(")) and not (other and op.startswith("drive(d1"))
+            if op.startswith(("drive(", "readout("))
+            and (controller is None or _controller_of(s, _line(op)) == controller)
         ]
 
+    def seen(j: int) -> int:
+        return sum(1 for loop in visible if loop < j)
+
     out: list[tuple[int | None, int, bool, int]] = []
-    out += [(None, 0, False, 0) for _ in kinds(s.pre)] + [(None, 0, False, 0)]
+    out += [(None, 0, False, 0) for _ in kinds(s.pre + ["drive(d1, h1)"] * s.busy)]
+    out += [(None, 0, False, 0) for _ in kinds(["drive(d0, x0)"])]
     for j, n in enumerate(s.rounds):
         body = s.after[0 if s.nested else j]
         before = s.before[0 if s.nested else j]
-        last = n if path is None else path[j]
-        for k in range(min(last + 1, n)):
-            out += [(j, k, False, j) for _ in kinds(before)] + [(j, k, False, j)]
-            if path is None or k < last:
-                out += [(j, k, True, j) for _ in kinds(body)]
+        for k in range(n):
+            out += [(j, k, False, seen(j)) for _ in kinds([*before, _read(s, j)])]
+            out += [(j, k, True, seen(j)) for _ in kinds(body)]
         if j == 0:
-            out += [(None, 0, False, 1) for _ in kinds(s.between)]
-    out += [(None, 0, False, len(s.rounds)) for _ in kinds(s.post) + kinds(s.final)]
+            out += [(None, 0, False, seen(1)) for _ in kinds(s.between)]
+    out += [(None, 0, False, seen(len(s.rounds))) for _ in kinds(s.post) + kinds(s.final)]
     return out
 
 
@@ -374,43 +435,78 @@ def check(
     """What program `seed` gets wrong, as lines of text (empty: nothing),
     both sides scheduled by `schedule`."""
     s = shape(seed, natives)
-    system = _controllers(s.system)
-    problems: list[str] = []
+    system = _system(s)
+    views = _views(s)
     truths = {}
     for path in _ways(s):
         try:
             truths[path] = _lower(written_source(s, path), system, TRUTH, schedule)
-            _detail(truths[path], s.system)
+            for controller, _ in views:
+                _detail(truths[path], controller)
         except pulse.PulseError:
             return []  # a way out the controllers refuse: nothing to compare
     try:
         kept = _lower(kept_source(s), system, NESTED if s.nested else None, schedule)
-        detail = _detail(kept, s.system)
+        details = [_detail(kept, controller) for controller, _ in views]
     except pulse.PulseError as refused:
         return [f"refused: {type(refused).__name__}: {' '.join(str(refused).split())[:200]}"]
+    problems: list[str] = []
+    for view, detail in zip(views, details, strict=True):
+        problems += _check_view(s, view, detail, truths, reader)
+        if problems:
+            return problems
+    longest = max(truth.timing.latest_end_cycles for truth in truths.values())
+    if kept.timing.latest_end_cycles != longest:
+        problems.append(f"latest end {kept.timing.latest_end_cycles}, written out {longest}")
+    if s.limit:
+        clock = QS.clock_ghz
+        for cycles, fits in ((longest, True), (longest - 1, False)):
+            limited = _system(s, max_program_duration=cycles / clock)
+            try:
+                _lower(kept_source(s), limited, NESTED if s.nested else None, schedule)
+                if not fits:
+                    problems.append(f"max_program_duration of {cycles} cycles is not refused")
+            except pulse.CompilationError:
+                if fits:
+                    problems.append(f"max_program_duration of {cycles} cycles is refused")
+    return problems
+
+
+def _check_view(
+    s: Shape,
+    view: tuple[int | None, set[int]],
+    detail: Any,
+    truths: dict[tuple[int, ...], Any],
+    reader: Reader,
+) -> list[str]:
+    """What detail() for `view` gets wrong against `truths`."""
+    controller, visible = view
+    where = "" if controller is None else f"controller {controller}: "
     leaves = [e for e in detail.events if isinstance(e, Leave)]
-    counts = list(s.rounds)
+    counts = [n if j in visible else 0 for j, n in enumerate(s.rounds)]
     if len(leaves) != sum(counts):
-        return [f"{len(leaves)} leave records for loops of {s.rounds} rounds"]
+        return [f"{where}{len(leaves)} leave records for loops of {s.rounds} rounds"]
     groups, at = [], 0
     for n in counts:
         groups.append(leaves[at : at + n])
         at += n
     listed = [e for e in detail.events if isinstance(e, Pulse)]
-    labels = _labels(s, None)
+    labels = _labels(s, view)
     if len(listed) != len(labels):
-        return [f"{len(listed)} pulses listed, {len(labels)} played"]
+        return [f"{where}{len(listed)} pulses listed, {len(labels)} played"]
+    problems = []
     for j, group in enumerate(groups):
         for leave in group[1:]:
             if (leave.round_cycles, leave.ran_out_cycles) != (
                 group[0].round_cycles,
                 group[0].ran_out_cycles,
             ):
-                problems.append(f"loop {j}: its leave records differ")
+                problems.append(f"{where}loop {j}: its leave records differ")
+    shown = [j for j in range(len(s.rounds)) if j in visible]
     for path, truth in truths.items():
         want = sorted(
             (e.start_cycles, e.line, e.frequency_hz, e.phase_rad)
-            for e in _detail(truth, s.system).events
+            for e in _detail(truth, controller).events
             if isinstance(e, Pulse)
         )
         got = []
@@ -418,7 +514,7 @@ def check(
             if loop is not None and (k > path[loop] or (k == path[loop] and after)):
                 continue
             start = event.start_cycles
-            for j in range(before):
+            for j in shown[:before]:
                 if not groups[j]:
                     continue
                 n, leave = s.rounds[j], groups[j][0]
@@ -427,26 +523,12 @@ def check(
             got.append((start, event.line, frequency, phase))
         got.sort()
         if len(got) != len(want):
-            problems.append(f"way out {path}: {len(got)} pulses, written out {len(want)}")
+            problems.append(f"{where}way out {path}: {len(got)} pulses, written out {len(want)}")
             continue
         for a, b in zip(got, want, strict=True):
             if not _same(a, b):
-                problems.append(f"way out {path}: {a} where written out {b}")
+                problems.append(f"{where}way out {path}: {a} where written out {b}")
                 break
-    longest = max(truth.timing.latest_end_cycles for truth in truths.values())
-    if kept.timing.latest_end_cycles != longest:
-        problems.append(f"latest end {kept.timing.latest_end_cycles}, written out {longest}")
-    if s.limit:
-        clock = QS.clock_ghz
-        for cycles, fits in ((longest, True), (longest - 1, False)):
-            limited = _controllers("one", max_program_duration=cycles / clock)
-            try:
-                _lower(kept_source(s), limited, NESTED if s.nested else None, schedule)
-                if not fits:
-                    problems.append(f"max_program_duration of {cycles} cycles is not refused")
-            except pulse.CompilationError:
-                if fits:
-                    problems.append(f"max_program_duration of {cycles} cycles is refused")
     return problems
 
 
