@@ -31,17 +31,19 @@ def fixture():
     calibration = []
     for index, carrier in sorted(base.physical_qudits.items()):
         modes = (index,)
-        calibration.append({
-            "anharmonicity_hz": layout_anharmonicities(description, modes, (3,)).get(
-                index, carrier.anharmonicity_hz
-            ),
-            "frame_hz": layout_frequencies(description, modes)[index],
-            "t1_us": carrier.t1_us,
-            "t2_star_us": carrier.t2_star_us,
-            "t2_echo_us": carrier.t2_echo_us,
-            "thermal_population": carrier.thermal_population,
-            "drive_scale": description.drive_amplitude_scale(index),
-        })
+        calibration.append(
+            {
+                "anharmonicity_hz": layout_anharmonicities(description, modes, (3,)).get(
+                    index, carrier.anharmonicity_hz
+                ),
+                "frame_hz": layout_frequencies(description, modes)[index],
+                "t1_us": carrier.t1_us,
+                "t2_star_us": carrier.t2_star_us,
+                "t2_echo_us": carrier.t2_echo_us,
+                "thermal_population": carrier.thermal_population,
+                "drive_scale": description.drive_amplitude_scale(index),
+            }
+        )
 
     setups = [
         {

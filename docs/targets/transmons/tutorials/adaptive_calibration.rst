@@ -8,6 +8,9 @@ Adaptive Calibration in One Program
 .. meta::
    :description: Adaptive qubit calibration in one program: a Bayesian T1 tracker that picks each wait from earlier shots, running on the controller between shots.
 
+.. rust-page:: python-only
+   :reason: This tutorial runs classical estimators during simulation and uses usage reports.
+
 A qubit's T1 drifts over minutes to hours, and sweeping a fixed set of
 waits to recalibrate it wastes most of the shots. An adaptive measurement
 picks each wait from what the earlier shots found.

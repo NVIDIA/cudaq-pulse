@@ -49,6 +49,14 @@ implementation: simulation and emulation run it in place of the service.
    def decode(syndrome: pulse.Bits) -> bool:
        return bool(syndrome[0])
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: declare
+
+.. lang-only:: rust
+
+   The Rust builder declares the wire types and link index directly. A
+   declaration gives the scheduler the service's latency and result shape.
+
 A parameter is one of:
 
 - ``pulse.Bits``: measurement results read as bits, as in ``decode.submit([m])``;
@@ -81,6 +89,9 @@ the body, for each version:
    def flip(outcomes: pulse.Bits) -> pulse.Bits:
        return [b ^ 1 for b in outcomes]  # flip__3 answers with 3 bits
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: variable_signature
+
 Lengths are read from the function's bytecode, not its source: from
 slices, concatenation, comprehensions, ``for`` loops, ``while`` loops the
 lengths end, branches the lengths decide, a table of equal-length lists, and
@@ -108,6 +119,9 @@ it); the function then has one version, named as declared:
        counts: pulse.Length[list[int], 4],
    ) -> pulse.Length[pulse.Bits, 4]:
        return [syndromes[i] ^ syndromes[i + 1] for i in range(4)]
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: fixed_signature
 
 ``pulse.Length[pulse.Bits, 24]`` takes 24 bits, and a call with another
 length is a compile error that names the size: ``frozen.submit():
@@ -154,6 +168,9 @@ that gives the result's shape:
    def echo(outcomes: pulse.Bits) -> pulse.Bits:
        return outcomes
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: external
+
 A placeholder is a value of the result's type: ``float()``, ``int()``,
 ``pulse.Bits()`` (an empty list, for a result whose length the signature
 states), an input or a slice of one. A ``None`` result needs no return.
@@ -190,6 +207,9 @@ with the iteration, the slack and what to change.
    def correct(syndrome: pulse.Length[pulse.Bits, 8]) -> pulse.Length[pulse.Bits, 8]:
        ...
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: deadline
+
 A call that carries no readout reacts from its submission. Waits between the
 readouts and the submission whose length is known only when the program runs
 count at their highest length.
@@ -218,6 +238,9 @@ takes. They belong to the control system, by name:
        }
    )
    scheduled = pulse.compile(kernel, quantum_system=qs, control_system=control_system).lower(q)
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: links
 
 A function's ``link=`` names a link of the control system, or gives a link
 id: the link's position, so the first is link 0, the default. A link id the
@@ -253,6 +276,9 @@ In a kernel, ``fn.submit(...)`` sends the request and returns a future, and
            if m:
                drive(d, square(pi_time, pi_amplitude))
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: feed_forward
+
 With ``timeout`` the result starts with a flag that is true when the
 answer came in time; the other values are zero when it did not, and the
 program takes its fallback. ``timeout`` is a time such as ``4 * pulse.us``,
@@ -275,6 +301,9 @@ nanoseconds:
    longest_wait = 20 * pulse.us
    alpha, beta, tau = update_t1.submit([m], alpha, beta, tau).result()
    wait(d, tau * pulse.ns, bounds=(shortest_wait, longest_wait))
+
+.. rust-code:: user_guide/classical_calls.rs
+   :region: variable_wait
 
 Such a variable wait is a barrier for the lines that depend on it, and it
 opens a new *segment* for them. The static schedule places it at its lower
@@ -382,6 +411,8 @@ it.
    result = pulse.simulate(scheduled, initial_state=plus, latency_branching=True)
    for branch in result.branches:
        print(branch.levels, branch.probability, branch.answers("decode"))
+
+.. rust-code:: pending
 
 - ``handlers={"decode": fn}`` replaces a function's body in every version
   of it, or provides one for a function declared with

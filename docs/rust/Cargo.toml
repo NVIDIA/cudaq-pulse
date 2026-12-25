@@ -135,6 +135,10 @@ name = "user_guide--calibrations"
 path = "user_guide/calibrations.rs"
 
 [[example]]
+name = "user_guide--classical_calls"
+path = "user_guide/classical_calls.rs"
+
+[[example]]
 name = "user_guide--compilation"
 path = "user_guide/compilation.rs"
 

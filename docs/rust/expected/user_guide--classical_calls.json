@@ -1,0 +1,37 @@
+{
+  "regions": {
+    "deadline": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "declare": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "external": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "feed_forward": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "fixed_signature": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "links": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "variable_signature": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "variable_wait": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/classical_calls.rs"
+}
