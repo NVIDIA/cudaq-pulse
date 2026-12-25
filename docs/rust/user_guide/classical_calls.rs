@@ -4,10 +4,10 @@
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use cudaq_pulse::{
-    BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, IrLevel, Kernel, KernelBuilder, MS, NS, S,
+    BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType, Comparison,
+    CompileOptions, Expr, IrLevel, Kernel, KernelBuilder, MS, NS, NumericType, S,
     classical::{
-        calibration::{t1_update, t1_wait},
+        calibration::{GoldenSection, golden_section_step, t1_update, t1_wait},
         calibration_loop::ParameterStore,
     },
     compile,
@@ -77,6 +77,50 @@ fn check_drift_batch(
         (excited - python).abs() < 1e-5,
         "batch {batch}: Rust P(1) {excited}, Python {python}"
     );
+}
+
+fn check_search_feedback(result: &SimulationResult, reference: &serde_json::Value) {
+    let mut excited_after_convergence = 0.0;
+    for branch in &result.branches {
+        let expected = reference["feedback"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| {
+                let outcomes = case["outcomes"].as_array().unwrap();
+                outcomes
+                    .iter()
+                    .map(|v| v.as_i64().unwrap())
+                    .eq(branch.levels.iter().copied())
+            })
+            .expect("one reference for every measurement path");
+        assert_eq!(branch.calls.len(), 4);
+        for (call, answer) in branch
+            .calls
+            .iter()
+            .zip(expected["answers"].as_array().unwrap())
+        {
+            let [Value::F64(state), Value::F64(point), Value::F64(done)] = call.answer.as_slice()
+            else {
+                panic!("expected state, point and convergence flag")
+            };
+            for (&actual, value) in state.iter().zip(answer[0].as_array().unwrap()) {
+                if let Some(expected) = value.as_f64() {
+                    assert!((actual - expected).abs() < 1e-8);
+                } else {
+                    assert_eq!(actual, -1.0);
+                }
+            }
+            assert!((point[0] - answer[1].as_f64().unwrap()).abs() < 1e-8);
+            assert_eq!(done[0], answer[2].as_f64().unwrap());
+        }
+        assert_eq!(branch.calls[2].answer[2], Value::F64(vec![1.0]));
+        assert_eq!(branch.calls[3].answer, branch.calls[2].answer);
+        if branch.levels[3] == 1 {
+            excited_after_convergence += branch.probability;
+        }
+    }
+    assert!(excited_after_convergence < 1e-6);
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -432,6 +476,132 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let [alpha, beta, wait] = estimate_t1(true, 2.0, 4000.0, 2000.0)?;
     println!("{alpha:.1} {beta:.1} {wait:.1}");
     // [/docs:t1_estimator]
+
+    // [docs:converged_search]
+    docs_snippets::region("converged_search"); // docs:hide
+    let mut golden_step = ClassicalFunction::new("golden_step", 400.0);
+    golden_step.link = controller;
+    golden_step.args = vec![ClassicalType::Bits(1), ClassicalType::F64Array(7)];
+    golden_step.results = vec![
+        ClassicalType::F64Array(7),
+        ClassicalType::F64,
+        ClassicalType::F64,
+    ];
+    let initial = GoldenSection::start(-4e6, 4e6, 3.1e6)?;
+    let wire_state = |state: GoldenSection| {
+        state
+            .as_floats()
+            .map(|value| if value.is_nan() { -1.0 } else { value })
+    };
+    let search = Kernel::new("converged_search", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut drive = builder.drive_line(&qudit)?;
+        let mut readout = builder.readout_line(&qudit)?;
+        let mut state = wire_state(initial)
+            .into_iter()
+            .map(Expr::from)
+            .collect::<Vec<_>>();
+        let mut point = Expr::from(initial.next_point());
+        let mut done = Expr::from(0.0);
+        for _ in 0..4 {
+            let searching =
+                builder.compare_classical(Comparison::Less, done, 0.5, NumericType::F64)?;
+            builder.if_(searching, |builder, active| {
+                if active {
+                    builder.shift_frequency(drive.tone(), point.clone())?;
+                    let probe = builder.square(800, PI / 400.0)?;
+                    builder.drive(&mut drive, probe)?;
+                    builder.shift_frequency(drive.tone(), -point.clone())?;
+                }
+                Ok(())
+            })?;
+            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+            let probe = builder.square(400, 0.05)?;
+            let measured = builder.readout(&mut readout, probe)?;
+            let mut call = builder.submit_classical(
+                &golden_step,
+                &[
+                    ClassicalArgument::Measurements(&[measured]),
+                    ClassicalArgument::Numbers(&state),
+                ],
+            )?;
+            let reply = builder.wait_classical(&mut call, None)?;
+            let [
+                packed @ ..,
+                ClassicalAnswer::Number(next),
+                ClassicalAnswer::Number(flag),
+            ] = reply.answers.as_slice()
+            else {
+                return Err(BuildError::InvalidInput(
+                    "expected optimizer state, point and convergence flag",
+                ));
+            };
+            state = packed
+                .iter()
+                .map(|value| match value {
+                    ClassicalAnswer::Number(value) => Ok(value.clone()),
+                    _ => Err(BuildError::InvalidInput(
+                        "expected floating-point optimizer state",
+                    )),
+                })
+                .collect::<Result<_, _>>()?;
+            point = next.clone();
+            done = flag.clone();
+            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+            builder.if_(measured, |builder, excited| {
+                if excited {
+                    let reset = builder.square(40, PI / 20.0)?;
+                    builder.drive(&mut drive, reset)?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })?;
+    let search = compile(&search, &CompileOptions::default())?.lower(&[])?;
+    let handle = |arguments: &[Value]| {
+        let [Value::U8(outcome), Value::F64(packed)] = arguments else {
+            return Err(cudaq_pulse::Error::InvalidSimulationInput(
+                "expected a bit and optimizer state".into(),
+            ));
+        };
+        let [lo, hi, c, d, fc, fd, tolerance] = packed.as_slice() else {
+            return Err(cudaq_pulse::Error::InvalidSimulationInput(
+                "expected seven optimizer values".into(),
+            ));
+        };
+        let cost = |value: f64| if value == -1.0 { f64::NAN } else { value };
+        let state =
+            GoldenSection::from_floats(&[*lo, *hi, *c, *d, cost(*fc), cost(*fd), *tolerance])
+                .map_err(|error| cudaq_pulse::Error::InvalidSimulationInput(error.to_string()))?;
+        let (state, point, done) = golden_section_step(state, 1.0 - f64::from(outcome[0]));
+        Ok(vec![
+            Value::F64(wire_state(state).to_vec()),
+            Value::F64(vec![point]),
+            Value::F64(vec![f64::from(u8::from(done))]),
+        ])
+    };
+    let search_result = simulate(
+        &search,
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[2],
+                ..Default::default()
+            },
+            dt_ns: Some(1.0),
+            handlers: &[ClassicalHandler {
+                function: &golden_step.name,
+                handle: &handle,
+            }],
+            ..Default::default()
+        },
+    )?;
+    // [/docs:converged_search]
+    let expected = serde_json::from_str(include_str!(
+        "../../../tests/parity/calibration_search.json"
+    ))?;
+    check_search_feedback(&search_result, &expected);
 
     // [docs:parameter_store]
     docs_snippets::region("parameter_store"); // docs:hide

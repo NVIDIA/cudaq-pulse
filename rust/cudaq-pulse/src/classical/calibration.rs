@@ -8,6 +8,9 @@ use std::{
     fmt,
 };
 
+mod search;
+pub use search::{GoldenSection, NelderMead, SearchError, golden_section_step, nelder_mead_step};
+
 /// An invalid prior for a calibration update.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CalibrationError {

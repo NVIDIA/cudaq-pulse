@@ -712,6 +712,18 @@ call stays outside it:
        m = readout(r, ro)
        state, x, done = golden_step.submit([m], state).result()
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: converged_search
+
+.. lang-only:: rust
+
+   The Rust example records each of the four rounds separately. Its CPU
+   handler passes the seven search values through a fixed-size wire field.
+   It uses ``-1`` for an unmeasured cost on the wire, since the probe's
+   measured costs are zero or one.
+   The convergence flag gates the probe while the handler keeps returning
+   the final point.
+
 **Choosing among settings.** An integer answer selects among arms with
 ``if i == 0: ... elif i == 1: ...``, or a balanced split, ``if i < 2:`` with
 nested tests, which needs fewer comparisons for many arms. Every arm is

@@ -1,5 +1,9 @@
 {
   "regions": {
+    "converged_search": {
+      "gpu": false,
+      "print_comments": []
+    },
     "deadline": {
       "gpu": false,
       "print_comments": []

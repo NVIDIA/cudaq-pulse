@@ -32,6 +32,95 @@ fn equal(actual: f64, expected: f64) {
     );
 }
 
+#[derive(Deserialize)]
+struct SearchOracle {
+    golden: SearchCase<f64>,
+    simplex: Vec<SimplexCase>,
+}
+
+#[derive(Deserialize)]
+struct SimplexCase {
+    x0: Vec<f64>,
+    step: f64,
+    tolerance: f64,
+    trajectory: SearchCase<Vec<f64>>,
+}
+
+#[derive(Deserialize)]
+struct SearchCase<P> {
+    initial: Vec<Option<f64>>,
+    steps: Vec<SearchStep<P>>,
+}
+
+#[derive(Deserialize)]
+struct SearchStep<P> {
+    cost: f64,
+    state: Vec<Option<f64>>,
+    next: P,
+    done: bool,
+}
+
+fn check_pack(values: &[f64], expected: &[Option<f64>]) {
+    assert_eq!(values.len(), expected.len());
+    for (&actual, expected) in values.iter().zip(expected) {
+        if let Some(expected) = expected {
+            equal(actual, *expected);
+        } else {
+            assert!(actual.is_nan());
+        }
+    }
+}
+
+#[test]
+fn optimizer_states_and_steps_match_python() {
+    let oracle: SearchOracle = serde_json::from_str(include_str!(
+        "../../../tests/parity/calibration_search.json"
+    ))
+    .unwrap();
+    let mut state = GoldenSection::start(0.0, 1.0, 1e-4).unwrap();
+    check_pack(&state.as_floats(), &oracle.golden.initial);
+    let mut final_point = state.next_point();
+    for step in oracle.golden.steps {
+        let (updated, point, done) = golden_section_step(state, step.cost);
+        check_pack(&updated.as_floats(), &step.state);
+        equal(point, step.next);
+        assert_eq!(done, step.done);
+        state = GoldenSection::from_floats(&updated.as_floats()).unwrap();
+        final_point = point;
+    }
+    let (settled, point, done) = golden_section_step(state, 1000.0);
+    assert!(done);
+    assert_eq!(point, final_point);
+    check_pack(
+        &settled.as_floats(),
+        &state
+            .as_floats()
+            .map(|value| (!value.is_nan()).then_some(value)),
+    );
+
+    for case in oracle.simplex {
+        let dim = case.x0.len();
+        let mut state = NelderMead::start(&case.x0, case.step, case.tolerance).unwrap();
+        check_pack(&state.as_floats(), &case.trajectory.initial);
+        for step in case.trajectory.steps {
+            let (updated, next, done) = nelder_mead_step(state, step.cost);
+            assert_eq!(next.len(), step.next.len());
+            for (actual, expected) in next.into_iter().zip(step.next) {
+                equal(actual, expected);
+            }
+            let packed = updated.as_floats();
+            check_pack(&packed, &step.state);
+            assert_eq!(done, step.done);
+            state = NelderMead::from_floats(&packed, dim).unwrap();
+        }
+        assert!(state.converged());
+    }
+    assert!(GoldenSection::start(1.0, 0.0, 0.01).is_err());
+    assert!(GoldenSection::from_floats(&[0.0; 6]).is_err());
+    assert!(NelderMead::from_floats(&[0.0; 5], 2).is_err());
+    assert!(NelderMead::start(&[], 0.5, 1e-6).is_err());
+}
+
 #[test]
 fn t1_updates_and_settings_match_python() {
     let data = load();
