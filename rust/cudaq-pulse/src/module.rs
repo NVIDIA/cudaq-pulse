@@ -18,7 +18,7 @@ mod timing;
 
 pub(crate) use control::ControlAttributes;
 pub use limits::{ControllerLimitReport, ControllerLimits};
-pub use load::{LoadOptions, LoadValue, ReadOptions};
+pub use load::{LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, ReadOptions};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
 pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 

@@ -9,6 +9,7 @@
 #include "Loader.h"
 #include "Module.h"
 #include "Status.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 
 #include <array>
 #include <cmath>
@@ -20,6 +21,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/CouplingLineType.h"
+#include "cudaq-pulse/Dialect/Pulse/PulseTypes.h.inc"
 
 using namespace cudaq_pulse;
 
@@ -262,6 +267,39 @@ void packNames(Table &out, const Source &source, Name name, Entry entry) {
   out.storage = {storage.release(), totalBytes};
 }
 
+struct LoadedArgument {
+  std::string name;
+  uint32_t kind;
+};
+
+std::vector<LoadedArgument> loadedArguments(mlir::ModuleOp module) {
+  auto main = module.lookupSymbol<mlir::func::FuncOp>("main");
+  if (!main || main.isExternal())
+    throw std::invalid_argument("load: expected a loaded main function body");
+
+  auto names = module->getAttrOfType<mlir::ArrayAttr>("pulse.param_names");
+  const size_t count = names ? names.size() : 0;
+  std::vector<LoadedArgument> arguments;
+  for (mlir::Type type : main.getArgumentTypes()) {
+    if (mlir::isa<pulse::QuditType>(type))
+      continue;
+    uint32_t kind = CQP_LOAD_FLOAT;
+    if (mlir::isa<pulse::WaveformType>(type))
+      kind = CQP_LOAD_WAVEFORM;
+    else if (!type.isF64())
+      throw std::invalid_argument("load: unexpected remaining argument type");
+    if (arguments.size() == count)
+      throw std::invalid_argument("load: a remaining argument has no name");
+    auto name = mlir::dyn_cast<mlir::StringAttr>(names[arguments.size()]);
+    if (!name || name.getValue().empty())
+      throw std::invalid_argument("load: expected a nonempty argument name");
+    arguments.push_back({name.getValue().str(), kind});
+  }
+  if (arguments.size() != count)
+    throw std::invalid_argument("load: a name has no remaining argument");
+  return arguments;
+}
+
 } // namespace
 
 cqp_status cqp_module_read(const void *data, size_t byte_count,
@@ -337,6 +375,26 @@ cqp_status cqp_module_load_function(cqp_module source,
       *out = loaded.release();
     if (bytecode)
       *bytecode = {owned.release(), bytes.size()};
+  });
+}
+
+cqp_status cqp_module_loaded_arguments(cqp_module loaded,
+                                       cqp_loaded_argument_table *out) {
+  return capi::protect([&] {
+    prepareNames(out);
+    auto &handle = getSource(loaded);
+    auto arguments = [&] {
+      std::lock_guard guard(handle.mutex);
+      return loadedArguments(*handle.decoded.module);
+    }();
+    packNames(
+        *out, arguments,
+        [](const LoadedArgument &arg) -> const std::string & {
+          return arg.name;
+        },
+        [](const LoadedArgument &arg, cqp_load_text name) {
+          return cqp_loaded_argument{name, arg.kind};
+        });
   });
 }
 

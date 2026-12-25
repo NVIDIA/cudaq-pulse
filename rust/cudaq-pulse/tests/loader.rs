@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Error, ErrorCode, EventKind, IrLevel, LoadOptions, LoadValue, Module, ReadOptions, Scheduled,
-    Target, Time,
-    export::{ControllerProgram, ExportOptions},
+    Error, ErrorCode, EventKind, IrLevel, LoadOptions, LoadValue, LoadedArgumentKind, Module,
+    ReadOptions, Scheduled, Target, Time,
+    export::{ControllerProgram, ExportOptions, sample_waveform},
     load,
 };
 
 const TARGET: &str = include_str!("../../../tests/parity/targets/transmon_surface17.json");
 const TIMED: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_timed.mlir");
 const WIDTH: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_width.mlir");
+const NUMERIC: &[u8] = include_bytes!("../../../tests/parity/fixtures/load_numeric.mlir");
 
 fn assert_events(program: &Scheduled, expected: &[(&str, i64, i64, i64)]) {
     let events = program.events(100).unwrap();
@@ -86,6 +87,50 @@ fn unscheduled_load_uses_the_requested_policy_and_named_length() {
         assert_events(&program, &[("drive", 0, 0, width), ("drive", 2, 0, width)]);
         assert_eq!(program.duration_cycles().unwrap(), width);
     }
+}
+
+#[test]
+fn loaded_numeric_arguments_keep_signature_order_after_length_folding() {
+    let target = Target::from_json(TARGET).unwrap();
+    let values = [
+        ("second", LoadValue::Float(0.375)),
+        ("width", LoadValue::Integer(16)),
+        ("first", LoadValue::Float(0.125)),
+    ];
+    let options = LoadOptions {
+        schedule: Some("asap"),
+        values: &values,
+        ..LoadOptions::new("shot", target.clock_ghz(), 2)
+    };
+    let loaded = Module::read(NUMERIC, &ReadOptions::default())
+        .unwrap()
+        .load_function(&options)
+        .unwrap();
+    let arguments = loaded.loaded_arguments().unwrap();
+    drop(loaded);
+    assert_eq!(
+        arguments
+            .iter()
+            .map(|argument| (argument.name.as_str(), argument.kind))
+            .collect::<Vec<_>>(),
+        [
+            ("first", LoadedArgumentKind::Float),
+            ("second", LoadedArgumentKind::Float)
+        ]
+    );
+
+    let program = load(NUMERIC, &target, &[0, 2], &options).unwrap();
+    assert_events(&program, &[("drive", 0, 0, 16), ("drive", 2, 0, 16)]);
+    let bytes = program
+        .export_v2(&ExportOptions::new("transmon_surface17", &target))
+        .unwrap();
+    let exported = ControllerProgram::from_bytes(&bytes).unwrap();
+    for (event, amplitude) in exported.events.iter().zip([0.125, 0.375]) {
+        let waveform = &exported.waveforms[event.waveform.unwrap()];
+        let samples = sample_waveform(waveform, 16, 1, 1).unwrap();
+        assert_eq!(samples.re, vec![amplitude; 16]);
+    }
+    assert_eq!(exported.events.len(), 2);
 }
 
 #[test]

@@ -30,7 +30,8 @@ mod module;
 
 pub use module::{
     BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,
-    LoadOptions, LoadValue, Module, NativeError, PackedParameter, ReadOptions, ScheduleOptions,
+    LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, Module, NativeError,
+    PackedParameter, ReadOptions, ScheduleOptions,
 };
 pub use module::{ControllerLimitReport, ControllerLimits};
 pub use module::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};

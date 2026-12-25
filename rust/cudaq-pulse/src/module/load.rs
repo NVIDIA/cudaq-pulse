@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{collections::BTreeMap, mem, ptr};
+use std::{collections::BTreeMap, mem, ptr, str};
 
 use cudaq_pulse_sys as sys;
 
-use super::{Module, check_status};
+use super::{Buffer, Module, check_status};
 use crate::{Error, check_abi};
 
 /// Options for reading Pulse MLIR text or bytecode.
@@ -25,6 +25,20 @@ pub enum LoadValue<'a> {
     Float(f64),
     Integer(i64),
     WaveformSamples(&'a [f64]),
+}
+
+/// A value type retained by the native entry loader.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoadedArgumentKind {
+    Float,
+    Waveform,
+}
+
+/// One named argument remaining after the entry loader folds schedule inputs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoadedArgument {
+    pub name: String,
+    pub kind: LoadedArgumentKind,
 }
 
 /// Load one entry from a verified module and apply its overrides.
@@ -213,5 +227,51 @@ impl Module {
             sys::cqp_module_load_function(self.raw.as_ptr(), &options, &mut out, ptr::null_mut())
         })?;
         Self::from_raw(out, "load module function")
+    }
+
+    /// Copy the remaining named value arguments in function signature order.
+    pub fn loaded_arguments(&self) -> Result<Vec<LoadedArgument>, Error> {
+        const OPERATION: &str = "read loaded module arguments";
+        let mut out = sys::cqp_loaded_argument_table {
+            size: mem::size_of::<sys::cqp_loaded_argument_table>(),
+            names: ptr::null(),
+            count: 0,
+            storage: sys::cqp_buffer {
+                data: ptr::null(),
+                size: 0,
+            },
+        };
+        // SAFETY: self owns a live handle, and out is a writable table header.
+        let status = unsafe { sys::cqp_module_loaded_arguments(self.raw.as_ptr(), &mut out) };
+        let storage = Buffer(out.storage);
+        check_status(status)?;
+        // SAFETY: Successful calls return initialized rows in the owned storage.
+        let rows = unsafe { storage.column(out.names, out.count, OPERATION)? };
+        rows.iter()
+            .map(|row| {
+                // SAFETY: Each name is an initialized byte string in the same buffer.
+                let name = unsafe {
+                    storage.column(row.name.data.cast::<u8>(), row.name.size, OPERATION)?
+                };
+                let name = str::from_utf8(name).map_err(|_| Error::InvalidNativeOutput {
+                    operation: OPERATION,
+                    reason: "argument name is not UTF-8",
+                })?;
+                let kind = match row.kind {
+                    sys::CQP_LOAD_FLOAT => LoadedArgumentKind::Float,
+                    sys::CQP_LOAD_WAVEFORM => LoadedArgumentKind::Waveform,
+                    _ => {
+                        return Err(Error::InvalidNativeOutput {
+                            operation: OPERATION,
+                            reason: "unknown loaded argument kind",
+                        });
+                    }
+                };
+                Ok(LoadedArgument {
+                    name: name.to_owned(),
+                    kind,
+                })
+            })
+            .collect()
     }
 }

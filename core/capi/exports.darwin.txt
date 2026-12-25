@@ -27,6 +27,7 @@ _cqp_module_held_calls
 _cqp_module_line_places
 _cqp_module_link_names
 _cqp_module_load_function
+_cqp_module_loaded_arguments
 _cqp_module_lower_selects
 _cqp_module_next_measurement
 _cqp_module_print

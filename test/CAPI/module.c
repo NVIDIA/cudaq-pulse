@@ -148,6 +148,49 @@ static void check_simulation_stops(void) {
   cqp_buffer_free(expectations.storage);
 }
 
+static void check_loaded_arguments(void) {
+  const char input[] = "module attributes {pulse.param_names = [\"alpha\", "
+                       "\"width\", \"shape\"]} { "
+                       "func.func @pick(%a: f64, %q: !pulse.qudit, %n: i64, "
+                       "%shape: !pulse.waveform) { return } }";
+  const double samples[] = {0.25, 0.5};
+  cqp_load_value values[] = {
+      {.name = {"shape", 5},
+       .kind = CQP_LOAD_WAVEFORM,
+       .samples = {samples, 2}},
+      {.name = {"width", 5}, .kind = CQP_LOAD_INTEGER, .integer = 16},
+      {.name = {"alpha", 5}, .kind = CQP_LOAD_FLOAT, .floating = 0.25},
+  };
+  cqp_load_options options = {
+      .size = sizeof(options),
+      .version = CQP_LOAD_OPTIONS_VERSION,
+      .entry = {"pick", 4},
+      .clock_ghz = 2.0,
+      .qudit_count = 1,
+      .schedule = {"asap", 4},
+      .values = values,
+      .value_count = 3,
+  };
+  cqp_module source = NULL, loaded = NULL;
+  assert(cqp_module_read(input, sizeof(input) - 1, NULL, &source) == CQP_OK);
+  assert(cqp_module_load_function(source, &options, &loaded, NULL) == CQP_OK);
+  cqp_module_free(source);
+
+  cqp_loaded_argument_table arguments = {0};
+  assert(cqp_module_loaded_arguments(loaded, &arguments) == CQP_ERR_ABI);
+  arguments.size = sizeof(arguments);
+  assert(cqp_module_loaded_arguments(loaded, &arguments) == CQP_OK);
+  cqp_module_free(loaded);
+  assert(arguments.count == 2);
+  assert(arguments.names[0].kind == CQP_LOAD_FLOAT);
+  assert(arguments.names[0].name.size == 5);
+  assert(memcmp(arguments.names[0].name.data, "alpha", 5) == 0);
+  assert(arguments.names[1].kind == CQP_LOAD_WAVEFORM);
+  assert(arguments.names[1].name.size == 5);
+  assert(memcmp(arguments.names[1].name.data, "shape", 5) == 0);
+  cqp_buffer_free(arguments.storage);
+}
+
 static void check_wire(void) {
   cqp_wire_descriptor arg = {"f64", 3};
   cqp_classical_schema schema = {0};
@@ -190,6 +233,7 @@ static void check_wire(void) {
 int main(void) {
   check_modules();
   check_simulation_stops();
+  check_loaded_arguments();
   check_wire();
   puts("Module and classical wire checks passed");
   // CHECK: Module and classical wire checks passed

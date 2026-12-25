@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fmt,
     panic::Location,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use crate::{
-    BuildInputs, Error, EventTable, IrLevel, Kernel, LoadOptions, Module, NumericType,
-    PackedParameter, ParameterInfo, ReadOptions, ScheduleOptions, Target, Time,
+    BuildInputs, Error, EventTable, IrLevel, Kernel, LoadOptions, LoadValue, LoadedArgumentKind,
+    Module, NumericType, PackedParameter, ParameterInfo, ReadOptions, ScheduleOptions, Target,
+    Time,
 };
 
 /// The native scheduling policy used to place the program's operations.
@@ -317,10 +318,10 @@ impl Scheduled {
 /// dialects. With no requested policy a timed entry keeps its written times.
 ///
 /// The clock and qudit count in the native load options must match the target
-/// and placement. Named arguments that the loader folds into the schedule,
-/// such as integer widths, can be supplied in the load options. The entry must
-/// have only qudit arguments after that folding. Classical link IDs and
-/// declaration overrides can be supplied explicitly through the load options.
+/// and placement. Supply the entry's named numeric arguments in the load
+/// options. The loader folds lengths into the schedule and binds remaining
+/// floating-point values by name. Classical link IDs and declaration
+/// overrides can also be supplied explicitly.
 pub fn load(
     bytes: &[u8],
     target: &Target,
@@ -360,15 +361,33 @@ pub fn load(
         definitions: Some(target.calibration_definitions()),
         lines: &lines,
     };
-    let module = Module::read(bytes, &read)?
-        .load_function(options)?
-        .specialize_placed(
-            &[],
-            &[],
-            carriers,
-            target.qudit_frequencies_hz(),
-            target.readout_frequencies_hz(),
-        )?;
+    let loaded = Module::read(bytes, &read)?.load_function(options)?;
+    let given = options.values.iter().copied().collect::<BTreeMap<_, _>>();
+    let floats = loaded
+        .loaded_arguments()?
+        .into_iter()
+        .map(|argument| {
+            if argument.kind == LoadedArgumentKind::Waveform {
+                return Err(Error::InvalidLoadInput(
+                    "a retained waveform argument cannot be bound by this loader",
+                ));
+            }
+            match given.get(argument.name.as_str()) {
+                Some(LoadValue::Float(value)) if value.is_finite() => Ok(*value),
+                Some(LoadValue::Integer(value)) => Ok(*value as f64),
+                _ => Err(Error::InvalidLoadInput(
+                    "a remaining argument requires a finite number",
+                )),
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let module = loaded.specialize_placed(
+        &floats,
+        &[],
+        carriers,
+        target.qudit_frequencies_hz(),
+        target.readout_frequencies_hz(),
+    )?;
     let used_links = options
         .link_ids
         .iter()
@@ -389,7 +408,7 @@ pub fn load(
     let metrics = CompileMetrics {
         // A retained loop occupies one record followed by its body in this view.
         op_count: module.events(-1)?.root_events().len(),
-        parameter_count: 0,
+        parameter_count: floats.len(),
     };
     Ok(Scheduled {
         module: Arc::new(module),

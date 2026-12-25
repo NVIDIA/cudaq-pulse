@@ -105,6 +105,19 @@ typedef struct {
   cqp_buffer storage;
 } cqp_link_name_table;
 
+typedef struct {
+  cqp_load_text name;
+  /* CQP_LOAD_FLOAT or CQP_LOAD_WAVEFORM. */
+  uint32_t kind;
+} cqp_loaded_argument;
+
+typedef struct {
+  size_t size;
+  const cqp_loaded_argument *names;
+  size_t count;
+  cqp_buffer storage;
+} cqp_loaded_argument_table;
+
 /* Read verified MLIR assembly or bytecode of exactly byte_count bytes.
  * The library acquires a loader context and the returned handle owns it.
  * Options may be NULL. Set size and version on any input options. */
@@ -124,6 +137,12 @@ CQP_API cqp_status cqp_module_load_function(cqp_module source,
                                             const cqp_load_options *options,
                                             cqp_module *out,
                                             cqp_buffer *bytecode);
+
+/* Read the remaining named value arguments of a loaded entry, in argument
+ * order. Qudit slots and values folded by the loader are absent. Set out->size
+ * and release out->storage with cqp_buffer_free on success. */
+CQP_API cqp_status cqp_module_loaded_arguments(cqp_module loaded,
+                                               cqp_loaded_argument_table *out);
 
 /* Check a borrowed calibration module as a named callee on clock_ghz.
  * An invalid definition returns CQP_ERR_INVALID_VALUE with its diagnostic. */
