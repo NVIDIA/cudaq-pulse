@@ -151,6 +151,13 @@ struct ControllerRecord {
            (kind[0] == 'p' && kind[1] == 'r');
   }
   bool frameUpdate() const { return !update.empty(); }
+#if PULSE_BINDINGS_LEAVES
+  /// A place a loop is left at run time: each line's own tone there (line,
+  /// frequency, phase in radians), and on the last round's, each where the
+  /// loop runs its rounds out instead (ControllerWalk::afterLeft).
+  using LineTone = std::tuple<int64_t, double, double>;
+  std::vector<LineTone> tones, ranOut;
+#endif
 };
 
 struct ControllerWalk : ControllerExpressions {
@@ -2026,6 +2033,27 @@ struct ControllerWalk : ControllerExpressions {
   /// were left (placeAfterLeaves): the records after a loop left at run
   /// time, placed for the loop left in its first round.
   std::vector<std::pair<size_t, int64_t>> leftFrom;
+  /// The tones where the loop walked is left in its first round, and that
+  /// place: what follows the loop starts from them (afterLeft), as on the
+  /// path that leaves it there. `latestLeave`: the record of the loop's
+  /// latest leave point.
+  llvm::DenseMap<mlir::Operation *, Frame> leftFirst;
+  std::optional<int64_t> leftFirstAt;
+  size_t latestLeave = SIZE_MAX;
+
+  /// Each line's own tone at cycle `at`: (line, frequency, phase in
+  /// radians), by line.
+  [[gnu::cold, gnu::noinline]] std::vector<ControllerRecord::LineTone>
+  lineTones(int64_t at) {
+    std::vector<ControllerRecord::LineTone> out;
+    for (auto &[root, frame] : frames)
+      if (mlir::isa_and_nonnull<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(
+              root))
+        out.emplace_back(lineOf(root), frame.frequencyHz,
+                         turns().radians(phaseAt(frame, at)));
+    std::sort(out.begin(), out.end());
+    return out;
+  }
 
   /// The place a loop is left at run time (pulse.leave_if): the lines it
   /// carries, which meet there as at a sync, and the readout records its
@@ -2048,6 +2076,43 @@ struct ControllerWalk : ControllerExpressions {
     r.duration = r.start ? std::optional<int64_t>(0) : std::nullopt;
     r.joined = std::move(lines);
     r.refs = std::move(readouts);
+    latestLeave = result.size() - 1;
+    if (!r.start)
+      return;
+    r.tones = lineTones(*r.start);
+    if (!iteration.empty() && iteration.back() == 0) {
+      leftFirst = frames;
+      leftFirstAt = r.start;
+      // The tones' phases held now stay where they are: no change later
+      // overwrites one in place (owned).
+      copied = true;
+    }
+  }
+
+  /// After the rounds of a loop left at run time at `leaveIf`: each line's
+  /// own tone where it runs its rounds out (the loop's end, the first
+  /// round's leave point and pulse.run_out_shift on), on its latest leave
+  /// record; then the tones as the first round left them, for what follows.
+  [[gnu::cold, gnu::noinline]] void toFirstRound(mlir::Operation *leaveIf) {
+    if (!leftFirstAt)
+      return;
+    int64_t shift = 0;
+    if (auto by =
+            leaveIf->getAttrOfType<mlir::IntegerAttr>("pulse.run_out_shift"))
+      shift = by.getInt();
+    if (latestLeave < result.size())
+      result[latestLeave].ranOut = lineTones(*leftFirstAt + shift);
+    llvm::SmallVector<mlir::Operation *, 8> roots;
+    for (auto &entry : frames)
+      roots.push_back(entry.first);
+    for (mlir::Operation *root : roots) {
+      auto first = leftFirst.find(root);
+      setFrame(root,
+               first != leftFirst.end() ? first->second : startTone(root));
+    }
+    leftFirst.clear();
+    leftFirstAt.reset();
+    latestLeave = SIZE_MAX;
   }
 
   /// `op` where a loop is left at run time, walked here: a pulse.leave_if
@@ -2141,6 +2206,7 @@ struct ControllerWalk : ControllerExpressions {
     for (mlir::Operation &inner : loop.getBody()->without_terminator()) {
       if (!pulse::isLeaveIf(&inner))
         continue;
+      toFirstRound(&inner);
       auto ready =
           inner.getAttrOfType<mlir::DenseI64ArrayAttr>("pulse.leave_ready");
       if (!ready)
@@ -5321,6 +5387,19 @@ private:
       // left do nothing and take their time.
       if (!r.mode.empty())
         put(event, nb::str("runs_out").ptr(), nb::bool_(true));
+      // Each line's own tone where the loop is left, and where it runs out.
+      for (auto [name, all] : {std::pair{"tones", &r.tones},
+                               std::pair{"ran_out_tones", &r.ranOut}}) {
+        if (all->empty())
+          continue;
+        nb::list out = list(all->size());
+        for (size_t i = 0; i < all->size(); ++i) {
+          auto &[line, frequency, phase] = (*all)[i];
+          set(out, i,
+              nb::make_tuple(integer(line), number(frequency), number(phase)));
+        }
+        put(event, nb::str(name).ptr(), out);
+      }
 #endif
     } else if (r.kind[0] == 's' || r.kind[0] == 'a') {
       put(event, key.link, integer(r.line));
