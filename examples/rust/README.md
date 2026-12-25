@@ -28,6 +28,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`16_visualization`](16_visualization.rs) | Print schedule timelines and optionally write the ALAP timeline to an SVG path |
 | [`17_ghz_state_prep`](17_ghz_state_prep.rs) | Cross-resonance and counted gate loops |
 | [`18_per_kernel_schedules`](18_per_kernel_schedules.rs) | Grouped ASAP and ALAP schedules beside flattened ALAP |
+| [`19_classical_calls`](19_classical_calls.rs) | Decode with a timeout, track T1 within a shot, and emulate the decoder link in virtual time |
 | [`22_runtime_qudits`](22_runtime_qudits.rs) | One compiled kernel placed on four carriers with their tones in /2 exports |
 | [`20_adaptive_calibration`](20_adaptive_calibration.rs) | Adjust Ramsey waits within a shot and track a drifting qudit across 6,000 shots |
 | [`23_define_a_qpu`](23_define_a_qpu.rs) | Cross-controller feedback scheduling, single-controller /2 export, and inline wiring validation |
@@ -70,7 +71,6 @@ cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 
 ## Python-only examples
 
-- `19_classical_calls.py` uses emulation artifact export and virtual-time transport.
 - `21_calibration_protocol.py` uses controller usage reports.
 - `27_realtime_decoding.py` uses CUDA-Q QEC.
 - `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`

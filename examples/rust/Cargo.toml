@@ -117,6 +117,12 @@ test = true
 harness = false
 
 [[example]]
+name = "19_classical_calls"
+path = "19_classical_calls.rs"
+test = true
+harness = false
+
+[[example]]
 name = "transmon_surface17_memory_gadgets"
 path = "transmon/transmon_surface17_memory_gadgets.rs"
 test = true

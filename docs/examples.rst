@@ -341,6 +341,12 @@ decoders and estimators. Run first: ``08_readout_and_branching.py``.
 
       Source: :example:`19_classical_calls.py <19_classical_calls.py>`
 
+   .. grid-item-card:: ``19_classical_calls.rs``
+
+      Decode with a timeout, track T1 within a shot, and emulate the decoder link in virtual time.
+
+      :example:`Rust source <rust/19_classical_calls.rs>`
+
    .. grid-item-card:: ``transmon/transmon_surface17_surface_code_cycle.py``
 
       Timeline of one error correction cycle from the 17-qubit lattice and CZ schedule
