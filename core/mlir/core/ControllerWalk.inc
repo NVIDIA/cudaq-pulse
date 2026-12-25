@@ -344,6 +344,9 @@ struct ControllerWalk : ControllerExpressions {
   /// summarizing walk keeps it rolled from this many trips on.
   static constexpr int64_t kDeclineAfter = 64;
   bool declined = false;
+  /// Checks of stored shapes and frequencies also sample a loop whose
+  /// pulse records repeat at different times on different lines.
+  bool memoryOnly = false;
   /// Rolled, for the export: a long loop that does not repeat is written
   /// out iteration by iteration only while its records stay at most
   /// kMostWrittenOut (boundsWriteOut).
@@ -2849,15 +2852,18 @@ struct ControllerWalk : ControllerExpressions {
     size_t e = result.size();
     bool same = sameFrequencies(after, frames) && !refersBack(a, b, e);
     if (!same || !periodOf(a, b, e, true)) {
-      bool outOfStep = same && !runTime && trips > kDeclineAfter &&
-                       repeatsOutOfStep(a, b, e);
-      iteration.pop_back();
-      restore(entry);
-      if (outOfStep) {
-        declined = true;
-        return;
+      bool repeated = same &&
+                      (memoryOnly || (!runTime && trips > kDeclineAfter)) &&
+                      repeatsOutOfStep(a, b, e);
+      if (!memoryOnly || !repeated) {
+        iteration.pop_back();
+        restore(entry);
+        if (repeated) {
+          declined = true;
+          return;
+        }
+        return everyIteration(loop, trips);
       }
-      return everyIteration(loop, trips);
     }
     for (size_t i = b; i < e; ++i)
       result[i].weight *= trips - 2;
@@ -4280,10 +4286,16 @@ inline std::vector<std::string> checkControllerLimits(
   int64_t played = 0;
   for (size_t i = 0; i < records.size(); ++i) {
     const ControllerRecord &r = records[i];
-    if (r.played() && r.start && r.duration) {
-      timed.push_back(i);
-      played += r.weight;
+    if (!r.played() || !r.start || !r.duration)
+      continue;
+    if (!limits.memoryLines.empty()) {
+      bool readout = isKind(r.kind, "readout") || isKind(r.kind, "probe");
+      if (!limits.memoryLines.contains({readout, r.qudit}))
+        continue;
     }
+    timed.push_back(i);
+    if (limits.maxEvents >= 0)
+      played += r.weight;
   }
   if (limits.maxEvents >= 0 && played > limits.maxEvents)
     found.push_back(std::to_string(played) +
@@ -4343,17 +4355,19 @@ inline std::vector<std::string> checkControllerLimits(
   ControllerWaveforms waveforms;
   std::vector<std::optional<std::optional<std::string>>> keys;
   for (auto &[line, items] : byLine) {
-    for (auto [p, q] : pairs(items)) {
-      const ControllerRecord &previous = records[p], &event = records[q];
-      int64_t distance = *event.start - *previous.start;
-      if (distance != limits.issue && distance < limits.gap)
-        found.push_back(
-            "line " + std::to_string(line) + ": " + event.kind + " at " +
-            std::to_string(*event.start) + " starts " +
-            std::to_string(distance) + " cycles after the " + previous.kind +
-            " at " + std::to_string(*previous.start) +
-            "; the controller needs exactly " + std::to_string(limits.issue) +
-            " or at least " + std::to_string(limits.gap) + times(event));
+    if (!limits.memoryOnly) {
+      for (auto [p, q] : pairs(items)) {
+        const ControllerRecord &previous = records[p], &event = records[q];
+        int64_t distance = *event.start - *previous.start;
+        if (distance != limits.issue && distance < limits.gap)
+          found.push_back(
+              "line " + std::to_string(line) + ": " + event.kind + " at " +
+              std::to_string(*event.start) + " starts " +
+              std::to_string(distance) + " cycles after the " + previous.kind +
+              " at " + std::to_string(*previous.start) +
+              "; the controller needs exactly " + std::to_string(limits.issue) +
+              " or at least " + std::to_string(limits.gap) + times(event));
+      }
     }
     if (limits.maxFrequenciesPerLine >= 0) {
       std::set<double> tones;
@@ -4433,6 +4447,8 @@ inline std::vector<std::string> checkControllerLimits(
         *unresolved = true;
     }
   }
+  if (limits.memoryOnly)
+    return found;
   if (limits.probes) [[unlikely]]
     earlyWindows(records, timed, windowsUnresolved, found);
   if (!limits.detectors.empty())

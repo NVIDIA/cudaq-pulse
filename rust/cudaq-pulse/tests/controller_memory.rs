@@ -54,10 +54,14 @@ fn bound_waveforms_use_the_targets_memory_limit() {
         .unwrap();
 }
 
-fn pulse_target(fixture: &str, limits: &[(i64, bool)]) -> Target {
+fn target_fixture(fixture: &str) -> Value {
     let targets: Value =
         serde_json::from_str(include_str!("../../../docs/rust/targets/isa_limits.json")).unwrap();
-    let mut target = targets[fixture].clone();
+    targets[fixture].clone()
+}
+
+fn pulse_target(fixture: &str, limits: &[(i64, bool)]) -> Target {
+    let mut target = target_fixture(fixture);
     for (controller, &(max_pulses, runs_loops)) in target["control_system"]["controllers"]
         .as_array_mut()
         .unwrap()
@@ -187,5 +191,73 @@ fn large_pulse_train_counts_executions_without_expanding() {
             "so rolled loops are unrolled for it: the loop of 1000000001 iterations ",
             "from cycle 0 plays 1000000000 more"
         )
+    );
+}
+
+#[test]
+fn mixed_period_loops_check_waveforms_and_oscillators_per_controller() {
+    let make = |scope: &str, first_memory: i64, second_memory: i64, tones: i64| {
+        let mut target = target_fixture("clocked");
+        let controllers = target["control_system"]["controllers"]
+            .as_array_mut()
+            .unwrap();
+        for controller in controllers.iter_mut() {
+            controller["limits"]["max_pulses"] = Value::Null;
+        }
+        controllers[0]["limits"]["waveform_memory_samples"] = json!(first_memory);
+        controllers[0]["limits"]["waveform_memory"] = json!(scope);
+        controllers[1]["limits"]["waveform_memory_samples"] = json!(second_memory);
+        controllers[1]["limits"]["max_frequencies_per_line"] = json!(tones);
+        let target = Target::from_json(target.to_string()).unwrap();
+        let kernel = Kernel::new("memory_by_owner", &target, |builder| {
+            let a = builder.qudit(0)?;
+            let b = builder.qudit(1)?;
+            let c = builder.qudit(2)?;
+            let mut left = builder.drive_line(&a)?;
+            let mut middle = builder.drive_line(&b)?;
+            let mut right = builder.drive_line(&c)?;
+            let fixed = builder.square(16, 0.25)?;
+            let short = builder.gaussian(16, 0.25, 4)?;
+            let first = builder.gaussian(24, 0.25, 4)?;
+            let second = builder.gaussian(24, 0.25, 5)?;
+            builder.repeat(0, 1000, 1, |builder| {
+                builder.drive(&mut left, fixed)?;
+                builder.drive(&mut middle, short)?;
+                builder.set_frequency(right.tone(), 5.6e9)?;
+                builder.drive(&mut right, first)?;
+                builder.set_frequency(right.tone(), 5.601e9)?;
+                builder.drive(&mut right, second)
+            })
+        })
+        .unwrap();
+        let options = CompileOptions {
+            schedule: Schedule::Asap,
+            ..Default::default()
+        };
+        compile(&kernel, &options)?.lower(&[])?;
+        Ok::<(), CompileError>(())
+    };
+    make("per_line", 16, 48, 2).unwrap();
+    make("shared", 32, 48, 2).unwrap();
+    assert_eq!(
+        limit_message(make("shared", 31, 48, 2).unwrap_err()),
+        concat!(
+            "controllers[0] (toy.sequencer): its waveforms take 32 samples; ",
+            "the controller's shared waveform memory holds 31"
+        )
+    );
+    let CompileError::Native {
+        error: Error::ControllerLimit { violations },
+        ..
+    } = make("per_line", 16, 47, 1).unwrap_err()
+    else {
+        panic!("expected waveform and oscillator limit violations");
+    };
+    assert_eq!(
+        violations,
+        [
+            "controllers[1] (toy.sequencer): line 2: 2 tone frequencies; the controller holds 1 per line",
+            "controllers[1] (toy.sequencer): line 2: its waveforms take 48 samples; the controller's waveform memory holds 47",
+        ]
     );
 }

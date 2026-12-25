@@ -157,6 +157,10 @@ struct ControllerLimitSpec {
   bool answerTimeouts = true;
   std::set<std::string> timeoutFunctions;
   bool probes = false;
+  // Check only sampled waveform shapes and frequencies. An empty set
+  // selects all lines, else each pair selects (readout, qudit).
+  bool memoryOnly = false;
+  std::set<std::pair<bool, int64_t>> memoryLines;
 };
 
 struct ControllerLimitResult {

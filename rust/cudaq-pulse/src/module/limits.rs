@@ -165,68 +165,39 @@ impl TargetMemoryLimits {
         })
     }
 
-    fn waveform_owner(&self, module: &Module) -> Result<Option<usize>, Error> {
-        if self.controllers.len() == 1 {
-            return Ok(Some(0));
-        }
-        // The waveform and oscillator check takes one controller's limits.
-        let mut owner = None;
-        for line in module.timing()?.lines {
-            let readout = match line.role.as_str() {
-                "drive" => false,
-                "readout" => true,
-                _ => return Ok(None),
-            };
-            let Some(line_owner) = line.qudit.and_then(|id| self.owners.get(&(readout, id))) else {
-                return Ok(None);
-            };
-            if owner.is_some_and(|owner| owner != *line_owner) {
-                return Ok(None);
-            }
-            owner = Some(*line_owner);
-        }
-        Ok(owner)
-    }
-
     pub(crate) fn check(&self, module: &Module) -> Result<(), Error> {
-        let waveform_owner = if self
-            .controllers
-            .iter()
-            .any(|row| row.waveform_and_tones.is_some())
-        {
-            self.waveform_owner(module)?
-        } else {
-            None
-        };
         let mut violations = Vec::new();
+        let single = self.controllers.len() == 1;
         for (index, controller) in self.controllers.iter().enumerate() {
+            if controller.pulse_memory.is_none() && controller.waveform_and_tones.is_none() {
+                continue;
+            }
+            let lines = self
+                .owners
+                .iter()
+                .filter(|&(_, &owner)| !single && owner == index)
+                .map(|(&(readout, qudit), _)| sys::cqp_pulse_memory_line {
+                    qudit,
+                    readout: u8::from(readout),
+                })
+                .collect::<Vec<_>>();
+            if lines.is_empty() && !single {
+                continue;
+            }
             let prefix = |message| format!("{}: {message}", controller.name);
             if let Some(limit) = &controller.pulse_memory {
-                let lines = self
-                    .owners
-                    .iter()
-                    .filter(|&(_, &owner)| self.controllers.len() > 1 && owner == index)
-                    .map(|(&(readout, qudit), _)| sys::cqp_pulse_memory_line {
-                        qudit,
-                        readout: u8::from(readout),
-                    })
-                    .collect::<Vec<_>>();
-                if self.controllers.len() == 1 || !lines.is_empty() {
-                    violations.extend(
-                        module
-                            .check_pulse_memory(limit, &lines)?
-                            .violations
-                            .into_iter()
-                            .map(prefix),
-                    );
-                }
-            }
-            if Some(index) == waveform_owner
-                && let Some(limits) = &controller.waveform_and_tones
-            {
                 violations.extend(
                     module
-                        .check_controller(limits)?
+                        .check_pulse_memory(limit, &lines)?
+                        .violations
+                        .into_iter()
+                        .map(prefix),
+                );
+            }
+            if let Some(limits) = &controller.waveform_and_tones {
+                violations.extend(
+                    module
+                        .controller_check(limits, Some(&lines))?
                         .violations
                         .into_iter()
                         .map(prefix),
@@ -254,6 +225,14 @@ impl Module {
         &self,
         limits: &ControllerLimits<'_>,
     ) -> Result<ControllerLimitReport, Error> {
+        self.controller_check(limits, None)
+    }
+
+    fn controller_check(
+        &self,
+        limits: &ControllerLimits<'_>,
+        memory_lines: Option<&[sys::cqp_pulse_memory_line]>,
+    ) -> Result<ControllerLimitReport, Error> {
         let detectors = detector_values(limits.detectors);
         let delays = detector_values(limits.detector_delays);
         let shapes = limits
@@ -274,6 +253,8 @@ impl Module {
         let timeout =
             u32::from(!limits.supports_answer_timeouts) * sys::CQP_LIMIT_NO_ANSWER_TIMEOUTS;
         let resolve = u32::from(limits.resolve) * sys::CQP_LIMIT_RESOLVE;
+        let memory_only = u32::from(memory_lines.is_some()) * sys::CQP_LIMIT_MEMORY_ONLY;
+        let memory_lines = memory_lines.unwrap_or_default();
         let raw = sys::cqp_controller_limits {
             size: mem::size_of::<sys::cqp_controller_limits>(),
             issue_cycles: limits.issue_cycles,
@@ -286,7 +267,7 @@ impl Module {
             max_events: limits.max_events.unwrap_or(-1),
             detector_recovery_cycles: limits.detector_recovery_cycles,
             feedback_latency_cycles: limits.feedback_latency_cycles,
-            flags: shared | scaling | hold | timeout | resolve,
+            flags: shared | scaling | hold | timeout | resolve | memory_only,
             detectors: detectors.as_ptr(),
             detector_count: detectors.len(),
             detector_late: delays.as_ptr(),
@@ -295,6 +276,8 @@ impl Module {
             synthesized_count: shapes.len(),
             timeout_functions: timeouts.as_ptr(),
             timeout_function_count: timeouts.len(),
+            memory_lines: memory_lines.as_ptr(),
+            memory_line_count: memory_lines.len(),
         };
         let mut out = empty_limit_result();
         // SAFETY: The handle, input record and every borrowed pointer stay

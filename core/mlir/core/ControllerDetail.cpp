@@ -261,8 +261,19 @@ ControllerLimitResult checkLimits(mlir::ModuleOp module,
   ControllerWalk walk(module, ControllerWalk::Walk::Sampled);
   walk.holdsProbe = holdsProbe(module);
   limits.probes = walk.holdsProbe;
+  walk.memoryOnly = limits.memoryOnly;
+  if (limits.memoryOnly)
+    walk.recordLimit = ControllerEventWalk::kMaxEvents;
   std::vector<ControllerLine> lines;
-  walkControllerRecords(module, walk, lines, nullptr);
+  try {
+    walkControllerRecords(module, walk, lines, nullptr);
+  } catch (const ControllerWalk::TooLong &) {
+    throw cudaq_pulse::Unsupported(
+        "a waveform or oscillator memory check would walk more than " +
+        std::to_string(walk.recordLimit) +
+        " events of a loop that does not "
+        "repeat; give the loop fewer iterations");
+  }
   return limitsOfControllerWalk(walk, limits, resolve);
 }
 

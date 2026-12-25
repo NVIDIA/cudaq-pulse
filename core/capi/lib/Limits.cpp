@@ -7,6 +7,7 @@
 #include "Handle.h"
 #include "Status.h"
 
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -26,33 +27,60 @@ std::span<const T> entries(const T *data, size_t count, const char *name) {
   return {data, count};
 }
 
+std::set<std::pair<bool, int64_t>>
+memoryLines(const cqp_pulse_memory_line *lines, size_t count) {
+  std::set<std::pair<bool, int64_t>> selected;
+  for (const auto &[qudit, readout] : entries(lines, count, "memory lines"))
+    if (qudit < 0 || readout > 1 ||
+        !selected.emplace(readout != 0, qudit).second)
+      throw std::invalid_argument("invalid or duplicate memory line");
+  return selected;
+}
+
 ControllerLimitSpec nativeLimits(const cqp_controller_limits &input) {
   constexpr uint32_t flags = CQP_LIMIT_SHARED_MEMORY | CQP_LIMIT_NO_SCALING |
                              CQP_LIMIT_SYNTHESIZES_HOLD |
-                             CQP_LIMIT_NO_ANSWER_TIMEOUTS | CQP_LIMIT_RESOLVE;
+                             CQP_LIMIT_NO_ANSWER_TIMEOUTS | CQP_LIMIT_RESOLVE |
+                             CQP_LIMIT_MEMORY_ONLY;
   if (input.flags & ~flags)
     throw std::invalid_argument("unknown controller limit flags");
-  if (input.issue_cycles < 0 || input.gap_cycles < 0 || input.samples_num < 1 ||
-      input.samples_den < 1 || input.granule < 1 ||
-      input.waveform_samples < -1 || input.max_frequencies_per_line < -1 ||
-      input.max_events < -1 || input.detector_recovery_cycles < 0 ||
-      input.feedback_latency_cycles < 0)
+  if (input.samples_num < 1 || input.samples_den < 1 || input.granule < 1 ||
+      input.waveform_samples < -1 || input.max_frequencies_per_line < -1)
     throw std::invalid_argument("invalid controller limit value");
 
   ControllerLimitSpec limits;
-  limits.issue = input.issue_cycles;
-  limits.gap = input.gap_cycles;
+  limits.memoryOnly = (input.flags & CQP_LIMIT_MEMORY_ONLY) != 0;
+  if (limits.memoryOnly) {
+    if (input.size < sizeof(input))
+      throw capi::AbiError("cqp_controller_limits lacks memory line selection");
+    limits.memoryLines =
+        memoryLines(input.memory_lines, input.memory_line_count);
+  }
   limits.samplesNum = input.samples_num;
   limits.samplesDen = input.samples_den;
   limits.granule = input.granule;
   limits.waveformSamples = input.waveform_samples;
   limits.maxFrequenciesPerLine = input.max_frequencies_per_line;
-  limits.maxEvents = input.max_events;
-  limits.detectorRecovery = input.detector_recovery_cycles;
-  limits.feedbackLatency = input.feedback_latency_cycles;
   limits.sharedMemory = (input.flags & CQP_LIMIT_SHARED_MEMORY) != 0;
   limits.scaling = (input.flags & CQP_LIMIT_NO_SCALING) == 0;
   limits.hold = (input.flags & CQP_LIMIT_SYNTHESIZES_HOLD) != 0;
+  for (const char *shape :
+       entries(input.synthesized, input.synthesized_count, "synthesized")) {
+    if (!shape)
+      throw std::invalid_argument("synthesized shape must be provided");
+    limits.synthesized.emplace(shape);
+  }
+  if (limits.memoryOnly)
+    return limits;
+
+  if (input.issue_cycles < 0 || input.gap_cycles < 0 || input.max_events < -1 ||
+      input.detector_recovery_cycles < 0 || input.feedback_latency_cycles < 0)
+    throw std::invalid_argument("invalid controller limit value");
+  limits.issue = input.issue_cycles;
+  limits.gap = input.gap_cycles;
+  limits.maxEvents = input.max_events;
+  limits.detectorRecovery = input.detector_recovery_cycles;
+  limits.feedbackLatency = input.feedback_latency_cycles;
   limits.answerTimeouts = (input.flags & CQP_LIMIT_NO_ANSWER_TIMEOUTS) == 0;
   for (const auto &[qudit, detector] :
        entries(input.detectors, input.detector_count, "detectors")) {
@@ -65,12 +93,6 @@ ControllerLimitSpec nativeLimits(const cqp_controller_limits &input) {
     if (qudit < 0 || delay < 0 ||
         !limits.detectorLate.emplace(qudit, delay).second)
       throw std::invalid_argument("invalid or duplicate detector delay");
-  }
-  for (const char *shape :
-       entries(input.synthesized, input.synthesized_count, "synthesized")) {
-    if (!shape)
-      throw std::invalid_argument("synthesized shape must be provided");
-    limits.synthesized.emplace(shape);
   }
   for (const char *name :
        entries(input.timeout_functions, input.timeout_function_count,
@@ -116,7 +138,7 @@ cqp_status cqp_module_controller_check(cqp_module module,
     const size_t size = prepareResult(out);
     if (!module || !input)
       throw std::invalid_argument("module and limits must be provided");
-    if (input->size < sizeof(*input))
+    if (input->size < offsetof(cqp_controller_limits, memory_lines))
       throw capi::AbiError("cqp_controller_limits is too small");
     auto limits = nativeLimits(*input);
     auto result = [&] {
@@ -143,17 +165,9 @@ cqp_status cqp_module_check_pulse_memory(cqp_module module,
     if (input->max_pulses < 0 || input->clock_num < 1 || input->clock_den < 1 ||
         input->runs_loops > 1)
       throw std::invalid_argument("invalid pulse memory limit");
-    PulseMemorySpec limits{input->max_pulses,
-                           input->clock_num,
-                           input->clock_den,
-                           input->runs_loops != 0,
-                           {}};
-    for (const auto &[qudit, readout] :
-         entries(input->lines, input->line_count, "pulse memory lines")) {
-      if (qudit < 0 || readout > 1 ||
-          !limits.lines.emplace(readout != 0, qudit).second)
-        throw std::invalid_argument("invalid or duplicate pulse memory line");
-    }
+    PulseMemorySpec limits{input->max_pulses, input->clock_num,
+                           input->clock_den, input->runs_loops != 0,
+                           memoryLines(input->lines, input->line_count)};
     auto message = [&] {
       std::lock_guard guard(module->mutex);
       return checkControllerPulseMemory(*module->decoded.module,

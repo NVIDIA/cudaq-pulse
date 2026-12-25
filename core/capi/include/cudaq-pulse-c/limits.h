@@ -15,6 +15,13 @@ extern "C" {
 #define CQP_LIMIT_SYNTHESIZES_HOLD 4U
 #define CQP_LIMIT_NO_ANSWER_TIMEOUTS 8U
 #define CQP_LIMIT_RESOLVE 16U
+#define CQP_LIMIT_MEMORY_ONLY 32U
+
+typedef struct {
+  int64_t qudit;
+  /* Zero for a drive line, one for a readout line. */
+  uint8_t readout;
+} cqp_pulse_memory_line;
 
 typedef struct {
   int64_t qudit;
@@ -45,6 +52,11 @@ typedef struct {
   size_t synthesized_count;
   const char *const *timeout_functions;
   size_t timeout_function_count;
+  /* CQP_LIMIT_MEMORY_ONLY checks waveform and oscillator limits on these
+   * lines. Zero lines selects the whole program. All other limit fields
+   * are ignored in that mode. */
+  const cqp_pulse_memory_line *memory_lines;
+  size_t memory_line_count;
 } cqp_controller_limits;
 
 typedef struct {
@@ -63,12 +75,6 @@ typedef struct {
 CQP_API cqp_status cqp_module_controller_check(
     cqp_module module, const cqp_controller_limits *limits,
     cqp_controller_limit_result *out);
-
-typedef struct {
-  int64_t qudit;
-  /* Zero for a drive line, one for a readout line. */
-  uint8_t readout;
-} cqp_pulse_memory_line;
 
 typedef struct {
   size_t size;
