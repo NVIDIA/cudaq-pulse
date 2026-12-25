@@ -226,10 +226,23 @@ def test_the_built_site_switches_the_rust_getting_started_and_tutorial():
     getting_started = _html(output, "getting_started")
     assert getting_started.select_one("header [data-pulse-code-lang-slot]")
     assert getting_started.select_one(".pulse-lang-rust .highlight-rust")
-    tracking = tomllib.loads((_ROOT / "rust" / "PARITY.toml").read_text())["docs"]["tracking_issue"]
-    assert getting_started.select_one(f".pulse-lang-note a[href='{tracking}']")
 
     manifest = json.loads((output / "code_lang.json").read_text())
+    getting_started_regions = {
+        row["region"]
+        for row in manifest["entries"]
+        if row["page"] == "getting_started" and row["status"] == "done"
+    }
+    assert {"hello_world", "sweep"} <= getting_started_regions
+    pending_page = next(
+        (row["page"] for row in manifest["entries"] if row["status"] == "pending"), None
+    )
+    if pending_page is not None:
+        tracking = tomllib.loads((_ROOT / "rust" / "PARITY.toml").read_text())["docs"][
+            "tracking_issue"
+        ]
+        assert _html(output, pending_page).select_one(f".pulse-lang-note a[href='{tracking}']")
+
     page = "tutorials/first_pulse_program"
     done = [row for row in manifest["entries"] if row["page"] == page and row["status"] == "done"]
     compile_regions = {
