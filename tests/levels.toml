@@ -78,7 +78,7 @@
 # The right export.
 "tests/test_controller.py::test_export_lists_every_timed_operation_with_its_waveform_and_tone" = "the export's events: each timed operation with its waveform and tone"
 "tests/test_controller.py::test_export_marks_the_branch_and_the_measurement_it_depends_on" = "the export's branches and the measurement each depends on"
-"tests/test_controller.py::test_export_names_the_lines_a_sync_joins" = "the export's syncs"
+"tests/test_controller.py::test_a_controller_checks_detectors_and_supports_at_construction" = "a controller refuses invalid detector assignments and non-iterable capabilities"
 "tests/test_controller.py::test_a_detuned_tone_gains_phase_between_its_drives" = "the export's frame phase of a detuned tone"
 "tests/test_controller_structured.py::test_a_loop_body_carries_its_period_and_phase_steps" = "the structured format: a rolled loop's period and phase steps"
 "tests/test_controller_structured.py::test_unrolling_the_structured_export_gives_the_flat_one[branches]" = "the two export formats describe one program: branches"
