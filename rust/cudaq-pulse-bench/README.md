@@ -29,4 +29,7 @@ cargo bench --locked -p cudaq-pulse-bench --bench instructions
 ```
 
 The wall results are informational. The instruction harness emits raw
-measurements. CI artifacts supply the Rust gate’s baseline.
+measurements. The standalone Rust Callgrind workflow runs on hosted Linux
+x86-64 using the Python gate's pinned image and uploads the shape check,
+instruction counts, and Callgrind reports. CI artifacts supply the Rust
+gate's baseline when the gate is enabled.
