@@ -108,6 +108,7 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseTypes.h.inc"
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
+#include "cudaq-pulse/Dialect/Pulse/PulseLeaveIf.h"
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
 
 #include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
@@ -3282,6 +3283,27 @@ private:
     return remembered(change, line, depth, readout);
   }
 
+  /// The flag of each pulse.leave_if before `change` in a round of a loop
+  /// around it: what follows a leave point in its round runs only where the
+  /// loop is not left there, as an op in an arm of a branch on the flag.
+  [[gnu::cold, gnu::noinline]] static void
+  leaveFlags(mlir::Operation *change,
+             llvm::function_ref<void(mlir::Value)> each) {
+    for (mlir::Operation *op = change; op;) {
+      mlir::Operation *parent = op->getParentOp();
+      if (!parent || mlir::isa<mlir::func::FuncOp>(parent))
+        return;
+      if (mlir::isa<mlir::scf::ForOp>(parent))
+        for (mlir::Operation &before : *op->getBlock()) {
+          if (&before == op)
+            break;
+          if (pulse::isLeaveIf(&before))
+            each(before.getOperand(0));
+        }
+      op = parent;
+    }
+  }
+
   /// measured by a walk of the values back from the change, which counts
   /// its steps.
   std::optional<Time> walked(mlir::Operation *change, mlir::Value line,
@@ -3292,6 +3314,8 @@ private:
          op && !mlir::isa<mlir::func::FuncOp>(op); op = op->getParentOp())
       if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(op))
         work.push_back(branch.getCondition());
+    if (pulse::leaveIfVerified()) [[unlikely]]
+      leaveFlags(change, [&](mlir::Value flag) { work.push_back(flag); });
     llvm::DenseSet<mlir::Value> seen;
     while (!work.empty()) {
       mlir::Value value = work.pop_back_val();
@@ -3350,6 +3374,9 @@ private:
          op && !mlir::isa<mlir::func::FuncOp>(op); op = op->getParentOp())
       if (auto branch = mlir::dyn_cast<mlir::scf::IfOp>(op))
         roots.push_back(readoutsIn(branch.getCondition()));
+    if (pulse::leaveIfVerified()) [[unlikely]]
+      leaveFlags(change,
+                 [&](mlir::Value flag) { roots.push_back(readoutsIn(flag)); });
     std::reverse(roots.begin(), roots.end());
     roots.push_back(readoutsIn(change->getOperand(1)));
     if (llvm::all_of(roots, [](unsigned node) { return node == 0; }))
