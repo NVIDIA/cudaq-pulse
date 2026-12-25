@@ -61,6 +61,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "train_refused": {
+      "abridged": false,
+      "gpu": false,
+      "output": "controllers[0] (toy.sequencer): 1000 drives and readouts; the\ncontroller plays at most 256. It does not support 'loop', so\nrolled loops are unrolled for it: the loop of 1000 iterations\nfrom cycle 0 plays 999 more"
+    },
     "train_structured": {
       "abridged": false,
       "gpu": false,
