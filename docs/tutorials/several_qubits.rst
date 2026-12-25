@@ -300,7 +300,8 @@ when each pulse is driven:
              excited = result.level_populations(qudit)[1]
              print(f"{label} excited: {excited:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: excited
 
       .. code-block:: text
          :class: output
@@ -672,8 +673,8 @@ Two coupled qubits
          print(f"g / 2π:  {coupling.strength_hz / 1e6:.2f} MHz")
          print(f"idle ZZ: {idle_zz_hz / 1e3:.2f} kHz")
 
-      .. rust-code:: waived
-         :reason: This example reads the interaction parameters of the Python simulation model.
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: coupling
 
       .. code-block:: text
          :class: output
@@ -854,7 +855,8 @@ neighbour in its ground state and excited.
              neighbour = "X2 excited" if excite else "X2 in ground"
              print(f"{neighbour:12}  D1 excited: {excited:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/several_qubits-transmons.rs
+         :region: ramsey_excited
 
       .. code-block:: text
          :class: output

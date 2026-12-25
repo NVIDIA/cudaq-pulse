@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // [docs:schedule]
     docs_snippets::region("schedule"); // docs:hide
     let program = compile(&target, &displace_all, "alap", &[call_amplitude])?;
-    print_drive_schedule(&program)?;
+    print_drive_schedule(&program.events(10_000)?);
     // [/docs:schedule]
 
     // [docs:sync]

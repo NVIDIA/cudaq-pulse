@@ -1,5 +1,15 @@
 {
   "regions": {
+    "coupling": {
+      "abridged": false,
+      "gpu": false,
+      "output": "g / 2\u03c0:  5.69 MHz\nidle ZZ: -5.94 kHz"
+    },
+    "excited": {
+      "abridged": false,
+      "gpu": false,
+      "output": "D1 excited: 0.978\nD2 excited: 0.992\nD3 excited: 0.984"
+    },
     "policies": {
       "abridged": false,
       "gpu": false,
@@ -8,6 +18,11 @@
     "ramsey": {
       "gpu": false,
       "print_comments": []
+    },
+    "ramsey_excited": {
+      "abridged": false,
+      "gpu": false,
+      "output": "X2 in ground  D1 excited: 0.845\nX2 excited    D1 excited: 0.829"
     },
     "register": {
       "gpu": false,

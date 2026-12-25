@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildInputs, EventKind, KernelBuilder, Module, PackedParameter, ScheduleOptions, Target,
+    BuildInputs, EventKind, EventTable, KernelBuilder, Module, PackedParameter, ScheduleOptions,
+    Target,
 };
 
 pub fn compile(
@@ -33,9 +34,8 @@ pub fn compile(
     Ok(module)
 }
 
-pub fn print_drive_schedule(module: &Module) -> Result<(), cudaq_pulse::Error> {
+pub fn print_drive_schedule(events: &EventTable) {
     println!("{:6} {:>5} {:>6}", "kind", "qudit", "start");
-    let events = module.events(10_000)?;
     for event in events.root_events() {
         if let (
             EventKind::Timed {
@@ -49,7 +49,6 @@ pub fn print_drive_schedule(module: &Module) -> Result<(), cudaq_pulse::Error> {
             println!("{kind:6} {qudit:>5} {start:>6}");
         }
     }
-    Ok(())
 }
 
 pub fn drive_starts(module: &Module, carrier: i64) -> Result<Vec<i64>, cudaq_pulse::Error> {
