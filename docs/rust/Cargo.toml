@@ -45,4 +45,8 @@ path = "tutorials/first_pulse_program-neutral-atoms.rs"
 [[example]]
 name = "tutorials--first_pulse_program-transmons"
 path = "tutorials/first_pulse_program-transmons.rs"
+
+[[example]]
+name = "user_guide--conventions"
+path = "user_guide/conventions.rs"
 # END GENERATED docs-rust examples

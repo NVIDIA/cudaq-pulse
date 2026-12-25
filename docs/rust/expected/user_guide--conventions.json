@@ -1,0 +1,20 @@
+{
+  "regions": {
+    "cycle_offsets": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 20 20\n30 20 50"
+    },
+    "target_clocks": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0\n1.0"
+    },
+    "units": {
+      "abridged": false,
+      "gpu": false,
+      "output": "2.0\n20\n40"
+    }
+  },
+  "source": "user_guide/conventions.rs"
+}

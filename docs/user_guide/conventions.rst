@@ -53,6 +53,13 @@ vector ``(x, y, z)``, with ``|0>`` at ``z = +1``:
        events = kernel.lower(q, *args).export_to_controller()["events"]
        return [e for e in events if e["kind"] == "drive"]
 
+.. rust-code:: pending
+
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/user_guide/conventions.rs>`
+   includes the compilation and schedule helpers used by the Rust snippets.
+
 .. _conventions-units:
 
 Units
@@ -77,9 +84,19 @@ the kernel compiles, for the quantum system it compiles for:
        drive(get_drive_line(qudit), square(20 * pulse.ns, 0.1))
 
 
-   print(qs.clock_ghz)                           # 2.0
-   print(drives(bare)[0]["duration_cycles"])        # 20 cycles, 10 ns
-   print(drives(with_units)[0]["duration_cycles"])  # 40 cycles, 20 ns
+   print(qs.clock_ghz)
+   print(drives(bare)[0]["duration_cycles"])
+   print(drives(with_units)[0]["duration_cycles"])
+
+.. rust-code:: user_guide/conventions.rs
+   :region: units
+
+.. code-block:: text
+   :class: output
+
+   2.0
+   20
+   40
 
 ``pulse.compile(k, unit_warnings=True)`` warns at each bare number (see
 :ref:`unit warnings <unit-warnings>`):
@@ -90,6 +107,8 @@ the kernel compiles, for the quantum system it compiles for:
        warnings.simplefilter("always")
        pulse.compile(bare, unit_warnings=True).lower(q)
    print(caught[0].category.__name__)   # UnitWarning
+
+.. rust-code:: pending
 
 .. test: test_frequencies_are_in_hz
 
@@ -110,6 +129,8 @@ its 1-2 transition is at ``frequency_hz + anharmonicity_hz``.
 
 
    print([e["frequency_hz"] / 1e9 for e in drives(tuned)])   # [5.1, 5.102]
+
+.. rust-code:: pending
 
 **Phases** are in radians: ``shift_phase``, ``set_phase``, a calibrated
 pulse's ``phase_rad`` and the export's ``phase_rad``.
@@ -143,6 +164,8 @@ Without a scale, amplitude 1 is the system's own unit (see
    print(bloch(square_pulse, math.pi / 20))   # [0.0, 0.0, -1.0], a pi pulse
    print(bloch(square_pulse, math.pi / 40))   # [0.0, -1.0, 0.0], a pi/2 pulse
 
+.. rust-code:: pending
+
 **Coherence** times (``t1_us``, ``t2_star_us``, ``t2_echo_us``) are in
 microseconds; ``thermal_population`` is a fraction.
 
@@ -159,8 +182,17 @@ system (``pulse.quantum_system(..., clock_ghz=)``, or its file's
 
 .. code-block:: python
 
-   print(pulse.quantum_system("transmon_surface17").clock_ghz)                 # 2.0
-   print(pulse.quantum_system("transmon_surface17", clock_ghz=1.0).clock_ghz)  # 1.0
+   print(pulse.quantum_system("transmon_surface17").clock_ghz)
+   print(pulse.quantum_system("transmon_surface17", clock_ghz=1.0).clock_ghz)
+
+.. rust-code:: user_guide/conventions.rs
+   :region: target_clocks
+
+.. code-block:: text
+   :class: output
+
+   2.0
+   1.0
 
 .. test: test_the_schedule_and_the_export_count_cycles_from_the_program_start
 
@@ -182,8 +214,15 @@ nanoseconds, or as times.
 
    for event in drives(two_pulses):
        print(event["start_cycles"], event["duration_cycles"], event["end_cycles"])
-   # 0 20 20
-   # 30 20 50
+
+.. rust-code:: user_guide/conventions.rs
+   :region: cycle_offsets
+
+.. code-block:: text
+   :class: output
+
+   0 20 20
+   30 20 50
 
 .. _conventions-frames:
 
@@ -218,6 +257,8 @@ frame phase (see :doc:`operations`). Each rule below follows from it.
    print(bloch(x90))   # [0.0, -1.0, 0.0]
    print(bloch(y90))   # [1.0, 0.0, 0.0]
 
+.. rust-code:: pending
+
 .. test: test_shift_phase_is_a_virtual_z_that_turns_later_pulses_by_minus_phi
 
 **Frame phase.** ``shift_phase(tone, +phi)`` is a virtual Z: the pulses
@@ -237,6 +278,8 @@ X90 is an X90 about -Y:
 
 
    print(bloch(phase_then_x90, math.pi / 2))   # [-1.0, 0.0, 0.0]
+
+.. rust-code:: pending
 
 .. test: test_the_simulated_state_is_in_the_qudit_frame
 
@@ -258,6 +301,8 @@ turn the simulated state between pulses: its frame phase advances, at
 
 
    print(bloch(x90_then_phase))   # [0.0, -1.0, 0.0], as after the X90 alone
+
+.. rust-code:: pending
 
 .. test: test_a_virtual_detuning_cancels_an_offset_of_the_same_sign
 
@@ -285,6 +330,8 @@ half turn between them undoes the first:
 
    print(bloch(ramsey, 1e6, 1e6)[2])    # -1.0: v = D cancels the offset
    print(bloch(ramsey, 1e6, -1e6)[2])   # 1.0: v = -D doubles it
+
+.. rust-code:: pending
 
 .. test: test_shift_frequency_raises_the_tone
 
@@ -320,6 +367,8 @@ state as it was:
    print(bloch(excursion, 1e6))   # [0.0, -1.0, 0.0], as after the first X90
    print(bloch(excursion, 0.0))   # [0.0, 0.0, -1.0], an X without the excursion
 
+.. rust-code:: pending
+
 .. test: test_an_exported_frame_phase_multiplies_the_samples_by_exp_minus_i_phase
 .. test: test_an_exported_frame_phase_counts_the_detuning_from_the_line_frequency
 
@@ -353,6 +402,8 @@ exp(-i phase_rad)``: a backend that renders samples multiplies by
    print(round(event["phase_rad"], 3), event["amplitude"])   # 0.7 {'re': 0.3, 'im': 0.0}
    amplitude = complex(event["amplitude"]["re"], event["amplitude"]["im"])
    print(np.round(amplitude * np.exp(-1j * event["phase_rad"]), 3))   # (0.229-0.193j)
+
+.. rust-code:: pending
 
 .. test: test_a_readout_result_is_the_level_and_if_takes_level_1
 

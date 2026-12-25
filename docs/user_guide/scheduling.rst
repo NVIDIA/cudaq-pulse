@@ -1005,6 +1005,9 @@ extra), one row per line:
    figure = program.timeline(title="prepare_and_reset, as late as possible")
    figure.savefig("prepare_and_reset.svg")
 
+.. rust-code:: waived
+   :reason: This schedule plot uses the Python matplotlib helper.
+
 What the control electronics receive
 ------------------------------------
 
