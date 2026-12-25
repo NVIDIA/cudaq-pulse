@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// RUN: %cqp_cc %s %cqp_link -o %t
-// RUN: %cqp_cxx -fsyntax-only %s
-// RUN: %t | FileCheck %s
+// RUN: %cqp_capi_test | FileCheck %s
 
 #include "cudaq-pulse-c/cudaq_pulse.h"
 
