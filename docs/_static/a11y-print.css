@@ -247,4 +247,18 @@
   html[data-theme="dark"]:root .highlight .hll {
     background-color: #fff3b0;
   }
+
+  .pulse-code-lang-switch {
+    display: none !important;
+  }
+
+  /* With no saved or explicit code language, print both labelled variants. */
+  html:not([data-pulse-lang-choice])[data-pulse-lang] :is(div.pulse-lang-python, div.pulse-lang-rust),
+  html:not([data-pulse-lang-choice])[data-pulse-lang] .pulse-lang-note {
+    display: block !important;
+  }
+
+  html:not([data-pulse-lang-choice])[data-pulse-lang] :is(span.pulse-lang-python, span.pulse-lang-rust) {
+    display: inline !important;
+  }
 }

@@ -88,6 +88,7 @@ jobs:
           tests/test_docs_api_links.py tests/test_docs_page_meta.py
           tests/test_docs_dialect_pages.py tests/test_docs_related_pages.py tests/test_docs_search.py
           tests/test_docs_built_html.py tests/test_docs_published_links.py
+          tests/test_docs_code_lang.py
           tests/test_api_docs.py tests/test_code_highlighting.py tests/test_calibrations_page.py
           tests/test_docs_ir_examples.py
           -q -p no:cacheprovider

@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent / "_ext"))
 
 extensions = [
     "code_style",
+    "code_lang",
     "themed_figure",
     "pulse_visual",
     "step_figure",

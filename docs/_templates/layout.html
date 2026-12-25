@@ -11,3 +11,20 @@
 {{ super() }}
 {%- endif %}
 {%- endblock %}
+
+{% block extrahead %}
+{{ super() }}
+{% if pulse_code_lang_bootstrap %}
+<script>{{ pulse_code_lang_bootstrap | safe }}</script>
+<template id="pulse-code-lang-template">
+  <fieldset class="pulse-code-lang-switch">
+    <legend>Code</legend>
+    <div class="pulse-code-lang-options">
+      <label><input type="radio" name="pulse-code-lang" value="python"> Python</label>
+      <label><input type="radio" name="pulse-code-lang" value="rust"> Rust</label>
+    </div>
+    <span class="visually-hidden" aria-live="polite"></span>
+  </fieldset>
+</template>
+{% endif %}
+{% endblock %}
