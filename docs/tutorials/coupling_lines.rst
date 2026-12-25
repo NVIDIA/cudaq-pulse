@@ -5,6 +5,9 @@
 Coupling Lines on Your Controller
 =================================
 
+.. meta::
+   :description: Drive coupling lines from a kernel: flux bias of a transmon or coupler, or the pump of a cat qubit, with a controller output and its limits in volts.
+
 Some controls of a chip are not microwave drives: a flux bias that tunes a
 transmon or a coupler, a pump that sets the two-photon exchange of a
 stabilized cat. In a kernel each is a coupling line, fetched with

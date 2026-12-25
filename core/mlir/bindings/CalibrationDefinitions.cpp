@@ -16,16 +16,19 @@
 
 #include "mlir/AsmParser/AsmParser.h"
 #include "mlir/AsmParser/AsmParserState.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Diagnostics.h"
 #include "mlir/IR/MLIRContext.h"
+#include "mlir/IR/Matchers.h"
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Parser/Parser.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -60,6 +63,15 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseOps.h.inc"
 #define GET_OP_CLASSES
 #include "cudaq-pulse/Dialect/Pulse/PulseCallOp.h.inc"
+
+#include "cudaq-pulse/Dialect/Classical/ClassicalDialect.h.inc"
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalTypes.h.inc"
+#define GET_OP_CLASSES
+#include "cudaq-pulse/Dialect/Classical/ClassicalOps.h.inc"
+
+#include "cudaq-pulse/Analysis/Timing.h"
+#include "cudaq-pulse/Analysis/CallTiming.h"
 // clang-format on
 
 #include "cudaq-pulse/Dialect/Pulse/CouplingLines.h"
@@ -248,14 +260,126 @@ std::map<std::string, std::string> checkDefinitions(const Definitions &given,
   return found;
 }
 
+/// Whether `value` is a whole number whatever lengths a call gives: one of
+/// `whole` (a length, as the float the kernel computed with), a constant
+/// whole number, or the sum, difference, product or negation of such.
+bool isWhole(mlir::Value value, const llvm::DenseSet<mlir::Value> &whole,
+             int depth = 0) {
+  if (whole.contains(value))
+    return true;
+  mlir::FloatAttr number;
+  if (mlir::matchPattern(value, mlir::m_Constant(&number)))
+    return number.getValue().isInteger();
+  mlir::Operation *made = value.getDefiningOp();
+  if (!made || depth > 64 ||
+      !mlir::isa<mlir::arith::AddFOp, mlir::arith::SubFOp, mlir::arith::MulFOp,
+                 mlir::arith::NegFOp>(made))
+    return false;
+  return llvm::all_of(made->getOperands(), [&](mlir::Value operand) {
+    return isWhole(operand, whole, depth + 1);
+  });
+}
+
+/// A length a kernel computes from its int lengths is a whole number: the
+/// rounding its trace gives a float length (x + 0.5, truncated toward 0) is
+/// left out of `definition`, so that a length computed below 0 stays below
+/// 0 (-1 would round to 0) and the call that gives it is refused, as the
+/// kernel written with those lengths is.
+void unroundWholeLengths(mlir::func::FuncOp definition,
+                         const llvm::DenseSet<mlir::Value> &whole) {
+  llvm::SmallVector<mlir::arith::FPToSIOp> casts;
+  definition.walk([&](mlir::arith::FPToSIOp cast) { casts.push_back(cast); });
+  for (mlir::arith::FPToSIOp cast : casts) {
+    auto add = cast.getIn().getDefiningOp<mlir::arith::AddFOp>();
+    if (!add)
+      continue;
+    mlir::FloatAttr half;
+    mlir::Value rounded;
+    if (mlir::matchPattern(add.getRhs(), mlir::m_Constant(&half)))
+      rounded = add.getLhs();
+    else if (mlir::matchPattern(add.getLhs(), mlir::m_Constant(&half)))
+      rounded = add.getRhs();
+    if (!rounded || half.getValueAsDouble() != 0.5 || !isWhole(rounded, whole))
+      continue;
+    cast.getInMutable().assign(rounded);
+    if (add->use_empty())
+      add->erase();
+  }
+}
+
+/// `definition`, the function of a kernel whose lengths are float values
+/// (the arguments numbered `lengths`), timed as `timed`, the same kernel's
+/// function compiled with its lengths as numbers: each op `timed` places
+/// gets its times, in order, and each length becomes an i64 argument that a
+/// call gives as a length (the function converts it to the float the kernel
+/// computed with). A call with other lengths runs a copy timed for them
+/// (ModuleLoader's retime), as a definition written as text.
+void timeLengths(mlir::func::FuncOp definition, mlir::func::FuncOp timed,
+                 const std::vector<int64_t> &lengths) {
+  auto placed = [](mlir::Operation *op) { return pulse::calls::hasStart(op); };
+  llvm::SmallVector<mlir::Operation *> times;
+  timed.walk([&](mlir::Operation *op) {
+    if (placed(op))
+      times.push_back(op);
+  });
+  llvm::StringSet<> kinds;
+  for (mlir::Operation *op : times)
+    kinds.insert(op->getName().getStringRef());
+  llvm::SmallVector<mlir::Operation *> ops;
+  definition.walk([&](mlir::Operation *op) {
+    if (kinds.contains(op->getName().getStringRef()))
+      ops.push_back(op);
+  });
+  bool same = ops.size() == times.size();
+  for (size_t k = 0; same && k < ops.size(); ++k)
+    same = ops[k]->getName() == times[k]->getName();
+  if (!same)
+    throw std::invalid_argument(
+        "its operations at the lengths it is written at are not those it has "
+        "with its lengths as values, so it cannot be timed for them");
+  // Its times, and the marks the schedule left (none of a wait of a
+  // run-time length: a length is a number of each call).
+  for (auto [op, time] : llvm::zip(ops, times)) {
+    op->setDiscardableAttrs(time->getDiscardableAttrDictionary());
+    pulse::calls::setTiming(op, pulse::calls::startCycles(time),
+                            pulse::calls::durationCycles(time),
+                            pulse::calls::periodCycles(time));
+  }
+  if (mlir::Attribute state = timed->getAttr("pulse.schedule_state"))
+    definition->setAttr("pulse.schedule_state", state);
+  mlir::Block &body = definition.getBody().front();
+  mlir::OpBuilder builder(&body, body.begin());
+  llvm::DenseSet<mlir::Value> whole;
+  for (int64_t index : lengths) {
+    if (index < 0 || index >= static_cast<int64_t>(body.getNumArguments()))
+      throw std::invalid_argument("no argument " + std::to_string(index));
+    mlir::BlockArgument length = body.getArgument(index);
+    length.setType(builder.getI64Type());
+    auto number = mlir::arith::SIToFPOp::create(builder, length.getLoc(),
+                                                builder.getF64Type(), length);
+    length.replaceAllUsesExcept(number.getResult(), number);
+    whole.insert(number.getResult());
+  }
+  unroundWholeLengths(definition, whole);
+  definition.setFunctionType(
+      mlir::FunctionType::get(definition.getContext(), body.getArgumentTypes(),
+                              definition.getResultTypes()));
+}
+
 /// The definition `name` that the module a kernel compiles to, `text` (its
 /// runtime qudits and float values the function's arguments), makes: its one
 /// function, named `name`, returning the measurements of the readouts
 /// numbered `returned`, in that order, as the kernel returns them; of the
-/// module's attributes only its program clock and the names of its float
-/// values kept, and none on the arguments.
+/// module's attributes only its program clock, the names of its values and
+/// whether it gets coupling lines kept, and none on the arguments. With
+/// `timed`, the kernel's module compiled with its lengths as numbers, the
+/// arguments numbered `lengths` are lengths (timeLengths), and `defaults`,
+/// the length each is written at by name, is kept as pulse.length_defaults.
 std::string definitionOfKernel(const std::string &text, const std::string &name,
-                               const std::vector<int64_t> &returned) {
+                               const std::vector<int64_t> &returned,
+                               const std::string &timed,
+                               const std::vector<int64_t> &lengths,
+                               const std::map<std::string, int64_t> &defaults) {
   Scratch scratch;
   mlir::ParserConfig config(&scratch.context);
   auto module = mlir::parseSourceString<mlir::ModuleOp>(text, config, name);
@@ -274,6 +398,18 @@ std::string definitionOfKernel(const std::string &text, const std::string &name,
     throw std::invalid_argument("the kernel's module " + why);
   if (definition.isExternal())
     throw std::invalid_argument("the kernel's function has no body");
+  if (!timed.empty()) {
+    auto at = mlir::parseSourceString<mlir::ModuleOp>(timed, config, name);
+    if (!at)
+      throw std::invalid_argument("the kernel's module at its lengths does "
+                                  "not parse:" +
+                                  scratch.taken());
+    pulse::eraseOneLineSyncs(at.get(), timed);
+    mlir::func::FuncOp written = definitionOf(*at, why);
+    if (!written || written.isExternal())
+      throw std::invalid_argument("the kernel's module at its lengths " + why);
+    timeLengths(definition, written, lengths);
+  }
 
   // A definition holds a few readouts and acquisitions: each found by a
   // scan of them.
@@ -315,6 +451,18 @@ std::string definitionOfKernel(const std::string &text, const std::string &name,
   }
   if (mlir::Attribute names = (*module)->getAttr("pulse.param_names"))
     kept.set("pulse.param_names", names);
+  if (mlir::Attribute coupled = (*module)->getAttr("pulse.coupling_lines"))
+    kept.set("pulse.coupling_lines", coupled);
+  if (!defaults.empty()) {
+    // The length each int length is written at, which a call that leaves
+    // it out gives.
+    mlir::Builder build(&scratch.context);
+    llvm::SmallVector<mlir::NamedAttribute> written;
+    for (const auto &[length, cycles] : defaults)
+      written.push_back(
+          build.getNamedAttr(length, build.getI64IntegerAttr(cycles)));
+    kept.set("pulse.length_defaults", build.getDictionaryAttr(written));
+  }
   module->setSymNameAttr({});
   (*module)->setDiscardableAttrs(kept.getDictionary(&scratch.context));
   if (mlir::failed(mlir::verify(*module)))
@@ -1113,14 +1261,20 @@ void registerCalibrationDefinitions(nb::module_ &m) {
   m.def(
       "definition_of_kernel",
       [](const std::string &text, const std::string &name,
-         const std::vector<int64_t> &returned) {
+         const std::vector<int64_t> &returned, const std::string &timed,
+         const std::vector<int64_t> &lengths,
+         const std::map<std::string, int64_t> &defaults) {
         nb::gil_scoped_release release;
-        return definitionOfKernel(text, name, returned);
+        return definitionOfKernel(text, name, returned, timed, lengths,
+                                  defaults);
       },
       nb::arg("module"), nb::arg("name"), nb::arg("returned"),
+      nb::arg("timed") = "", nb::arg("lengths") = std::vector<int64_t>(),
+      nb::arg("defaults") = std::map<std::string, int64_t>(),
       "The text of the definition `name` a kernel's module with runtime "
       "qudits makes, returning the measurements of the readouts numbered "
-      "`returned`");
+      "`returned`; with `timed`, the kernel's module at its lengths, the "
+      "arguments numbered `lengths` are i64 lengths, timed as there");
   m.def(
       "definition_signature",
       [](const std::string &name, const std::string &text,

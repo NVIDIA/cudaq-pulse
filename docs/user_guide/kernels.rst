@@ -7,6 +7,9 @@
 Write a Pulse Kernel
 ====================
 
+.. meta::
+   :description: Write a pulse kernel with the @pulse.kernel decorator: drive lines, readouts, waveforms, loops, branches and arguments in plain Python, traced to MLIR.
+
 The ``@pulse.kernel`` decorator is the entry point for writing
 pulse-level quantum programs. It captures the decorated function's
 Python bytecode and traces it into an intermediate representation
@@ -952,6 +955,7 @@ program again, as a wait's does:
    print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
 
 .. code-block:: text
+   :class: output
 
    [(0, 40), (40, 136), (176, 40)]
 

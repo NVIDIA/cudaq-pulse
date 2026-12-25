@@ -5,6 +5,9 @@
 Simulating on a GPU
 ===================
 
+.. meta::
+   :description: Simulate transmon pulse programs on an NVIDIA GPU with cuDensityMat: install GPU support and run the same coupled pair on the CPU, then on the GPU.
+
 Every simulation in the earlier tutorials ran on the CPU, with the NumPy
 reference simulator. The same programs also run on an NVIDIA GPU, through
 NVIDIA cuDensityMat, with one argument changed.

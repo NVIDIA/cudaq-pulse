@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Many Rounds: Kept Loops, a Stated Period and an Early Exit (Neutral Atoms): the code of the tutorial, as one script.
+"""Many Rounds: Kept Loops, Periods and Early Exits (Neutral Atoms): the code of the tutorial, as one script.
 
 https://nvidia.github.io/cudaq-pulse/tutorials/many_rounds.html?target=neutral-atoms
 

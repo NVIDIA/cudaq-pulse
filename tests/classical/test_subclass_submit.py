@@ -245,3 +245,44 @@ def test_a_subclass_of_ones_own_is_freed():
     held = make()
     gc.collect()
     assert [ref for ref in held if ref() is not None] == []
+
+
+# ── A list of a subclass as the argument ─────────────────────────────────────
+
+
+def _levels(levels: list[int]) -> pulse.Bits:
+    return [levels[0] == 1]
+
+
+class _Outcomes(list):
+    pass
+
+
+@pytest.mark.parametrize("body", [_fix, _levels], ids=["bits", "levels"])
+@pytest.mark.parametrize("wrap", [pulse.Bits, _Outcomes, tuple])
+def test_a_list_of_a_subclass_is_sent_as_the_list_it_is(body, wrap):
+    function = ClassicalFunction(body, name="fix", max_latency_ns=400)
+    expected = _mlir(function)
+    assert _mlir(function, lambda f, m: f.submit(wrap([m]))) == expected
+
+
+def test_an_empty_bits_is_refused_as_an_empty_list_is():
+    with pytest.raises(CompilationError, match="'bits' is an empty list"):
+        _mlir(_function(ClassicalFunction), lambda f, m: f.submit(pulse.Bits()))
+
+
+@pytest.mark.parametrize(
+    "wrap, shown",
+    [
+        (lambda m: {m}, "{measurement}"),
+        (lambda m: {"a": [m]}, "{'a': [measurement]}"),
+        (lambda m: m == 1, "(measurement == 1)"),
+        (lambda m: 3, "3"),
+    ],
+    ids=["set", "dict", "comparison", "int"],
+)
+def test_an_argument_that_is_no_list_is_refused_naming_the_measurement(wrap, shown):
+    message = f"fix.submit(): 'bits' is pulse.Bits; pass a list, got {shown}"
+    with pytest.raises(CompilationError, match=re.escape(message)) as raised:
+        _mlir(_function(ClassicalFunction), lambda f, m: f.submit(wrap(m)))
+    assert "%v" not in str(raised.value)

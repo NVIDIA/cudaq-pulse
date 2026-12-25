@@ -223,8 +223,9 @@ def test_a_kernels_gate_loads_beside_a_coupling_line_as_its_text_does(policy):
     assert shot(calling, by_kernel) == shot(calling, by_text) == shot(holding, without)
 
 
-@pytest.mark.parametrize("declared", (True, False))
-def test_a_kernel_that_drives_a_coupling_line_is_a_problem_at_its_path(declared):
+def test_a_kernel_that_drives_a_coupling_line_is_a_definition_of_the_system():
+    """Compiled against the system's control system: its qudits' coupling
+    line is fetched by each call, which binds them, and checked there."""
     from cudaq_pulse.ops import get_coupling_line
 
     from tests.test_load_coupling_lines import machines, quantum_system
@@ -233,31 +234,56 @@ def test_a_kernel_that_drives_a_coupling_line_is_a_problem_at_its_path(declared)
     def pumped(a: Qudit, b: Qudit):
         drive(get_coupling_line(a, b), square(16, 0.1))
 
-    # Without a coupling line on its controller, the coupling the pump
-    # controls is still the quantum system's: the kernel is refused by name
-    # as where the controller declares the line.
-    machine = (
-        machines("undelayed")[0]
-        if declared
-        else pulse.ControlSystem(
+    @pulse.kernel
+    def alone(a: Qudit):
+        drive(get_coupling_line(a), square(16, 0.1))
+
+    system = quantum_system(machines("undelayed")[0])
+    kept = system.replace(mlir_definitions={"p": pumped, "lone": alone, "x16": x16})
+    p, lone = kept.gate("p"), kept.gate("lone")
+
+    @pulse.kernel
+    def shot(a, b):
+        p(a, b)
+
+    @pulse.kernel
+    def one(a):
+        lone(a)
+
+    program = pulse.compile(shot, schedule="asap").lower(*kept.qudits[:2])
+    assert [(e.kind, e.start_cycles, e.duration_cycles) for e in program.schedule] == [
+        ("drive", 0, 16)
+    ]
+    with pytest.raises(pulse.CompilationError, match="no coupling line of the control system"):
+        pulse.compile(one).lower(kept.qudits[0])
+
+    # A controller that declares its lines and no coupling line keeps the
+    # definition too: a call of it is checked with the qudits it binds.
+    bare = quantum_system(
+        pulse.ControlSystem(
             controllers=[
                 pulse.Controller(
                     drive_lines=[0, 1], readout_lines=[0, 1], feedback_latency_cycles=30
                 )
             ]
         )
-    )
-    system = quantum_system(machine)
-    with pytest.raises(QuantumSystemDefinitionError) as raised:
-        system.replace(mlir_definitions={"p": pumped, "x16": x16})
-    [problem] = raised.value.problems
-    assert problem.path == "calibrations.definitions.p"
-    assert "is the kernel pumped(), which does not compile" in problem.message
-    assert "binds qudits when it is called" in problem.message
+    ).replace(mlir_definitions={"p": pumped, "x16": x16})
+    with pytest.raises(pulse.CompilationError, match="the control system has no coupling line"):
+        pulse.compile(shot, quantum_system=bare, schedule="asap").lower(*bare.qudits[:2])
+
+
+@pulse.kernel
+def takes_str(amp: float, n: str, q: Qudit):
+    drive(get_drive_line(q), square(40, amp))
 
 
 @pulse.kernel
 def takes_int(amp: float, n: int, q: Qudit):
+    drive(get_drive_line(q), square(n, amp))
+
+
+@pulse.kernel
+def float_length(amp: float, n: float, q: Qudit):
     drive(get_drive_line(q), square(n, amp))
 
 
@@ -301,7 +327,9 @@ def loops_at_a_period(amp: float, q: Qudit):
 @pytest.mark.parametrize(
     ("kernel", "message"),
     [
-        (takes_int, "is the kernel takes_int(), which takes 'n'; a definition takes qudits"),
+        (takes_str, "is the kernel takes_str(), which takes 'n'; a definition takes qudits"),
+        (takes_int, "is the kernel takes_int(), which takes the length 'n' with no default"),
+        (float_length, "which sets a length with a float value"),
         (unannotated, "is the kernel unannotated(), which takes 'q'"),
         (no_qudit, "is the kernel no_qudit(), which takes no qudit"),
         (needs_value, "is the kernel needs_value(), which needs 'amp' while it traces"),
@@ -309,7 +337,17 @@ def loops_at_a_period(amp: float, q: Qudit):
         (loops, "is not a definition"),
         (loops_at_a_period, "holds a 'scf.for'"),
     ],
-    ids=["int", "unannotated", "no_qudit", "traced_value", "returns", "loop", "stated_period"],
+    ids=[
+        "str",
+        "int_no_default",
+        "float_length",
+        "unannotated",
+        "no_qudit",
+        "traced_value",
+        "returns",
+        "loop",
+        "stated_period",
+    ],
 )
 def test_a_kernel_that_is_not_a_definition_is_a_problem_at_its_path(plain, kernel, message):
     with pytest.raises(QuantumSystemDefinitionError) as raised:

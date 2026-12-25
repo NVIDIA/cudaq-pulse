@@ -5,6 +5,9 @@
 Pulse Operations API
 ====================
 
+.. meta::
+   :description: API reference for pulse operations: line access, scheduling, phase and frequency changes of a tone, and waveform constructors such as Gaussian and DRAG.
+
 These are the operations a kernel calls: channel access, scheduling,
 phase and frequency changes, and waveform constructors and arithmetic.
 They are used as bare names inside a ``@pulse.kernel`` function, without

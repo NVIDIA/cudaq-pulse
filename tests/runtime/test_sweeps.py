@@ -18,6 +18,7 @@ import copy
 import gc
 import math
 import pickle
+import re
 import subprocess
 import sys
 import warnings
@@ -118,6 +119,14 @@ def _assert_members(sweep, alone, tolerance=_ROUNDING):
         )
 
 
+def _assert_refused(sweep, refusals):
+    """Each index of *refusals* is refused with its error, whose message has
+    its text."""
+    for index, error, message in refusals:
+        with pytest.raises(error, match=re.escape(message)):
+            sweep[index]
+
+
 def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
     q = _qubit()
     amplitudes = np.linspace(0, 0.4, 41)
@@ -139,6 +148,22 @@ def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
     assert [m.level_population(1) for m in sweep] == pytest.approx(list(population))
     assert sweep.qudits == (0,) and sweep.dims == (3,)
     assert repr(sweep) == "<SweepResult of 41 members, shape (41,), qudits (0,), dims (3,)>"
+    past, wrong = pulse.IndexOutOfRangeError, pulse.InvalidTypeError
+    assert issubclass(past, IndexError)
+    members = "the sweep has 41 members, indexed 0 to 40 (or -41 to -1)"
+    _assert_refused(
+        sweep,
+        [
+            (41, past, f"sweep index 41 is out of range: {members}"),
+            (np.int64(-42), past, f"sweep index -42 is out of range: {members}"),
+            ([0, 50], past, f"sweep index 50 is out of range: {members}"),
+            ((1, 0), past, "the sweep has shape (41,): it takes 1 index, got 2"),
+            ([True, False], past, "the sweep has shape (41,): boolean index did not match"),
+            ("amplitude", wrong, "got str: its members, of shape (41,), are in the order of"),
+            (1.0, wrong, "got float: its members, of shape (41,)"),
+        ],
+    )
+    _assert_refused(sweep[:0], [(0, past, "index 0 is out of range: the sweep has no members")])
 
 
 def test_a_missing_reader_names_the_sweep():
@@ -190,6 +215,40 @@ def test_a_grid_of_two_parameters_broadcasts_as_numpy_does(monkeypatch):
     assert np.abs(crossed.level_population(1) - grid.level_population(1)).max() <= _ROUNDING
     row = pulse.simulate(chevron, q, 0.05, detunings)
     assert row.shape == (4,)
+    past, wrong = pulse.IndexOutOfRangeError, pulse.InvalidTypeError
+    shape = "the sweep has shape (3, 4)"
+    _assert_refused(
+        grid,
+        [
+            (
+                3,
+                past,
+                f"sweep index 3 is out of range on axis 0: {shape}, that axis indexed 0 to 2",
+            ),
+            ((0, -5), past, f"on axis 1: {shape}, that axis indexed 0 to 3 (or -4 to -1)"),
+            ((..., 4), past, f"sweep index 4 is out of range on axis 1: {shape}"),
+            ((0, 1, 2), past, f"{shape}: it takes 2 indices, got 3"),
+            ((0, "detuning"), wrong, "got str: its members, of shape (3, 4), are in the order of"),
+            (["amplitude"], wrong, "got str: its members, of shape (3, 4)"),
+        ],
+    )
+
+
+def test_a_sweep_is_indexed_as_an_array_of_its_members():
+    line = pulse.simulate(rabi, _qubit(), [0.0, 0.1, 0.2])
+    grid = pulse.simulate(rabi, _qubit(), np.array([[0.0, 0.1, 0.2], [0.3, 0.2, 0.1]]))
+    for sweep in (line, grid):
+        members = np.empty(sweep.shape, dtype=object)
+        for k in np.ndindex(sweep.shape):
+            members[k] = sweep[k]
+            assert isinstance(sweep[k], pulse.SimulationResult)
+        for index in (0, -1, np.int64(1), slice(1, None), slice(None, None, -1), [1, 0], ..., None):
+            taken, expected = sweep[index], members[index]
+            if isinstance(expected, np.ndarray):
+                assert isinstance(taken, pulse.SweepResult) and taken.shape == expected.shape
+                assert all(taken[k] is expected[k] for k in np.ndindex(expected.shape))
+            else:
+                assert taken is expected
 
 
 def test_a_square_pulse_sweep_takes_each_member_s_exact_propagator():

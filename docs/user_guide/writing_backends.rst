@@ -5,6 +5,9 @@
 Write and Validate a Backend
 ============================
 
+.. meta::
+   :description: Write and validate a quantum controller backend: a complete minimal backend that lowers a scheduled pulse program to instructions, packaged by entry point.
+
 A controller backend runs compiled kernels on a quantum controller: it
 lowers a scheduled program to the controller's own instructions and
 waveform memory, and runs it there. Backends live outside cudaq-pulse, in

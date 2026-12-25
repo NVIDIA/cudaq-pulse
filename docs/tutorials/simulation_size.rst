@@ -5,6 +5,9 @@
 Sizing a Simulation Before It Runs
 ==================================
 
+.. meta::
+   :description: Size a pulse-level simulation before it runs: qudits and levels, state memory, integration steps and measurement branches, on a CPU or an NVIDIA GPU.
+
 Before ``pulse.simulate()`` runs, the compiled program already says how
 large its simulation is: which qudits it holds and how many levels each,
 how much memory its state takes, how many steps it integrates and how many

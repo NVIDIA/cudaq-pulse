@@ -13,6 +13,7 @@ classical call or branches on an answer.
 from __future__ import annotations
 
 import numbers
+import re
 import sys
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -309,7 +310,11 @@ def _submit_template(
             else:
                 operands.extend(_numbers(builder, value, kind, template, position))
         else:
-            if value.__class__ is not list and value.__class__ is not tuple:
+            if (
+                value.__class__ is not list
+                and value.__class__ is not tuple
+                and not isinstance(value, (list, tuple))  # pulse.Bits([m0, m1])
+            ):
                 _not_a_list(template, position, value)
             if not value:
                 raise CompilationError(
@@ -399,8 +404,12 @@ def _not_a_list(template: ClassicalFunction[..., Any], position: int, value: Any
     if _is_readout(value):
         holds = _HOLDS.get(plan, "a list of outcomes or numbers")
         raise _one_readout(template, position, kind, holds, value)
+    from ._conditions import got
+
+    # A set, a dict or an array prints the measurements it holds itself.
+    shown = re.sub(r"%v\d+:measurement\b", "measurement", got(value))
     raise CompilationError(
-        f"{template.name}.submit(): {parameter!r} is {kind}; pass a list, got {value!r}",
+        f"{template.name}.submit(): {parameter!r} is {kind}; pass a list, got {shown}",
         code="wrong_argument",
     )
 

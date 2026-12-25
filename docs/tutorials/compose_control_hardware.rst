@@ -5,6 +5,9 @@
 Compose Your Control Hardware from Parts
 ========================================
 
+.. meta::
+   :description: Declare your control hardware from parts (sequencers, converters, tone banks, cables, amplifiers) and derive the control system a pulse kernel compiles against.
+
 You know your rack: sequencers locked to a reference clock, converters, a
 bank of tones, waveform memory, cables and attenuators down to the chip, an
 amplifier on the way back, and a digital link that carries a readout's bit

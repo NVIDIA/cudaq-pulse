@@ -5,6 +5,9 @@
 Several Qubits: Registers, Sync and Scheduling
 ==============================================
 
+.. meta::
+   :description: Program several qubits with CUDA-Q Pulse: pass registers of qudits to a pulse kernel, align pulses in time with sync, and choose a scheduling policy.
+
 Programs on more than one qudit need two things a single-qudit program
 doesn't: a way to pass a group of qudits to a kernel, and a way to say
 which pulses must line up in time.

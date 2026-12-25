@@ -5,6 +5,9 @@
 Compose Control Hardware from Parts
 ===================================
 
+.. meta::
+   :description: Compose control hardware from parts with pulse.electronics: sequencers, converters, tone banks, memories and cables, deriving each controller's limits.
+
 This page covers ``pulse.electronics``: describing control electronics as the parts
 they are made of (sequencers, converters, tone banks, memories, cables,
 wires) and letting the library derive the ``pulse.ControlSystem`` that

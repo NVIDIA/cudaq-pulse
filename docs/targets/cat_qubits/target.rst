@@ -5,6 +5,9 @@
 The Cat-Qubit Target
 ====================
 
+.. meta::
+   :description: The cat-qubit target: how two-photon exchange stabilizes a cat, its gates and errors, the lines a kernel drives, and what runs today in CUDA-Q Pulse.
+
 A *cat qubit* stores one qubit in two coherent states of a microwave
 resonator, held in place by an engineered loss of photon pairs. It is the
 second physics target CUDA-Q Pulse is built to simulate, beside

@@ -5,6 +5,9 @@
 MLIR Passes
 ===========
 
+.. meta::
+   :description: The C++ MLIR passes of CUDA-Q Pulse: optimizations, checks and schedules on the Pulse-dialect module, each runnable on its own with cudaq-pulse-opt.
+
 CUDA-Q Pulse implements its optimizations, checks and schedules as C++ MLIR
 passes on the in-memory ``mlir::ModuleOp``. Each is registered under the
 name below, so ``cudaq-pulse-opt`` runs it on its own:

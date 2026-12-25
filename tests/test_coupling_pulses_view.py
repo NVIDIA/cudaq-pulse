@@ -571,13 +571,15 @@ def test_a_pump_that_follows_a_change_of_a_qudits_tone_is_refused_by_name():
 def pumped_after_outcomes(storage, buffer, rounds: int):
     pump = get_coupling_line(storage, buffer)
     camera = get_readout_line(buffer)
-    for _ in range(rounds):
+    # The amplitude in the first arm differs from round to round, so the
+    # loop is written out.
+    for i in range(rounds):
         sync(pump, camera)
         m = readout(camera, square(100, 0.05))
         sync(pump, camera)
         if m:
             shift_phase(pump.tone, 0.7)
-            drive(pump, square(50, 0.04), tone=pump.tone)
+            drive(pump, square(50, 0.04 + 0.01 * i), tone=pump.tone)
         else:
             drive(pump, square(50, 0.09), tone=pump.tone)
 

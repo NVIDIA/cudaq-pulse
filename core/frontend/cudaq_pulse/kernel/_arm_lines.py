@@ -27,6 +27,14 @@ arm of a later if and fetched again after that one, it takes the later
 if's results in turn, and a fetch moved before an inner if moves before
 the outer one.
 
+A tone made where the kernel first takes it (a coupling line's,
+``line.tone``; a drive line's of another transition, ``line.tones``) is
+taken as a line is fetched: first taken in an arm and taken again after
+the if, it is given the place before the outermost if that closed around
+it, and every if from there down yields it (``first_take``), so that a
+change of it in an arm holds after the if and in later rounds, as where
+the kernel takes it before the if.
+
 A qudit made inside the if (after the value it tests; a kernel makes its
 qudits as its trace begins, so none is) has no line before it: a later
 first fetch of its line outside that if is refused, saying to fetch the
@@ -67,6 +75,7 @@ from array import array
 from typing import Any
 
 from .._errors import CompilationError
+from .ir_builder import LINEAR_TYPES, IRValue
 
 _KINDS = {
     "get_drive_line": "drive line",
@@ -75,10 +84,22 @@ _KINDS = {
     "get_move_line": "move line",
 }
 
+# A tone taken first in an arm, by what takes it: what its word says.
+_TAKES = {
+    "line.tone": "tone of the coupling line",
+    "line.tones": "tone of a transition of the drive line",
+}
+# The fetches and takes the tracer's log does not list unless asked.
+_UNLISTED = frozenset({"get_coupling_line", *_TAKES})
+
 # The records of a line's fetch, by opcode (``packed_ir_builder``,
 # ``_coupling``, ``_moves``): how many of its values the record names,
 # from its third word on.
-_FETCHES = {0: 2, 1: 2, 44: 1, 52: 1}
+_LINE_FETCHES = {0: 2, 1: 2, 44: 1, 52: 1}
+# And of a tone made where first taken (``pulse.tone``, a coupling line's
+# tone), whose one value is its second word.
+_FETCHES = {**_LINE_FETCHES, 2: 1, 50: 1}
+_VALUES_AT = {2: 1, 50: 1}
 _IF_BEGIN, _ELSE, _IF_END = 31, 32, 33
 _FOR_BEGIN, _FOR_END, _BLOCK_BEGIN, _BLOCK_END = 29, 30, 34, 35
 
@@ -98,12 +119,11 @@ def first_fetch(
     arm, or has it take the line an earlier arm fetched (or refuses it), as
     the module docstring says. *qudits*: a coupling line's, which the log
     of acquisitions lists where *listed* (``_coupling``); any other fetch
-    is the log's last entry."""
+    is the log's last entry. A tone taken in the other arm of the if an
+    arm first took it in is that one, made before the if (``_shared``)."""
     b = emitter.b
     regions: list[dict[str, Any]] = getattr(b, "_regions", None) or []
-    log: list[Any] | None = (
-        None if fetch == "get_coupling_line" and not listed else emitter._lines.log
-    )
+    log: list[Any] | None = None if fetch in _UNLISTED and not listed else emitter._lines.log
     kept: Any = getattr(b, "_arm_lines", None)
     starts: tuple[int, ...] = ()
     shared = 0
@@ -147,7 +167,11 @@ def first_fetch(
         return
     assert kept is not None
     if starts:
-        _after(emitter, key, ("renamed", starts[-1], shared))
+        root = _shared(b, starts[-1], shared) if fetch in _TAKES else None
+        if root is not None:
+            _after(emitter, key, ("shared", root, shared))
+        else:
+            _after(emitter, key, ("renamed", starts[-1], shared))
     path = tuple([(region["mark"], "else" in region) for region in regions])
     start = b._cur
     # What was kept before, for a trace that undoes this fetch.
@@ -163,6 +187,97 @@ def first_fetch(
                 couplings = b._arm_couplings = set()
             couplings.add(key)
             _hook(b)
+
+
+def _shared(b: Any, first: int, shared: int) -> int | None:
+    """Where the records begin of the take the values of the tone whose
+    take's records begin at *first* come from, in an arm of the if whose
+    record begins at *shared*, for its take in the other arm: that take is
+    given the place before the if, so that both arms take the one tone, as
+    where the kernel takes it before the if. Where *first* is a take left
+    out, whose values are the results of an if before *shared*, its own
+    place, made before; of an if inside the arm, the take they come from.
+    None where *first* is no take's record."""
+    state = _state(b)
+    left = state.get(first)
+    while left is not None and left[0] == "delete" and left[2][1] > shared:
+        first = left[2][0]
+        left = state.get(first)
+    if _named(b, first) is None:
+        return None
+    if left is None or left[0] != "delete":
+        _spliced(b, b._cur, [(first, "move", first + _length(b._buf, first), shared)])
+    return first
+
+
+def _left_shared(b: Any, start: int, root: int, shared: int, channel: Any) -> None:
+    """The take whose records begin at *start*, in the other arm of the if
+    whose record begins at *shared*, is left out: its values are those of
+    the take at *root*, made before that if (``_shared``), whose
+    results the ifs inside this arm yield as for a take left out for an
+    if's results (``_materialized``)."""
+    names = _named(b, root)
+    own = _named(b, start)
+    if names is None or own is None or len(names) != len(own):
+        return
+    buf = b._buf
+    at = start + _VALUES_AT.get(buf[start] & 0xFF, 2)
+    for place, new in enumerate(names):
+        buf[at + place] = new
+    for cell in channel.cells:
+        value = cell.value
+        if value.vid in own:
+            value.vid = names[own.index(value.vid)]
+    b._op_count -= 1
+    _spliced(b, start, [(start, "delete", b._cur, (root, shared, root))])
+
+
+class FetchedInBoth:
+    """In place of a name both arms of an if bound to one line, each
+    fetching it as its own, until the if ends: ``again`` fetches the line
+    after the if (moving the arms' fetch before it, as any fetch again
+    does) and gives its value there, the line's or its tone's as the name
+    held."""
+
+    __slots__ = ("chan",)
+
+    def __init__(self, chan: Any) -> None:
+        self.chan = chan
+
+    def again(self, emitter: Any) -> Any:
+        qudit, fetch = self.chan.held.key
+        for name, q in reversed(emitter._lines.log):
+            if name != fetch:
+                continue
+            # A coupling line's entry holds its qudits, which its key names
+            # together (``_coupling._Acquired``); another line's, its qudit.
+            found = "_".join(str(v.vid) for v in q) if isinstance(q, tuple) else q.vid
+            if found == qudit:
+                break
+        else:
+            raise AssertionError(f"no fetch of {self.chan.held.key} in the log")
+        values = emitter._emit_pulse_call(fetch, [q])
+        return values[self.chan.index]
+
+
+def fetched_in_both(name: str, chan: Any, other: Any, merged: dict[str, Any]) -> bool:
+    """Whether the arms of an if left *name* on one line, each fetching it
+    as its own (*chan* and *other*, the channel cells of their values): if
+    so, *merged* holds a ``FetchedInBoth`` for it until ``fetch_again``."""
+    key = chan.held.key
+    if chan.index != other.index or key != other.held.key or len(key) != 2:
+        return False
+    merged[name] = FetchedInBoth(chan)
+    return True
+
+
+def fetch_again(emitter: Any, merged: dict[str, Any]) -> None:
+    """After an if dropped the channels its arms acquired, each name both
+    arms fetched one line to (``fetched_in_both``) holds the line fetched
+    again."""
+    for name, v in merged.items():
+        if v.__class__ is FetchedInBoth:
+            merged[name] = v.again(emitter)
 
 
 def kept_entry(emitter: Any, key: tuple[Any, str]) -> Any:
@@ -191,7 +306,195 @@ def _other_arm(path: tuple[Any, ...], regions: list[dict[str, Any]]) -> list[int
     return outer if _open(regions, outer) else None
 
 
+class _ToneTaken(tuple):  # type: ignore[type-arg]
+    """A tone first taken in an arm of an if, or again after one, in the
+    tracer's log of acquisitions (``_Lines.log``): the key of its line and
+    the tone's own part of its key. A loop around the if that is kept takes
+    it before the loop, as a line is fetched there; its ``vid`` is the
+    newest of the line's qudits."""
+
+    __slots__ = ()
+
+    @property
+    def vid(self) -> int:
+        named = self[0][0]
+        if named.__class__ is str:
+            return max(int(vid) for vid in named.split("_"))
+        return int(named)
+
+
+def first_take(emitter: Any, line_key: tuple[Any, ...], key: tuple[Any, ...], take: str) -> None:
+    """The tone *key* of the line *line_key*, not held, is about to be made
+    where the kernel takes it (*take*, one of ``_TAKES``): from the first if
+    of the trace on, it is taken as a line is fetched (``first_fetch``), and
+    listed among the acquisitions a kept loop makes before it where taken in
+    an arm or again after one."""
+    b = emitter.b
+    regions = b._regions
+    taken = _ToneTaken((line_key, key[-1]))
+    listed = (bool(regions) and "if" in regions[-1]) or kept_entry(emitter, key) is not None
+    if listed:
+        emitter._lines.log.append((take, taken))
+    first_fetch(emitter, key, take, [taken], listed)
+
+
+def adopted(emitter: Any, held: Any, made: int) -> IRValue:
+    """The tone of *held*, just made as value *made*. Where its take is
+    left out for an if's results (``_materialized``) that names or places
+    of a list hold, they are given the channel's value, shared, so that an
+    operation on either rebinds both, as on a tone taken before the if."""
+    cell = held.cells[0]
+    value: IRValue = cell.value
+    vid = value.vid
+    if vid == made:
+        return value
+    local_vars = emitter.locals
+    for name, other in list(local_vars.items()):
+        if other.__class__ is IRValue and other.vid == vid and other is not value:
+            local_vars[name] = value
+            cell.shared = True
+    slots = emitter._slots
+    for key, (obj, place, other) in list(slots.items()):
+        if other.vid == vid and other is not value and obj[place] is other:
+            obj[place] = value
+            del slots[key]
+            slots[id(value)] = (obj, place, value)
+            cell.shared = True
+    if cell.shared:
+        emitter._lines.shared = True
+    return value
+
+
+class Rejoin:
+    """The names and list places that hold, after an if, a tone the arms
+    first took (``first_take``), each arm's value on that arm's own
+    channel: an old value stands for its channel's value at that arm's
+    end, and names on one pair of values share one result. After the if
+    the tone's channel is held again (``held_again``)."""
+
+    def __init__(self, lines: Any, kept: dict[Any, Any]) -> None:
+        self.lines = lines
+        self.kept = kept
+        # The name that carries each pair of values of no one channel.
+        self.carriers: dict[tuple[int, int], str] = {}
+        # (a, b, name) for a name, (a, b, (list, index)) for a list place.
+        self.joined: list[tuple[IRValue, IRValue, Any]] = []
+        # The pairs of values a list place joins: a second place on one
+        # takes the first one's result.
+        self.placed: set[tuple[int, int]] = set()
+
+    def _pair(self, a: IRValue, b: IRValue) -> tuple[IRValue, IRValue] | None:
+        ca, cb = a.chan, b.chan
+        if a.vtype != "tone" or b.vtype != "tone" or ca is None or cb is None:
+            return None
+        key = ca.held.key
+        if key != cb.held.key or key not in self.kept:
+            return None
+        return ca.value, cb.value
+
+    def _twin(self, name: str, a: IRValue, b: IRValue, twins: list[Any]) -> bool:
+        """Whether *name* takes the result of an earlier name on the pair
+        (*a*, *b*): a linear value is yielded once."""
+        carrier = self.carriers.get((id(a), id(b)))
+        if carrier is not None:
+            twins.append((name, carrier))
+            return True
+        self.carriers[(id(a), id(b))] = name
+        return False
+
+    def name(
+        self,
+        name: str,
+        a: IRValue,
+        b: IRValue,
+        merged: dict[str, Any],
+        twins: list[Any],
+        results: list[Any],
+    ) -> bool:
+        """Whether the name *name* is joined here: it holds such a tone, or
+        it holds the pair of linear values of no one channel an earlier
+        name holds."""
+        pair = self._pair(a, b)
+        if pair is None:
+            if a.vtype != b.vtype or a.vtype not in LINEAR_TYPES:
+                return False
+            if a.chan is b.chan and a.chan is not None:
+                return False
+            return self._twin(name, a, b, twins)
+        a, b = pair
+        self.joined.append((a, b, name))
+        if a.vid == b.vid:
+            merged[name] = a
+        elif not self._twin(name, a, b, twins):
+            self.lines.differ = True
+            results.append((name, a, b))
+        return True
+
+    def place(self, obj: Any, i: int, a: Any, b: Any, listed: list[Any]) -> tuple[Any, Any]:
+        """The pair the list place *obj*[*i*] joins: for such a tone, its
+        channels' values, one value twice when the arms left one (set
+        here) or when an earlier place joins the pair (*listed* to take its
+        result); else *a* and *b*."""
+        if a is b or a.__class__ is not IRValue or b.__class__ is not IRValue:
+            return a, b
+        pair = self._pair(a, b)
+        if pair is None:
+            return a, b
+        a, b = pair
+        self.joined.append((a, b, (obj, i)))
+        if a.vid == b.vid:
+            obj[i] = a
+            return a, a
+        if (id(a), id(b)) in self.placed:
+            listed.append((obj, i, a, b, None))
+            return a, a
+        self.placed.add((id(a), id(b)))
+        return pair
+
+    def held_again(self, merged: dict[str, Any], results: list[Any]) -> None:
+        """A name or a list place that holds on both paths the tone the arms
+        first took (each arm's channel of it dropped as the if ended) holds
+        the tone's channel again, shared: an operation through it and a
+        later take of the tone then act on one value, as on a tone taken
+        before the if."""
+        lines = self.lines
+        held = lines.held
+        joined = [(a, b, name) for name, a, b in results] + self.joined
+        for a, b, where in joined:
+            if a.vtype != "tone" or a.chan is None or b.chan is None:
+                continue
+            key = a.chan.held.key
+            if key != b.chan.held.key or key not in self.kept or key in held:
+                continue
+            value = merged.get(where) if where.__class__ is str else where[0][where[1]]
+            if value.__class__ is not IRValue:
+                continue
+            lines.add(key, (value,))
+            lines.share(held[key])
+
+
+def taken_before(emitter: Any, take: str, taken: _ToneTaken) -> tuple[Any, ...]:
+    """The tone *taken*, taken before a kept loop whose body first took it
+    in an arm (``_emitter._roll``): its line is held there."""
+    held = emitter._lines.held[taken[0]]
+    if take == "line.tone":
+        from ._coupling import line_tone
+
+        return (line_tone(emitter, held.cells[0].value),)
+    from ._emitter import _Tones
+
+    return (_Tones(emitter, held)[taken[1]],)
+
+
 def _refused(b: Any, fetch: str) -> CompilationError:
+    took = _TAKES.get(fetch)
+    if took is not None:
+        return CompilationError(
+            f"{fetch} takes the {took} again: the tone was first taken in an arm of an if, "
+            f"which holds it for that arm only; take it before the if, with {fetch}, so that "
+            "every use takes the same tone",
+            code="unsupported_construct",
+        )
     kind = _KINDS[fetch]
     # A call's fetch names the call and its qudits
     # (_definition_calls.traced_call).
@@ -313,6 +616,8 @@ def _added(lines: Any, key: tuple[Any, ...], values: tuple[Any, ...]) -> None:
         return
     if action[0] == "renamed":
         _renamed(b, start, action[1], action[2], lines.held[key])
+    elif action[0] == "shared":
+        _left_shared(b, start, action[1], action[2], lines.held[key])
     else:
         _, to, seen, fetch, kept, floor = action
         _materialized(b, key, start, to, seen, fetch, lines.held[key])
@@ -332,10 +637,12 @@ def _named(b: Any, start: int) -> list[int] | None:
     """The value ids the fetch whose record begins at *start* makes; None
     where that is no record of a line's fetch."""
     buf = b._buf
-    count = _FETCHES.get(buf[start] & 0xFF)
-    if count is None or start + 2 + count > b._cur:
+    op = buf[start] & 0xFF
+    count = _FETCHES.get(op)
+    first = start + _VALUES_AT.get(op, 2)
+    if count is None or first + count > b._cur:
         return None
-    return [int(word) for word in buf[start + 2 : start + 2 + count]]
+    return [int(word) for word in buf[first : first + count]]
 
 
 def _renamed(b: Any, start: int, first: int, shared: int, channel: Any) -> None:
@@ -359,8 +666,9 @@ def _renamed(b: Any, start: int, first: int, shared: int, channel: Any) -> None:
         return
     buf = b._buf
     line_qudit = b._line_qudit
+    at = start + _VALUES_AT.get(buf[start] & 0xFF, 2)
     for place, (old, new) in enumerate(zip(own, names, strict=True)):
-        buf[start + 2 + place] = new
+        buf[at + place] = new
         if old in line_qudit:
             line_qudit[new] = line_qudit[old]
     for cell in channel.cells:
@@ -469,6 +777,29 @@ class _Yields:
             at += _length(buf, at)
         return at
 
+    def given(self, node: _If) -> dict[tuple[int, int], int]:
+        """The results of *node*, by the values of its then and else arms,
+        that its end record yields."""
+        buf = self.buf
+        record = buf[node.end : node.stop]
+        payload = list(record[2:] if record[0] >> 8 & 0xFF == 0xFF else record[1:])
+        n = payload[0] if payload else 0
+        pairs = zip(
+            payload[1 : 1 + n],
+            payload[1 + n : 1 + 2 * n],
+            payload[1 + 2 * n : 1 + 3 * n],
+            strict=True,
+        )
+        given = {(int(t), int(o)): int(r) for t, o, r in pairs}
+        added = self.state.get(node.end)
+        if added is not None and added[0] == "yields":
+            for then, other, out in added[2]:
+                given.update(zip(zip(then, other, strict=True), out, strict=True))
+        for at, kind, _, extra in self.edits:
+            if at == node.end and kind == "yields":
+                given.update(zip(zip(extra[0], extra[1], strict=True), extra[2], strict=True))
+        return given
+
     def yielded(self, node: _If, before: list[int], results: list[int] | None = None) -> list[int]:
         """The line's values as *node* ends: *before*, its values as *node*
         begins, where no arm changed them (an arm that changes the line's
@@ -505,6 +836,17 @@ class _Yields:
         then, other = arms
         changed = [i for i in range(width) if then[i] != before[i] or other[i] != before[i]]
         out = list(before)
+        given = self.given(node)
+        if given:
+            # A pair of values the if already yields (a name its arms bound
+            # to the line or tone, ``_branch_journal.join_name``), changed
+            # or not, is that result: the yield takes the values.
+            for i in range(width):
+                result = given.get((then[i], other[i]))
+                if result is not None:
+                    out[i] = result
+                    if i in changed:
+                        changed.remove(i)
         if changed:
             for i in changed:
                 if results is None:
@@ -599,9 +941,10 @@ def _materialized(
         # A value no arm changed is the one the line had before the if: the
         # fetch written here, left out, names it, as do its channel's uses.
         own = {old: new for old, new in zip(ours, taken, strict=True) if old != new}
+        written = start + _VALUES_AT.get(buf[start] & 0xFF, 2)
         for place, old in enumerate(ours):
             if old in own:
-                buf[start + 2 + place] = own[old]
+                buf[written + place] = own[old]
         for cell in channel.cells:
             new = own.get(cell.value.vid)
             if new is not None:
@@ -669,7 +1012,7 @@ def _ended(buf: Any, at: int, stop: int, yields: list[Any]) -> array[int]:
 
 
 _STRUCTURE = frozenset(
-    {_IF_BEGIN, _ELSE, _IF_END, _FOR_BEGIN, _FOR_END, _BLOCK_BEGIN, _BLOCK_END, *_FETCHES}
+    {_IF_BEGIN, _ELSE, _IF_END, _FOR_BEGIN, _FOR_END, _BLOCK_BEGIN, _BLOCK_END, *_LINE_FETCHES}
 )
 
 

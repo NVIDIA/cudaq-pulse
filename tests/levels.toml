@@ -282,6 +282,7 @@
 "tests/test_docs_dialect_pages.py" = "the docs build's extensions and page markup"
 "tests/test_docs_related_pages.py" = "the docs build's extensions and page markup"
 "tests/test_docs_search.py" = "the docs build's extensions and page markup"
+"tests/test_docs_page_meta.py" = "the docs build's extensions and page markup"
 "tests/test_code_highlighting.py" = "the docs build's extensions and page markup"
 "tests/test_pulse_visual.py" = "a docs figure matches its data"
 "tests/test_waveform_explorer.py" = "a docs animation matches its data"

@@ -5,6 +5,9 @@
 Lowering to Your Controller's Instruction Set
 =============================================
 
+.. meta::
+   :description: Lower a scheduled pulse program to a controller's instruction set: describe the controllers as data, write a small lowering pass, and validate it with tests.
+
 .. note::
 
    Experimental. The export this page lowers from is a versioned format,

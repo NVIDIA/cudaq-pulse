@@ -5,16 +5,19 @@
 Run feedback and error correction
 =================================
 
+.. meta::
+   :description: Quantum feedback and error correction tutorials: active reset, branches on readouts, real-time decoding with a deadline, kept loops and T-state injection.
+
 For people who close the loop during a shot: branches on readouts, calls to
 decoders and estimators. Read first: :doc:`../measure_and_react`.
 
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Measure and React
+   .. grid-item-card:: Measure and React: Active Qubit Reset
       :link: ../measure_and_react
       :link-type: doc
-      :link-alt: Measure and React
+      :link-alt: Measure and React: Active Qubit Reset
 
       Branch on a readout during a shot: read a qudit out and flip it back only if it read 1
 
@@ -22,10 +25,10 @@ decoders and estimators. Read first: :doc:`../measure_and_react`.
 
          Transmons · Cat Qubits · Neutral Atoms
 
-   .. grid-item-card:: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+   .. grid-item-card:: Many Rounds: Kept Loops, Periods and Early Exits
       :link: ../many_rounds
       :link-type: doc
-      :link-alt: Many Rounds: Kept Loops, a Stated Period and an Early Exit
+      :link-alt: Many Rounds: Kept Loops, Periods and Early Exits
 
       Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
@@ -55,10 +58,10 @@ decoders and estimators. Read first: :doc:`../measure_and_react`.
 
          Transmons
 
-   .. grid-item-card:: T-State Injection and a Heralded Repeat-Until-Success Loop
+   .. grid-item-card:: T-State Injection with Repeat-Until-Success
       :link: ../../targets/transmons/tutorials/t_state_injection
       :link-type: doc
-      :link-alt: T-State Injection and a Heralded Repeat-Until-Success Loop
+      :link-alt: T-State Injection with Repeat-Until-Success
 
       Prepare a T state, measure it by tomography and improve it with a herald
 

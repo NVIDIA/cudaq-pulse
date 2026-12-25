@@ -5,6 +5,9 @@
 Visuals
 =======
 
+.. meta::
+   :description: Every animated and interactive figure in the CUDA-Q Pulse docs: pulse schedules, waveforms, feedback rounds and decoders, each linked to its section.
+
 Every animated and interactive figure in these docs. Each card leads to the
 section the figure is in. An animated figure moves once by itself when it
 comes into view, and its buttons pause it or go through it again; a reader
@@ -214,7 +217,7 @@ Calibration database tutorials
       .. themed-thumbnail:: tutorials/figures/calibration_path-step04.svg
 
       An X gate written as a kernel, the definition the system file keeps,
-      the shot's call of it, and where ``pulse.load`` places the call.
+      the shot's call of it, and where ``pulse.compile`` places the call.
 
 Architecture
 ------------

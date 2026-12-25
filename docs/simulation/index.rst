@@ -5,6 +5,9 @@
 Simulation
 ==========
 
+.. meta::
+   :description: Simulate pulse programs on a CPU or an NVIDIA GPU with CUDA-Q Pulse: the open-system model, the simulation lowering, and emulation in virtual time.
+
 A compiled program can be run without control electronics in two ways.
 *Simulation* evolves the quantum system's model under the program's pulses,
 on a CPU or on an NVIDIA GPU. *Emulation* runs the program's timing and its

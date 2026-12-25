@@ -5,6 +5,9 @@
 Simulate a device
 =================
 
+.. meta::
+   :description: Simulation tutorials: simulate pulse programs on a CPU or an NVIDIA GPU, sweep a Rabi chevron, and size a simulation before it runs.
+
 For people who run programs without control electronics; see also
 :doc:`../../simulation/index`. Read first: :doc:`../first_pulse_program`.
 

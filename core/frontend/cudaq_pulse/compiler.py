@@ -2503,7 +2503,9 @@ def _build(
         # past what a call may state, say): placed with every wait at its
         # lowest length, so with any values too.
         if builder.definition_calls and text.startswith("the kernel calls "):
-            raise CompilationError(f"{name}(): {text}") from None
+            from .kernel._definition_calls import kernel_calls_error
+
+            raise kernel_calls_error(name, text, builder) from None
         # A timing budget counts every wait at its highest length, so it
         # fails the same way with any values. The numbers calls name are
         # fixed: only the kernel's own values may change the schedule.

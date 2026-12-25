@@ -5,6 +5,9 @@
 The Neutral-Atom Target
 =======================
 
+.. meta::
+   :description: The neutral-atom target: per-transition carriers, decay and dephasing, the Rydberg blockade of two atoms, and drive-line slew limits, each with an example.
+
 A *neutral-atom* processor holds atoms one by one in focused laser beams.
 Each atom keeps a qubit in two of its ground levels, and two atoms interact
 through a Rydberg level far above them. This page shows the parts of the

@@ -9,6 +9,9 @@
 GPU Simulation Reference
 ========================
 
+.. meta::
+   :description: Reference for GPU simulation of pulse programs with NVIDIA cuDensityMat: installation, errors, the lowering to the GPU, and what is not supported.
+
 This is the reference page for GPU simulation: installation, errors, the
 lowering and what is unsupported. :doc:`../targets/transmons/tutorials/gpu_simulation` is the
 tutorial, which runs one program on the CPU and then on a GPU.

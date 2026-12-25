@@ -98,6 +98,20 @@ def calls_x(q: pulse.Qudit, amplitude: float) -> None:
     pulse.ops.call("x", q, amplitude="high")  # type: ignore[arg-type]
 
 
+# A definition bound to a Python name: the kernel calls it as a function, its
+# qudits, then its values (floats, int lengths, or times) by keyword.
+x_stored = dev.replace(mlir_definitions={"x": x_gate}).gate("x")
+assert_type(x_stored.name, str)
+dev.gate(3)  # type: ignore[arg-type]
+
+
+@pulse.kernel
+def calls_stored(q: pulse.Qudit, amplitude: float) -> None:
+    x_stored(q, amplitude=amplitude)
+    x_stored(q, amplitude=0.2, length=40, width=8 * pulse.ns)
+    x_stored(q, amplitude="high")  # type: ignore[arg-type]
+
+
 assert_type(
     dev.replace(mlir_definitions={**dev.mlir_definitions, "x": x_gate, "y": "module {}"}),
     pulse.QuantumSystem,

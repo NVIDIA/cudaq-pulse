@@ -5,6 +5,9 @@
 The Calibration Database
 ========================
 
+.. meta::
+   :description: Calibration database tutorials: keep a device's gates in its system file as pulse kernels, call them by name, and run them on any controller.
+
 For people who keep a device's gates as Pulse MLIR in its system file, and
 write programs that call them by name. Read first:
 :doc:`../calibration_database`.
