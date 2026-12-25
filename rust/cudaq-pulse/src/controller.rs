@@ -21,7 +21,7 @@ pub enum ShotTones {
 /// Where a shot may split into several programs.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ShotCut {
+pub enum ProgramCut {
     /// Split a loop only at a round boundary.
     #[default]
     Round,
@@ -56,15 +56,15 @@ pub struct ShotOptions {
     pub outcomes_across_programs: bool,
     /// Where a break between programs is permitted.
     #[serde(skip_serializing_if = "is_round")]
-    pub cut_at: ShotCut,
+    pub cut_at: ProgramCut,
 }
 
 fn is_zero(value: &f64) -> bool {
     *value == 0.0
 }
 
-fn is_round(value: &ShotCut) -> bool {
-    *value == ShotCut::Round
+fn is_round(value: &ProgramCut) -> bool {
+    *value == ProgramCut::Round
 }
 
 /// A controller's validated shot settings.

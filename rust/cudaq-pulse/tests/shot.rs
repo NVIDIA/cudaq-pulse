@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use cudaq_pulse::controller::{Shot, ShotCut, ShotOptions, ShotTones};
+use cudaq_pulse::controller::{ProgramCut, Shot, ShotOptions, ShotTones};
 use cudaq_pulse::system::QuantumSystem;
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ fn shot_settings_round_trip_the_python_controller_dictionary() {
         program_gap: Some(0.0),
         tones_across_programs: Some(ShotTones::Restart),
         outcomes_across_programs: true,
-        cut_at: ShotCut::Idle,
+        cut_at: ProgramCut::Idle,
     };
     let shot = Shot::new(settings.clone()).unwrap();
     let python = json!({
