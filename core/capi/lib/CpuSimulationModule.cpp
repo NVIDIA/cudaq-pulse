@@ -48,7 +48,8 @@ void cudaq_pulse::capi::applySimulationOptions(
   auto *context = program.getContext();
   if (opts.modes.size)
     program->setAttr("pulse.modes", integers(context, opts.modes));
-  if (opts.path_count) {
+  // A window may end at the first measurement, before it has an outcome.
+  if (opts.path_count || opts.window) {
     llvm::SmallVector<mlir::Attribute> entries;
     for (auto entry : input(opts.path, opts.path_count))
       entries.push_back(integers(context, entry));
