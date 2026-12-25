@@ -69,6 +69,8 @@ that follow it. The kernel here is the calibrated X of
    for label, p in pauli.items():
        print(f"{label}: {p:.2e}")
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -94,6 +96,8 @@ one minus the average gate fidelity F, with the leakage counted:
    process = 1 - leakage - sum(pauli.values())
    print(f"F_pro {process:.6f}, 1 - F {1 - (d * process + 1 - leakage) / (d + 1):.2e}")
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -116,6 +120,8 @@ of the kernel of :doc:`../getting_started`:
    best = np.argmin(errors)
    print(f"lowest error {errors[best]:.2e} at amplitude {amplitudes[best]:.3f}")
    assert errors.shape == amplitudes.shape
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output
@@ -302,6 +308,12 @@ all paths sum to the ensemble
 with no sampling error. Requesting ``shots_count`` also samples per-shot records
 of the outcomes from the same branch probabilities.
 
+.. lang-only:: rust
+
+   The CPU example supplies a superposition of levels 0 and 1 as its initial
+   state so the reset has both readout branches. ``CpuProgramOptions`` sets
+   the register and its relaxation parameters.
+
 .. code-block:: python
 
    import math
@@ -341,6 +353,9 @@ of the outcomes from the same branch probabilities.
    result.branches         # [Branch(levels=(0,), probability=0.5, calls=()), ...]
    result.records          # one row of outcomes per shot
 
+.. rust-code:: user_guide/simulation.rs
+   :region: active_reset
+
 ``density_matrix`` is given in the reference that rotates at each simulated
 qudit's own frequency, before the couplings among the simulated qudits
 dress it. The tone of a coupled
@@ -368,6 +383,9 @@ post-selected on its outcome or on a classical call's answer:
    kept.acceptance            # their probability, 0 to 1
    kept.density_matrix        # their state, of trace 1
    kept.level_populations()
+
+.. rust-code:: user_guide/simulation.rs
+   :region: postselect
 
 ``backend="cpu"`` integrates the same lowered operator with a NumPy RK4
 reference; ``backend="gpu"`` evolves each interval with cuDensityMat, starting
@@ -441,6 +459,16 @@ the operator is not Hermitian at the simulated levels.
    qubit.density_matrix        # 2 x 2 in levels 0 and 1, of trace 1
    qubit.leakage               # the population of level 2
 
+.. rust-code:: user_guide/simulation.rs
+   :region: expectations
+
+.. lang-only:: rust
+
+   Supply each row-major operator matrix in ``SimOptions.expectations`` by
+   its recorded number. Read aggregate expectation values, per-branch
+   values, and shot records from the result. The example projects the
+   qutrit density onto levels 0 and 1 and normalizes the resulting matrix.
+
 The mean of a statement after a measurement is over the branches,
 weighted by their probability; ``result.counts`` gives the weight each mean
 is over (the shots that reached it, or their probability without
@@ -498,6 +526,8 @@ discriminator of two outcomes is for a transmon of three levels:
        ]
    )
 
+.. rust-code:: pending
+
 A level past the last row, or a qudit without a matrix, is reported as
 itself. Under ``readout="model"`` the state is projected on the true level,
 and everything the program does next follows the reported one, as on a
@@ -519,6 +549,8 @@ system. Here the active reset above, whose arm follows a wrong report too:
            scheduled, readout={qs.qudits[0]: matrix}, shots_count=1000, seed=7
        )
        wrong = (swept.records != swept.true_records).mean()   # about error
+
+.. rust-code:: pending
 
 A simulation with shots also gives each shot's IQ points and, one
 measurement at a time, the received signal they integrate. Neither is
@@ -542,6 +574,8 @@ result. The qubit needs a resonator to read out through:
    )
    result.iq.shape            # (2000, 1): complex128, NaN where a shot did not measure
    trace = result.iq_trace(0)  # (2000, 1000): complex64, a sample per cycle of the 500 ns window
+
+.. rust-code:: pending
 
 ``iq=True`` asks the simulation to keep what the points are drawn from;
 without it a result keeps nothing for them, pickles as before, and
@@ -656,6 +690,12 @@ Simulate a kernel
 The kernel here is the kernel of :doc:`../getting_started`: one drive
 pulse on a qubit of the built-in quantum system, then a readout.
 
+.. lang-only:: rust
+
+   The :download:`complete Rust example <../rust/user_guide/simulation.rs>`
+   uses the :download:`transmon target <../rust/targets/transmon_surface17.json>`.
+   Put the target in ``../targets/`` relative to the Rust source.
+
 .. code-block:: python
 
    import cudaq_pulse as pulse
@@ -680,6 +720,9 @@ pulse on a qubit of the built-in quantum system, then a readout.
    system = pulse.quantum_system("transmon_surface17")
    qubit = system.qudits[0]
 
+.. rust-code:: user_guide/simulation.rs
+   :region: rabi
+
 A call of the kernel compiles it and simulates one shot on the CPU, no GPU
 needed:
 
@@ -688,7 +731,16 @@ needed:
    outcome = rabi(qubit, 0.16)
    print(outcome)   # the readout's outcome, 0 or 1
 
+.. rust-code:: user_guide/simulation.rs
+   :region: one_shot
+
 A call returns what the kernel returns, here the outcome of its readout.
+
+.. lang-only:: rust
+
+   Call ``simulate`` with one shot after lowering the program. Read the
+   result from the first shot's first measurement column. The Rust shot
+   sampler has its own seeded sequence.
 
 For populations, many shots or other options, ``pulse.simulate`` takes the
 kernel and the same arguments and returns the result:
@@ -701,11 +753,19 @@ kernel and the same arguments and returns the result:
    shots = pulse.simulate(rabi, qubit, 0.16, shots_count=1000, seed=7)
    print(int((shots.records == 1).sum()), "of 1000 shots read 1")
 
+.. rust-code:: user_guide/simulation.rs
+   :region: ensemble_and_shots
+
 .. code-block:: text
    :class: output
 
    P(1) = 0.963
    956 of 1000 shots read 1
+
+.. rust-output::
+
+   P(1) = 0.963
+   966 of 1000 shots read 1
 
 :doc:`../tutorials/first_pulse_program` goes on from here: a sweep of the
 amplitude, shots, and the schedule drawn.
@@ -731,12 +791,21 @@ once:
    print(sweep.level_population(1)[::8].round(3))
    print(sweep[16])
 
+.. rust-code:: user_guide/simulation.rs
+   :region: amplitude_sweep
+
 .. code-block:: text
    :class: output
 
    <SweepResult of 41 members, shape (41,), qudits (0,), dims (3,)>
    [0.021 0.475 0.963 0.552 0.029 0.375]
    <SimulationResult qudits (0,), dims (3,), 1 measurement, 3 branches, no records, 0.0 to 332.0 ns>
+
+.. rust-output::
+
+   41 members, shape [41]
+   0.021 0.475 0.963 0.552 0.029 0.375
+   carriers [0], levels [3], 1 measurement, 3 branches, 0 to 332 ns
 
 What sweeps, and what stays fixed:
 
@@ -801,6 +870,9 @@ chevron sweeps the amplitude against the detuning of the drive's tone:
    print(grid.shape)
    print(grid.level_population(1).round(2))
 
+.. rust-code:: user_guide/simulation.rs
+   :region: chevron
+
 .. code-block:: text
    :class: output
 
@@ -811,11 +883,25 @@ chevron sweeps the amplitude against the detuning of the drive's tone:
     [0.09 0.56 0.23]
     [0.08 0.03 0.02]]
 
+.. rust-output::
+
+   [5, 3]
+   0.02 0.02 0.02
+   0.21 0.48 0.22
+   0.34 0.97 0.43
+   0.09 0.56 0.23
+   0.08 0.03 0.02
+
 A row is an amplitude and a column a detuning: on resonance (the middle
 column) the amplitude of 0.16 is a π pulse, while 20 MHz away the same
 pulse moves less than half of the population.
 
 An array of lists sweeps a ``list[float]`` parameter, a row per member:
+
+.. lang-only:: rust
+
+   Declare one scalar parameter for each pulse. Supply both amplitudes in
+   each row passed to ``simulate_sweep``.
 
 .. code-block:: python
 
@@ -829,10 +915,17 @@ An array of lists sweeps a ``list[float]`` parameter, a row per member:
    pairs = np.array([[0.08, 0.08], [0.16, 0.0], [0.16, 0.16]])
    print(pulse.simulate(pulse_pair, qubit, pairs).level_population(1).round(3))
 
+.. rust-code:: user_guide/simulation.rs
+   :region: pairs
+
 .. code-block:: text
    :class: output
 
    [0.975 0.972 0.029]
+
+.. rust-output::
+
+   0.975 0.972 0.029
 
 Two half pulses make one π pulse, and two π pulses a full turn.
 
@@ -935,6 +1028,9 @@ says, and ``mlir`` of a level below Pulse raises for it):
    print(scheduled.mlir("qop"))    # quantum operators: the Hamiltonian and dissipators
    print(scheduled.mlir("cudm"))   # cuDensityMat operators and evolution
    print(scheduled.mlir("llvm"))   # the LLVM dialect, ready to compile
+
+.. rust-code:: user_guide/simulation.rs
+   :region: lowering
 
 The simulation lowering supports transmon models with any number of levels in
 a rotating frame. A program that measures is lowered one interval at a time

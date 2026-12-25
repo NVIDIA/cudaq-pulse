@@ -151,6 +151,10 @@ name = "user_guide--scheduling"
 path = "user_guide/scheduling.rs"
 
 [[example]]
+name = "user_guide--simulation"
+path = "user_guide/simulation.rs"
+
+[[example]]
 name = "user_guide--timing"
 path = "user_guide/timing.rs"
 # END GENERATED docs-rust examples

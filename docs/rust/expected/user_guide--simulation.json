@@ -1,0 +1,49 @@
+{
+  "regions": {
+    "active_reset": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "amplitude_sweep": {
+      "abridged": false,
+      "gpu": false,
+      "output": "41 members, shape [41]\n0.021 0.475 0.963 0.552 0.029 0.375\ncarriers [0], levels [3], 1 measurement, 3 branches, 0 to 332 ns"
+    },
+    "chevron": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[5, 3]\n0.02 0.02 0.02\n0.21 0.48 0.22\n0.34 0.97 0.43\n0.09 0.56 0.23\n0.08 0.03 0.02"
+    },
+    "ensemble_and_shots": {
+      "abridged": false,
+      "gpu": false,
+      "output": "P(1) = 0.963\n966 of 1000 shots read 1"
+    },
+    "expectations": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "lowering": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "one_shot": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "pairs": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0.975 0.972 0.029"
+    },
+    "postselect": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "rabi": {
+      "gpu": false,
+      "print_comments": []
+    }
+  },
+  "source": "user_guide/simulation.rs"
+}
