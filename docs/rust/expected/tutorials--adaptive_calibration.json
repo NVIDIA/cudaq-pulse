@@ -23,6 +23,16 @@
       "gpu": false,
       "print_comments": []
     },
+    "likeliest_branch": {
+      "abridged": false,
+      "gpu": false,
+      "output": "T1 estimate   next wait\n   127.7 \u00b5s     65.1 \u00b5s\n   111.0 \u00b5s     56.6 \u00b5s\n    98.1 \u00b5s     50.1 \u00b5s"
+    },
+    "simulate_three": {
+      "abridged": false,
+      "gpu": false,
+      "output": "branches: 8"
+    },
     "tracking_kernel": {
       "gpu": false,
       "print_comments": []

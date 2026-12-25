@@ -245,7 +245,7 @@ struct SpecializationCache {
 pub struct Scheduled {
     module: Arc<Module>,
     metrics: CompileMetrics,
-    schedule_policy: &'static str,
+    schedule: ScheduleOptions<'static>,
     clock_ghz: f64,
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
     cpu_only_model: Option<&'static str>,
@@ -256,11 +256,15 @@ impl Scheduled {
         &self.module
     }
 
+    pub(crate) fn simulation_schedule(&self) -> &ScheduleOptions<'static> {
+        &self.schedule
+    }
+
     /// Write canonical controller /2 bytes for this concrete program.
     #[doc = include_str!("python_links/Scheduled/export_v2.md")]
     pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
         self.module
-            .export_with_schedule(options, self.schedule_policy)
+            .export_with_schedule(options, self.schedule.policy)
     }
 
     /// Write canonical controller /1 bytes, with each loop iteration listed.
@@ -270,7 +274,7 @@ impl Scheduled {
         controller: Option<usize>,
     ) -> Result<Vec<u8>, Error> {
         self.module
-            .export_flat_with_schedule(options, self.schedule_policy, controller, None)
+            .export_flat_with_schedule(options, self.schedule.policy, controller, None)
     }
 
     /// Write /1 with the symbolic provenance of this specialization.
@@ -281,7 +285,7 @@ impl Scheduled {
         role: &crate::export::ExportRole<'_>,
     ) -> Result<Vec<u8>, Error> {
         self.module
-            .export_flat_with_schedule(options, self.schedule_policy, controller, Some(role))
+            .export_flat_with_schedule(options, self.schedule.policy, controller, Some(role))
     }
 
     #[doc = include_str!("python_links/compiler/Scheduled/mlir.md")]
@@ -488,7 +492,7 @@ pub fn load(
     Ok(Scheduled {
         module: Arc::new(module),
         metrics,
-        schedule_policy: policy.as_str(),
+        schedule,
         clock_ghz: target.clock_ghz(),
         detectors: target.single_controller_detectors().map(Arc::new),
         cpu_only_model: target.cpu_only_model(),
@@ -747,7 +751,7 @@ impl CompiledKernel {
             return Ok(Scheduled {
                 module: Arc::clone(&self.source),
                 metrics: self.metrics,
-                schedule_policy: self.schedule.policy,
+                schedule: self.schedule,
                 clock_ghz: self.clock_ghz,
                 detectors: self.detectors.clone(),
                 cpu_only_model: self.cpu_only_model,
@@ -811,7 +815,7 @@ impl CompiledKernel {
         Ok(Scheduled {
             module,
             metrics: self.metrics,
-            schedule_policy: self.schedule.policy,
+            schedule: self.schedule,
             clock_ghz: self.clock_ghz,
             detectors: self.detectors.clone(),
             cpu_only_model: self.cpu_only_model,

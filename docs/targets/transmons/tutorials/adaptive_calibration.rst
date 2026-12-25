@@ -246,7 +246,8 @@ branch quicker to simulate:
    result = pulse.simulate(three_shots, levels=2)
    print("branches:", len(result.branches))
 
-.. rust-code:: pending
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: simulate_three
 
 .. code-block:: text
    :class: output
@@ -269,7 +270,8 @@ each shot:
        wait_us = wait_ns / 1000
        print(f"{t1_us:8.1f} µs  {wait_us:7.1f} µs")
 
-.. rust-code:: pending
+.. rust-code:: tutorials/adaptive_calibration.rs
+   :region: likeliest_branch
 
 .. code-block:: text
    :class: output
@@ -278,11 +280,6 @@ each shot:
       127.7 µs     65.1 µs
       111.0 µs     56.6 µs
        98.1 µs     50.1 µs
-
-.. lang-only:: rust
-
-   These reads need path-specific rescheduling during simulation, so the
-   returned wait can move the later pulses on each branch.
 
 Along this branch, each readout found the qubit decayed. The estimate falls
 from the first guess of 150 µs toward the model qubit's 29 µs, and the next

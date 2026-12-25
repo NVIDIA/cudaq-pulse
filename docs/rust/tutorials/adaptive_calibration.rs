@@ -3,8 +3,8 @@
 
 use cudaq_pulse::{
     Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
-    ClassicalType, CompileOptions, Error, ErrorKind, Expr, Gate, Kernel, NumericType, Param, S,
-    Target, compile,
+    ClassicalType, CompileOptions, Error, Expr, Gate, Kernel, NumericType, Param, S, Target,
+    compile,
     export::{ControllerProgram, ExportOptions},
     simulation::{ClassicalHandler, CpuProgramOptions, SimOptions, simulate},
     system::drift::{OrnsteinUhlenbeck, QuditParameter, Telegraph},
@@ -19,6 +19,7 @@ struct Reference {
     calls: Vec<CallTiming>,
     one_update: [[f64; 3]; 2],
     aged_points: Vec<AgedPoint>,
+    branches: Vec<BranchReference>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -36,6 +37,19 @@ struct AgedPoint {
     t2_ns: f64,
     thermal: f64,
     population: f64,
+}
+
+#[derive(Deserialize)]
+struct BranchReference {
+    levels: Vec<i64>,
+    probability: f64,
+    calls: Vec<AnswerReference>,
+}
+
+#[derive(Deserialize)]
+struct AnswerReference {
+    start_ns: f64,
+    answer: [f64; 3],
 }
 
 // [docs:estimator]
@@ -218,9 +232,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     assert_eq!(timings, reference.calls);
 
+    // [docs:simulate_three]
+    docs_snippets::region("simulate_three"); // docs:hide
     let short = track_t1(&target, 3, &estimator)?;
     let short = compile(&short, &CompileOptions::default())?.lower(&prior)?;
-    let error = simulate(
+    let model = &reference.aged_points[0];
+    let result = simulate(
         &short,
         &SimOptions {
             handlers: &[ClassicalHandler {
@@ -230,14 +247,60 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             program: CpuProgramOptions {
                 modes: &[0],
                 level_counts: &[2],
+                qudit_frequency_hz: &[model.frequency_hz],
+                t1_ns: &[model.t1_ns],
+                t2_ns: &[model.t2_ns],
+                thermal_populations: &[model.thermal],
                 ..Default::default()
             },
+            dt_ns: Some(0.25),
             ..Default::default()
         },
-    )
-    .unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Unsupported);
-    assert!(error.to_string().contains("fixed pulse schedule"));
+    )?;
+    println!("branches: {}", result.branches.len());
+    // [/docs:simulate_three]
+
+    // [docs:likeliest_branch]
+    docs_snippets::region("likeliest_branch"); // docs:hide
+    let likeliest = result
+        .branches
+        .iter()
+        .max_by(|a, b| a.probability.total_cmp(&b.probability))
+        .unwrap();
+    println!("{:>11}  {:>10}", "T1 estimate", "next wait");
+    for answer in likeliest.answers(&estimator.name) {
+        let [
+            WireValue::F64(shape),
+            WireValue::F64(rate),
+            WireValue::F64(wait),
+        ] = answer
+        else {
+            unreachable!("the estimator returns three numbers");
+        };
+        let t1_us = rate[0] / shape[0] / 1000.0;
+        let wait_us = wait[0] / 1000.0;
+        println!("{t1_us:8.1} µs  {wait_us:7.1} µs");
+    }
+    // [/docs:likeliest_branch]
+    assert_eq!(result.branches.len(), reference.branches.len());
+    for expected in &reference.branches {
+        let branch = result
+            .branches
+            .iter()
+            .find(|branch| branch.levels == expected.levels)
+            .unwrap();
+        assert!((branch.probability - expected.probability).abs() < 1e-5);
+        assert_eq!(branch.calls.len(), expected.calls.len());
+        for (call, expected) in branch.calls.iter().zip(&expected.calls) {
+            assert_eq!(call.start_ns, expected.start_ns);
+            for (actual, expected) in call.answer.iter().zip(expected.answer) {
+                let WireValue::F64(actual) = actual else {
+                    unreachable!()
+                };
+                assert!((actual[0] - expected).abs() <= 1e-12 * expected.abs().max(1.0));
+            }
+        }
+    }
 
     // [docs:drift_laws]
     docs_snippets::region("drift_laws"); // docs:hide

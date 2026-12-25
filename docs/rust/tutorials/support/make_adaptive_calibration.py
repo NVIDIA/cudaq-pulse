@@ -40,6 +40,16 @@ def fixture():
         "calls": [{field: call[field] for field in call_fields} for call in calls],
         "one_update": [scope["update_t1"]([value], 3.0, 450_000.0, 50_000.0) for value in (0, 1)],
         "aged_points": aged_points,
+        "branches": [
+            {
+                "levels": branch.levels,
+                "probability": branch.probability,
+                "calls": [
+                    {"start_ns": call.start_ns, "answer": call.answer} for call in branch.calls
+                ],
+            }
+            for branch in scope["result"].branches
+        ],
     }
 
 

@@ -12,7 +12,9 @@ use super::{
     ClassicalHandler, Complex64, CpuProgramOptions, DensityResult, ExpectationStop,
     MAX_PROGRAM_DIMENSION, MeasurementStop,
 };
-use crate::{Argument, CompileError, CompiledKernel, Error, Module, Scheduled, gpu::GpuRuntime};
+use crate::{
+    Argument, CompileError, CompiledKernel, Detail, Error, Module, Scheduled, gpu::GpuRuntime,
+};
 
 const NEGLIGIBLE: f64 = 1e-14;
 
@@ -70,7 +72,8 @@ pub struct SimOptions<'a> {
     pub expectations: &'a [(i64, &'a [Complex64])],
     /// Assignment errors applied after projection, by physical carrier.
     pub readout_assignments: &'a [ReadoutAssignment<'a>],
-    /// Callbacks for bounded classical calls on a fixed CPU schedule.
+    /// Callbacks for bounded classical calls at distinct submit sites on CPU.
+    /// A bounded reply-driven wait can move pulses that have yet to start.
     pub handlers: &'a [ClassicalHandler<'a>],
 }
 
@@ -95,6 +98,8 @@ pub struct Measurement {
 pub struct CallRecord {
     /// Name of the called function.
     pub function: String,
+    /// Time at which this path submitted the call, in nanoseconds.
+    pub start_ns: f64,
     /// Decoded request values.
     pub arguments: Vec<crate::wire::Value>,
     /// Decoded response values.
@@ -167,13 +172,13 @@ pub struct SimulationResult {
     pub dims: Vec<usize>,
     /// Physical carrier IDs in basis order.
     pub qudits: Vec<i64>,
-    /// Distinct readouts in order of their end times.
+    /// Distinct readouts in order of their earliest ends across the simulated paths.
     pub measurements: Vec<Measurement>,
     /// Paths included in the ensemble.
     pub branches: Vec<Branch>,
     /// Shot outcomes, one row per shot in measurement column order.
     pub records: Option<Vec<Vec<i64>>>,
-    /// Start and end of evolution in nanoseconds.
+    /// Start and latest branch end of evolution in nanoseconds.
     pub times_ns: [f64; 2],
     /// Cumulative probability of the branches retained by postselection.
     pub acceptance: f64,
@@ -397,6 +402,7 @@ struct Path {
     module: Option<Arc<Module>>,
     calls: Vec<CallRecord>,
     time: f64,
+    end: f64,
     probability: f64,
     shots: usize,
     next_expectation: usize,
@@ -713,6 +719,52 @@ fn evolve(
     Ok(())
 }
 
+fn started_before(cycles: Option<i64>, clock: f64, time: f64) -> bool {
+    cycles.is_some_and(|cycles| (cycles as f64 / clock) < time)
+}
+
+fn check_evolved_prefix(before: &Detail, after: &Detail, time: f64) -> Result<(), Error> {
+    fn pulses(
+        detail: &Detail,
+        time: f64,
+    ) -> impl Iterator<Item = (&crate::Pulse, Option<&crate::export::Waveform>)> {
+        detail
+            .pulses
+            .iter()
+            .filter(move |pulse| started_before(pulse.start_cycles, detail.clock_ghz, time))
+            .map(|pulse| {
+                (
+                    pulse,
+                    pulse
+                        .waveform
+                        .and_then(|waveform| detail.waveform(waveform)),
+                )
+            })
+    }
+    fn acquisitions(
+        detail: &Detail,
+        time: f64,
+    ) -> impl Iterator<Item = (&crate::Acquisition, Option<&crate::export::Waveform>)> {
+        detail
+            .acquisitions
+            .iter()
+            .filter(move |acquisition| {
+                started_before(acquisition.window_start_cycles, detail.clock_ghz, time)
+            })
+            .map(|acquisition| (acquisition, detail.waveform(acquisition.weights)))
+    }
+    if before.lines == after.lines
+        && pulses(before, time).eq(pulses(after, time))
+        && acquisitions(before, time).eq(acquisitions(after, time))
+    {
+        Ok(())
+    } else {
+        Err(invalid(
+            "a classical reply rescheduled a pulse or acquisition that already started",
+        ))
+    }
+}
+
 struct Sampler(u64);
 
 impl Sampler {
@@ -862,6 +914,13 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         density.extend_from_slice(initial);
     }
     let (clock, stops) = program.simulation_module().expectation_stops()?;
+    let adaptive_waits = !handlers.is_empty()
+        && program
+            .simulation_module()
+            .timing()?
+            .breaks
+            .iter()
+            .any(|point| point.cause == "wait");
     let times = match options.program.window_ns {
         Some(times) => times,
         None => [0.0, program.duration_cycles()? as f64 / clock],
@@ -910,6 +969,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         module: None,
         calls: Vec::new(),
         time: times[0],
+        end: times[1],
         probability: 1.0,
         shots,
         next_expectation: 0,
@@ -923,14 +983,14 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             .unwrap_or_else(|| program.simulation_module());
         let measurement = module
             .next_measurement(&entries)?
-            .filter(|stop| stop.measurement.end_ns <= times[1]);
+            .filter(|stop| stop.measurement.end_ns <= path.end);
         let next_call = if handlers.is_empty() {
             None
         } else {
             module.next_classical_call(&entries)?
         };
         if let Some(call) = next_call.filter(|call| {
-            call.start_ns <= times[1]
+            call.start_ns <= path.end
                 && measurement
                     .as_ref()
                     .is_none_or(|stop| call.start_ns < stop.measurement.end_ns)
@@ -953,9 +1013,18 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                 .module
                 .as_deref()
                 .unwrap_or_else(|| program.simulation_module());
-            path.module = Some(Arc::new(module.bind_classical_call(call.index, &values)?));
+            let bound = module.bind_classical_call(call.index, &values)?;
+            if adaptive_waits {
+                bound.schedule(program.simulation_schedule())?;
+                check_evolved_prefix(&module.detail()?, &bound.detail()?, path.time)?;
+                if options.program.window_ns.is_none() {
+                    path.end = bound.duration_cycles()? as f64 / clock;
+                }
+            }
+            path.module = Some(Arc::new(bound));
             path.calls.push(CallRecord {
                 function: call.function,
+                start_ns: call.start_ns,
                 arguments: call.arguments,
                 answer,
             });
@@ -975,17 +1044,20 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             path.next_expectation += 1;
         }
         let Some(stop) = measurement else {
-            evolve(program, options, &mut path, times[1])?;
+            let end = path.end;
+            evolve(program, options, &mut path, end)?;
             leaves.push(path);
             continue;
         };
         let carrier = stop.measurement.qudit;
         let m = mode(options.program.modes, carrier)?;
         evolve(program, options, &mut path, stop.measurement.end_ns)?;
-        seen.insert(
-            Readout(stop.index, stop.iteration.clone()),
-            stop.measurement,
-        );
+        let earliest = seen
+            .entry(Readout(stop.index, stop.iteration.clone()))
+            .or_insert_with(|| stop.measurement.clone());
+        if stop.measurement.end_ns < earliest.end_ns {
+            *earliest = stop.measurement;
+        }
         let projected = projections(&path.state, &dims, m);
         let outcomes = outcomes(
             &projected,
@@ -1031,6 +1103,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                 module: path.module.clone(),
                 calls: path.calls.clone(),
                 time: path.time,
+                end: path.end,
                 probability,
                 shots: counts[index],
                 next_expectation: path.next_expectation,
@@ -1059,6 +1132,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     let mut density = vec![Complex64::default(); cells];
     let mut branches = Vec::new();
     let mut counts = Vec::new();
+    let end = leaves.iter().map(|path| path.end).fold(times[0], f64::max);
     for path in leaves {
         add_density(&mut density, &path.state, path.probability);
         let mut levels = vec![-1; measurements.len()];
@@ -1119,7 +1193,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         branches,
         records,
         true_records,
-        times_ns: times,
+        times_ns: [times[0], end],
         acceptance: 1.0,
     })
 }
@@ -1146,4 +1220,90 @@ fn thermal_weights(levels: usize, excited: f64) -> Vec<f64> {
 fn after_readout(op: &Operator<'_>, stop: &MeasurementStop) -> bool {
     op.time > stop.measurement.end_ns
         || (op.time == stop.measurement.end_ns && op.readouts_before > stop.index)
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::{ClassicalHandler, CpuProgramOptions, SimOptions, check_evolved_prefix, simulate};
+    use crate::{
+        ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType, CompileOptions,
+        Kernel, Target, compile, wire::Value,
+    };
+
+    fn callback_target() -> Target {
+        let reference: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../docs/rust/targets/t_state_injection.json"
+        ))
+        .unwrap();
+        let mut target: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/parity/targets/transmon_surface17.json"
+        ))
+        .unwrap();
+        target["control_system"] = reference["control_system"].clone();
+        Target::from_json(target.to_string()).unwrap()
+    }
+
+    #[test]
+    fn reply_driven_wait_changes_the_next_readout_and_branch_end() {
+        let target = callback_target();
+        let kernel = Kernel::new("reschedule_prefix", &target, |builder| {
+            let mut choose_wait = ClassicalFunction::new("choose_wait", 5.0);
+            choose_wait.args = vec![ClassicalType::Bits(1)];
+            choose_wait.results = vec![ClassicalType::F64];
+            let q0 = builder.qudit(0)?;
+            let mut d0 = builder.drive_line(&q0)?;
+            let mut r0 = builder.readout_line(&q0)?;
+            let kick = builder.square(40, 0.05)?;
+            let probe = builder.square(20, 0.05)?;
+            builder.drive(&mut d0, kick)?;
+            builder.sync(&mut [(&mut d0).into(), (&mut r0).into()])?;
+            let first = builder.readout(&mut r0, probe)?;
+            let mut call = builder
+                .submit_classical(&choose_wait, &[ClassicalArgument::Measurements(&[first])])?;
+            let reply = builder.wait_classical(&mut call, None)?;
+            let [ClassicalAnswer::Number(duration)] = reply.answers.as_slice() else {
+                unreachable!("the callback returns a number")
+            };
+            builder.variable_wait(&mut d0, duration.clone(), 20, Some(500))?;
+            builder.sync(&mut [(&mut d0).into(), (&mut r0).into()])?;
+            builder.readout(&mut r0, probe)?;
+            Ok(())
+        })
+        .unwrap();
+        let program = compile(&kernel, &CompileOptions::default())
+            .unwrap()
+            .lower(&[])
+            .unwrap();
+        let choose_wait = |_: &[Value]| Ok(vec![Value::F64(vec![500.0])]);
+        let original_end = program.duration().unwrap().as_nanoseconds();
+        let original = program.simulation_module();
+        let bound = original.bind_classical_call(0, &[500.0]).unwrap();
+        bound.schedule(program.simulation_schedule()).unwrap();
+        let before = original.detail().unwrap();
+        let after = bound.detail().unwrap();
+        assert!(check_evolved_prefix(&before, &after, 30.0).is_ok());
+        let error = check_evolved_prefix(&before, &after, original_end).unwrap_err();
+        assert!(error.to_string().contains("already started"), "{error}");
+        let result = simulate(
+            &program,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[0],
+                    level_counts: &[2],
+                    ..Default::default()
+                },
+                handlers: &[ClassicalHandler {
+                    function: "choose_wait",
+                    handle: &choose_wait,
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.measurements.len(), 2);
+        assert_eq!(result.times_ns[1] - original_end, 240.0);
+        assert_eq!(result.times_ns[1], result.measurements[1].end_ns);
+        assert!(result.branches.iter().all(|branch| branch.calls.len() == 1));
+    }
 }

@@ -182,8 +182,9 @@ readClassicalCallStop(mlir::ModuleOp module,
   if (indices.empty())
     return std::nullopt;
   module.walk([&](pulse::WaitOp wait) {
-    if (wait->hasAttr("classical.variable"))
-      throw Unsupported("CPU host callbacks require a fixed pulse schedule");
+    if (wait->hasAttr("classical.variable") &&
+        !wait->hasAttr("pulse.max_cycles"))
+      throw Unsupported("CPU host callbacks require bounded variable waits");
   });
 
   const auto readouts = simulationReadoutOps(module);

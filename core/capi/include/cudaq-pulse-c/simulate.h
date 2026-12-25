@@ -209,8 +209,9 @@ typedef struct {
   cqp_span_f64 input_values;
 } cqp_classical_call_stop;
 
-/* Find the earliest unbound, bounded call on this fixed schedule and
- * reported path. At a tie, a measurement completes before a submit. */
+/* Find the earliest unbound, bounded call on this schedule and
+ * reported path. At a tie, a measurement completes before a submit.
+ * Variable waits on replies must have an upper bound. */
 CQP_API cqp_status cqp_module_next_classical_call(cqp_module module,
                                                   const cqp_span_i64 *path,
                                                   size_t path_count,
@@ -218,7 +219,9 @@ CQP_API cqp_status cqp_module_next_classical_call(cqp_module module,
 
 /* Bind a timely answer to a distinct submit site, on a copy. Results are
  * flattened per declared descriptor. The magnitude of each integer must be
- * less than 2^53. The module keeps its schedule and readout identities. */
+ * less than 2^53. The module keeps its schedule and readout identities.
+ * Schedule the copy again if the reply changes a variable wait, and
+ * validate that the new schedule preserves any interval already evolved. */
 CQP_API cqp_status cqp_module_bind_classical_call(cqp_module module,
                                                   int64_t index,
                                                   cqp_span_f64 values,
