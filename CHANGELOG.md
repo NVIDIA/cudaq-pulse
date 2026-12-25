@@ -2414,6 +2414,7 @@ release's `## [X.Y.Z] - Unreleased`, in the pull request that makes it.
   that reset their qudit no longer doubles in cost with each round. These programs also run in batches of states.
   The map is the same to 1e-9 as the one made one state at a time; where the
   arms cannot be shown to join, each path is followed as before. (#874)
+
 - **A coupled quantum system is built without solving its couplings.**
   `transmon_lattice:1600` took about 2 s to build, most of it the dense
   eigendecomposition that dresses each qudit's 0-1 frequency. The dressed
