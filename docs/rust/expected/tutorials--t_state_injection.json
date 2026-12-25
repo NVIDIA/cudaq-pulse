@@ -9,11 +9,40 @@
       "gpu": false,
       "print_comments": []
     },
+    "calibrate": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "chain": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "chain_imports": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "check_cnot": {
+      "abridged": false,
+      "gpu": false,
+      "output": "target  amplitude  axis (deg)  flipped: control 0, control 1\nfirst      0.1624         0.1               0.002      0.997\nsecond     0.1624       179.9               0.002      0.997"
+    },
+    "cnot": {
+      "gpu": false,
+      "print_comments": []
+    },
     "compile_herald": {
       "gpu": false,
       "print_comments": []
     },
     "controller_link": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "encode": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "encoding_axis": {
       "gpu": false,
       "print_comments": []
     },
@@ -28,6 +57,10 @@
       "output": "readout  infidelity\nideal    2.4e-5\nmodel    1.5e-3"
     },
     "herald": {
+      "gpu": false,
+      "print_comments": []
+    },
+    "logical": {
       "gpu": false,
       "print_comments": []
     },

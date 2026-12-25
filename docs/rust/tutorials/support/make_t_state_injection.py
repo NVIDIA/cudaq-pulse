@@ -4,6 +4,7 @@
 """Record the Python reference for the physical T-state tutorial."""
 
 import json
+import runpy
 from pathlib import Path
 
 from cudaq_pulse._target import export
@@ -15,12 +16,7 @@ GOLDEN = ROOT / "docs/rust/targets/t_state_injection.json"
 
 
 def fixture():
-    source = SOURCE.read_text(encoding="utf-8")
-    physical, marker, _ = source.partition("# %% Keep the shots that succeeded")
-    if not marker:
-        raise ValueError("the Python tutorial needs its postselection section")
-    reference = {"__name__": "__main__", "__file__": str(SOURCE)}
-    exec(compile(physical, str(SOURCE), "exec"), reference)
+    reference = runpy.run_path(str(SOURCE))
     system = reference["system"]
     carrier = reference["qubit"].index
     qudit = system.physical_qudits[carrier]
@@ -31,6 +27,45 @@ def fixture():
     compiled = reference["compiled"]
     single_attempt = compiled.lower(reference["qubit"], 1, reference["Z_AXIS"])
     call = single_attempt.classical_report()[0]
+    chain = reference["chain"]
+
+    def chain_frames(modes):
+        description = chain._description
+        frequencies = {index: description.qudits[index]._frame_hz for index in modes}
+        frequencies.update(layout_frequencies(description, modes))
+        return [frequencies.get(index, 0.0) for index in range(3)]
+
+    cnots = []
+    for name in ("first", "second"):
+        neighbor = reference[name]
+        gate = reference["cnots"][name]
+        flipped = [
+            reference["target_excited"](reference["cnot_check"], neighbor, excite, *gate)
+            for excite in (0, 1)
+        ]
+        cnots.append(
+            {
+                "carrier": neighbor.index,
+                "frame_hz": chain_frames((1, neighbor.index)),
+                "gate": gate,
+                "flipped": flipped,
+            }
+        )
+
+    pulse = reference["pulse"]
+    encoded = []
+    for axis in (reference["Z_AXIS"], reference["T_AXIS"]):
+        prepared = reference["encode_and_measure"].lower(
+            reference["source"],
+            reference["first"],
+            reference["second"],
+            *reference["cnots"]["first"],
+            *reference["cnots"]["second"],
+            axis,
+        )
+        encoded.append(
+            pulse.simulate(prepared, initial_state=[1.0] + [0.0] * 7, **reference["CHAIN"])
+        )
     return {
         "carrier": carrier,
         "label": qudit.label,
@@ -49,6 +84,10 @@ def fixture():
             1.0 - measured(mode, initial_state=ground) for mode in ("ideal", "model")
         ],
         "thermal_infidelity": [1.0 - measured(mode) for mode in ("ideal", "model")],
+        "cnots": cnots,
+        "chain_drive_scales": [chain._description.drive_amplitude_scale(i) for i in range(3)],
+        "chain_frame_hz": chain_frames((0, 1, 2)),
+        "chain_state": [reference["in_code_space"](encoded[0]), reference["parity"](encoded[1])],
     }
 
 

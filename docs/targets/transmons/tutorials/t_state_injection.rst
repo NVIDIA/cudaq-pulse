@@ -681,10 +681,16 @@ builds a pair. The middle one will hold ``|T>``:
        ReadoutPulse,
    )
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: chain_imports
+
 .. literalinclude:: ../../../../examples/28_t_state_injection.py
    :language: python
    :start-after: # [start chain]
    :end-before: # [end chain]
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: chain
 
 The encoded state gets a tomography setting of its own: the axis ``|T>``
 points along.
@@ -692,6 +698,9 @@ points along.
 .. code-block:: python
 
    T_AXIS = 3
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: encoding_axis
 
 What is and isn't simulated on this chain:
 
@@ -721,6 +730,9 @@ control in ``|0>`` the two quarter turns cancel, and with the control in
    :start-after: # [start cnot]
    :end-before: # [end cnot]
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: cnot
+
 The CNOT has two numbers to calibrate, the amplitude of the pulse and the
 axis of the target's quarter turn. Each comes from simulated runs, as it
 would from measured ones:
@@ -729,6 +741,9 @@ would from measured ones:
    :language: python
    :start-after: # [start calibrate]
    :end-before: # [end calibrate]
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: calibrate
 
 Calibrate the CNOT to each outer qubit, and check it: prepare the control
 in ``|0>`` or ``|1>`` and see how often the target ends flipped.
@@ -749,6 +764,9 @@ in ``|0>`` or ``|1>`` and see how often the target ends flipped.
            f"{math.degrees(axis_rad) % 360:10.1f}  "
            f"{flipped[0]:18.3f}  {flipped[1]:9.3f}"
        )
+
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: check_cnot
 
 .. code-block:: text
    :class: output
@@ -788,6 +806,9 @@ Inject the state into the code
    :start-after: # [start encode]
    :end-before: # [end encode]
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: encode
+
 The encoded qubit is measured in two settings:
 
 - Z reads the three qubits as they are. In the code space the three
@@ -811,6 +832,9 @@ it reads higher than the fidelity.
    :start-after: # [start logical]
    :end-before: # [end logical]
 
+.. rust-code:: tutorials/t_state_injection.rs
+   :region: logical
+
 Now put the page together. ``injected_t`` repeats the herald on the middle
 qubit until it succeeds, as ``heralded_t`` does, and then encodes:
 
@@ -818,6 +842,8 @@ qubit until it succeeds, as ``heralded_t`` does, and then encodes:
    :language: python
    :start-after: # [start inject]
    :end-before: # [end inject]
+
+.. rust-code:: pending
 
 .. themed-figure:: ../../../tutorials/figures/injection_timeline.svg
    :alt: Timeline of injected_t with at most two attempts, on the drive and readout lines of the first, source and second qubits and the controller link. The source's herald readout runs from 0 to 300 ns and herald's answer is due at 352 ns; a rejected shot takes a pi pulse and a second herald readout, from 392 to 692 ns, answered at 744 ns. On the shots that succeed, the source's Y90 pulse and the two CNOTs follow, from 784 to 1704 ns: the source's line at the first qubit's tone from 784 to 1184 ns; the source's line at the second qubit's tone from 1224 to 1624 ns, each in two cross-resonance halves with the source's pi pulses, and then both targets' X90 quarter turns together, ending at 1704 ns. Then the T setting's turns, and the three readouts from 1744 to 2044 ns. Dashed pulses are driven only on the shots that take their arm.
@@ -865,6 +891,8 @@ measure the encoded qubit:
    print(f"parity along T:       {parity(t_setting):.3f}")
    print(f"fidelity with |T_L>:  {fidelity_ideal:.3f}")
 
+.. rust-code:: pending
+
 .. code-block:: text
    :class: output
 
@@ -893,6 +921,8 @@ and the three readouts can each misreport. Measure both settings again:
    print(f"in the code space:    {in_code_space(z_model):.3f}")
    print(f"parity along T:       {parity(t_model):.3f}")
    print(f"fidelity with |T_L>:  {fidelity_model:.3f}")
+
+.. rust-code:: pending
 
 .. code-block:: text
    :class: output

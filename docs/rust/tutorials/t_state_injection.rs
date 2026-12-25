@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::f64::consts::FRAC_1_SQRT_2;
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI};
+
+// [docs:chain_imports]
+use cudaq_pulse::system::QuantumSystem;
+use serde_json::json;
+// [/docs:chain_imports]
 
 use cudaq_pulse::{
     BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
     CompileOptions, DriveCalibration, DriveLine, EventKind, Gate, GateCalibration, Kernel,
-    KernelBuilder, ReadoutLine, Scheduled, SimOptions, SimulationResult, Target, compile,
+    KernelBuilder, NS, ReadoutLine, Scheduled, SimOptions, SimulationResult, Target, compile,
     export::{ControllerProgram, ExportOptions},
     simulation::{Complex64, CpuProgramOptions, ReadoutAssignment, simulate},
 };
@@ -29,6 +34,18 @@ struct Reference {
     herald_timing: [i64; 3],
     ground_infidelity: [f64; 2],
     thermal_infidelity: [f64; 2],
+    cnots: [CnotReference; 2],
+    chain_drive_scales: [f64; 3],
+    chain_frame_hz: [f64; 3],
+    chain_state: [f64; 2],
+}
+
+#[derive(Deserialize)]
+struct CnotReference {
+    carrier: i64,
+    frame_hz: [f64; 3],
+    gate: [f64; 2],
+    flipped: [f64; 2],
 }
 
 // [docs:tomography]
@@ -145,6 +162,203 @@ fn measured_fidelity(programs: &[Scheduled; 3], options: SimOptions<'_>) -> Resu
     }
     Ok(fidelity(bloch))
 }
+
+// [docs:chain]
+fn t_chain() -> Result<QuantumSystem> {
+    let transmon = |index, frequency_hz, thermal_population| {
+        json!({
+            "index": index,
+            "frequency_hz": frequency_hz,
+            "t1_us": 100.0,
+            "t2_star_us": 80.0,
+            "anharmonicity_hz": -2.2e8,
+            "thermal_population": thermal_population,
+            "readout": {"kind": "dispersive", "confusion": [[0.995, 0.005], [0.01, 0.99]]},
+            "calibrations": [
+                {"gate": "x", "duration_ns": 40.0, "sigma_ns": 10.0, "amplitude": null},
+                {"gate": "readout", "duration_ns": 300.0, "amplitude": 0.05},
+            ],
+        })
+    };
+    Ok(QuantumSystem::from_dict(&json!({
+        "format": "cudaq-pulse.system/1",
+        "name": "t_chain",
+        "model": {"kind": "transmon"},
+        "qudits": [
+            transmon(0, 5.15e9, 0.0),
+            transmon(1, 5.25e9, 0.027),
+            transmon(2, 5.35e9, 0.0),
+        ],
+        "couplings": [
+            {"qudits": [0, 1], "strength_hz": 4.0e6},
+            {"qudits": [1, 2], "strength_hz": 4.0e6},
+        ],
+    }))?)
+}
+// [/docs:chain]
+
+// [docs:cnot]
+fn controlled_turn(
+    builder: &mut KernelBuilder<'_>,
+    control: &mut DriveLine,
+    target: &mut DriveLine,
+    amplitude: f64,
+) -> BuildResult<()> {
+    let flip = control.calibration(builder, Gate::X, [0, 1])?;
+    let duration = NS.checked_scale(180.0)?;
+    let sigma = NS.checked_scale(10.0)?;
+    let width = NS.checked_scale(100.0)?;
+    let forward =
+        builder.gaussian_square(duration.clone(), amplitude, sigma.clone(), width.clone())?;
+    let backward = builder.gaussian_square(duration, -amplitude, sigma, width)?;
+    let tone = target.tone();
+    builder.sync(&mut [(&mut *control).into(), (&mut *target).into()])?;
+    builder.drive_with_tone(control, forward, tone)?;
+    builder.drive_calibrated(control, flip)?;
+    builder.drive_with_tone(control, backward, tone)?;
+    builder.drive_calibrated(control, flip)?;
+    builder.sync(&mut [control.into(), target.into()])
+}
+
+fn cnot(
+    builder: &mut KernelBuilder<'_>,
+    control: &mut DriveLine,
+    target: &mut DriveLine,
+    [amplitude, axis_rad]: [f64; 2],
+) -> BuildResult<()> {
+    controlled_turn(builder, control, target, amplitude)?;
+    let quarter_turn = target.calibration(builder, Gate::X90, [0, 1])?;
+    builder.shift_phase(target.tone(), -axis_rad)?;
+    builder.drive_calibrated(target, quarter_turn)?;
+    builder.shift_phase(target.tone(), axis_rad)
+}
+// [/docs:cnot]
+
+// [docs:calibrate]
+fn calibrate_cnot(
+    mut population: impl FnMut(bool, f64, Option<f64>) -> Result<f64>,
+) -> Result<[f64; 2]> {
+    let mut amplitude = 0.15;
+    for _ in 0..2 {
+        let excited = population(false, amplitude, None)?;
+        amplitude *= FRAC_PI_2 / (2.0 * excited.sqrt().asin());
+    }
+    let along = population(false, amplitude, Some(0.0))?;
+    let across = population(false, amplitude, Some(FRAC_PI_2))?;
+    let axis_rad = (across - 0.5).atan2(along - 0.5) + PI;
+    Ok([amplitude, axis_rad])
+}
+// [/docs:calibrate]
+
+// [docs:encoding_axis]
+#[derive(Clone, Copy)]
+enum CodeAxis {
+    Z,
+    T,
+}
+// [/docs:encoding_axis]
+
+// [docs:encode]
+fn encode_and_measure(
+    builder: &mut KernelBuilder<'_>,
+    cnots: [[f64; 2]; 2],
+    axis: CodeAxis,
+) -> BuildResult<()> {
+    let first = builder.qudit(0)?;
+    let source = builder.qudit(1)?;
+    let second = builder.qudit(2)?;
+    let [mut first_drive, mut source_drive, mut second_drive] = [
+        builder.drive_line(&first)?,
+        builder.drive_line(&source)?,
+        builder.drive_line(&second)?,
+    ];
+    let [mut first_readout, mut source_readout, mut second_readout] = [
+        builder.readout_line(&first)?,
+        builder.readout_line(&source)?,
+        builder.readout_line(&second)?,
+    ];
+    let y90 = source_drive.calibration(builder, Gate::Y90, [0, 1])?;
+    let t = source_drive.calibration(builder, Gate::T, [0, 1])?;
+    builder.drive_calibrated(&mut source_drive, y90)?;
+    builder.drive_calibrated(&mut source_drive, t)?;
+    cnot(builder, &mut source_drive, &mut first_drive, cnots[0])?;
+    cnot(builder, &mut source_drive, &mut second_drive, cnots[1])?;
+    builder.sync(&mut [
+        (&mut first_drive).into(),
+        (&mut source_drive).into(),
+        (&mut second_drive).into(),
+    ])?;
+    if matches!(axis, CodeAxis::T) {
+        builder.shift_phase(source_drive.tone(), -FRAC_PI_4)?;
+        for line in [&mut first_drive, &mut source_drive, &mut second_drive] {
+            let DriveCalibration::Drag(y90) = line.calibration(builder, Gate::Y90, [0, 1])? else {
+                return Err(BuildError::Calibration("Y90 needs a DRAG calibration"));
+            };
+            builder.drive_calibrated(
+                line,
+                DriveCalibration::Drag(cudaq_pulse::DragCalibration {
+                    amplitude: -y90.amplitude,
+                    ..y90
+                }),
+            )?;
+        }
+    }
+    builder.sync(&mut [
+        (&mut first_drive).into(),
+        (&mut source_drive).into(),
+        (&mut second_drive).into(),
+        (&mut first_readout).into(),
+        (&mut source_readout).into(),
+        (&mut second_readout).into(),
+    ])?;
+    for line in [&mut first_readout, &mut source_readout, &mut second_readout] {
+        let measurement = line.calibration(builder, [0, 1])?;
+        builder.readout_calibrated(line, measurement)?;
+    }
+    Ok(())
+}
+// [/docs:encode]
+
+// [docs:logical]
+fn code_readouts(levels: &[i64]) -> [bool; 3] {
+    let mut reads = levels.iter().rev().filter(|&&level| level >= 0);
+    let [second, source, first] = std::array::from_fn(|_| {
+        *reads
+            .next()
+            .expect("the code measurement reads three qubits")
+            != 0
+    });
+    [first, source, second]
+}
+
+fn in_code_space(result: &SimulationResult) -> f64 {
+    result
+        .branches
+        .iter()
+        .filter(|branch| {
+            let [first, source, second] = code_readouts(&branch.levels);
+            first == source && source == second
+        })
+        .map(|branch| branch.probability)
+        .sum()
+}
+
+fn parity(result: &SimulationResult) -> f64 {
+    result
+        .branches
+        .iter()
+        .map(|branch| {
+            let [first, source, second] = code_readouts(&branch.levels);
+            let sign = if first ^ source ^ second { -1.0 } else { 1.0 };
+            sign * branch.probability
+        })
+        .sum()
+}
+
+fn encoded_fidelity(z_setting: &SimulationResult, t_setting: &SimulationResult) -> f64 {
+    (in_code_space(z_setting) + parity(t_setting)) / 2.0
+}
+// [/docs:logical]
 
 fn main() -> Result {
     let reference: Reference =
@@ -356,5 +570,150 @@ fn main() -> Result {
     println!("{:8}  {sent_ns:9.1}  {due_ns:8.1}  {slack:5}", "herald");
     // [/docs:answer_timing]
     assert_eq!([sent, due, slack], reference.herald_timing);
+
+    docs_snippets::region("chain_imports");
+    docs_snippets::region("chain");
+    let chain = t_chain()?;
+    let target = chain.target()?;
+    docs_snippets::region("encoding_axis");
+    docs_snippets::region("cnot");
+    docs_snippets::region("calibrate");
+
+    // [docs:check_cnot]
+    docs_snippets::region("check_cnot"); // docs:hide
+    let [first, source, second] = [0, 1, 2];
+    let couplings = [
+        chain
+            .coupling(first, source)
+            .ok_or("the first coupling is required")?
+            .clone(),
+        chain
+            .coupling(source, second)
+            .ok_or("the second coupling is required")?
+            .clone(),
+    ];
+    let mut ground = [Complex64::default(); 8];
+    ground[0] = Complex64::new(1.0, 0.0);
+    let chain_physics = CpuProgramOptions {
+        level_counts: &[2; 3],
+        t1_ns: &[100_000.0; 3],
+        t2_ns: &[80_000.0; 3],
+        drive_scale_rad_per_ns: &reference.chain_drive_scales,
+        ..Default::default()
+    };
+    // The fixture records each pair's frame after omitting the other neighbor.
+    let pair_frames = reference.cnots.each_ref().map(|row| row.frame_hz);
+    let mut cnots = [[0.0; 2]; 2];
+    println!("target  amplitude  axis (deg)  flipped: control 0, control 1");
+    for (index, (name, neighbor)) in [("first", first), ("second", second)]
+        .into_iter()
+        .enumerate()
+    {
+        let expected = &reference.cnots[index]; // docs:hide
+        assert_eq!(neighbor, expected.carrier); // docs:hide
+        let pair = SimOptions {
+            program: CpuProgramOptions {
+                modes: &[source, neighbor],
+                qudit_frequency_hz: &pair_frames[index],
+                couplings: &couplings[index..=index],
+                ..chain_physics
+            },
+            initial_state_vector: Some(&ground[..4]),
+            dt_ns: Some(0.5),
+            ..Default::default()
+        };
+        let population = |excite, amplitude, axis_rad| -> Result<f64> {
+            let check = Kernel::new("check_cnot", &target, |builder| {
+                let control = builder.qudit(source)?;
+                let neighbor = builder.qudit(neighbor)?;
+                let mut control = builder.drive_line(&control)?;
+                let mut neighbor = builder.drive_line(&neighbor)?;
+                if excite {
+                    let flip = control.calibration(builder, Gate::X, [0, 1])?;
+                    builder.drive_calibrated(&mut control, flip)?;
+                }
+                match axis_rad {
+                    Some(axis_rad) => {
+                        cnot(builder, &mut control, &mut neighbor, [amplitude, axis_rad])
+                    }
+                    None => controlled_turn(builder, &mut control, &mut neighbor, amplitude),
+                }
+            })?;
+            let program = compile(&check, &options)?.lower(&[])?;
+            let result = simulate(&program, &pair)?;
+            Ok(result
+                .level_populations(neighbor)
+                .ok_or("the target needs populations")?[1])
+        };
+        let [amplitude, axis_rad] = calibrate_cnot(population)?;
+        let flipped = [
+            population(false, amplitude, Some(axis_rad))?,
+            population(true, amplitude, Some(axis_rad))?,
+        ];
+        let degrees = axis_rad.to_degrees().rem_euclid(360.0);
+        println!(
+            "{name:6}  {amplitude:9.4}  {degrees:10.1}  {:18.3}  {:9.3}",
+            flipped[0], flipped[1]
+        );
+        assert!(
+            (amplitude - expected.gate[0]).abs() < 1e-5,
+            "{amplitude} != {}",
+            expected.gate[0]
+        ); // docs:hide
+        assert!(
+            (axis_rad - expected.gate[1]).abs() < 1e-5,
+            "{axis_rad} != {}",
+            expected.gate[1]
+        ); // docs:hide
+        assert!(
+            flipped
+                .into_iter()
+                .zip(expected.flipped)
+                .all(|(a, b)| (a - b).abs() < 1e-4),
+            "{flipped:?} != {:?}",
+            expected.flipped
+        ); // docs:hide
+        cnots[index] = [amplitude, axis_rad];
+    }
+    // [/docs:check_cnot]
+
+    docs_snippets::region("encode");
+    docs_snippets::region("logical");
+    let encode = |axis| -> Result<SimulationResult> {
+        let program = Kernel::new("encode", &target, |builder| {
+            encode_and_measure(builder, cnots, axis)
+        })?;
+        let scheduled = compile(&program, &options)?.lower(&[])?;
+        Ok(simulate(
+            &scheduled,
+            &SimOptions {
+                program: CpuProgramOptions {
+                    modes: &[first, source, second],
+                    qudit_frequency_hz: &reference.chain_frame_hz,
+                    couplings: &couplings,
+                    ..chain_physics
+                },
+                initial_state_vector: Some(&ground),
+                dt_ns: Some(0.5),
+                ..Default::default()
+            },
+        )?)
+    };
+    let z_setting = encode(CodeAxis::Z)?;
+    let t_setting = encode(CodeAxis::T)?;
+    let [space, along_t] = [in_code_space(&z_setting), parity(&t_setting)];
+    let [space_expected, parity_expected] = reference.chain_state;
+    assert!(
+        (space - space_expected).abs() < 1e-5,
+        "{space} != {space_expected}"
+    );
+    assert!(
+        (along_t - parity_expected).abs() < 1e-5,
+        "{along_t} != {parity_expected}"
+    );
+    assert!(
+        (encoded_fidelity(&z_setting, &t_setting) - (space_expected + parity_expected) / 2.0).abs()
+            < 1e-5
+    );
     Ok(())
 }
