@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildInputs, EventKind, IrLevel, KernelBuilder, Module, PackedParameter, Param,
-    ScheduleOptions, Target, units::NS,
+    Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, compile,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,34 +19,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:kernel]
     docs_snippets::region("kernel"); // docs:hide
-    let mut kernel = KernelBuilder::for_target(&target);
-    let storage = kernel.qudit(0)?;
-    let mut drive_line = kernel.drive_line(&storage)?;
-    let mut readout_line = kernel.readout_line(&storage)?;
-    let amplitude = Param::<f64>::new(0, "amplitude");
-    let pulse = kernel.square(NS.checked_scale(40.0)?, &amplitude)?;
-    kernel.drive(&mut drive_line, pulse)?;
-    // Start the readout after the drive pulse ends.
-    kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
-    let envelope = kernel.square(NS.checked_scale(200.0)?, 0.05)?;
-    kernel.readout(&mut readout_line, envelope)?;
+    let kernel = Kernel::new("displace", &target, |kernel| {
+        let storage = kernel.qudit(0)?;
+        let mut drive_line = kernel.drive_line(&storage)?;
+        let mut readout_line = kernel.readout_line(&storage)?;
+        let amplitude = Param::<f64>::new(0, "amplitude");
+        let pulse = kernel.square(NS.checked_scale(40.0)?, &amplitude)?;
+        kernel.drive(&mut drive_line, pulse)?;
+        // Start the readout after the drive pulse ends.
+        kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
+        let envelope = kernel.square(NS.checked_scale(200.0)?, 0.05)?;
+        kernel.readout(&mut readout_line, envelope)?;
+        Ok(())
+    })?;
     // [/docs:kernel]
 
     // [docs:schedule]
     docs_snippets::region("schedule"); // docs:hide
-    let parameters: Vec<_> = kernel
-        .parameters()
-        .map(|parameter| PackedParameter {
-            name: &parameter.name,
-            ty: parameter.dtype.name(),
-        })
-        .collect();
-    let mut inputs = BuildInputs::for_target(&target, kernel.qudit_count());
-    inputs.name = Some("displace");
-    inputs.parameters = &parameters;
-    let module = Module::from_packed(kernel.words()?, &inputs)?;
-    let scheduled = module.bind_values(&[0.7957747154594768])?;
-    scheduled.schedule(&ScheduleOptions::for_target(&target))?;
+    let compiled = compile(&kernel, &CompileOptions::default())?;
+    let scheduled = compiled.lower(&[Argument::Float(0.7957747154594768)])?;
 
     println!("clock: {:.1} GHz", target.clock_ghz());
     println!("{:8} {:>6} {:>6}", "kind", "start", "length");
@@ -69,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:mlir]
     docs_snippets::region("mlir"); // docs:hide
-    print!("{}", scheduled.print(IrLevel::Pulse)?);
+    print!("{}", scheduled.mlir(IrLevel::Pulse)?);
     // [/docs:mlir]
     Ok(())
 }

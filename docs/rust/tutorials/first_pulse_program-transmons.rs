@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildInputs, EventKind, IrLevel, KernelBuilder, Module, PackedParameter, Param,
-    ScheduleOptions, Target, units::NS,
+    Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, compile,
+    simulation::{Complex64, CpuProgramOptions, SimOptions, simulate},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,34 +20,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:kernel]
     docs_snippets::region("kernel"); // docs:hide
-    let mut kernel = KernelBuilder::for_target(&target);
-    let qubit = kernel.qudit(0)?;
-    let mut drive_line = kernel.drive_line(&qubit)?;
-    let mut readout_line = kernel.readout_line(&qubit)?;
-    let amplitude = Param::<f64>::new(0, "amplitude");
-    let pulse = kernel.gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
-    kernel.drive(&mut drive_line, pulse)?;
-    // Start the readout after the drive pulse ends.
-    kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
-    let envelope = kernel.square(NS.checked_scale(300.0)?, 0.05)?;
-    kernel.readout(&mut readout_line, envelope)?;
+    let kernel = Kernel::new("rabi", &target, |kernel| {
+        let qubit = kernel.qudit(0)?;
+        let mut drive_line = kernel.drive_line(&qubit)?;
+        let mut readout_line = kernel.readout_line(&qubit)?;
+        let amplitude = Param::<f64>::new(0, "amplitude");
+        let pulse = kernel.gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
+        kernel.drive(&mut drive_line, pulse)?;
+        // Start the readout after the drive pulse ends.
+        kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
+        let envelope = kernel.square(NS.checked_scale(300.0)?, 0.05)?;
+        kernel.readout(&mut readout_line, envelope)?;
+        Ok(())
+    })?;
     // [/docs:kernel]
 
     // [docs:schedule]
     docs_snippets::region("schedule"); // docs:hide
-    let parameters: Vec<_> = kernel
-        .parameters()
-        .map(|parameter| PackedParameter {
-            name: &parameter.name,
-            ty: parameter.dtype.name(),
-        })
-        .collect();
-    let mut inputs = BuildInputs::for_target(&target, kernel.qudit_count());
-    inputs.name = Some("rabi");
-    inputs.parameters = &parameters;
-    let module = Module::from_packed(kernel.words()?, &inputs)?;
-    let scheduled = module.bind_values(&[0.16])?;
-    scheduled.schedule(&ScheduleOptions::for_target(&target))?;
+    let compiled = compile(&kernel, &CompileOptions::default())?;
+    let scheduled = compiled.lower(&[Argument::Float(0.16)])?;
 
     println!("{:8} {:>6} {:>6}", "kind", "start", "length");
     let events = scheduled.events(10_000)?;
@@ -66,9 +57,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // [/docs:schedule]
 
+    // [docs:simulate]
+    docs_snippets::region("simulate"); // docs:hide
+    let mut initial_density = [Complex64::default(); 9];
+    initial_density[0].real = 0.979;
+    initial_density[4].real = 0.021;
+    let model = CpuProgramOptions {
+        modes: &[0],
+        level_counts: &[3],
+        anharmonicity_hz: &[-184.0e6],
+        t1_ns: &[29_100.0],
+        t2_ns: &[35_000.0],
+        initial_density: &initial_density,
+        ..CpuProgramOptions::default()
+    };
+    let options = SimOptions {
+        program: model,
+        ..SimOptions::default()
+    };
+    let result = simulate(&scheduled, &options)?;
+    for level in 0..result.density.dimension() {
+        println!(
+            "level {level}: {:.3}",
+            result.density.probability(level).unwrap()
+        );
+    }
+    // [/docs:simulate]
+
+    // [docs:shots]
+    docs_snippets::region("shots"); // docs:hide
+    let options = SimOptions {
+        program: model,
+        shots_count: Some(1000),
+        seed: Some(7),
+        ..SimOptions::default()
+    };
+    let result = simulate(&scheduled, &options)?;
+    let outcomes = result.records.as_ref().unwrap();
+    println!("shape: ({}, {})", outcomes.len(), result.measurements.len());
+    let ones = outcomes.iter().filter(|outcome| outcome[0] == 1).count();
+    println!(
+        "fraction that read 1: {:.3}",
+        ones as f64 / outcomes.len() as f64
+    );
+    // [/docs:shots]
+
     // [docs:mlir]
     docs_snippets::region("mlir"); // docs:hide
-    print!("{}", scheduled.print(IrLevel::Pulse)?);
+    print!("{}", scheduled.mlir(IrLevel::Pulse)?);
     // [/docs:mlir]
     Ok(())
 }

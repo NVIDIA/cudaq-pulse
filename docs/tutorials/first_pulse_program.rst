@@ -21,8 +21,8 @@ Your First Pulse Program
 .. lang-only:: rust
 
    This tutorial builds a pulse program for one qudit, binds the drive
-   amplitude and inspects the timed schedule and Pulse MLIR. The compiler
-   runs on your CPU.
+   amplitude and inspects the schedule and Pulse MLIR. The transmon and
+   neutral-atom examples also simulate the pulse on the CPU.
 
    :doc:`../getting_started` installs the Rust crate and compiles the transmon
    kernel. This tutorial walks through the same program and two other targets.
@@ -365,7 +365,8 @@ Write a pulse kernel
 
 .. lang-only:: rust
 
-   In Rust, ``KernelBuilder`` records pulse operations for a target.
+   In Rust, the closure passed to ``Kernel::new`` records pulse operations
+   for a target.
    The ``Param<f64>`` at index zero leaves the drive amplitude open until
    you bind a value to it. Operations that advance a line take it by mutable
    reference so later operations use its latest state.
@@ -540,8 +541,17 @@ quantum system says how fast a given amplitude drives the qudit (see
 Simulate it
 -----------
 
-``pulse.simulate`` compiles the kernel for the qudit's quantum system and
-evolves it on the CPU, with the qudit's relaxation and dephasing included.
+.. lang-only:: python
+
+   ``pulse.simulate`` compiles the kernel for the qudit's quantum system and
+   evolves it on the CPU with relaxation and dephasing included.
+
+.. lang-only:: rust
+
+   ``compile`` prepares the kernel, and ``lower`` binds the drive amplitude
+   and schedules the pulses. ``simulate`` evolves that schedule on the CPU.
+   Pass the number of levels and the qudit's relaxation and dephasing times
+   in ``CpuProgramOptions``.
 
 .. tab-set::
    :sync-group: target
@@ -557,7 +567,8 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          for level, population in enumerate(levels):
              print(f"level {level}: {population:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: simulate
 
       .. code-block:: text
          :class: output
@@ -566,14 +577,20 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          level 1: 0.963
          level 2: 0.001
 
+      .. rust-output::
+
+         level 0: 0.036
+         level 1: 0.963
+         level 2: 0.000
+
       .. themed-figure:: figures/rabi_levels.svg
          :alt: The population of each level of qudit 0 after the 0.16 pulse: level 0, 0.036; level 1, 0.963; level 2, 0.001.
          :width: 100%
 
          The population of each level after the pulse, on a log scale.
 
-      What to notice: level 2 holds a thousandth of the population, so
-      this pulse barely leaks out of the qubit.
+      Very little of the population reaches level 2, so the pulse barely
+      leaks out of the qubit's two lowest levels.
 
       At amplitude 0.16 the pulse is close to a π pulse (the sweep below
       puts it at 0.165), and 96% of the population ends up excited. A π
@@ -586,12 +603,17 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
         excited, which the pulse flips the other way;
       - it relaxes a little during the 300 ns readout.
 
-      To start from a known state instead of the thermal mixture, pass
-      ``initial_state`` to ``pulse.simulate``:
-      ``pulse.simulate(rabi, qubit, 0.16, initial_state=[1, 0, 0])`` starts
-      the qubit in level 0. The list holds one amplitude per level, so
-      ``[1, 0, 0]`` puts all of the population in level 0 and none in
-      levels 1 and 2.
+      .. lang-only:: python
+
+         ``pulse.simulate(rabi, qubit, 0.16, initial_state=[1, 0, 0])`` starts
+         the qubit in level 0. The list holds one amplitude per level, so
+         ``[1, 0, 0]`` puts all of the population in level 0.
+
+      .. lang-only:: rust
+
+         ``initial_density`` specifies the starting density matrix in row
+         order. The example puts 97.9% of the population in level 0 and 2.1%
+         in level 1. To start in level 0, leave ``initial_density`` empty.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -690,10 +712,16 @@ evolves it on the CPU, with the qudit's relaxation and dephasing included.
          for level, population in enumerate(levels):
              print(f"level {level}: {population:.3f}")
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-neutral-atoms.rs
+         :region: simulate
 
       .. code-block:: text
          :class: output
+
+         level 0: 0.079
+         level 1: 0.921
+
+      .. rust-output::
 
          level 0: 0.079
          level 1: 0.921
@@ -880,13 +908,19 @@ evolution.
          print("shape:", outcomes.shape)
          print("fraction that read 1:", outcomes.mean())
 
-      .. rust-code:: pending
+      .. rust-code:: tutorials/first_pulse_program-transmons.rs
+         :region: shots
 
       .. code-block:: text
          :class: output
 
          shape: (1000, 1)
          fraction that read 1: 0.956
+
+      .. rust-output::
+
+         shape: (1000, 1)
+         fraction that read 1: 0.968
 
       ``records`` holds one row per shot and one column per readout, here
       the kernel's single readout.
@@ -997,9 +1031,9 @@ See what was compiled
 
 .. lang-only:: rust
 
-   Build a module from the kernel's packed words and its parameter metadata.
-   ``bind_values`` fills in the amplitude and ``schedule`` assigns start times
-   in cycles. The event table then shows when the drive and readout occur.
+   ``compile`` prepares the kernel. ``lower`` fills in the amplitude and
+   schedules the pulses. The event table shows when the drive and readout
+   occur in clock cycles.
 
 .. tab-set::
    :sync-group: target
@@ -1173,7 +1207,7 @@ The same program as MLIR
 
 .. lang-only:: rust
 
-   ``print(IrLevel::Pulse)`` returns the scheduled program in the Pulse
+   ``mlir(IrLevel::Pulse)`` returns the scheduled program in the Pulse
    dialect. The examples below abbreviate the module's attribute line and
    wrap long operation lines.
 
@@ -1235,31 +1269,35 @@ The same program as MLIR
          module @rabi attributes {...} {
            func.func @main()
                attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
-             %cst = arith.constant 1.600000e-01 : f64
-             %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+             %cst = arith.constant 0.000000e+00 : f64
+             %cst_0 = arith.constant 5.000000e-02 : f64
+             %c600_i64 = arith.constant 600 : i64
+             %cst_1 = arith.constant 1.600000e+01 : f64
+             %c64_i64 = arith.constant 64 : i64
+             %cst_2 = arith.constant 1.600000e-01 : f64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64}
+                 : !pulse.qudit
              %line, %tone = pulse.get_drive_line %0
                  {frequency_hz = 3884968867.2938495 : f64}
                  : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-             %line_0, %tone_1 = pulse.get_readout_line %0
+             %line_3, %tone_4 = pulse.get_readout_line %0
                  {frequency_hz = 6.769000e+09 : f64}
                  : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
-             %c64_i64 = arith.constant 64 : i64
-             %cst_2 = arith.constant 1.600000e+01 : f64
-             %1 = pulse.gaussian %c64_i64, %cst, %cst_2
-                 : i64, f64, f64 -> !pulse.waveform
+             %1 = pulse.gaussian %c64_i64, %cst_2, %cst_1
+                 : i64, f64, f64
+                 -> !pulse.waveform
              %updated_line, %updated_tone = pulse.drive %line, %1, %tone
                  <{duration_cycles = 64 : i64, start_cycles = 0 : i64}>
                  : !pulse.drive_line, !pulse.waveform, !pulse.tone
                  -> !pulse.drive_line, !pulse.tone
-             %2:2 = pulse.sync %updated_line, %line_0
+             %2:2 = pulse.sync %updated_line, %line_3
                  : !pulse.drive_line, !pulse.readout_line
                  -> !pulse.drive_line, !pulse.readout_line
-             %c600_i64 = arith.constant 600 : i64
-             %cst_3 = arith.constant 5.000000e-02 : f64
-             %cst_4 = arith.constant 0.000000e+00 : f64
-             %3 = pulse.square %c600_i64, %cst_3, %cst_4
-                 : i64, f64, f64 -> !pulse.waveform
-             %updated_line_5, %updated_tone_6, %result = pulse.readout %2#1, %3, %tone_1, iq
+             %3 = pulse.square %c600_i64, %cst_0, %cst
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line_5, %updated_tone_6, %result = pulse.readout %2#1, %3,
+                 %tone_4, iq
                  <{duration_cycles = 600 : i64, start_cycles = 64 : i64}>
                  : !pulse.readout_line, !pulse.waveform, !pulse.tone
                  -> !pulse.readout_line, !pulse.tone, !pulse.measurement
@@ -1283,7 +1321,7 @@ The same program as MLIR
 
       .. lang-only:: rust
 
-         ``bind_values`` fills in the amplitude. The drive line uses the
+         ``lower`` fills in the amplitude. The drive line uses the
          dressed transition frequency from the target.
 
    .. tab-item:: Cat Qubits
@@ -1340,31 +1378,34 @@ The same program as MLIR
          module @displace attributes {...} {
            func.func @main()
                attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
-             %cst = arith.constant 0.79577471545947675 : f64
-             %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+             %cst = arith.constant 5.000000e-02 : f64
+             %c200_i64 = arith.constant 200 : i64
+             %cst_0 = arith.constant 0.000000e+00 : f64
+             %c40_i64 = arith.constant 40 : i64
+             %cst_1 = arith.constant 0.79577471545947675 : f64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64}
+                 : !pulse.qudit
              %line, %tone = pulse.get_drive_line %0
                  {frequency_hz = 4.000000e+09 : f64}
                  : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-             %line_0, %tone_1 = pulse.get_readout_line %0
+             %line_2, %tone_3 = pulse.get_readout_line %0
                  {frequency_hz = 4.000000e+09 : f64}
                  : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
-             %c40_i64 = arith.constant 40 : i64
-             %cst_2 = arith.constant 0.000000e+00 : f64
-             %1 = pulse.square %c40_i64, %cst, %cst_2
-                 : i64, f64, f64 -> !pulse.waveform
+             %1 = pulse.square %c40_i64, %cst_1, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
              %updated_line, %updated_tone = pulse.drive %line, %1, %tone
                  <{duration_cycles = 40 : i64, start_cycles = 0 : i64}>
                  : !pulse.drive_line, !pulse.waveform, !pulse.tone
                  -> !pulse.drive_line, !pulse.tone
-             %2:2 = pulse.sync %updated_line, %line_0
+             %2:2 = pulse.sync %updated_line, %line_2
                  : !pulse.drive_line, !pulse.readout_line
                  -> !pulse.drive_line, !pulse.readout_line
-             %c200_i64 = arith.constant 200 : i64
-             %cst_3 = arith.constant 5.000000e-02 : f64
-             %cst_4 = arith.constant 0.000000e+00 : f64
-             %3 = pulse.square %c200_i64, %cst_3, %cst_4
-                 : i64, f64, f64 -> !pulse.waveform
-             %updated_line_5, %updated_tone_6, %result = pulse.readout %2#1, %3, %tone_1, iq
+             %3 = pulse.square %c200_i64, %cst, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line_4, %updated_tone_5, %result = pulse.readout %2#1, %3,
+                 %tone_3, iq
                  <{duration_cycles = 200 : i64, start_cycles = 40 : i64}>
                  : !pulse.readout_line, !pulse.waveform, !pulse.tone
                  -> !pulse.readout_line, !pulse.tone, !pulse.measurement
@@ -1435,31 +1476,34 @@ The same program as MLIR
          module @rabi attributes {...} {
            func.func @main()
                attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
-             %cst = arith.constant 1.000000e+00 : f64
-             %0 = pulse.qudit_alloc {qudit = 0 : i64} : !pulse.qudit
+             %cst = arith.constant 1.000000e-01 : f64
+             %c10000_i64 = arith.constant 10000 : i64
+             %cst_0 = arith.constant 0.000000e+00 : f64
+             %c250_i64 = arith.constant 250 : i64
+             %cst_1 = arith.constant 1.000000e+00 : f64
+             %0 = pulse.qudit_alloc {qudit = 0 : i64}
+                 : !pulse.qudit
              %line, %tone = pulse.get_drive_line %0
                  {frequency_hz = 0.000000e+00 : f64}
                  : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-             %line_0, %tone_1 = pulse.get_readout_line %0
+             %line_2, %tone_3 = pulse.get_readout_line %0
                  {frequency_hz = 0.000000e+00 : f64}
                  : (!pulse.qudit) -> (!pulse.readout_line, !pulse.tone)
-             %c250_i64 = arith.constant 250 : i64
-             %cst_2 = arith.constant 0.000000e+00 : f64
-             %1 = pulse.square %c250_i64, %cst, %cst_2
-                 : i64, f64, f64 -> !pulse.waveform
+             %1 = pulse.square %c250_i64, %cst_1, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
              %updated_line, %updated_tone = pulse.drive %line, %1, %tone
                  <{duration_cycles = 250 : i64, start_cycles = 0 : i64}>
                  : !pulse.drive_line, !pulse.waveform, !pulse.tone
                  -> !pulse.drive_line, !pulse.tone
-             %2:2 = pulse.sync %updated_line, %line_0
+             %2:2 = pulse.sync %updated_line, %line_2
                  : !pulse.drive_line, !pulse.readout_line
                  -> !pulse.drive_line, !pulse.readout_line
-             %c10000_i64 = arith.constant 10000 : i64
-             %cst_3 = arith.constant 1.000000e-01 : f64
-             %cst_4 = arith.constant 0.000000e+00 : f64
-             %3 = pulse.square %c10000_i64, %cst_3, %cst_4
-                 : i64, f64, f64 -> !pulse.waveform
-             %updated_line_5, %updated_tone_6, %result = pulse.readout %2#1, %3, %tone_1, iq
+             %3 = pulse.square %c10000_i64, %cst, %cst_0
+                 : i64, f64, f64
+                 -> !pulse.waveform
+             %updated_line_4, %updated_tone_5, %result = pulse.readout %2#1, %3,
+                 %tone_3, iq
                  <{duration_cycles = 10000 : i64, start_cycles = 250 : i64}>
                  : !pulse.readout_line, !pulse.waveform, !pulse.tone
                  -> !pulse.readout_line, !pulse.tone, !pulse.measurement

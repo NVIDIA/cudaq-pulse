@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+use std::f64::consts::TAU;
+
 use cudaq_pulse::{
-    BuildInputs, EventKind, IrLevel, KernelBuilder, Module, PackedParameter, Param,
-    ScheduleOptions, Target, units::NS, units::US,
+    Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, US, compile,
+    simulation::{CpuProgramOptions, SimOptions, simulate},
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -17,34 +19,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:kernel]
     docs_snippets::region("kernel"); // docs:hide
-    let mut kernel = KernelBuilder::for_target(&target);
-    let atom = kernel.qudit(0)?;
-    let mut drive_line = kernel.drive_line(&atom)?;
-    let mut readout_line = kernel.readout_line(&atom)?;
-    let amplitude = Param::<f64>::new(0, "amplitude");
-    let pulse = kernel.square(NS.checked_scale(250.0)?, &amplitude)?;
-    kernel.drive(&mut drive_line, pulse)?;
-    // Start the readout after the drive pulse ends.
-    kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
-    let envelope = kernel.square(US.checked_scale(10.0)?, 0.1)?;
-    kernel.readout(&mut readout_line, envelope)?;
+    let kernel = Kernel::new("rabi", &target, |kernel| {
+        let atom = kernel.qudit(0)?;
+        let mut drive_line = kernel.drive_line(&atom)?;
+        let mut readout_line = kernel.readout_line(&atom)?;
+        let amplitude = Param::<f64>::new(0, "amplitude");
+        let pulse = kernel.square(NS.checked_scale(250.0)?, &amplitude)?;
+        kernel.drive(&mut drive_line, pulse)?;
+        // Start the readout after the drive pulse ends.
+        kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
+        let envelope = kernel.square(US.checked_scale(10.0)?, 0.1)?;
+        kernel.readout(&mut readout_line, envelope)?;
+        Ok(())
+    })?;
     // [/docs:kernel]
 
     // [docs:schedule]
     docs_snippets::region("schedule"); // docs:hide
-    let parameters: Vec<_> = kernel
-        .parameters()
-        .map(|parameter| PackedParameter {
-            name: &parameter.name,
-            ty: parameter.dtype.name(),
-        })
-        .collect();
-    let mut inputs = BuildInputs::for_target(&target, kernel.qudit_count());
-    inputs.name = Some("rabi");
-    inputs.parameters = &parameters;
-    let module = Module::from_packed(kernel.words()?, &inputs)?;
-    let scheduled = module.bind_values(&[1.0])?;
-    scheduled.schedule(&ScheduleOptions::for_target(&target))?;
+    let compiled = compile(&kernel, &CompileOptions::default())?;
+    let scheduled = compiled.lower(&[Argument::Float(1.0)])?;
 
     println!("{:8} {:>6} {:>6}", "kind", "start", "length");
     let events = scheduled.events(10_000)?;
@@ -63,9 +56,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // [/docs:schedule]
 
+    // [docs:simulate]
+    docs_snippets::region("simulate"); // docs:hide
+    let model = CpuProgramOptions {
+        modes: &[0],
+        level_counts: &[2],
+        t1_ns: &[150_000.0],
+        t2_ns: &[4_000.0],
+        drive_scale_rad_per_ns: &[TAU * 2e-3],
+        ..CpuProgramOptions::default()
+    };
+    let options = SimOptions {
+        program: model,
+        ..SimOptions::default()
+    };
+    let result = simulate(&scheduled, &options)?;
+    for level in 0..result.density.dimension() {
+        println!(
+            "level {level}: {:.3}",
+            result.density.probability(level).unwrap()
+        );
+    }
+    // [/docs:simulate]
+
     // [docs:mlir]
     docs_snippets::region("mlir"); // docs:hide
-    print!("{}", scheduled.print(IrLevel::Pulse)?);
+    print!("{}", scheduled.mlir(IrLevel::Pulse)?);
     // [/docs:mlir]
     Ok(())
 }
