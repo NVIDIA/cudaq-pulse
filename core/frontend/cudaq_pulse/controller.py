@@ -2767,9 +2767,12 @@ class _Parts:
     def _checked(self, lowered: ScheduledKernel, system: Any, clocks: Any) -> list[str]:
         events = self.events
         lines, scanned = self.lines, self.scanned
-        if self.split:
-            # A walk of every loop whole, which the checks read in order.
-            lines, events, _, _, _ = _walk(lowered, slots=None)
+        leaves = lowered._module.leaves_loops()
+        if self.split or leaves:
+            # A walk of every loop whole, which the checks read in order;
+            # what follows a loop left at run time placed where the loop
+            # runs out, next to its last round (see _export).
+            lines, events, _, _, _ = _walk(lowered, not leaves, slots=None)
             scanned = None
         # The checks count each controller's events in its cycles, in place (a
         # controller on another clock, or timing in steps what is computed at
@@ -4955,9 +4958,13 @@ def _system_call_violations(lowered: ScheduledKernel) -> Sequence[str]:
         # Summarized while the system's controllers line up, loops of lines
         # of different periods too, then not, else every iteration.
         periods: list[tuple[int, int, int]] | None = []
+        # A check's walk places what follows a loop left at run time where
+        # the loop runs out (see _export).
+        values = not lowered._module.leaves_loops()
         while True:
             lines, events, _, off, problems = _walk(
                 lowered,
+                values,
                 own=_native_clock(clocks),
                 summary=None if repeats is None else (repeats, periods),
             )
