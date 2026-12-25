@@ -7,6 +7,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define CQP_API __attribute__((visibility("default")))
+#else
+#define CQP_API
+#endif
+
+#include "errors.h"
+
 typedef struct cqp_context_s *cqp_context;
 typedef struct cqp_module_s *cqp_module;
 
@@ -40,8 +48,6 @@ typedef enum {
   CQP_ERR_INTERNAL,
   CQP_ERR_ABI
 } cqp_status;
-
-typedef enum { CQP_CODE_NONE = 0 } cqp_error_code;
 
 typedef struct {
   size_t size;

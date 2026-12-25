@@ -1,0 +1,352 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#include "cudaq-pulse-c/load.h"
+
+#include "CalibrationDefinitionsCore.h"
+#include "Contexts.h"
+#include "Handle.h"
+#include "Loader.h"
+#include "Module.h"
+#include "Status.h"
+
+#include <array>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace cudaq_pulse;
+
+namespace {
+
+template <typename T>
+std::span<const T> input(const T *data, size_t count, const char *name) {
+  if (!count)
+    return {};
+  if (!data)
+    throw std::invalid_argument(std::string("load: ") + name +
+                                " must be provided");
+  if (count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(T))
+    throw std::invalid_argument(std::string("load: ") + name + " is too large");
+  return {data, count};
+}
+
+std::string text(const char *data, size_t size, const char *name) {
+  const auto bytes = input(data, size, name);
+  if (bytes.empty())
+    return {};
+  if (bytes.size() > std::string{}.max_size())
+    throw std::invalid_argument(std::string("load: ") + name + " is too large");
+  return {bytes.data(), bytes.size()};
+}
+
+std::string text(cqp_load_text value, const char *name) {
+  return text(value.data, value.size, name);
+}
+
+template <typename T>
+void validateOptions(const T &options, const char *name) {
+  if (options.size < sizeof(T))
+    throw capi::AbiError(std::string(name) + " is too small");
+  if (options.version != CQP_LOAD_OPTIONS_VERSION)
+    throw capi::AbiError(std::string(name) + " has an unsupported version");
+}
+
+struct Reading {
+  std::string entry;
+  DefinitionTexts definitions;
+  std::vector<std::pair<bool, bool>> lines;
+};
+
+Reading readingOptions(const cqp_read_options *options) {
+  Reading result;
+  if (!options)
+    return result;
+  validateOptions(*options, "cqp_read_options");
+  result.entry = text(options->entry, "entry");
+  for (const auto &definition :
+       input(options->definitions, options->definition_count, "definitions"))
+    if (!result.definitions
+             .emplace(text(definition.name, "definition name"),
+                      text(definition.module, "definition module"))
+             .second)
+      throw std::invalid_argument("load: duplicate definition name");
+  for (const auto &[drive, readout] :
+       input(options->lines, options->line_count, "qudit lines")) {
+    if (drive > 1 || readout > 1)
+      throw std::invalid_argument("load: qudit line flags must be 0 or 1");
+    result.lines.emplace_back(drive != 0, readout != 0);
+  }
+  return result;
+}
+
+struct ForeignModule {
+  std::shared_ptr<mlir::MLIRContext> context;
+  mlir::OwningOpRef<mlir::ModuleOp> module;
+};
+
+ForeignModule readIn(std::shared_ptr<mlir::MLIRContext> context,
+                     const std::string &data, bool verify) {
+  auto parse = [&] {
+    auto program = loader::read(context.get(), data, verify);
+    return ForeignModule{context, std::move(program)};
+  };
+  try {
+    return parse();
+  } catch (const NeedsSimulationDialect &) {
+    context = SimulationContextPool::acquire(0);
+  } catch (const NeedsRegisteredApart &) {
+    context = SharedContextPool::acquireForLoad(true);
+  }
+  try {
+    return parse();
+  } catch (const NeedsSimulationDialect &) {
+    context = SimulationContextPool::acquire(0);
+  }
+  return parse();
+}
+
+ForeignModule readForeign(const std::string &data, const Reading &options) {
+  const bool resolve = !options.definitions.empty();
+  const bool coupled = data.find("coupling_line") != std::string::npos ||
+                       data.find("move_line") != std::string::npos;
+  auto load = [&](bool requireCoupled) {
+    auto program = readIn(SharedContextPool::acquireForLoad(requireCoupled),
+                          data, !resolve);
+    if (resolve && !resolveDefinitionsIn(*program.module, options.definitions,
+                                         options.entry, options.lines))
+      loader::verify(*program.module);
+    return program;
+  };
+  try {
+    return load(coupled);
+  } catch (const NeedsRegisteredApart &) {
+    // A resolved definition can require dialects absent from the source.
+    return load(true);
+  }
+}
+
+loader::GivenValue argument(const cqp_load_value &value) {
+  loader::GivenValue result;
+  switch (value.kind) {
+  case CQP_LOAD_FLOAT:
+    result.number = value.floating;
+    break;
+  case CQP_LOAD_INTEGER:
+    result.integer = true;
+    result.whole = value.integer;
+    result.number = static_cast<double>(value.integer);
+    break;
+  case CQP_LOAD_WAVEFORM: {
+    result.listed = true;
+    const auto samples =
+        input(value.samples.data, value.samples.size, "samples");
+    if (!samples.empty())
+      result.samples.assign(samples.begin(), samples.end());
+    break;
+  }
+  default:
+    throw std::invalid_argument("load: unknown value kind");
+  }
+  return result;
+}
+
+loader::LoadFunctionInputs functionOptions(const cqp_load_options &options) {
+  validateOptions(options, "cqp_load_options");
+  if (options.flags & ~CQP_LOAD_COPY_CALLED_FUNCTIONS)
+    throw std::invalid_argument("load: unknown load flags");
+  loader::LoadFunctionInputs result;
+  result.entry = text(options.entry, "entry");
+  result.schedule = text(options.schedule, "schedule");
+  result.clockGHz = options.clock_ghz;
+  result.qudits = options.qudit_count;
+  result.copyCalledFunctions =
+      (options.flags & CQP_LOAD_COPY_CALLED_FUNCTIONS) != 0;
+  for (const auto &value : input(options.values, options.value_count, "values"))
+    if (!result.values.emplace(text(value.name, "value name"), argument(value))
+             .second)
+      throw std::invalid_argument("load: duplicate value name");
+  for (const auto &latency :
+       input(options.latencies, options.latency_count, "latencies"))
+    if (!result.latencies
+             .emplace(text(latency.name, "latency name"),
+                      std::array{latency.minimum_ns, latency.nominal_ns,
+                                 latency.maximum_ns})
+             .second)
+      throw std::invalid_argument("load: duplicate latency name");
+  for (const auto &key : input(options.dispatch_keys,
+                               options.dispatch_key_count, "dispatch keys"))
+    if (!result.dispatchKeys
+             .emplace(text(key.name, "dispatch key name"), key.key)
+             .second)
+      throw std::invalid_argument("load: duplicate dispatch key name");
+  for (const auto &[written, device] :
+       input(options.link_ids, options.link_id_count, "link ids"))
+    if (!result.linkIds.emplace(written, device).second)
+      throw std::invalid_argument("load: duplicate written link id");
+  return result;
+}
+
+cqp_module_s &getSource(cqp_module source) {
+  if (!source)
+    throw std::invalid_argument("load: the source module must be provided");
+  return *source;
+}
+
+std::unique_ptr<cqp_module_s> moduleHandle(ForeignModule held,
+                                           size_t readBytes) {
+  DecodedModule decoded;
+  decoded.module = std::move(held.module);
+  // The loader can retain classical expressions and loops from the input.
+  decoded.runTime = true;
+  decoded.loops = true;
+  auto result =
+      std::make_unique<cqp_module_s>(held.context, std::move(decoded));
+  result->readBytes = readBytes;
+  return result;
+}
+
+std::unique_ptr<char[]> ownedBytes(const std::string &bytes) {
+  if (bytes.empty())
+    return {};
+  auto owner = std::make_unique<char[]>(bytes.size());
+  std::memcpy(owner.get(), bytes.data(), bytes.size());
+  return owner;
+}
+
+template <typename Table>
+void prepareNames(Table *out) {
+  if (!out)
+    throw std::invalid_argument("load: out must be provided");
+  const size_t size = out->size;
+  if (size < sizeof(*out))
+    throw capi::AbiError("load: name result table is too small");
+  *out = {};
+  out->size = size;
+}
+
+template <typename Table, typename Source, typename Name, typename Entry>
+void packNames(Table &out, const Source &source, Name name, Entry entry) {
+  if (source.empty())
+    return;
+  using Row = decltype(entry(*source.begin(), cqp_load_text{}));
+  if (source.size() > SIZE_MAX / sizeof(Row))
+    throw std::length_error("load: name result table is too large");
+  const size_t recordBytes = source.size() * sizeof(Row);
+  size_t totalBytes = recordBytes;
+  for (const auto &item : source) {
+    const size_t length = name(item).size();
+    if (length >= SIZE_MAX - totalBytes)
+      throw std::length_error("load: name result table is too large");
+    totalBytes += length + 1;
+  }
+  auto storage = std::make_unique<char[]>(totalBytes);
+  char *nextName = storage.get() + recordBytes;
+  char *nextEntry = storage.get();
+  for (const auto &item : source) {
+    const std::string &spelling = name(item);
+    std::memcpy(nextName, spelling.c_str(), spelling.size() + 1);
+    const Row row = entry(item, {nextName, spelling.size()});
+    std::memcpy(nextEntry, &row, sizeof(row));
+    nextEntry += sizeof(row);
+    nextName += spelling.size() + 1;
+  }
+  out.names = reinterpret_cast<const Row *>(storage.get());
+  out.count = source.size();
+  out.storage = {storage.release(), totalBytes};
+}
+
+} // namespace
+
+cqp_status cqp_module_read(const void *data, size_t byte_count,
+                           const cqp_read_options *options, cqp_module *out) {
+  return capi::protect([&] {
+    if (!out)
+      throw std::invalid_argument("load: out must be provided");
+    *out = nullptr;
+    auto dataBytes =
+        text(static_cast<const char *>(data), byte_count, "module");
+    auto reading = readingOptions(options);
+    registerContextForkHandlers();
+    auto held = moduleHandle(readForeign(dataBytes, reading), byte_count);
+    *out = held.release();
+  });
+}
+
+cqp_status cqp_module_load_function(cqp_module source,
+                                    const cqp_load_options *options,
+                                    cqp_module *out, cqp_buffer *bytecode) {
+  return capi::protect([&] {
+    if (out)
+      *out = nullptr;
+    if (bytecode)
+      *bytecode = {};
+    if (!out && !bytecode)
+      throw std::invalid_argument(
+          "load: a module or bytecode output is required");
+    if (!options)
+      throw std::invalid_argument("load: function options must be provided");
+    auto request = functionOptions(*options);
+    auto &handle = getSource(source);
+    auto held = [&] {
+      std::lock_guard guard(handle.mutex);
+      return ForeignModule{handle.context, mlir::OwningOpRef<mlir::ModuleOp>(
+                                               handle.decoded.module->clone())};
+    }();
+    SharedContextPool::charge(held.context.get(),
+                              static_cast<int64_t>(handle.readBytes / 8));
+    held.module = loader::function(std::move(held.module), request);
+
+    std::string bytes;
+    if (bytecode) {
+      const bool coupled = pulse::holdsCouplingLines(*held.context) ||
+                           held.context->getLoadedDialect("complex") != nullptr;
+      bytes = writeModuleBytecode(
+          *held.module, coupled ? kCoupledBytecodeProducer : kBytecodeProducer);
+    }
+    auto owned = ownedBytes(bytes);
+    auto loaded =
+        out ? moduleHandle(std::move(held), handle.readBytes) : nullptr;
+    if (out)
+      *out = loaded.release();
+    if (bytecode)
+      *bytecode = {owned.release(), bytes.size()};
+  });
+}
+
+cqp_status cqp_module_held_calls(cqp_module source, cqp_held_call_table *out) {
+  return capi::protect([&] {
+    prepareNames(out);
+    auto &handle = getSource(source);
+    auto names = [&] {
+      std::lock_guard guard(handle.mutex);
+      return loader::heldCalls(*handle.decoded.module);
+    }();
+    packNames(
+        *out, names,
+        [](const std::string &name) -> const std::string & { return name; },
+        [](const std::string &, cqp_load_text text) { return text; });
+  });
+}
+
+cqp_status cqp_module_link_names(cqp_module source, cqp_link_name_table *out) {
+  return capi::protect([&] {
+    prepareNames(out);
+    auto &handle = getSource(source);
+    auto names = [&] {
+      std::lock_guard guard(handle.mutex);
+      return loader::linkNameData(*handle.decoded.module);
+    }();
+    packNames(
+        *out, names,
+        [](const auto &item) -> const std::string & { return item.second; },
+        [](const auto &item, cqp_load_text text) {
+          return cqp_loaded_link_name{item.first, text};
+        });
+  });
+}

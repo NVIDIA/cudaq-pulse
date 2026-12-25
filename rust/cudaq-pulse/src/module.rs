@@ -1,0 +1,370 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::{
+    ffi::{CStr, CString, c_char},
+    fmt, mem, ptr, slice, str,
+};
+
+use cudaq_pulse_sys as sys;
+
+use crate::{Error, Target, check_abi};
+
+/// Owned diagnostic from a failing native call.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeError {
+    /// Status from the native function that failed.
+    pub status: sys::cqp_status,
+    /// Structured native code, or zero when the library supplies none.
+    pub code: sys::cqp_error_code,
+    /// Zero-based word offset in the packed stream, if the error names one.
+    pub packed_word: Option<u64>,
+    /// The diagnostic copied from the C API's per-thread record.
+    pub message: Option<String>,
+}
+
+impl fmt::Display for NativeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "CUDA-Q Pulse failed with native status {}", self.status)?;
+        if let Some(word) = self.packed_word {
+            write!(f, " at packed word {word}")?;
+        }
+        if let Some(message) = &self.message {
+            write!(f, " ({message})")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for NativeError {}
+
+fn check_status(status: sys::cqp_status) -> Result<(), Error> {
+    if status == sys::CQP_OK {
+        return Ok(());
+    }
+
+    let fallback = NativeError {
+        status,
+        code: sys::CQP_CODE_NONE,
+        packed_word: None,
+        message: None,
+    };
+    // SAFETY: Every handle was created after checking the ABI. The C API
+    // provides a readable size prefix, then the rest of the record when it
+    // is at least this ABI's size. The record and the NUL-terminated message
+    // stay valid on this thread until another C API operation. Copy both
+    // without making such a call, before a buffer or handle can be dropped.
+    let error = unsafe {
+        let record = sys::cqp_last_error();
+        if record.is_null()
+            || ptr::addr_of!((*record).size).read() < mem::size_of::<sys::cqp_error>()
+        {
+            fallback
+        } else {
+            let record = record.read();
+            if record.status == status {
+                NativeError {
+                    status,
+                    code: record.code,
+                    packed_word: u64::try_from(record.packed_word).ok(),
+                    message: (!record.message.is_null()).then(|| {
+                        CStr::from_ptr(record.message)
+                            .to_string_lossy()
+                            .into_owned()
+                    }),
+                }
+            } else {
+                fallback
+            }
+        }
+    };
+    Err(Error::Native(error))
+}
+
+fn c_string(text: &str, argument: &'static str) -> Result<CString, Error> {
+    CString::new(text).map_err(|error| Error::InteriorNul {
+        argument,
+        position: error.nul_position(),
+    })
+}
+
+fn string_pointers(strings: &[CString]) -> Vec<*const c_char> {
+    strings.iter().map(|string| string.as_ptr()).collect()
+}
+
+/// One argument of a packed program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PackedParameter<'a> {
+    pub name: &'a str,
+    /// The native type spelling, such as `f64` or `i64`.
+    pub ty: &'a str,
+}
+
+/// Inputs carried alongside the packed stream.
+#[derive(Clone, Copy, Debug)]
+pub struct BuildInputs<'a> {
+    pub schema_major: u32,
+    pub schema_minor: u32,
+    pub clock_ghz: f64,
+    pub qudit_count: i64,
+    /// Qudit transition frequencies in Hz, indexed by physical carrier ID.
+    pub qudit_frequencies_hz: &'a [f64],
+    /// Optional readout frequencies in Hz, indexed by physical carrier ID.
+    pub readout_frequencies_hz: Option<&'a [f64]>,
+    pub parameters: &'a [PackedParameter<'a>],
+    /// An absent name uses the native default `main`.
+    pub name: Option<&'a str>,
+    pub slot_count: i64,
+    pub allow_definition_calls: bool,
+    pub lost_lines: &'a [i64],
+}
+
+impl<'a> BuildInputs<'a> {
+    /// Use the current packed schema and an explicit clock and frequency table.
+    pub fn new(clock_ghz: f64, qudit_count: i64, qudit_frequencies_hz: &'a [f64]) -> Self {
+        Self {
+            schema_major: sys::packed_schema::SCHEMA_MAJOR,
+            schema_minor: sys::packed_schema::SCHEMA_MINOR,
+            clock_ghz,
+            qudit_count,
+            qudit_frequencies_hz,
+            readout_frequencies_hz: None,
+            parameters: &[],
+            name: None,
+            slot_count: 0,
+            allow_definition_calls: false,
+            lost_lines: &[],
+        }
+    }
+
+    /// Borrow the target's clock and resolved native frequency tables.
+    /// `qudit_count` is the span of carrier IDs required by the program.
+    pub fn for_target(target: &'a Target, qudit_count: i64) -> Self {
+        Self {
+            readout_frequencies_hz: Some(target.readout_frequencies_hz()),
+            ..Self::new(
+                target.clock_ghz(),
+                qudit_count,
+                target.qudit_frequencies_hz(),
+            )
+        }
+    }
+}
+
+/// A lease on the native compiler's context pool.
+#[derive(Debug)]
+pub struct Context {
+    raw: ptr::NonNull<sys::cqp_context_s>,
+}
+
+// SAFETY: The C API permits moving handles between threads. Rust ownership
+// transfers the responsibility for releasing this lease exactly once.
+unsafe impl Send for Context {}
+// SAFETY: The C API serializes concurrent calls using the same context.
+// Releasing it requires ownership after all shared borrows have ended.
+unsafe impl Sync for Context {}
+
+impl Context {
+    /// Verify the linked C ABI and acquire a context lease.
+    pub fn acquire() -> Result<Self, Error> {
+        check_abi()?;
+        let mut raw = ptr::null_mut();
+        // SAFETY: The ABI was checked and `raw` is a writable handle slot.
+        let status = unsafe { sys::cqp_context_acquire(&mut raw) };
+        check_status(status)?;
+        let raw = ptr::NonNull::new(raw).ok_or(Error::InvalidNativeOutput {
+            operation: "acquire context",
+            reason: "missing context handle",
+        })?;
+        Ok(Self { raw })
+    }
+
+    /// Decode a packed program. The returned module retains its native context.
+    pub fn build(&self, words: &[i64], inputs: &BuildInputs<'_>) -> Result<Module, Error> {
+        let name = inputs.name.map(|name| c_string(name, "name")).transpose()?;
+        let mut param_names = Vec::with_capacity(inputs.parameters.len());
+        let mut param_types = Vec::with_capacity(inputs.parameters.len());
+        for parameter in inputs.parameters {
+            param_names.push(c_string(parameter.name, "parameter name")?);
+            param_types.push(c_string(parameter.ty, "parameter type")?);
+        }
+        let param_name_ptrs = string_pointers(&param_names);
+        let param_type_ptrs = string_pointers(&param_types);
+        let (readout_freqs, readout_freq_count) = inputs
+            .readout_frequencies_hz
+            .map_or((ptr::null(), 0), |frequency| {
+                (frequency.as_ptr(), frequency.len())
+            });
+        let raw_inputs = sys::cqp_build_inputs {
+            size: mem::size_of::<sys::cqp_build_inputs>(),
+            schema_major: inputs.schema_major,
+            schema_minor: inputs.schema_minor,
+            clock_ghz: inputs.clock_ghz,
+            qudit_count: inputs.qudit_count,
+            qubit_freqs: inputs.qudit_frequencies_hz.as_ptr(),
+            qubit_freq_count: inputs.qudit_frequencies_hz.len(),
+            readout_freqs,
+            readout_freq_count,
+            param_names: param_name_ptrs.as_ptr(),
+            param_types: param_type_ptrs.as_ptr(),
+            param_count: inputs.parameters.len(),
+            name: name.as_ref().map_or(ptr::null(), |name| name.as_ptr()),
+            slot_count: inputs.slot_count,
+            flags: if inputs.allow_definition_calls {
+                sys::CQP_BUILD_DEFINITION_CALLS
+            } else {
+                0
+            },
+            lost_lines: inputs.lost_lines.as_ptr(),
+            lost_line_count: inputs.lost_lines.len(),
+        };
+
+        let mut raw = ptr::null_mut();
+        // SAFETY: The context handle is live. The words, inputs, C strings
+        // and pointer arrays cover the supplied lengths and outlive this call.
+        // The C API borrows them only until it returns and writes one handle.
+        let status = unsafe {
+            sys::cqp_module_build_packed(
+                self.raw.as_ptr(),
+                words.as_ptr(),
+                words.len(),
+                &raw_inputs,
+                &mut raw,
+            )
+        };
+        check_status(status)?;
+        let raw = ptr::NonNull::new(raw).ok_or(Error::InvalidNativeOutput {
+            operation: "build packed module",
+            reason: "missing module handle",
+        })?;
+        Ok(Module { raw })
+    }
+}
+
+impl Drop for Context {
+    fn drop(&mut self) {
+        // SAFETY: This guard alone owns this context lease, and no borrows can
+        // use it during Drop. Modules retain their own context independently.
+        unsafe { sys::cqp_context_release(self.raw.as_ptr()) };
+    }
+}
+
+/// The requested compiler IR level.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IrLevel {
+    Pulse,
+    Qop,
+    Cudm,
+    Llvm,
+}
+
+impl IrLevel {
+    fn as_raw(self) -> sys::cqp_ir_level {
+        match self {
+            Self::Pulse => sys::CQP_IR_PULSE,
+            Self::Qop => sys::CQP_IR_QOP,
+            Self::Cudm => sys::CQP_IR_CUDM,
+            Self::Llvm => sys::CQP_IR_LLVM,
+        }
+    }
+}
+
+/// An owned native pulse module.
+#[derive(Debug)]
+pub struct Module {
+    raw: ptr::NonNull<sys::cqp_module_s>,
+}
+
+// SAFETY: The C API permits moving a module between threads. Rust ownership
+// transfers responsibility for freeing the handle exactly once.
+unsafe impl Send for Module {}
+// SAFETY: The C API serializes accesses to an individual module. Freeing it
+// requires exclusive ownership after every borrowed call has completed.
+unsafe impl Sync for Module {}
+
+impl Module {
+    /// Acquire a context and build a module from the supplied packed words.
+    pub fn from_packed(words: &[i64], inputs: &BuildInputs<'_>) -> Result<Self, Error> {
+        Context::acquire()?.build(words, inputs)
+    }
+
+    /// Merge a textual MLIR dictionary attribute into this module.
+    pub fn set_attributes(&self, attributes: &str) -> Result<(), Error> {
+        let attributes = c_string(attributes, "attributes")?;
+        // SAFETY: The module is live and the C string remains valid for the call.
+        let status =
+            unsafe { sys::cqp_module_set_attributes(self.raw.as_ptr(), attributes.as_ptr()) };
+        check_status(status)
+    }
+
+    /// Run the named native passes in order.
+    pub fn run_passes(&self, passes: &[&str]) -> Result<(), Error> {
+        let passes = passes
+            .iter()
+            .map(|pass| c_string(pass, "pass name"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let pointers = string_pointers(&passes);
+        // SAFETY: The module and every string in the pointer array are live
+        // until the call returns, and `len` bounds the whole pointer array.
+        let status = unsafe {
+            sys::cqp_module_run_passes(self.raw.as_ptr(), pointers.as_ptr(), pointers.len())
+        };
+        check_status(status)
+    }
+
+    /// Copy MLIR text at the requested level into an owned Rust string.
+    pub fn print(&self, level: IrLevel) -> Result<String, Error> {
+        let mut out = Buffer(sys::cqp_buffer {
+            data: ptr::null(),
+            size: 0,
+        });
+        // SAFETY: The module is live and the output points to a writable buffer
+        // record. A successful call gives ownership of the allocation to `out`.
+        let status =
+            unsafe { sys::cqp_module_print(self.raw.as_ptr(), level.as_raw(), &mut out.0) };
+        check_status(status)?;
+        str::from_utf8(out.bytes()?)
+            .map(str::to_owned)
+            .map_err(|_| Error::InvalidNativeOutput {
+                operation: "print module",
+                reason: "MLIR text is not UTF-8",
+            })
+    }
+}
+
+impl Drop for Module {
+    fn drop(&mut self) {
+        // SAFETY: This guard alone owns the module, and no borrows exist in Drop.
+        unsafe { sys::cqp_module_free(self.raw.as_ptr()) };
+    }
+}
+
+struct Buffer(sys::cqp_buffer);
+
+impl Buffer {
+    fn bytes(&self) -> Result<&[u8], Error> {
+        if self.0.size == 0 {
+            return Ok(&[]);
+        }
+        if self.0.data.is_null() || self.0.size > isize::MAX as usize {
+            return Err(Error::InvalidNativeOutput {
+                operation: "print module",
+                reason: "invalid native buffer extent",
+            });
+        }
+        // SAFETY: On success the C API gives an initialized byte buffer of
+        // this size. Its allocation stays owned by `self` for the slice's
+        // lifetime. A u8 slice needs no alignment beyond the byte pointer.
+        Ok(unsafe { slice::from_raw_parts(self.0.data.cast::<u8>(), self.0.size) })
+    }
+}
+
+impl Drop for Buffer {
+    fn drop(&mut self) {
+        if !self.0.data.is_null() {
+            // SAFETY: The allocation came from the C API, has not been freed,
+            // and no slice borrows survive this guard's Drop.
+            unsafe { sys::cqp_buffer_free(self.0) };
+        }
+    }
+}

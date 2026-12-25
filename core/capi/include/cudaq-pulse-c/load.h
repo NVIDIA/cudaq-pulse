@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+#ifndef CUDAQ_PULSE_C_LOAD_H
+#define CUDAQ_PULSE_C_LOAD_H
+
+#include "types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define CQP_LOAD_OPTIONS_VERSION UINT32_C(1)
+#define CQP_LOAD_COPY_CALLED_FUNCTIONS UINT32_C(1)
+
+typedef struct {
+  const char *data;
+  size_t size;
+} cqp_load_text;
+
+typedef struct {
+  cqp_load_text name;
+  cqp_load_text module;
+} cqp_load_definition;
+
+typedef struct {
+  uint8_t drive;
+  uint8_t readout;
+} cqp_load_qudit_lines;
+
+typedef struct {
+  size_t size;
+  uint32_t version;
+  cqp_load_text entry;
+  const cqp_load_definition *definitions;
+  size_t definition_count;
+  const cqp_load_qudit_lines *lines;
+  size_t line_count;
+} cqp_read_options;
+
+#define CQP_LOAD_FLOAT UINT32_C(0)
+#define CQP_LOAD_INTEGER UINT32_C(1)
+#define CQP_LOAD_WAVEFORM UINT32_C(2)
+
+typedef struct {
+  cqp_load_text name;
+  uint32_t kind;
+  double floating;
+  int64_t integer;
+  cqp_span_f64 samples;
+} cqp_load_value;
+
+typedef struct {
+  cqp_load_text name;
+  double minimum_ns;
+  double nominal_ns;
+  double maximum_ns;
+} cqp_load_latency;
+
+typedef struct {
+  cqp_load_text name;
+  int64_t key;
+} cqp_load_dispatch_key;
+
+typedef struct {
+  int64_t written_id;
+  int64_t device_id;
+} cqp_load_link_id;
+
+typedef struct {
+  size_t size;
+  uint32_t version;
+  uint32_t flags;
+  cqp_load_text entry;
+  double clock_ghz;
+  int64_t qudit_count;
+  /* Omit for an entry already timed. */
+  cqp_load_text schedule;
+  const cqp_load_value *values;
+  size_t value_count;
+  const cqp_load_latency *latencies;
+  size_t latency_count;
+  const cqp_load_dispatch_key *dispatch_keys;
+  size_t dispatch_key_count;
+  const cqp_load_link_id *link_ids;
+  size_t link_id_count;
+} cqp_load_options;
+
+typedef struct {
+  size_t size;
+  const cqp_load_text *names;
+  size_t count;
+  cqp_buffer storage;
+} cqp_held_call_table;
+
+typedef struct {
+  int64_t id;
+  cqp_load_text name;
+} cqp_loaded_link_name;
+
+typedef struct {
+  size_t size;
+  const cqp_loaded_link_name *names;
+  size_t count;
+  cqp_buffer storage;
+} cqp_link_name_table;
+
+/* Read verified MLIR assembly or bytecode of exactly byte_count bytes.
+ * The library acquires a loader context and the returned handle owns it.
+ * Options may be NULL. Set size and version on any input options. */
+CQP_API cqp_status cqp_module_read(const void *data, size_t byte_count,
+                                   const cqp_read_options *options,
+                                   cqp_module *out);
+
+/* Select an entry and apply the loader's values and link overrides on a
+ * copy of source. Request a new module, bytecode, or both. Release outputs
+ * with cqp_module_free and cqp_buffer_free, respectively. */
+CQP_API cqp_status cqp_module_load_function(cqp_module source,
+                                            const cqp_load_options *options,
+                                            cqp_module *out,
+                                            cqp_buffer *bytecode);
+
+/* Initialize out->size. The distinct call names are in first occurrence
+ * order. Release the storage with cqp_buffer_free. */
+CQP_API cqp_status cqp_module_held_calls(cqp_module source,
+                                         cqp_held_call_table *out);
+
+/* Initialize out->size. Link names are sorted by id and point into storage.
+ * Release the storage with cqp_buffer_free. */
+CQP_API cqp_status cqp_module_link_names(cqp_module source,
+                                         cqp_link_name_table *out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CUDAQ_PULSE_C_LOAD_H */

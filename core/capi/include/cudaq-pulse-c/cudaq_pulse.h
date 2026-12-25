@@ -7,13 +7,7 @@
 #include "types.h"
 
 #define CQP_ABI_MAJOR 0
-#define CQP_ABI_MINOR 0
-
-#if defined(__GNUC__) || defined(__clang__)
-#define CQP_API __attribute__((visibility("default")))
-#else
-#define CQP_API
-#endif
+#define CQP_ABI_MINOR 1
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,5 +29,12 @@ CQP_API const cqp_error *cqp_last_error(void);
 #ifdef __cplusplus
 }
 #endif
+
+#include "classical.h"
+#include "limits.h"
+#include "load.h"
+#include "module.h"
+#include "schema.h"
+#include "walk.h"
 
 #endif /* CUDAQ_PULSE_C_CUDAQ_PULSE_H */

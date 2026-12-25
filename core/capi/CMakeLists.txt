@@ -1,7 +1,17 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-add_library(cudaq_pulse_c SHARED lib/Version.cpp "${CUDAQ_PULSE_BUILD_STAMP}")
+add_library(cudaq_pulse_c SHARED
+  lib/Classical.cpp
+  lib/Errors.cpp
+  lib/Limits.cpp
+  lib/Load.cpp
+  lib/Module.cpp
+  lib/Status.cpp
+  lib/Version.cpp
+  lib/Walk.cpp
+  "${CUDAQ_PULSE_BUILD_STAMP}")
+target_link_libraries(cudaq_pulse_c PRIVATE CudaqPulseCore)
 add_dependencies(cudaq_pulse_c CudaqPulseBuildStamp)
 target_include_directories(cudaq_pulse_c PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
