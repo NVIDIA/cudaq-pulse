@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -83,7 +85,7 @@ pub struct CallRecord {
 }
 
 /// A completed simulation path.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 #[doc = include_str!("../python_links/simulation/Branch.md")]
 pub struct Branch {
     /// One level per result measurement. A skipped readout is `-1`.
@@ -94,6 +96,27 @@ pub struct Branch {
     pub calls: Vec<CallRecord>,
     /// The operator values evaluated on this path, by expectation number.
     pub values: BTreeMap<i64, Complex64>,
+    state: Arc<DensityResult>,
+}
+
+impl fmt::Debug for Branch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Branch")
+            .field("levels", &self.levels)
+            .field("probability", &self.probability)
+            .field("calls", &self.calls)
+            .field("values", &self.values)
+            .finish()
+    }
+}
+
+impl PartialEq for Branch {
+    fn eq(&self, other: &Self) -> bool {
+        self.levels == other.levels
+            && self.probability == other.probability
+            && self.calls == other.calls
+            && self.values == other.values
+    }
 }
 
 /// The density matrix, branches, and optional shot records of an evolution.
@@ -114,9 +137,87 @@ pub struct SimulationResult {
     pub records: Option<Vec<Vec<i64>>>,
     /// Start and end of evolution in nanoseconds.
     pub times_ns: [f64; 2],
+    /// Cumulative probability of the branches retained by postselection.
+    pub acceptance: f64,
 }
 
 impl SimulationResult {
+    /// Keep the branches accepted by a predicate, normalizing their probabilities
+    /// and final density. The resulting acceptance is relative to the original
+    /// ensemble, and each kept measurement record retains its original columns.
+    ///
+    /// This returns an error if the selected branches have no probability.
+    /// Records are omitted when their levels cannot identify which branches were kept.
+    pub fn postselect(&self, keep: impl FnMut(&Branch) -> bool) -> Result<Self, Error> {
+        let kept = self.branches.iter().map(keep).collect::<Vec<_>>();
+        let selected = self
+            .branches
+            .iter()
+            .zip(&kept)
+            .filter_map(|(branch, &keep)| keep.then_some(branch));
+        let accepted: f64 = selected.clone().map(|branch| branch.probability).sum();
+        if !accepted.is_finite() || accepted <= 0.0 {
+            return Err(invalid(
+                "postselection keeps no positive branch probability",
+            ));
+        }
+
+        let dimension = self.density.dimension;
+        let mut density = vec![Complex64::default(); self.density.density.len()];
+        let mut branches = Vec::new();
+        for branch in selected {
+            let mut branch = branch.clone();
+            branch.probability /= accepted;
+            if branch.probability > 0.0 {
+                if branch.state.dimension != dimension {
+                    return Err(invalid(
+                        "postselection branch has a different register dimension",
+                    ));
+                }
+                let trace: f64 = branch
+                    .state
+                    .density
+                    .iter()
+                    .step_by(dimension + 1)
+                    .map(|entry| entry.real)
+                    .sum();
+                if !trace.is_finite() || trace <= 0.0 {
+                    return Err(invalid(
+                        "postselection branch has no positive density trace",
+                    ));
+                }
+                add_density(&mut density, &branch.state, branch.probability / trace);
+            }
+            branches.push(branch);
+        }
+
+        let records = self.records.as_ref().and_then(|records| {
+            let levels: BTreeSet<_> = branches.iter().map(|b| b.levels.as_slice()).collect();
+            let ambiguous = self
+                .branches
+                .iter()
+                .zip(&kept)
+                .any(|(branch, &keep)| !keep && levels.contains(branch.levels.as_slice()));
+            (!ambiguous).then(|| {
+                records
+                    .iter()
+                    .filter(|row| levels.contains(row.as_slice()))
+                    .cloned()
+                    .collect()
+            })
+        });
+        Ok(Self {
+            density: DensityResult { dimension, density },
+            dims: self.dims.clone(),
+            qudits: self.qudits.clone(),
+            measurements: self.measurements.clone(),
+            branches,
+            records,
+            times_ns: self.times_ns,
+            acceptance: self.acceptance * accepted,
+        })
+    }
+
     /// Shot outcomes before the ideal readout reports them.
     pub fn true_records(&self) -> Option<&[Vec<i64>]> {
         self.records.as_deref()
@@ -158,6 +259,13 @@ impl SimulationResult {
         }
         (probability > 0.0)
             .then(|| Complex64::new(mean.real / probability, mean.imaginary / probability))
+    }
+}
+
+fn add_density(density: &mut [Complex64], state: &DensityResult, weight: f64) {
+    for (entry, value) in density.iter_mut().zip(&state.density) {
+        entry.real += value.real * weight;
+        entry.imaginary += value.imaginary * weight;
     }
 }
 
@@ -750,10 +858,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
     let mut branches = Vec::new();
     let mut counts = Vec::new();
     for path in leaves {
-        for (entry, value) in density.iter_mut().zip(path.state.density) {
-            entry.real += value.real * path.probability;
-            entry.imaginary += value.imaginary * path.probability;
-        }
+        add_density(&mut density, &path.state, path.probability);
         let mut levels = vec![-1; measurements.len()];
         for entry in path.entries {
             let column = index[&Readout(entry[0], entry[1..entry.len() - 1].to_vec())];
@@ -764,6 +869,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
             probability: path.probability,
             calls: Vec::new(),
             values: path.values,
+            state: Arc::new(path.state),
         });
         counts.push(path.shots);
     }
@@ -794,6 +900,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         branches,
         records,
         times_ns: times,
+        acceptance: 1.0,
     })
 }
 

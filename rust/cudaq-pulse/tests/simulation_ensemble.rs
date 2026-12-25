@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    CompileOptions, Kernel, Target, compile,
-    simulation::{BranchCoverage, Complex64, CpuProgramOptions, SimOptions, simulate},
+    CompileOptions, Kernel, Scheduled, Target, compile,
+    simulation::{
+        BranchCoverage, Complex64, CpuProgramOptions, SimOptions, SimulationResult, simulate,
+    },
 };
 use serde::Deserialize;
 
@@ -218,4 +220,148 @@ fn expectation_stops_and_readout_match_the_python_ensemble() {
         }
         assert_eq!(result.records.unwrap().len(), 12);
     }
+}
+
+#[derive(Deserialize)]
+struct Postselection {
+    acceptance: f64,
+    density: Vec<[f64; 2]>,
+    branches: Vec<(Vec<i64>, f64, Vec<f64>)>,
+}
+
+fn postselection_program(expectation: bool) -> Scheduled {
+    let fixture: Fixture = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/parity/simulation_ensemble.json"
+    )))
+    .unwrap();
+    let target = Target::from_json(fixture.target.to_string()).unwrap();
+    let kernel = Kernel::new("measure_twice_and_turn", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut d = builder.drive_line(&qudit)?;
+        let mut r = builder.readout_line(&qudit)?;
+        for angle in [std::f64::consts::FRAC_PI_3, std::f64::consts::FRAC_PI_2] {
+            let waveform = builder.square(40, angle / 20.0)?;
+            builder.drive(&mut d, waveform)?;
+            builder.sync(&mut [(&mut d).into(), (&mut r).into()])?;
+            let waveform = builder.square(32, 0.05)?;
+            builder.readout(&mut r, waveform)?;
+            builder.sync(&mut [(&mut d).into(), (&mut r).into()])?;
+        }
+        if expectation {
+            builder.expectation(&[qudit], "pauli_z")?;
+        }
+        let waveform = builder.square(40, std::f64::consts::FRAC_PI_2 / 20.0)?;
+        builder.drive(&mut d, waveform)
+    })
+    .unwrap();
+    compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap()
+}
+
+fn check_postselection(actual: &SimulationResult, expected: &Postselection) {
+    close(actual.acceptance, expected.acceptance);
+    assert_eq!(actual.branches.len(), expected.branches.len());
+    for (branch, (levels, probability, values)) in actual.branches.iter().zip(&expected.branches) {
+        assert_eq!(&branch.levels, levels);
+        close(branch.probability, *probability);
+        for (number, mean) in values.iter().enumerate() {
+            close(branch.values[&(number as i64)].real, *mean);
+        }
+    }
+    assert_eq!(actual.density.density().len(), expected.density.len());
+    for (entry, [real, imaginary]) in actual.density.density().iter().zip(&expected.density) {
+        close(entry.real, *real);
+        close(entry.imaginary, *imaginary);
+    }
+}
+
+#[test]
+fn postselection_matches_python_conditional_states_and_acceptance() {
+    let expected: std::collections::BTreeMap<String, Postselection> = serde_json::from_str(
+        include_str!("../../../tests/parity/simulation_postselect.json"),
+    )
+    .unwrap();
+    let z = [
+        Complex64::new(1.0, 0.0),
+        Complex64::default(),
+        Complex64::default(),
+        Complex64::new(-1.0, 0.0),
+    ];
+    let result = simulate(
+        &postselection_program(true),
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[2],
+                ..CpuProgramOptions::default()
+            },
+            shots_count: Some(96),
+            seed: Some(7),
+            dt_ns: Some(0.05),
+            expectations: &[(0, &z)],
+            ..SimOptions::default()
+        },
+    )
+    .unwrap();
+    let first = result.postselect(|branch| branch.levels[0] == 1).unwrap();
+    check_postselection(&first, &expected["first"]);
+    let both = first.postselect(|branch| branch.levels[1] == 0).unwrap();
+    check_postselection(&both, &expected["both"]);
+    close(both.expectation(0).unwrap().real, 1.0);
+    assert_eq!(both.measurements, result.measurements);
+    assert_eq!(both.times_ns, result.times_ns);
+    assert_eq!(both.dims, result.dims);
+    assert_eq!(both.qudits, result.qudits);
+    let records: Vec<_> = result
+        .records
+        .as_ref()
+        .unwrap()
+        .iter()
+        .filter(|row| row.as_slice() == [1, 0])
+        .cloned()
+        .collect();
+    assert!(!records.is_empty());
+    assert_eq!(both.records, Some(records));
+    assert_eq!(both.true_records(), both.records.as_deref());
+    assert_eq!(result.acceptance, 1.0);
+    assert!(both.postselect(|_| false).is_err());
+}
+
+#[test]
+fn sampled_postselection_acceptance_counts_kept_shots() {
+    let result = simulate(
+        &postselection_program(false),
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0],
+                level_counts: &[2],
+                ..CpuProgramOptions::default()
+            },
+            branches: BranchCoverage::Sampled,
+            shots_count: Some(128),
+            seed: Some(7),
+            dt_ns: Some(0.05),
+            ..SimOptions::default()
+        },
+    )
+    .unwrap();
+    let first = result.postselect(|branch| branch.levels[0] == 1).unwrap();
+    let both = first.postselect(|branch| branch.levels[1] == 0).unwrap();
+    let records = both.records.as_ref().unwrap();
+    assert!(!records.is_empty());
+    assert!(records.iter().all(|row| row.as_slice() == [1, 0]));
+    close(both.acceptance, records.len() as f64 / 128.0);
+    close(both.branches[0].probability, 1.0);
+
+    let mut ambiguous = result;
+    let mut duplicate = ambiguous.branches[0].clone();
+    duplicate.probability *= 0.25;
+    ambiguous.branches[0].probability -= duplicate.probability;
+    ambiguous.branches.push(duplicate.clone());
+    // The record gives only the observed levels, which both branches share.
+    let selected = ambiguous.postselect(|branch| *branch == duplicate).unwrap();
+    assert!(selected.records.is_none());
 }
