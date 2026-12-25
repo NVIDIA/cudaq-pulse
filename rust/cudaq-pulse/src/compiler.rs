@@ -277,6 +277,17 @@ impl Scheduled {
             .export_flat_with_schedule(options, self.schedule.policy, controller, None)
     }
 
+    /// Write the timed events, segments, and call manifest for a controller emulator.
+    /// Accepts the same controller partitions and operations as `export_v1`.
+    pub fn export_emulator(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        controller: Option<usize>,
+    ) -> Result<Vec<u8>, Error> {
+        self.module
+            .export_emulator_with_schedule(options, self.schedule.policy, controller)
+    }
+
     /// Write /1 with the symbolic provenance of this specialization.
     pub fn export_v1_with_role(
         &self,

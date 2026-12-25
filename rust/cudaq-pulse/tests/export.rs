@@ -268,3 +268,78 @@ fn flat_export_refuses_invalid_options_and_acquisition_windows() {
     }
     assert_eq!(checked, 5);
 }
+
+const EMULATOR_ARTIFACTS: &str = include_str!("../../../tests/parity/emulator_artifacts.json");
+
+#[test]
+fn emulator_artifacts_match_python_canonical_bytes() {
+    use cudaq_pulse::Schedule;
+    use serde_json::Value;
+
+    let reference: Value = serde_json::from_str(EMULATOR_ARTIFACTS).unwrap();
+    for (case, expected) in reference["cases"].as_object().unwrap() {
+        let source = &reference["programs"][expected["program"].as_str().unwrap()];
+        let target = Target::from_json(source["target"].to_string()).unwrap();
+        let module = Module::read(
+            source["mlir"].as_str().unwrap().as_bytes(),
+            &ReadOptions::default(),
+        )
+        .unwrap();
+        let schedule = match source["schedule"].as_str().unwrap() {
+            "alap" => Schedule::Alap,
+            "asap" => Schedule::Asap,
+            "rcp" => Schedule::Rcp,
+            "alap_rcp" => Schedule::AlapRcp,
+            unknown => panic!("unknown Python schedule {unknown}"),
+        };
+        let options = ExportOptions {
+            schedule,
+            ..ExportOptions::new(source["quantum_system"].as_str().unwrap(), &target)
+        };
+        let controller = expected["controller"].as_u64().map(|index| index as usize);
+        let actual = module
+            .export_emulator(&options, controller)
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert_eq!(
+            std::str::from_utf8(&actual).unwrap(),
+            expected["artifact"].as_str().unwrap(),
+            "{case}",
+        );
+    }
+}
+
+#[test]
+fn scheduled_emulator_export_retains_each_rolled_event() {
+    use cudaq_pulse::{CompileOptions, Kernel, compile};
+    use serde_json::Value;
+
+    let reference: Value = serde_json::from_str(EMULATOR_ARTIFACTS).unwrap();
+    let target = Target::from_json(reference["programs"]["rolled"]["target"].to_string()).unwrap();
+    let program = Kernel::new("rolled", &target, |kernel| {
+        let qudit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qudit)?;
+        let mut readout = kernel.readout_line(&qudit)?;
+        kernel.repeat(0, 3, 1, |kernel| {
+            kernel.shift_phase(drive.tone(), 0.25)?;
+            let wave = kernel.square(20, 0.2)?;
+            kernel.drive(&mut drive, wave)?;
+            kernel.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+            kernel.wait(&mut readout, 4)
+        })?;
+        let probe = kernel.square(40, 0.05)?;
+        kernel.readout(&mut readout, probe)?;
+        Ok(())
+    })
+    .unwrap();
+    let scheduled = compile(&program, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let bytes = scheduled
+        .export_emulator(&ExportOptions::new("emulator_artifacts", &target), None)
+        .unwrap();
+    assert_eq!(
+        std::str::from_utf8(&bytes).unwrap(),
+        reference["cases"]["rolled"]["artifact"].as_str().unwrap()
+    );
+}

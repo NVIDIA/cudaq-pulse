@@ -409,6 +409,28 @@ impl Module {
         self.export_flat_with_schedule(options, options.schedule.as_str(), controller, None)
     }
 
+    /// Write a canonical emulator artifact from a concrete flat controller schedule.
+    /// Accepts the same controller partitions and operations as `export_v1`.
+    pub fn export_emulator(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        controller: Option<usize>,
+    ) -> Result<Vec<u8>, Error> {
+        self.export_emulator_with_schedule(options, options.schedule.as_str(), controller)
+    }
+
+    pub(crate) fn export_emulator_with_schedule(
+        &self,
+        options: &crate::export::ExportOptions<'_>,
+        schedule: &str,
+        controller: Option<usize>,
+    ) -> Result<Vec<u8>, Error> {
+        let mut options = options.clone();
+        options.sample_rate_ghz = None;
+        let flat = self.export_flat_with_schedule(&options, schedule, controller, None)?;
+        crate::export::emulator::from_flat(&flat)
+    }
+
     /// Write controller /1 with the symbolic provenance of a specialization.
     pub fn export_v1_with_role(
         &self,
