@@ -67,6 +67,7 @@ def parity_rounds(a, b):
         m1 = readout(rb, square(200 * pulse.ns, 0.05))
         if m0 ^ m1:
             drive(da, square(20 * pulse.ns, 0.1))
+        sync(da, ra, rb)
 
 
 def test_parity_is_one_drive_after_the_later_readout():
