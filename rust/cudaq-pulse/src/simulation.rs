@@ -163,10 +163,11 @@ fn matrix(values: &[sys::cqp_complex_f64]) -> sys::cqp_span_complex_f64 {
 }
 
 const MAX_MATRIX_SIZE: usize = (sys::CQP_CPU_MAX_DIMENSION as usize).pow(2);
+const MAX_PROGRAM_DIMENSION: usize = sys::CQP_CPU_PROGRAM_MAX_DIMENSION as usize;
 
 fn density_result(
     dimension: usize,
-    result: &[sys::cqp_complex_f64; MAX_MATRIX_SIZE],
+    result: &[sys::cqp_complex_f64],
 ) -> Result<CpuSimulationResult, Error> {
     let cells = dimension
         .checked_mul(dimension)
@@ -263,7 +264,23 @@ pub(crate) unsafe fn propagate_cpu(
     options: &CpuProgramOptions<'_>,
 ) -> Result<CpuSimulationResult, Error> {
     let mut dimension = 0;
-    let mut result = [Complex64::default().into(); MAX_MATRIX_SIZE];
+    let known_dimension = (!options.modes.is_empty())
+        .then(|| {
+            options.modes.iter().try_fold(1usize, |product, &mode| {
+                let index = usize::try_from(mode).ok()?;
+                let levels = usize::try_from(*options.level_counts.get(index)?).ok()?;
+                (levels > 0).then_some(())?;
+                product.checked_mul(levels)
+            })
+        })
+        .flatten();
+    let capacity = known_dimension
+        .unwrap_or(MAX_PROGRAM_DIMENSION)
+        .min(MAX_PROGRAM_DIMENSION)
+        .pow(2);
+    let mut small = [Complex64::default().into(); MAX_MATRIX_SIZE];
+    let mut large = (capacity > small.len()).then(|| vec![Complex64::default().into(); capacity]);
+    let result = large.as_deref_mut().unwrap_or(&mut small);
     let status = with_program_options(options, |inputs| {
         // SAFETY: The caller borrows the module, the marshaller keeps all
         // buffers live for this call, and the outputs are writable.
@@ -278,7 +295,7 @@ pub(crate) unsafe fn propagate_cpu(
         }
     });
     check_status(status)?;
-    density_result(dimension, &result)
+    density_result(dimension, result)
 }
 
 pub(crate) struct MeasurementStop {

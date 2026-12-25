@@ -12,6 +12,7 @@ extern "C" {
 
 #define CQP_CPU_SIMULATION_VERSION 1U
 #define CQP_CPU_MAX_DIMENSION 4U
+#define CQP_CPU_PROGRAM_MAX_DIMENSION 64U
 
 typedef struct {
   double real;
@@ -92,6 +93,7 @@ typedef struct {
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.
+ * The combined register dimension may be up to CQP_CPU_PROGRAM_MAX_DIMENSION.
  * Inputs and result are caller-owned. The number of simulated levels is
  * written to dimension alongside the density on success. */
 CQP_API cqp_status cqp_module_simulate_cpu(

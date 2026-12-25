@@ -9,6 +9,8 @@
 
 namespace cudaq_pulse::simulation {
 
+inline constexpr std::size_t maxScheduledCpuDimension = 64;
+
 std::size_t cpuDimension(const OperatorProgram &program);
 
 /// Evolve the density over one lowered Pulse interval. The QOp lowering

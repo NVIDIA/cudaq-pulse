@@ -16,6 +16,9 @@
 
 using namespace cudaq_pulse;
 
+static_assert(CQP_CPU_PROGRAM_MAX_DIMENSION ==
+              simulation::maxScheduledCpuDimension);
+
 namespace {
 
 template <class T>
@@ -113,7 +116,7 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
         options->version != CQP_CPU_SIMULATION_VERSION)
       throw capi::AbiError("unsupported CPU program simulation input layout");
     if (options->initial_density.size >
-        CQP_CPU_MAX_DIMENSION * CQP_CPU_MAX_DIMENSION)
+        CQP_CPU_PROGRAM_MAX_DIMENSION * CQP_CPU_PROGRAM_MAX_DIMENSION)
       throw InvalidValue("CPU simulation initial density is too large");
     simulation::DenseMatrix initial;
     for (const auto &[real, imaginary] :

@@ -24,8 +24,8 @@ Size registerDimension(std::span<const int64_t> extents) {
   Size dimension = 1;
   for (int64_t extent : extents) {
     if (extent <= 0 ||
-        static_cast<uint64_t>(extent) > CpuPropagator::maxDimension / dimension)
-      throw Unsupported("CPU simulation requires at most four register levels");
+        static_cast<uint64_t>(extent) > maxScheduledCpuDimension / dimension)
+      throw Unsupported("CPU simulation requires at most 64 register levels");
     dimension *= static_cast<Size>(extent);
   }
   return dimension;
@@ -161,6 +161,130 @@ bool constant(const Samples &samples) {
   return samples[0] == samples[1] && samples[1] == samples[2];
 }
 
+struct MatrixEntry {
+  Size row;
+  Size column;
+  Complex value;
+};
+
+using SparseMatrix = std::vector<MatrixEntry>;
+
+SparseMatrix sparse(Size n, std::span<const Complex> dense) {
+  SparseMatrix entries;
+  for (Size row = 0; row < n; ++row)
+    for (Size column = 0; column < n; ++column)
+      if (const auto value = dense[row * n + column]; value != Complex{})
+        entries.push_back({row, column, value});
+  return entries;
+}
+
+struct CollapseAction {
+  SparseMatrix jump;
+  SparseMatrix norm;
+};
+
+CollapseAction collapseAction(Size n, std::span<const Complex> matrix) {
+  CollapseAction action{sparse(n, matrix), {}};
+  DenseMatrix norm(n * n);
+  for (auto left = action.jump.begin(); left != action.jump.end(); ++left)
+    for (auto right = left;
+         right != action.jump.end() && right->row == left->row; ++right) {
+      const Complex term = std::conj(left->value) * right->value;
+      norm[left->column * n + right->column] += term;
+      if (left != right)
+        norm[right->column * n + left->column] += std::conj(term);
+    }
+  action.norm = sparse(n, norm);
+  return action;
+}
+
+void accumulateProducts(Size n, const SparseMatrix &matrix,
+                        const DenseMatrix &state, DenseMatrix &out,
+                        Complex leftScale, Complex rightScale) {
+  for (const auto &[row, column, value] : matrix) {
+    const Complex left = leftScale * value;
+    const Complex right = rightScale * value;
+    for (Size k = 0; k < n; ++k) {
+      out[row * n + k] += left * state[column * n + k];
+      out[k * n + column] += right * state[k * n + row];
+    }
+  }
+}
+
+void accumulateCollapse(Size n, const CollapseAction &collapse,
+                        const DenseMatrix &state, DenseMatrix &scratch,
+                        DenseMatrix &out) {
+  std::ranges::fill(scratch, Complex{});
+  for (const auto &[row, column, value] : collapse.jump)
+    for (Size k = 0; k < n; ++k)
+      scratch[row * n + k] += value * state[column * n + k];
+  for (const auto &[row, column, value] : collapse.jump)
+    for (Size k = 0; k < n; ++k)
+      out[k * n + row] += scratch[k * n + column] * std::conj(value);
+  accumulateProducts(n, collapse.norm, state, out, -0.5, -0.5);
+}
+
+/// Apply each Lindblad derivative to a density directly. Keeping the
+/// operators sparse avoids materializing a register-size-to-the-fourth
+/// superoperator and makes oscillator ladders practical on the CPU.
+void evolveDensity(Size n, const DenseMatrix &hamiltonian,
+                   std::span<const DenseMatrix> operators,
+                   std::span<const Complex> jumps,
+                   std::span<const DriveCallback> callbacks, double start,
+                   double step, Size steps, DenseMatrix &state) {
+  const auto staticOperator = sparse(n, hamiltonian);
+  std::vector<SparseMatrix> drives;
+  drives.reserve(operators.size());
+  for (const auto &matrix : operators)
+    drives.push_back(sparse(n, matrix));
+  const Size cells = state.size();
+  std::vector<CollapseAction> collapse;
+  for (Size index = 0; index < jumps.size(); index += cells)
+    collapse.push_back(collapseAction(n, jumps.subspan(index, cells)));
+  DenseMatrix intermediate(cells);
+  DenseMatrix scratch(cells);
+  std::array<DenseMatrix, 4> slopes;
+  for (auto &slope : slopes)
+    slope.resize(cells);
+  auto derivative = [&](const DenseMatrix &density,
+                        std::span<const double> coefficients,
+                        DenseMatrix &out) {
+    std::ranges::fill(out, Complex{});
+    accumulateProducts(n, staticOperator, density, out, {0, -1}, {0, 1});
+    for (Size drive = 0; drive < drives.size(); ++drive) {
+      const double coefficient = coefficients[drive];
+      if (coefficient != 0)
+        accumulateProducts(n, drives[drive], density, out, {0, -coefficient},
+                           {0, coefficient});
+    }
+    for (const auto &action : collapse)
+      accumulateCollapse(n, action, density, scratch, out);
+  };
+  auto advance = [&](const DenseMatrix &slope, double distance) {
+    for (Size i = 0; i < cells; ++i)
+      intermediate[i] = state[i] + distance * slope[i];
+  };
+  for (Size index = 0; index < steps; ++index) {
+    const auto samples =
+        sampleStep(callbacks, drives.size(), start, step, index);
+    derivative(state, samples[0], slopes[0]);
+    advance(slopes[0], step * 0.5);
+    derivative(intermediate, samples[1], slopes[1]);
+    advance(slopes[1], step * 0.5);
+    derivative(intermediate, samples[1], slopes[2]);
+    advance(slopes[2], step);
+    derivative(intermediate, samples[2], slopes[3]);
+    for (Size i = 0; i < cells; ++i)
+      state[i] +=
+          (step / 6.0) *
+          (slopes[0][i] + 2.0 * (slopes[1][i] + slopes[2][i]) + slopes[3][i]);
+  }
+  if (!std::ranges::all_of(state, [](Complex value) {
+        return std::isfinite(value.real()) && std::isfinite(value.imag());
+      }))
+    throw InvalidValue("CPU simulation diverged; use smaller time steps");
+}
+
 void evolveDriven(const CpuPropagator &propagator,
                   std::span<const DriveCallback> callbacks, double start,
                   double step, Range range, DenseMatrix &state) {
@@ -272,8 +396,6 @@ cudaq_pulse::simulation::evolveCpu(const OperatorProgram &program,
       operators.push_back(std::move(matrix));
     callbacks.push_back({kind, &parameters, range, drive});
   }
-  for (const auto &matrix : operators)
-    drives.insert(drives.end(), matrix.begin(), matrix.end());
   for (const auto &[real, imaginary, kind, parameters, factors] : collapse) {
     if (kind)
       throw Unsupported("CPU simulation requires constant collapse operators");
@@ -281,6 +403,13 @@ cudaq_pulse::simulation::evolveCpu(const OperatorProgram &program,
     scale(matrix, {real, imaginary});
     jumps.insert(jumps.end(), matrix.begin(), matrix.end());
   }
+  if (dim > CpuPropagator::maxDimension) {
+    evolveDensity(dim, staticHamiltonian, operators, jumps, callbacks, start,
+                  step, steps, state);
+    return state;
+  }
+  for (const auto &matrix : operators)
+    drives.insert(drives.end(), matrix.begin(), matrix.end());
   const CpuPropagator propagator(dim, staticHamiltonian, jumps, drives);
   std::vector<Range> ranges;
   ranges.reserve(callbacks.size());
