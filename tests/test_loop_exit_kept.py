@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from cudaq_pulse.compiler import Leave, Pulse
 from cudaq_pulse.controller import ControllerLimitError
-from cudaq_pulse.ops import drive, get_drive_line, get_readout_line, readout, sync
+from cudaq_pulse.ops import drive, get_drive_line, get_readout_line, readout, shift_phase, sync
 
 QS = pulse.quantum_system("transmon_surface17")
 Q0 = QS.qudits[0]
@@ -261,3 +261,172 @@ def test_alap_places_what_comes_before_a_left_loop_late():
     # The leave point and the budget are the same under both.
     assert alap.timing.loops[0].leave_cycles == asap.timing.loops[0].leave_cycles
     assert alap.timing.breaks[0].bounds_cycles == asap.timing.breaks[0].bounds_cycles
+
+
+@pulse.kernel
+def reset_then_measure(qudit, tries: int):
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    drive(d, flip)  # |1>: every round reads 1, and the loop runs its budget
+    sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+    drive(d, flip)
+    sync(d, r)
+    readout(r, ro)
+
+
+def _rows(program):
+    records = pulse.simulate(program, levels=2, shots_count=100, seed=5).records
+    found: dict[tuple[int, ...], int] = {}
+    for row in np.asarray(records).tolist():
+        found[tuple(row)] = found.get(tuple(row), 0) + 1
+    return found
+
+
+def test_a_simulation_runs_what_follows_a_loop_left_late():
+    # Left in a later round, or never: what follows the loop runs past where
+    # the schedule places it, and the simulation evolves the program to the
+    # latest end of every way out, as the same loop run out does.
+    for tries in (2, 3):
+        kept = pulse.compile(reset_then_measure, quantum_system=QS).lower(Q0, tries)
+        run_out = pulse.compile(reset_then_measure, quantum_system=QS, loop_exit="run_out")
+        rows = _rows(kept)
+        assert rows == _rows(run_out.lower(Q0, tries))
+        assert all(row[-1] != -1 for row in rows)
+
+
+def test_the_longest_program_counts_what_follows_a_loop_run_long():
+    # Left in its first round the program ends at 5440 cycles (the budget's
+    # rounds); run to the end of its budget, the drive after the loop ends
+    # at 5520 (timing.latest_end_cycles). The limit holds the longest.
+    program = pulse.compile(reset_until_zero, quantum_system=QS).lower(Q0, 8)
+    assert program.timing.latest_end_cycles == 5520
+    fits = _on(_controller(max_program_duration=2760.0))
+    pulse.compile(reset_until_zero, quantum_system=fits).lower(fits.qudits[0], 8)
+    over = _on(_controller(max_program_duration=2750.0))
+    with pytest.raises(
+        pulse.CompilationError, match=r"lasts up to 5520 cycles \(5440 as scheduled"
+    ):
+        pulse.compile(reset_until_zero, quantum_system=over).lower(over.qudits[0], 8)
+
+
+@pulse.kernel
+def reset_twice(qudit, tries: int):
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    for _ in range(2):
+        for _ in range(tries):
+            m = readout(r, ro)
+            sync(d, r)
+            if not m:
+                break
+            drive(d, flip)
+            sync(d, r)
+
+
+def _break_line(kernel):
+    lines, first = inspect.getsourcelines(kernel.__wrapped__)
+    return first + next(k for k, text in enumerate(lines) if "if not m:" in text)
+
+
+@pytest.mark.parametrize("schedule", ["rcp", "alap_rcp"])
+def test_a_schedule_by_the_limits_refuses_a_loop_left_at_run_time(schedule):
+    with pytest.raises(pulse.CompilationError, match=f"schedule='{schedule}' does not place") as e:
+        pulse.compile(reset_until_zero, quantum_system=QS, schedule=schedule).lower(Q0, 4)
+    assert e.value.code == "unsupported_construct"
+    assert e.value.location.line == _break_line(reset_until_zero)
+
+
+def test_a_loop_left_at_run_time_inside_a_kept_loop_is_refused():
+    with pytest.raises(pulse.CompilationError, match="inside another loop that stays a loop") as e:
+        pulse.compile(reset_twice, quantum_system=QS).lower(Q0, 4)
+    assert e.value.code == "unsupported_construct"
+    assert e.value.location.line == _break_line(reset_twice)
+    # Run out, the inner loop is a loop of rounds that run as waits once left.
+    run_out = pulse.compile(reset_twice, quantum_system=QS, loop_exit="run_out")
+    assert run_out.lower(Q0, 4).timing.exact
+
+
+@pulse.kernel
+def turn_until_zero(qudit, tries: int):
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        shift_phase(d.tone, 0.3)
+        drive(d, flip)
+        sync(d, r)
+    drive(d, flip)
+
+
+@pulse.kernel
+def turn_written_out(qudit, rounds: int):
+    # turn_until_zero left in round `rounds`: the rounds before it run
+    # whole, then that round up to the break.
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    for _ in range(rounds):
+        readout(r, ro)
+        sync(d, r)
+        shift_phase(d.tone, 0.3)
+        drive(d, flip)
+        sync(d, r)
+    readout(r, ro)
+    sync(d, r)
+    drive(d, flip)
+
+
+def test_detail_lists_what_follows_a_left_loop_for_its_first_round():
+    program = pulse.compile(turn_until_zero, quantum_system=QS).lower(Q0, 3)
+    events = program.detail().events
+    leaves = [event for event in events if isinstance(event, Leave)]
+    (after,) = [
+        event
+        for event in events
+        if isinstance(event, Pulse) and event.kind == "drive" and not event.iteration
+    ]
+    # Left in round 0: no turn of the tone yet.
+    assert (after.start_cycles, after.phase_rad) == (600, 0.0)
+    assert {(leave.round_cycles, leave.ran_out_cycles) for leave in leaves} == {(680, 1440)}
+    assert all(leave.phase_shifts == {after.line: pytest.approx(0.3)} for leave in leaves)
+    assert all(not leave.frequency_shifts_hz for leave in leaves)
+    # Left in round k, a backend moves it by k rounds: as the program that
+    # runs those rounds written out plays it.
+    shifts = leaves[0]
+    for k in range(3):
+        written = pulse.compile(turn_written_out, quantum_system=QS).lower(Q0, k)
+        (drive_after,) = [
+            event
+            for event in written.detail().events
+            if isinstance(event, Pulse) and event.kind == "drive"
+        ][-1:]
+        assert drive_after.start_cycles == after.start_cycles + k * shifts.round_cycles
+        assert drive_after.phase_rad == pytest.approx(
+            after.phase_rad + k * shifts.phase_shifts[after.line]
+        )
+
+
+def test_a_kept_loop_needs_no_runtime_phase_and_a_loop_run_out_does():
+    # The controller's phase register carries each round's turn of the tone;
+    # run out, the rounds after the leave point play in measured branches.
+    without = _on(_controller(supports=[c for c in pulse.Capability if c != "runtime_phase"]))
+    pulse.compile(turn_until_zero, quantum_system=without).lower(without.qudits[0], 3)
+    with pytest.raises(ControllerLimitError, match="needs 'runtime_phase'"):
+        pulse.compile(turn_until_zero, quantum_system=without, loop_exit="run_out").lower(
+            without.qudits[0], 3
+        )
