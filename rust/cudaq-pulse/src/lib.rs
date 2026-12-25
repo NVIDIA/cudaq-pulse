@@ -3,19 +3,27 @@
 
 //! Rust frontend for CUDA-Q Pulse.
 
+pub mod builder;
+pub mod gates;
 mod target;
 pub mod units;
 
+pub use builder::*;
+pub use gates::{DragCalibration, DriveCalibration, Gate, GateCalibration, ReadoutCalibration};
 pub use target::{LineGrid, LineRole, LineTones, ScheduleSettings, Target, TargetError};
 pub use units::{MS, NS, RoundDirection, S, Time, US, UnitError};
 
 mod module;
 
-pub use module::{BuildInputs, Context, IrLevel, Module, NativeError, PackedParameter};
+pub use module::{
+    BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,
+    Module, NativeError, PackedParameter, ScheduleOptions,
+};
 
 use std::{ffi::CStr, fmt};
 
 use cudaq_pulse_sys as sys;
+use sys::packed_schema;
 
 /// Major and minor version of the C ABI.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

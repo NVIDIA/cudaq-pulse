@@ -15,7 +15,6 @@ from cudaq_pulse._units import in_cycles
 from cudaq_pulse.kernel._durations import in_program_cycles
 
 _CASES = json.loads(Path(__file__).with_name("rounding.json").read_text(encoding="utf-8"))
-pytestmark = pytest.mark.level0
 
 
 def _time(nanoseconds):

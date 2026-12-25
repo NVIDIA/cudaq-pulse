@@ -10,6 +10,10 @@ use cudaq_pulse_sys as sys;
 
 use crate::{Error, Target, check_abi};
 
+mod schedule;
+
+pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
+
 /// Owned diagnostic from a failing native call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeError {

@@ -13,14 +13,21 @@ from typing import TYPE_CHECKING, Any
 
 from . import _clocks
 from ._calibration_definitions import SYSTEM_FORMAT as SYSTEM_WITH_DEFINITIONS
-from ._errors import InvalidTypeError, PulseError, UnsupportedError
+from ._errors import InvalidTypeError, NotFoundError, PulseError, UnsupportedError
 from ._system import BACKEND_SYSTEM_FORMAT, SYSTEM_FORMAT, Controller, _label
 from .compiler import CompileOptions, _dispatch_tables
 from .controller import _samples_per_own_cycle
 from .kernel._coupling import line_grid as _coupling_grid
 from .kernel._coupling import own_grid as _coupling_own_grid
 from .kernel.packed_ir_builder import PackedIRBuilder
-from .quantum_systems.base import _PLAIN_JACOBI_LIMIT, _group_of
+from .quantum_systems.base import (
+    _PLAIN_JACOBI_LIMIT,
+    _QUDIT_GATES,
+    DragPulse,
+    ReadoutPulse,
+    VirtualZ,
+    _group_of,
+)
 
 if TYPE_CHECKING:
     from ._device import QuantumSystem
@@ -153,6 +160,48 @@ def _link_data(machine: _MachineModel, control: ControlSystem | None) -> list[di
             }
         )
     return result
+
+
+def _gate_calibrations(system: QuantumSystem, carriers: Sequence[int]) -> list[dict[str, Any]]:
+    """The resolved line pulses, including gates derived from a published X."""
+    rows = []
+    for index in carriers:
+        physical = system.physical_qudits[index]
+        transitions = {(0, 1)}
+        transitions.update(key[1] for key in physical._calibrations if isinstance(key, tuple))
+        for gate in sorted(_QUDIT_GATES):
+            for transition in sorted(transitions):
+                try:
+                    pulse = system._line_calibration(index, gate == "readout", gate, transition)
+                except NotFoundError:
+                    continue
+                if isinstance(pulse, DragPulse):
+                    phase = float(pulse.phase_rad)
+                    data = {
+                        "shape": "drag",
+                        "duration_ns": float(pulse.duration_ns),
+                        "sigma_ns": float(pulse.sigma_ns),
+                        "amplitude": float(pulse.amplitude),
+                        "beta_ns": float(pulse.beta_ns),
+                        "phase_rad": phase,
+                        "phase_rotation": [math.cos(phase), math.sin(phase)] if phase else None,
+                    }
+                elif isinstance(pulse, ReadoutPulse):
+                    fields = ("duration_ns", "amplitude", "sigma_ns", "integration_ns")
+                    data = {"shape": "readout"}
+                    for field in fields:
+                        value = getattr(pulse, field)
+                        data[field] = None if value is None else float(value)
+                elif isinstance(pulse, VirtualZ):
+                    data = {"shape": "virtual_z", "phase_rad": float(pulse.phase_rad)}
+                else:
+                    raise UnsupportedError(
+                        f"a compile target cannot describe {type(pulse).__name__}"
+                    )
+                rows.append(
+                    {"qudit": index, "gate": gate, "transition": list(transition), "pulse": data}
+                )
+    return rows
 
 
 def _controller_data(
@@ -339,6 +388,7 @@ def export(
             "links": _link_data(machine, control),
         },
         "calibration_definitions": dict(quantum_system.mlir_definitions),
+        "gate_calibrations": _gate_calibrations(quantum_system, frequencies["carrier_ids"]),
         "coupling_lines": coupling,
         "move_lines": moves,
     }

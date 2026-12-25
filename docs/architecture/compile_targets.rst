@@ -32,7 +32,10 @@ controller index.
 
 The control-system object describes controller order, lane counts,
 latencies, links, placements, and controller limits. Calibration
-definitions map their names to Pulse MLIR text. The coupling and move line
+definitions map their names to Pulse MLIR text. The optional gate catalog
+records resolved DRAG, readout and virtual-Z calibrations by carrier, gate
+and transition. A phased DRAG also carries the cosine and sine used to
+rotate its envelope. The coupling and move line
 tables hold their controller assignments. A move line whose rules are
 implemented in Python indicates that those rules require the Python
 frontend. Target version 1 refuses drive, readout and coupling line delays.

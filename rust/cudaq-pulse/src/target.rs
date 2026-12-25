@@ -11,6 +11,8 @@ use std::{
 use serde::Deserialize;
 use serde_json::{Number, Value};
 
+use crate::gates::{Gate, GateCalibration};
+
 const FORMAT: &str = "cudaq-pulse.target/1";
 
 /// Failure to read or validate a compile target.
@@ -133,6 +135,14 @@ struct GridRow {
 }
 
 #[derive(Deserialize)]
+struct GateCalibrationRow {
+    qudit: i64,
+    gate: Gate,
+    transition: [i64; 2],
+    pulse: GateCalibration,
+}
+
+#[derive(Deserialize)]
 struct WireTarget {
     carrier_count: usize,
     carrier_ids: Vec<i64>,
@@ -146,6 +156,8 @@ struct WireTarget {
     line_grids: Vec<GridRow>,
     control_system: ScheduleSettings,
     calibration_definitions: BTreeMap<String, String>,
+    #[serde(default)]
+    gate_calibrations: Vec<GateCalibrationRow>,
     derived_numeric: DerivedNumeric,
 }
 
@@ -168,6 +180,7 @@ pub struct Target {
     grids: BTreeMap<(i64, LineRole), LineGrid>,
     schedule: ScheduleSettings,
     calibration_definitions: BTreeMap<String, String>,
+    gate_calibrations: BTreeMap<(i64, Gate, [i64; 2]), GateCalibration>,
 }
 
 impl Target {
@@ -228,6 +241,23 @@ impl Target {
         )?;
         let tones = resolve_tones(ids, wire.line_tones, derived.line_tones)?;
         let grids = resolve_grids(ids, wire.line_grids)?;
+        let mut gate_calibrations = BTreeMap::new();
+        for row in wire.gate_calibrations {
+            let [lower, upper] = row.transition;
+            if ids.binary_search(&row.qudit).is_err()
+                || lower < 0
+                || upper <= lower
+                || !row.pulse.valid_for(row.gate)
+                || gate_calibrations
+                    .insert((row.qudit, row.gate, row.transition), row.pulse)
+                    .is_some()
+            {
+                return Err(invalid(format!(
+                    "invalid or duplicate {:?} calibration for carrier {}",
+                    row.gate, row.qudit
+                )));
+            }
+        }
         let schedule = wire.control_system;
         if schedule.drive_lanes <= 0
             || schedule.readout_lanes <= 0
@@ -253,6 +283,7 @@ impl Target {
             grids,
             schedule,
             calibration_definitions: wire.calibration_definitions,
+            gate_calibrations,
         })
     }
 
@@ -321,6 +352,29 @@ impl Target {
     /// Pulse MLIR text of each named calibration definition.
     pub fn calibration_definitions(&self) -> &BTreeMap<String, String> {
         &self.calibration_definitions
+    }
+
+    /// Get the resolved gate pulse for a physical carrier and transition.
+    pub fn gate_calibration(
+        &self,
+        qudit: i64,
+        gate: Gate,
+        transition: [i64; 2],
+    ) -> Option<GateCalibration> {
+        if let Some(pulse) = self.gate_calibrations.get(&(qudit, gate, transition)) {
+            return Some(*pulse);
+        }
+        let [lower, upper] = transition;
+        if self.carrier_ids.binary_search(&qudit).is_err() || lower < 0 || upper <= lower {
+            return None;
+        }
+        let phase_rad = match gate {
+            Gate::Z => std::f64::consts::PI,
+            Gate::S => std::f64::consts::FRAC_PI_2,
+            Gate::T => std::f64::consts::FRAC_PI_4,
+            _ => return None,
+        };
+        Some(GateCalibration::VirtualZ { phase_rad })
     }
 }
 

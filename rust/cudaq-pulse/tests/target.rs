@@ -93,6 +93,11 @@ fn sparse_carriers_keep_zero_slots_for_native_builds() {
         .as_array_mut()
         .unwrap()
         .retain(|row| row["qudit"] != 1);
+    assert!(matches!(parse(&contents), Err(TargetError::Invalid(_))));
+    contents["gate_calibrations"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["qudit"] != 1);
 
     let target = parse(&contents).unwrap();
     assert_eq!(target.carrier_ids(), &[0, 2, 3]);
