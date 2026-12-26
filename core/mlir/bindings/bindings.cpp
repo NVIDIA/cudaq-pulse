@@ -58,6 +58,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/DialectRegistry.h"
+#include "mlir/IR/Dominance.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/Verifier.h"
@@ -2777,9 +2778,10 @@ void runPipeline(mlir::PassManager &pm, mlir::Operation *op,
 }
 
 /// Whether CUDAQ_PULSE_VERIFY=1 asks for the verifications that only catch a
-/// bug of the compiler itself: of the module run_passes() leaves, which
-/// scheduling verifies next anyway, and of a specialization rescheduled from
-/// a verified module. The test suite sets it; read once per process.
+/// bug of the compiler itself: of the module run_passes() leaves, of a
+/// specialization rescheduled from a verified module, and of the scheduled
+/// module beyond its reads of values not yet made (refuseReadsBeforeMade).
+/// The test suite sets it; read once per process.
 bool verifyEverything() {
   static const bool on = [] {
     const char *text = std::getenv("CUDAQ_PULSE_VERIFY");
@@ -2802,6 +2804,28 @@ void runPipelineVerifyingOnce(mlir::PassManager &pm, mlir::Operation *op,
   pm.enableVerifier(false);
   if (mlir::failed(runAsAsked(pm, op)) ||
       (verify && mlir::failed(mlir::verify(op))))
+    diagnostics.fail(what);
+}
+
+/// Refuse, with `what` and the verifier's words, a read of a value where it
+/// is not yet made: in a user's process the one check of the verifier a
+/// program from the kernel builder can fail, as when it reads after a loop
+/// kept as a loop a value made in one of its rounds. The builder refuses
+/// unfit ops as it makes them, so the rest of the verifier only catches a
+/// bug of the compiler, and runs with verifyEverything().
+void refuseReadsBeforeMade(mlir::ModuleOp module, const std::string &what) {
+  DiagnosticCollector diagnostics(module.getContext());
+  mlir::DominanceInfo dominance;
+  bool refused = false;
+  module.walk([&](mlir::Operation *op) {
+    for (mlir::OpOperand &operand : op->getOpOperands())
+      if (!dominance.properlyDominates(operand.get(), op)) [[unlikely]] {
+        op->emitError() << "operand #" << operand.getOperandNumber()
+                        << " does not dominate this use";
+        refused = true;
+      }
+  });
+  if (refused) [[unlikely]]
     diagnostics.fail(what);
 }
 
@@ -12869,7 +12893,8 @@ private:
   /// declares any, then run the passes that run on a scheduled module,
   /// raising with `what` on failure. `frameChanges`, when known, says
   /// whether the module has frame-change work; otherwise a walk finds out.
-  /// The module is verified at the end, unless not `verify`.
+  /// With `verify`, the module is checked at the end: in full with
+  /// verifyEverything(), otherwise for reads of values not yet made.
   void runSchedule(mlir::ModuleOp module, bool checkCalls,
                    const std::string &policy, int64_t maxDrives,
                    int64_t maxReadouts, int64_t readoutLatency,
@@ -12890,7 +12915,10 @@ private:
       passes = std::make_unique<mlir::PassManager>(ctx_.get());
       addSchedule(*passes, options);
     }
-    runPipelineVerifyingOnce(*passes, module, what, verify);
+    runPipelineVerifyingOnce(*passes, module, what,
+                             verify && verifyEverything());
+    if (verify && !verifyEverything())
+      refuseReadsBeforeMade(module, what);
     ContextStore::keep(ctx_.get(), std::move(options), std::move(passes));
   }
 
