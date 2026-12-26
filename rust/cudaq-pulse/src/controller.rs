@@ -10,6 +10,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod pulse_length;
+pub use pulse_length::{MinimumPulseReport, MinimumPulseViolation, minimum_pulse_report};
+
 pub(crate) fn acquisition_stop_dead_cycles(value: &Value) -> Option<u64> {
     value.as_u64().or_else(|| {
         let cycles = value.as_f64()?;

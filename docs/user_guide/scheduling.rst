@@ -949,9 +949,11 @@ A violation inside a rolled loop is one in every round, and
        print(len(error.violations), error.violations[1])
        pprint.pprint(error.exceeded, sort_dicts=False, width=88)
 
-.. rust-code:: pending
+.. rust-code:: user_guide/scheduling.rs
+   :region: short_pulse_rounds
 
 .. code-block:: text
+   :class: output
 
    100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
    ({'where': 'controllers[0]',
@@ -962,6 +964,17 @@ A violation inside a rolled loop is one in every round, and
      'bound': 64,
      'unit': 'cycles',
      'cycle': 0},)
+
+.. rust-output::
+
+   100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
+   line 0: 100000 violations, shortest 16 cycles, minimum 64 cycles, first at 0
+
+.. lang-only:: rust
+
+   Call ``minimum_pulse_report`` with the controller's minimum duration in
+   program cycles and a cap on individual diagnostics. It counts executions
+   using the retained loops in the native schedule.
 
 A program that asks for no summary pays nothing for it: the summary loads
 when first used, and the entries are read only when ``exceeded`` or a

@@ -4,6 +4,7 @@
 use cudaq_pulse::{
     Argument, BlockPolicy, BuildResult, CompileError, CompileOptions, EventKind, Gate, IrLevel,
     Kernel, KernelBuilder, NS, Param, Schedule, Scheduled, Target, Time, compile,
+    controller::minimum_pulse_report,
     simulation::{CpuProgramOptions, SimOptions, simulate},
 };
 
@@ -288,6 +289,25 @@ fn main() -> AnyResult<()> {
         round.held_cycles
     );
     // [/docs:period_view]
+
+    // [docs:short_pulse_rounds]
+    docs_snippets::region("short_pulse_rounds"); // docs:hide
+    let rounds = Kernel::new("rounds", &target, |kernel| {
+        let qudit = kernel.qudit(0)?;
+        let mut drive = kernel.drive_line(&qudit)?;
+        let pulse = kernel.square(16, 0.1)?;
+        kernel.repeat(0, 100_000, 1, |kernel| kernel.drive(&mut drive, pulse))
+    })?;
+    let program = lower(&rounds, Schedule::Asap, &[])?;
+    let report = minimum_pulse_report(&program, 64, 2)?;
+    println!("{} {}", report.violation_count, report.diagnostics[1]);
+    for row in &report.exceeded {
+        println!(
+            "line {}: {} violations, shortest {} cycles, minimum {} cycles, first at {}",
+            row.line, row.count, row.shortest_cycles, row.minimum_cycles, row.first_cycle
+        );
+    }
+    // [/docs:short_pulse_rounds]
 
     // [docs:schedule_block]
     docs_snippets::region("schedule_block"); // docs:hide

@@ -257,6 +257,8 @@ pub enum Error {
     Compilation { error: NativeError, code: ErrorCode },
     /// Limit violations reported while checking a scheduled program.
     ControllerLimit { violations: Vec<String> },
+    /// The schedule cannot be represented in a controller report.
+    UnsupportedControllerReport(&'static str),
     /// A string passed to the C API contains an interior NUL byte.
     InteriorNul {
         argument: &'static str,
@@ -302,6 +304,7 @@ impl fmt::Display for Error {
         match self {
             Self::Native(error) | Self::Compilation { error, .. } => error.fmt(f),
             Self::ControllerLimit { violations } => f.write_str(&violations.join("\n")),
+            Self::UnsupportedControllerReport(reason) => f.write_str(reason),
             Self::InteriorNul { argument, position } => {
                 write!(f, "{argument} contains a NUL byte at offset {position}")
             }
@@ -349,9 +352,9 @@ impl Error {
             Self::Compilation { .. } => ErrorKind::Compilation,
             Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
             Self::ClassicalExecution(_) | Self::ClassicalNotReady => ErrorKind::Execution,
-            Self::CpuOnlySimulationModel(_) | Self::UnsupportedReadoutCrosstalk { .. } => {
-                ErrorKind::Unsupported
-            }
+            Self::CpuOnlySimulationModel(_)
+            | Self::UnsupportedReadoutCrosstalk { .. }
+            | Self::UnsupportedControllerReport(_) => ErrorKind::Unsupported,
             Self::InteriorNul { .. }
             | Self::InvalidWireInput(_)
             | Self::InvalidLoadInput(_)
