@@ -347,8 +347,10 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
     int64_t place, loopBegin, loopEnd, trips, start, timeline;
     std::vector<int64_t> carried;
   };
+  // A loop left at run time is one row per instance: the lines it carries
+  // tell two calls of one kernel on two controllers apart.
   using Key = std::tuple<std::string, int64_t, int64_t, std::string, int64_t,
-                         int64_t, int64_t>;
+                         int64_t, int64_t, std::vector<int64_t>>;
   std::vector<std::pair<Key, Row>> rows;
   std::map<Key, size_t> at;
   for (const Point &point : read.points) {
@@ -383,8 +385,8 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
         line = place.getLine();
         file = place.getFilename().str();
       }
-      key = {"loop_exit", site,           line,    std::move(file),
-             at,          plus(at, most), timeline};
+      key = {"loop_exit", site,           line,     std::move(file),
+             at,          plus(at, most), timeline, point.carried};
     } else if (mlir::isa<pulse::WaitOp>(op)) {
       key = {"wait",
              site,
@@ -392,14 +394,15 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
              answeredBy(op->getOperand(1)),
              classical::intAttr(op, "pulse.min_cycles"),
              classical::intAttr(op, "pulse.max_cycles", -1),
-             timeline};
+             timeline,
+             {}};
     } else {
       std::string function;
       if (auto wait = mlir::dyn_cast<classical::WaitOp>(op))
         function = wait.getCallee().str();
       key = {"answer", site, classical::intAttr(op, "classical.device"),
              function, 0,    -1,
-             timeline};
+             timeline, {}};
     }
     auto [found, inserted] = at.try_emplace(key, rows.size());
     if (inserted) {
@@ -420,7 +423,8 @@ cudaq_pulse::TimingRead cudaq_pulse::timingBreaks(mlir::ModuleOp module) {
       row.start = point.start;
   }
   for (const auto &[key, row] : rows) {
-    const auto &[kind, site, where, function, lowest, highest, timeline] = key;
+    const auto &[kind, site, where, function, lowest, highest, timeline,
+                 instance] = key;
     std::vector<int64_t> held, free, moved;
     for (size_t line = 0; line < lines.size(); ++line) {
       const std::vector<int64_t> &own = read.places[line];
