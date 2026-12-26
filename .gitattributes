@@ -1,7 +1,0 @@
-# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-
-# Pull requests add changelog entries as files in changelog.d/. For the
-# pull requests that still edit CHANGELOG.md, a local merge keeps the lines
-# of both sides (GitHub's own merges ignore this).
-CHANGELOG.md merge=union

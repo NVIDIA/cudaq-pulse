@@ -1044,7 +1044,7 @@ that classes the change by the paths it touches (`tools/ci-changes.py`):
 | --- | --- | --- |
 | `core/mlir`, `core/runtime`, `cmake/`, `packaging/`, `test/`, `.github/workflows` or `.github/actions`; an input of the native build in any directory (a C or C++ source or header, a CMake file, `tools/mlir-toolchain.lock.json`, `tools/fetch-mlir-toolchain.py`, `tests/runtime/fake_cudensitymat/`, `pyproject.toml`, `uv.lock`); or a path the tool does not name | native | every job |
 | anything else in `core/frontend`, `tests/`, `examples/`, `challenges/`, `benchmarks/`, `tools/`; `pyrightconfig.json`, `.pre-commit-config.yaml` | python | every job but `old-compilers` |
-| `docs/`, `README.md`, `CHANGELOG.md`, `changelog.d/`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint, the docs build and `test-docs`, one job with the tests that read these files |
+| `docs/`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, the license and notice files | docs | lint, the docs build and `test-docs`, one job with the tests that read these files |
 | only files no test reads (`CITATION.cff`, `CODE_OF_CONDUCT.md`, `SUPPORT.md`, issue templates) | none | lint |
 
 A change takes the widest class of its paths. A path the tool does not name
@@ -1143,47 +1143,11 @@ in `wheelhouse/` and run `bash tools/ci/install-test.sh gpu-cu12` (or
 
 ## Changelog
 
-`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-but a pull request does not edit it. Every change worth telling users about
-adds a file of its own to `changelog.d/`, so two open pull requests never
-conflict on the changelog:
-
-```text
-changelog.d/<id>.<section>.md
-```
-
-`<id>` is the pull request's number (`1342`). Before the pull request has
-one, a lower-case slug (`doctor-system-names`) stands in; rename the file to
-the number once it is open. `<section>` is `added`,
-`changed`, `deprecated`, `removed`, `fixed` or `security`, the `###`
-heading the entry goes under. The file holds the entry as `CHANGELOG.md`
-writes one: it starts with `- `, its further lines are indented by two
-spaces, and no line is blank. A change that belongs under two headings adds
-two files. Names that start with `.` or end with `~` (editor backups,
-`.gitkeep`) are not read.
-
-```bash
-cat > changelog.d/1342.fixed.md <<'END'
-- **`doctor --json` names the system file it read.** The report's `system`
-  field held the name only.
-END
-python tools/changelog.py check            # pre-commit runs it too
-```
-
-On a pull request, the lint job also runs
-`python tools/changelog.py check --base <base commit>`: an entry the pull
-request adds to `CHANGELOG.md` itself, in any version's section, or moves
-within it, is a warning on the pull request, not a failure, so that pull
-requests opened before `changelog.d/` existed still pass; a maintainer moves
-their entries into a fragment before merging. Rewording an entry in place
-(its first line replaced, nothing else added or removed beside it) is not
-reported, nor are the entries of a fold that deletes its fragments.
-
-A release folds the fragments into the top section (Releases, below).
-`tools/release-notes.py` includes the fragments that are still unfolded in
-the notes of a pre-release of the undated top section, and refuses any other
-release while `changelog.d/` holds fragments: fold them into its section
-first (`fold --date` folds into a section that is already dated).
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+A pull request does not edit it; give the pull request a title that says
+what changes for users. The release owner writes each version's section once,
+at release time, from the pull requests merged since the last release
+([Releases](#releases)).
 
 ## Versioning and stability
 
@@ -1219,8 +1183,7 @@ Versions have no local segment (`+g<commit>`), which package indexes reject.
 - **Deprecation.** Where it is practical, a name or behavior that is going
   away warns with `DeprecationWarning` for at least one minor release before
   it is removed. Every break and deprecation is listed under **Changed**,
-  **Deprecated** or **Removed** in the changelog (a `changed`,
-  `deprecated` or `removed` fragment, [Changelog](#changelog)).
+  **Deprecated** or **Removed** in the changelog ([Changelog](#changelog)).
 - **Python versions.** CPython 3.12 and newer. A new CPython is supported
   from its first release, and dropping one happens only in a minor release.
 - **Post releases** (`X.Y.Z.postN`) fix packaging or metadata only, never
@@ -1305,28 +1268,29 @@ twine upload dist/cudaq_pulse-*.whl
 
 Add `--repository testpypi` for TestPyPI.
 
-1. Tag a release candidate, for example `v0.1.0rc1`. `wheels.yml` builds and
+1. Write the version's section of `CHANGELOG.md`. `python tools/release-notes.py
+   draft` lists the pull requests merged into `main` since the last release
+   tag (it needs `gh`), grouped by label, with bots left out; edit the
+   draft into entries and commit it under `## [0.1.0] - Unreleased`.
+2. Tag a release candidate, for example `v0.1.0rc1`. `wheels.yml` builds and
    tests the wheels and the sdist, publishes them as a GitHub pre-release and,
    with index publishing enabled, uploads the wheels to TestPyPI.
-2. Fold the changelog fragments into the version's section and date it, with
-   `python tools/changelog.py fold --date YYYY-MM-DD` (it writes
-   `## [0.1.0] - YYYY-MM-DD` and deletes the files of `changelog.d/` it
-   folded; each fragment's entries go after the entries already under its
-   heading), and update `version` and `date-released` in `CITATION.cff` in a
-   pull request to `main`. After the tag, a pull request adds the next
-   release's section, `## [X.Y.Z] - Unreleased`; fragments merged meanwhile
-   wait in `changelog.d/` for it.
-3. Tag `v0.1.0` on `main`; with index publishing enabled, its wheels go to
+3. Date the version's section, `## [0.1.0] - YYYY-MM-DD`, add the pull
+   requests merged since the release candidate to it (`python
+   tools/release-notes.py draft --since v0.1.0rc1`: without `--since`, the
+   draft starts from the last final release), and update `version`
+   and `date-released` in `CITATION.cff` in a pull request to `main`. After
+   the tag, a pull request adds the next release's section,
+   `## [X.Y.Z] - Unreleased`.
+4. Tag `v0.1.0` on `main`; with index publishing enabled, its wheels go to
    PyPI.
 
 Release notes come from `CHANGELOG.md`, not from the commit history:
 `tools/release-notes.py` prints the section for the version, and a
-pre-release uses the section of the release it precedes. Add user-visible
-changes as a fragment in `changelog.d/` ([Changelog](#changelog)) in the
-pull request that makes them; a release folds them into the top section, the
-next release's `## [X.Y.Z] - Unreleased`. It is the only undated section, so
-everything in it, and every fragment not yet folded, reaches the release
-notes.
+pre-release uses the section of the release it precedes. The section is
+written once per release (step 1 above), not by each pull request; the top
+section, `## [X.Y.Z] - Unreleased`, is the only undated one, so everything in
+it reaches the release notes.
 
 Before anything is released, the `release-meta` job checks the tag with
 `tools/release-meta.py`: it must name a version `X.Y.Z`, `X.Y.Z.postN` or

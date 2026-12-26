@@ -77,12 +77,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(tests/.*\.py|tools/check-ir-asserts\.py|tools/ir-asserts-allowlist\.txt)$
-      - id: changelog-fragments
-        name: changelog fragments named <id>.<section>.md, written as entries
-        entry: python3 tools/changelog.py check
-        language: system
-        pass_filenames: false
-        files: ^(changelog\.d/|CHANGELOG\.md$|tools/changelog\.py$)
       - id: workflow-pins
         name: actions and images pinned by commit or digest
         entry: python3 tools/check-workflow-pins.py

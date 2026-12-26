@@ -75,15 +75,6 @@ jobs:
       # workflow-pin, release-hygiene and classical-remnant checks, and
       # zizmor offline.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
-      # A pull request adds its changelog entries as files in changelog.d/
-      # (CONTRIBUTING.md, Changelog). An entry added to CHANGELOG.md itself
-      # is a warning, so that pull requests opened before changelog.d/ still
-      # pass.
-      - name: changelog entries in changelog.d/
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 tools/changelog.py check --base "$BASE"
       # pre-commit runs zizmor offline; online, it also checks that every
       # pinned commit belongs to its action's repository.
       - name: zizmor (online audits)
