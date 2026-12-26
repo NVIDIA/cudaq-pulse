@@ -152,10 +152,12 @@ rust_case = "specialize_length_and_amplitude"
 note = "Hosted Callgrind run 51851150878 measured length and amplitude specialization and verified Python's Pulse MLIR sizes and controller bytes for both alternating lengths."
 
 [twins.submit]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The checked Rust host call matches the Python submission's six arguments, one result, and value. Hosted measurement is pending."
+rust_case = "submit"
+note = "Hosted Callgrind run 51871991563 verified the Python submission's six arguments, one result, and value. The profile counted 10,062 instructions."
 
 [twins.export_to_controller]
 status = "measured"
@@ -258,16 +260,20 @@ capability = "available"
 note = "The cold workload builds the system, fills its two idle drive lines, and matches the Python format /1 export. Hosted measurement is pending."
 
 [twins.rebind_definitions_same_timing]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The benchmark matches 44 Python operations and the controller output while reusing the placed schedule. Hosted measurement is pending."
+rust_case = "rebind_definitions_same_timing"
+note = "Hosted Callgrind run 51871558021 verified 44 Python operations and the controller output while reusing the placed schedule. The profile counted 33,231,375 instructions."
 
 [twins.rebind_definitions_length]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The benchmark reschedules a replacement in the parsed module and matches 44 Python operations and both controller durations. Hosted measurement is pending."
+rust_case = "rebind_definitions_length"
+note = "Hosted Callgrind run 51871558021 verified 44 Python operations and both controller durations after a length change. The profile counted 28,599,370 instructions."
 
 [twins.without_coupling_lines]
 status = "pending"
