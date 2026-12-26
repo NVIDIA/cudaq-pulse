@@ -378,6 +378,23 @@ impl Scheduled {
         self.module.timing()
     }
 
+    /// Read drive, readout, coupling and idle exposure without expanding loops.
+    pub fn exposure(
+        &self,
+        coherence: &BTreeMap<i64, crate::exposure::CoherenceTimes>,
+    ) -> Result<crate::exposure::Exposure, Error> {
+        crate::exposure::Exposure::from_sites(&self.module.site_tree()?, self.clock_ghz, coherence)
+    }
+
+    /// Read candidate idle intervals of a fixed, flat schedule, including its edges.
+    pub fn flat_idle_intervals(
+        &self,
+        min_cycles: i64,
+        qudits: Option<&[i64]>,
+    ) -> Result<Vec<crate::exposure::IdleInterval>, Error> {
+        crate::exposure::flat_idle_intervals(&self.module.site_tree()?, min_cycles, qudits)
+    }
+
     /// Return the longest run time in cycles, or `None` for an unbounded wait.
     pub fn latest_end_cycles(&self) -> Result<Option<i64>, Error> {
         self.timing()?.latest_end_cycles(self.duration_cycles()?)

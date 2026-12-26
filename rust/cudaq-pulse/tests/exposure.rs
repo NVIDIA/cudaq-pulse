@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeMap;
+
+use cudaq_pulse::{
+    CompileOptions, Kernel, Module, ReadOptions, Target, compile,
+    exposure::{CoherenceTimes, Exposure},
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Case {
+    module: String,
+    clock_ghz: f64,
+    coherence: BTreeMap<i64, [f64; 2]>,
+    rows: Vec<Row>,
+    table: String,
+}
+
+#[derive(Deserialize)]
+struct Row {
+    qudit: i64,
+    #[serde(rename = "loop")]
+    loop_index: Option<usize>,
+    rounds: i64,
+    cycles: i64,
+    drive_cycles: i64,
+    readout_cycles: i64,
+    idle_cycles: i64,
+    coupling_cycles: i64,
+    exact: bool,
+    decay: f64,
+    dephasing: f64,
+}
+
+#[test]
+fn scheduled_exposure_matches_python_without_expanding_loops() {
+    let cases: BTreeMap<String, Case> =
+        serde_json::from_str(include_str!("../../../tests/parity/exposure.json")).unwrap();
+    for (name, case) in cases {
+        let module = Module::read(case.module.as_bytes(), &ReadOptions::default()).unwrap();
+        let tree = module
+            .site_tree()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let times = case
+            .coherence
+            .into_iter()
+            .map(|(qudit, [t1_us, t2_star_us])| (qudit, CoherenceTimes { t1_us, t2_star_us }))
+            .collect();
+        let exposure = Exposure::from_sites(&tree, case.clock_ghz, &times)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(exposure.rows().len(), case.rows.len(), "{name}");
+        for (observed, expected) in exposure.rows().iter().zip(&case.rows) {
+            assert_eq!(
+                (
+                    observed.qudit,
+                    observed.loop_index,
+                    observed.rounds,
+                    observed.cycles
+                ),
+                (
+                    expected.qudit,
+                    expected.loop_index,
+                    expected.rounds,
+                    expected.cycles
+                ),
+                "{name}",
+            );
+            assert_eq!(
+                (
+                    observed.drive_cycles,
+                    observed.readout_cycles,
+                    observed.coupling_cycles,
+                    observed.idle_cycles,
+                    observed.exact
+                ),
+                (
+                    expected.drive_cycles,
+                    expected.readout_cycles,
+                    expected.coupling_cycles,
+                    expected.idle_cycles,
+                    expected.exact
+                ),
+                "{name}",
+            );
+            assert!((observed.decay - expected.decay).abs() < 1e-12, "{name}");
+            assert!(
+                (observed.dephasing - expected.dephasing).abs() < 1e-12,
+                "{name}"
+            );
+        }
+        assert_eq!(exposure.to_string(), case.table, "{name}");
+    }
+}
+
+#[test]
+fn scheduled_exposure_reads_the_current_compiled_module() {
+    let target = Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let kernel = Kernel::new("exposure_example", &target, |builder| {
+        let qudit = builder.qudit(0)?;
+        let mut line = builder.drive_line(&qudit)?;
+        let square = builder.square(20, 0.25)?;
+        builder.drive(&mut line, square)?;
+        builder.wait(&mut line, 40)
+    })
+    .unwrap();
+    let scheduled = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let report = scheduled.exposure(&BTreeMap::new()).unwrap();
+    let [row] = report.rows() else {
+        panic!("one drive line")
+    };
+    assert_eq!((row.qudit, row.drive_cycles, row.idle_cycles), (0, 20, 40));
+    let intervals = scheduled.flat_idle_intervals(40, Some(&[0])).unwrap();
+    let [interval] = intervals.as_slice() else {
+        panic!("one trailing interval")
+    };
+    assert_eq!(
+        (interval.qudit, interval.start_cycles, interval.end_cycles),
+        (0, 20, 60)
+    );
+    assert!(
+        scheduled
+            .flat_idle_intervals(41, Some(&[0]))
+            .unwrap()
+            .is_empty()
+    );
+}

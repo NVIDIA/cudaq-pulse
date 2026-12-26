@@ -183,8 +183,8 @@ fn main() -> ExampleResult {
     let mut output = String::new();
     write!(
         output,
-        "(DriveLine({}, broadcast=True, name='rydberg', max_slew_per_ns={limit})",
-        format!("{:?}", [0, 1, 2, 3])
+        "(DriveLine({:?}, broadcast=True, name='rydberg', max_slew_per_ns={limit})",
+        [0, 1, 2, 3]
     )?;
     for entry in &drives[1..] {
         let name = entry["name"].as_str().ok_or("unnamed spot")?;
@@ -262,11 +262,14 @@ fn main() -> ExampleResult {
     for event in events {
         let kind = event["kind"].as_str().ok_or("missing event kind")?;
         if matches!(kind, "drive" | "readout") {
-            writeln!(
-                output,
-                "{kind:8} {:>4} {:>6} {:>6}",
-                event["line"], event["start_cycles"], event["duration_cycles"]
-            )?;
+            let line = event["line"].as_i64().ok_or("missing event line")?;
+            let start = event["start_cycles"]
+                .as_i64()
+                .ok_or("missing event start")?;
+            let duration = event["duration_cycles"]
+                .as_i64()
+                .ok_or("missing event duration")?;
+            writeln!(output, "{kind:8} {line:>4} {start:>6} {duration:>6}")?;
         }
     }
     let (_, expected) = include_str!("../../../tests/parity/neutral_atom_control_electronics.txt")
