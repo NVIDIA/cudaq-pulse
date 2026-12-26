@@ -262,7 +262,11 @@ For people who tune up and characterize qubits. Run first:
 
       A millisecond calibration chain run on the controller: readout errors, Ramsey frequency, pi and pi/2 amplitudes, and T1 by the analytical decay estimator and adaptive tracking, each step's answer setting the next step's pulses; the frequency binary search; and what each estimator costs the controller, after Marciniak et al., "Millisecond-Scale Calibration and Benchmarking of Superconducting Qubits", arXiv:2602.11912 (2026), and Berritta et al., "Real-time adaptive tracking of fluctuating relaxation rates in superconducting qubits", arXiv:2506.09576 (2025)
 
-      Source: :example:`21_calibration_protocol.py <21_calibration_protocol.py>`
+      Source: :example:`Python <21_calibration_protocol.py>`,
+      :example:`Rust <rust/21_calibration_protocol.rs>`
+
+      The Rust example runs the chain and frequency search on the CPU. It uses
+      Python operation profiles for the processor cost comparison.
 
    .. grid-item-card:: ``24_pipelined_calibration.py``
 

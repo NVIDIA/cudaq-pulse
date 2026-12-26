@@ -266,6 +266,12 @@ test = true
 harness = false
 
 [[example]]
+name = "21_calibration_protocol"
+path = "21_calibration_protocol.rs"
+test = true
+harness = false
+
+[[example]]
 name = "32_qutrit_second_line"
 path = "32_qutrit_second_line.rs"
 test = true
