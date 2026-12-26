@@ -253,6 +253,9 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.QuantumSystemMismatchError" = { status = "pending", milestone = "M4b", display = "pending", options = { "problems" = { status = "pending" } } }
 "cudaq_pulse.Qudit" = { status = "pending", milestone = "M4b", display = "pending", options = { "index" = { status = "pending" }, "logical" = { status = "pending" }, "quantum_system" = { status = "pending" } } }
 "cudaq_pulse.Register" = { status = "pending", milestone = "M4b", display = "pending", options = { "qudits" = { status = "pending" } } }
+# Example 35 and the composition tutorial derive their wiring in Rust and
+# verify it against calibrated target/1 data. The SDK-wide electronics API
+# remains outside the v1 scope.
 "cudaq_pulse.electronics" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.electronics.ADC" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "pipeline_ns" = { status = "pending" }, "rate_ghz" = { status = "pending" } } }
 "cudaq_pulse.electronics.Amplifier" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "band_hz" = { status = "pending" }, "delay_ns" = { status = "pending" }, "gain_db" = { status = "pending" } } }

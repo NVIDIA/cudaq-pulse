@@ -40,6 +40,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`29_waveform_envelopes`](29_waveform_envelopes.rs) | Sample and plot the eight compiled I/Q envelopes, with an optional SVG path |
 | [`30_control_systems_compared`](30_control_systems_compared.rs) | Compare active reset, syndrome-round timing, and idle error on five control systems |
 | [`31_pair_level_shift`](31_pair_level_shift.rs) | Compare a level-selective shift with the usual residual ZZ interaction in two qutrits |
+| [`35_compose_control_hardware`](35_compose_control_hardware.rs) | Derive controller timing and line delays from a rack, then compile cross-instrument active reset |
 | [`transmon_surface17_memory_gadgets`](transmon/transmon_surface17_memory_gadgets.rs) | Reset, syndrome extraction and final measurement at distance 3 |
 | [`transmon_surface17_rabi`](transmon/transmon_surface17_rabi.rs) | Published D5 calibration and operator lowering |
 | [`transmon_surface17_flux_cz_call`](transmon/transmon_surface17_flux_cz_call.rs) | Compile the authored and shipped flux CZ and compare their schedules |
@@ -80,7 +81,6 @@ listening address to `--decoder IP:PORT`.
 ## Python-only examples
 
 - `21_calibration_protocol.py` uses controller usage reports.
-- `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`
-  compose control electronics in Python.
+- `neutral_atom/control_electronics.py` composes neutral-atom control electronics.
 - The installable `controller_backend/toy_controller` package uses Python entry points.
 - `cat/stabilized_cat.py` uses idle replacement.

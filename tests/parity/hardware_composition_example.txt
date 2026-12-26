@@ -1,0 +1,63 @@
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+
+shared (one object, used by several):
+  qa.sequencer: qa.probe, qa.read
+  qa.tones: qa.probe, qa.read
+  tile.sequencer: tile.a, tile.b
+  tile.tones: tile.a, tile.b
+  tile.memory: tile.a, tile.b
+wires:
+  qa.read -> awg.cores[0].sequencer via link 100 ns
+  qa.discriminator -> tile.sequencer via link 30 ns
+lines:
+  awg.cores[0].out -> element 0 drive via Attenuator 0, Cable 20: 20 ns, -23 dB
+  tile.a -> element 1 drive via Cable 10: 10 ns, -1 dB
+  tile.b -> element 2 drive via Cable 10: 10 ns, -1 dB
+  qa.probe -> element 0 readout via Cable 12: 12 ns, +0 dB
+  qa.probe -> element 1 readout via Cable 12: 12 ns, +0 dB
+  qa.probe -> element 2 readout via Cable 12: 12 ns, +0 dB
+  element 0 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB
+  element 1 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB
+  element 2 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB
+
+line delays: each controller adds to a line the longest line's 20 ns (drive line of element 0) minus its own, so that every line reaches its element at once
+qa.tones: one bank of 8 tones shared by qa.probe, qa.read; each line is held to 8 (max_frequencies_per_line); the check of the tones they use at once comes in a later release
+tile.tones: one bank of 4 tones shared by tile.a, tile.b; each line is held to 4 (max_frequencies_per_line); the check of the tones they use at once comes in a later release
+awg.cores[0].sequencer -> controllers[0] at 0.3 GHz
+  sample rate 2.4 GHz <- awg.cores[0].i, awg.cores[0].q
+  timestep 2 cycles <- lcm of 16-sample grid of awg.cores[0].i at 8 samples per cycle = 2; 16-sample grid of awg.cores[0].q at 8 samples per cycle = 2; issue every 1
+  line delays on timesteps of 6.66667 ns at a program clock that is a whole multiple of 0.15 GHz; at another, the program compiles them on the fewest whole program cycles that are whole timesteps
+  shortest pulse 4 cycles <- 32 samples of awg.cores[0].i at 8 samples per cycle
+  waveform memory per line, 64000000 samples <- awg.cores[0].memory
+  tones per line 4 <- awg.cores[0].tones (4)
+  drive line of element 0: 20 ns <- Attenuator 0 + Cable 20; delay 0 ns = 20 ns - 20 ns
+qa.sequencer -> controllers[1] at 0.5 GHz
+  sample rate 2 GHz <- qa.probe.dacs[0], qa.read.adc
+  timestep 4 cycles <- lcm of 1-sample grid of qa.probe.dacs[0] at 4 samples per cycle = 1; issue every 4
+  line delays on timesteps of 8 ns at a program clock that is a whole multiple of 0.125 GHz; at another, the program compiles them on the fewest whole program cycles that are whole timesteps
+  waveform memory per line, 1048576 samples <- qa.probe.memory
+  tones per line 8 <- qa.tones (8)
+  probe line of elements 0, 1, 2: 12 ns <- Cable 12; delay 8 ns = 20 ns - 12 ns = 1 timesteps of 8 ns
+    round trip of element 0: 28 ns = probe 12 ns derived + return 16 ns derived; return delay 28 ns
+    round trip of element 1: 28 ns = probe 12 ns derived + return 16 ns derived; return delay 28 ns
+    round trip of element 2: 28 ns = probe 12 ns derived + return 16 ns derived; return delay 28 ns
+  feedback 228 ns = 114 cycles <- round trip 28 + ADC 60 + discriminator 140 (qa.read)
+  wire qa.read -> awg.cores[0].sequencer via link 100 ns: measured 330 ns, 2 ns above the 328 ns derived (probe line 12 + return line 16 + ADC 60 + discriminator 140 + link 100); using 330 ns = 165 cycles
+  wire qa.discriminator -> tile.sequencer via link 30 ns: 258 ns derived (round trip 28 + ADC 60 + discriminator 140 + link 30), not measured; using 258 ns = 129 cycles
+  peer latency, cycles after the feedback latency <- controllers[0] 51, controllers[2] 15
+tile.sequencer -> controllers[2] at 0.6 GHz
+  sample rate 2.4 GHz <- tile.a.dacs[0], tile.b.dacs[0]
+  timestep 2 cycles <- lcm of 8-sample grid of tile.a.dacs[0] at 4 samples per cycle = 2; 8-sample grid of tile.b.dacs[0] at 4 samples per cycle = 2; issue every 1
+  line delays on timesteps of 3.33333 ns at a program clock that is a whole multiple of 0.3 GHz; at another, the program compiles them on the fewest whole program cycles that are whole timesteps
+  shortest pulse 4 cycles <- 16 samples of tile.a.dacs[0] at 4 samples per cycle
+  waveform memory shared, 1048576 samples <- tile.memory used by tile.a, tile.b
+  tones per line 4 <- tile.tones (4)
+  drive line of element 1: 10 ns <- Cable 10; delay 10 ns = 20 ns - 10 ns = 3 timesteps of 3.33333 ns
+  drive line of element 2: 10 ns <- Cable 10; delay 10 ns = 20 ns - 10 ns = 3 timesteps of 3.33333 ns
+reference clock 0.1 GHz <- lab_clock, shared by every sequencer
+
+drive    qudit 0     0.00 ->   40.00 ns
+readout  qudit 0    48.00 ->  448.00 ns
+drive    qudit 0   780.00 ->  820.00 ns
+the conditional drive leaves the core 332.00 ns after the probe ends

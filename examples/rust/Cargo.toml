@@ -290,6 +290,12 @@ test = true
 harness = false
 
 [[example]]
+name = "35_compose_control_hardware"
+path = "35_compose_control_hardware.rs"
+test = true
+harness = false
+
+[[example]]
 name = "custom_passes_schedule"
 path = "custom_passes/python_pass.rs"
 test = true

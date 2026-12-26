@@ -154,6 +154,13 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       Source: :example:`35_compose_control_hardware.py <35_compose_control_hardware.py>`
 
+   .. grid-item-card:: ``35_compose_control_hardware.rs``
+
+      Derive instrument clocks, line delays and feedback wires, then compile
+      cross-instrument active reset.
+
+      :example:`Rust source <rust/35_compose_control_hardware.rs>`
+
    .. grid-item-card:: ``30_control_systems_compared.py``
 
       One QPU under five control systems, each defined in the file: the length of an active reset and of one surface-code round, the reset's ground-state population and a data qubit's idle error, side by side; the tutorial :doc:`targets/transmons/tutorials/control_systems` builds it step by step

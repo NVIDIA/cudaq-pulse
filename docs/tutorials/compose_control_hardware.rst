@@ -8,9 +8,6 @@ Compose Your Control Hardware from Parts
 .. meta::
    :description: Declare your control hardware from parts (sequencers, converters, tone banks, cables, amplifiers) and derive the control system a pulse kernel compiles against.
 
-.. rust-page:: python-only
-   :reason: This tutorial uses the Python electronics library.
-
 You know your rack: sequencers locked to a reference clock, converters, a
 bank of tones, waveform memory, cables and attenuators down to the chip, an
 amplifier on the way back, and a digital link that carries a readout's bit
@@ -34,8 +31,15 @@ choice, then shows that QPU's code.
       the rack drives the ancilla Z2 and the data qubit D5 and reads Z2
       out. :doc:`../targets/transmons/target` describes the target.
 
-      All the code of this tab is also one Python script,
-      :download:`compose_control_hardware-transmons.py <scripts/compose_control_hardware-transmons.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`compose_control_hardware-transmons.py <scripts/compose_control_hardware-transmons.py>`.
+
+      .. lang-only:: rust
+
+         :download:`compose_control_hardware.rs <../rust/tutorials/compose_control_hardware.rs>`
+         runs both kinds of qubit.
 
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
@@ -45,8 +49,15 @@ choice, then shows that QPU's code.
       out. The target is in development:
       :doc:`../targets/cat_qubits/target` says what of it runs today.
 
-      All the code of this tab is also one Python script,
-      :download:`compose_control_hardware-cat-qubits.py <scripts/compose_control_hardware-cat-qubits.py>`.
+      .. lang-only:: python
+
+         All the code of this tab is also one Python script,
+         :download:`compose_control_hardware-cat-qubits.py <scripts/compose_control_hardware-cat-qubits.py>`.
+
+      .. lang-only:: rust
+
+         :download:`compose_control_hardware.rs <../rust/tutorials/compose_control_hardware.rs>`
+         runs both kinds of qubit.
 
 What you'll learn:
 
@@ -127,6 +138,26 @@ discriminator answers 140 ns after the ADC:
    print(qa.probe.tones is qa.read.tones)  # True: one bank, shared
    print(awg.cores[1].sequencer.reference is lab_clock)  # True: one reference for all
 
+.. rust-code:: tutorials/compose_control_hardware.rs
+   :region: instruments
+
+.. rust-output::
+
+   false
+   true
+   true
+
+.. lang-only:: rust
+
+   Each AWG core starts with its own tone bank and waveform memory. The
+   shared ``Rc`` for the laboratory reference says the instruments lock to
+   one clock.
+
+   .. literalinclude:: ../../examples/rust/src/electronics.rs
+      :language: rust
+      :start-after: // [docs:awg_core]
+      :end-before: // [/docs:awg_core]
+
 Wire them to the chip
 ---------------------
 
@@ -162,6 +193,9 @@ probe to the first cycle the core can act:
              measured={links[0]: 330.0},
          )
          print(rack.graph())
+
+      .. rust-code:: tutorials/compose_control_hardware.rs
+         :region: transmon_wiring
 
       .. code-block:: text
          :class: output abridged
@@ -203,6 +237,9 @@ probe to the first cycle the core can act:
          )
          print(rack.graph())
 
+      .. rust-code:: tutorials/compose_control_hardware.rs
+         :region: cat_wiring
+
       .. code-block:: text
          :class: output abridged
 
@@ -219,6 +256,16 @@ probe to the first cycle the core can act:
              ns, -23 dB
            qa.probe -> element 4 readout via Cable 12: 12 ns, +0 dB
            element 4 readout -> qa.read via Cable 16, Amplifier 0: 16 ns, +40 dB
+
+.. lang-only:: rust
+
+   The rack lists the ordered sequencers, the analog lines and the digital
+   wires. Its two outputs reach the elements through separate stage lists.
+
+   .. literalinclude:: ../rust/tutorials/compose_control_hardware.rs
+      :language: rust
+      :start-after: // [docs:wire_rack]
+      :end-before: // [/docs:wire_rack]
 
 ``graph()`` lists the parts several others share, the wires and the lines:
 each line's stages with their delays in ns (an attenuator and an amplifier
@@ -244,6 +291,9 @@ pulse, the readout's round trip and the two links:
          for line in rack.explain().splitlines():
              if line.strip().startswith(keys):
                  print(line.strip())
+
+      .. rust-code:: tutorials/compose_control_hardware.rs
+         :region: transmon_explanation
 
       .. code-block:: text
          :class: output abridged
@@ -281,6 +331,9 @@ pulse, the readout's round trip and the two links:
          for line in rack.explain().splitlines():
              if line.strip().startswith(keys):
                  print(line.strip())
+
+      .. rust-code:: tutorials/compose_control_hardware.rs
+         :region: cat_explanation
 
       .. code-block:: text
          :class: output abridged
@@ -359,6 +412,9 @@ if the readout read 1:
              start, end = event.start / chip.clock_ghz, event.end / chip.clock_ghz
              print(f"{event.kind:8} qudit {event.qudit:2}  {start:6.1f} -> {end:6.1f} ns")
 
+      .. rust-code:: tutorials/compose_control_hardware.rs
+         :region: transmon_schedule
+
       .. code-block:: text
          :class: output
 
@@ -406,6 +462,9 @@ if the readout read 1:
              start, end = event.start / chip.clock_ghz, event.end / chip.clock_ghz
              print(f"{event.kind:8} qudit {event.qudit:2}  {start:6.1f} -> {end:6.1f} ns")
 
+      .. rust-code:: tutorials/compose_control_hardware.rs
+         :region: cat_schedule
+
       .. code-block:: text
          :class: output
 
@@ -416,6 +475,18 @@ if the readout read 1:
          drive    qudit  4   540.0 ->  560.0 ns
          readout  qudit  4   568.0 ->  768.0 ns
          drive    qudit  4  1100.0 -> 1140.0 ns
+
+.. lang-only:: rust
+
+   The example checks the independently derived limits and wiring against
+   each calibrated target exported by Python, then records the feedback
+   round with the Rust builder. The transmon round uses the target's
+   calibrated drive and readout pulses.
+
+   .. literalinclude:: ../rust/tutorials/compose_control_hardware.rs
+      :language: rust
+      :start-after: // [docs:transmon_kernel]
+      :end-before: // [/docs:transmon_kernel]
 
 A start is when a pulse leaves its output. The probe line is 8 ns shorter
 than the drive lines, so the readout unit holds the probe 8 ns: it leaves
@@ -440,6 +511,9 @@ waits the new latency:
        gap_ns = (act.start - probe.end) / on_chip.clock_ghz
        print(f"link measured at {latency} ns: the drive leaves {gap_ns:g} ns after the probe ends")
 
+.. rust-code:: tutorials/compose_control_hardware.rs
+   :region: latency_drift
+
 .. code-block:: text
    :class: output
 
@@ -459,6 +533,9 @@ is wrong, and the rack refuses it, naming the link and both numbers:
    except pulse.InvalidValueError as error:
        print(error)
 
+.. rust-code:: tutorials/compose_control_hardware.rs
+   :region: bad_measurement
+
 .. code-block:: text
    :class: output abridged
 
@@ -467,8 +544,7 @@ is wrong, and the rack refuses it, naming the link and both numbers:
      discriminator 140 + link 100); a measured latency is at least what the parts
      derive: check the measurement or the parts
 
-The derived controllers hold a program to what the parts can do. A 12 ns
-pulse is shorter than a core's 32 samples:
+A 12 ns pulse is shorter than a core's 32 samples:
 
 .. code-block:: python
 
@@ -485,10 +561,18 @@ pulse is shorter than a core's 32 samples:
    except ControllerLimitError as error:
        print(sorted({entry["limit"] for entry in error.exceeded}))
 
+.. rust-code:: tutorials/compose_control_hardware.rs
+   :region: short_pulse
+
 .. code-block:: text
    :class: output
 
    ['min_pulse_cycles']
+
+.. lang-only:: rust
+
+   The Rust example checks the requested width against the minimum it
+   derived for the core.
 
 Your rack
 ---------
