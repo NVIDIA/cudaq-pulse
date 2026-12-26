@@ -1,0 +1,17 @@
+{
+ "error": {
+  "code": "unsupported_construct",
+  "kind": "CompilationError",
+  "source": {
+   "columns": [
+    10,
+    11
+   ],
+   "function": "while_loop",
+   "lines": [
+    4,
+    4
+   ]
+  }
+ }
+}
