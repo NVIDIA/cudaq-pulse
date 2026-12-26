@@ -24,12 +24,15 @@ pub use neutral_atom::{FluorescenceReadout, NeutralAtomModel};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    env,
+    ffi::OsStr,
     fmt, fs, io,
     path::Path,
 };
 
 const SYSTEM_FORMAT: &str = "cudaq-pulse.system/1";
 const CALIBRATION_FORMAT: &str = "cudaq-pulse.system/2";
+const PROCESS_SYSTEM_ENV: &str = "CUDAQ_PULSE_QUANTUM_SYSTEM";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProblemKind {
@@ -49,6 +52,8 @@ pub struct Problem {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum SystemError {
+    /// No process quantum system was configured.
+    NoProcessSystem,
     Io(io::Error),
     Json(serde_json::Error),
     #[doc = include_str!("python_links/system/SystemError/Definition.md")]
@@ -69,6 +74,10 @@ impl SystemError {
 impl fmt::Display for SystemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoProcessSystem => write!(
+                f,
+                "no process quantum system is configured; set {PROCESS_SYSTEM_ENV} to a system name or file"
+            ),
             Self::Io(error) => write!(f, "could not read quantum system: {error}"),
             Self::Json(error) => write!(f, "invalid quantum system JSON: {error}"),
             Self::Target(error) => write!(f, "{error}"),
@@ -94,7 +103,7 @@ impl std::error::Error for SystemError {
             Self::Json(error) => Some(error),
             Self::Target(error) => Some(error),
             Self::Native(error) => Some(error),
-            Self::Definition(_) => None,
+            Self::NoProcessSystem | Self::Definition(_) => None,
         }
     }
 }
@@ -348,6 +357,35 @@ impl QuantumSystem {
         let data = fs::read(path).map_err(SystemError::Io)?;
         let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;
         Self::from_dict(&value)
+    }
+
+    /// Read the system named by `CUDAQ_PULSE_QUANTUM_SYSTEM`.
+    ///
+    /// Set it to an embedded preset name or to the path of a system file
+    /// before running the Rust program. An unset or empty variable is an error.
+    pub fn from_env() -> Result<Self, SystemError> {
+        let spec = env::var_os(PROCESS_SYSTEM_ENV)
+            .filter(|spec| !spec.is_empty())
+            .ok_or(SystemError::NoProcessSystem)?;
+        Self::from_spec(spec)
+    }
+
+    /// Resolve an embedded preset or read a quantum-system file.
+    ///
+    /// An embedded preset takes precedence over a same-named file. All other
+    /// existing files and paths with a `.json` extension use the file reader.
+    pub fn from_spec(spec: impl AsRef<OsStr>) -> Result<Self, SystemError> {
+        let spec = spec.as_ref();
+        let path = Path::new(spec);
+        if let Some(name) = spec.to_str() {
+            let json_path = path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"));
+            if target::registered(name).is_some() || (!json_path && !path.is_file()) {
+                return Self::from_dict(&json!({"name": name}));
+            }
+        }
+        Self::load(path)
     }
 
     pub fn name(&self) -> &str {

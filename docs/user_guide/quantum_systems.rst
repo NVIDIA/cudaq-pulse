@@ -622,6 +622,13 @@ see :ref:`coupling-lines` in the controller backends guide.
 The process quantum system
 --------------------------
 
+.. lang-only:: rust
+
+   Set ``CUDAQ_PULSE_QUANTUM_SYSTEM`` to an embedded preset or a system file
+   before running your program. Call ``QuantumSystem::from_env()`` to resolve
+   it, then call ``target()`` when you need to compile a kernel for that system.
+   The function returns an error if the variable is empty or unset.
+
 A script can leave the choice of quantum system to the command line with a *process
 quantum system*:
 
