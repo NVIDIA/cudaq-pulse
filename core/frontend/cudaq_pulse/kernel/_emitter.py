@@ -229,6 +229,13 @@ _ATTRIBUTES_NOT_KEPT.update((types.ModuleType, dict, list, Future))
 
 # Whether *value* is a branch condition computed from an answer.
 def _is_answer_condition(value: Any) -> bool:
+    if value.__class__ is UndecidableComparison and value.op in ("==", "!="):
+        from ._conditions import is_result
+
+        if is_result(value.lhs) and is_result(value.rhs):
+            # Two measurement results compared: one i1 of their two is_set
+            # bits, which the classical path makes (_classical.condition).
+            return True
     return isinstance(value, (AnswerValue, UndecidableComparison)) and contains_answer(value)
 
 

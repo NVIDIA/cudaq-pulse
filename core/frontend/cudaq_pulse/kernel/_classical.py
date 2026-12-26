@@ -500,6 +500,9 @@ def condition(builder: Any, value: Any) -> IRValue:
         from ._conditions import is_condition, measured, measurement_error
 
         lhs, rhs, op = value.lhs, value.rhs, value.op
+        bits = _result_bits(builder, lhs, rhs, op)
+        if bits is not None:
+            return bits
         if measured(value):
             raise measurement_error(lhs, op, rhs)
         if op == "and" or op == "or":
@@ -581,6 +584,21 @@ def condition(builder: Any, value: Any) -> IRValue:
         bit = value.value.vid
         return IRValue(builder.compare_bits("==", bit, builder.bit_constant(False)), "i1")
     raise CompilationError(f"cannot branch on {value!r}", code="runtime_value")
+
+
+def _result_bits(builder: Any, lhs: Any, rhs: Any, op: str) -> IRValue | None:
+    """``lhs op rhs`` of two measurement results as one ``i1``: each one's
+    ``pulse.is_set`` bit, compared as *op* says (``^`` and ``!=`` differ,
+    ``==`` agrees), so that the branch tests both results once. None unless
+    both are results and *op* compares them."""
+    from ._conditions import is_result
+
+    if op not in ("==", "!=") or not (is_result(lhs) and is_result(rhs)):
+        return None
+    return IRValue(
+        builder.compare_bits(op, builder.is_set(lhs.vid), builder.is_set(rhs.vid)),
+        "i1",
+    )
 
 
 def _is_logic(value: Any) -> bool:
