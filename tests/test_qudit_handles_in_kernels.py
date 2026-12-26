@@ -44,8 +44,27 @@ def from_a_dict(q):
 
 
 @pytest.mark.level0
-def test_a_handle_read_from_a_global_is_that_qudit():
-    assert _program(from_a_global, Q[0]) == _program(given, Q[0], Q[2])
+def test_register_and_global_handles_identify_qudits_by_system_and_index():
+    register = pulse.Register([Q[0], Q[2]])
+    assert _program(from_a_global, Q[0]) == _program(given, *register)
+
+    # Both handles have index 1, but on different systems.
+    with pytest.raises(pulse.InvalidValueError) as info:
+        pulse.Register([Q[1], ELSEWHERE])
+    assert Q[1].quantum_system.name in str(info.value)
+    assert ELSEWHERE.quantum_system.name in str(info.value)
+
+
+def test_a_register_of_two_equal_systems_says_they_are_separate():
+    a = pulse.quantum_system("transmon_surface17")
+    b = pulse.quantum_system("transmon_surface17")
+    with pytest.raises(pulse.InvalidValueError) as info:
+        pulse.Register([a.qudits[0], b.qudits[1]])
+    assert str(info.value) == (
+        "a Register holds qudits of one quantum system; got qudits of two separate "
+        "quantum systems, both named 'transmon_surface17', with the same definition, "
+        "as two pulse.quantum_system() calls make; pass handles of one quantum system"
+    )
 
 
 def test_a_handle_read_from_a_closure_is_that_qudit():

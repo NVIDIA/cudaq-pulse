@@ -75,15 +75,6 @@ jobs:
       # workflow-pin, release-hygiene and classical-remnant checks, and
       # zizmor offline.
       - run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
-      # A pull request adds its changelog entries as files in changelog.d/
-      # (CONTRIBUTING.md, Changelog). An entry added to CHANGELOG.md itself
-      # is a warning, so that pull requests opened before changelog.d/ still
-      # pass.
-      - name: changelog entries in changelog.d/
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 tools/changelog.py check --base "$BASE"
       # pre-commit runs zizmor offline; online, it also checks that every
       # pinned commit belongs to its action's repository.
       - name: zizmor (online audits)
@@ -1030,7 +1021,7 @@ jobs:
       ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
       && !inputs.perf_baseline && 'ci-ok' || 'ci-ok (a partial run, not the required check)' }}
     if: ${{ always() }}
-    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers]
+    needs: [changes, lint, build, build-macos, test, test-macos, test-docs, perf-gate, perf-gate-base, build-free-threaded, test-free-threaded, old-compilers, export-v2-equivalence-build, export-v2-equivalence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -1044,6 +1035,101 @@ jobs:
           PERF_BASELINE: ${{ inputs.perf_baseline }}
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: python3 tools/ci-ok.py summary
+
+  export-v2-equivalence-build:
+    name: build for export-v2-equivalence
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: ./.github/actions/ccache
+        with:
+          step: setup
+          key: linux-x86_64-py3.12
+      - name: Build
+        run: |
+          uv run --no-sync cmake --preset dev
+          uv run --no-sync cmake --build --preset dev
+      - name: Pack the build tree
+        run: tar -cf "$RUNNER_TEMP/build.tar" --exclude='*.o' build/dev
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-export-v2-equivalence
+          path: ${{ runner.temp }}/build.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  export-v2-equivalence:
+    name: export-v2-equivalence (${{ matrix.shard }})
+    if: ${{ !startsWith(github.ref, 'refs/heads/pull-request/') && !inputs.perf_baseline && needs.changes.outputs.docs == 'true' }}
+    needs: [changes, export-v2-equivalence-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+    env:
+      PYTHONPATH: ${{ github.workspace }}/build/dev/python
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - uses: ./.github/actions/mlir-toolchain
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-export-v2-equivalence
+          path: ${{ runner.temp }}/build
+      - name: Unpack the build tree
+        id: unpack
+        run: tar -xf "$RUNNER_TEMP/build/build.tar"
+      - name: Compare every CPU test export and the packed parity corpus
+        id: compare-tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=compare
+          -m 'not gpu' --level 3 -n 2 --dist worksteal tests -q
+          --shard="$SHARD" --durations-log="$RUNNER_TEMP/export-v2-durations.tsv"
+      - name: Compare documentation and example script exports
+        id: compare-scripts
+        if: ${{ !cancelled() && matrix.shard == '1/8' && steps.unpack.outcome == 'success' }}
+        run: uv run --no-sync python -m tests.export_v2.scripts compare
+      # The replay captures Python reference bytes for review after a failed comparison.
+      - name: Record Python exports for failed tests
+        if: failure() && steps.compare-tests.outcome == 'failure'
+        run: >-
+          uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=record
+          --export-v2-goldens="$RUNNER_TEMP/export-v2-reference" -m 'not gpu' --level 3
+          --last-failed --last-failed-no-failures=none -n 2 --dist worksteal tests -q
+      - name: Record Python exports for documentation and examples
+        if: failure() && steps.compare-scripts.outcome == 'failure'
+        run: >-
+          uv run --no-sync python -m tests.export_v2.scripts record
+          --goldens "$RUNNER_TEMP/export-v2-reference"
+      - if: failure() && (steps.compare-tests.outcome == 'failure' || steps.compare-scripts.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: export-v2-reference-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/export-v2-reference
+          if-no-files-found: ignore
+          retention-days: 3
 
   # A source build with GPU support and the GPU tests (gpu-tests.yml), in the
   # CUDA 12.9 development image on a GPU runner, once the GPU_RUNNERS

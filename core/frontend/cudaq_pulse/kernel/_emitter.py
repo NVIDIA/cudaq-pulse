@@ -4790,7 +4790,7 @@ def _bound(fn: Any, args: list[StackVal], kwargs: dict[str, StackVal]) -> inspec
     except TypeError as e:
         from ._emit_errors import bind_error
 
-        raise bind_error(fn, kwargs, e) from e
+        raise bind_error(hit, args, kwargs, e) from e
     bound.apply_defaults()
     return bound
 

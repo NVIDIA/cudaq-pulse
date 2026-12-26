@@ -333,6 +333,17 @@ class Register(Sequence[Qudit]):
                 raise InvalidTypeError(
                     f"a Register holds Qudit handles; item {position} is {type(qudit).__name__}"
                 )
+            first, other = qudits[0].quantum_system, qudit.quantum_system
+            if other is not first:
+                got = f"qudits of {first.name} and {other.name}"
+                if other.name == first.name:
+                    got = f"qudits of two separate quantum systems, both named {other.name!r}"
+                if other == first:
+                    got += (
+                        ", with the same definition, as two pulse.quantum_system() calls"
+                        " make; pass handles of one quantum system"
+                    )
+                raise InvalidValueError(f"a Register holds qudits of one quantum system; got {got}")
         self._qudits = qudits
 
     def __len__(self) -> int:
@@ -1995,9 +2006,17 @@ def _from_file(path: str | os.PathLike[str]) -> QuantumSystem:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
-        problem = Problem(
-            f"not valid JSON: {error.msg}", file=file, line=error.lineno, column=error.colno
-        )
+        message = f"not valid JSON: {error.msg}"
+        line, column = error.lineno, error.colno
+        if not text.strip():
+            message = (
+                "the file is empty; a quantum system file is a JSON object, "
+                'as {"name": "transmon_surface17"}'
+            )
+            line = column = 1
+        elif file.endswith((".toml", ".yaml", ".yml")):
+            message += "; a quantum system file is JSON, whatever its extension"
+        problem = Problem(message, file=file, line=line, column=column)
         raise QuantumSystemDefinitionError(
             f"1 problem in quantum system file {file}", problems=[problem]
         ) from error

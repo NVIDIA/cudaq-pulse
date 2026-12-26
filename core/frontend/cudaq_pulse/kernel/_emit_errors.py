@@ -7,6 +7,7 @@ of kernel source lines an error carries, loaded only when one is raised.
 from __future__ import annotations
 
 import builtins
+import inspect
 import linecache
 import sys
 import types
@@ -31,7 +32,6 @@ from ._emitter import (
 from ._unrolled_loops import unrolled_loops, widest
 from .ir_builder import (
     KERNEL_OPS,
-    OP_TABLE,
     CompilationError,
     IRValue,
     SymbolicValueError,
@@ -221,7 +221,7 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
     return CompilationError(message, code="wrong_argument", fix=fix)
 
 
-# The waveform constructors whose wrong arguments name their parameters.
+# The waveform constructors whose arity errors name their parameters.
 _WAVEFORM_CONSTRUCTORS = _WAVEFORMS - {"custom"}
 
 
@@ -242,18 +242,20 @@ def arity_error(
     )
 
 
-def bind_error(fn: Any, kwargs: dict[str, Any], error: TypeError) -> CompilationError:
-    """The error for a call of *fn* whose arguments Python does not bind
-    (*error*): for a waveform constructor, its first unknown keyword, with
-    the closest of its parameters."""
+def bind_error(
+    hit: tuple[Any, inspect.Signature],
+    args: list[Any],
+    kwargs: dict[str, Any],
+    error: TypeError,
+) -> CompilationError:
+    """Name the first unknown keyword even when Python reports a missing argument
+    first. *hit* is the callee and its signature."""
+    fn, signature = hit
     name = getattr(fn, "__name__", fn)
-    if name in _WAVEFORM_CONSTRUCTORS:
-        from .. import ops
-
-        if getattr(ops, name) is fn:
-            unknown = unexpected_keyword(name, OP_TABLE[name][1], kwargs)
-            if unknown is not None:
-                return unknown
+    if kwargs:
+        unknown = unexpected_keyword(name, signature, len(args), kwargs)
+        if unknown is not None:
+            return unknown
     return CompilationError(f"{name}: {error}", code="wrong_argument")
 
 
@@ -300,16 +302,33 @@ def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> Com
 
 
 def unexpected_keyword(
-    fname: str, params: tuple[str, ...], kwargs: dict[str, Any]
+    fname: str, signature: inspect.Signature, positional: int, kwargs: dict[str, Any]
 ) -> CompilationError | None:
-    """The error for the first keyword of *kwargs* that waveform *fname* does
-    not take, with the closest of its *params*; None when it takes them all."""
+    """Suggest only parameters the call has not already supplied."""
+    params = []
+    available = []
+    for i, p in enumerate(signature.parameters.values()):
+        if p.kind is p.VAR_KEYWORD:
+            return None
+        if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY):
+            params.append(p.name)
+            if (i >= positional or p.kind is p.KEYWORD_ONLY) and p.name not in kwargs:
+                available.append(p)
     for key in kwargs:
         if key not in params:
             message = f"{fname}() got an unexpected keyword argument {key!r}"
-            close = _closest(key, list(params))
+            # The only parameter left can be clear even when the spelling
+            # differs, as in shift_phase(tone, angle=...) for phase.
+            close = _closest(key, [p.name for p in available])
+            if (
+                close is None
+                and len(available) == 1
+                and available[0].default is inspect.Parameter.empty
+            ):
+                close = available[0].name
             if close is None:
-                return CompilationError(message, code="wrong_argument")
+                fix = f"its parameters are {', '.join(params)}" if params else ""
+                return CompilationError(message, code="wrong_argument", fix=fix)
             return CompilationError(
                 message,
                 code="wrong_argument",
