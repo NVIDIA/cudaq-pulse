@@ -1290,7 +1290,11 @@ def test_answers_a_module_states_for_a_call_are_not_the_programs(system):
     %wa = pulse.square %n, %ans, %zero : i64, f64, f64 -> !pulse.waveform
     %d1, %t1 = pulse.drive %d, %wa, %t {_at(500, 16)} : {_PLAYED}"""
     machine, qudits = _links(), system.qudits[:1]
-    plain = pulse.load(_after_an_answer(body), entry="main", qudits=qudits, control_system=machine)
+    text = _after_an_answer(body)
+    # Even a function with one qudit argument takes a sequence.
+    with pytest.raises(pulse.InvalidTypeError, match=r"qudits=\[q\]"):
+        pulse.load(text, entry="main", qudits=qudits[0], control_system=machine)
+    plain = pulse.load(text, entry="main", qudits=qudits, control_system=machine)
     drive = plain.export_to_controller()["events"][-1]
     # The amplitude is the answer's: the controller computes it as it runs.
     assert drive["kind"] == "drive" and drive["amplitude"] is None

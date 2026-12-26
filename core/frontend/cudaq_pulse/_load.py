@@ -316,6 +316,10 @@ def load(
             )
         if not isinstance(entry, str) or not entry:
             raise InvalidTypeError(f"load(entry=) takes the function's name, got {entry!r}")
+        if isinstance(qudits, Qudit):
+            raise InvalidTypeError(
+                "load(qudits=) takes a sequence of qudits, got one Qudit: write qudits=[q]"
+            )
         placed = tuple(qudits)
         for qudit in placed:
             if not isinstance(qudit, Qudit):
