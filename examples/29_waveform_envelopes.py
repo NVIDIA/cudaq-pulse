@@ -25,23 +25,26 @@ def half_sine(t):
     return 0.3 * math.sin(math.pi * t / 40)
 
 
-NAMES = [
-    "gaussian",
-    "square",
-    "drag",
-    "cosine",
-    "tanh_ramp",
-    "gaussian_square",
-    "custom",
-    "custom_samples",
-]
+# Expected cycles, peak |I| and peak |Q| in drive order.
+EXPECTED = {
+    "gaussian": (40, 0.3, 0.0),
+    "square": (40, 0.2, 0.1),
+    # The Gaussian derivative peaks one sigma from center: 0.3 * (beta / sigma) * exp(-0.5).
+    "drag": (40, 0.3, 0.0091),
+    "cosine": (40, 0.3, 0.0),
+    "tanh_ramp": (40, 0.3, 0.0),
+    "gaussian_square": (120, 0.3, 0.0),
+    # Cycle midpoints nearest the sine peak are 19.5 and 20.5, giving 0.3 * cos(pi / 80).
+    "custom": (40, 0.2998, 0.0),
+    "custom_samples": (8, 0.3, 0.0),
+}
 
 
 @pulse.kernel
 def every_envelope(
     qudit, duration, sigma, drag_beta, tanh_sigma, flat_top_duration, flat_top_width
 ):
-    """Play each built-in envelope once, in the order of NAMES."""
+    """Play each built-in envelope once, in the order of EXPECTED."""
     d = get_drive_line(qudit)
     drive(d, gaussian(duration, 0.3, sigma))
     drive(d, square(duration, 0.2 + 0.1j))
@@ -67,14 +70,19 @@ def main():
     drives = [e for e in program.export_to_controller()["events"] if e["kind"] == "drive"]
     envelopes = {}
     print(f"{'waveform':<16} {'cycles':>6} {'ns':>6} {'peak |I|':>9} {'peak |Q|':>9}")
-    for name, event in zip(NAMES, drives, strict=True):
+    for name, event in zip(EXPECTED, drives, strict=True):
         samples = sample_waveform(event["waveform"], event["duration_cycles"])
         envelopes[name] = samples
         cycles = event["duration_cycles"]
-        print(
-            f"{name:<16} {cycles:>6} {cycles / qs.clock_ghz:>6g} "
-            f"{abs(samples.real).max():>9.4f} {abs(samples.imag).max():>9.4f}"
+        peak_i = abs(samples.real).max()
+        peak_q = abs(samples.imag).max()
+        expected_cycles, expected_i, expected_q = EXPECTED[name]
+        assert cycles == len(samples) == expected_cycles, (
+            f"{name}: expected {expected_cycles} cycles"
         )
+        assert abs(peak_i - expected_i) <= 1e-4, f"{name}: peak |I| {peak_i}, expected {expected_i}"
+        assert abs(peak_q - expected_q) <= 1e-4, f"{name}: peak |Q| {peak_q}, expected {expected_q}"
+        print(f"{name:<16} {cycles:>6} {cycles / qs.clock_ghz:>6g} {peak_i:>9.4f} {peak_q:>9.4f}")
 
     try:
         import matplotlib.pyplot as plt
