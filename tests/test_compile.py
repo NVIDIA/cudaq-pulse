@@ -305,14 +305,32 @@ def _placed_amplitudes(q0: pulse.Qudit, amplitude: float, detuning: float):
 
 @pytest.mark.parametrize(
     ("values", "kind"),
-    [({"amplitude": 0.2, "detuning": 2e6}, "dict"), ("12", "str"), (b"12", "bytes")],
+    [("12", "str"), (b"12", "bytes")],
 )
-def test_bind_refuses_a_mapping_a_str_and_a_bytes(values, kind):
+def test_bind_refuses_a_str_and_a_bytes(values, kind):
     message = f"^bind\\(\\) takes a list or tuple of values, one per float parameter, got {kind}$"
     for generic in (_unbound_module(), _placed_amplitudes.lower(Q[0], 0.1, 1e6).generic):
         for _ in range(2):
             with pytest.raises(pulse.InvalidTypeError, match=message):
                 generic.bind(values)
+
+
+def test_bind_given_a_mapping_points_to_rebind():
+    generic = _placed_amplitudes.lower(Q[0], 0.1, 1e6).generic
+    with pytest.raises(pulse.InvalidTypeError) as refused:
+        generic.bind({"amplitude": 0.2, "detuning": 2e6})
+    message = str(refused.value)
+    assert "('amplitude', 'detuning'), got dict" in message
+    assert "call rebind({'amplitude': ..., 'detuning': ...})" in message
+
+
+def test_bind_given_a_mapping_without_float_parameters_names_no_rebind():
+    @pulse.kernel
+    def fixed(q0):
+        drive(get_drive_line(q0), square(40, 0.1))
+
+    with pytest.raises(pulse.InvalidTypeError, match="one per float parameter, got dict$"):
+        fixed.lower(Q[0]).bind({"amplitude": 0.2})
 
 
 class _Looked(set):
