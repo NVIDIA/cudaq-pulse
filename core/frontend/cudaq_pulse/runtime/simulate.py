@@ -3728,8 +3728,13 @@ def _through_measurements(
     and a program whose reads the walk cannot name keeps every path apart.
     The paths are then summed where the program ends, as ``simulate`` sums
     its branches; the stretches are the same ones it evolves, so a stack
-    holds what each of its states would give alone.
+    holds what each of its states would give alone. Paths kept apart double
+    with each measurement read: once the stacks waiting to run or to be
+    split pass ``_MAP_PATHS_BYTES``, the batch is refused with
+    ``_UnbatchedError``, and the map runs its states one at a time.
     """
+    from ._map import _MAP_PATHS_BYTES
+
     mode = {q: i for i, q in enumerate(qudits)}
     joinable = not module.tones_on_branches()
     # Stacks to run to their path's next measurement, by (path, time); stacks
@@ -3805,6 +3810,8 @@ def _through_measurements(
         else:
             arrived_key = next(key for key in arrived if key[1] == next_arrival)
             split(*arrived_key, arrived.pop(arrived_key))
+        if (len(ready) + len(arrived)) * states.nbytes > _MAP_PATHS_BYTES:
+            raise _UnbatchedError
     total = done[0]
     for stack in done[1:]:
         total = total + stack

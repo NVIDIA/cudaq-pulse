@@ -1344,27 +1344,96 @@ def test_sweep_of_a_measuring_program_reads_process_figures_as_channels(monkeypa
             assert paulis[label][i] == pytest.approx(alone_p[label], abs=1e-9)
 
 
-@pytest.mark.level2
 @pytest.mark.parametrize("kernel", [unread_rounds, reset_rounds], ids=["unread", "reset"])
-def test_a_loop_of_measured_rounds_does_not_grow_exponentially_in_its_rounds(kernel):
-    """Twenty rounds stay well within polynomial scaling over five rounds
-    (quadratic in the path walks is at most ~16x), whereas following every
-    path of outcomes would grow as 3**15 (> 10**7x)."""
-    import time
-
+def test_a_loop_of_measured_rounds_does_not_grow_exponentially_in_its_rounds(kernel, monkeypatch):
+    """The runs of the stepper grow by the same number with each round, each
+    of the map's 9 states at once, whereas following every path of outcomes
+    would double them with each round (3 outcomes at 3 levels)."""
     qs = _target(t1_us=30.0)
 
-    def seconds(rounds):
+    def runs(rounds):
         args = (rounds,) if kernel is unread_rounds else (rounds, False)
         program = kernel.lower(qs.qudits[0], *args)
-        best = math.inf
-        for _ in range(3):
-            result = pulse.simulate(
-                program, levels=3, quantum_system=qs, branches="sampled", shots_count=1
-            )
-            started = time.perf_counter()
+        result = pulse.simulate(
+            program, levels=3, quantum_system=qs, branches="sampled", shots_count=1
+        )
+        with monkeypatch.context() as m:
+            sizes = _evolves(m)
             result._process_map()
-            best = min(best, time.perf_counter() - started)
-        return best
+        assert set(sizes) == {9}, sizes
+        return len(sizes)
 
-    assert seconds(20) < 25 * seconds(5)
+    counts = [runs(rounds) for rounds in (2, 3, 5, 10)]
+    per_round = counts[1] - counts[0]
+    assert per_round > 0
+    assert counts == [counts[0] + per_round * (rounds - 2) for rounds in (2, 3, 5, 10)]
+
+
+@pulse.kernel
+def the_same_phase_change_on_both_arms_rounds(q, rounds: int):
+    d, r = get_drive_line(q), get_readout_line(q)
+    for _ in range(rounds):
+        drive(d, square(40, PI_AMP / 2))
+        sync(d, r)
+        m = readout(r, square(40, 0.05))
+        sync(d, r)
+        if m:
+            shift_phase(d.tone, 0.3)
+            drive(d, square(40, PI_AMP))
+        else:
+            shift_phase(d.tone, 0.3)
+        sync(d, r)
+    drive(d, square(40, PI_AMP / 2))
+
+
+def _fell_back(monkeypatch):
+    """Whether each batch run through measurements was refused, as they come."""
+    from cudaq_pulse.runtime import simulate as simulate_module
+
+    refused: list[bool] = []
+    through = simulate_module._through_measurements
+
+    def counted(*args, **kwargs):
+        try:
+            found = through(*args, **kwargs)
+        except simulate_module._UnbatchedError:
+            refused.append(True)
+            raise
+        refused.append(False)
+        return found
+
+    monkeypatch.setattr(simulate_module, "_through_measurements", counted)
+    return refused
+
+
+@pytest.mark.parametrize(
+    ("kernel", "args", "apart"),
+    [
+        (a_drive_on_both_outcomes, (), True),
+        (the_same_phase_change_on_both_arms, (), True),
+        (the_same_phase_change_on_both_arms_rounds, (3,), True),
+        (unread_rounds, (3,), False),
+    ],
+    ids=["unnamed-reads", "tone-on-both-arms", "tone-on-both-arms-rounds", "unread"],
+)
+def test_paths_kept_apart_past_the_bytes_a_batch_holds_run_one_at_a_time(
+    kernel, args, apart, monkeypatch
+):
+    """With room for one stack, a program whose paths of outcomes stay apart
+    gives up the batch at its first measurement and runs its states one at
+    a time; one whose outcomes are summed as they come keeps the batch. The
+    map is the same either way."""
+    from cudaq_pulse.runtime import _map
+
+    qs = _target(t1_us=30.0)
+    program = kernel.lower(qs.qudits[0], *args)
+    batched = _map_of(program, levels=2, quantum_system=qs)
+    with monkeypatch.context() as m:
+        # The four states of a qubit's map, each a 2 x 2 density matrix.
+        m.setattr(_map, "_MAP_PATHS_BYTES", 4 * 2 * 2 * 16)
+        refused = _fell_back(m)
+        found = _map_of(program, levels=2, quantum_system=qs)
+    assert refused == [apart]
+    np.testing.assert_allclose(found.superoperator, batched.superoperator, rtol=0, atol=1e-9)
+    alone = _one_at_a_time(program, levels=2, quantum_system=qs)
+    np.testing.assert_allclose(found.superoperator, alone.superoperator, rtol=0, atol=1e-9)

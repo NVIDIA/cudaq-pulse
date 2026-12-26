@@ -63,6 +63,12 @@ __all__: list[str] = []
 _MAP_BATCH_BYTES = 1 << 21
 _COPIES = 14
 
+# The most bytes the stacks of a batch's paths of outcomes hold at once
+# while it runs through its measurements (``_through_measurements``): a
+# program whose paths do not join past it, such as one whose reads the walk
+# cannot name or whose arms change a tone, runs its states one at a time.
+_MAP_PATHS_BYTES = 4 * _MAP_BATCH_BYTES
+
 # Batches are formed for registers of at most this many levels in all. A
 # map's time against its states one at a time, on one runner: 0.28 (4
 # levels), 0.08 (8), 0.23 (9), 0.63 to 0.78 (16); past 16 the gain is a few
@@ -603,9 +609,9 @@ def kernel_map(
         # _MAP_BATCH_BYTES. A program that calls functions or takes
         # expectations, or on the GPU, is not tried, and runs its states one
         # at a time; so does a register of more than _MAP_BATCH_UP_TO levels.
-        # A program that measures is batched; the one measurement whose arms
-        # the batch cannot join is refused when it is reached, and runs one
-        # at a time.
+        # A program that measures is batched; one whose paths of outcomes
+        # the batch cannot join is refused once their stacks pass
+        # _MAP_PATHS_BYTES, and runs one at a time.
         size = max(1, _MAP_BATCH_BYTES // (_COPIES * 16 * dim * dim))
         together = dim <= _MAP_BATCH_UP_TO and not _batch_refused(lowered, backend)
         k = 0
