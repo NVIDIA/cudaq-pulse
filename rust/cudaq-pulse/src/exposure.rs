@@ -174,6 +174,7 @@ pub struct QuditExposure {
 
 /// Per-carrier exposure in carrier and program order.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[doc = include_str!("python_links/exposure/Exposure.md")]
 pub struct Exposure {
     rows: Vec<QuditExposure>,
 }

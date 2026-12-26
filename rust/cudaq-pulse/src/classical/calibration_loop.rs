@@ -231,6 +231,7 @@ pub struct Estimate {
 
 /// Estimates in their original recording order.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[doc = include_str!("../python_links/classical/calibration_loop/EstimateLog.md")]
 pub struct EstimateLog {
     entries: Vec<Estimate>,
 }
