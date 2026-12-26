@@ -207,9 +207,9 @@ bind it:
 .. lang-only:: rust
 
    The Rust example reads the controller wiring from Python-exported targets
-   and passes the resolved output placement to the builder. It samples each
-   coupling envelope and checks its peak voltage and slew, including the
-   transitions to and from idle.
+   and passes the resolved output placement to the builder. The compiler
+   checks each coupling output's peak voltage and slew when the pulse
+   values are bound, including the transitions to and from idle.
 
 At 0.2 per volt, an amplitude of 0.05 is 0.25 V at the output, inside its
 0.4 V; the pulse's Gaussian edges keep it inside 0.05 V per ns.
@@ -220,15 +220,8 @@ Past its limits
 Twice the amplitude is 0.5 V, past the output's peak, and its edges are
 twice as steep.
 
-.. lang-only:: python
-
-   The program is refused, naming the line, the pulse's start in program
-   cycles and each limit it goes past.
-
-.. lang-only:: rust
-
-   The sampled check reports the pulse's start in program cycles and the
-   output limits it exceeds.
+The compiler refuses the program and names the line, the pulse's start
+cycle, and each limit it exceeds.
 
 .. tab-set::
    :sync-group: target
@@ -259,11 +252,6 @@ twice as steep.
              0.0512673 V per ns into idle at its end; the line plays at most
              0.05 V per ns (CouplingLine(14).max_volts_per_ns)
 
-      .. rust-output::
-
-         cycle 80: 0.5 V exceeds 0.4 V
-         cycle 80: 0.0512673 V/ns exceeds 0.05 V/ns
-
    .. tab-item:: Cat Qubits
       :sync: cat-qubits
 
@@ -286,10 +274,6 @@ twice as steep.
            line 0 (coupling of qudits 0 and 1): the drive at 0 reaches 0.5 V;
              the line plays at most 0.4 V (CouplingLine((0, 1)).max_volts;
              0.1 at 0.2 per volt)
-
-      .. rust-output::
-
-         cycle 0: 0.5 V exceeds 0.4 V
 
 The check counts the change from idle into a pulse's first sample and out
 of its last, so a square pulse on a line with a tight ``max_volts_per_ns``

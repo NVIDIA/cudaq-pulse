@@ -8,7 +8,9 @@ use cudaq_pulse_sys as sys;
 use super::{Buffer, Module, c_string, check_status, string_pointers};
 use crate::{Error, Target};
 
+mod coupling;
 mod drive;
+use coupling::CouplingVoltage;
 use drive::{ControllerFrequencyOffset, ControllerSlew, diagnostic_line};
 
 /// Limits of a controller, in program cycles unless otherwise specified.
@@ -95,6 +97,7 @@ pub(crate) struct TargetControllerLimits {
     controllers: Vec<TargetControllerChecks>,
     owners: BTreeMap<(bool, i64), usize>,
     drive_frequencies_hz: Vec<f64>,
+    coupling_voltage: Option<CouplingVoltage>,
 }
 
 fn ratio(row: &serde_json::Value) -> Option<[i64; 2]> {
@@ -110,6 +113,7 @@ impl TargetControllerLimits {
         let mut slew_line_places = BTreeMap::new();
         let mut frequency_line_places = BTreeMap::new();
         let controllers = control["controllers"].as_array()?;
+        let coupling_voltage = CouplingVoltage::for_target(target, controllers);
         let has_slew = controllers.iter().any(ControllerSlew::is_configured);
         let has_frequency_offset = controllers
             .iter()
@@ -173,12 +177,14 @@ impl TargetControllerLimits {
                 }
             })
             .collect::<Vec<_>>();
-        if controllers.iter().all(|row| {
-            row.waveform_and_tones.is_none()
-                && row.pulse_memory.is_none()
-                && row.slew.is_none()
-                && row.frequency_offset.is_none()
-        }) {
+        if coupling_voltage.is_none()
+            && controllers.iter().all(|row| {
+                row.waveform_and_tones.is_none()
+                    && row.pulse_memory.is_none()
+                    && row.slew.is_none()
+                    && row.frequency_offset.is_none()
+            })
+        {
             return None;
         }
 
@@ -200,6 +206,7 @@ impl TargetControllerLimits {
         Some(Self {
             controllers,
             owners,
+            coupling_voltage,
             drive_frequencies_hz: if has_frequency_offset {
                 target.qudit_frequencies_hz().to_vec()
             } else {
@@ -269,6 +276,9 @@ impl TargetControllerLimits {
         }
         drive_violations.sort_by_key(|(line, _)| *line);
         violations.extend(drive_violations.into_iter().map(|(_, message)| message));
+        if let Some(coupling) = &self.coupling_voltage {
+            violations.extend(coupling.check(module)?.violations);
+        }
         if violations.is_empty() {
             Ok(())
         } else {

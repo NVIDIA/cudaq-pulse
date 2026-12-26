@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, CompileOptions, CompiledKernel, Detail, ErrorKind, Gate, Kernel, NS, Param,
-    Scheduled, Target,
+    Argument, CompileError, CompileOptions, CompiledKernel, Detail, Error, ErrorKind, Gate, Kernel,
+    NS, Param, Scheduled, Target,
     builder::{CouplingPlacement, CouplingPump},
     compile,
-    export::{ExportOptions, sample_waveform},
+    export::ExportOptions,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,7 +15,6 @@ use serde_json::Value;
 struct CouplingOutput {
     controller: i64,
     grid_cycles: u64,
-    sample_rate: [i64; 2],
     limits: VoltageLimits,
 }
 
@@ -23,7 +22,6 @@ struct CouplingOutput {
 struct VoltageLimits {
     amplitude_per_volt: f64,
     max_volts: f64,
-    max_volts_per_ns: f64,
 }
 
 impl CouplingOutput {
@@ -124,44 +122,24 @@ fn show_lines(
     Ok(())
 }
 
-fn voltage_envelope(
-    program: &Scheduled,
-    output: &CouplingOutput,
-) -> Result<(i64, f64, f64), Box<dyn std::error::Error>> {
-    let detail = program.detail()?;
-    let pulse = detail
-        .pulses
-        .iter()
-        .find(|pulse| {
-            pulse
-                .line
-                .is_some_and(|line| detail.lines[line].role == "coupling")
-        })
-        .ok_or("scheduled coupling pulse")?;
-    let waveform = detail
-        .waveform(pulse.waveform.ok_or("coupling waveform index")?)
-        .ok_or("coupling waveform")?;
-    let [numerator, denominator] = output.sample_rate;
-    let rate_ghz = detail.clock_ghz * numerator as f64 / denominator as f64;
-    let samples = sample_waveform(
-        waveform,
-        pulse.duration_cycles.ok_or("coupling duration")?,
-        numerator,
-        denominator,
-    )?;
-    let mut peak = 0.0_f64;
-    let mut slew = 0.0_f64;
-    let mut previous = (0.0, 0.0);
-    for (real, imaginary) in samples.re.into_iter().zip(samples.im).chain([(0.0, 0.0)]) {
-        let volts = (
-            real / output.limits.amplitude_per_volt,
-            imaginary / output.limits.amplitude_per_volt,
-        );
-        peak = peak.max(volts.0.hypot(volts.1));
-        slew = slew.max((volts.0 - previous.0).hypot(volts.1 - previous.1) * rate_ghz);
-        previous = volts;
+fn show_voltage_limit(
+    lowered: Result<Scheduled, CompileError>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Err(error) = lowered else {
+        return Err("expected the coupling drive to exceed its voltage limits".into());
+    };
+    let CompileError::Native {
+        error: Error::ControllerLimit { violations },
+        ..
+    } = error
+    else {
+        return Err(error.into());
+    };
+    println!("the program does not fit the control system:");
+    for violation in violations {
+        println!("  {violation}");
     }
-    Ok((pulse.start_cycles.ok_or("coupling start")?, peak, slew))
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -191,10 +169,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let hold = hold(&cats, pump.placement())?;
     let safe_flux = ramsey.lower(&[Argument::Float(0.05)])?;
     let safe_pump = hold.lower(&[Argument::Float(0.05)])?;
-    for (program, output) in [(&safe_flux, &flux), (&safe_pump, &pump)] {
-        let (_, peak, slew) = voltage_envelope(program, output)?;
-        assert!(peak <= output.limits.max_volts && slew <= output.limits.max_volts_per_ns);
-    }
     println!(
         "coupling {} {} {}",
         flux.controller, flux.limits.amplitude_per_volt, flux.limits.max_volts
@@ -203,30 +177,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:transmon_limits]
     docs_snippets::region("transmon_limits"); // docs:hide
-    let over = ramsey.lower(&[Argument::Float(0.1)])?;
-    let (start, peak, slew) = voltage_envelope(&over, &flux)?;
-    assert_eq!(start, 80);
-    assert!(peak > flux.limits.max_volts && slew > flux.limits.max_volts_per_ns);
-    println!(
-        "cycle {start}: {peak:.1} V exceeds {} V",
-        flux.limits.max_volts
-    );
-    println!(
-        "cycle {start}: {slew:.7} V/ns exceeds {} V/ns",
-        flux.limits.max_volts_per_ns
-    );
+    show_voltage_limit(ramsey.lower(&[Argument::Float(0.1)]))?;
     // [/docs:transmon_limits]
 
     // [docs:cat_limits]
     docs_snippets::region("cat_limits"); // docs:hide
-    let over = hold.lower(&[Argument::Float(0.1)])?;
-    let (start, peak, slew) = voltage_envelope(&over, &pump)?;
-    assert_eq!(start, 0);
-    assert!(peak > pump.limits.max_volts && slew <= pump.limits.max_volts_per_ns);
-    println!(
-        "cycle {start}: {peak:.1} V exceeds {} V",
-        pump.limits.max_volts
-    );
+    show_voltage_limit(hold.lower(&[Argument::Float(0.1)]))?;
     // [/docs:cat_limits]
 
     // [docs:export_refusal]

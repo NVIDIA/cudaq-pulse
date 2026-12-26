@@ -1,9 +1,9 @@
 {
   "regions": {
     "cat_limits": {
-      "abridged": false,
+      "abridged": true,
       "gpu": false,
-      "output": "cycle 0: 0.5 V exceeds 0.4 V"
+      "output": "the program does not fit the control system:\n  line 0 (coupling of qudits 0 and 1): the drive at 0 reaches 0.5 V;\n    the line plays at most 0.4 V (CouplingLine((0, 1)).max_volts;\n    0.1 at 0.2 per volt)"
     },
     "cat_line": {
       "abridged": false,
@@ -21,9 +21,9 @@
       "output": "coupling 0 0.2 0.4"
     },
     "transmon_limits": {
-      "abridged": false,
+      "abridged": true,
       "gpu": false,
-      "output": "cycle 80: 0.5 V exceeds 0.4 V\ncycle 80: 0.0512673 V/ns exceeds 0.05 V/ns"
+      "output": "the program does not fit the control system:\n  line 0 (coupling of qudit 14): the drive at 80 reaches 0.5 V; the\n    line plays at most 0.4 V (CouplingLine(14).max_volts; 0.1 at 0.2\n    per volt)\n  line 0 (coupling of qudit 14): the drive at 80 changes by\n    0.0512673 V per ns into idle at its end; the line plays at most\n    0.05 V per ns (CouplingLine(14).max_volts_per_ns)"
     },
     "transmon_line": {
       "abridged": false,

@@ -3,11 +3,13 @@
 
 #include "cudaq-pulse-c/limits.h"
 
+#include "ControllerCouplingVoltage.h"
 #include "ControllerDetail.h"
 #include "ControllerDriveLimits.h"
 #include "Handle.h"
 #include "Status.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -244,6 +246,50 @@ cqp_status cqp_module_check_drive_frequency_offset(
       std::lock_guard guard(module->mutex);
       return checkControllerDriveFrequencyOffset(
           *module->decoded.module, module->decoded.runTime, limits);
+    }();
+    *out = driveLimitResult(size, std::move(violations));
+  });
+}
+
+cqp_status
+cqp_module_check_coupling_voltage(cqp_module module,
+                                  const cqp_coupling_voltage_limits *input,
+                                  cqp_controller_limit_result *out) {
+  return capi::protect([&] {
+    const size_t size = prepareResult(out);
+    if (!module || !input)
+      throw std::invalid_argument(
+          "module and coupling voltage limits must be provided");
+    if (input->size < sizeof(*input))
+      throw capi::AbiError("cqp_coupling_voltage_limits is too small");
+    CouplingVoltageSpec limits;
+    for (const auto &line : entries(input->lines, input->line_count, "lines")) {
+      if (!std::isfinite(line.amplitude_per_volt) ||
+          line.amplitude_per_volt == 0 || !(line.max_volts > 0) ||
+          !(line.max_volts_per_ns > 0) || line.samples_num < 1 ||
+          line.samples_den < 1 || line.clock_num < 1 || line.clock_den < 1)
+        throw std::invalid_argument("invalid coupling voltage limit or clock");
+      const auto carriers =
+          entries(line.qudits.data, line.qudits.size, "coupling qudits");
+      std::vector<int64_t> qudits(carriers.begin(), carriers.end());
+      std::sort(qudits.begin(), qudits.end());
+      if (qudits.empty() || qudits.front() < 0 ||
+          std::adjacent_find(qudits.begin(), qudits.end()) != qudits.end() ||
+          !limits
+               .emplace(std::move(qudits),
+                        CouplingVoltageLimit{
+                            line.amplitude_per_volt, line.max_volts,
+                            line.max_volts_per_ns, line.samples_num,
+                            line.samples_den, line.clock_num, line.clock_den,
+                            line.controller ? line.controller : ""})
+               .second)
+        throw std::invalid_argument(
+            "invalid or duplicate coupling voltage output");
+    }
+    auto violations = [&] {
+      std::lock_guard guard(module->mutex);
+      return checkControllerCouplingVoltage(*module->decoded.module,
+                                            module->decoded.runTime, limits);
     }();
     *out = driveLimitResult(size, std::move(violations));
   });

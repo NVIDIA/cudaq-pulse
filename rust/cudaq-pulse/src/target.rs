@@ -242,6 +242,12 @@ impl Target {
         &self.data.document["control_system"]
     }
 
+    pub(crate) fn export_coupling_lines(&self) -> &[Value] {
+        self.data.document["coupling_lines"]
+            .as_array()
+            .expect("validated target coupling lines")
+    }
+
     pub(crate) fn line_availability(&self, carriers: &[i64]) -> Vec<(bool, bool)> {
         let owners = self.export_control_system()["line_owners"]
             .as_array()

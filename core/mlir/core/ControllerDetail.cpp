@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ControllerDetail.h"
+#include "ControllerCouplingVoltage.h"
 #include "ControllerDriveLimits.h"
 
 #include "llvm/ADT/DenseMap.h"
@@ -485,6 +486,9 @@ std::string checkPulseMemory(mlir::ModuleOp module, bool runtime,
 }
 
 #include "ControllerDriveLimits.inc"
+#if PULSE_BINDINGS_COUPLED
+#include "ControllerCouplingVoltage.inc"
+#endif
 
 void requireKnownTones(const controller_export::ExportedEvents &body,
                        uint8_t refusedTones) {
@@ -583,6 +587,12 @@ exportV2(mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
 
 #if PULSE_BINDINGS_COUPLED
 namespace coupled_controller {
+std::vector<std::string>
+checkControllerCouplingVoltage(mlir::ModuleOp module, bool runtime,
+                               const CouplingVoltageSpec &limits) {
+  return checkCouplingVoltage(module, runtime, limits);
+}
+
 controller_export::Value exportControllerV2(
     mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
     std::optional<controller_export::SampleRatio> rate, uint8_t refusedTones) {
@@ -619,6 +629,10 @@ checkControllerDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
 } // namespace coupled_controller
 #else
 namespace coupled_controller {
+std::vector<std::string>
+checkControllerCouplingVoltage(mlir::ModuleOp module, bool runtime,
+                               const CouplingVoltageSpec &limits);
+
 controller_export::Value exportControllerV2(
     mlir::ModuleOp module, bool runtime, controller_export::Value metadata,
     std::optional<controller_export::SampleRatio> rate, uint8_t refusedTones);
@@ -896,6 +910,14 @@ checkControllerDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
     return coupled_controller::checkControllerDriveFrequencyOffset(
         module, runtime, limits);
   return checkDriveFrequencyOffset(module, runtime, limits);
+}
+std::vector<std::string>
+checkControllerCouplingVoltage(mlir::ModuleOp module, bool runtime,
+                               const CouplingVoltageSpec &limits) {
+  if (limits.empty() || !pulse::holdsCouplingLine(module))
+    return {};
+  return coupled_controller::checkControllerCouplingVoltage(module, runtime,
+                                                            limits);
 }
 #endif
 } // namespace cudaq_pulse

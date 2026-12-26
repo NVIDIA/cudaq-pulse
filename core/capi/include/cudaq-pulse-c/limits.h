@@ -141,6 +141,33 @@ CQP_API cqp_status cqp_module_check_drive_frequency_offset(
     cqp_controller_limit_result *out);
 
 typedef struct {
+  cqp_span_i64 qudits;
+  double amplitude_per_volt;
+  /* Positive, or infinity to disable the limit. */
+  double max_volts;
+  double max_volts_per_ns;
+  /* Waveform samples and controller cycles per program cycle. */
+  int64_t samples_num;
+  int64_t samples_den;
+  int64_t clock_num;
+  int64_t clock_den;
+  /* Optional controller label for diagnostics. */
+  const char *controller;
+} cqp_coupling_voltage_line;
+
+typedef struct {
+  size_t size;
+  const cqp_coupling_voltage_line *lines;
+  size_t line_count;
+} cqp_coupling_voltage_limits;
+
+/* Check voltage and slew on the selected coupling outputs of a concrete
+ * schedule. Initialize both size fields. */
+CQP_API cqp_status cqp_module_check_coupling_voltage(
+    cqp_module module, const cqp_coupling_voltage_limits *limits,
+    cqp_controller_limit_result *out);
+
+typedef struct {
   size_t size;
   int64_t max_pulses;
   /* Controller cycles per program cycle, for diagnostic times. */

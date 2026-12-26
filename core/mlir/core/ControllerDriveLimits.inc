@@ -37,25 +37,31 @@ struct SharedSlewSteps {
   std::vector<std::pair<size_t, const SlewPlay *>> interior;
 };
 
-bool containsSlewArm(const SlewPlay &play,
-                     const ControllerEventWalk::Condition &condition,
-                     bool same) {
+bool containsSlewArm(
+    const std::vector<ControllerEventWalk::Condition> &conditions,
+    const ControllerEventWalk::Condition &condition, bool same) {
   const auto branch = std::get<0>(condition);
   const auto arm = std::get<1>(condition);
-  return llvm::any_of(play.conditions, [branch, arm, same](const auto &other) {
+  return llvm::any_of(conditions, [branch, arm, same](const auto &other) {
     return std::get<0>(other) == branch && (std::get<1>(other) == arm) == same;
   });
 }
 
-bool exclusiveSlewPlays(const SlewPlay &left, const SlewPlay &right) {
-  return llvm::any_of(left.conditions, [&](const auto &condition) {
+bool exclusiveDriveConditions(
+    const std::vector<ControllerEventWalk::Condition> &left,
+    const std::vector<ControllerEventWalk::Condition> &right) {
+  return llvm::any_of(left, [&](const auto &condition) {
     return containsSlewArm(right, condition, false);
   });
 }
 
+bool exclusiveSlewPlays(const SlewPlay &left, const SlewPlay &right) {
+  return exclusiveDriveConditions(left.conditions, right.conditions);
+}
+
 bool alwaysWithSlewPlay(const SlewPlay &other, const SlewPlay &play) {
   return llvm::all_of(other.conditions, [&](const auto &condition) {
-    return containsSlewArm(play, condition, true);
+    return containsSlewArm(play.conditions, condition, true);
   });
 }
 
@@ -165,10 +171,9 @@ bool hasDriveLimit(const DriveLineBounds &bounds) {
          });
 }
 
-std::vector<std::optional<LimitedDriveLine>>
-walkLimitedDrives(ControllerEventWalk &walk, mlir::ModuleOp module,
-                  bool runtime, const DriveLineBounds &bounds,
-                  const DriveLineBound &fallback, bool exactPhases) {
+std::vector<ControllerLine> walkAnalogEvents(ControllerEventWalk &walk,
+                                             mlir::ModuleOp module,
+                                             bool runtime, bool exactPhases) {
   walk.holdsProbe = holdsProbe(module);
   walk.exactPhases = exactPhases;
   walk.trackFrames = false;
@@ -181,7 +186,14 @@ walkLimitedDrives(ControllerEventWalk &walk, mlir::ModuleOp module,
     walkControllerEvents<true>(module, walk, lines, nullptr);
   else
     walkControllerEvents<false>(module, walk, lines, nullptr);
+  return lines;
+}
 
+std::vector<std::optional<LimitedDriveLine>>
+walkLimitedDrives(ControllerEventWalk &walk, mlir::ModuleOp module,
+                  bool runtime, const DriveLineBounds &bounds,
+                  const DriveLineBound &fallback, bool exactPhases) {
+  const auto lines = walkAnalogEvents(walk, module, runtime, exactPhases);
   std::vector<std::optional<LimitedDriveLine>> limited(lines.size());
   for (const auto &[op, line] : walk.lineIndex) {
     const auto &[role, qudit] = lines[line];
