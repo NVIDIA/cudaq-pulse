@@ -146,6 +146,15 @@ def frequency_update(
     *phase*, and reports 1 with probability (1 - cos(2 pi D t + phase)) / 2
     for detuning D. The posterior is the Gaussian with the exact mean and
     variance of prior times likelihood.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        mean_hz, sigma_hz = 0.0, 2e6
+        wait_ns, phase = cal.ramsey_setting(mean_hz, sigma_hz)
+        mean_hz, sigma_hz = cal.frequency_update(mean_hz, sigma_hz, 1, wait_ns, phase)
+        print(round(mean_hz), round(sigma_hz))  # 1031534 1713458
     """
     if sigma_hz <= 0:
         raise InvalidValueError(f"sigma_hz must be positive, got {sigma_hz}")
@@ -192,6 +201,15 @@ def ramsey_setting(
     caps the wait (a fraction of T2*, past which the fringe is gone; a time,
     or a number of ns); once it binds, every shot still narrows the
     posterior, more slowly.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        wait_ns, phase = cal.ramsey_setting(0.0, 2e6)
+        print(wait_ns, round(phase, 3))  # 50.0 1.571
+        wait_ns, phase = cal.ramsey_setting(500_000, 1e5, max_wait_ns=250.0)
+        print(wait_ns, round(phase, 3))  # 250.0 0.785
     """
     max_wait_ns = as_nanoseconds(max_wait_ns)
     wait_ns = scale * 1e9 / sigma_hz
@@ -223,7 +241,18 @@ def ramsey_probability(wait_ns: float | Time, phase: float, detuning_hz: float) 
     """P(1) of a Ramsey shot that waits *wait_ns* (a time, or a number of
     ns) between two pi/2 pulses, the second advanced by *phase*, on a qudit
     *detuning_hz* off the drive: (1 - cos(2 pi D t + phase)) / 2, the
-    likelihood ``frequency_update`` uses. Ideal pulses, no decay."""
+    likelihood ``frequency_update`` uses. Ideal pulses, no decay.
+
+    Example::
+
+        from math import pi
+
+        from cudaq_pulse.classical import calibration as cal
+
+        phases = (-pi / 2, 0.0, pi / 2)
+        probabilities = [cal.ramsey_probability(250, phase, 500_000) for phase in phases]
+        print([round(p, 2) for p in probabilities])  # [0.15, 0.15, 0.85]
+    """
     return 0.5 * (1 - math.cos(math.tau * detuning_hz * float(wait_ns) * 1e-9 + phase))
 
 
@@ -274,6 +303,15 @@ def three_point_phase(
 
     p+ - p- = 2 b sin(delta) sin(theta + e) and
     p+ + p- - 2 p0 = 2 b (1 - cos(delta)) cos(theta + e).
+
+    Example::
+
+        from math import pi
+
+        from cudaq_pulse.classical import calibration as cal
+
+        error = cal.three_point_phase(0.15, 0.15, 0.85, theta=0.0, delta=pi / 2)
+        print(round(error, 3))  # 0.785
     """
     difference = p_plus - p_minus
     curvature = p_plus + p_minus - 2 * p_zero
@@ -799,6 +837,19 @@ def binary_search_update(
     sin(2 pi (D - mean) t)) / 2`` with T = *coherence_ns*, and the posterior
     is the Gaussian of its exact moments (Berritta et al. 2025); a +1 moves
     the estimate up. The wait and T are times, or numbers of ns.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        mean_hz, sigma_hz = 0.0, 2e6
+        for outcome in (+1, -1):
+            wait_ns = cal.binary_search_wait(sigma_hz)
+            phase = cal.binary_search_phase(mean_hz, wait_ns)
+            mean_hz, sigma_hz = cal.binary_search_update(mean_hz, sigma_hz, outcome, wait_ns)
+            print(round(wait_ns, 2), round(phase, 3), round(mean_hz), round(sigma_hz))
+        # 79.26 1.571 736816 1859329
+        # 85.23 1.176 79081 1739106
     """
     wait_ns = as_nanoseconds(wait_ns)
     coherence_ns = as_nanoseconds(coherence_ns)
@@ -815,7 +866,15 @@ def binary_search_update(
 def binary_search_wait(sigma_hz: float, coherence_ns: float | Time = 10_000.0) -> float:
     """The wait (ns) of the next binary-search shot, from the posterior
     width: ``(sqrt(16 pi^2 s^2 + 1/T^2) - 1/T) / (8 pi^2 s^2)``, for T a
-    time or a number of ns."""
+    time or a number of ns.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        print(round(cal.binary_search_wait(2e6), 2))  # 79.26
+        print(round(cal.binary_search_wait(1e6), 2))  # 157.89
+    """
     coherence_ns = as_nanoseconds(coherence_ns)
     variance = sigma_hz * sigma_hz
     inverse_t = 1e9 / coherence_ns
@@ -831,7 +890,16 @@ def binary_search_phase(mean_hz: float, wait_ns: float | Time) -> float:
     with probability (1 - cos(2 pi D t + phase)) / 2) that puts the estimate
     *mean_hz* on the fringe's steepest point, so that a detuning above it
     makes 1 more likely: the Ramsey of detuning 1 / (4 t) + mean. The wait
-    is a time, or a number of ns."""
+    is a time, or a number of ns.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        phase = cal.binary_search_phase(500_000, 250)
+        print(round(phase, 3))  # 0.785
+        print(round(cal.ramsey_probability(250, phase, 500_000), 2))  # 0.5
+    """
     wait_ns = as_nanoseconds(wait_ns)
     turn = 2.0 * math.pi
     return (0.5 * math.pi - turn * mean_hz * wait_ns * 1e-9) % turn
@@ -896,7 +964,15 @@ def sparse_phase(
     from its values at theta0 - pi/2, theta0 and theta0 + pi/2, whatever A
     and C are: atan2(p- - p+, 2 (p0 - (p- + p+) / 2)) (Marciniak et al.,
     Eq. 3; theta0 + pi for A < 0). Returns it and its standard deviation
-    from the binomial noise of *shots_count* shots per point."""
+    from the binomial noise of *shots_count* shots per point.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        theta, sigma = cal.sparse_phase(0.15, 0.15, 0.85, shots_count=100)
+        print(round(theta, 3), round(sigma, 3))  # -2.356 0.072
+    """
     y = p_minus - p_plus
     x = 2.0 * p_zero - p_minus - p_plus
     theta = math.atan2(y, x)
@@ -936,7 +1012,17 @@ def ramsey_detuning(mean_hz: float, theta: float, wait_ns: float | Time) -> floa
     of wait *wait_ns* at phases phi0 - pi/2, phi0 and phi0 + pi/2, with
     phi0 = -2 pi mean t (the convention of ``frequency_update``: P(1) =
     (1 - cos(2 pi D t + phase)) / 2): D = mean + (theta - pi) / (2 pi t),
-    the phase taken in (-pi, pi]. The wait is a time, or a number of ns."""
+    the phase taken in (-pi, pi]. The wait is a time, or a number of ns.
+
+    Example::
+
+        from cudaq_pulse.classical import calibration as cal
+
+        # At phases -pi/2, 0 and pi/2, 15, 15 and 85 shots out of 100 read 1.
+        theta, _ = cal.sparse_phase(0.15, 0.15, 0.85, shots_count=100)
+        detuning_hz = cal.ramsey_detuning(0.0, theta, wait_ns=250)
+        print(round(detuning_hz))  # 500000
+    """
     wait_ns = as_nanoseconds(wait_ns)
     error = theta - math.pi
     if error <= -math.pi:
