@@ -9,6 +9,7 @@ use cudaq_pulse::{
     classical::{
         calibration::{GoldenSection, golden_section_step, t1_update, t1_wait},
         calibration_loop::ParameterStore,
+        emulation::{EmulationOptions, LinkSelector, ServiceTime, Transport, emulate},
     },
     compile,
     simulation::{
@@ -374,6 +375,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .sum();
     assert_eq!(sampled.records.as_ref().unwrap().len(), 2000);
     assert!((sampled_in_time - reference.sampled_in_time_weight).abs() < 0.045);
+
+    // [docs:emulate_decoder]
+    docs_snippets::region("emulate_decoder"); // docs:hide
+    let transports = [(
+        LinkSelector::Name("gpu"),
+        Transport {
+            fixed_ns: 1_500.0,
+            jitter_ns: 300.0,
+            ..Transport::default()
+        },
+    )];
+    let run = emulate(
+        &scheduled,
+        &EmulationOptions {
+            shots_count: 200,
+            handlers: &handlers,
+            link_transports: &transports,
+            service_time: ServiceTime::None,
+            seed: Some(1),
+            ..EmulationOptions::default()
+        },
+    )?;
+    let late_fraction = run.late_fraction();
+    let calls_per_second = run.calls_per_second();
+    // [/docs:emulate_decoder]
+    assert_eq!(run.calls.len(), 200);
+    assert!((0.0..1.0).contains(&late_fraction));
+    assert!(calls_per_second > 0.0);
 
     // [docs:variable_wait]
     docs_snippets::region("variable_wait"); // docs:hide

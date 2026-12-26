@@ -12,6 +12,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "emulate_decoder": {
+      "gpu": false,
+      "print_comments": []
+    },
     "external": {
       "gpu": false,
       "print_comments": []

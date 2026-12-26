@@ -31,11 +31,9 @@ examples that take it further.
       cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
           --example 02_two_qubit_cross_resonance
 
-All Python examples use the canonical import convention:
+.. lang-only:: python
 
-.. code-block:: python
-
-   import cudaq_pulse as pulse
+   The examples import the frontend as ``import cudaq_pulse as pulse``.
 
 .. _running-examples:
 

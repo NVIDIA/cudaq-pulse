@@ -648,6 +648,9 @@ or id; a name the control system has no link for is an ``InvalidValueError``.
    )
    print(run.late_fraction, run.calls_per_second)
 
+.. rust-code:: user_guide/classical_calls.rs
+   :region: emulate_decoder
+
 Calibrating while the QPU runs
 ------------------------------
 
