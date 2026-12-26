@@ -74,8 +74,9 @@ test = "rust/cudaq-pulse/tests/kernel_macro.rs::counted_loops_follow_the_python_
 [constructs.iterator_loops]
 python = "for over Python values (lists, dicts, enumerate, zip, reversed, any finite iterable), unrolled, with break, continue, else"
 source = "kernels.rst:563-580"
-rust = "Plain Rust loops over iterators at build time"
-status = "pending"
+rust = "Plain Rust loops over iterators at build time, with a completion flag for for-else"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::host_iterators_and_collections_match_python"
 
 [constructs.rolled_helpers]
 python = "Python helper calls in a rolled body: rolled only if the helper is pure"
@@ -134,7 +135,8 @@ status = "pending"
 python = "Comprehensions, generator expressions, starred and slice assignment"
 source = "kernels.rst:813-826"
 rust = "Iterators and collect, slice patterns, splice"
-status = "pending"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::host_iterators_and_collections_match_python"
 
 [constructs.tracing_assertions]
 python = "assert and raise while tracing give a CompilationError(\"assertion failed in kernel: …\")"

@@ -157,6 +157,32 @@ def match_chosen(q):
 
 
 @pulse.kernel
+def host_iteration(q, early):
+    d = get_drive_line(q)
+    amplitudes = {"a": 0.125, "b": 0.25, "c": 0.375, "d": 0.5}
+    durations = [20, 40, 60, 80]
+    for index, (duration, amplitude) in enumerate(
+        zip(reversed(durations), amplitudes.values(), strict=True)
+    ):
+        if index == 1:
+            continue
+        if early and index == 3:
+            break
+        drive(d, square(duration, amplitude))
+    else:
+        wait(d, 12)
+
+
+@pulse.kernel
+def host_comprehension(q):
+    d = get_drive_line(q)
+    first, *remaining = [cycles * 2 for cycles in (10, 20, 30, 40) if cycles > 10]
+    remaining[1:] = [90, 100]
+    for duration in (first, *remaining):
+        drive(d, square(duration, 0.25))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -487,6 +513,9 @@ def timed_period(q0, q1):
         "decoder_messages": oracle(decoder_messages, [target.qudits[0]], target),
         "selected_amplitude": oracle(selected_amplitude, [target.qudits[0]], target),
         "match_chosen": oracle(match_chosen, [target.qudits[0]], target),
+        "host_iteration_complete": oracle(host_iteration, [target.qudits[0], False], target),
+        "host_iteration_break": oracle(host_iteration, [target.qudits[0], True], target),
+        "host_comprehension": oracle(host_comprehension, [target.qudits[0]], target),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

@@ -253,6 +253,75 @@ fn literal_host_match_traces_only_the_selected_arm() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn host_iterators(k: &mut KernelBuilder<'_>, early: bool) -> BuildResult<()> {
+    let q = k.qudit(0)?;
+    let mut drive = k.drive_line(&q)?;
+    let amplitudes = [0.125, 0.25, 0.375, 0.5];
+    let durations = [20, 40, 60, 80];
+    let mut completed = true;
+    for (index, (duration, amplitude)) in durations.into_iter().rev().zip(amplitudes).enumerate() {
+        if index == 1 {
+            continue;
+        }
+        if early && index == 3 {
+            completed = false;
+            break;
+        }
+        let pulse = k.square(duration, amplitude)?;
+        k.drive(&mut drive, pulse)?;
+    }
+    if completed {
+        k.wait(&mut drive, 12)?;
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
+fn host_collections(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q = k.qudit(0)?;
+    let mut drive = k.drive_line(&q)?;
+    let selected: Vec<_> = [10, 20, 30, 40]
+        .into_iter()
+        .filter(|&cycles| cycles > 10)
+        .map(|cycles| cycles * 2)
+        .collect();
+    let [first, remaining @ ..] = selected.as_slice() else {
+        unreachable!("the filter leaves three durations");
+    };
+    let mut remaining = remaining.to_vec();
+    remaining.splice(1.., [90, 100]);
+    for duration in std::iter::once(*first).chain(remaining) {
+        let pulse = k.square(duration, 0.25)?;
+        k.drive(&mut drive, pulse)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn host_iterators_and_collections_match_python() -> BuildResult<()> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    for (case, observed) in [
+        (
+            "host_iteration_complete",
+            words(|k| host_iterators(k, false))?,
+        ),
+        ("host_iteration_break", words(|k| host_iterators(k, true))?),
+        ("host_comprehension", words(host_collections)?),
+    ] {
+        let expected = oracle[case]["packed_words"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| word.as_i64().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(observed, expected, "{case}");
+        packed_opcodes::report(case, &observed);
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
