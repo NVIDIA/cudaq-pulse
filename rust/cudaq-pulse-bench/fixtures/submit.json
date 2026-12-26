@@ -1,0 +1,8 @@
+{
+  "repetitions": 500,
+  "sizes": {
+    "call_args": 6,
+    "call_results": 1,
+    "result_milli": 2500
+  }
+}

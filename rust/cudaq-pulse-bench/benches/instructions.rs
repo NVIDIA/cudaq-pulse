@@ -5,8 +5,8 @@
 use cudaq_pulse_bench::{
     Case, CompilationCase, ControllerExportCase, DefinitionRebindCase, LoadCase, Prepared,
     PreparedAmplitudeRebind, PreparedCompilation, PreparedControllerExport,
-    PreparedDefinitionRebind, PreparedLoad, PreparedSimulation, PreparedSpecialization,
-    SpecializationCase,
+    PreparedDefinitionRebind, PreparedHostSubmit, PreparedLoad, PreparedSimulation,
+    PreparedSpecialization, SpecializationCase,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
@@ -121,9 +121,20 @@ fn simulate(prepared: PreparedSimulation) -> PreparedSimulation {
 library_benchmark_group!(name = simulation; benchmarks = simulate);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedHostSubmit::prepare)]
+#[bench::submit(args = ())]
+fn submit_host(prepared: PreparedHostSubmit) -> PreparedHostSubmit {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = host; benchmarks = submit_host);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering, controller, specialization, compilation, loading, simulation
+    library_benchmark_groups = lowering, controller, specialization, compilation, loading, simulation, host
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

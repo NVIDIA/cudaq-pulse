@@ -10,12 +10,14 @@ use std::hint::black_box;
 
 mod compilation;
 mod controller;
+mod host;
 mod loading;
 mod simulation;
 mod specialization;
 
 pub use compilation::{CompilationCase, PreparedCompilation};
 pub use controller::{ControllerExportCase, PreparedControllerExport};
+pub use host::PreparedHostSubmit;
 pub use loading::{
     DefinitionRebindCase, LoadCase, PreparedAmplitudeRebind, PreparedDefinitionRebind, PreparedLoad,
 };

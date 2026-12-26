@@ -154,8 +154,8 @@ note = "Hosted Callgrind run 51851150878 measured length and amplitude specializ
 [twins.submit]
 status = "pending"
 milestone = "M21"
-capability = "missing"
-note = "The Python case submits a host call and reads its result. It needs M13 host callbacks and M14 execution support."
+capability = "available"
+note = "The checked Rust host call matches the Python submission's six arguments, one result, and value. Hosted measurement is pending."
 
 [twins.export_to_controller]
 status = "pending"

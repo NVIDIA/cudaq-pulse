@@ -38,6 +38,8 @@ cases check loaded operation counts and schedules. Python's separate named-param
 metadata is recorded in their fixtures.
 The rebind cases reuse the placed schedule for an amplitude change or a
 definition of the same timing, and reschedule a replacement of a new length.
+The host submission case runs a typed six-argument callback and takes its
+ready result.
 
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix.
