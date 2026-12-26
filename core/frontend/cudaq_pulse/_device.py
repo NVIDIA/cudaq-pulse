@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -1365,7 +1365,7 @@ def _layout(
     name: str,
     problems: list[Problem],
     *,
-    rejected_qudit_indices: Set[int] = frozenset(),
+    rejected_qudit_indices: Container[int] = (),
 ) -> tuple[int, ...] | None:
     if isinstance(layout, (str, bytes)) or not isinstance(layout, Sequence):
         problems.append(
@@ -1554,7 +1554,7 @@ def _checked(config: Mapping[str, Any], source: str, problems: list[Problem]) ->
     if built:
         spec = None
     control = config.get("control_system")
-    rejected_qudit_indices: Set[int] = frozenset()
+    rejected_qudit_indices: Container[int] = ()
     # A quantum system by name or built from keywords, without a format or a
     # control system, needs none of the system file machinery.
     if described is not None and control is None:

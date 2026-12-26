@@ -422,6 +422,12 @@ def _qudit_problems(qudits):
     return [str(p) for p in raised.value.problems]
 
 
+def _data_problems(data):
+    with pytest.raises(QuantumSystemDefinitionError) as raised:
+        pulse.QuantumSystem.from_dict(data)
+    return raised.value.problems
+
+
 def test_every_problem_of_every_qudit_is_listed_at_its_path():
     qudits = _qudits()
     qudits[0] = PhysicalQudit(0, -5.0e9, -10.0, -3.0, thermal_population=2.0)
@@ -476,27 +482,41 @@ def test_a_qudit_is_keyed_by_its_index_an_int_0_or_more(key, index, problem):
     ]
 
 
-@pytest.mark.parametrize("index", [True, 0.0, "0", [0], {}, None])
+@pytest.mark.parametrize("index", [True, 0.0, "0", [0], {}, None, -1])
 def test_a_system_file_reports_a_qudit_index_at_its_field(index):
     data = _system_data()
     data["qudits"][0]["index"] = index
-    with pytest.raises(QuantumSystemDefinitionError) as raised:
-        pulse.QuantumSystem.from_dict(data)
-    # The layout still names qudit 0, which this file no longer defines.
-    problem = raised.value.problems[0]
+    # The layout still names qudit 0, which is not a second problem.
+    [problem] = _data_problems(data)
     assert problem.path == "qudits[0].index"
     assert problem.value == index
     assert [str(problem)] == _qudit_problems({0: PhysicalQudit(index, 5.0e9, 50.0, 40.0)})
 
 
-def test_a_system_file_leaves_a_negative_qudit_index_to_the_existing_checks():
+def test_a_system_file_refuses_a_qudit_with_the_index_of_another():
+    data = _system_data(couplings=[{"qudits": [0, 1], "strength_hz": 3.0e6}])
+    data["qudits"][1]["index"] = 0
+    [problem] = _data_problems(data)
+    assert (problem.path, problem.value) == ("qudits[1].index", 0)
+    assert problem.message == "0 is already the index of qudits[0]"
+
+    # Nothing else in the file shows that a qudit is missing.
+    del data["layout"], data["couplings"]
+    assert [p.path for p in _data_problems(data)] == ["qudits[1].index"]
+
+    # The first is left out for a problem of its own: its index is taken all the same.
+    del data["qudits"][0]["t1_us"]
+    assert [p.path for p in _data_problems(data)] == ["qudits[0].t1_us", "qudits[1].index"]
+
+
+def test_a_system_file_checks_the_values_of_a_qudit_with_a_bad_index():
     data = _system_data()
-    data["qudits"][0]["index"] = -1
-    with pytest.raises(QuantumSystemDefinitionError) as raised:
-        pulse.QuantumSystem.from_dict(data)
-    # Main reports a negative index only at the qudit, so the file keeps that.
-    assert [(p.path, str(p)) for p in raised.value.problems] == [
-        ("qudits[0].index", f"qudits[0].index: -1 {_NOT_AN_INDEX}")
+    data["qudits"][0] |= {"index": -1, "t1_us": -50.0}
+    data["qudits"][1]["index"] = -1
+    assert [p.path for p in _data_problems(data)] == [
+        "qudits[0].index",
+        "qudits[0].t1_us",
+        "qudits[1].index",
     ]
 
 
