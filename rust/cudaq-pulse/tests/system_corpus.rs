@@ -247,7 +247,19 @@ fn measurement_idle_observables_match_python() {
     .unwrap();
     let calibration = system.measurement_calibration().unwrap();
     let pair = "X2-D4";
+    let auxiliary_hz = reference["auxiliary_hz"].as_f64().unwrap();
+    let data_hz = reference["data_hz"].as_f64().unwrap();
     for (actual, name) in [
+        (
+            calibration
+                .exchange_hz(pair, auxiliary_hz, data_hz)
+                .unwrap(),
+            "exchange_hz",
+        ),
+        (
+            calibration.exchange_hz(pair, auxiliary_hz, None).unwrap(),
+            "x2_d4_exchange_with_retuned_auxiliary_hz",
+        ),
         (
             calibration.exchange_hz(pair, None, None).unwrap(),
             "x2_d4_idle_exchange_hz",

@@ -430,7 +430,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.ControlSystem.max_concurrent_drives" = { status = "pending" }
 "cudaq_pulse.ControlSystem.max_concurrent_readouts" = { status = "pending" }
 "cudaq_pulse.ControlSystem.reference_clock_ghz" = { status = "pending" }
-"cudaq_pulse.Controller.acquisition_stop_dead_cycles" = { status = "pending" }
+"cudaq_pulse.Controller.acquisition_stop_dead_cycles" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::controller_acquisition_stop_dead_cycles", test = "rust/cudaq-pulse/tests/system_corpus.rs::controller_file_metadata_matches_python", rust_kind = "value", milestone = "M12" }
 "cudaq_pulse.Controller.alignment_tolerance_cycles" = { status = "pending" }
 "cudaq_pulse.Controller.as_dict" = { status = "pending" }
 "cudaq_pulse.Controller.backend" = { status = "pending" }
@@ -1123,7 +1123,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.quantum_systems.Calibration.circuit" = { status = "pending", options = { "qudit" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.Calibration.detuning_for_flux" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::detuning_for_flux", test = "rust/cudaq-pulse/tests/system_corpus.rs::retuned_measurement_exchange_matches_python", rust_kind = "value", milestone = "M12", options = { "flux" = { status = "done" }, "qudit" = { status = "done" } } }
 "cudaq_pulse.quantum_systems.Calibration.entry" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::entry", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_and_file_measurements_preserve_the_original_description", rust_kind = "value", milestone = "M12" }
-"cudaq_pulse.quantum_systems.Calibration.exchange_hz" = { status = "pending", options = { "auxiliary_hz" = { status = "pending" }, "data_hz" = { status = "pending" }, "pair" = { status = "pending" } } }
+"cudaq_pulse.quantum_systems.Calibration.exchange_hz" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::exchange_hz", test = "rust/cudaq-pulse/tests/system_corpus.rs::measurement_idle_observables_match_python", rust_kind = "value", rust_arg_types = ["_", "_", "f64", "f64"], milestone = "M12", options = { "auxiliary_hz" = { status = "done" }, "data_hz" = { status = "done" }, "pair" = { status = "done" } } }
 "cudaq_pulse.quantum_systems.Calibration.fingerprint" = { status = "pending" }
 "cudaq_pulse.quantum_systems.Calibration.flux_for_detuning" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::flux_for_detuning", test = "rust/cudaq-pulse/tests/system_corpus.rs::retuned_measurement_exchange_matches_python", rust_kind = "value", milestone = "M12", options = { "detuning_hz" = { status = "done" }, "qudit" = { status = "done" } } }
 "cudaq_pulse.quantum_systems.Calibration.flux_qudits" = { status = "pending" }

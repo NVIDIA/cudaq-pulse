@@ -546,6 +546,7 @@ impl QuantumSystem {
     }
 
     /// The acquisition tail stated by this controller, in cycles.
+    #[doc = include_str!("python_links/system/QuantumSystem/controller_acquisition_stop_dead_cycles.md")]
     pub fn controller_acquisition_stop_dead_cycles(&self, index: usize) -> Option<u64> {
         let controller = self.control_system.as_ref()?["controllers"].get(index)?;
         controller

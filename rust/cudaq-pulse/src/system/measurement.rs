@@ -72,6 +72,7 @@ impl MeasurementCalibration {
     }
 
     /// The 0-1 exchange of a pair, using its idle points for omitted frequencies.
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/exchange_hz.md")]
     pub fn exchange_hz<A: Into<Option<f64>>, D: Into<Option<f64>>>(
         &self,
         pair: &str,

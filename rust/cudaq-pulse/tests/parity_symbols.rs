@@ -198,6 +198,7 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::system::Frequency::Offset;
     let _ = cudaq_pulse::system::MeasurementCalibration::detuning_for_flux;
     let _ = cudaq_pulse::system::MeasurementCalibration::entry;
+    let _: fn(_, _, f64, f64) -> _ = cudaq_pulse::system::MeasurementCalibration::exchange_hz;
     let _ = cudaq_pulse::system::MeasurementCalibration::flux_for_detuning;
     let _ = cudaq_pulse::system::MeasurementCalibration::idle_zz_hz;
     let _ = cudaq_pulse::system::MeasurementCalibration::measurement_runs;
@@ -206,6 +207,7 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::system::NeutralAtomModel::c6_hz_um6;
     let _ = cudaq_pulse::system::NeutralAtomModel::interaction_hz;
     let _ = cudaq_pulse::system::QuantumSystem::as_dict;
+    let _ = cudaq_pulse::system::QuantumSystem::controller_acquisition_stop_dead_cycles;
     let _ = cudaq_pulse::system::QuantumSystem::controller_shot;
     let _ = cudaq_pulse::system::QuantumSystem::coupling;
     let _ = cudaq_pulse::system::QuantumSystem::from_dict;
