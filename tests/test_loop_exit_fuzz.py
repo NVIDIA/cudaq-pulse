@@ -294,6 +294,8 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
         # the controller's exit cycles after a leave.
         held = _held(s, j)
         first = f"    sync({held})\n"
+        if n and _waits(s, j):
+            out += first
         for i in range(k):
             out += _lines(before, 4)
             out += f"    {read}\n    sync({lines})\n" + (first if i == 0 else "")
@@ -309,6 +311,45 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
         if j == 0:
             out += _between(s)
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
+
+
+def _waits(s: Shape, j: int) -> bool:
+    """Whether loop j starts once every line it holds is free: a line it
+    holds and does not use is used before it."""
+    used = {"d0", "r0"} | set(s.loop_lines.split(", "))
+    if s.busy:
+        used.add("d1")
+    for i in range(j):
+        if s.rounds[i]:
+            used |= set(_held(s, i).split(", ")) | set(_loop_lines(s, i).split(", "))
+        if i == 0:
+            used |= {_line(op) for op in s.between if op.startswith(("drive(", "readout("))}
+            if s.apart:
+                used |= {"d1", "r1"}
+    held = set(_held(s, j).split(", "))
+    return bool((held - set(_loop_lines(s, j).split(", "))) & used)
+
+
+def _only(source: str, s: Shape, controller: int) -> str:
+    """`source` without what another controller plays: the program as one
+    controller runs it, where the two share no sync."""
+    out = []
+    for text in source.splitlines():
+        op = text.strip()
+        if op.startswith(("drive(", "readout(", "wait(")):
+            if _controller_of(s, _line(op)) != controller:
+                continue
+        elif op.startswith("sync("):
+            lines = [x for x in op[5:-1].split(", ") if _controller_of(s, x) == controller]
+            if not lines:
+                continue
+            text = text[: text.index("sync(")] + f"sync({', '.join(lines)})"
+        elif op.startswith(("shift_", "set_")):
+            tone = op[op.index("(") + 1 : op.index(",")]
+            if _controller_of(s, "d0" if tone == "t12" else tone[:2]) != controller:
+                continue
+        out.append(text)
+    return "\n".join(out) + "\n"
 
 
 def _busy(s: Shape) -> str:
@@ -437,14 +478,22 @@ def check(
     s = shape(seed, natives)
     system = _system(s)
     views = _views(s)
-    truths = {}
+    # Loops on two controllers that share no sync: each controller's own
+    # program is the truth of what it plays (under alap, as late as its own
+    # end allows, which the other's way out does not move).
+    split = s.system == "two" and s.apart
+    truths: dict[int | None, dict[tuple[int, ...], Any]] = {c: {} for c, _ in views}
     for path in _ways(s):
-        try:
-            truths[path] = _lower(written_source(s, path), system, TRUTH, schedule)
-            for controller, _ in views:
-                _detail(truths[path], controller)
-        except pulse.PulseError:
-            return []  # a way out the controllers refuse: nothing to compare
+        for controller, _ in views:
+            source = written_source(s, path)
+            if split:
+                assert controller is not None
+                source = _only(source, s, controller)
+            try:
+                truths[controller][path] = lowered = _lower(source, system, TRUTH, schedule)
+                _detail(lowered, controller)
+            except pulse.PulseError:
+                return []  # a way out the controllers refuse: nothing to compare
     try:
         kept = _lower(kept_source(s), system, NESTED if s.nested else None, schedule)
         details = [_detail(kept, controller) for controller, _ in views]
@@ -452,10 +501,12 @@ def check(
         return [f"refused: {type(refused).__name__}: {' '.join(str(refused).split())[:200]}"]
     problems: list[str] = []
     for view, detail in zip(views, details, strict=True):
-        problems += _check_view(s, view, detail, truths, reader)
+        problems += _check_view(s, view, detail, truths[view[0]], reader)
         if problems:
             return problems
-    longest = max(truth.timing.latest_end_cycles for truth in truths.values())
+    longest = max(
+        truth.timing.latest_end_cycles for each in truths.values() for truth in each.values()
+    )
     if kept.timing.latest_end_cycles != longest:
         problems.append(f"latest end {kept.timing.latest_end_cycles}, written out {longest}")
     if s.limit:
