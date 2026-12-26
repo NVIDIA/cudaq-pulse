@@ -811,8 +811,7 @@ class QuantumSystem:
             qs = pulse.quantum_system("transmon_surface17")
             f12_hz = float(qs.transition_freq[0, 1, 2])
             scheduled = drive_12.lower(qs.qudits[0], f12_hz)
-            events = scheduled.export_to_controller()["events"]
-            tone_hz = next(e["frequency_hz"] for e in events if e["kind"] == "drive")
+            tone_hz = scheduled.detail().events[0].frequency_hz
             print(f"Qudit 0 1-2 drive tone: {tone_hz / 1e9:.6f} GHz")
 
             # Qudit 0 1-2 drive tone: 3.701000 GHz
