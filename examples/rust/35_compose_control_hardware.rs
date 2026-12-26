@@ -5,13 +5,13 @@
 
 use std::{fmt::Write, rc::Rc};
 
-use cudaq_pulse::{CompileOptions, Kernel, NS, Target, compile};
+use cudaq_pulse::{
+    CompileOptions, Kernel, NS, Target, compile,
+    electronics::{Dac, Line, Memory, Output, Rack, Reference, Sequencer, Stage, Tones, Wire},
+};
 use cudaq_pulse_examples::{
     ExampleResult,
-    electronics::{
-        Dac, Line, Memory, Output, Rack, Reference, Sequencer, Stage, Tones, Wire, awg_core,
-        readout_unit, scheduled_events,
-    },
+    electronics::{awg_core, check_system, check_target, readout_unit, scheduled_events},
 };
 
 fn build_rack() -> Rack {
@@ -143,11 +143,19 @@ fn build_rack() -> Rack {
 fn main() -> ExampleResult {
     let rack = build_rack();
     let derived = rack.derive()?;
-    let mut output = format!("{}\n\n{}\n\n", derived.graph, derived.explanation);
+    let reference = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../tests/parity/electronics_systems.json"
+    ))?;
+    check_system(&derived, &reference["example35"]);
+    let mut output = format!("{}\n\n{}\n\n", derived.graph(), derived.explain());
     let target = Target::from_json(include_str!("targets/composed_hardware_example35.json"))?;
-    derived.check_target(&target)?;
+    check_target(&derived, &target)?;
     assert_eq!(
-        derived.round_trips_ns.values().copied().collect::<Vec<_>>(),
+        derived
+            .round_trips_ns()
+            .values()
+            .copied()
+            .collect::<Vec<_>>(),
         [28.0; 3]
     );
 

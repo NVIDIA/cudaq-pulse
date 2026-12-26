@@ -3,12 +3,14 @@
 
 use std::rc::Rc;
 
-use cudaq_pulse::{CompileOptions, Gate, Kernel, NS, Target, compile};
+use cudaq_pulse::{
+    CompileOptions, Gate, Kernel, NS, Target, compile,
+    electronics::{Line, Rack, Reference, Stage, System, Wire},
+};
 use cudaq_pulse_examples::{
     ExampleResult,
     electronics::{
-        DerivedRack, Line, Rack, Reference, Stage, TimedEvent, Wire, awg_core, readout_unit,
-        scheduled_events,
+        TimedEvent, awg_core, check_system, check_target, readout_unit, scheduled_events,
     },
 };
 use serde::Deserialize;
@@ -114,8 +116,8 @@ fn rack(ancilla: i64, data: i64, check_identity: bool) -> Rack {
     // [/docs:wire_rack]
 }
 
-fn explain(derived: &DerivedRack) {
-    for line in derived.explanation.lines().map(str::trim_start) {
+fn explain(derived: &System) {
+    for line in derived.explain().lines().map(str::trim_start) {
         if ["timestep", "shortest", "round trip", "feedback", "wire"]
             .iter()
             .any(|key| line.starts_with(key))
@@ -125,9 +127,9 @@ fn explain(derived: &DerivedRack) {
     }
 }
 
-fn target(derived: &DerivedRack, reference: &Value) -> ExampleResult<Target> {
+fn target(derived: &System, reference: &Value) -> ExampleResult<Target> {
     let target = Target::from_json(reference.to_string())?;
-    derived.check_target(&target)?;
+    check_target(derived, &target)?;
     Ok(target)
 }
 
@@ -209,6 +211,9 @@ fn gap(events: &[TimedEvent], chip: &Target) -> ExampleResult<f64> {
 }
 
 fn main() -> ExampleResult {
+    let systems: Value = serde_json::from_str(include_str!(
+        "../../../tests/parity/electronics_systems.json"
+    ))?;
     let python: ReferenceTargets =
         serde_json::from_str(include_str!("../targets/compose_control_hardware.json"))?;
     let transmons = rack(14, 4, true);
@@ -217,12 +222,14 @@ fn main() -> ExampleResult {
     // [docs:transmon_wiring]
     docs_snippets::region("transmon_wiring"); // docs:hide
     let transmon_wiring = transmons.derive()?;
-    println!("{}", transmon_wiring.graph);
+    check_system(&transmon_wiring, &systems["transmons"]["early"]); // docs:hide
+    println!("{}", transmon_wiring.graph());
     // [/docs:transmon_wiring]
     // [docs:cat_wiring]
     docs_snippets::region("cat_wiring"); // docs:hide
     let cat_wiring = cats.derive()?;
-    println!("{}", cat_wiring.graph);
+    check_system(&cat_wiring, &systems["cat-qubits"]["early"]); // docs:hide
+    println!("{}", cat_wiring.graph());
     // [/docs:cat_wiring]
 
     // [docs:transmon_explanation]
@@ -255,7 +262,9 @@ fn main() -> ExampleResult {
     docs_snippets::region("latency_drift"); // docs:hide
     let mut later = transmons.clone();
     later.wires[0].measured_ns = Some(410.0);
-    let later_chip = target(&later.derive()?, &python.transmons.late)?;
+    let later_wiring = later.derive()?;
+    check_system(&later_wiring, &systems["transmons"]["late"]); // docs:hide
+    let later_chip = target(&later_wiring, &python.transmons.late)?;
     let later_events = transmon_feedback(&later_chip)?;
     for (measured, chip, events) in [
         (330, &transmon_chip, &transmon_events),
@@ -269,7 +278,9 @@ fn main() -> ExampleResult {
     // [/docs:latency_drift]
     let mut later_cats = cats;
     later_cats.wires[0].measured_ns = Some(410.0);
-    let later_cats = target(&later_cats.derive()?, &python.cat_qubits.late)?;
+    let later_wiring = later_cats.derive()?;
+    check_system(&later_wiring, &systems["cat-qubits"]["late"]); // docs:hide
+    let later_cats = target(&later_wiring, &python.cat_qubits.late)?;
     assert_eq!(gap(&cat_events, &cat_chip)?, 332.0);
     assert_eq!(
         gap(&cat_feedback(&later_cats, quarter_rate)?, &later_cats)?,
@@ -289,7 +300,7 @@ fn main() -> ExampleResult {
 
     // [docs:short_pulse]
     docs_snippets::region("short_pulse"); // docs:hide
-    let core = &transmon_wiring.control_system["controllers"][0];
+    let core = &transmon_wiring.control_system().as_dict()["controllers"][0];
     let clock = core["clock_ghz"].as_f64().ok_or("missing core clock")?;
     let min_cycles = core["min_pulse_cycles"]
         .as_i64()

@@ -23,17 +23,30 @@ def target_file(relative, value):
     (ROOT / relative).write_text(json.dumps(value, separators=(",", ":"), sort_keys=True) + "\n")
 
 
+def electronics_system(system):
+    return {
+        "control_system": system.control_system.as_dict(),
+        "explain": system.explain(),
+        "graph": system.graph(),
+    }
+
+
 def tutorial_fixture(variant):
     path = ROOT / f"docs/tutorials/scripts/compose_control_hardware-{variant}.py"
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
         tutorial = runpy.run_path(str(path))
     chip = tutorial["chip"]
-    return {
+    target = {
         "early": export(chip, tutorial["rack"].control_system),
         "late": export(chip, tutorial["later"].control_system),
         "quarter_rate": tutorial.get("quarter_rate"),
     }
+    systems = {
+        key: electronics_system(tutorial[name])
+        for key, name in (("early", "rack"), ("late", "later"))
+    }
+    return target, systems
 
 
 def run():
@@ -47,10 +60,11 @@ def run():
     Path(__file__).with_name("hardware_composition_example.txt").write_text(
         COPYRIGHT + output.getvalue()
     )
-    target_file(
-        "docs/rust/targets/compose_control_hardware.json",
-        {key: tutorial_fixture(key) for key in ("transmons", "cat-qubits")},
-    )
+    targets, systems = {}, {"example35": electronics_system(example["system"])}
+    for key in ("transmons", "cat-qubits"):
+        targets[key], systems[key] = tutorial_fixture(key)
+    target_file("docs/rust/targets/compose_control_hardware.json", targets)
+    target_file("tests/parity/electronics_systems.json", systems)
 
 
 if __name__ == "__main__":

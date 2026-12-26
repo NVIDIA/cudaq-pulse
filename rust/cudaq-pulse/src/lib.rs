@@ -48,6 +48,7 @@ pub mod builder;
 pub mod classical;
 pub mod compiler;
 pub mod controller;
+pub mod electronics;
 pub mod export;
 pub mod exposure;
 #[doc = include_str!("python_links/gates.md")]
