@@ -500,8 +500,7 @@ pub fn load(
         TargetMemoryLimits::for_target(target).as_ref(),
     )?;
     let metrics = CompileMetrics {
-        // A retained loop occupies one record followed by its body in this view.
-        op_count: module.events(-1)?.root_events().len(),
+        op_count: module.events(-1)?.root_operation_count(),
         parameter_count: floats.len(),
     };
     Ok(Scheduled {

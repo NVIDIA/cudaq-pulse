@@ -192,26 +192,26 @@ note = "Hosted Callgrind run 51856411714 measured the fixed-step, two-level simu
 [twins.load_calls_asap]
 status = "pending"
 milestone = "M17"
-capability = "partial"
-note = "Staged ABI 0.22 schedules all 44 operations and matches the Python controller bytes except for named-parameter metadata."
+capability = "available"
+note = "The benchmark matches 44 Python operations and the ASAP controller schedule. Named-parameter export metadata still differs. Hosted measurement is pending."
 
 [twins.load_calls_rcp]
 status = "pending"
 milestone = "M17"
-capability = "partial"
-note = "Staged ABI 0.22 schedules all 44 operations and matches the Python controller bytes except for named-parameter metadata."
+capability = "available"
+note = "The benchmark matches 44 Python operations and the RCP controller schedule. Named-parameter export metadata still differs. Hosted measurement is pending."
 
 [twins.load_calls_delayed]
 status = "pending"
 milestone = "M21"
 capability = "partial"
-note = "Rust can read definitions and apply target line delays. The M10b placement and delay path must match the delayed calibration-call workload."
+note = "The Python target exporter refuses targets with nonzero drive or readout line delays. The benchmark needs those placement facts to reproduce the delayed calls."
 
 [twins.load_kept_loop]
 status = "pending"
 milestone = "M17"
-capability = "partial"
-note = "The expanded schedule matches all 3,000 Python events. The Rust loader metrics count retained records, and its controller export omits the named-parameter metadata."
+capability = "available"
+note = "The benchmark matches 3,000 expanded Python operations and the kept-loop controller schedule. Named-parameter export metadata still differs. Hosted measurement is pending."
 
 [twins.load_bytecode]
 status = "measured"
