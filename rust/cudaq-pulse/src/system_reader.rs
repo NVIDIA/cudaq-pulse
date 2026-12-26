@@ -3,13 +3,17 @@
 
 use super::{
     BACKEND_FORMAT, CALIBRATION_FORMAT, Calibration, CatBuffer, CatModel, CompileData, Coupling,
-    DispersiveReadout, Drive, FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel,
-    PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk, ResidualZZ,
-    SYSTEM_FORMAT, SiteGeometry, SystemError, SystemModel, derive_spectrum, frequency_value,
+    DispersiveReadout, Drive, FluorescenceReadout, Frequency, MeasurementCalibration, ModelKind,
+    NeutralAtomModel, PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi,
+    ReadoutCrosstalk, RegisteredMeasurement, ResidualZZ, SYSTEM_FORMAT, SiteGeometry,
+    SourceCalibration, SystemError, SystemModel, derive_spectrum, frequency_value,
 };
 use cudaq_pulse_sys as sys;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub(super) const BUILD_IN_PYTHON: &str =
     "build this system in Python and export its target: `python -m cudaq_pulse._target …`";
@@ -1797,18 +1801,8 @@ fn calibration_reference(
         }
         return None;
     };
-    let Some(name) = calibration.as_str() else {
-        if calibration.is_object() {
-            reader.unsupported("calibration", "inline calibration data");
-        } else {
-            reader.invalid("calibration", "must name a calibration");
-        }
-        return None;
-    };
-    let Some((name, metadata)) = super::target::registered_calibration(name) else {
-        reader.unsupported("calibration", "unembedded calibration data");
-        return None;
-    };
+    let name = calibration.as_str()?;
+    let (name, metadata) = super::target::registered_calibration(name)?;
     let Some(run) = run else {
         return Some((name, &metadata.default_run));
     };
@@ -1877,8 +1871,8 @@ fn read_definition(
         );
         String::new()
     };
-    let calibration = calibration_reference(fields, &mut reader);
     if !fields.contains_key("qudits") {
+        let calibration = calibration_reference(fields, &mut reader);
         if !reader.problems.is_empty() {
             return Err(SystemError::Definition(reader.problems));
         }
@@ -1900,6 +1894,29 @@ fn read_definition(
                 if let Some(value) = fields.get("written_by") {
                     description["written_by"] = value.clone();
                 }
+                if calibration.is_none() {
+                    for key in ["calibration", "measurement_run"] {
+                        if let Some(value) = fields.get(key) {
+                            description[key] = value.clone();
+                        }
+                    }
+                }
+                let calibration = calibration
+                    .map(|(name, run)| RegisteredMeasurement::new(name, run, true))
+                    .or_else(|| {
+                        if name == "transmon_surface17"
+                            && fields.get("calibration").is_none_or(Value::is_null)
+                        {
+                            let (name, metadata) = super::target::registered_calibration(&name)?;
+                            Some(RegisteredMeasurement::new(
+                                name,
+                                &metadata.default_run,
+                                false,
+                            ))
+                        } else {
+                            None
+                        }
+                    });
                 return read_definition(
                     &description,
                     Some(CompileData::Registered {
@@ -1916,12 +1933,6 @@ fn read_definition(
             "the registered system or its overrides require a Python target",
         );
         return Err(SystemError::Definition(reader.problems));
-    }
-    if calibration.is_some() {
-        reader.unsupported(
-            "calibration",
-            "applying calibration data to an inline system",
-        );
     }
     if let Some(value) = fields.get("clock_ghz") {
         let description_rejects = match value {
@@ -2084,6 +2095,10 @@ fn read_definition(
         return Err(SystemError::Definition(reader.problems));
     }
     check_definitions(&definitions, clock_ghz)?;
+    let source_calibration = MeasurementCalibration::for_system(fields)?
+        .map(|calibration| SourceCalibration::apply(calibration, &mut qudits, &mut couplings))
+        .transpose()?
+        .map(Arc::new);
     let compile_data = match preset {
         Some(CompileData::Registered {
             mut target,
@@ -2106,7 +2121,7 @@ fn read_definition(
         .and_then(|value| value["links"].as_object())
         .map(|links| links.keys().cloned().collect())
         .unwrap_or_default();
-    Ok(QuantumSystem {
+    let mut system = QuantumSystem {
         name,
         model,
         qudits,
@@ -2129,6 +2144,19 @@ fn read_definition(
         control_system,
         link_order,
         definitions,
+        source_calibration,
         compile_data,
-    })
+    };
+    let calibrated = match &system.compile_data {
+        CompileData::Registered { target, .. } => {
+            super::target::registered_measurements(&system, target)?
+        }
+        CompileData::Inline(_) => None,
+    };
+    if let (Some(calibrated), CompileData::Registered { target, .. }) =
+        (calibrated, &mut system.compile_data)
+    {
+        **target = calibrated;
+    }
+    Ok(system)
 }

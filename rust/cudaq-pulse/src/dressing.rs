@@ -277,6 +277,37 @@ fn jacobi(mut matrix: Matrix) -> Result<Eigensystem, SpectrumError> {
     Ok(Eigensystem { values, vectors })
 }
 
+/// The ground-to-first-excited transition and charge matrix element.
+pub(super) fn transmon_transition(ec_hz: f64, ej_hz: f64) -> Result<(f64, f64), SpectrumError> {
+    const CUTOFF: usize = 25;
+    let dimension = 2 * CUTOFF + 1;
+    let charge = |index: usize| index as f64 - CUTOFF as f64;
+    let mut matrix = Matrix::zeros(dimension)?;
+    let link = -0.5 * ej_hz;
+    for index in 0..dimension {
+        matrix[(index, index)] = 4.0 * ec_hz * charge(index).powi(2);
+        if index > 0 {
+            matrix[(index - 1, index)] = link;
+            matrix[(index, index - 1)] = link;
+        }
+    }
+    if matrix.data.iter().any(|value| !value.is_finite()) {
+        return Err(SpectrumError::NonFinite);
+    }
+    let spectrum = jacobi(matrix)?;
+    let order = spectrum.sorted_columns();
+    let (ground, first) = (order[0], order[1]);
+    let frequency = spectrum.values[first] - spectrum.values[ground];
+    let dipole = float_sum((0..dimension).map(|index| {
+        spectrum.vectors[(index, ground)] * (charge(index) * spectrum.vectors[(index, first)])
+    }))
+    .abs();
+    if !frequency.is_finite() || !dipole.is_finite() {
+        return Err(SpectrumError::NonFinite);
+    }
+    Ok((frequency, dipole))
+}
+
 /// The dressed E11 - E01 - E10 + E00 of an exchange-coupled pair in Hz.
 pub(super) fn exchange_zz_hz(
     model: ModelKind,

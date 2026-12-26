@@ -6,14 +6,14 @@
 
 ["system"]
 attribution = "supported"
-calibration = "refused"
+calibration = "supported"
 clock_ghz = "supported"
 control_system = "supported"
 couplings = "supported"
 format = "supported"
 frames = "supported"
 layout = "supported"
-measurement_run = "refused"
+measurement_run = "supported"
 model = "supported"
 name = "supported"
 qudits = "supported"

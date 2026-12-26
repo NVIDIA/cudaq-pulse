@@ -599,5 +599,17 @@
     },
     "paths": ["control_system.controllers[0].space_updates"],
     "kind": "invalid"
+  },
+  {
+    "name": "inline_run_without_calibration",
+    "input": {"name": "bad_measurement", "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}], "measurement_run": "run-a"},
+    "paths": ["measurement_run"],
+    "kind": "invalid"
+  },
+  {
+    "name": "inline_unknown_run",
+    "input": {"name": "bad_measurement", "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}], "calibration": {"measurement_runs": {"run-a": "First acquisition"}}, "measurement_run": "missing"},
+    "paths": ["calibration"],
+    "kind": "invalid"
   }
 ]

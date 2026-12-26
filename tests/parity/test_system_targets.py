@@ -18,11 +18,17 @@ from .make_line_delay_golden import fixture as line_delay_fixture
 from .make_system_goldens import (
     BOUND_BACKEND_GOLDEN,
     CALIBRATIONS,
+    MEASUREMENT_CIRCUIT,
     REGISTERED,
+    REGISTERED_MEASUREMENT,
     SHIPPED,
+    SYSTEMS,
     bound_backend_system_data,
+    measurement_circuit_data,
     registered_calibration_data,
+    registered_measurement_data,
     registered_system_data,
+    system_data,
 )
 
 TARGETS = Path(__file__).with_name("targets")
@@ -72,6 +78,28 @@ def test_registered_calibration_references_match_python(name):
             assert system.as_dict()["measurement_run"] == run
             assert canonical_bytes(export(system)) == target
             assert canonical_bytes(_quantum_data(system._description)) == description
+
+
+def test_registered_custom_measurements_match_python():
+    assert canonical_bytes(registered_measurement_data()) == REGISTERED_MEASUREMENT.read_bytes()
+
+
+def test_measurement_circuit_values_match_python():
+    assert canonical_bytes(measurement_circuit_data()) == MEASUREMENT_CIRCUIT.read_bytes()
+
+
+def test_inline_and_file_measurements_preserve_the_original_description(tmp_path):
+    fixture = SYSTEMS / "measurement-data.json"
+    source = json.loads(fixture.read_bytes())
+    calibration_file = tmp_path / "measurement.json"
+    calibration_file.write_text(json.dumps(source["calibration"]), encoding="utf-8")
+    for calibration in (source["calibration"], str(calibration_file)):
+        system = pulse.QuantumSystem.from_dict({**source, "calibration": calibration})
+        assert canonical_bytes(export(system)) == fixture.with_suffix(".target.json").read_bytes()
+        assert (
+            canonical_bytes(system_data(system, source))
+            == fixture.with_suffix(".system.json").read_bytes()
+        )
 
 
 def test_system_with_bound_backend_matches_python():

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::dressing::Spectrum;
-use super::{Frequency, PhysicalQudit, Problem, ProblemKind, QuantumSystem, SystemError};
+use super::{
+    Frequency, PhysicalQudit, Problem, ProblemKind, QuantumSystem, SystemError, derive_spectrum,
+};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -680,6 +682,127 @@ fn gate_rows(system: &QuantumSystem) -> Result<Vec<Value>, SystemError> {
     Ok(rows)
 }
 
+/// Apply the measured parts of a registered system while reusing its wiring.
+pub(super) fn registered_measurements(
+    system: &QuantumSystem,
+    previous: &crate::Target,
+) -> Result<Option<crate::Target>, SystemError> {
+    let Some(source) = &system.source_calibration else {
+        return Ok(None);
+    };
+    let mut target: Value =
+        serde_json::from_str(&previous.canonical_json()).map_err(SystemError::Json)?;
+    if source.couplings != system.couplings {
+        let spectrum = derive_spectrum(
+            &system.model,
+            &system.qudits,
+            &system.couplings,
+            system.dress,
+        )?;
+        let measured = document(system, &spectrum)?;
+        for field in [
+            "qudit_frequencies_hz",
+            "readout_frequencies_hz",
+            "line_tones",
+            "derived_numeric",
+        ] {
+            target[field] = measured[field].clone();
+        }
+    }
+
+    let changed: BTreeSet<_> = system
+        .qudits
+        .iter()
+        .filter(|(id, qudit)| qudit.calibrations != source.qudits[id].calibrations)
+        .map(|(&id, _)| id)
+        .collect();
+    if !changed.is_empty() {
+        let current = gate_rows(system)?;
+        let saved = target["gate_calibrations"]
+            .as_array()
+            .expect("validated target gate rows");
+        let mut by_carrier = BTreeMap::<i64, Vec<Value>>::new();
+        for (rows, take_changed) in [(saved.as_slice(), false), (current.as_slice(), true)] {
+            for row in rows {
+                let Some(qudit) = row["qudit"].as_i64() else {
+                    continue;
+                };
+                if changed.contains(&qudit) == take_changed {
+                    by_carrier.entry(qudit).or_default().push(row.clone());
+                }
+            }
+        }
+        target["gate_calibrations"] = json!(by_carrier.into_values().flatten().collect::<Vec<_>>());
+    }
+
+    if system.control_system().is_none() {
+        let lines = target["coupling_lines"]
+            .as_array_mut()
+            .expect("validated coupling lines");
+        lines.retain(|line| {
+            let Some([qudit]) = line["qudits"].as_array().map(Vec::as_slice) else {
+                return true;
+            };
+            qudit
+                .as_i64()
+                .and_then(|id| system.qudit(id))
+                .is_none_or(|physical| !source.calibration.replaces_tuning(&physical.label))
+        });
+        for line in measured_couplings(system) {
+            if !lines
+                .iter()
+                .any(|existing| existing["qudits"] == line["qudits"])
+            {
+                lines.push(line);
+            }
+        }
+        lines.sort_by(|left, right| {
+            let ids = |line: &Value| {
+                line["qudits"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_i64)
+                    .collect::<Vec<_>>()
+            };
+            ids(left).cmp(&ids(right))
+        });
+    }
+
+    let bytes = serde_json::to_vec(&target).map_err(SystemError::Json)?;
+    let mut calibrated = crate::Target::from_json(bytes).map_err(SystemError::Target)?;
+    calibrated.set_unit_warning_carriers(
+        system
+            .qudits
+            .values()
+            .map(|qudit| qudit.frequency.compiler_hz()),
+    );
+    Ok(Some(calibrated))
+}
+
+fn measured_couplings(system: &QuantumSystem) -> Vec<Value> {
+    let Some(calibration) = system
+        .measurement_calibration()
+        .filter(|_| system.control_system().is_none())
+    else {
+        return Vec::new();
+    };
+    system
+        .qudits
+        .iter()
+        .filter(|(_, physical)| calibration.has_flux_qudit(&physical.label))
+        .map(|(&qudit, _)| {
+            json!({
+                "controller": null,
+                "qudits": [qudit],
+                "grid_cycles": 0,
+                "sample_rate": [1, 1],
+                "limits": {},
+            })
+        })
+        .collect()
+}
+
 pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Value, SystemError> {
     let ids: Vec<_> = system.qudits.keys().copied().collect();
     let carrier_count = ids.iter().zip(0..).take_while(|(id, n)| **id == *n).count();
@@ -794,7 +917,7 @@ pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Va
         "control_system": control,
         "calibration_definitions": system.definitions,
         "gate_calibrations": gate_rows(system)?,
-        "coupling_lines": [],
+        "coupling_lines": measured_couplings(system),
         "move_lines": [],
         "derived_numeric": {
             "qudit_frequencies_hz": derived_frequencies,

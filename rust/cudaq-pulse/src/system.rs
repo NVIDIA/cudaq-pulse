@@ -6,6 +6,7 @@
 mod cat;
 mod crosstalk;
 pub mod drift;
+mod measurement;
 mod neutral_atom;
 pub(crate) mod stagger;
 
@@ -22,6 +23,8 @@ pub use cat::{CatBuffer, CatModel};
 pub use crosstalk::{ReadoutChi, ReadoutCrosstalk};
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
+pub use measurement::MeasurementCalibration;
+use measurement::{RegisteredMeasurement, SourceCalibration};
 pub use neutral_atom::{FluorescenceReadout, NeutralAtomModel};
 use serde_json::{Map, Value, json};
 use std::{
@@ -30,6 +33,7 @@ use std::{
     ffi::OsStr,
     fmt, fs, io,
     path::Path,
+    sync::Arc,
 };
 
 const SYSTEM_FORMAT: &str = "cudaq-pulse.system/1";
@@ -323,7 +327,7 @@ enum CompileData {
     Registered {
         target: Box<crate::Target>,
         layout_explicit: bool,
-        calibration: Option<(&'static str, &'static str)>,
+        calibration: Option<RegisteredMeasurement>,
     },
 }
 
@@ -347,6 +351,7 @@ pub struct QuantumSystem {
     control_system: Option<Value>,
     link_order: Vec<String>,
     definitions: BTreeMap<String, String>,
+    source_calibration: Option<Arc<SourceCalibration>>,
     compile_data: CompileData,
 }
 
@@ -558,6 +563,19 @@ impl QuantumSystem {
             .filter(|shot| shot != &crate::controller::Shot::default())
     }
 
+    /// Measurement data applied while reading the system.
+    pub fn measurement_calibration(&self) -> Option<&MeasurementCalibration> {
+        if let Some(source) = &self.source_calibration {
+            return Some(&source.calibration);
+        }
+        match &self.compile_data {
+            CompileData::Registered { calibration, .. } => {
+                calibration.as_ref().map(RegisteredMeasurement::get)
+            }
+            CompileData::Inline(_) => None,
+        }
+    }
+
     /// Named calibration definitions published with the system.
     #[doc = include_str!("python_links/system/QuantumSystem/mlir_definitions.md")]
     pub fn mlir_definitions(&self) -> &BTreeMap<String, String> {
@@ -648,7 +666,7 @@ impl QuantumSystem {
     pub fn as_dict(&self) -> Value {
         if let CompileData::Registered {
             layout_explicit,
-            calibration,
+            ref calibration,
             ..
         } = self.compile_data
         {
@@ -656,28 +674,45 @@ impl QuantumSystem {
             if layout_explicit {
                 fields["layout"] = json!(self.layout);
             }
-            if let Some((name, run)) = calibration {
-                fields["calibration"] = json!(name);
-                fields["measurement_run"] = json!(run);
+            if let Some(calibration) = calibration
+                .as_ref()
+                .filter(|calibration| calibration.explicit)
+            {
+                fields["calibration"] = json!(calibration.name);
+                fields["measurement_run"] = json!(calibration.run);
+            }
+            if let Some(source) = &self.source_calibration {
+                fields["calibration"] = source.calibration.file_value();
+                fields["measurement_run"] = json!(source.calibration.measurement_run());
             }
             if let Some(writer) = &self.written_by {
                 fields["written_by"] = json!(writer);
             }
             return fields;
         }
+        let (qudits, couplings) = self
+            .source_calibration
+            .as_ref()
+            .map_or((&self.qudits, &self.couplings), |source| {
+                (&source.qudits, &source.couplings)
+            });
         let mut fields = json!({
             "format": self.system_format(),
             "name": self.name,
             "model": self.model.as_value(),
             "attribution": self.attribution,
-            "qudits": self.qudits.values().map(PhysicalQudit::as_value).collect::<Vec<_>>(),
-            "couplings": self.couplings.iter().map(Coupling::as_value).collect::<Vec<_>>(),
+            "qudits": qudits.values().map(PhysicalQudit::as_value).collect::<Vec<_>>(),
+            "couplings": couplings.iter().map(Coupling::as_value).collect::<Vec<_>>(),
             "residual_zz": self.residual_zz.iter().map(ResidualZZ::as_value).collect::<Vec<_>>(),
             "layout": self.layout,
             "clock_ghz": self.clock_ghz,
         });
         if let Some(writer) = &self.written_by {
             fields["written_by"] = json!(writer);
+        }
+        if let Some(calibration) = self.measurement_calibration() {
+            fields["calibration"] = calibration.file_value();
+            fields["measurement_run"] = json!(calibration.measurement_run());
         }
         if let Some(control) = &self.control_system {
             fields["control_system"] = target::system_control(control);
