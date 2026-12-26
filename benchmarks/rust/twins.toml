@@ -6,6 +6,7 @@
 # Partial means the note identifies an operation or behavior the twin needs.
 # Pending means the twin still needs a hosted Rust measurement with equal program sizes.
 # The measured_on field records whether the measurement used the integrated frontend.
+# Run 51875858265 verified all 41 cases at integrated commit dd1410a338cd6ac1e69d3d121c1b46de5d329dd9.
 
 [twins.first_compile]
 status = "measured"
@@ -248,10 +249,12 @@ rust_case = "rebind_amplitude"
 note = "Hosted Callgrind run 51869847168 verified the loaded Python amplitudes, controller schedule, and 44 operations on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
 
 [twins.walk_tree_tone_changes]
-status = "pending"
+status = "measured"
+measured_on = "integrated"
 milestone = "M21"
 capability = "available"
-note = "The independently compiled Rust workload matches all 64 Python drive lines and all 10,240 tree nodes, including the 5,120 bound tone changes. Hosted measurement is pending."
+rust_case = "walk_tree_tone_changes"
+note = "Hosted Callgrind run 51875858265 verified 64 Python drive lines and 10,240 tree nodes, including 5,120 bound tone changes. The profile counted 165,124,137 instructions over three walks."
 
 [twins.first_idle_replacement]
 status = "measured"
@@ -278,16 +281,20 @@ rust_case = "rebind_definitions_length"
 note = "Hosted Callgrind run 51871558021 verified 44 Python operations and both controller durations after a length change. The profile counted 28,599,370 instructions."
 
 [twins.without_coupling_lines]
-status = "pending"
+status = "measured"
+measured_on = "integrated"
 milestone = "M21"
 capability = "available"
-note = "The Rust benchmark projects the Python case's prepared module and matches both retained lines, all 128 scheduled events across 1,296 cycles, and the controller events, lines, and waveforms. Hosted measurement is pending."
+rust_case = "without_coupling_lines"
+note = "Hosted Callgrind run 51875858265 verified both retained lines, 128 scheduled events across 1,296 cycles, and controller events, lines, and waveforms for the flat program. The profile counted 45,698,360 instructions over twenty projections."
 
 [twins.without_coupling_lines_rolled]
-status = "pending"
+status = "measured"
+measured_on = "integrated"
 milestone = "M21"
 capability = "available"
-note = "The Rust benchmark projects the Python case's prepared module, preserves the rolled loop, and matches both retained lines, all 128 scheduled events across 1,296 cycles, and the controller events, lines, and waveforms. Hosted measurement is pending."
+rust_case = "without_coupling_lines_rolled"
+note = "Hosted Callgrind run 51875858265 verified the retained loop, both retained lines, 128 scheduled events across 1,296 cycles, and controller events, lines, and waveforms. The profile counted 5,308,275 instructions over twenty projections."
 
 [twins.compile_kept_requests]
 status = "measured"
