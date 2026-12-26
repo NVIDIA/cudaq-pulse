@@ -1080,6 +1080,13 @@ runtime parameters, so a sweep over a delay compiles once:
   only has to be non-negative. A call whose length is not finite, is
   negative or falls outside the bounds raises ``ValueError`` naming the
   kernel, the expression and the value, before anything runs.
+
+.. lang-only:: rust
+
+   Use ``builder.variable_wait(&mut line, length, lowest, Some(highest))``
+   for a bounded runtime wait. For a waveform length in cycles, pass
+   ``(length + 0.5).cast(NumericType::I64)`` to the waveform constructor.
+
 - Without values (``pulse.compile(k, quantum_system=qs).schedule`` of a kernel that
   only has float parameters, or ``scheduled.generic``) the module is scheduled
   with every such wait at its lowest length, 0 unless ``bounds`` says

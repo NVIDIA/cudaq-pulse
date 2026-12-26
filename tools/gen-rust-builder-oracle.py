@@ -200,6 +200,13 @@ def nested_sync(q0, q1):
 
 
 @pulse.kernel
+def runtime_lengths(q, length: float):
+    d = get_drive_line(q)
+    wait(d, length + 3.0, bounds=(2, 48))
+    drive(d, square(length * 2.0, 0.25))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -536,6 +543,9 @@ def timed_period(q0, q1):
         "tracing_assertion_passes": oracle(tracing_assertion, [target.qudits[0], 40], target),
         "tracing_assertion_fails": oracle(tracing_assertion, [target.qudits[0], 10], target),
         "nested_sync": oracle(nested_sync, list(target.qudits[:2]), target),
+        "runtime_lengths": oracle(
+            runtime_lengths, [target.qudits[0], Parameter("length", 0, "f64")], target
+        ),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

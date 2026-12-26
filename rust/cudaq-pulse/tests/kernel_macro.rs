@@ -407,6 +407,32 @@ fn nested_lines_sync_in_python_order() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn runtime_lengths(k: &mut KernelBuilder<'_>, length: pulse::Param<f64>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    k.variable_wait(&mut drive, length.expr() + 3.0, 2, Some(48))?;
+    let duration = (length.expr() * 2.0 + 0.5).cast(pulse::NumericType::I64);
+    let pulse = k.square(duration, 0.25)?;
+    k.drive(&mut drive, pulse)
+}
+
+#[test]
+fn dynamic_wait_and_waveform_lengths_match_python() -> BuildResult<()> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    let expected = oracle["runtime_lengths"]["packed_words"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_i64().unwrap())
+        .collect::<Vec<_>>();
+    let observed = words(|k| runtime_lengths(k, pulse::Param::<f64>::new(0, "length")))?;
+    assert_eq!(observed, expected);
+    packed_opcodes::report("runtime_lengths", &observed);
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
