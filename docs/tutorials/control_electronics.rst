@@ -414,6 +414,88 @@ What to notice:
   states no readout frequency of its own; a system that does plays its
   readout there.
 
+.. _control-electronics-sweep:
+
+Sweep a value
+-------------
+
+The first thing a lab runs on new hardware is a sweep, here a Rabi
+experiment: drive, read out, and repeat at each amplitude. A ``float``
+parameter of a kernel can stay open in the compiled program, so the kernel
+is compiled once. The scheduled program's ``.generic`` is the one to keep:
+
+.. code-block:: python
+
+   @pulse.kernel
+   def rabi(qudit, amplitude: float):
+       drive_line = get_drive_line(qudit)
+       readout_line = get_readout_line(qudit)
+       drive(drive_line, gaussian(40 * pulse.ns, amplitude, 10 * pulse.ns))
+       sync(drive_line, readout_line)
+       readout(readout_line, square(200 * pulse.ns, 0.05))
+
+
+   generic = rabi.lower(system.qudits[0], 0.1).generic
+   print(generic.parameters)
+
+.. code-block:: text
+   :class: output
+
+   ('amplitude',)
+
+A controller program has no open values, so the compiled program is refused
+until its value is bound:
+
+.. code-block:: python
+
+   try:
+       generic.export_to_controller()
+       raise AssertionError("exported with an open value")
+   except pulse.InvalidValueError as error:
+       print(error)
+
+.. code-block:: text
+   :class: output
+
+   the module has float parameters (amplitude); give their values first, as in program.bind([0.5]), or lower the kernel with them
+
+``generic.bind`` sets the value, and each bound point exports the same program
+as a fresh compile at that value:
+
+.. code-block:: python
+
+   import re
+
+   amplitudes = [0.1, 0.2, 0.3, 0.4, 0.5]
+   points = [generic.bind([a]).export_to_controller() for a in amplitudes]
+   for amplitude, point in zip(amplitudes, points):
+       fresh = rabi.lower(system.qudits[0], amplitude)
+       assert point == fresh.export_to_controller()
+
+   sweep = [
+       lower(read_program(point), timestep=box.cycles_per_timestep).text()
+       for point in points
+   ]
+   for first, second in zip(sweep[0].splitlines(), sweep[1].splitlines()):
+       if first != second:
+           print(first.strip())
+           print(second.strip())
+   assert len({re.sub(r"gain=\S+", "gain=_", text) for text in sweep}) == 1
+
+.. code-block:: text
+   :class: output
+
+   drive w0 gain=0.1 phase=0 for 10
+   drive w0 gain=0.2 phase=0 for 10
+
+Between two points only the gain of the drive changes. The timing, the
+channels and the waveform shape stay, so a backend can load the waveform
+table and the instructions once and rewrite one value for each point.
+
+A sweep of a wait is different: a wait changes the timing of what follows.
+For a length that is only known during the shot, see
+:ref:`control-electronics-runtime-wait`.
+
 Measurement feedback
 --------------------
 

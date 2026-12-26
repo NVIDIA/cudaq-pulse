@@ -7,7 +7,7 @@
 - [ ] `cmake --build build/dev --target check-pulse` passes (lit and pytest).
 - [ ] `pre-commit run --all-files` and `MYPYPATH=build/dev/python mypy -p cudaq_pulse` pass.
 - [ ] New behavior has tests; GPU-only changes say how they were tested on a GPU.
-- [ ] User-visible changes have an entry in the top section of `CHANGELOG.md` (`## [X.Y.Z] - Unreleased`).
+- [ ] The title says what changes for users: release notes are drafted from pull request titles, so `CHANGELOG.md` is not edited.
 - [ ] Breaking changes follow the versioning policy in `CONTRIBUTING.md`.
 - [ ] Every commit is signed off with a `Signed-off-by:` line (Developer Certificate of Origin, `CONTRIBUTING.md`).
 

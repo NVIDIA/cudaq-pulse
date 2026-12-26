@@ -3926,8 +3926,9 @@ def test_a_loop_left_at_run_time_is_refused_at_load(system):
 
 
 def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
-    """A call module that allocates its own qudits names pulse.qudit_alloc and
-    points to program.generic.mlir(); a count mismatch singularizes nouns and verbs."""
+    """A module that allocates its own qudits names pulse.qudit_alloc and the
+    annotation that makes a kernel's generic module take them; a count mismatch
+    singularizes nouns and verbs."""
 
     @pulse.kernel
     def pair(a: pulse.Qudit, b: pulse.Qudit):
@@ -3939,9 +3940,10 @@ def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
     with pytest.raises(
         pulse.CompilationError,
         match=(
-            r"load: main takes no qudits: it allocates its own \(pulse\.qudit_alloc\), "
-            r"as the module of one call does; load program\.generic\.mlir\(\), "
-            r"whose function takes them as arguments"
+            r"load: main takes no qudits: it allocates its own \(pulse\.qudit_alloc\)\. "
+            r"A module whose function takes its qudits as arguments comes from a kernel "
+            r"whose qudit parameters are annotated pulse\.Qudit: load that kernel's "
+            r"program\.generic\.mlir\(\)"
         ),
     ):
         pulse.load(program.mlir(), entry="main", qudits=system.qudits[:2])
@@ -3954,3 +3956,23 @@ def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
 
     loaded = pulse.load(program.generic.mlir(), entry="main", qudits=system.qudits[:2])
     assert len(events(loaded)) == 2
+
+
+def test_a_generic_module_takes_only_the_qudits_annotated_as_qudits(system):
+    """Without the annotation, a kernel's generic module allocates its qudits
+    too, and the refusal says what to annotate."""
+
+    @pulse.kernel
+    def plain(qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(40, amplitude))
+
+    @pulse.kernel
+    def annotated(qudit: pulse.Qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(40, amplitude))
+
+    qudit = system.qudits[0]
+    given = {"entry": "main", "qudits": [qudit], "values": {"amplitude": 0.1}}
+    with pytest.raises(pulse.CompilationError, match=r"are annotated pulse\.Qudit"):
+        pulse.load(plain.lower(qudit, 0.1).generic.mlir(), **given)
+    program = annotated.lower(qudit, 0.1)
+    assert events(pulse.load(program.generic.mlir(), **given)) == events(program)

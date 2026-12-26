@@ -63,6 +63,9 @@ nanobind_add_module(
   ProgramLimitError.cpp
   SegmentBoundaries.cpp
   TimingBreaks.cpp
+  ControllerExportHash.cpp
+  ControllerExportValue.cpp
+  ControllerExportWaveforms.cpp
   InPlacePool.cpp
   # The pulse-broadcast-lines pass, which registers itself (transforms/).
   $<TARGET_OBJECTS:CudaqPulseBroadcastLines>

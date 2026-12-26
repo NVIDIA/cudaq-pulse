@@ -49,7 +49,7 @@ def xy4(qudit, sigma, amplitude_pi, tau, cycle_count):
 def uhrig_dd(qudit, sigma, amplitude_pi, total_cycles, pulse_count):
     """Uhrig dynamical decoupling (UDD).
 
-    Places n refocusing pulses at non-uniform intervals:
+    Centres n refocusing pulses at non-uniform times:
         t_j = T * sin^2(pi * j / (2n + 2))
 
     Optimal for pure dephasing from a soft-cutoff noise spectrum.
@@ -62,17 +62,18 @@ def uhrig_dd(qudit, sigma, amplitude_pi, total_cycles, pulse_count):
     pi_pulse = gaussian(4 * sigma, amplitude_pi, sigma)
     dur_pi = pulse.round_duration(drive_line, 4 * sigma)
 
-    prev_time = 0
+    prev_end = 0
     for j in range(pulse_count):
         frac = math.sin(math.pi * (j + 1) / (2 * pulse_count + 2)) ** 2
-        tj = pulse.round_duration(drive_line, int(total_cycles * frac), "nearest")
-        gap = tj - prev_time - dur_pi
+        # Half a pulse before t_j, so that the pulse is centred on it
+        start = round(total_cycles * frac - dur_pi / 2)
+        gap = pulse.round_duration(drive_line, max(start - prev_end, 0), "nearest")
         if gap > 0:
             wait(drive_line, gap)
         drive(drive_line, pi_pulse)
-        prev_time = tj
+        prev_end += gap + dur_pi
 
-    remaining = total_cycles - prev_time
+    remaining = total_cycles - prev_end
     if remaining > 0:
         wait(drive_line, remaining)
 
@@ -141,6 +142,9 @@ if __name__ == "__main__":
         qs.qudits[0], sigma, amplitude_pi, 5000, 8
     )
     print(scheduled.mlir())
+    centres = [(e.start + e.end) / 2 for e in scheduled.schedule if e.kind == "drive"]
+    uhrig_times = [5000 * math.sin(math.pi * j / 18) ** 2 for j in range(1, 9)]
+    assert all(abs(c - t) <= 1 for c, t in zip(centres, uhrig_times, strict=True))
 
     print("\n=== CPMG (8 refocusing pulses) ===")
     scheduled = pulse.compile(cpmg, quantum_system=qs).lower(

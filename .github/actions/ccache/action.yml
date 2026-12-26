@@ -23,6 +23,14 @@ inputs:
     description: Whether this job saves the cache on main; "false" for a job that only reads it.
     required: false
     default: "true"
+  also:
+    description: >-
+      Another leg's key whose latest cache is restored too, beneath this leg's
+      (a job that builds what two legs build); it is never saved under it,
+      and its objects this job did not use are dropped before a save. Give
+      it with step: save too.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -74,7 +82,18 @@ runs:
           echo "CCACHE_MAXSIZE=1G"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          # When the job started using the cache: what it did not use since
+          # then is dropped before a save (step: save, with also).
+          echo "CCACHE_JOB_START=$(date +%s)"
         } >> "$GITHUB_ENV"
+
+    - name: Restore another leg's compiler cache
+      if: inputs.step == 'setup' && inputs.also != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ccache
+        key: ccache-v1-${{ inputs.also }}-${{ github.sha }}
+        restore-keys: ccache-v1-${{ inputs.also }}-
 
     - name: Restore the compiler cache
       if: inputs.step == 'setup'
@@ -84,10 +103,25 @@ runs:
         key: ccache-v1-${{ inputs.key }}-${{ github.sha }}
         restore-keys: ccache-v1-${{ inputs.key }}-
 
+    # Two restores into one folder: the second's size counters stand for
+    # both, so they are counted again.
+    - name: Count the restored caches
+      if: inputs.step == 'setup' && inputs.also != ''
+      shell: bash
+      run: ccache --cleanup > /dev/null
+
     - name: Zero the cache's counters
       if: inputs.step == 'setup'
       shell: bash
       run: ccache --zero-stats > /dev/null
+
+    # With another leg's cache restored too, only what this job used or
+    # made goes back (ccache marks a hit as used): the other leg's objects
+    # stay in its own cache, and this one does not grow by them.
+    - name: Drop what this job did not use
+      if: inputs.step == 'save' && inputs.also != ''
+      shell: bash
+      run: ccache --evict-older-than "$(( $(date +%s) - CCACHE_JOB_START + 60 ))s"
 
     - name: Compiler cache statistics
       if: inputs.step == 'save'
