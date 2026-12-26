@@ -69,20 +69,23 @@ def chirped_drive(qudit, step_count, total_shift_hz, step_duration):
 
 
 @pulse.kernel
-def sideband_modulation(qudit, x_duration, x_sigma, park_wait):
-    """Use set_frequency to park the drive tone at a sideband.
+def sideband_modulation(qudit, f01_hz: float, f12_hz: float, x_duration, x_sigma, park_wait):
+    """Use set_frequency to address two transitions of a qudit in turn.
 
-    Common in flux-tunable transmon architectures where the drive
-    line needs to address different transition frequencies.
+    The first pulse drives the 0-1 transition at *f01_hz* and the second
+    the 1-2 transition at *f12_hz*. Each is a pi pulse, so together they
+    take the qudit from level 0 to level 2. The 1-2 transition couples to
+    the drive sqrt(2) times as strongly, so its pulse is weaker by that much.
     """
     drive_line = get_drive_line(qudit)
+    amplitude = 0.265
 
-    set_frequency(drive_line.tone, 5.0e9)
-    drive(drive_line, gaussian(x_duration, 0.25, x_sigma))
+    set_frequency(drive_line.tone, f01_hz)
+    drive(drive_line, gaussian(x_duration, amplitude, x_sigma))
     wait(drive_line, park_wait)
 
-    set_frequency(drive_line.tone, 5.15e9)
-    drive(drive_line, gaussian(x_duration, 0.25, x_sigma))
+    set_frequency(drive_line.tone, f12_hz)
+    drive(drive_line, gaussian(x_duration, amplitude / math.sqrt(2), x_sigma))
 
 
 if __name__ == "__main__":
@@ -112,10 +115,17 @@ if __name__ == "__main__":
     print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
 
     print("\n=== Sideband Modulation ===")
+    f01_hz = float(qs.qudit_freq[0])
+    f12_hz = float(qs.transition_freq[0, 1, 2])
     park_wait = 50 * pulse.ns
     scheduled = pulse.compile(sideband_modulation, quantum_system=qs).lower(
-        qs.qudits[0], x_duration, x_sigma, park_wait
+        qs.qudits[0], f01_hz, f12_hz, x_duration, x_sigma, park_wait
     )
     print(scheduled.mlir())
     m = scheduled.metrics
     print(f"  {m.op_count} ops, compiled in {m.total_ms:.2f} ms")
+
+    result = pulse.simulate(scheduled)
+    populations = [result.level_population(level) for level in range(3)]
+    print("  populations of levels 0, 1, 2:", ", ".join(f"{p:.3f}" for p in populations))
+    assert populations[2] > 0.9

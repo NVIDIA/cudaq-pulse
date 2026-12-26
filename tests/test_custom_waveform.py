@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """custom(duration, f) samples f while tracing, once per clock cycle."""
 
+import functools
 import math
 import re
+import warnings
 
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
-from cudaq_pulse import CompilationError
+from cudaq_pulse import CompilationError, Controller, ControlSystem
 
 from tests._handles import Q
 
@@ -133,6 +135,10 @@ def _complex_envelope(t):
     return 0.01j
 
 
+def _numpy_complex_envelope(t):
+    return 0.1 * np.exp(1j * np.pi * t / 40)
+
+
 def _symbol_envelope(t):
     return "high"
 
@@ -147,6 +153,7 @@ def _infinite_envelope(t):
         ("calibrated_envelope", "got the name 'calibrated_envelope'; pass a callable"),
         (3.0, "argument 2 must be a callable"),
         (_complex_envelope, "complex envelopes are not supported yet"),
+        (_numpy_complex_envelope, "complex envelopes are not supported yet"),
         (_symbol_envelope, "not a number"),
         (_infinite_envelope, "returned inf at t=0.5"),
     ],
@@ -159,6 +166,36 @@ def test_an_unusable_envelope_is_rejected_while_tracing(qudit, envelope, message
 
     with pytest.raises(CompilationError, match=re.escape(message)):
         bad.lower(qudit)
+
+
+def test_a_numpy_complex_envelope_is_rejected_without_a_complex_warning(qudit):
+    @pulse.kernel
+    def bad(q):
+        line = get_drive_line(q)
+        drive(line, custom(8, _numpy_complex_envelope))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", np.exceptions.ComplexWarning)
+        with pytest.raises(
+            CompilationError, match=r"at t=0\.5; complex envelopes are not supported yet"
+        ):
+            bad.lower(qudit)
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [lambda t: np.float64(0.01), lambda t: np.complex128(0.01 + 0j)],
+    ids=["float64", "complex128-real"],
+)
+def test_a_real_numpy_envelope_compiles(qudit, envelope):
+    @pulse.kernel
+    def good(q):
+        line = get_drive_line(q)
+        drive(line, custom(8, envelope))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", np.exceptions.ComplexWarning)
+        good.lower(qudit)
 
 
 @pytest.mark.parametrize(
@@ -176,6 +213,79 @@ def test_an_unusable_duration_is_rejected(qudit, duration, message):
 
     with pytest.raises(CompilationError, match=message):
         bad.lower(qudit)
+
+
+def _divides_by_zero(t, at):
+    return 1 / (t - at)
+
+
+class _Divides:
+    def __call__(self, t):
+        return _divides_by_zero(t, 2.5)
+
+
+def test_an_envelope_that_raises_is_named_with_the_time(qudit):
+    def ramp(t):
+        return t / (40 - t - 0.5)
+
+    @pulse.kernel
+    def bad(q):
+        drive(get_drive_line(q), custom(40, ramp))
+
+    with pytest.raises(CompilationError) as info:
+        bad.lower(qudit)
+    cause = info.value.__cause__
+    assert isinstance(cause, ZeroDivisionError)
+    # Python words the cause itself, and 3.14 changed the words.
+    assert str(info.value) == (
+        f"custom(): the envelope ramp raised ZeroDivisionError at t=39.5: {cause}"
+    )
+    assert info.value.code == "invalid_waveform"
+
+
+@pytest.mark.parametrize(
+    "envelope, name",
+    [
+        (functools.partial(_divides_by_zero, at=2.5), "partial"),
+        (_Divides(), "_Divides"),
+        (lambda t: _divides_by_zero(t, 2.5), "<lambda>"),
+    ],
+)
+def test_a_raising_envelope_without_a_function_name_is_still_named(qudit, envelope, name):
+    @pulse.kernel
+    def bad(q):
+        drive(get_drive_line(q), custom(8, envelope))
+
+    with pytest.raises(CompilationError, match=re.escape(f"the envelope {name} raised")):
+        bad.lower(qudit)
+
+
+def test_a_raising_envelope_is_reported_in_cycles_at_the_lines_rate(qudit):
+    def late(t):
+        return _divides_by_zero(t, 39)
+
+    @pulse.kernel
+    def bad(q):
+        drive(get_drive_line(q), custom(40, late))
+
+    # One sample every two cycles: t = 1, 3, ..., 39.
+    machine = ControlSystem(controllers=[Controller(clock_ghz=1.0)])
+    with pytest.raises(CompilationError, match=r"the envelope late raised .* at t=39\.0:"):
+        pulse.compile(bad, control_system=machine).lower(qudit)
+
+
+@pytest.mark.parametrize("error", [pulse.InvalidValueError("its own"), KeyboardInterrupt()])
+def test_an_envelope_passes_on_what_is_not_wrapped(qudit, error):
+    def envelope(t):
+        raise error
+
+    @pulse.kernel
+    def bad(q):
+        drive(get_drive_line(q), custom(8, envelope))
+
+    with pytest.raises(type(error)) as info:
+        bad.lower(qudit)
+    assert info.value is error
 
 
 @pytest.mark.each_value
