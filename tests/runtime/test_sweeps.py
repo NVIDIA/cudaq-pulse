@@ -24,6 +24,7 @@ import subprocess
 import sys
 import warnings
 import weakref
+from pathlib import Path
 
 import cudaq_pulse as pulse
 import numpy as np
@@ -848,13 +849,34 @@ def test_kept_results_keep_no_module_each():
     )
 
 
-@pytest.mark.parametrize("values", [0.16, [0.12, 0.16]], ids=["one", "sweep"])
-def test_a_result_frees_its_program_once_read_or_dropped(values):
+@pytest.mark.parametrize("kind", ["expectation", "classical"])
+def test_a_sweep_kept_until_exit_releases_its_module(kind):
+    run = subprocess.run(
+        [sys.executable, "-m", "tests.runtime.test_sweeps", kind],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "nanobind: leaked" not in run.stderr, run.stderr
+
+
+@pytest.mark.parametrize(
+    ("kernel", "values"),
+    [
+        (rabi, 0.16),
+        (rabi, [0.12, 0.16]),
+        (drive_then_expect, [0.12, 0.16]),
+        (flip_on_a_call, [0.12, 0.16]),
+    ],
+    ids=["one", "sweep", "expectation", "classical"],
+)
+def test_a_result_frees_its_program_once_read_or_dropped(kernel, values):
     # A result holds the program its calls share only until a reader has
     # read the map, and in no reference cycle: dropping the result frees
     # the program at once, without the garbage collector.
     def kept(read):
-        compiled = pulse.compile(rabi)
+        compiled = pulse.compile(kernel)
         result = pulse.simulate(compiled, _qubit(), values)
         member = result[0] if isinstance(result, pulse.SweepResult) else result
         program = weakref.ref(member._origin[0])
@@ -1047,3 +1069,13 @@ def test_simulate_names_itself_when_a_module_gets_the_wrong_number_of_values():
         pulse.InvalidTypeError, match=r"^bind\(\) got 2 values for 1 float parameter "
     ):
         generic.bind([0.1, 0.2])
+
+
+if __name__ == "__main__":
+    # Keep the sweep in the same globals as its callback until interpreter shutdown.
+    if sys.argv[1] == "expectation":
+        sweep = pulse.simulate(drive_then_expect, _qubit(), np.linspace(0, 0.4, 3))
+        print(sweep.returned.round(3))
+    else:
+        sweep = pulse.simulate(flip_on_a_call, _qubit(), np.linspace(0, 0.32, 5))
+        print(sweep.level_population(1).round(3))
