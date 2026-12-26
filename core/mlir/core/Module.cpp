@@ -20,6 +20,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Verifier.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "mlir/Transforms/Passes.h"
 
 #include "cudaq-pulse/Dialect/Pulse/PulseDialect.h.inc"
@@ -421,6 +422,40 @@ void bindRuntimeQudits(mlir::ModuleOp module,
                                              static_cast<size_t>(n))));
 }
 
+namespace {
+
+// A straight-line pulse program of these operations only needs constant
+// folding and dead-code removal after all its arguments have been bound.
+// Other operations can expose region or dialect rewrites during binding.
+bool canFoldSimpleBinding(mlir::ModuleOp module, mlir::func::FuncOp main) {
+  if (!llvm::hasSingleElement(module.getBody()->getOperations()) ||
+      !llvm::hasSingleElement(main.getBody()))
+    return false;
+  return llvm::all_of(main.getBody().front(), [](mlir::Operation &op) {
+    return mlir::isa<mlir::func::ReturnOp, mlir::arith::ConstantOp,
+                     mlir::arith::AddFOp, mlir::arith::FPToSIOp,
+                     pulse::QuditAllocOp, pulse::GetDriveLineOp,
+                     pulse::GetReadoutLineOp, pulse::SquarePulseOp,
+                     pulse::DriveOp, pulse::ReadoutOp, pulse::WaitOp,
+                     pulse::DurationFromIntOp, pulse::SyncOp>(op);
+  });
+}
+
+void foldSimpleBinding(mlir::ModuleOp module, bool verify) {
+  auto *context = module.getContext();
+  auto patterns = ContextStore::frozen(context, "binding-fold", [context] {
+    return mlir::RewritePatternSet(context);
+  });
+  mlir::GreedyRewriteConfig config;
+  config.setRegionSimplificationLevel(mlir::GreedySimplifyRegionLevel::Normal);
+  DiagnosticCollector diagnostics(context);
+  if (mlir::failed(mlir::applyPatternsGreedily(module, *patterns, config)) ||
+      (verify && mlir::failed(mlir::verify(module))))
+    diagnostics.fail("specialize: canonicalization failed");
+}
+
+} // namespace
+
 mlir::OwningOpRef<mlir::ModuleOp>
 specializeModuleArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
                           llvm::ArrayRef<int64_t> integers, bool verify,
@@ -462,6 +497,10 @@ specializeModuleArguments(mlir::ModuleOp module, llvm::ArrayRef<double> floats,
   if (mlir::failed(
           main.eraseArguments(llvm::BitVector(entry.getNumArguments(), true))))
     throw std::runtime_error("specialize: could not remove bound arguments");
+  if (canFoldSimpleBinding(*copy, main)) {
+    foldSimpleBinding(*copy, verify);
+    return copy;
+  }
   auto *context = module.getContext();
   auto canonicalizer = ContextStore::takeSpecializationCanonicalizer(context);
   if (!canonicalizer) {

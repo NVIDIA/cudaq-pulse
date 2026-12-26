@@ -139,6 +139,7 @@ def test_the_rust_lowering_fixtures_match_the_python_performance_gate():
     from cudaq_pulse._target import canonical_bytes, export
 
     from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
 
     mlir_cases = {"specialize_amplitude", "specialize_length_and_amplitude"}
     names = {"bind_cached", "bind_new_value", "specialize_wait"} | mlir_cases
@@ -157,6 +158,13 @@ def test_the_rust_lowering_fixtures_match_the_python_performance_gate():
         assert case.sizes(result) == row["sizes"]
         if case.name in mlir_cases:
             assert row["mlir"] == [result, *(operation(i) for i in range(1, len(row["mlir"])))]
+        if case.name == "bind_new_value":
+            for index, digest in row["controller_sha256"].items():
+                program = operation(int(index)).export_to_controller(version=2)
+                assert program.pop("parameters") == {
+                    "tau": {"value": float(4 * int(index) + 5), "reaches": ["timing"]}
+                }
+                assert sha256(canonical(program)).hexdigest() == digest
         observed.add(case.name)
     assert observed == names
 

@@ -133,7 +133,9 @@ impl Prepared {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cudaq_pulse::export::ExportOptions;
     use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
 
     fn python_reference(case: Case) -> Value {
         let cases: Value = serde_json::from_str(include_str!("../fixtures/lowering.json")).unwrap();
@@ -156,6 +158,25 @@ mod tests {
             let after = prepared.compiled.cache_info();
             assert_eq!(after.hits - before.hits, hits);
             assert_eq!(after.misses - before.misses, 1 - hits);
+        }
+    }
+
+    #[test]
+    fn eager_new_bind_matches_the_python_controller_schedule() {
+        let cases: Value = serde_json::from_str(include_str!("../fixtures/lowering.json")).unwrap();
+        let reference = cases["bind_new_value"]["controller_sha256"]
+            .as_object()
+            .unwrap();
+        let prepared = Prepared::new(Case::BindNewValue);
+        let target = Target::from_json(TARGET).unwrap();
+        let options = ExportOptions::new("perf-gate", &target);
+        for (index, digest) in reference {
+            let scheduled = prepared.lower(index.parse().unwrap());
+            let bytes = scheduled.export_v2(&options).unwrap();
+            assert_eq!(
+                format!("{:x}", Sha256::digest(bytes)),
+                digest.as_str().unwrap()
+            );
         }
     }
 
