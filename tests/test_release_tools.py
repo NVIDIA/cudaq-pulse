@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """The release tag checks, the release bundle check, the workflow pin check,
-the release hygiene check, the changelog fragments, the GPU CI matrix, the
+the release hygiene check, the release notes and their draft, the GPU CI matrix, the
 classical remnant check and the license header check, and the MLIR toolchain
 fetcher (source tree only)."""
 
@@ -43,9 +43,7 @@ _PRE_COMMIT_FILES = {
 _PRE_COMMIT_CHECKS = list(_PRE_COMMIT_FILES)
 
 
-@pytest.mark.parametrize(
-    "name", ["release-meta", "release-notes", "changelog", *_PRE_COMMIT_CHECKS]
-)
+@pytest.mark.parametrize("name", ["release-meta", "release-notes", *_PRE_COMMIT_CHECKS])
 @pytest.mark.parametrize("flag", ["--help", "-h"])
 def test_release_tools_print_help(name, flag, monkeypatch, capsys):
     tool = _load(name)
@@ -56,9 +54,7 @@ def test_release_tools_print_help(name, flag, monkeypatch, capsys):
     assert output.err == ""
 
 
-@pytest.mark.parametrize(
-    "name", ["release-meta", "release-notes", "changelog", *_PRE_COMMIT_CHECKS]
-)
+@pytest.mark.parametrize("name", ["release-meta", "release-notes", *_PRE_COMMIT_CHECKS])
 @pytest.mark.parametrize("args", [["-x"], ["0.1.0", "-x"]])
 def test_release_tools_reject_unknown_options(name, args, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", [f"{name}.py", *args])
@@ -285,6 +281,129 @@ def test_release_notes_reject_an_empty_section():
         _load("release-notes").release_notes("0.1.0rc1", "## [0.1.0] - Unreleased\n\n## [0.0.1]\n")
 
 
+def _pull(number, title, login="dev", merged_at="2026-12-01T10:00:00Z", labels=(), kind="User"):
+    return {
+        "number": number,
+        "title": title,
+        "user": {"login": login, "type": kind},
+        "labels": [{"name": name} for name in labels],
+        "merged_at": merged_at,
+        "updated_at": merged_at or "2026-12-01T10:00:00Z",
+    }
+
+
+# A canned answer of the pulls API: what the draft keeps, groups and leaves out.
+_PULLS = [
+    _pull(12, "Name the bad keyword in a call", labels=["bug", "python"]),
+    _pull(11, "Add QuantumSystem.gate", login="alice", labels=["enhancement"]),
+    _pull(10, "Docs: a tutorial for coupling lines", merged_at="2026-11-30T09:00:00Z"),
+    _pull(9, "Fix the doctor's exit code", login="bob"),
+    _pull(8, "Explain sync in the user guide", labels=["documentation"]),
+    _pull(7, "Run the perf gate beside the tests", login="carol"),
+    _pull(6, "Bump numpy", login="dependabot[bot]", kind="Bot", labels=["dependencies"]),
+    _pull(5, "Update pinned actions", login="app/github-actions"),
+    _pull(4, "Closed without merging", merged_at=None),
+    _pull(3, "Merged before the release", merged_at="2026-11-12T23:59:59Z"),
+]
+_SINCE = "2026-11-13T00:00:00+00:00"
+_DRAFT = """<!-- Draft: 6 pull request(s) merged into main since v0.1.0 (2026-11-13). \
+Edit into entries under the version's Keep a Changelog headings and commit to CHANGELOG.md. -->
+
+### Fixed
+
+- Fix the doctor's exit code (#9, @bob)
+- Name the bad keyword in a call (#12, @dev)
+
+### Added
+
+- Add QuantumSystem.gate (#11, @alice)
+
+### Documentation
+
+- Docs: a tutorial for coupling lines (#10, @dev)
+- Explain sync in the user guide (#8, @dev)
+
+### Other
+
+- Run the perf gate beside the tests (#7, @carol)
+"""
+
+
+def test_the_draft_lists_merged_pull_requests_by_group_without_bots():
+    tool = _load("release-notes")
+    since = tool.datetime.fromisoformat(_SINCE)
+    assert tool.draft(_PULLS, "v0.1.0", since) == _DRAFT
+    assert "No pull requests merged" in tool.draft(_PULLS[6:], "v0.1.0", since)
+
+
+def test_the_draft_lists_a_pull_request_on_two_pages_once():
+    # A pull request updated while the pages are read moves to an earlier
+    # page and can be read twice.
+    tool = _load("release-notes")
+    since = tool.datetime.fromisoformat(_SINCE)
+    assert tool.draft(_PULLS + _PULLS[:2], "v0.1.0", since) == _DRAFT
+    assert [pull["number"] for pull in tool.merged_since(_PULLS[:1] * 3, since)] == [12]
+
+
+def test_the_draft_command_reads_from_the_last_release_tag(monkeypatch, capsys):
+    tool = _load("release-notes")
+    asked = []
+
+    def run(*args):
+        asked.append(args)
+        if args[:2] == ("git", "tag"):
+            return "v0.0.9\nv0.1.0rc1\nv0.1.0\nv0.1.0.post1\nv0.2.0rc1\nnot-a-tag\n"
+        if args[:2] == ("git", "log"):
+            return "2026-11-12T17:00:00-07:00\n"
+        assert args[:2] == ("gh", "api")
+        return json.dumps(_PULLS)
+
+    monkeypatch.setattr(tool, "_run", run)
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", "draft"])
+    assert tool.main() == 0
+    assert capsys.readouterr() == (_DRAFT.replace("v0.1.0 ", "v0.1.0.post1 "), "")
+    assert asked[1][-2] == "v0.1.0.post1"
+    assert "repos/NVIDIA/cudaq-pulse/pulls?state=closed&base=main" in asked[2][2]
+    # --since and --repo choose the tag and the repository.
+    asked.clear()
+    monkeypatch.setattr(
+        sys, "argv", ["release-notes.py", "draft", "--since", "v0.0.9", "--repo", "o/r"]
+    )
+    assert tool.main() == 0
+    assert [args[:2] for args in asked] == [("git", "log"), ("gh", "api")]
+    assert asked[1][2].startswith("repos/o/r/pulls?")
+
+
+def test_the_draft_stops_paging_at_pull_requests_older_than_the_tag(monkeypatch):
+    tool = _load("release-notes")
+    new = _pull(1, "New", merged_at="2026-12-01T00:00:00Z")
+    old = _pull(2, "Old", merged_at="2026-11-01T00:00:00Z")
+    pages = {1: [new] * 100, 2: [new] * 99 + [old], 3: [new]}
+    monkeypatch.setattr(
+        tool, "_run", lambda *args: json.dumps(pages[int(args[2].rsplit("=", 1)[1])])
+    )
+    assert len(tool.fetch_pulls("o/r", tool.datetime.fromisoformat(_SINCE))) == 200
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [(["draft", "--since"], "needs a value"), (["draft", "--x"], "--x"), (["draft", "v1"], "v1")],
+)
+def test_the_draft_command_rejects_bad_arguments(args, message, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", *args])
+    assert _load("release-notes").main() == 2
+    output = capsys.readouterr()
+    assert output.out == "" and message in output.err
+
+
+def test_the_draft_command_needs_a_release_tag(monkeypatch, capsys):
+    tool = _load("release-notes")
+    monkeypatch.setattr(tool, "_run", lambda *args: "v0.1.0rc1\n")
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", "draft"])
+    assert tool.main() == 1
+    assert "give --since TAG" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "version, release, message",
     [
@@ -435,286 +554,6 @@ def test_the_release_notes_hold_every_entry_of_the_top_section():
     entries = [line for line in lines if line.startswith("- ")]
     assert entries and re.search(r"^### \w", notes, flags=re.M)
     assert [line for line in entries if line not in notes.splitlines()] == []
-
-
-_UNRELEASED = """# Changelog
-
-## [0.2.0] - Unreleased
-
-### Added
-
-- Old added.
-  Its second line.
-
-### Fixed
-
-- Old fixed.
-
-## [0.1.0] - 2026-11-02
-
-- First thing.
-"""
-
-
-def test_the_changelog_fragments_of_the_tree_are_well_formed():
-    tool = _load("changelog")
-    fragments = tool.read_fragments(_TOOLS.parent)
-    assert [p for name, text in fragments for p in tool.fragment_problems(name, text)] == []
-    # They fold into the top section, as a release folds them.
-    tool.fold((_TOOLS.parent / "CHANGELOG.md").read_text(), fragments)
-
-
-@pytest.mark.parametrize(
-    "name, text, message",
-    [
-        ("1342.fixed.md", "- A fix.\n  More of it.\n", None),
-        ("doctor-system-names.added.md", "- One.\n- Two.\n", None),
-        ("1342.Fixed.md", "- A fix.\n", "name it"),
-        ("1342.fix.md", "- A fix.\n", "not a section"),
-        ("1342.fixed.txt", "- A fix.\n", "name it"),
-        ("Some_Name.fixed.md", "- A fix.\n", "name it"),
-        ("1342.fixed.md", "", "must start with an entry"),
-        ("1342.fixed.md", "A fix.\n", "must start with an entry"),
-        ("1342.fixed.md", "- A fix.\n### Fixed\n", "indented by two spaces"),
-        ("1342.fixed.md", "- A fix.\nnot indented\n", "indented by two spaces"),
-        ("1342.fixed.md", "- A fix.\n\n- Another.\n", "no blank line"),
-        ("1342.fixed.md", "- A fix.\n   \n  More.\n", "no blank line"),
-    ],
-)
-def test_changelog_fragments_are_named_and_written_as_entries(name, text, message):
-    problems = _load("changelog").fragment_problems(name, text)
-    if message is None:
-        assert problems == []
-    else:
-        assert len(problems) == 1 and message in problems[0]
-
-
-def test_the_fold_appends_each_fragment_under_its_heading():
-    fold = _load("changelog").fold
-    fragments = [
-        ("slug-b.added.md", "- Slug added.\n"),
-        ("12.added.md", "- Twelve added.\n"),
-        ("9.removed.md", "- Nine removed.\n  Its second line.\n"),
-        ("3.security.md", "- Three security.\n"),
-    ]
-    folded = fold(_UNRELEASED, fragments, date="2026-12-31")
-    top = folded[: folded.index("## [0.1.0]")]
-    assert top == (
-        "# Changelog\n\n## [0.2.0] - 2026-12-31\n\n"
-        "### Added\n\n- Old added.\n  Its second line.\n- Twelve added.\n- Slug added.\n\n"
-        "### Removed\n\n- Nine removed.\n  Its second line.\n\n"
-        "### Fixed\n\n- Old fixed.\n\n"
-        "### Security\n\n- Three security.\n\n"
-    )
-    assert folded.endswith("## [0.1.0] - 2026-11-02\n\n- First thing.\n")
-    assert fold(_UNRELEASED, []) == _UNRELEASED
-    # The next version's heading gets the blank line it lacked.
-    tight = _UNRELEASED.replace("- Old fixed.\n\n", "- Old fixed.\n")
-    assert "- Old fixed.\n\n## [0.1.0]" in fold(tight, [])
-
-
-@pytest.mark.parametrize(
-    "changelog, fragments, date, message",
-    [
-        (
-            _UNRELEASED.replace("Unreleased", "2026-12-01"),
-            [("1.fixed.md", "- X.\n")],
-            None,
-            "first",
-        ),
-        (_UNRELEASED, [("1.fix.md", "- X.\n")], None, "not a section"),
-        (_UNRELEASED, [], "31 December", "YYYY-MM-DD"),
-        ("# Changelog\n", [], None, "no '## \\[X.Y.Z\\] - Unreleased'"),
-    ],
-)
-def test_the_fold_refuses(changelog, fragments, date, message):
-    with pytest.raises(ValueError, match=message):
-        _load("changelog").fold(changelog, fragments, date)
-
-
-def test_the_fold_command_writes_the_changelog_and_deletes_the_fragments(
-    tmp_path, monkeypatch, capsys
-):
-    tool = _load("changelog")
-    (tmp_path / "CHANGELOG.md").write_text(_UNRELEASED)
-    (tmp_path / "changelog.d").mkdir()
-    (tmp_path / "changelog.d" / "README.md").write_text("# Fragments\n")
-    (tmp_path / "changelog.d" / "7.fixed.md").write_text("- Seven fixed.\n")
-    monkeypatch.setattr(tool, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "argv", ["changelog.py", "fold"])
-    assert tool.main() == 0
-    assert capsys.readouterr().out == "folded 1 fragment(s) into CHANGELOG.md\n"
-    assert "- Old fixed.\n- Seven fixed.\n\n## [0.1.0]" in (tmp_path / "CHANGELOG.md").read_text()
-    assert sorted(p.name for p in (tmp_path / "changelog.d").iterdir()) == ["README.md"]
-
-
-def test_a_pre_release_takes_the_fragments_not_yet_folded():
-    notes = _load("release-notes").release_notes
-    fragments = [("5.fixed.md", "- Five fixed.\n")]
-    assert "- Old fixed.\n- Five fixed." in notes("0.2.0rc1", _UNRELEASED, fragments)
-    assert notes("0.2.0rc1", _UNRELEASED, []) == notes("0.2.0rc1", _UNRELEASED)
-
-
-@pytest.mark.parametrize(
-    "version, changelog",
-    [
-        ("0.2.0", _UNRELEASED.replace("Unreleased", "2026-12-31")),
-        ("0.2.0rc2", _UNRELEASED.replace("Unreleased", "2026-12-31")),
-        ("0.1.0", _UNRELEASED),
-    ],
-)
-def test_a_release_refuses_fragments_not_yet_folded(version, changelog):
-    # They are in the tagged code: left out, they would reach the next
-    # version's notes instead.
-    with pytest.raises(ValueError, match="fold changelog.d/ first"):
-        _load("release-notes").release_notes(version, changelog, [("9.fixed.md", "- Late.\n")])
-
-
-def test_the_fold_into_a_dated_section_takes_a_date():
-    dated = _UNRELEASED.replace("Unreleased", "2026-12-01")
-    folded = _load("changelog").fold(dated, [("9.fixed.md", "- Late.\n")], "2026-12-02")
-    assert "## [0.2.0] - 2026-12-02\n" in folded and "- Old fixed.\n- Late.\n" in folded
-
-
-@pytest.mark.parametrize(
-    "changelog, fragments, expected",
-    [
-        # A heading with no blank line around it, or trailing spaces.
-        (
-            _UNRELEASED.replace("### Added\n\n- Old added.\n  Its second line.\n\n", "### Added\n"),
-            [("1.added.md", "- New.\n")],
-            "### Added\n\n- New.\n\n### Fixed\n",
-        ),
-        (
-            _UNRELEASED.replace("second line.\n\n### Fixed", "second line.\n### Fixed"),
-            [("1.changed.md", "- Chg.\n")],
-            "second line.\n\n### Changed\n\n- Chg.\n\n### Fixed\n",
-        ),
-        (
-            _UNRELEASED.replace("### Fixed\n", "### Fixed  \n"),
-            [("1.fixed.md", "- F.\n")],
-            "### Fixed\n\n- Old fixed.\n- F.\n\n## [0.1.0]",
-        ),
-        # A heading of its own stays where it is.
-        (
-            _UNRELEASED.replace("### Fixed", "### Performance"),
-            [("1.fixed.md", "- F.\n"), ("2.added.md", "- A.\n")],
-            "line.\n- A.\n\n### Performance\n\n- Old fixed.\n\n### Fixed\n\n- F.\n\n## [0.1.0]",
-        ),
-    ],
-)
-def test_the_fold_mends_the_layout_of_the_section(changelog, fragments, expected):
-    folded = _load("changelog").fold(changelog, fragments)
-    assert expected in folded
-    assert folded.endswith("## [0.1.0] - 2026-11-02\n\n- First thing.\n")
-
-
-def test_the_fold_reads_no_backups_or_dotfiles(tmp_path):
-    tool = _load("changelog")
-    (tmp_path / "changelog.d").mkdir()
-    for name in ("README.md", ".gitkeep", "1.fixed.md~", ".1.fixed.md.swp", "1.fixed.md"):
-        (tmp_path / "changelog.d" / name).write_text("- One.\n")
-    assert tool.read_fragments(tmp_path) == [("1.fixed.md", "- One.\n")]
-
-
-def test_a_failed_fold_leaves_the_changelog_as_it_was(tmp_path, monkeypatch):
-    tool = _load("changelog")
-    (tmp_path / "CHANGELOG.md").write_text(_UNRELEASED)
-    (tmp_path / "changelog.d").mkdir()
-    (tmp_path / "changelog.d" / "1.fixed.md").write_text("- One.\n")
-    (tmp_path / "changelog.d" / "2.fixed.md").write_text("- Two.\n")
-    unlink = Path.unlink
-
-    def fail_on_two(path, *args, **kwargs):
-        if path.name == "2.fixed.md":
-            raise OSError("no")
-        unlink(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "unlink", fail_on_two)
-    with pytest.raises(OSError):
-        tool.write_fold(tmp_path, None)
-    # Not folded: a second run folds what is left once, and only that.
-    assert (tmp_path / "CHANGELOG.md").read_text() == _UNRELEASED
-    monkeypatch.setattr(Path, "unlink", unlink)
-    assert tool.write_fold(tmp_path, None) == 1
-    text = (tmp_path / "CHANGELOG.md").read_text()
-    assert text.count("- Two.") == 1 and "- One." not in text
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["CHANGELOG.md", "changelog.d"]
-
-
-def _git(root, *args):
-    subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    )
-
-
-def test_the_check_reports_entries_added_to_the_changelog_itself(tmp_path, monkeypatch, capsys):
-    tool = _load("changelog")
-    changelog = tmp_path / "CHANGELOG.md"
-    fragments = tmp_path / "changelog.d"
-    fragments.mkdir()
-    changelog.write_text(_UNRELEASED)
-    (fragments / "4.fixed.md").write_text("- Four fixed.\n")
-    _git(tmp_path, "init", "-q", "-b", "main")
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "-q", "-m", "base")
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-
-    # A fragment, and an entry reworded in place, are not reported.
-    (fragments / "5.added.md").write_text("- Five added.\n")
-    changelog.write_text(_UNRELEASED.replace("- Old fixed.", "- Old fixed, reworded."))
-    assert tool.direct_entries(tmp_path, "main") == []
-    # Folding the fragments the change deletes is not reported either.
-    (fragments / "4.fixed.md").unlink()
-    changelog.write_text(tool.fold(_UNRELEASED, [("4.fixed.md", "- Four fixed.\n")]))
-    assert tool.direct_entries(tmp_path, "main") == []
-    # An entry written into CHANGELOG.md is: a warning, an error with --strict.
-    (fragments / "4.fixed.md").write_text("- Four fixed.\n")
-    changelog.write_text(_UNRELEASED.replace("- Old fixed.", "- Old fixed.\n- New fixed."))
-    assert tool.direct_entries(tmp_path, "main") == [(13, "- New fixed.")]
-    assert tool.check(tmp_path, "main", strict=False) == 0
-    assert "warning: CHANGELOG.md:13: a new entry" in capsys.readouterr().err
-    assert tool.check(tmp_path, "main", strict=True) == 1
-    assert "error: CHANGELOG.md:13: a new entry" in capsys.readouterr().err
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    assert tool.check(tmp_path, "main", strict=False) == 0
-    assert capsys.readouterr().out.startswith("::warning file=CHANGELOG.md,line=13,")
-    # So is an entry added beside a rewording, one added where another
-    # left, one in an older section, and a "* " one.
-    for text, line in [
-        (
-            _UNRELEASED.replace("- Old added.", "- Reworded.").replace(
-                "- Old fixed.", "- Old fixed.\n- New."
-            ),
-            13,
-        ),
-        (
-            _UNRELEASED.replace("- Old added.\n  Its second line.\n", "").replace(
-                "- Old fixed.", "- Old fixed.\n- New."
-            ),
-            11,
-        ),
-        (_UNRELEASED.replace("- First thing.", "- First thing.\n- New."), 17),
-        (_UNRELEASED.replace("- Old fixed.", "- Old fixed.\n* New."), 13),
-    ]:
-        changelog.write_text(text)
-        assert [n for n, _ in tool.direct_entries(tmp_path, "main")] == [line], text
-    # A fragment's entry written in while the fragment stays is new; a
-    # fragment deleted, or renamed, without its text in CHANGELOG.md folds
-    # nothing.
-    changelog.write_text(_UNRELEASED.replace("- Old fixed.", "- Old fixed.\n- Four fixed."))
-    assert tool.direct_entries(tmp_path, "main") == [(13, "- Four fixed.")]
-    (fragments / "4.fixed.md").unlink()
-    changelog.write_text(_UNRELEASED.replace("- Old fixed.", "- Old fixed.\n- New."))
-    assert tool.direct_entries(tmp_path, "main") == [(13, "- New.")]
-    (fragments / "1342.fixed.md").write_text("- Four fixed.\n")
-    assert tool.direct_entries(tmp_path, "main") == [(13, "- New.")]
-    # A malformed fragment fails the check.
-    (fragments / "bad.md").write_text("- Bad.\n")
-    assert tool.check(tmp_path, None, strict=False) == 1
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,2240 @@
+{
+ "bind": [],
+ "build_inputs": {
+  "clock_ghz": 2.0,
+  "flags": 0,
+  "lost_lines": [],
+  "name": "build",
+  "param_names": [],
+  "param_types": [],
+  "qubit_freqs": [
+   5000000000.0,
+   5100000000.0,
+   5200000000.0,
+   5300000000.0
+  ],
+  "qudit_count": 4,
+  "readout_freqs": [
+   5000000000.0,
+   5100000000.0,
+   5200000000.0,
+   5300000000.0
+  ],
+  "schema_major": 1,
+  "schema_minor": 0,
+  "slot_count": 0
+ },
+ "lowering_attributes": "",
+ "mlir": {
+  "cudm": {
+   "line_count": 168,
+   "sha256": "ecfae3aa6b8f8992eff9a626297c2ef28a75b12f0c0b2ea403b43fc8a52b3d28"
+  },
+  "llvm": {
+   "line_count": 2815,
+   "sha256": "a83bdbb320ca5b0215905bbe6330451ead5c3d107ce1c30f4eefa05a88aeb73e"
+  },
+  "optimized": {
+   "line_count": 114,
+   "sha256": "604cc1b3eca2354ef00021d8ebebad35aaff839add08e9320a903f2e0b37e7a4"
+  },
+  "packed": {
+   "line_count": 238,
+   "sha256": "2f7f3ed88eaec568e380122d34d83ca009080b6401936f9b57b1ef6e66579f10"
+  },
+  "pulse": {
+   "line_count": 114,
+   "sha256": "78616803ba6009ad6717b12e2b07df738dfe174855c071fb4804c7497cf35ee6"
+  },
+  "qop": {
+   "line_count": 392,
+   "sha256": "36542e56378690950d2c934dd481b1d4fa95889c7ad2d3580b36c36d27a2bc29"
+  }
+ },
+ "op_count": 105,
+ "packed_words": [
+  768,
+  0,
+  4,
+  5,
+  768,
+  1,
+  6,
+  7,
+  768,
+  2,
+  8,
+  9,
+  768,
+  3,
+  10,
+  11,
+  1804,
+  2,
+  4,
+  12,
+  0,
+  6,
+  13,
+  0,
+  1285,
+  14,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  15,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  16,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  17,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  13,
+  14,
+  7,
+  18,
+  19,
+  -1,
+  -1,
+  1802,
+  12,
+  15,
+  19,
+  20,
+  21,
+  -1,
+  -1,
+  1802,
+  20,
+  17,
+  5,
+  22,
+  23,
+  -1,
+  -1,
+  1802,
+  22,
+  16,
+  21,
+  24,
+  25,
+  -1,
+  -1,
+  1802,
+  18,
+  14,
+  25,
+  26,
+  27,
+  -1,
+  -1,
+  782,
+  27,
+  28,
+  4603579539098121011,
+  1285,
+  29,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  30,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  31,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  32,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  26,
+  29,
+  28,
+  33,
+  34,
+  -1,
+  -1,
+  1802,
+  24,
+  30,
+  34,
+  35,
+  36,
+  -1,
+  -1,
+  1802,
+  35,
+  32,
+  23,
+  37,
+  38,
+  -1,
+  -1,
+  1802,
+  37,
+  31,
+  36,
+  39,
+  40,
+  -1,
+  -1,
+  1802,
+  33,
+  29,
+  40,
+  41,
+  42,
+  -1,
+  -1,
+  1804,
+  2,
+  41,
+  43,
+  0,
+  8,
+  44,
+  0,
+  1285,
+  45,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  46,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  47,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  48,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  44,
+  45,
+  9,
+  49,
+  50,
+  -1,
+  -1,
+  1802,
+  43,
+  46,
+  50,
+  51,
+  52,
+  -1,
+  -1,
+  1802,
+  51,
+  48,
+  42,
+  53,
+  54,
+  -1,
+  -1,
+  1802,
+  53,
+  47,
+  52,
+  55,
+  56,
+  -1,
+  -1,
+  1802,
+  49,
+  45,
+  56,
+  57,
+  58,
+  -1,
+  -1,
+  782,
+  58,
+  59,
+  4603579539098121011,
+  1285,
+  60,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  61,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  62,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  63,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  57,
+  60,
+  59,
+  64,
+  65,
+  -1,
+  -1,
+  1802,
+  55,
+  61,
+  65,
+  66,
+  67,
+  -1,
+  -1,
+  1802,
+  66,
+  63,
+  54,
+  68,
+  69,
+  -1,
+  -1,
+  1802,
+  68,
+  62,
+  67,
+  70,
+  71,
+  -1,
+  -1,
+  1802,
+  64,
+  60,
+  71,
+  72,
+  73,
+  -1,
+  -1,
+  1804,
+  2,
+  72,
+  74,
+  0,
+  10,
+  75,
+  0,
+  1285,
+  76,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  77,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  78,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  79,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  75,
+  76,
+  11,
+  80,
+  81,
+  -1,
+  -1,
+  1802,
+  74,
+  77,
+  81,
+  82,
+  83,
+  -1,
+  -1,
+  1802,
+  82,
+  79,
+  73,
+  84,
+  85,
+  -1,
+  -1,
+  1802,
+  84,
+  78,
+  83,
+  86,
+  87,
+  -1,
+  -1,
+  1802,
+  80,
+  76,
+  87,
+  88,
+  89,
+  -1,
+  -1,
+  782,
+  89,
+  90,
+  4603579539098121011,
+  1285,
+  91,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  92,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  93,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  94,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  88,
+  91,
+  90,
+  95,
+  96,
+  -1,
+  -1,
+  1802,
+  86,
+  92,
+  96,
+  97,
+  98,
+  -1,
+  -1,
+  1802,
+  97,
+  94,
+  85,
+  99,
+  100,
+  -1,
+  -1,
+  1802,
+  99,
+  93,
+  98,
+  101,
+  102,
+  -1,
+  -1,
+  1802,
+  95,
+  91,
+  102,
+  103,
+  104,
+  -1,
+  -1,
+  1804,
+  2,
+  103,
+  105,
+  0,
+  39,
+  106,
+  0,
+  1285,
+  107,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  108,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  109,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  110,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  106,
+  107,
+  38,
+  111,
+  112,
+  -1,
+  -1,
+  1802,
+  105,
+  108,
+  112,
+  113,
+  114,
+  -1,
+  -1,
+  1802,
+  113,
+  110,
+  104,
+  115,
+  116,
+  -1,
+  -1,
+  1802,
+  115,
+  109,
+  114,
+  117,
+  118,
+  -1,
+  -1,
+  1802,
+  111,
+  107,
+  118,
+  119,
+  120,
+  -1,
+  -1,
+  782,
+  120,
+  121,
+  4603579539098121011,
+  1285,
+  122,
+  40,
+  4582862980812216730,
+  4621819117588971520,
+  4602678819172646912,
+  1027,
+  123,
+  200,
+  4591870180066957722,
+  4632233691727265792,
+  1027,
+  124,
+  200,
+  -4631501856787818086,
+  4632233691727265792,
+  1028,
+  125,
+  40,
+  4586934234875359658,
+  0,
+  1802,
+  119,
+  122,
+  121,
+  126,
+  127,
+  -1,
+  -1,
+  1802,
+  117,
+  123,
+  127,
+  128,
+  129,
+  -1,
+  -1,
+  1802,
+  128,
+  125,
+  116,
+  130,
+  131,
+  -1,
+  -1,
+  1802,
+  130,
+  124,
+  129,
+  132,
+  133,
+  -1,
+  -1,
+  1802,
+  126,
+  122,
+  133,
+  134,
+  135,
+  -1,
+  -1,
+  1285,
+  136,
+  40,
+  4598175219545276416,
+  4621819117588971520,
+  4602678819172646912,
+  782,
+  135,
+  137,
+  4609753056924675352,
+  1802,
+  134,
+  136,
+  137,
+  138,
+  139,
+  -1,
+  -1,
+  782,
+  139,
+  140,
+  4608983858650965606,
+  1802,
+  138,
+  136,
+  140,
+  141,
+  142,
+  -1,
+  -1,
+  782,
+  142,
+  143,
+  4609753056924675352,
+  782,
+  69,
+  144,
+  4609753056924675352,
+  1802,
+  70,
+  136,
+  144,
+  145,
+  146,
+  -1,
+  -1,
+  782,
+  146,
+  147,
+  4608983858650965606,
+  1802,
+  145,
+  136,
+  147,
+  148,
+  149,
+  -1,
+  -1,
+  782,
+  149,
+  150,
+  4609753056924675352,
+  782,
+  100,
+  151,
+  4609753056924675352,
+  1802,
+  101,
+  136,
+  151,
+  152,
+  153,
+  -1,
+  -1,
+  782,
+  153,
+  154,
+  4608983858650965606,
+  1802,
+  152,
+  136,
+  154,
+  155,
+  156,
+  -1,
+  -1,
+  782,
+  156,
+  157,
+  4609753056924675352,
+  782,
+  131,
+  158,
+  4609753056924675352,
+  1802,
+  132,
+  136,
+  158,
+  159,
+  160,
+  -1,
+  -1,
+  782,
+  160,
+  161,
+  4608983858650965606,
+  1802,
+  159,
+  136,
+  161,
+  162,
+  163,
+  -1,
+  -1,
+  782,
+  163,
+  164,
+  4609753056924675352
+ ],
+ "passes": [
+  "pulse-verify",
+  "pulse-fold-constants",
+  "pulse-remove-unused",
+  "pulse-fold-phases",
+  "pulse-fuse-pulses"
+ ],
+ "schedule": {
+  "detail": {
+   "acquisitions": [],
+   "clock_ghz": 2.0,
+   "events": {
+    "count": 52,
+    "rows": [
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 1,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.0,
+      "qudit": 1,
+      "start_cycles": 0,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5100000000.0,
+      "index": 2,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 40,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 3,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 240,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5100000000.0,
+      "index": 4,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 280,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 5,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.0,
+      "qudit": 1,
+      "start_cycles": 480,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 6,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.6,
+      "qudit": 1,
+      "start_cycles": 520,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5100000000.0,
+      "index": 7,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.6,
+      "qudit": 0,
+      "start_cycles": 560,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 8,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 760,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5100000000.0,
+      "index": 9,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.6,
+      "qudit": 0,
+      "start_cycles": 800,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 10,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.6,
+      "qudit": 1,
+      "start_cycles": 1000,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 12,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.0,
+      "qudit": 2,
+      "start_cycles": 1040,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5200000000.0,
+      "index": 13,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.0,
+      "qudit": 1,
+      "start_cycles": 1080,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 14,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.6,
+      "qudit": 1,
+      "start_cycles": 1280,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5200000000.0,
+      "index": 15,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.0,
+      "qudit": 1,
+      "start_cycles": 1320,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 16,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.0,
+      "qudit": 2,
+      "start_cycles": 1520,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 17,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.6,
+      "qudit": 2,
+      "start_cycles": 1560,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5200000000.0,
+      "index": 18,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.6,
+      "qudit": 1,
+      "start_cycles": 1600,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 19,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.6,
+      "qudit": 1,
+      "start_cycles": 1800,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5200000000.0,
+      "index": 20,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 0.6,
+      "qudit": 1,
+      "start_cycles": 1840,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 21,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.6,
+      "qudit": 2,
+      "start_cycles": 2040,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 23,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.0,
+      "qudit": 3,
+      "start_cycles": 2080,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5300000000.0,
+      "index": 24,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.0,
+      "qudit": 2,
+      "start_cycles": 2120,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 25,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.6,
+      "qudit": 2,
+      "start_cycles": 2320,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5300000000.0,
+      "index": 26,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.0,
+      "qudit": 2,
+      "start_cycles": 2360,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 27,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.0,
+      "qudit": 3,
+      "start_cycles": 2560,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 28,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.6,
+      "qudit": 3,
+      "start_cycles": 2600,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5300000000.0,
+      "index": 29,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.6,
+      "qudit": 2,
+      "start_cycles": 2640,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 30,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.6,
+      "qudit": 2,
+      "start_cycles": 2840,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5300000000.0,
+      "index": 31,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 0.6,
+      "qudit": 2,
+      "start_cycles": 2880,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 32,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.6,
+      "qudit": 3,
+      "start_cycles": 3080,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 34,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 3120,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5000000000.0,
+      "index": 35,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.0,
+      "qudit": 3,
+      "start_cycles": 3160,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 36,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.6,
+      "qudit": 3,
+      "start_cycles": 3360,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5000000000.0,
+      "index": 37,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.0,
+      "qudit": 3,
+      "start_cycles": 3400,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 38,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.0,
+      "qudit": 0,
+      "start_cycles": 3600,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 39,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.6,
+      "qudit": 0,
+      "start_cycles": 3640,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5000000000.0,
+      "index": 40,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.6,
+      "qudit": 3,
+      "start_cycles": 3680,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 41,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.6,
+      "qudit": 3,
+      "start_cycles": 3880,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.047,
+        "amplitude_imag": 0.0,
+        "duration": 40.0
+       },
+       "shape": "square"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 200,
+      "frequency_hz": 5000000000.0,
+      "index": 42,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 0.6,
+      "qudit": 3,
+      "start_cycles": 3920,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": -0.1,
+        "duration": 200.0,
+        "sigma": 50.0
+       },
+       "shape": "gaussian"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 43,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 0.6,
+      "qudit": 0,
+      "start_cycles": 4120,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.025,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 44,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": 2.1707963267948966,
+      "qudit": 0,
+      "start_cycles": 4160,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5000000000.0,
+      "index": 45,
+      "iteration": [],
+      "kind": "drive",
+      "line": 0,
+      "phase_rad": -2.71238898038469,
+      "qudit": 0,
+      "start_cycles": 4200,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "change": "shift_phase",
+      "conditions": [],
+      "frequency_hz": 5000000000.0,
+      "index": 46,
+      "iteration": [],
+      "line": 0,
+      "phase_rad": -1.1415926535897936,
+      "start_cycles": 4240,
+      "type": "ToneChange",
+      "value": 1.5707963267948966
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 47,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": 2.1707963267948966,
+      "qudit": 1,
+      "start_cycles": 4160,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5100000000.0,
+      "index": 48,
+      "iteration": [],
+      "kind": "drive",
+      "line": 1,
+      "phase_rad": -2.71238898038469,
+      "qudit": 1,
+      "start_cycles": 4200,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "change": "shift_phase",
+      "conditions": [],
+      "frequency_hz": 5100000000.0,
+      "index": 49,
+      "iteration": [],
+      "line": 1,
+      "phase_rad": -1.1415926535897936,
+      "start_cycles": 4240,
+      "type": "ToneChange",
+      "value": 1.5707963267948966
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 50,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": 2.1707963267948966,
+      "qudit": 2,
+      "start_cycles": 4160,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5200000000.0,
+      "index": 51,
+      "iteration": [],
+      "kind": "drive",
+      "line": 2,
+      "phase_rad": -2.71238898038469,
+      "qudit": 2,
+      "start_cycles": 4200,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "change": "shift_phase",
+      "conditions": [],
+      "frequency_hz": 5200000000.0,
+      "index": 52,
+      "iteration": [],
+      "line": 2,
+      "phase_rad": -1.1415926535897936,
+      "start_cycles": 4240,
+      "type": "ToneChange",
+      "value": 1.5707963267948966
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 53,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": 2.1707963267948966,
+      "qudit": 3,
+      "start_cycles": 4160,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "conditions": [],
+      "duration_cycles": 40,
+      "frequency_hz": 5300000000.0,
+      "index": 54,
+      "iteration": [],
+      "kind": "drive",
+      "line": 3,
+      "phase_rad": -2.71238898038469,
+      "qudit": 3,
+      "start_cycles": 4200,
+      "type": "Pulse",
+      "waveform": {
+       "params": {
+        "amplitude": 0.25,
+        "beta": 0.5,
+        "duration": 40.0,
+        "sigma": 10.0
+       },
+       "shape": "drag"
+      }
+     },
+     {
+      "change": "shift_phase",
+      "conditions": [],
+      "frequency_hz": 5300000000.0,
+      "index": 55,
+      "iteration": [],
+      "line": 3,
+      "phase_rad": -1.1415926535897936,
+      "start_cycles": 4240,
+      "type": "ToneChange",
+      "value": 1.5707963267948966
+     }
+    ],
+    "sha256": "bdbfcf4d7a38fd4782acfd3343bab5ace5609cf89f23b12e30a29e9d924244b4"
+   },
+   "lines": [
+    {
+     "line": 0,
+     "native_frequency_hz": 5000000000.0,
+     "qudit": 0,
+     "role": "drive"
+    },
+    {
+     "line": 1,
+     "native_frequency_hz": 5100000000.0,
+     "qudit": 1,
+     "role": "drive"
+    },
+    {
+     "line": 2,
+     "native_frequency_hz": 5200000000.0,
+     "qudit": 2,
+     "role": "drive"
+    },
+    {
+     "line": 3,
+     "native_frequency_hz": 5300000000.0,
+     "qudit": 3,
+     "role": "drive"
+    }
+   ]
+  },
+  "duration_ns": [
+   2120,
+   1
+  ],
+  "events": {
+   "count": 48,
+   "rows": [
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 0
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 40
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 240
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 280
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 480
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 520
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 560
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 760
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 800
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1000
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 1040
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1080
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1280
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1320
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 1520
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 1560
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1600
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1800
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 1840
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2040
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 2080
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2120
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2320
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2360
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 2560
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 2600
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2640
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2840
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 2880
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3080
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 3120
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3160
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3360
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3400
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 3600
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 3640
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3680
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3880
+    },
+    {
+     "duration_cycles": 200,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 3920
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 4120
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 4160
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 0,
+     "qudit": 0,
+     "start_cycles": 4200
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 4160
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 1,
+     "qudit": 1,
+     "start_cycles": 4200
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 4160
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 2,
+     "qudit": 2,
+     "start_cycles": 4200
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 4160
+    },
+    {
+     "duration_cycles": 40,
+     "kind": "drive",
+     "line": 3,
+     "qudit": 3,
+     "start_cycles": 4200
+    }
+   ],
+   "sha256": "ebe414471e8475581e2caf061d65cad803961fcf2bc02051f411c2c17c4ad77a"
+  },
+  "segments": [
+   {
+    "index": 0,
+    "line": -1,
+    "max_shift_cycles": 0,
+    "min_shift_cycles": 0,
+    "opened_by": "start",
+    "start_cycles": 0
+   }
+  ],
+  "timing": {
+   "breaks": [],
+   "exact": true,
+   "latest_end_cycles": 4240,
+   "lines": [
+    [
+     "drive",
+     0
+    ],
+    [
+     "drive",
+     1
+    ],
+    [
+     "drive",
+     2
+    ],
+    [
+     "drive",
+     3
+    ]
+   ],
+   "loops": [],
+   "reserved": []
+  }
+ },
+ "schedule_args": [
+  "alap",
+  4,
+  2,
+  0,
+  0
+ ]
+}
