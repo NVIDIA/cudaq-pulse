@@ -273,6 +273,7 @@ def test_the_built_site_switches_the_rust_getting_started_and_tutorial():
     for page, count in [
         ("tutorials/control_electronics", 26),
         ("user_guide/hardware_composition", 8),
+        ("user_guide/writing_backends", 5),
     ]:
         assert page not in manifest["python_only_pages"]
         paired = [row for row in manifest["entries"] if row["page"] == page]

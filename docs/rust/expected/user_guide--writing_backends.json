@@ -1,5 +1,10 @@
 {
   "regions": {
+    "flux_cz": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(2, 19, 24, 0.3), (3, 16, 24, -0.2)]\n[[\"play\",0,0],[\"sync\",[0,1],16],[\"frame_update\",0,16],[\"wait\",0,16],[\"wait\",1,16],[\"play\",1,40]]"
+    },
     "slow_backend": {
       "abridged": false,
       "gpu": false,

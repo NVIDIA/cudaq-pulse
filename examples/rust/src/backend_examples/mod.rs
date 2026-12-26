@@ -3,6 +3,7 @@
 
 //! Controller backend examples and their Python validation corpus.
 
+pub mod coupling;
 pub mod sequencer;
 pub mod text;
 pub mod toy;

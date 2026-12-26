@@ -458,12 +458,19 @@ drives, the coupler's delayed 1.5 ns (3 cycles):
    # [('play', 0, 0), ('sync', [0, 1], 16), ('frame_update', 0, 16), ('wait', 0, 16),
    #  ('wait', 1, 16), ('play', 1, 40)]
 
-.. rust-code:: pending
+.. rust-code:: user_guide/writing_backends.rs
+   :region: flux_cz
+
+.. rust-output::
+
+   [(2, 19, 24, 0.3), (3, 16, 24, -0.2)]
+   [["play",0,0],["sync",[0,1],16],["frame_update",0,16],["wait",0,16],["wait",1,16],["play",1,40]]
 
 .. lang-only:: rust
 
-   This example needs the coupling-line removal pass exposed to Rust so
-   the other lines can be exported without changing their schedule.
+   The Rust example samples this schedule's untuned coupling pulses and
+   removes their operations from its timed IR before exporting the
+   remaining program in format ``/2``.
 
 The program without its coupling lines is a copy of the program's module
 with its values in; nothing in it is scheduled again. Every other
