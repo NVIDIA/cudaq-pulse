@@ -30,6 +30,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -217,10 +218,13 @@ def _controller_of(s: Shape, line: str) -> int:
 
 
 def _held(s: Shape, j: int) -> str:
-    """Every line loop j holds: every line of the controllers of its own."""
-    if s.system != "two":
-        return _EVERY_LINE
-    return "d1, r1" if s.apart and j == 1 else "d0, r0"
+    """Every line loop j holds: every line of the controllers of its own
+    that the program uses."""
+    if s.system == "two":
+        return "d1, r1" if s.apart and j == 1 else "d0, r0"
+    body = kept_source(s).split(_SETUP, 1)[1]
+    used = [x for x in _EVERY_LINE.split(", ") if re.search(rf"\b{x}\b", body)]
+    return ", ".join(used)
 
 
 def _views(s: Shape) -> list[tuple[int | None, set[int]]]:
@@ -294,17 +298,22 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
         # the controller's exit cycles after a leave.
         held = _held(s, j)
         first = f"    sync({held})\n"
+        # Run out, what follows still starts no earlier than the first leave
+        # point and the exit cycles: in one round, its rest may be shorter
+        # (a spare line counts them).
+        short = s.exit and k == n == 1
         if n and _waits(s, j):
             out += first
         for i in range(k):
             out += _lines(before, 4)
             out += f"    {read}\n    sync({lines})\n" + (first if i == 0 else "")
+            out += f"    wait(r1, {s.exit})\n" if short else ""
             out += _lines(body, 4) + f"    sync({lines})\n"
         if k < n:
             out += _lines(before, 4)
             out += f"    {read}\n    sync({lines})\n"
         if n:
-            out += first
+            out += f"    sync({_EVERY_LINE})\n" if short else first
             if k < n and s.exit:
                 out += "".join(f"    wait({line}, {s.exit})\n" for line in held.split(", "))
                 out += first
@@ -328,28 +337,6 @@ def _waits(s: Shape, j: int) -> bool:
                 used |= {"d1", "r1"}
     held = set(_held(s, j).split(", "))
     return bool((held - set(_loop_lines(s, j).split(", "))) & used)
-
-
-def _only(source: str, s: Shape, controller: int) -> str:
-    """`source` without what another controller plays: the program as one
-    controller runs it, where the two share no sync."""
-    out = []
-    for text in source.splitlines():
-        op = text.strip()
-        if op.startswith(("drive(", "readout(", "wait(")):
-            if _controller_of(s, _line(op)) != controller:
-                continue
-        elif op.startswith("sync("):
-            lines = [x for x in op[5:-1].split(", ") if _controller_of(s, x) == controller]
-            if not lines:
-                continue
-            text = text[: text.index("sync(")] + f"sync({', '.join(lines)})"
-        elif op.startswith(("shift_", "set_")):
-            tone = op[op.index("(") + 1 : op.index(",")]
-            if _controller_of(s, "d0" if tone == "t12" else tone[:2]) != controller:
-                continue
-        out.append(text)
-    return "\n".join(out) + "\n"
 
 
 def _busy(s: Shape) -> str:
@@ -478,19 +465,20 @@ def check(
     s = shape(seed, natives)
     system = _system(s)
     views = _views(s)
-    # Loops on two controllers that share no sync: each controller's own
-    # program is the truth of what it plays (under alap, as late as its own
-    # end allows, which the other's way out does not move).
-    split = s.system == "two" and s.apart
+    # Loops on two controllers that share no sync: a controller is not told
+    # how the other's loop is left, so what it plays is the program left
+    # where it lists (another controller's loops left in their first round,
+    # as the program is placed).
     truths: dict[int | None, dict[tuple[int, ...], Any]] = {c: {} for c, _ in views}
     for path in _ways(s):
-        for controller, _ in views:
-            source = written_source(s, path)
-            if split:
-                assert controller is not None
-                source = _only(source, s, controller)
+        for controller, visible in views:
+            way = tuple(k if j in visible else 0 for j, k in enumerate(path))
+            if way in truths[controller]:
+                continue
             try:
-                truths[controller][path] = lowered = _lower(source, system, TRUTH, schedule)
+                truths[controller][way] = lowered = _lower(
+                    written_source(s, way), system, TRUTH, schedule
+                )
                 _detail(lowered, controller)
             except pulse.PulseError:
                 return []  # a way out the controllers refuse: nothing to compare
@@ -499,9 +487,13 @@ def check(
         details = [_detail(kept, controller) for controller, _ in views]
     except pulse.PulseError as refused:
         return [f"refused: {type(refused).__name__}: {' '.join(str(refused).split())[:200]}"]
+    # Under alap, a controller that shares no sync with the other is placed
+    # as late as the program's end, which the other's way out sets: compared
+    # from where it starts.
+    relative = s.system == "two" and s.apart and schedule == "alap"
     problems: list[str] = []
     for view, detail in zip(views, details, strict=True):
-        problems += _check_view(s, view, detail, truths[view[0]], reader)
+        problems += _check_view(s, view, detail, truths[view[0]], reader, relative)
         if problems:
             return problems
     longest = max(
@@ -529,8 +521,10 @@ def _check_view(
     detail: Any,
     truths: dict[tuple[int, ...], Any],
     reader: Reader,
+    relative: bool = False,
 ) -> list[str]:
-    """What detail() for `view` gets wrong against `truths`."""
+    """What detail() for `view` gets wrong against `truths` (`relative`:
+    each way out's starts from its first)."""
     controller, visible = view
     where = "" if controller is None else f"controller {controller}: "
     leaves = [e for e in detail.events if isinstance(e, Leave)]
@@ -573,6 +567,9 @@ def _check_view(
             frequency, phase = reader(detail, groups, event, before, dict(enumerate(path)))
             got.append((start, event.line, frequency, phase))
         got.sort()
+        if relative and got and want:
+            got = [(a[0] - got[0][0], *a[1:]) for a in got]
+            want = [(b[0] - want[0][0], *b[1:]) for b in want]
         if len(got) != len(want):
             problems.append(f"{where}way out {path}: {len(got)} pulses, written out {len(want)}")
             continue
