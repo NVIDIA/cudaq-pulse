@@ -94,8 +94,8 @@ A program that leaves a loop early: ``Leave``
 A ``break`` on a readout, on a controller that supports ``"loop_exit"``,
 keeps a loop that is left while the program runs (see
 :ref:`scheduling-leaving-a-loop`). The export does not carry it:
-``export_to_controller()`` raises ``UnsupportedError`` and names the loop
-exit. ``detail()`` lists each leave point as a ``Leave`` record, once for
+``export_to_controller()`` and ``export_to_emulator()`` raise
+``UnsupportedError`` and name the loop exit. ``detail()`` lists each leave point as a ``Leave`` record, once for
 each round, as it lists the round's pulses. A record has the place in the walk
 (``index``), the cycle (``start_cycles``) and the round (``iteration``) of
 the leave point. It also has the lines the loop holds (``lines``), which meet
@@ -110,7 +110,7 @@ runs the loop's whole budget without leaving it starts them
 earlier than its first leave point and the controller's exit cycles.
 
 Such a loop holds every line of the controllers that play its lines,
-those it does not use too: they meet at each leave point (``lines`` lists
+those it does not use too, fetched before it or after: they meet at each leave point (``lines`` lists
 them), and every event after the loop on those lines, with or without a
 ``sync`` in the kernel, starts no earlier than the leave point. So each of
 them moves by the same offset, and none starts before the controller knows

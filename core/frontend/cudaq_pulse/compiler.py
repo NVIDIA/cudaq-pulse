@@ -1694,9 +1694,20 @@ class ScheduledKernel:
         calls and the manifest of its classical functions (see
         ``cudaq_pulse.classical.emulation``). On a control system of several
         controllers, that of the one *controller* indexes, in its cycles.
-        A program that moves qudits has none: no event of it is a move."""
+        A program that moves qudits has none: no event of it is a move; nor
+        has one that leaves a loop at run time: no event says where."""
         # An error leaves with the caller's own lines.
         try:
+            if self._module.leaves_loops():
+                from ._errors import UnsupportedError
+
+                raise UnsupportedError(
+                    "export_to_emulator(): the program leaves a loop at run time (a "
+                    "break on a readout), and no event of the emulator's program says "
+                    "where a loop is left; a backend reads such a program through the "
+                    "walk (the program tree and Program.detail, where the loop's leave "
+                    "point is a Leave)"
+                )
             if self._module.moves:
                 from ._errors import UnsupportedError
 
@@ -2512,6 +2523,11 @@ def _build(
             refused = refused_error(text, name, fn, trace_args, builder)
             if refused is not None:
                 raise refused from None
+            from .kernel._loop_exit import unalike_rounds
+
+            unalike = unalike_rounds(text, options.schedule, builder)
+            if unalike is not None:
+                raise unalike from None
         # Calls of definitions written out where they cannot be (placed
         # past what a call may state, say): placed with every wait at its
         # lowest length, so with any values too.

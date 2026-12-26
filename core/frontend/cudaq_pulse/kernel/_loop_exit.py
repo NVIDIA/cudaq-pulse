@@ -540,6 +540,31 @@ def refused_schedule(schedule: str, builder: Any) -> CompilationError | None:
     return error
 
 
+def unalike_rounds(text: str, schedule: str, builder: Any) -> CompilationError | None:
+    """The refusal of a kept loop left at run time whose rounds the
+    schedule *text* failed with could not place alike, or None for any
+    other failure."""
+    kept = vars(builder).get("kept_exits")
+    if not kept or "which is left at run time, are not placed alike" not in text:
+        return None
+    prog, branch = kept[0]
+    error = CompilationError(
+        f"schedule={schedule!r} places the rounds of a loop that is left when the program "
+        f"runs (line {_line(prog, branch)}) apart from each other, and such a loop's "
+        "rounds must be placed alike: under alap, a round's ops are as late as what "
+        "follows them allows, and the last round is followed by something else",
+        code="unsupported_construct",
+        fix='compile with schedule="asap", end each round with a sync of every line its '
+        "ops use and give those lines the same length after the break, state the rounds' "
+        'period with round_period, or compile with loop_exit="run_out"',
+    )
+    error.pulse_source = (prog, branch)  # type: ignore[attr-defined]
+    from ._emit_errors import add_source_note
+
+    add_source_note(error)
+    return error
+
+
 def _keeps(builder: Any) -> bool:
     """Whether *builder* is not a compilation's and keeps the op: the
     in-memory one, and one that says so."""

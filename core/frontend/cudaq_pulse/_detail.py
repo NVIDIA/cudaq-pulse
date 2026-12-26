@@ -125,7 +125,7 @@ class Leave:
     same ``round_cycles`` and ``ran_out_cycles``.
 
     Such a loop holds every line of the controllers that play its lines,
-    those it does not use too: they meet at each leave point (``lines``
+    those it does not use too, fetched before it or after: they meet at each leave point (``lines``
     lists them), and what follows the loop on any of them starts no
     earlier than the leave, with or without a ``sync`` in the kernel. No
     start after the loop depends on a way out not yet known. Another
