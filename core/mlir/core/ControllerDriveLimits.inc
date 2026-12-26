@@ -40,8 +40,9 @@ struct SharedSlewSteps {
 bool containsSlewArm(const SlewPlay &play,
                      const ControllerEventWalk::Condition &condition,
                      bool same) {
-  const auto &[branch, arm, readouts, answers, test] = condition;
-  return llvm::any_of(play.conditions, [&](const auto &other) {
+  const auto branch = std::get<0>(condition);
+  const auto arm = std::get<1>(condition);
+  return llvm::any_of(play.conditions, [branch, arm, same](const auto &other) {
     return std::get<0>(other) == branch && (std::get<1>(other) == arm) == same;
   });
 }
