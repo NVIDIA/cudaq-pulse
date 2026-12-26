@@ -15,7 +15,15 @@ import numpy as np
 import pytest
 from cudaq_pulse.compiler import Leave, Pulse
 from cudaq_pulse.controller import ControllerLimitError
-from cudaq_pulse.ops import drive, get_drive_line, get_readout_line, readout, shift_phase, sync
+from cudaq_pulse.ops import (
+    drive,
+    get_drive_line,
+    get_readout_line,
+    readout,
+    shift_phase,
+    square,
+    sync,
+)
 
 QS = pulse.quantum_system("transmon_surface17")
 Q0 = QS.qudits[0]
@@ -68,6 +76,8 @@ def test_the_export_refuses_and_detail_lists_the_leave_point():
     for version in (1, 2):
         with pytest.raises(pulse.UnsupportedError, match="leaves a loop at run time"):
             program.export_to_controller(version=version)
+    with pytest.raises(pulse.UnsupportedError, match="leaves a loop at run time"):
+        program.export_to_emulator()
     leaves = [event for event in program.detail().events if isinstance(event, Leave)]
     assert [event.start_cycles for event in leaves] == [600 + 680 * k for k in range(8)]
     assert all(not event.runs_out for event in leaves)
@@ -821,3 +831,131 @@ def test_two_loops_with_nothing_after_end_at_their_longest_run(exit_cycles):
     system = _on(_controller(loop_exit_cycles=exit_cycles))
     program = pulse.compile(reset_twice_in_a_row, quantum_system=system).lower(system.qudits[0], 2)
     assert program.timing.latest_end_cycles == 2880
+
+
+@pulse.kernel
+def unequal_after_the_break(a, b, tries: int):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    flip = d0.get_calibration(pulse.gates.X)
+    ro = r0.get_calibration(pulse.gates.READOUT)
+    for _ in range(tries):
+        m = readout(r0, ro)
+        sync(d0, r0)
+        if not m:
+            break
+        drive(d1, square(40, 0.1))
+        drive(d0, flip)
+        sync(d0, r0)
+
+
+def test_rounds_alap_cannot_place_alike_are_a_compilation_error():
+    q1 = QS.qudits[1]
+    asap = pulse.compile(unequal_after_the_break, quantum_system=QS, schedule="asap")
+    assert asap.lower(Q0, q1, 3).timing.latest_end_cycles == 2040
+    with pytest.raises(pulse.CompilationError, match="must be placed alike") as e:
+        pulse.compile(unequal_after_the_break, quantum_system=QS, schedule="alap").lower(Q0, q1, 3)
+    assert e.value.code == "unsupported_construct"
+    assert e.value.location.line == _break_line(unequal_after_the_break)
+
+
+@pulse.kernel
+def drive_fetched_after(a, b, tries: int):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    flip = d0.get_calibration(pulse.gates.X)
+    ro = r0.get_calibration(pulse.gates.READOUT)
+    for _ in range(tries):
+        m = readout(r0, ro)
+        sync(d0, r0)
+        if not m:
+            break
+        drive(d0, flip)
+        sync(d0, r0)
+    d1 = get_drive_line(b)
+    drive(d1, d1.get_calibration(pulse.gates.X90))
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_a_line_fetched_after_the_loop_is_held_too(schedule):
+    q1 = QS.qudits[1]
+    program = pulse.compile(drive_fetched_after, quantum_system=QS, schedule=schedule)
+    events = program.lower(Q0, q1, 3).detail().events
+    (first, *_) = [e for e in events if isinstance(e, Leave)]
+    last = [e for e in events if isinstance(e, Pulse)][-1]
+    # q1's drive waits for where the loop is left (600), and the leave
+    # point holds its line.
+    assert last.qudit == 1
+    assert last.start_cycles == first.start_cycles == 600
+    assert last.line in first.lines
+    # Run out: two more rounds of 680, and the loop's last drive of 80.
+    assert program.lower(Q0, q1, 3).timing.latest_end_cycles == 600 + 1440 + 80
+
+
+def _two_controllers(first_exit=0, second_exit=0):
+    return pulse.QuantumSystem.from_dict(
+        {
+            "name": "transmon_surface17",
+            "control_system": pulse.ControlSystem(
+                controllers=[
+                    pulse.Controller(
+                        drive_lines=[0], readout_lines=[0], loop_exit_cycles=first_exit
+                    ),
+                    pulse.Controller(
+                        drive_lines=[1], readout_lines=[1], loop_exit_cycles=second_exit
+                    ),
+                ]
+            ),
+        }
+    )
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_another_controllers_exit_cycles_do_not_delay_the_loop(schedule):
+    system = _two_controllers(0, 40)
+    program = pulse.compile(reset_twice_in_a_row, quantum_system=system, schedule=schedule)
+    lowered = program.lower(system.qudits[0], 2)
+    leaves = [e for e in lowered.detail(controller=0).events if isinstance(e, Leave)]
+    # Controller 0 takes no exit cycles: left at once, what follows starts
+    # at the leave point.
+    assert [e.ran_out_cycles for e in leaves] == [760] * 4
+    assert lowered.timing.latest_end_cycles == 2880
+
+
+@pulse.kernel
+def left_loop_helper(d, r, flip, ro):
+    for _ in range(2):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        drive(d, flip)
+        sync(d, r)
+
+
+@pulse.kernel
+def helper_on_both_controllers(a, b):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    r1 = get_readout_line(b)
+    flip = d0.get_calibration(pulse.gates.X)
+    half = d1.get_calibration(pulse.gates.X90)
+    left_loop_helper(d0, r0, flip, r0.get_calibration(pulse.gates.READOUT))
+    left_loop_helper(d1, r1, half, r1.get_calibration(pulse.gates.READOUT))
+    drive(d0, flip)
+    drive(d1, half)
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_one_helper_left_on_two_controllers_is_two_breaks(schedule):
+    system = _two_controllers()
+    program = pulse.compile(helper_on_both_controllers, quantum_system=system, schedule=schedule)
+    lowered = program.lower(system.qudits[0], system.qudits[1])
+    exits = [b for b in lowered.timing.breaks if b.cause == "loop_exit"]
+    assert len(exits) == 2
+    assert {tuple(b.held_lines) for b in exits} == {(0, 1), (2, 3)}
+    # Each runs out on its own controller: 600 to the first leave, 680 more
+    # and its last drive (760), then the drive after (80).
+    assert lowered.timing.latest_end_cycles == 600 + 760 + 80
