@@ -320,6 +320,13 @@ pub struct Module {
     raw: ptr::NonNull<sys::cqp_module_s>,
 }
 
+pub(crate) struct FlatIdleFill<'a> {
+    pub bytes: &'a [u8],
+    pub qudit: i64,
+    pub start_cycles: i64,
+    pub end_cycles: i64,
+}
+
 // SAFETY: The C API permits moving a module between threads. Rust ownership
 // transfers responsibility for freeing the handle exactly once.
 unsafe impl Send for Module {}
@@ -370,6 +377,32 @@ fn controller_export_input(
 }
 
 impl Module {
+    pub(crate) fn insert_idle_fills(&self, fills: &[FlatIdleFill<'_>]) -> Result<Self, Error> {
+        let fills: Vec<_> = fills
+            .iter()
+            .map(|fill| sys::cqp_idle_fill {
+                size: mem::size_of::<sys::cqp_idle_fill>(),
+                bytecode: fill.bytes.as_ptr().cast(),
+                bytecode_size: fill.bytes.len(),
+                qudit: fill.qudit,
+                start_cycles: fill.start_cycles,
+                end_cycles: fill.end_cycles,
+            })
+            .collect();
+        let mut out = ptr::null_mut();
+        // SAFETY: The module and the bytes borrowed by each record stay live
+        // for the call. The native function returns a newly owned module.
+        check_status(unsafe {
+            sys::cqp_module_insert_idle_fills(
+                self.raw.as_ptr(),
+                fills.as_ptr(),
+                fills.len(),
+                &mut out,
+            )
+        })?;
+        Self::from_raw(out, "insert idle fills")
+    }
+
     /// Write the scheduled module as canonical controller /2 bytes.
     pub fn export_v2(&self, options: &crate::export::ExportOptions<'_>) -> Result<Vec<u8>, Error> {
         self.export_with_schedule(options, options.schedule.as_str())

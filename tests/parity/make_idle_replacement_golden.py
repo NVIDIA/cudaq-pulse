@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Capture schedules and resonator crosstalk from the idle replacement tutorial."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+import cudaq_pulse as pulse
+from cudaq_pulse.quantum_systems.base import layout_frequencies
+from cudaq_pulse.runtime._attributes import _resonator
+
+ROOT = Path(__file__).resolve().parents[2]
+GOLDEN = Path(__file__).with_name("idle_replacement.json")
+
+
+def fixture():
+    path = ROOT / "docs/tutorials/scripts/idle_replacement.py"
+    source = path.read_text()
+    scope = {"__file__": str(path), "__name__": "idle_replacement"}
+    exec(compile(source.split('print(f"no fill:', 1)[0], str(path), "exec"), scope)
+    fills = source.split("# %% Filling it with echoes\n", 1)[1]
+    exec(compile(fills.split("for count in (1, 2, 4):", 1)[0], str(path), "exec"), scope)
+    system = scope["system"]
+    d5, z2 = scope["d5"], scope["z2"]
+    carriers = (d5.index, z2.index)
+    active = set(carriers)
+    frequencies = layout_frequencies(system._description, carriers)
+    counts = []
+    for count in (0, 1, 2, 4):
+        fill = scope["evenly_spaced"](count) if count else None
+        rule = pulse.IdleReplacement(fill, threshold=160 * pulse.ns, qudits=[d5])
+        compiled = scope["compiled"].replace_idle(rule)
+        cases = []
+        for flip in (0, 1):
+            for quarter in (0, 1):
+                program = compiled.lower(d5, z2, flip, quarter)
+                result = pulse.simulate(program, dt_ns=0.02, levels=2)
+                cases.append(
+                    {
+                        "flip": flip,
+                        "quarter": quarter,
+                        "excited": result.level_populations(d5)[1],
+                        "windows": [
+                            [window.qudit, window.start, window.end, window.filled]
+                            for window in program.idle_windows
+                        ],
+                        "pulses": [
+                            [event.kind, event.qudit, event.start_cycles, event.duration_cycles]
+                            for event in program.schedule
+                            if event.kind in ("drive", "readout")
+                        ],
+                    }
+                )
+        populations = [case["excited"] for case in cases]
+        phase = [
+            math.atan2(2 * sine - 1, 2 * cosine - 1)
+            for cosine, sine in (populations[:2], populations[2:])
+        ]
+        counts.append(
+            {
+                "count": count,
+                "cases": cases,
+                "phase_degrees": math.degrees(math.remainder(phase[1] - phase[0], math.tau)),
+            }
+        )
+    return {
+        "carriers": carriers,
+        "flip_cycles": scope["flip_cycles"],
+        "frequency_hz": [
+            frequencies.get(q, system.physical_qudits[q]._frame_hz) for q in carriers
+        ],
+        "drive_scale": [system.drive_amplitude_scale(q) for q in carriers],
+        "t1_ns": [system.physical_qudits[q].t1_us * 1000 for q in carriers],
+        "t2_ns": [system.physical_qudits[q].t2_star_us * 1000 for q in carriers],
+        "thermal": [system.physical_qudits[q].thermal_population for q in carriers],
+        "couplings": [
+            {"carriers": coupling.qudits, "strength_hz": coupling.strength_hz}
+            for coupling in system.couplings
+            if active.issuperset(coupling.qudits)
+        ],
+        "static_zz": [
+            {"carriers": term.qudits, "rate_hz": term.rate_hz}
+            for term in system.residual_zz
+            if active.issuperset(term.qudits)
+        ],
+        "resonator": _resonator(system._description, z2.index),
+        "chi_hz": system.readout_crosstalk[0].chi_hz,
+        "counts": counts,
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    output = json.dumps(fixture(), sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
+    if args.check:
+        if GOLDEN.read_text() != output:
+            raise SystemExit(f"{GOLDEN.name} differs from the Python idle replacement tutorial")
+    else:
+        GOLDEN.write_text(output)

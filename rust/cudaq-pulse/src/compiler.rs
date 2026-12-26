@@ -14,8 +14,12 @@ use crate::{
     PackedParameter, ParameterInfo, ScheduleOptions, Target, Time,
 };
 
+mod idle;
 mod load;
 
+pub use idle::{
+    IdleAlign, IdleFill, IdleOutcome, IdleReplacement, IdleReplacementError, IdleWindow,
+};
 pub use load::load;
 
 /// The native scheduling policy used to place the program's operations.
@@ -393,6 +397,20 @@ impl Scheduled {
         qudits: Option<&[i64]>,
     ) -> Result<Vec<crate::exposure::IdleInterval>, Error> {
         crate::exposure::flat_idle_intervals(&self.module.site_tree()?, min_cycles, qudits)
+    }
+
+    /// Set the modeled shifts caused by readout photons on a copy of this schedule.
+    pub fn with_readout_crosstalk(
+        &self,
+        shifts: &[crate::simulation::ReadoutCrosstalk<'_>],
+    ) -> Result<Self, Error> {
+        let attributes = crate::simulation::readout_crosstalk_attributes(shifts)?;
+        let module = Module::read(&self.serialize()?, &crate::ReadOptions::default())?;
+        module.set_attributes(&attributes)?;
+        let mut copy = self.clone();
+        copy.module = Arc::new(module);
+        copy.loaded = None;
+        Ok(copy)
     }
 
     /// Return the longest run time in cycles, or `None` for an unbounded wait.
