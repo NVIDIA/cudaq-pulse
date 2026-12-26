@@ -98,10 +98,15 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::classical::calibration::binary_search_phase;
     let _ = cudaq_pulse::classical::calibration::binary_search_update;
     let _ = cudaq_pulse::classical::calibration::binary_search_wait;
+    let _ = cudaq_pulse::classical::calibration::count_ones;
+    let _ = cudaq_pulse::classical::calibration::decay_time;
     let _ = cudaq_pulse::classical::calibration::frequency_update;
+    let _ = cudaq_pulse::classical::calibration::pi_train_amplitude;
     let _ = cudaq_pulse::classical::calibration::rabi_probability;
+    let _ = cudaq_pulse::classical::calibration::ramsey_detuning;
     let _ = cudaq_pulse::classical::calibration::ramsey_probability;
     let _ = cudaq_pulse::classical::calibration::ramsey_setting;
+    let _ = cudaq_pulse::classical::calibration::sparse_phase;
     let _ = cudaq_pulse::classical::calibration::survival_probability;
     let _ = cudaq_pulse::classical::calibration::t1_update;
     let _ = cudaq_pulse::classical::calibration::t1_wait;

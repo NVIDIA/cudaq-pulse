@@ -295,6 +295,7 @@ pub fn binary_search_phase(mean_hz: f64, wait_ns: f64) -> f64 {
 }
 
 /// Count the set bits in a decoded readout field.
+#[doc = include_str!("../python_links/classical/calibration/count_ones.md")]
 pub fn count_ones(bits: &[u8]) -> usize {
     bits.iter().map(|&bit| usize::from(bit)).sum()
 }
@@ -302,6 +303,7 @@ pub fn count_ones(bits: &[u8]) -> usize {
 /// Estimate an exponential decay time from measurements separated by `spacing_ns`
 /// and three times that spacing. Return the estimate, its standard deviation,
 /// and whether the measurements allowed an estimate.
+#[doc = include_str!("../python_links/classical/calibration/decay_time.md")]
 pub fn decay_time(
     p0: f64,
     p1: f64,
@@ -335,6 +337,7 @@ pub fn decay_time(
 
 /// Estimate the phase and its binomial standard deviation from three fringe
 /// measurements offset by minus π/2, zero, and plus π/2.
+#[doc = include_str!("../python_links/classical/calibration/sparse_phase.md")]
 pub fn sparse_phase(p_minus: f64, p_zero: f64, p_plus: f64, shots_count: usize) -> (f64, f64) {
     let y = p_minus - p_plus;
     let x = 2.0 * p_zero - p_minus - p_plus;
@@ -356,12 +359,14 @@ pub fn sparse_phase(p_minus: f64, p_zero: f64, p_plus: f64, shots_count: usize) 
 }
 
 /// Correct a pulse's amplitude from the sparse phase of an odd-π pulse train.
+#[doc = include_str!("../python_links/classical/calibration/pi_train_amplitude.md")]
 pub fn pi_train_amplitude(amplitude: f64, theta: f64, turns: usize) -> f64 {
     let target = turns as f64 * PI;
     amplitude * target / (target + theta)
 }
 
 /// Convert a sparse phase estimated about `mean_hz` to a Ramsey detuning.
+#[doc = include_str!("../python_links/classical/calibration/ramsey_detuning.md")]
 pub fn ramsey_detuning(mean_hz: f64, theta: f64, wait_ns: f64) -> f64 {
     let mut error = theta - PI;
     if error <= -PI {
