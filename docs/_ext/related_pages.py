@@ -175,7 +175,7 @@ RELATED: dict[str, Entry] = {
     "api/index": {"start": None, "see": []},
     "api/errors": {"start": None, "see": []},
     "api/simulation": {
-        "start": "targets/transmons/tutorials/coherence",
+        "start": "tutorials/coherence",
         "see": ["simulation/index", "user_guide/gpu_execution"],
     },
     "api/classical": {
