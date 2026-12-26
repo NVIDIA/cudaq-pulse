@@ -693,7 +693,8 @@ root of two:
    expected = math.sin(2 * math.pi * g2_hz(0.4) * math.sqrt(2) * 200e-9) ** 2
    print(f"buffer photons: {in_buffer:.4f}, closed form {expected:.4f}")
 
-.. rust-code:: pending
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: pump_only
 
 .. code-block:: text
    :class: output

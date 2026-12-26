@@ -30,6 +30,11 @@
       "gpu": false,
       "output": "drive on line 2 0 400\ndrive on line 1 0 400\ndrive on line 2 400 400\ndrive on line 1 400 400"
     },
+    "pump_only": {
+      "abridged": false,
+      "gpu": false,
+      "output": "buffer photons: 0.9779, closed form 0.9779"
+    },
     "system": {
       "abridged": false,
       "gpu": false,

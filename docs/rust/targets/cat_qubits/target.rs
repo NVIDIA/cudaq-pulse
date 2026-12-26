@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 
 use cudaq_pulse::{
     Argument, CompileError, CompileOptions, Error, EventKind, Kernel, NS, Param, Scheduled, Target,
     builder::{CouplingPlacement, CouplingPump},
     compile,
+    simulation::{Complex64, CpuProgramOptions, SimOptions, TwoPhotonCoupling, simulate},
 };
 use cudaq_pulse_examples::ExampleResult;
 use serde_json::Value;
@@ -157,5 +158,62 @@ fn main() -> ExampleResult {
     print_schedule(&program)?;
     // [/docs:pump]
     assert_eq!(program.duration_cycles()?, 800);
+
+    // [docs:pump_only]
+    docs_snippets::region("pump_only"); // docs:hide
+    let duration_ns = 200.0;
+    let amplitude = 0.4;
+    let pump_hz_per_amplitude = 2.0e6;
+    let pump_only = Kernel::new("pump_only", &pumped, |builder| {
+        let storage = builder.qudit(0)?;
+        let buffer = builder.qudit(1)?;
+        let mut pump = builder.coupling_line_with_placement(&[storage, buffer], placement)?;
+        let tone = builder.coupling_tone(
+            &pump,
+            CouplingPump {
+                frequency_hz: 2.0 * storage_hz - buffer_hz,
+                followers: [(0, 2), (1, -1)],
+            },
+        )?;
+        let pulse = builder.square(NS.checked_scale(duration_ns)?, amplitude)?;
+        builder.drive_coupling_with_tone(&mut pump, pulse, tone)
+    })?;
+    let program = compile(&pump_only, &CompileOptions::default())?.lower(&[])?;
+    let dimension = 6 * 3;
+    let mut pair = vec![Complex64::default(); dimension * dimension];
+    pair[2 * (dimension + 1)].real = 1.0; // two storage photons, zero buffer photons
+    let result = simulate(
+        &program,
+        &SimOptions {
+            program: CpuProgramOptions {
+                modes: &[0, 1],
+                level_counts: &[6, 3],
+                qudit_frequency_hz: pumped.qudit_frequencies_hz(),
+                initial_density: &pair,
+                two_photon_couplings: &[TwoPhotonCoupling {
+                    storage: 0,
+                    buffer: 1,
+                    strength_hz: 0.0,
+                    pump_hz_per_amplitude,
+                }],
+                ..Default::default()
+            },
+            dt_ns: Some(0.025),
+            ..Default::default()
+        },
+    )?;
+    let in_buffer: f64 = result
+        .level_populations(1)
+        .ok_or("missing buffer")?
+        .iter()
+        .enumerate()
+        .map(|(photons, probability)| photons as f64 * probability)
+        .sum();
+    let expected = (TAU * pump_hz_per_amplitude * amplitude * 2_f64.sqrt() * duration_ns * 1e-9)
+        .sin()
+        .powi(2);
+    assert!((in_buffer - expected).abs() < 1e-6);
+    println!("buffer photons: {in_buffer:.4}, closed form {expected:.4}");
+    // [/docs:pump_only]
     Ok(())
 }
