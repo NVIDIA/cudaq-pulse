@@ -124,6 +124,78 @@ fn registered_calibration_references_match_python() {
 }
 
 #[test]
+fn system_file_backend_binding_matches_python() {
+    use cudaq_pulse::backends::{Backend, BackendError, FlatProgram};
+
+    struct FixtureBackend(&'static str);
+
+    impl Backend for FixtureBackend {
+        type Artifact = ();
+        type Output = ();
+
+        fn name(&self) -> &str {
+            "fixture"
+        }
+
+        fn backend_id(&self) -> Option<&str> {
+            Some(self.0)
+        }
+
+        fn control_system(&self) -> Value {
+            Value::Null
+        }
+
+        fn emit(&self, _: &FlatProgram) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn run(&self, _: &(), _: usize) -> Result<(), BackendError> {
+            Ok(())
+        }
+    }
+
+    let file = Path::new(SYSTEMS).join("../targets/bound_backend.json");
+    let reference = read_json(&file.with_extension("golden.json"));
+    let source = read_json(&file);
+    let good = FixtureBackend("unit-test-1");
+    let wrong = FixtureBackend("unit-test-2");
+
+    for result in [
+        QuantumSystem::from_dict(&source),
+        QuantumSystem::from_dict_with_backends(&source, &[&wrong]),
+    ] {
+        let error = result.err().unwrap();
+        let problem = &error.problems()[0];
+        assert_eq!(problem.path, "control_system.controllers[0].backend");
+        assert_eq!(problem.kind, ProblemKind::Invalid);
+    }
+    let mut malformed = source.clone();
+    malformed["control_system"]["controllers"][0]["backend"]["id"] = json!(1);
+    let error = QuantumSystem::from_dict_with_backends(&malformed, &[&good])
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.problems()[0].path,
+        "control_system.controllers[0].backend"
+    );
+
+    let system = QuantumSystem::load_with_backends(&file, &[&wrong, &good]).unwrap();
+    let chosen = system.controller_backend(0, &[&wrong, &good]).unwrap();
+    assert!(std::ptr::eq(chosen, &good));
+    assert!(system.controller_backend(0, &[&wrong]).is_none());
+    assert_eq!(
+        system.mlir_definitions().keys().collect::<Vec<_>>(),
+        ["gate"]
+    );
+    assert_eq!(system.as_dict(), reference["system"]);
+    let expected = Target::from_json(reference["target"].to_string()).unwrap();
+    assert_eq!(
+        system.target().unwrap().canonical_json(),
+        expected.canonical_json()
+    );
+}
+
+#[test]
 fn controller_resources_match_python() {
     let fixture = Path::new(SYSTEMS).join("controller-resources.json");
     let system = QuantumSystem::load(fixture).unwrap();

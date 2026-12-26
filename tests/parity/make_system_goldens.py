@@ -14,6 +14,8 @@ SYSTEMS = Path(__file__).with_name("systems")
 FRAME_FREQUENCIES = SYSTEMS / "frame_frequencies.json"
 REGISTERED = SYSTEMS.parent / "targets/registered_systems.json"
 CALIBRATIONS = SYSTEMS.parent / "targets/registered_calibrations.json"
+BOUND_BACKEND = SYSTEMS.parent / "targets/bound_backend.json"
+BOUND_BACKEND_GOLDEN = BOUND_BACKEND.with_suffix(".golden.json")
 SHIPPED = {
     "atom_array.json": "atom_array:4:grid",
     "cat_chain.json": "cat_chain:2",
@@ -65,7 +67,18 @@ def registered_calibration_data():
     }
 
 
+def bound_backend_system_data():
+    class FixtureBackend:
+        name = "fixture"
+        backend_id = "unit-test-1"
+
+    source = json.loads(BOUND_BACKEND.read_bytes())
+    system = QuantumSystem.from_dict(source, backends=[FixtureBackend()])
+    return {"system": system_data(system, source), "target": export(system)}
+
+
 def main():
+    BOUND_BACKEND_GOLDEN.write_bytes(canonical_bytes(bound_backend_system_data()))
     CALIBRATIONS.write_bytes(canonical_bytes(registered_calibration_data()))
     REGISTERED.write_bytes(canonical_bytes(registered_system_data()))
     for path in sorted(SYSTEMS.glob("*.json")):

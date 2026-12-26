@@ -69,7 +69,7 @@ slots = "supported"
 ["controller"]
 acquisition_stop_dead_cycles = "supported"
 alignment_tolerance_cycles = "supported"
-backend = "refused"
+backend = "supported"
 blocks_on_calls = "supported"
 clock_ghz = "supported"
 clock_skew_cycles = "supported"

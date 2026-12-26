@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::dressing::Spectrum;
-use super::{
-    CALIBRATION_FORMAT, Frequency, PhysicalQudit, Problem, ProblemKind, QuantumSystem,
-    SYSTEM_FORMAT, SystemError,
-};
+use super::{Frequency, PhysicalQudit, Problem, ProblemKind, QuantumSystem, SystemError};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -781,7 +778,7 @@ pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Va
     let mut target = json!({
         "format": "cudaq-pulse.target/1",
         "written_by": "cudaq-pulse target/1",
-        "system_format": if system.definitions.is_empty() { SYSTEM_FORMAT } else { CALIBRATION_FORMAT },
+        "system_format": system.system_format(),
         "clock_ghz": system.clock_ghz,
         "clock_ratio": ratio_json(&clock),
         "layout": system.layout,

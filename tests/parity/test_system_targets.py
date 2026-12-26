@@ -16,9 +16,11 @@ from cudaq_pulse.controller import DriveLine, ReadoutLine
 
 from .make_line_delay_golden import fixture as line_delay_fixture
 from .make_system_goldens import (
+    BOUND_BACKEND_GOLDEN,
     CALIBRATIONS,
     REGISTERED,
     SHIPPED,
+    bound_backend_system_data,
     registered_calibration_data,
     registered_system_data,
 )
@@ -70,6 +72,10 @@ def test_registered_calibration_references_match_python(name):
             assert system.as_dict()["measurement_run"] == run
             assert canonical_bytes(export(system)) == target
             assert canonical_bytes(_quantum_data(system._description)) == description
+
+
+def test_system_with_bound_backend_matches_python():
+    assert canonical_bytes(bound_backend_system_data()) == BOUND_BACKEND_GOLDEN.read_bytes()
 
 
 def test_target_control_fields_are_compile_values():

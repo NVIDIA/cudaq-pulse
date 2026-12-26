@@ -24,6 +24,11 @@ pub trait Backend {
 
     fn name(&self) -> &str;
 
+    /// The stable identity recorded when a system file binds this backend.
+    fn backend_id(&self) -> Option<&str> {
+        None
+    }
+
     /// The control-system object accepted by the Rust quantum-system reader.
     fn control_system(&self) -> Value;
 

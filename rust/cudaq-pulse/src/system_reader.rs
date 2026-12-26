@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    CALIBRATION_FORMAT, Calibration, CatBuffer, CatModel, CompileData, Coupling, DispersiveReadout,
-    Drive, FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel, PhysicalQudit, Problem,
-    ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk, ResidualZZ, SYSTEM_FORMAT,
-    SiteGeometry, SystemError, SystemModel, derive_spectrum, frequency_value,
+    BACKEND_FORMAT, CALIBRATION_FORMAT, Calibration, CatBuffer, CatModel, CompileData, Coupling,
+    DispersiveReadout, Drive, FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel,
+    PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk, ResidualZZ,
+    SYSTEM_FORMAT, SiteGeometry, SystemError, SystemModel, derive_spectrum, frequency_value,
 };
 use cudaq_pulse_sys as sys;
 use serde_json::{Map, Value, json};
@@ -1365,6 +1365,7 @@ impl Reader {
         input: Option<&Value>,
         declared: Option<f64>,
         qudits: &BTreeMap<i64, PhysicalQudit>,
+        backend_given: &dyn Fn(&str, &str) -> bool,
     ) -> (Option<Value>, f64) {
         let mut clock = declared.unwrap_or(2.0);
         let Some(input) = input.filter(|value| !value.is_null()) else {
@@ -1408,8 +1409,32 @@ impl Reader {
                             .invalid(&path, "a system file can only give an empty move-line list"),
                     }
                 }
-                if controller.get("backend").is_some_and(Value::is_object) {
-                    self.unsupported(&format!("{base}.backend"), "backend objects");
+                if let Some(backend) = controller
+                    .get("backend")
+                    .filter(|value| !value.is_null() && !value.is_string())
+                {
+                    let path = format!("{base}.backend");
+                    let identity = backend
+                        .as_object()
+                        .filter(|record| record.len() == 2)
+                        .and_then(|record| {
+                            Some((record.get("name")?.as_str()?, record.get("id")?.as_str()?))
+                        });
+                    if let Some((name, id)) = identity {
+                        if !backend_given(name, id) {
+                            self.record(
+                                &path,
+                                ProblemKind::Invalid,
+                                &format!("backend {name:?} of {id} is not given"),
+                                Some("supply that backend to from_dict_with_backends or load_with_backends"),
+                            );
+                        }
+                    } else {
+                        self.invalid(
+                            &path,
+                            "must be a backend name or an object with string name and id",
+                        );
+                    }
                 }
                 for field in ["model", "version"] {
                     if controller
@@ -1625,11 +1650,14 @@ fn read_definitions(fields: &Map<String, Value>, reader: &mut Reader) -> BTreeMa
     let Some(block) = fields.get("calibrations") else {
         return definitions;
     };
-    if fields.get("format").and_then(Value::as_str) != Some(CALIBRATION_FORMAT) {
+    if !matches!(
+        fields.get("format").and_then(Value::as_str),
+        Some(CALIBRATION_FORMAT | BACKEND_FORMAT)
+    ) {
         reader.record(
             "calibrations",
             ProblemKind::Invalid,
-            "is read only from a system file of format cudaq-pulse.system/2",
+            "is read from system files of format cudaq-pulse.system/2 or /3",
             Some("state \"format\": \"cudaq-pulse.system/2\""),
         );
         return definitions;
@@ -1799,12 +1827,20 @@ fn calibration_reference(
 }
 
 pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
-    read_definition(input, None)
+    read_with_backends(input, &|_, _| false)
+}
+
+pub(super) fn read_with_backends(
+    input: &Value,
+    backend_given: &dyn Fn(&str, &str) -> bool,
+) -> Result<QuantumSystem, SystemError> {
+    read_definition(input, None, backend_given)
 }
 
 fn read_definition(
     input: &Value,
     preset: Option<CompileData>,
+    backend_given: &dyn Fn(&str, &str) -> bool,
 ) -> Result<QuantumSystem, SystemError> {
     let mut reader = Reader::default();
     let Some(fields) = reader.object(input, "") else {
@@ -1821,8 +1857,7 @@ fn read_definition(
         .and_then(Value::as_str)
         .unwrap_or(SYSTEM_FORMAT);
     match format {
-        SYSTEM_FORMAT | CALIBRATION_FORMAT => {}
-        "cudaq-pulse.system/3" => reader.unsupported("format", "backend objects"),
+        SYSTEM_FORMAT | CALIBRATION_FORMAT | BACKEND_FORMAT => {}
         _ => reader.invalid("format", "unknown system-file format"),
     }
     if fields
@@ -1872,6 +1907,7 @@ fn read_definition(
                         layout_explicit: layout.is_some(),
                         calibration,
                     }),
+                    backend_given,
                 );
             }
         }
@@ -2027,8 +2063,12 @@ fn read_definition(
             true
         }
     };
-    let (control_system, clock_ghz) =
-        reader.control(fields.get("control_system"), declared, &qudits);
+    let (control_system, clock_ghz) = reader.control(
+        fields.get("control_system"),
+        declared,
+        &qudits,
+        backend_given,
+    );
     if legacy_peer_writer(fields.get("written_by"))
         && control_system
             .as_ref()

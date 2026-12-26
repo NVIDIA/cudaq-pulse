@@ -230,9 +230,9 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.QuantumSystem.couplings" = { status = "pending", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.drive_amplitude_scale" = { status = "pending", milestone = "M4b", options = { "qudit_index" = { status = "pending" } } }
 "cudaq_pulse.QuantumSystem.frequency_frame" = { status = "pending", milestone = "M4b" }
-"cudaq_pulse.QuantumSystem.from_dict" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::from_dict", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", milestone = "M4b", options = { "backends" = { status = "pending" } } }
+"cudaq_pulse.QuantumSystem.from_dict" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::from_dict", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", milestone = "M4b", options = { "backends" = { status = "done" } } }
 "cudaq_pulse.QuantumSystem.gate" = { status = "pending", milestone = "M4b", options = { "name" = { status = "pending" } } }
-"cudaq_pulse.QuantumSystem.load" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::load", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", rust_arg_types = ["std::path::PathBuf"], milestone = "M4b", options = { "backends" = { status = "pending" } } }
+"cudaq_pulse.QuantumSystem.load" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::load", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", rust_arg_types = ["std::path::PathBuf"], milestone = "M4b", options = { "backends" = { status = "done" } } }
 "cudaq_pulse.QuantumSystem.model" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan §1.4, 2026-12-25", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.physical_qudits" = { status = "done", rust = "cudaq_pulse::system::QuantumSystem::qudits", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", rust_kind = "value", milestone = "M4b" }
 "cudaq_pulse.QuantumSystem.qudit" = { status = "pending", milestone = "M4b", options = { "label" = { status = "pending" } } }

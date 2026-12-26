@@ -34,6 +34,7 @@ use std::{
 
 const SYSTEM_FORMAT: &str = "cudaq-pulse.system/1";
 const CALIBRATION_FORMAT: &str = "cudaq-pulse.system/2";
+const BACKEND_FORMAT: &str = "cudaq-pulse.system/3";
 const PROCESS_SYSTEM_ENV: &str = "CUDAQ_PULSE_QUANTUM_SYSTEM";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -361,6 +362,18 @@ impl QuantumSystem {
         reader::read(input)
     }
 
+    /// Read a system with backend bindings resolved against the supplied instances.
+    pub fn from_dict_with_backends<B: crate::backends::Backend>(
+        input: &Value,
+        backends: &[&B],
+    ) -> Result<Self, SystemError> {
+        reader::read_with_backends(input, &|name, id| {
+            backends
+                .iter()
+                .any(|backend| backend.name() == name && backend.backend_id() == Some(id))
+        })
+    }
+
     #[doc = include_str!("python_links/system/QuantumSystem/load.md")]
     pub fn load(path: impl AsRef<Path>) -> Result<Self, SystemError> {
         let data = fs::read(path).map_err(SystemError::Io)?;
@@ -395,6 +408,16 @@ impl QuantumSystem {
             }
         }
         Self::load(path)
+    }
+
+    /// Read a system file with backend bindings resolved against supplied instances.
+    pub fn load_with_backends<B: crate::backends::Backend>(
+        path: impl AsRef<Path>,
+        backends: &[&B],
+    ) -> Result<Self, SystemError> {
+        let data = fs::read(path).map_err(SystemError::Io)?;
+        let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;
+        Self::from_dict_with_backends(&value, backends)
     }
 
     pub fn name(&self) -> &str {
@@ -480,6 +503,41 @@ impl QuantumSystem {
 
     pub fn control_system(&self) -> Option<&Value> {
         self.control_system.as_ref()
+    }
+
+    /// Select the backend this controller names from the supplied instances.
+    pub fn controller_backend<'a, B: crate::backends::Backend>(
+        &self,
+        controller: usize,
+        backends: &[&'a B],
+    ) -> Option<&'a B> {
+        let record = self.control_system.as_ref()?["controllers"].get(controller)?;
+        let backend = &record["backend"];
+        if let Some(name) = backend.as_str() {
+            return backends
+                .iter()
+                .copied()
+                .find(|backend| backend.name() == name);
+        }
+        let (name, id) = (backend["name"].as_str()?, backend["id"].as_str()?);
+        backends
+            .iter()
+            .copied()
+            .find(|backend| backend.name() == name && backend.backend_id() == Some(id))
+    }
+
+    fn system_format(&self) -> &'static str {
+        let has_backend = self
+            .control_system()
+            .and_then(|control| control["controllers"].as_array())
+            .is_some_and(|controllers| controllers.iter().any(|row| row["backend"].is_object()));
+        if has_backend {
+            BACKEND_FORMAT
+        } else if self.definitions.is_empty() {
+            SYSTEM_FORMAT
+        } else {
+            CALIBRATION_FORMAT
+        }
     }
 
     /// The acquisition tail stated by this controller, in cycles.
@@ -608,7 +666,7 @@ impl QuantumSystem {
             return fields;
         }
         let mut fields = json!({
-            "format": if self.definitions.is_empty() { SYSTEM_FORMAT } else { CALIBRATION_FORMAT },
+            "format": self.system_format(),
             "name": self.name,
             "model": self.model.as_value(),
             "attribution": self.attribution,
