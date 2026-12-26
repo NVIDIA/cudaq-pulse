@@ -207,6 +207,37 @@ def runtime_lengths(q, length: float):
 
 
 @pulse.kernel
+def arm_local_lines(q0, q1, q2):
+    r = get_readout_line(q0)
+    measured = readout(r, square(40, 0.05))
+    common = get_drive_line(q1)
+    if measured:
+        set_phase(common.tone, 0.25)
+        drive(common, square(20, 0.25))
+        spare = get_drive_line(q2)
+        drive(spare, square(20, 0.0625))
+    else:
+        shift_frequency(common.tone, 1e6)
+        wait(common, 20)
+    drive(common, square(20, 0.125))
+
+
+@pulse.kernel
+def line_containers(q0, q1):
+    d0 = get_drive_line(q0)
+    d1 = get_drive_line(q1)
+    lines = [d0]
+    lines.append(d1)
+    first = lines.pop(0)
+    drive(first, square(20, 0.25))
+    lines.insert(0, first)
+    shift_phase(lines[0].tone, 0.25)
+    drive(lines[0], square(20, 0.125))
+    del lines[0]
+    drive(lines[0], square(20, 0.375))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -546,6 +577,8 @@ def timed_period(q0, q1):
         "runtime_lengths": oracle(
             runtime_lengths, [target.qudits[0], Parameter("length", 0, "f64")], target
         ),
+        "arm_local_lines": oracle(arm_local_lines, list(target.qudits[:3]), target),
+        "line_containers": oracle(line_containers, list(target.qudits[:2]), target),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

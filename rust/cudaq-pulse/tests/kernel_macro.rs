@@ -433,6 +433,70 @@ fn dynamic_wait_and_waveform_lengths_match_python() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn arm_local_lines(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q0 = k.qudit(0)?;
+    let q1 = k.qudit(1)?;
+    let q2 = k.qudit(2)?;
+    let mut readout = k.readout_line(&q0)?;
+    let probe = k.square(40, 0.05)?;
+    let measured = k.readout(&mut readout, probe)?;
+    let mut drive = k.drive_line(&q1)?;
+    if measured {
+        k.set_phase(drive.tone(), 0.25)?;
+        let pulse = k.square(20, 0.25)?;
+        k.drive(&mut drive, pulse)?;
+        let mut spare = k.drive_line(&q2)?;
+        let pulse = k.square(20, 0.0625)?;
+        k.drive(&mut spare, pulse)?;
+    } else {
+        k.shift_frequency(drive.tone(), 1e6)?;
+        k.wait(&mut drive, 20)?;
+    }
+    let pulse = k.square(20, 0.125)?;
+    k.drive(&mut drive, pulse)
+}
+
+#[pulse::kernel]
+fn line_containers(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q0 = k.qudit(0)?;
+    let q1 = k.qudit(1)?;
+    let d0 = k.drive_line(&q0)?;
+    let d1 = k.drive_line(&q1)?;
+    let mut lines = vec![d0];
+    lines.push(d1);
+    let mut first = lines.remove(0);
+    let pulse = k.square(20, 0.25)?;
+    k.drive(&mut first, pulse)?;
+    lines.insert(0, first);
+    k.shift_phase(lines[0].tone(), 0.25)?;
+    let pulse = k.square(20, 0.125)?;
+    k.drive(&mut lines[0], pulse)?;
+    lines.remove(0);
+    let pulse = k.square(20, 0.375)?;
+    k.drive(&mut lines[0], pulse)
+}
+
+#[test]
+fn branch_local_and_contained_lines_match_python() -> BuildResult<()> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    for (case, observed) in [
+        ("arm_local_lines", words(arm_local_lines)?),
+        ("line_containers", words(line_containers)?),
+    ] {
+        let expected = oracle[case]["packed_words"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| word.as_i64().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(observed, expected, "{case}");
+        packed_opcodes::report(case, &observed);
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;

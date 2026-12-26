@@ -156,14 +156,16 @@ test = "rust/cudaq-pulse/tests/kernel_macro.rs::nested_lines_sync_in_python_orde
 [constructs.line_containers]
 python = "Lines and tones in containers; append, pop, del on lists of lines; an op uses the line as it is now"
 source = "kernels.rst:835-839"
-rust = "Line handles are Copy ids; the builder holds tone state, so any copy is the current line"
-status = "pending"
+rust = "Move line handles between Rust containers. The builder holds the current line and tone state."
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::branch_local_and_contained_lines_match_python"
 
 [constructs.arm_local_lines]
 python = "Lines first fetched in an arm are the arm's own"
 source = "kernel/_arm_lines.py"
-rust = "Closure scope of the arm"
-status = "pending"
+rust = "Acquire arm-only lines inside the arm. Acquire shared lines before the branch to carry their state through both arms."
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::branch_local_and_contained_lines_match_python"
 
 [constructs.inline_helpers]
 python = "Helpers, methods, functools.partial and decorators are inlined; kernel calls kernel"

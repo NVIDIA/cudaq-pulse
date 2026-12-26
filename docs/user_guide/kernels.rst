@@ -993,6 +993,9 @@ Besides the control flow above, a kernel body may use:
    Use ``kernel.sync(&mut pulse::lines![[&mut d0, &mut d1], (&mut d2,)])?``
    to synchronize a nested group of line references in order.
 
+   Fetch a line inside an arm when only that arm uses it. Fetch a shared
+   line before the branch so both arms can update its timing and tone state.
+
 A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and
