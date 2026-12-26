@@ -208,7 +208,7 @@ pub struct Target {
     data: Arc<TargetData>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct TargetData {
     document: Value,
     carrier_count: usize,
@@ -578,6 +578,19 @@ impl Target {
     /// Pulse MLIR text of each named calibration definition.
     pub fn calibration_definitions(&self) -> &BTreeMap<String, String> {
         &self.data.calibration_definitions
+    }
+
+    pub(crate) fn replace_calibration_definitions(
+        &mut self,
+        definitions: BTreeMap<String, String>,
+    ) {
+        let data = Arc::make_mut(&mut self.data);
+        let document = definitions
+            .iter()
+            .map(|(name, source)| (name.clone(), Value::String(source.clone())))
+            .collect();
+        data.document["calibration_definitions"] = Value::Object(document);
+        data.calibration_definitions = definitions;
     }
 
     /// Get the resolved gate pulse for a physical carrier and transition.

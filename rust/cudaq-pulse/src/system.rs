@@ -428,22 +428,21 @@ impl QuantumSystem {
         }
     }
 
-    /// Replace the definitions on an inline system after checking each callee.
+    /// Replace the definitions after checking each callee.
+    ///
+    /// Use the compile target to serialize replacements on a registered system.
     #[doc = include_str!("python_links/system/QuantumSystem/replace_mlir_definitions.md")]
     pub fn replace_mlir_definitions(
         &mut self,
         definitions: BTreeMap<String, String>,
     ) -> Result<(), SystemError> {
-        if matches!(self.compile_data, CompileData::Registered { .. }) {
-            return Err(SystemError::Definition(vec![Problem {
-                path: "calibrations".into(),
-                kind: ProblemKind::Unsupported,
-                message: "a registered system with overrides requires a Python target".into(),
-                fix: Some(reader::BUILD_IN_PYTHON.into()),
-            }]));
-        }
         reader::check_definitions(&definitions, self.clock_ghz)?;
-        self.definitions = definitions;
+        match &mut self.compile_data {
+            CompileData::Inline(_) => self.definitions = definitions,
+            CompileData::Registered { target, .. } => {
+                target.replace_calibration_definitions(definitions);
+            }
+        }
         Ok(())
     }
 
@@ -681,6 +680,33 @@ mod tests {
             "/../../tests/parity/systems/calibration.json",
         )))
         .unwrap()
+    }
+
+    #[test]
+    fn registered_system_replacement_updates_its_compile_target_atomically() {
+        let mut system = QuantumSystem::from_dict(&json!({"name": "transmon_surface17"})).unwrap();
+        let original = system.target().unwrap();
+        let source = QuantumSystem::from_dict(&calibration_input()).unwrap();
+        let definitions = source.mlir_definitions().clone();
+        system
+            .replace_mlir_definitions(definitions.clone())
+            .unwrap();
+        let updated = system.target().unwrap();
+        let persisted = crate::Target::from_json(updated.canonical_json()).unwrap();
+        assert_eq!(system.mlir_definitions(), &definitions);
+        assert_eq!(persisted.calibration_definitions(), &definitions);
+        assert_eq!(
+            updated.qudit_frequencies_hz(),
+            original.qudit_frequencies_hz()
+        );
+        assert!(!original.calibration_definitions().contains_key("gate"));
+
+        let invalid = BTreeMap::from([("gate".to_owned(), "module {}".to_owned())]);
+        assert!(system.replace_mlir_definitions(invalid).is_err());
+        assert_eq!(
+            system.target().unwrap().canonical_json(),
+            persisted.canonical_json()
+        );
     }
 
     #[test]
