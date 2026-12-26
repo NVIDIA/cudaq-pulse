@@ -8,6 +8,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
+use cudaq_pulse_sys::packed_schema as packed;
+
 use crate::module::TargetControllerLimits;
 use crate::simulation::SystemReadoutCrosstalk;
 use crate::{
@@ -552,6 +554,32 @@ fn optimize_and_schedule(
     Ok(())
 }
 
+fn binding_needs_pulse_rewrites(kernel: &Kernel<'_>) -> bool {
+    if !kernel.broadcast_drive_lines.is_empty() {
+        return true;
+    }
+    let mut saw_drive = false;
+    for &(start, _) in &kernel.sources {
+        match kernel.words[start] & packed::OPCODE_MASK {
+            packed::OP_DRIVE if !saw_drive => saw_drive = true,
+            packed::OP_ALLOC_DRIVE
+            | packed::OP_ALLOC_READOUT
+            | packed::OP_WF_SQUARE
+            | packed::OP_WF_GAUSSIAN
+            | packed::OP_READOUT
+            | packed::OP_SYNC
+            | packed::OP_WAIT
+            | packed::OP_VARIABLE_WAIT
+            | packed::OP_PARAM
+            | packed::OP_NUM_CONST
+            | packed::OP_NUM_BINARY
+            | packed::OP_NUM_CAST => {}
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// Decode a recorded Rust kernel and configure the shared compiler.
 #[doc = include_str!("python_links/compiler/compile.md")]
 pub fn compile(
@@ -613,8 +641,19 @@ pub fn compile(
         policy: options.schedule.as_str(),
         ..ScheduleOptions::for_target(kernel.target)
     };
-    let passes = options
-        .passes
+    let specialize = !parameters.is_empty() || kernel.slot_count > 0;
+    // Specialization already folds and erases unused operations. A straight
+    // line program with no phase changes and at most one drive cannot match
+    // the remaining default Pulse rewrites after that canonicalization.
+    let selected_passes = if specialize
+        && options.passes == DEFAULT_PASSES
+        && !binding_needs_pulse_rewrites(kernel)
+    {
+        &[Pass::Verify]
+    } else {
+        options.passes
+    };
+    let passes = selected_passes
         .iter()
         .map(|pass| pass.as_str())
         .collect::<Vec<_>>();
@@ -628,7 +667,7 @@ pub fn compile(
         .check_program_limits
         .then(|| TargetControllerLimits::for_target(kernel.target))
         .flatten();
-    if parameters.is_empty() && runtime_qudits.is_none() {
+    if !specialize {
         optimize_and_schedule(
             &module,
             &passes,

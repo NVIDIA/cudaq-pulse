@@ -9,6 +9,11 @@
     "repetitions": 200,
     "sizes": {
       "op_count": 8
+    },
+    "controller_sha256": {
+      "0": "e46b825fe319bf284664a2e9cd1a211f687ba20571013fb677780ca07b27c1b1",
+      "1": "07c41952ceee77ab147cd0ce51fc5db3f44e06ec1e1401b8c83b1ba9fced8072",
+      "199": "2b04c8f45b9c433626cf24b2928101b8b603b8beb525ddcf2d67f347df1b2587"
     }
   },
   "specialize_wait": {
