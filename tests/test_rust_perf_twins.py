@@ -33,6 +33,99 @@ def test_a_new_python_case_without_a_rust_twin_entry_fails(monkeypatch, capsys):
     assert "missing Rust twin entry for injected_python_gate_case" in capsys.readouterr().err
 
 
+def _callgrind_artifact(path, commit, count):
+    case = "compile_bell"
+    module = "instructions::compilation::compile"
+    profile = path / "callgrind/cudaq-pulse-bench/instructions/compilation/compile.compile_bell"
+    profile.mkdir(parents=True, exist_ok=True)
+    (path / "environment.txt").write_text(
+        f"{commit}\nrustc 1.101.0\nhost: x86_64-unknown-linux-gnu\n"
+        "valgrind-3.22.0\nModel name:  AMD EPYC\n"
+    )
+    (path / "shapes.log").write_text("test result: ok. 1 passed; 0 failed; 0 ignored\n")
+    (path / "instructions.log").write_text(f"{module} {case}:Bell\n  Instructions: {count}|N/A\n")
+    raw = profile / "callgrind.compile.compile_bell.out"
+    raw.write_text(
+        f"creator: callgrind-3.22.0\ncmd: runner --iai-run {module}\n"
+        f"events: Ir Dr\nsummary: {count}\ntotals: {count}\n"
+    )
+    (profile / "summary.json").write_text(
+        json.dumps(
+            {
+                "id": case,
+                "module_path": module,
+                "function_name": "compile",
+                "kind": "LibraryBenchmark",
+                "baselines": [None, None],
+                "profiles": [
+                    {
+                        "tool": "Callgrind",
+                        "out_paths": [f"/hosted/{raw.name}"],
+                        "summaries": {
+                            "total": {
+                                "summary": {
+                                    "Callgrind": {"Ir": {"metrics": {"Left": {"Int": count}}}}
+                                }
+                            }
+                        },
+                    }
+                ],
+            }
+        )
+    )
+    return raw
+
+
+def test_rust_artifact_comparison_checks_provenance_counts_and_threshold(
+    tmp_path, monkeypatch, capsys
+):
+    baseline, candidate = tmp_path / "base", tmp_path / "head"
+    base_commit, head_commit = "a" * 40, "b" * 40
+    _callgrind_artifact(baseline, base_commit, 100_000)
+    _callgrind_artifact(candidate, head_commit, 100_400)
+    ledger = tmp_path / "twins.toml"
+    ledger.write_text('[twins.compile_bell]\nstatus = "measured"\nrust_case = "compile_bell"\n')
+    main = run_path(str(CHECKER))["main"]
+    monkeypatch.setitem(main.__globals__, "LEDGER", ledger)
+    compare = [
+        "--compare",
+        str(baseline),
+        str(candidate),
+        "--base-commit",
+        base_commit,
+        "--head-commit",
+        head_commit,
+    ]
+    limit = ["--max-regression-percent", "0.4"]
+
+    assert main([*compare, *limit, "--strict"]) == 0
+    assert "(+400, +0.4000%)" in capsys.readouterr().out
+    raw = _callgrind_artifact(candidate, head_commit, 100_401)
+    assert main([*compare, *limit, "--strict"]) == 1
+    assert "(+401, +0.4010%) regression" in capsys.readouterr().out
+    assert main([*compare, "--strict"]) == 0
+
+    raw.write_text(raw.read_text().replace("totals: 100401", "totals: 100402"))
+    assert main([*compare, "--strict"]) == 1
+    assert "inconsistent instruction totals" in capsys.readouterr().err
+    assert main(compare) == 0
+    assert "inconsistent instruction totals" in capsys.readouterr().err
+
+    _callgrind_artifact(candidate, "c" * 40, 100_401)
+    assert main([*compare, "--strict"]) == 1
+    assert "does not identify commit" in capsys.readouterr().err
+
+    raw = _callgrind_artifact(candidate, head_commit, 100_400)
+    raw.write_text(raw.read_text().replace("instructions::compilation::compile", "other::compile"))
+    assert main([*compare, "--strict"]) == 1
+    assert "came from a different benchmark" in capsys.readouterr().err
+
+    raw = _callgrind_artifact(candidate, head_commit, 100_400)
+    raw.with_name("summary.json").unlink()
+    assert main([*compare, "--strict"]) == 1
+    assert "missing or inconsistent measurements for compile_bell" in capsys.readouterr().err
+
+
 def test_the_rust_lowering_fixtures_match_the_python_performance_gate():
     from cudaq_pulse._target import canonical_bytes, export
 

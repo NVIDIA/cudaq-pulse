@@ -68,4 +68,16 @@ measurements. The standalone Rust Callgrind workflow runs on hosted Linux
 x86-64 using the Python gate's pinned image and uploads the shape check,
 instruction counts, and Callgrind reports. The ledger records the source of every hosted instruction measurement.
 Run the integrated workflow to collect an observation for the staging commit.
-CI artifacts supply the Rust gate's baseline when the gate is enabled.
+Compare extracted CI artifacts from the repository root. Use the full head
+commit shown by GitHub Actions for each run.
+
+```sh
+python tools/perf-gate-rust.py --compare "$baseline_dir" "$candidate_dir" \
+  --base-commit "$baseline_sha" --head-commit "$candidate_sha" --strict
+```
+
+The comparison verifies the instruction counts against the textual report,
+Iai JSON, and raw Callgrind profiles. Strict mode requires complete and valid
+measurements for the measured twins. Use `--max-regression-percent` to apply
+an explicit candidate-over-baseline regression limit. Each row includes the
+instruction totals, the exact change, and its percentage.
