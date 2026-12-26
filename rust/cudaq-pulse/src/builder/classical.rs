@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+use std::borrow::Cow;
+
 use super::{
     BuildError, BuildResult, Condition, ConditionKind, Expr, KernelBuilder, Measurement,
     NumericType, Value, bits, regions::text_words, word,
@@ -272,6 +274,8 @@ pub enum Comparison {
 impl KernelBuilder<'_> {
     #[track_caller]
     pub fn declare_classical(&mut self, function: &ClassicalFunction) -> BuildResult<()> {
+        let function = self.resolve_classical_function(function)?;
+        let function = function.as_ref();
         let (_, payload) = self.classical_declaration(function)?;
         self.record_classical_function(function, payload)
     }
@@ -282,6 +286,8 @@ impl KernelBuilder<'_> {
         function: &ClassicalFunction,
         arguments: &[ClassicalArgument<'_>],
     ) -> BuildResult<ClassicalCall> {
+        let function = self.resolve_classical_function(function)?;
+        let function = function.as_ref();
         let (index, declaration) = self.classical_declaration(function)?;
         if arguments.len() != function.args.len() {
             return Err(BuildError::InvalidInput(
@@ -445,6 +451,29 @@ impl KernelBuilder<'_> {
             0,
         )?;
         Ok(ClassicalBit(self.value(result)))
+    }
+
+    fn resolve_classical_function<'a>(
+        &self,
+        function: &'a ClassicalFunction,
+    ) -> BuildResult<Cow<'a, ClassicalFunction>> {
+        let key = self
+            .target
+            .and_then(|target| target.processor_dispatch_key(function.link, &function.name));
+        let Some(key) = key else {
+            return Ok(Cow::Borrowed(function));
+        };
+        if let Some(current) = function.fixed_dispatch_key {
+            if current != key {
+                return Err(BuildError::InvalidInput(
+                    "the classical dispatch key conflicts with its processor",
+                ));
+            }
+            return Ok(Cow::Borrowed(function));
+        }
+        let mut resolved = function.clone();
+        resolved.fixed_dispatch_key = Some(key);
+        Ok(Cow::Owned(resolved))
     }
 
     fn classical_declaration(

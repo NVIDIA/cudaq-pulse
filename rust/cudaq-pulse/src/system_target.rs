@@ -165,15 +165,46 @@ fn grid_of(ratio: [u64; 2], steps: u64, sample_step: u64) -> Option<u64> {
     (common <= 1 << 40).then_some(common)
 }
 
-fn links(control: &Value, order: &[String]) -> Vec<Value> {
-    let Some(links) = control["links"].as_object() else {
-        return Vec::new();
-    };
-    order
-        .iter()
-        .enumerate()
-        .map(|(id, name)| {
-            let link = &links[name];
+fn links(control: &Value, order: &[String], controllers: &[Value]) -> Vec<Value> {
+    let mut dispatch = BTreeMap::<u64, Map<String, Value>>::new();
+    for controller in controllers {
+        let Some(processors) = controller["limits"]["processors"].as_array() else {
+            continue;
+        };
+        for (index, processor) in processors.iter().enumerate() {
+            let keys = processor["dispatch_keys"]
+                .as_object()
+                .expect("validated processor keys");
+            if keys.is_empty() {
+                continue;
+            }
+            let label = controller["name"].as_str().expect("controller label");
+            let source = format!("{label}.processors[{index}]");
+            for link in processor["links"]
+                .as_array()
+                .expect("validated processor links")
+            {
+                let id = link.as_u64().unwrap_or_else(|| {
+                    let name = link.as_str().expect("validated link name");
+                    order
+                        .iter()
+                        .position(|known| known == name)
+                        .expect("known link name") as u64
+                });
+                dispatch.entry(id).or_default().extend(
+                    keys.iter()
+                        .map(|(name, key)| (name.clone(), json!({"key": key, "source": source}))),
+                );
+            }
+        }
+    }
+    let ids: BTreeSet<_> = (0..order.len() as u64)
+        .chain(dispatch.keys().copied())
+        .collect();
+    ids.into_iter()
+        .map(|id| {
+            let name = usize::try_from(id).ok().and_then(|index| order.get(index));
+            let link = name.map_or(&Value::Null, |name| &control["links"][name]);
             let mut row = json!({
                 "id": id,
                 "name": name,
@@ -184,7 +215,7 @@ fn links(control: &Value, order: &[String]) -> Vec<Value> {
                 "slots": link["slots"].as_i64().unwrap_or(64),
                 "slot_bytes": link["slot_bytes"].as_i64().unwrap_or(1024),
                 "per_controller": link["per_controller"].as_bool().unwrap_or(false),
-                "dispatch_keys": {},
+                "dispatch_keys": dispatch.remove(&id).unwrap_or_default(),
             });
             let integer_costs: Map<String, Value> = ["fixed_ns", "bytes_per_ns", "feedback_ns"]
                 .into_iter()
@@ -440,7 +471,7 @@ fn control(system: &QuantumSystem) -> Result<(Value, u64, [u64; 2]), SystemError
             }
         }
     }
-    let links = links(input, &system.link_order);
+    let links = links(input, &system.link_order, &rows);
     let native_links: Vec<_> = links
         .iter()
         .map(|link| {

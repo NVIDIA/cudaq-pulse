@@ -247,6 +247,14 @@ impl Target {
             .expect("validated target coupling lines")
     }
 
+    pub(crate) fn processor_dispatch_key(&self, link: u32, function: &str) -> Option<u32> {
+        let row = self.export_control_system()["links"]
+            .as_array()?
+            .iter()
+            .find(|row| row["id"].as_u64() == Some(u64::from(link)))?;
+        u32::try_from(row["dispatch_keys"][function]["key"].as_u64()?).ok()
+    }
+
     pub(crate) fn line_availability(&self, carriers: &[i64]) -> Vec<(bool, bool)> {
         let owners = self.export_control_system()["line_owners"]
             .as_array()

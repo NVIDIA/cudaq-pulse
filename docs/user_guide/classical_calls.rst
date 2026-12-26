@@ -953,6 +953,12 @@ from the ``Processor`` of a controller that runs the functions on its
 .. rust-code:: waived
    :reason: This report uses Python’s controller-usage analysis.
 
+.. lang-only:: rust
+
+   Inline system files carry processor declarations and their link
+   assignments. The Rust builder uses a declared dispatch key when it
+   records a classical call on that link.
+
 .. :spellcheck-enable:
 
 The report is a table: for the chain's adaptive T1 update, 96 operations,

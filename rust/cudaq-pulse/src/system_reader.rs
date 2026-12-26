@@ -1374,6 +1374,7 @@ impl Reader {
             return (None, clock);
         };
         self.keys(fields, "control_system", CONTROL);
+        let mut normalized = input.clone();
         let controllers = fields
             .get("controllers")
             .map_or(&[][..], |v| self.list(v, "control_system.controllers"));
@@ -1432,6 +1433,25 @@ impl Reader {
                 for field in ["drive_lines", "readout_lines"] {
                     if let Some(value) = controller.get(field) {
                         self.check_line_records(value, &format!("{base}.{field}"), qudits);
+                    }
+                }
+                if controller
+                    .get("space_updates")
+                    .is_some_and(|value| !value.is_boolean())
+                {
+                    self.invalid(&format!("{base}.space_updates"), "must be a boolean");
+                }
+                if let Some(value) = controller.get("update_buses") {
+                    match crate::controller::file::update_buses(value) {
+                        Ok(buses) => normalized["controllers"][0]["update_buses"] = buses,
+                        Err((field, message)) => self.invalid(&format!("{base}.{field}"), message),
+                    }
+                }
+                if let Some(value) = controller.get("processors") {
+                    let links = fields.get("links").and_then(Value::as_object);
+                    match crate::controller::file::processors(value, links) {
+                        Ok(processors) => normalized["controllers"][0]["processors"] = processors,
+                        Err((field, message)) => self.invalid(&format!("{base}.{field}"), message),
                     }
                 }
                 let own = controller
@@ -1521,7 +1541,7 @@ impl Reader {
                 }
             }
         }
-        (Some(input.clone()), clock)
+        (Some(normalized), clock)
     }
 
     fn layout(&mut self, input: Option<&Value>, qudits: &BTreeMap<i64, PhysicalQudit>) -> Vec<i64> {

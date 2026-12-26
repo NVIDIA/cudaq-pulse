@@ -544,5 +544,60 @@
     "input": {"name": "transmon_surface17", "calibration": "transmon_surface17", "measurement_run": "invalid"},
     "paths": ["measurement_run"],
     "kind": "invalid"
+  },
+  {
+    "name": "controller_invalid_processor_operation",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "processors": [{"cycles_per_op": {"bogus": 2}}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].processors"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_invalid_processor_key",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "processors": [{"extra": 0}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].processors[0]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_processor_link_twice",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "processors": [{}, {"links": [0]}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].processors[1].links[0]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_bus_line_twice",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "update_buses": [{"drive_lines": [0]}, {"drive_lines": [0]}]}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].update_buses[1]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_invalid_space_updates",
+    "input": {
+      "name": "controller_resources",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}, {"index": 1, "frequency_hz": 6000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0, 1], "readout_lines": [0, 1], "space_updates": 1}], "links": {"controller": {"fixed_ns": 4.0}, "decoding": {}}}
+    },
+    "paths": ["control_system.controllers[0].space_updates"],
+    "kind": "invalid"
   }
 ]

@@ -124,6 +124,53 @@ fn registered_calibration_references_match_python() {
 }
 
 #[test]
+fn controller_resources_match_python() {
+    let fixture = Path::new(SYSTEMS).join("controller-resources.json");
+    let system = QuantumSystem::load(fixture).unwrap();
+    let data = system.control_system().unwrap();
+    let controller = &data["controllers"][0];
+    assert_eq!(controller["space_updates"], true);
+    assert_eq!(
+        controller["update_buses"][0]["readout_lines"],
+        serde_json::json!([])
+    );
+    assert_eq!(controller["update_buses"][1]["cycles_per_update"], 1);
+    assert_eq!(
+        controller["processors"][0]["cycles_per_op"],
+        serde_json::json!({"div": 8, "log": 12, "loop": 2})
+    );
+    assert_eq!(
+        controller["processors"][0]["unsupported"],
+        serde_json::json!(["popcount"])
+    );
+    assert_eq!(controller["processors"][1]["max_concurrent_calls"], 1);
+    let target = system.target().unwrap();
+    let mut update = cudaq_pulse::ClassicalFunction::new("update", 10.0);
+    update.results = vec![cudaq_pulse::ClassicalType::I64];
+    let kernel = Kernel::new("fixed_route", &target, |builder| {
+        let mut call = builder.submit_classical(&update, &[])?;
+        builder.wait_classical(&mut call, None)?;
+        Ok(())
+    })
+    .unwrap();
+    let scheduled = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let bytes = scheduled
+        .export_v2(&ExportOptions::new("resources", &target))
+        .unwrap();
+    let export: Value = serde_json::from_slice(&bytes).unwrap();
+    let route = &export["manifest"]["functions"][0];
+    assert_eq!(route["name"], "update");
+    assert_eq!(route["dispatch_key"], 7);
+    assert_eq!(
+        route["dispatch_key_fixed_by"],
+        "controllers[0].processors[0]"
+    );
+}
+
+#[test]
 fn controller_file_metadata_matches_python() {
     let fixtures = Path::new(SYSTEMS);
     let file = fixtures.join("controller-metadata.json");

@@ -1628,6 +1628,11 @@ like the lines, the buses are wiring, given when a description is loaded
 (``pulse.controller(name, ..., update_buses=[...])``), and the export lists
 them among the limits only when there are any.
 
+.. lang-only:: rust
+
+   The inline system reader validates update-bus declarations and writes
+   them into the controller limits of the compile target.
+
 By default the scheduler does not place updates for the bus, and timing
 never changes: space them with waits or syncs. A controller that asks for
 it, ``Controller(update_buses=[...], space_updates=True)``, has compiling

@@ -3,6 +3,8 @@
 
 //! Controller configuration and resource reports.
 
+pub(crate) mod file;
+
 use std::fmt;
 
 use serde::{Deserialize, Serialize};

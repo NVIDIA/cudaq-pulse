@@ -55,6 +55,10 @@
     "controller-metadata": [
       5000000000.0
     ],
+    "controller-resources": [
+      5000000000.0,
+      6000000000.0
+    ],
     "generic": [
       5000000000.0,
       4700000000.0

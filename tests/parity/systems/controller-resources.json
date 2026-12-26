@@ -1,0 +1,92 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "controller_resources",
+  "model": {
+    "kind": "generic"
+  },
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 5000000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0
+    },
+    {
+      "index": 1,
+      "frequency_hz": 6000000000.0,
+      "t1_us": 0,
+      "t2_star_us": 0
+    }
+  ],
+  "control_system": {
+    "controllers": [
+      {
+        "clock_ghz": 1.0,
+        "drive_lines": [
+          0,
+          1
+        ],
+        "readout_lines": [
+          0,
+          1
+        ],
+        "update_buses": [
+          {
+            "drive_lines": [
+              0,
+              1
+            ],
+            "cycles_per_update": 8
+          },
+          {
+            "readout_lines": [
+              0,
+              1
+            ]
+          }
+        ],
+        "space_updates": true,
+        "processors": [
+          {
+            "clock_ghz": 0.25,
+            "cycles_per_op": {
+              "div": 8,
+              "add": 1,
+              "log": 12,
+              "loop": 2
+            },
+            "unsupported": [
+              "popcount",
+              "popcount"
+            ],
+            "max_ops_per_function": 256,
+            "fixed_cost_only": true,
+            "dispatch_keys": {
+              "update": 7
+            }
+          },
+          {
+            "links": [
+              1
+            ],
+            "max_calls_per_shot": 40
+          },
+          {
+            "links": [
+              17
+            ],
+            "dispatch_keys": {
+              "late": 6
+            }
+          }
+        ]
+      }
+    ],
+    "links": {
+      "controller": {
+        "fixed_ns": 4.0
+      },
+      "decoding": {}
+    }
+  }
+}
