@@ -3736,7 +3736,7 @@ def test_a_description_file_with_three_mistakes_reads_as_three_located_problems(
         f"  {where}:21: min_idle_cycles: cannot be negative, got -4\n"
         f"  {where}:39: supports[11]: has an unknown capability 'loops' (did you mean "
         "'loop'?); the capabilities are play, readout, wait, sync, call, answer, branch, "
-        "runtime_frequency, runtime_phase, forward_outcome, loop"
+        "runtime_frequency, runtime_phase, forward_outcome, loop, loop_exit"
     )
 
 
