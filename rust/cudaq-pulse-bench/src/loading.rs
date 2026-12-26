@@ -62,6 +62,14 @@ impl PreparedLoad {
     pub const REPETITIONS: usize = 3;
 
     pub fn prepare(case: LoadCase) -> Self {
+        let prepared = Self::new(case);
+        for _ in 0..super::WARMUP {
+            black_box(prepared.load());
+        }
+        prepared
+    }
+
+    fn new(case: LoadCase) -> Self {
         const CARRIED_VALUES: &[(&str, LoadValue<'_>)] = &[
             ("x_length", LoadValue::Integer(40)),
             ("x_amplitude", LoadValue::Float(0.25)),
@@ -101,16 +109,12 @@ impl PreparedLoad {
             values,
             ..LoadOptions::new(case.entry(), target.clock_ghz(), carriers.len() as i64)
         };
-        let prepared = Self {
+        Self {
             target,
             options,
             source,
             carriers,
-        };
-        for _ in 0..super::WARMUP {
-            black_box(prepared.load());
         }
-        prepared
     }
 
     fn load(&self) -> Scheduled {
@@ -132,6 +136,43 @@ fn mlir_body(source: &str) -> &[u8] {
         .1
         .trim_end()
         .as_bytes()
+}
+
+/// Change a loaded amplitude after the scheduler has placed the calls.
+pub struct PreparedAmplitudeRebind {
+    program: Scheduled,
+    #[cfg(test)]
+    target: Target,
+}
+
+impl PreparedAmplitudeRebind {
+    pub const REPETITIONS: usize = 200;
+
+    pub fn prepare() -> Self {
+        let loader = PreparedLoad::new(LoadCase::CallsAsap);
+        let prepared = Self {
+            program: loader.load(),
+            #[cfg(test)]
+            target: loader.target,
+        };
+        for repetition in Self::REPETITIONS..Self::REPETITIONS + super::WARMUP {
+            black_box(prepared.rebind(repetition));
+        }
+        prepared
+    }
+
+    fn rebind(&self, repetition: usize) -> Scheduled {
+        let amplitude = black_box(0.001 * (repetition + 1) as f64);
+        self.program
+            .rebind(&[("x_amplitude", LoadValue::Float(amplitude))])
+            .expect("rebind a calibration's amplitude")
+    }
+
+    pub fn run(&self) {
+        for repetition in 0..Self::REPETITIONS {
+            black_box(self.rebind(repetition));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +231,33 @@ mod tests {
                 row[field].as_str().unwrap(),
                 format!("{:x}", Sha256::digest(bytes)),
                 "{name}",
+            );
+        }
+    }
+
+    #[test]
+    fn amplitude_rebind_matches_the_python_program_without_retiming() {
+        let reference: Value =
+            serde_json::from_str(include_str!("../fixtures/rebind_amplitude.json")).unwrap();
+        let prepared = PreparedAmplitudeRebind::prepare();
+        assert_eq!(
+            reference["repetitions"],
+            PreparedAmplitudeRebind::REPETITIONS
+        );
+        for row in reference["runs"].as_array().unwrap() {
+            let repetition = row["repetition"].as_u64().unwrap() as usize;
+            let program = prepared.rebind(repetition);
+            assert_eq!(row["op_count"], program.metrics().op_count);
+            assert_eq!(
+                program.events(100).unwrap(),
+                prepared.program.events(100).unwrap()
+            );
+            let bytes = program
+                .export_v2(&ExportOptions::new("perf-gate", &prepared.target))
+                .unwrap();
+            assert_eq!(
+                row["export_sha256"].as_str().unwrap(),
+                format!("{:x}", Sha256::digest(bytes))
             );
         }
     }

@@ -26,6 +26,8 @@
 #include "cudaq-pulse/Dialect/Pulse/PulseAttrs.h"
 #include "cudaq-pulse/Dialect/Simulation/Simulation.h"
 #include "cudaq-pulse/Transforms/Passes.h"
+#include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/Builders.h"
@@ -40,6 +42,9 @@
 #include <set>
 #include <string>
 #include <vector>
+
+#define GET_TYPEDEF_CLASSES
+#include "cudaq-pulse/Dialect/Pulse/PulseTypes.h.inc"
 
 using namespace cudaq_pulse;
 
@@ -916,6 +921,52 @@ cqp_status cqp_module_specialize(cqp_module module, cqp_span_f64 floats,
   });
 }
 
+static RuntimeQuditPlacement
+quditPlacement(const cqp_qudit_placement *placement) {
+  const auto &input = require(placement, "placement");
+  if (input.size < sizeof(input))
+    throw capi::AbiError(
+        "cqp_qudit_placement is smaller than the ABI requires");
+  const auto carriers =
+      inputSpan(input.carriers.data, input.carriers.size, "carriers");
+  const auto drive =
+      inputSpan(input.drive_frequencies_hz.data,
+                input.drive_frequencies_hz.size, "drive frequencies");
+  const auto readout =
+      inputSpan(input.readout_frequencies_hz.data,
+                input.readout_frequencies_hz.size, "readout frequencies");
+  return {{carriers.data(), carriers.size()},
+          {drive.data(), drive.size()},
+          {readout.data(), readout.size()}};
+}
+
+cqp_status cqp_module_place_qudits(cqp_module module,
+                                   const cqp_qudit_placement *placement,
+                                   cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    auto slots = quditPlacement(placement);
+    std::lock_guard guard(handle.mutex);
+    auto placed =
+        mlir::OwningOpRef<mlir::ModuleOp>(handle.decoded.module->clone());
+    bindRuntimeQudits(*placed, slots);
+    auto main = placed->lookupSymbol<mlir::func::FuncOp>("main");
+    llvm::BitVector qudits(main.getNumArguments());
+    for (auto [index, arg] : llvm::enumerate(main.getArguments())) {
+      if (!mlir::isa<pulse::QuditType>(arg.getType()))
+        continue;
+      if (!arg.use_empty())
+        throw std::invalid_argument("place: a qudit argument has no carrier");
+      qudits.set(index);
+    }
+    if (mlir::failed(main.eraseArguments(qudits)))
+      throw std::runtime_error("place: could not remove bound qudit arguments");
+    result = derivedModule(handle, std::move(placed));
+  });
+}
+
 cqp_status cqp_module_specialize_placed(cqp_module module, cqp_span_f64 floats,
                                         cqp_span_i64 integers,
                                         const cqp_qudit_placement *placement,
@@ -924,24 +975,10 @@ cqp_status cqp_module_specialize_placed(cqp_module module, cqp_span_f64 floats,
     auto &result = require(out, "out");
     result = nullptr;
     auto &handle = require(module, "module");
-    const auto &input = require(placement, "placement");
-    if (input.size < sizeof(input))
-      throw capi::AbiError(
-          "cqp_qudit_placement is smaller than the ABI requires");
     const auto real = inputSpan(floats.data, floats.size, "floating values");
     const auto integer =
         inputSpan(integers.data, integers.size, "integer values");
-    const auto carriers =
-        inputSpan(input.carriers.data, input.carriers.size, "carriers");
-    const auto drive =
-        inputSpan(input.drive_frequencies_hz.data,
-                  input.drive_frequencies_hz.size, "drive frequencies");
-    const auto readout =
-        inputSpan(input.readout_frequencies_hz.data,
-                  input.readout_frequencies_hz.size, "readout frequencies");
-    const RuntimeQuditPlacement slots{{carriers.data(), carriers.size()},
-                                      {drive.data(), drive.size()},
-                                      {readout.data(), readout.size()}};
+    const auto slots = quditPlacement(placement);
     std::lock_guard guard(handle.mutex);
     result = derivedModule(
         handle, specializeModuleArguments(*handle.decoded.module,

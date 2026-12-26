@@ -1,0 +1,55 @@
+{
+  "repetitions": 200,
+  "runs": [
+    {
+      "repetition": 0,
+      "op_count": 44,
+      "python_parameters": {
+        "x_amplitude": {
+          "value": 0.001,
+          "reaches": [
+            "amplitude"
+          ]
+        },
+        "cx_amplitude": {
+          "value": 0.2,
+          "reaches": [
+            "amplitude"
+          ]
+        },
+        "readout_amplitude": {
+          "value": 0.1,
+          "reaches": [
+            "amplitude"
+          ]
+        }
+      },
+      "export_sha256": "5a12546ede2f7ca075e751c74dd8b7dc8459bcc65ad494ca01e2e3ac7a97356a"
+    },
+    {
+      "repetition": 199,
+      "op_count": 44,
+      "python_parameters": {
+        "x_amplitude": {
+          "value": 0.2,
+          "reaches": [
+            "amplitude"
+          ]
+        },
+        "cx_amplitude": {
+          "value": 0.2,
+          "reaches": [
+            "amplitude"
+          ]
+        },
+        "readout_amplitude": {
+          "value": 0.1,
+          "reaches": [
+            "amplitude"
+          ]
+        }
+      },
+      "export_sha256": "38fca3c0827348ff2f6fd2680ebac788ba936002c7ed4512709a32d39068257e"
+    }
+  ]
+}

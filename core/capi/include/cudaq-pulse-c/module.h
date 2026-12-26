@@ -91,6 +91,11 @@ typedef struct {
   cqp_span_f64 readout_frequencies_hz;
 } cqp_qudit_placement;
 
+/* Place a copy's runtime qudits while retaining its numeric arguments. */
+CQP_API cqp_status cqp_module_place_qudits(cqp_module module,
+                                           const cqp_qudit_placement *placement,
+                                           cqp_module *out);
+
 /* Bind runtime qudits and numeric arguments on a copy before scheduling.
  * The input module and all spans are borrowed for the call. */
 CQP_API cqp_status cqp_module_specialize_placed(

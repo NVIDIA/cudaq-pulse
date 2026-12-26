@@ -62,7 +62,7 @@ pub fn load(
     };
     let parsed = Module::read(bytes, &read)
         .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
-    let (mut program, retained) = load_entry(&parsed, target, carriers, options, policy)?;
+    let (mut program, bindings) = load_entry(&parsed, target, carriers, options, policy)?;
     if !options.values.is_empty() || !target.calibration_definitions().is_empty() {
         let config = LoadConfig {
             entry: options.entry.to_owned(),
@@ -96,7 +96,7 @@ pub fn load(
                 .map(|(name, value)| (name.to_string(), OwnedValue::from(*value)))
                 .collect(),
             definitions: BTreeMap::new(),
-            retained,
+            bindings,
         }));
     }
     Ok(program)
@@ -108,59 +108,55 @@ fn load_entry(
     carriers: &[i64],
     options: &LoadOptions<'_>,
     policy: Schedule,
-) -> Result<(Scheduled, Vec<LoadedArgument>), Error> {
+) -> Result<(Scheduled, ArgumentBindings), Error> {
     let loaded = parsed
         .load_function(options)
         .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
     let given = options.values.iter().copied().collect::<BTreeMap<_, _>>();
-    let retained = loaded.loaded_arguments()?;
-    let floats = retained
-        .iter()
-        .map(|argument| {
-            if argument.kind == LoadedArgumentKind::Waveform {
-                return Err(Error::InvalidLoadInput(
-                    "a retained waveform argument cannot be bound by this loader",
-                ));
-            }
-            match given.get(argument.name.as_str()) {
-                Some(LoadValue::Float(value)) if value.is_finite() => Ok(*value),
-                Some(LoadValue::Integer(value)) => Ok(*value as f64),
-                _ => Err(Error::InvalidLoadInput(
-                    "a remaining argument requires a finite number",
-                )),
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let module = loaded.specialize_placed(
-        &floats,
-        &[],
-        carriers,
-        target.qudit_frequencies_hz(),
-        target.readout_frequencies_hz(),
-    )?;
+    let arguments = loaded.loaded_arguments()?;
+    let floats = argument_values(&arguments, |name| given.get(name).copied())?;
     let used_links = options
         .link_ids
         .iter()
         .map(|&(_, id)| id)
         .collect::<Vec<_>>();
-    module.apply_target(target, None, &used_links)?;
     let schedule = ScheduleOptions {
         policy: policy.as_str(),
         ..ScheduleOptions::for_target(target)
     };
-    if options.schedule.is_some() {
-        module.schedule(&schedule)?;
-    } else if !used_links.is_empty() {
-        module.run_passes(&["pulse-classical-check"])?;
-    }
-    module
-        .run_passes(&["pulse-verify"])
-        .map_err(|error| load_compilation_error(error, ErrorCode::Other))?;
-    check_schedule(
-        &module,
-        schedule.readout_latency,
-        TargetMemoryLimits::for_target(target).as_ref(),
-    )?;
+    let place_and_schedule = |module: &Module| -> Result<(), Error> {
+        module.apply_target(target, None, &used_links)?;
+        if options.schedule.is_some() {
+            module.schedule(&schedule)?;
+        } else if !used_links.is_empty() {
+            module.run_passes(&["pulse-classical-check"])?;
+        }
+        Ok(())
+    };
+    let drive = target.qudit_frequencies_hz();
+    let readout = target.readout_frequencies_hz();
+    let symbolic = if arguments.is_empty() {
+        None
+    } else {
+        // Some retained values in a foreign call may still affect scheduling.
+        // Keep the concrete placement path for modules that need their values
+        // before the schedule passes can run.
+        loaded
+            .place_qudits(carriers, drive, readout)
+            .and_then(|placed| {
+                place_and_schedule(&placed)?;
+                Ok(Arc::new(placed))
+            })
+            .ok()
+    };
+    let module = if let Some(placed) = &symbolic {
+        placed.bind_values(&floats)?
+    } else {
+        let concrete = loaded.specialize_placed(&floats, &[], carriers, drive, readout)?;
+        place_and_schedule(&concrete)?;
+        concrete
+    };
+    verify_bound(&module, &schedule, target)?;
     let metrics = CompileMetrics {
         op_count: module.events(-1)?.root_operation_count(),
         parameter_count: floats.len(),
@@ -176,9 +172,50 @@ fn load_entry(
             cpu_only_model: target.cpu_only_model(),
             loaded: None,
         },
-        retained,
+        ArgumentBindings {
+            arguments,
+            symbolic,
+        },
     ))
 }
+fn argument_values<'a>(
+    arguments: &[LoadedArgument],
+    find: impl Fn(&str) -> Option<LoadValue<'a>>,
+) -> Result<Vec<f64>, Error> {
+    arguments
+        .iter()
+        .map(|argument| {
+            if argument.kind == LoadedArgumentKind::Waveform {
+                return Err(Error::InvalidLoadInput(
+                    "a retained waveform argument cannot be bound by this loader",
+                ));
+            }
+            match find(&argument.name) {
+                Some(LoadValue::Float(value)) if value.is_finite() => Ok(value),
+                Some(LoadValue::Integer(value)) => Ok(value as f64),
+                _ => Err(Error::InvalidLoadInput(
+                    "a remaining argument requires a finite number",
+                )),
+            }
+        })
+        .collect()
+}
+
+fn verify_bound(
+    module: &Module,
+    schedule: &ScheduleOptions<'_>,
+    target: &Target,
+) -> Result<(), Error> {
+    module
+        .run_passes(&["pulse-verify"])
+        .map_err(|error| load_compilation_error(error, ErrorCode::Other))?;
+    check_schedule(
+        module,
+        schedule.readout_latency,
+        TargetMemoryLimits::for_target(target).as_ref(),
+    )
+}
+
 fn load_compilation_error(error: Error, code: ErrorCode) -> Error {
     match error {
         Error::Native(error)
@@ -240,12 +277,18 @@ struct ReadSource {
 }
 
 #[derive(Clone, Debug)]
+struct ArgumentBindings {
+    arguments: Vec<LoadedArgument>,
+    symbolic: Option<Arc<Module>>,
+}
+
+#[derive(Clone, Debug)]
 pub(super) struct LoadedRequest {
     source: Arc<ReadSource>,
     parsed: Arc<Module>,
     values: BTreeMap<String, OwnedValue>,
     definitions: BTreeMap<String, String>,
-    retained: Vec<LoadedArgument>,
+    bindings: ArgumentBindings,
 }
 
 impl LoadedRequest {
@@ -280,14 +323,14 @@ impl LoadedRequest {
                 source.carriers.len() as i64,
             )
         };
-        let (mut program, retained) = load_entry(
+        let (mut program, bindings) = load_entry(
             &self.parsed,
             &source.target,
             &source.carriers,
             &options,
             config.policy,
         )?;
-        self.retained = retained;
+        self.bindings = bindings;
         program.loaded = Some(Arc::new(self));
         Ok(program)
     }
@@ -306,6 +349,7 @@ impl Scheduled {
         ))?;
         let mut updated = (**original).clone();
         let mut seen = BTreeSet::new();
+        let mut changes_schedule = false;
         for &(name, value) in values {
             if !seen.insert(name) {
                 return Err(Error::InvalidLoadInput("a rebind value was given twice"));
@@ -317,20 +361,36 @@ impl Scheduled {
             if *old == value {
                 continue;
             }
-            if !updated.source.config.schedule
-                && !updated
-                    .retained
-                    .iter()
-                    .any(|argument| argument.name == name)
+            if !updated
+                .bindings
+                .arguments
+                .iter()
+                .any(|argument| argument.name == name)
             {
-                return Err(Error::InvalidLoadInput(
-                    "changing a schedule value requires a load with a scheduling policy",
-                ));
+                changes_schedule = true;
+                if !updated.source.config.schedule {
+                    return Err(Error::InvalidLoadInput(
+                        "changing a schedule value requires a load with a scheduling policy",
+                    ));
+                }
             }
             *old = value;
         }
         if original.values == updated.values {
             return Ok(self.clone());
+        }
+        if !changes_schedule {
+            if let Some(symbolic) = &updated.bindings.symbolic {
+                let floats = argument_values(&updated.bindings.arguments, |name| {
+                    updated.values.get(name).map(OwnedValue::as_load_value)
+                })?;
+                let concrete = symbolic.bind_values(&floats)?;
+                verify_bound(&concrete, &self.schedule, &updated.source.target)?;
+                let mut rebound = self.clone();
+                rebound.module = Arc::new(concrete);
+                rebound.loaded = Some(Arc::new(updated));
+                return Ok(rebound);
+            }
         }
         updated.reload()
     }
@@ -393,5 +453,48 @@ impl Scheduled {
             .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
         updated.parsed = Arc::new(parsed);
         updated.reload()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_rebind_reuses_the_placed_symbolic_module() {
+        let target = Target::from_json(include_str!(
+            "../../../cudaq-pulse-bench/fixtures/load_calls_asap_target.json"
+        ))
+        .unwrap();
+        let source = include_bytes!("../../../cudaq-pulse-bench/fixtures/load_calls.mlir");
+        let values = [
+            ("x_length", LoadValue::Integer(40)),
+            ("x_amplitude", LoadValue::Float(0.25)),
+            ("cx_amplitude", LoadValue::Float(0.2)),
+            ("readout_amplitude", LoadValue::Float(0.1)),
+        ];
+        let options = LoadOptions {
+            schedule: Some("asap"),
+            values: &values,
+            ..LoadOptions::new("shot", target.clock_ghz(), 4)
+        };
+        let original = load(source, &target, &[0, 1, 2, 3], &options).unwrap();
+        let rebound = original
+            .rebind(&[("x_amplitude", LoadValue::Float(0.375))])
+            .unwrap();
+        let symbolic = |program: &Scheduled| {
+            Arc::clone(
+                program
+                    .loaded
+                    .as_ref()
+                    .unwrap()
+                    .bindings
+                    .symbolic
+                    .as_ref()
+                    .unwrap(),
+            )
+        };
+        assert!(Arc::ptr_eq(&symbolic(&original), &symbolic(&rebound)));
+        assert_eq!(original.events(10).unwrap(), rebound.events(10).unwrap());
     }
 }
