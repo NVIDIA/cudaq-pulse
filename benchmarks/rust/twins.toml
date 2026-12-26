@@ -254,10 +254,12 @@ capability = "available"
 note = "The independently compiled Rust workload matches all 64 Python drive lines and all 10,240 tree nodes, including the 5,120 bound tone changes. Hosted measurement is pending."
 
 [twins.first_idle_replacement]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The cold workload builds the system, fills its two idle drive lines, and matches the Python format /1 export. Hosted measurement is pending."
+rust_case = "first_idle_replacement"
+note = "Hosted Callgrind run 51874390026 counted 8,461,900 instructions for the first idle replacement and verified the exact Python format /1 export with 21 events."
 
 [twins.rebind_definitions_same_timing]
 status = "measured"
@@ -304,10 +306,12 @@ rust_case = "compile_constant_tone_chains"
 note = "Hosted Callgrind run 51857315472 measured 100 drives and 800 constant tone changes and verified Python's packed size, operation count, and canonical controller bytes."
 
 [twins.replace_definition_kernels]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "Rust records three kernels and replaces the registered system's definitions. Their loaded controller program matches Python, including the measurement and integer length. Hosted measurement is pending."
+rust_case = "replace_definition_kernels"
+note = "Hosted Callgrind run 51874390026 counted 155,684,488 instructions over ten replacements and verified the Python controller output for three Rust-authored calibrations, including the measurement and variable length."
 
 [twins.export_to_controller_v2]
 status = "measured"

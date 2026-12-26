@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "benchmarks" / "rust" / "twins.toml"
 CAPABILITIES = {"available", "partial", "missing"}
 COMMIT = re.compile(r"[0-9a-f]{40}")
-BENCHMARK = re.compile(r"^(instructions::\S+) ([a-z][a-z0-9_]*):")
+BENCHMARK = re.compile(r"^(instructions::\S+) ([a-z][a-z0-9_]*)(?::|$)")
 INSTRUCTIONS = re.compile(r"^\s+Instructions:\s+(\d+)\|N/A(?:\s|$)")
 SHAPES = re.compile(r"^test result: ok\. [1-9]\d* passed; 0 failed;", re.MULTILINE)
 

@@ -52,7 +52,7 @@ def _callgrind_artifact(path, commit, count):
         "valgrind-3.22.0\nModel name:  AMD EPYC\n"
     )
     (path / "shapes.log").write_text("test result: ok. 1 passed; 0 failed; 0 ignored\n")
-    (path / "instructions.log").write_text(f"{module} {case}:Bell\n  Instructions: {count}|N/A\n")
+    (path / "instructions.log").write_text(f"{module} {case}\n  Instructions: {count}|N/A\n")
     raw = profile / "callgrind.compile.compile_bell.out"
     raw.write_text(
         f"creator: callgrind-3.22.0\ncmd: runner --iai-run {module}\n"
