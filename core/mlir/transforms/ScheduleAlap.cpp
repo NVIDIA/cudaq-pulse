@@ -2382,8 +2382,7 @@ static void holdLinesInLeftLoops(mlir::func::FuncOp function) {
     };
     // A line of these controllers first fetched after the loop is held as
     // well: its fetch (which takes no time) moves up to the loop.
-    for (mlir::Operation &after :
-         llvm::make_early_inc_range(llvm::make_range(
+    for (mlir::Operation &after : llvm::make_early_inc_range(llvm::make_range(
              std::next(mlir::Block::iterator(here)), block.end()))) {
       if (!mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(after) &&
           after.getName().getStringRef() != "pulse.get_coupling_line")
@@ -10924,11 +10923,11 @@ private:
         placed.push_back(-1);
         continue;
       }
-      int64_t exit = !isLineType(result.getType())
-                         ? own
-                         : loopExitCycles(loop, owners.enabled()
-                                                    ? owners.of(result, trace)
-                                                    : kAnyOwner);
+      int64_t exit =
+          !isLineType(result.getType())
+              ? own
+              : loopExitCycles(loop, owners.enabled() ? owners.of(result, trace)
+                                                      : kAnyOwner);
       int64_t there = at + exit;
       most = std::max(most, ready(result) - there);
       // Backward, under alap, the loop's last round ends where it ends
