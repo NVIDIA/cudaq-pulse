@@ -581,32 +581,50 @@ are orthogonal, as Walsh functions are, keep none of the ZZ between two
 coupled qudits whose windows coincide (the same start and length), however
 many colours there are:
 
-.. code-block:: python
+.. literalinclude:: examples/staggered_idle.py
+   :language: python
+   :start-after: # [docs:walsh]
+   :end-before: # [/docs:walsh]
 
-   # The sixteenths of the window where each colour's Walsh function changes sign.
-   WALSH = ((4, 12), (2, 6, 10, 14), (2, 4, 6, 10, 12, 14))
+.. rust-code:: user_guide/staggered_idle.rs
+   :region: walsh
 
-   @pulse.kernel
-   def walsh(qudit, window, colour):
-       line = get_drive_line(qudit)
-       flip = line.get_calibration(pulse.gates.X)
-       at = 0
-       for k in WALSH[colour]:
-           start = window * k // 16 - 40   # the X flip lasts 80 cycles
-           wait(line, start - at)
-           drive(line, flip)
-           at = start + 80
-       wait(line, window - at)
+.. code-block:: text
+   :class: output
 
-   rule = pulse.IdleReplacement(walsh, threshold=800, stagger=True)
+   qudit 0, colour 0 of 2: flip centres [840, 2440]
+   qudit 13, colour 1 of 2: flip centres [440, 1240, 2040, 2840]
+   signed overlap: 0 cycles
 
-.. rust-code:: waived
-   :reason: Idle-window replacement is a Python feature in v1.
+The example gives a pair of Surface-17 transmons coincident idle windows
+and uses their 80-cycle calibrated X pulses. Its signed overlap is the
+cycle integral of the product of the two toggling signs.
+
+.. lang-only:: python
+
+   Run the :download:`Walsh example <examples/staggered_idle.py>` from the repository root.
+
+   .. code-block:: bash
+
+      python docs/user_guide/examples/staggered_idle.py
+
+.. lang-only:: rust
+
+   Run the :download:`Walsh example <../rust/user_guide/staggered_idle.rs>` from the repository root.
+   Rust applies the rule to fixed, flat drive-line schedules and reads
+   built-in exchange and residual ZZ terms from the inline quantum system.
+   Custom coupling operators and registered systems supplied only as compile
+   targets use the Python workflow.
+
+   .. code-block:: bash
+
+      cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-docs-snippets \
+          --example user_guide--staggered_idle
 
 On a square grid of qudits that is two colours, two and four flips. The
 fill needs a pattern for each colour there is, and this one has three: a
 program whose qudits take four fails to compile with an error that names
-the colour the fill was given and how many there are. Over windows that
+the colour the fill was given. Over windows that
 only overlap, the fills' sign patterns are no longer orthogonal, and the
 two qudits keep some of their ZZ over the overlap.
 

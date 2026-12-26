@@ -276,6 +276,10 @@ name = "user_guide--simulation"
 path = "user_guide/simulation.rs"
 
 [[example]]
+name = "user_guide--staggered_idle"
+path = "user_guide/staggered_idle.rs"
+
+[[example]]
 name = "user_guide--timing"
 path = "user_guide/timing.rs"
 
