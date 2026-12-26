@@ -1572,6 +1572,24 @@ class ScheduledKernel:
         """The segments of the program, separated by variable and blocking waits.
 
         A program without such waits has one segment.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+
+            @pulse.kernel
+            def pair(a: pulse.Qudit, b: pulse.Qudit):
+                d_a = get_drive_line(a)
+                d_b = get_drive_line(b)
+                drive(d_a, square(80 * pulse.ns, 0.3))
+                wait(d_b, 80 * pulse.ns)
+                sync(d_a, d_b)
+                readout(get_readout_line(a), square(40 * pulse.ns, 0.1))
+
+            program = pair.lower(qs.qudits[0], qs.qudits[1])
+            print(len(program.segments()))
         """
         try:
             return self._segments()[0]
@@ -1641,7 +1659,26 @@ class ScheduledKernel:
         """The idle windows of a program lowered by ``compiled.replace_idle(rule)``:
         each stretch of at least the rule's threshold in which a qudit idles,
         with what was done there (see ``IdleWindow``). ``None`` for a program
-        whose idle windows were not replaced."""
+        whose idle windows were not replaced.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+
+            @pulse.kernel
+            def pair(a: pulse.Qudit, b: pulse.Qudit):
+                d_a = get_drive_line(a)
+                d_b = get_drive_line(b)
+                drive(d_a, square(80 * pulse.ns, 0.3))
+                wait(d_b, 80 * pulse.ns)
+                sync(d_a, d_b)
+                readout(get_readout_line(a), square(40 * pulse.ns, 0.1))
+
+            program = pair.lower(qs.qudits[0], qs.qudits[1])
+            print(program.idle_windows is None)
+        """
         return getattr(self.metrics, "idle_windows", None)
 
     @property
@@ -1656,7 +1693,26 @@ class ScheduledKernel:
         ``duration`` is; a module without those values has its waits at
         their lowest lengths, and none of its rows is exact.
         ``UnsupportedError`` for a module that is not scheduled without its
-        float values."""
+        float values.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+
+            @pulse.kernel
+            def pair(a: pulse.Qudit, b: pulse.Qudit):
+                d_a = get_drive_line(a)
+                d_b = get_drive_line(b)
+                drive(d_a, square(80 * pulse.ns, 0.3))
+                wait(d_b, 80 * pulse.ns)
+                sync(d_a, d_b)
+                readout(get_readout_line(a), square(40 * pulse.ns, 0.1))
+
+            program = pair.lower(qs.qudits[0], qs.qudits[1])
+            print(program.exposure)
+        """
         from ._exposure import report
 
         return report(self)
@@ -1677,7 +1733,26 @@ class ScheduledKernel:
         schedule keeps for each classical function's answers, and
         ``latest_end_cycles`` the latest the program can end. ``loops`` has
         one ``LoopTiming`` per loop kept as a loop: its trips, the most cycles
-        one round holds a line, and the period it states."""
+        one round holds a line, and the period it states.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+
+            @pulse.kernel
+            def pair(a: pulse.Qudit, b: pulse.Qudit):
+                d_a = get_drive_line(a)
+                d_b = get_drive_line(b)
+                drive(d_a, square(80 * pulse.ns, 0.3))
+                wait(d_b, 80 * pulse.ns)
+                sync(d_a, d_b)
+                readout(get_readout_line(a), square(40 * pulse.ns, 0.1))
+
+            program = pair.lower(qs.qudits[0], qs.qudits[1])
+            print(program.timing)
+        """
         from ._timing import report
 
         return report(self)
