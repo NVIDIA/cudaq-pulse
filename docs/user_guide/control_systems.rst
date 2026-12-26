@@ -387,7 +387,14 @@ every drive line that states none:
        readout_lines=[0, 1],
    )
 
-.. rust-code:: pending
+.. rust-code:: user_guide/control_systems.rs
+   :region: slew_limits
+
+.. lang-only:: rust
+
+   Put this controller in the system file's ``control_system.controllers``
+   list. The target retains the controller default and the line override.
+   The compile-time checks described below apply to Python.
 
 The line of qudit 0 changes by at most 0.2 of full scale per ns, the line of
 qudit 1 by at most 0.05. The slew of a drive is read from the samples its

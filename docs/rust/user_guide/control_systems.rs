@@ -78,6 +78,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(controllers.len(), 1);
     assert_eq!(target.clock_ghz(), 1.0);
 
+    // [docs:slew_limits]
+    docs_snippets::region("slew_limits"); // docs:hide
+    let controller = json!({
+        "max_slew_per_ns": 0.05,
+        "drive_lines": [{"qudit": 0, "max_slew_per_ns": 0.2}, 1],
+        "readout_lines": [0, 1],
+    });
+    // [/docs:slew_limits]
+    let mut two_qudits = system.as_dict();
+    let mut second = two_qudits["qudits"][0].clone();
+    second["index"] = json!(1);
+    two_qudits["qudits"].as_array_mut().unwrap().push(second);
+    two_qudits["control_system"] = json!({"controllers": [controller]});
+    let slew_target = QuantumSystem::from_dict(&two_qudits)?.target()?;
+    let target_json: serde_json::Value = serde_json::from_str(&slew_target.canonical_json())?;
+    let limits = &target_json["control_system"]["controllers"][0]["limits"];
+    assert_eq!(limits["max_slew_per_ns"], controller["max_slew_per_ns"]);
+    assert_eq!(limits["drive_lines"], controller["drive_lines"]);
+    assert_eq!(limits["readout_lines"], controller["readout_lines"]);
+
     docs_snippets::region("reset"); // docs:hide
     // [docs:schedule]
     docs_snippets::region("schedule"); // docs:hide

@@ -21,6 +21,10 @@
       "gpu": false,
       "output": "length: 480 ns\nkind     line  start    end\ndrive       0      0     40\nreadout     1     40    240\ndrive       0    440    480"
     },
+    "slew_limits": {
+      "gpu": false,
+      "print_comments": []
+    },
     "system": {
       "abridged": false,
       "gpu": false,
