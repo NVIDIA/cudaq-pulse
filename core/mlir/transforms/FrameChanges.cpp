@@ -846,11 +846,12 @@ public:
       // the cheaper to find.
       if (std::optional<Time> with = withCarried(change, line)) {
         finish(change, std::move(*with), nullptr, opener, depth);
-        pulledTo.insert(change);
         carriedLines[change] = line;
         return;
       }
-      if (!time || unknownBefore(change) || (line && !freeAt(line)))
+      // The line first: placing the change finds where it is free anyway,
+      // where unknownBefore walks back over the changes before it.
+      if (!time || (line && !freeAt(line)) || unknownBefore(change))
         if (std::optional<Time> carried = carriedPlace(change, line, depth)) {
           finish(change, std::move(*carried), nullptr, opener, depth);
           pullBack(change);
@@ -3285,6 +3286,10 @@ private:
       if (!stop)
         seen.push_back(from);
     }
+    // Room made once for a long run (a tone changed in many loops in a
+    // row), rather than grown as it is filled.
+    if (seen.size() > 8)
+      bare.reserve(bare.size() + seen.size());
     for (mlir::Value value : seen)
       bare[value] = tone;
     return tone;
@@ -3320,12 +3325,12 @@ private:
   /// rounds written out make them, no later than it.
   void pullBack(mlir::Operation *change) {
     pullBack(change, change->getOperand(0), nullptr, timeOf(change, 0));
-    pulledTo.insert(change);
   }
 
   /// pullBack, from `tone` back to `stop`, the changes made no later than
-  /// `at`, `change`'s time.
-  void pullBack(mlir::Operation *change, mlir::Value tone, mlir::Value stop,
+  /// `at`, `change`'s time. True where it stopped at a change no later
+  /// than `change`: the changes before that one are no later either.
+  bool pullBack(mlir::Operation *change, mlir::Value tone, mlir::Value stop,
                 const Time &at) {
     while (tone != stop) {
       // The loop's first round is given the tone from before it: those
@@ -3334,7 +3339,7 @@ private:
         auto loop = mlir::dyn_cast_or_null<mlir::scf::ForOp>(
             argument.getOwner()->getParentOp());
         if (!loop || argument.getArgNumber() == 0)
-          return;
+          return false;
         tone = loop.getInitArgs()[argument.getArgNumber() - 1];
         continue;
       }
@@ -3342,14 +3347,15 @@ private:
       if (auto loop = mlir::dyn_cast<mlir::scf::ForOp>(def)) {
         unsigned index = mlir::cast<mlir::OpResult>(tone).getResultNumber();
         if (!handsOnAlone(loop, index))
-          return;
-        pullBack(change, loop.getBody()->getTerminator()->getOperand(index),
-                 loop.getRegionIterArgs()[index], at);
+          return false;
+        if (pullBack(change, loop.getBody()->getTerminator()->getOperand(index),
+                     loop.getRegionIterArgs()[index], at))
+          return true;
         tone = loop.getInitArgs()[index];
         continue;
       }
       if (!isFrameChange(def) || valueChosen(def) || !pulse::hasStart(def))
-        return;
+        return false;
       // In the loops around both at `change`'s period, in the rest at the
       // first round of `change`'s. Moved only where that is earlier in some
       // round and later in none, over the rounds its loops make.
@@ -3385,10 +3391,12 @@ private:
       }
       bool earlier =
           alike ? with.base < was.base : !notBeforeIn(with, was, *loops.trips);
-      // A change pulled back before is no later than it, and so are the
-      // changes before it (each a run of changes is walked once).
-      if (!earlier && pulledTo.contains(def))
-        return;
+      // A change no later than it in every round: so are the changes
+      // before it on its tone, each made no later than the tone is free
+      // after it (a run of changes is walked once, back to the first
+      // placed no later than the change).
+      if (!earlier)
+        return true;
       // A change whose time moves no phase (a phase shift, or a phase set
       // of a tone whose frequency never changes) only has to come no later
       // than `change`: it is made with it even where that is later in some
@@ -3402,6 +3410,7 @@ private:
       }
       tone = def->getOperand(0);
     }
+    return false;
   }
 
   /// Whether `op` comes before `change` in program order, where changes
@@ -4728,8 +4737,6 @@ private:
   /// value; found once.
   llvm::DenseMap<mlir::Value, mlir::Value> bare;
   llvm::DenseMap<std::pair<mlir::Operation *, unsigned>, bool> alone;
-  /// The changes pullBack has pulled the changes before back to.
-  llvm::SmallPtrSet<mlir::Operation *, 8> pulledTo;
   /// pullBack's loops around the block it walks in, how many of them are
   /// around the change it pulls back to, and their trips once a comparison
   /// needs them: found once for the changes in a row in a block.
