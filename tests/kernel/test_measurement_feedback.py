@@ -1516,6 +1516,47 @@ def test_an_arm_that_changes_a_list_entry_is_rejected():
         pulse.compile(changes).lower(Q[0])
 
 
+# A place of a nested list or a dict, and what the arm binds it to.
+_NESTED = {
+    "list in a list": ("[[d, e], [d, e]]", "held[0][0]"),
+    "dict": ("{0: d, 1: e}", "held[0]"),
+    "list in a dict": ("{'a': [d, e]}", "held['a'][0]"),
+}
+
+
+def _binds_nested(case, bound, before):
+    made, place = _NESTED[case]
+    source = (
+        "def k(q0, q1):\n"
+        "    d, e = get_drive_line(q0), get_drive_line(q1)\n"
+        "    r = get_readout_line(q0)\n"
+        f"    held = {made}\n"
+        f"    {before}\n"
+        "    if readout(r, square(40, 0.05)):\n"
+        "        drive(d, square(16, 0.1))\n"
+        f"        {place} = {bound}\n"
+        f"    drive({place}, square(24, 0.3))\n"
+    )
+    namespace: dict = {}
+    exec(compile(source, "<nested>", "exec"), dict(vars(pulse.ops)), namespace)
+    return pulse.kernel(namespace["k"])
+
+
+@pytest.mark.parametrize("before", ["pass", "drive(d, square(8, 0.2))"])
+@pytest.mark.parametrize("case", list(_NESTED))
+def test_an_arm_may_bind_a_nested_place_to_the_line_it_holds(case, before):
+    # The drive gives the line another value, which is no other line.
+    bound, left = (_binds_nested(case, line, before) for line in ("d", _NESTED[case][1]))
+    assert _events(bound, Q[0], Q[1]) == _events(left, Q[0], Q[1])
+
+
+@pytest.mark.parametrize("bound", ["e", "d.tone", "None"])
+@pytest.mark.parametrize("case", list(_NESTED))
+def test_an_arm_that_binds_a_nested_place_to_another_line_is_rejected(case, bound):
+    with pytest.raises(CompilationError, match="may only change list entries that hold lines"):
+        pulse.compile(_binds_nested(case, bound, "pass")).lower(Q[0], Q[1])
+
+
 def test_an_arm_whose_plain_python_call_reorders_a_list_is_rejected():
     rng = random.Random(0)
 

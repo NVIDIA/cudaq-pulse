@@ -13,12 +13,14 @@ entering it, and the loop is kept, the place carried on its new channel.
 Otherwise the first round differs from the next, and the loop is written
 out round by round, as a name that enters on one channel and is read
 before the body binds it to another is. Nothing here is imported until a
-kept loop's body changes a list.
+kept loop's body changes a list, or it or an arm changes an entry of
+another container (``same_lines``).
 """
 
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable
 from itertools import compress, count
 from typing import TYPE_CHECKING, Any
 
@@ -169,6 +171,23 @@ def same_channel(
         kept.append((obj, i, new))
     changes[:] = kept
     return bool(kept)
+
+
+def same_lines(held: Iterable[Any], before: Iterable[Any]) -> bool:
+    """Whether each entry of *held* is the one of *before* in its place, or
+    another value of the same line or tone (``_container_unchanged``): an
+    operation on either uses the line's value then, so the place names
+    what it did."""
+    return all(
+        a is b
+        or (
+            a.__class__ is IRValue
+            and b.__class__ is IRValue
+            and a.chan is not None
+            and a.chan is b.chan
+        )
+        for a, b in zip(held, before, strict=False)
+    )
 
 
 # ``_slot_changes`` of a list subclass, read as list's own methods read

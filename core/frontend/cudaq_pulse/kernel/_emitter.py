@@ -4772,17 +4772,24 @@ def _contents(obj: Any) -> Any:
 
 
 # Whether the container *obj* holds what its *copy* does: the same
-# objects, in the same order but for a set; the numbers a bytearray makes
-# on each read compare equal.
+# objects, or other values of the same lines and tones
+# (_kept_slots.same_lines), in the same order but for a set; the numbers a
+# bytearray makes on each read compare equal.
 def _container_unchanged(obj: Any, copy: Any) -> bool:
     if len(obj) != len(copy):
         return False
-    if isinstance(obj, list):
-        return all(a is b for a, b in zip(obj, copy, strict=False))
     if isinstance(obj, set):
         return all(k in copy for k in obj)
-    if isinstance(obj, dict):
-        return all(k is j and obj[k] is copy[j] for k, j in zip(obj, copy, strict=False))
+    if isinstance(obj, (list, dict)):
+        if isinstance(obj, dict):
+            if any(map(_IS_NOT, obj, copy)):
+                return False
+            obj, copy = obj.values(), copy.values()
+        if not any(map(_IS_NOT, obj, copy)):
+            return True
+        from ._kept_slots import same_lines
+
+        return same_lines(obj, copy)
     return all(
         a is b or (a.__class__ in _NUMBERS and a.__class__ is b.__class__ and a == b)
         for a, b in zip(obj, copy, strict=False)

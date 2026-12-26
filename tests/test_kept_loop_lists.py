@@ -16,7 +16,9 @@ two different values", "argument 3 must be a tone"), or an assertion:
 - a list subclass whose place the body binds to the line of another
   channel: the place is looked at as a list's is;
 - a coupling line both arms of a measured if fetch, in a kept loop and
-  used after the if: fetched again after it, as a drive line is.
+  used after the if: fetched again after it, as a drive line is;
+- a place of a list in a list, or of a dict, that an arm of a measured if
+  binds to the line or tone it holds: no change of the container.
 
 Besides the shapes written here, programs are generated from fixed seeds:
 lists (and a subclass of list) of lines and tones, their places rebound
@@ -281,6 +283,38 @@ def k(q, o):
             c = get_coupling_line(q, o)
         drive(c, square(16, 0.25))
     _two(get_coupling_line(o, q))
+""",
+    # An arm binds a place of a list in a list, or of a dict, to the line or
+    # tone it holds, after an operation gave that line another value.
+    "nested_place_bound_to_its_line_in_an_arm": f"""
+def k(q, o):
+    r = get_readout_line(q)
+    d = get_drive_line(q)
+    dd = {{"a": d, "b": d}}
+    for _ in range(2):
+        nn = [[d, dd["b"]], [d, dd["a"]]]
+        _two(d)
+    for _ in range(3):
+        if {_READ}:
+            nn[0][1] = dd["a"]
+    _two(nn[0][1])
+""",
+    "dict_places_bound_to_their_line_and_tone_in_an_arm": f"""
+def k(q, o):
+    r = get_readout_line(q)
+    d = get_drive_line(q)
+    e = get_drive_line(o)
+    dd = {{"a": d, "b": e}}
+    tt = {{"a": d.tone, "b": e.tone}}
+    for _ in range(3):
+        if {_READ}:
+            _two(d)
+            dd["a"] = d
+            tt["a"] = shift_phase(d.tone, 0.3)
+        else:
+            dd["b"] = e
+    _twt(dd["a"], tt["a"])
+    _twt(dd["b"], tt["b"])
 """,
 }
 
