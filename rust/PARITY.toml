@@ -1121,20 +1121,20 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.quantum_systems.Amplifier.replace" = { status = "pending" }
 "cudaq_pulse.quantum_systems.Calibration.charge_coupling_hz" = { status = "pending", options = { "pair" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.Calibration.circuit" = { status = "pending", options = { "qudit" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.Calibration.detuning_for_flux" = { status = "pending", options = { "flux" = { status = "pending" }, "qudit" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.Calibration.entry" = { status = "pending" }
+"cudaq_pulse.quantum_systems.Calibration.detuning_for_flux" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::detuning_for_flux", test = "rust/cudaq-pulse/tests/system_corpus.rs::retuned_measurement_exchange_matches_python", rust_kind = "value", milestone = "M12", options = { "flux" = { status = "done" }, "qudit" = { status = "done" } } }
+"cudaq_pulse.quantum_systems.Calibration.entry" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::entry", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_and_file_measurements_preserve_the_original_description", rust_kind = "value", milestone = "M12" }
 "cudaq_pulse.quantum_systems.Calibration.exchange_hz" = { status = "pending", options = { "auxiliary_hz" = { status = "pending" }, "data_hz" = { status = "pending" }, "pair" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.Calibration.fingerprint" = { status = "pending" }
-"cudaq_pulse.quantum_systems.Calibration.flux_for_detuning" = { status = "pending", options = { "detuning_hz" = { status = "pending" }, "qudit" = { status = "pending" } } }
+"cudaq_pulse.quantum_systems.Calibration.flux_for_detuning" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::flux_for_detuning", test = "rust/cudaq-pulse/tests/system_corpus.rs::retuned_measurement_exchange_matches_python", rust_kind = "value", milestone = "M12", options = { "detuning_hz" = { status = "done" }, "qudit" = { status = "done" } } }
 "cudaq_pulse.quantum_systems.Calibration.flux_qudits" = { status = "pending" }
 "cudaq_pulse.quantum_systems.Calibration.idle_flux" = { status = "pending", options = { "qudit" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.Calibration.idle_zz_hz" = { status = "pending", options = { "pair" = { status = "pending" } } }
+"cudaq_pulse.quantum_systems.Calibration.idle_zz_hz" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::idle_zz_hz", test = "rust/cudaq-pulse/tests/system_corpus.rs::measurement_idle_observables_match_python", rust_kind = "value", milestone = "M12", options = { "pair" = { status = "done" } } }
 "cudaq_pulse.quantum_systems.Calibration.load" = { status = "pending", options = { "measurement_run" = { status = "pending" }, "source" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.Calibration.measurement_runs" = { status = "pending" }
+"cudaq_pulse.quantum_systems.Calibration.measurement_runs" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::measurement_runs", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_and_file_measurements_preserve_the_original_description", rust_kind = "value", milestone = "M12" }
 "cudaq_pulse.quantum_systems.Calibration.pair" = { status = "pending", options = { "level_count" = { status = "pending" }, "pair" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.Calibration.pairs" = { status = "pending" }
 "cudaq_pulse.quantum_systems.Calibration.quantum_system" = { status = "pending" }
-"cudaq_pulse.quantum_systems.Calibration.value" = { status = "pending" }
+"cudaq_pulse.quantum_systems.Calibration.value" = { status = "done", rust = "cudaq_pulse::system::MeasurementCalibration::value", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_and_file_measurements_preserve_the_original_description", rust_kind = "value", milestone = "M12" }
 "cudaq_pulse.quantum_systems.Coupling.charge_coupling_hz" = { status = "pending" }
 "cudaq_pulse.quantum_systems.Coupling.control" = { status = "pending" }
 "cudaq_pulse.quantum_systems.Coupling.get_calibration" = { status = "pending", options = { "gate" = { status = "pending" }, "transition" = { status = "pending" } } }

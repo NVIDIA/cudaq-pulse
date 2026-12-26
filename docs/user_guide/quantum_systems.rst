@@ -763,8 +763,16 @@ defect bands and feedline groups. Every value records its
    cal.flux_for_detuning("D4", 500e6)     # flux quanta for a +500 MHz detuning
    cal.detuning_for_flux("X2", 0.25)
 
-.. rust-code:: waived
-   :reason: This example includes the Python calibration database's idle ZZ calculation.
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: measurement_calibration
+
+.. rust-output::
+
+   D4 charging energy: 165.184 MHz
+   X2-D4 exchange: 5.683 MHz at idle, 6.054 MHz with D4 at 4.4 GHz
+   X2-D4 idle ZZ: -5.888 kHz
+   D4 flux for +500 MHz: 0.363949
+   X2 detuning at 0.25 flux quanta: -665.203 MHz
 
 .. lang-only:: rust
 

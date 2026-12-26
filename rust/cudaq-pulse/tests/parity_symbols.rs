@@ -196,6 +196,12 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::system::CatModel::dense_up_to;
     let _ = cudaq_pulse::system::CatModel::photons;
     let _ = cudaq_pulse::system::Frequency::Offset;
+    let _ = cudaq_pulse::system::MeasurementCalibration::detuning_for_flux;
+    let _ = cudaq_pulse::system::MeasurementCalibration::entry;
+    let _ = cudaq_pulse::system::MeasurementCalibration::flux_for_detuning;
+    let _ = cudaq_pulse::system::MeasurementCalibration::idle_zz_hz;
+    let _ = cudaq_pulse::system::MeasurementCalibration::measurement_runs;
+    let _ = cudaq_pulse::system::MeasurementCalibration::value;
     let _ = cudaq_pulse::system::NeutralAtomModel::blockade_radius_um;
     let _ = cudaq_pulse::system::NeutralAtomModel::c6_hz_um6;
     let _ = cudaq_pulse::system::NeutralAtomModel::interaction_hz;

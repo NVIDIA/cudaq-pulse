@@ -91,6 +91,11 @@ def measurement_circuit_data():
         "exchange_hz": calibration.exchange_hz("X2-D4", auxiliary_hz, data_hz),
         "d4_detuning_at_quarter_flux_hz": calibration.detuning_for_flux("D4", 0.25),
         "d4_flux_at_500_mhz_detuning": calibration.flux_for_detuning("D4", 500e6),
+        "d4_charging_energy_hz": calibration.entry("qudits", "D4", "ec")["value"],
+        "x2_d4_idle_exchange_hz": calibration.exchange_hz("X2-D4"),
+        "x2_d4_exchange_at_4_4_ghz_hz": calibration.exchange_hz("X2-D4", data_hz=4.4e9),
+        "x2_d4_idle_zz_hz": calibration.idle_zz_hz("X2-D4"),
+        "x2_detuning_at_quarter_flux_hz": calibration.detuning_for_flux("X2", 0.25),
     }
 
 

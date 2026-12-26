@@ -17,6 +17,11 @@
       "gpu": false,
       "print_comments": []
     },
+    "measurement_calibration": {
+      "abridged": false,
+      "gpu": false,
+      "output": "D4 charging energy: 165.184 MHz\nX2-D4 exchange: 5.683 MHz at idle, 6.054 MHz with D4 at 4.4 GHz\nX2-D4 idle ZZ: -5.888 kHz\nD4 flux for +500 MHz: 0.363949\nX2 detuning at 0.25 flux quanta: -665.203 MHz"
+    },
     "pair": {
       "gpu": false,
       "print_comments": []

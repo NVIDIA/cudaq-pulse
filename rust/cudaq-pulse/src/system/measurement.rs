@@ -32,6 +32,7 @@ impl MeasurementCalibration {
     }
 
     /// The full provenance record at a path such as `["qudits", "D4", "ec"]`.
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/entry.md")]
     pub fn entry(&self, path: &[&str]) -> Option<&Map<String, Value>> {
         let mut node = self.document.as_ref();
         for key in path {
@@ -42,10 +43,12 @@ impl MeasurementCalibration {
     }
 
     /// The measured value, with its JSON type preserved.
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/value.md")]
     pub fn value(&self, path: &[&str]) -> Option<&Value> {
         self.entry(path)?.get("value")
     }
 
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/measurement_runs.md")]
     pub fn measurement_runs(&self) -> &Map<String, Value> {
         self.document["measurement_runs"]
             .as_object()
@@ -53,6 +56,7 @@ impl MeasurementCalibration {
     }
 
     /// Flux-induced frequency change from the calibrated idle point, in Hz.
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/detuning_for_flux.md")]
     pub fn detuning_for_flux(&self, qudit: &str, flux: f64) -> Result<f64, SystemError> {
         let circuit = self.circuit(qudit)?;
         let idle = self.idle_flux(qudit)?;
@@ -60,26 +64,39 @@ impl MeasurementCalibration {
     }
 
     /// Flux in quanta, between the two sweet spots, for a detuning in Hz.
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/flux_for_detuning.md")]
     pub fn flux_for_detuning(&self, qudit: &str, detuning_hz: f64) -> Result<f64, SystemError> {
         let circuit = self.circuit(qudit)?;
         let idle = self.idle_flux(qudit)?;
         circuit.flux_for(circuit.transition(idle)?.0 + detuning_hz)
     }
 
-    /// The 0-1 exchange at the selected frequencies of an auxiliary and data pair.
-    pub fn exchange_hz(
+    /// The 0-1 exchange of a pair, using its idle points for omitted frequencies.
+    pub fn exchange_hz<A: Into<Option<f64>>, D: Into<Option<f64>>>(
         &self,
         pair: &str,
-        auxiliary_hz: f64,
-        data_hz: f64,
+        auxiliary_hz: A,
+        data_hz: D,
     ) -> Result<f64, SystemError> {
-        let Some((auxiliary, data)) = pair.split_once('-') else {
-            return Err(invalid(
-                "calibration",
-                "a calibrated pair must name its auxiliary and data qudits",
-            ));
-        };
-        self.exchange(auxiliary, data, auxiliary_hz, data_hz)
+        let (auxiliary, data) = pair_names(pair)?;
+        self.exchange(auxiliary, data, auxiliary_hz.into(), data_hz.into())
+    }
+
+    /// The static ZZ of a charge-coupled pair at its calibrated idle points.
+    #[doc = include_str!("../python_links/system/MeasurementCalibration/idle_zz_hz.md")]
+    pub fn idle_zz_hz(&self, pair: &str) -> Result<f64, SystemError> {
+        let (auxiliary, data) = pair_names(pair)?;
+        let coupling = self.charge_coupling(auxiliary, data)?;
+        let auxiliary_circuit = self.circuit(auxiliary)?;
+        let data_circuit = self.circuit(data)?;
+        let auxiliary_ej = auxiliary_circuit.josephson_energy(self.idle_flux(auxiliary)?);
+        let data_ej = data_circuit.josephson_energy(self.idle_flux(data)?);
+        dressing::transmon_idle_zz(
+            (data_circuit.ec_hz, data_ej),
+            (auxiliary_circuit.ec_hz, auxiliary_ej),
+            coupling,
+        )
+        .map_err(|error| invalid("calibration", error.to_string()))
     }
 
     pub(super) fn has_flux_qudit(&self, qudit: &str) -> bool {
@@ -119,22 +136,41 @@ impl MeasurementCalibration {
         }
     }
 
+    fn charge_coupling(&self, auxiliary: &str, data: &str) -> Result<f64, SystemError> {
+        let couplings = &self.document["coupling"]["charge_coupling_g_c"];
+        let pair = format!("{auxiliary}-{data}");
+        if couplings["idle_exchange"].get(&pair).is_none() {
+            return Err(invalid(
+                "calibration",
+                format!("no measured charge coupling for {pair:?}"),
+            ));
+        }
+        let used = couplings["used"]
+            .as_str()
+            .ok_or_else(|| invalid("calibration", "the fitted charge coupling is missing"))?;
+        number(&couplings[used])
+    }
+
     fn exchange(
         &self,
         auxiliary: &str,
         data: &str,
-        auxiliary_hz: f64,
-        data_hz: f64,
+        auxiliary_hz: Option<f64>,
+        data_hz: Option<f64>,
     ) -> Result<f64, SystemError> {
-        let couplings = &self.document["coupling"]["charge_coupling_g_c"];
-        let used = couplings["used"]
-            .as_str()
-            .ok_or_else(|| invalid("calibration", "the fitted charge coupling is missing"))?;
-        let charge_coupling = number(&couplings[used])?;
+        let charge_coupling = self.charge_coupling(auxiliary, data)?;
         let circuit_a = self.circuit(auxiliary)?;
         let circuit_b = self.circuit(data)?;
-        let (_, a) = circuit_a.transition(circuit_a.flux_for(auxiliary_hz)?)?;
-        let (_, b) = circuit_b.transition(circuit_b.flux_for(data_hz)?)?;
+        let flux_a = match auxiliary_hz {
+            Some(hz) => circuit_a.flux_for(hz)?,
+            None => self.idle_flux(auxiliary)?,
+        };
+        let flux_b = match data_hz {
+            Some(hz) => circuit_b.flux_for(hz)?,
+            None => self.idle_flux(data)?,
+        };
+        let (_, a) = circuit_a.transition(flux_a)?;
+        let (_, b) = circuit_b.transition(flux_b)?;
         Ok(charge_coupling * b * a)
     }
 
@@ -327,7 +363,7 @@ impl MeasurementCalibration {
             let strength_hz = if at_idle {
                 number(entry)?
             } else {
-                self.exchange(&first.label, &second.label, here[0], here[1])?
+                self.exchange(&first.label, &second.label, Some(here[0]), Some(here[1]))?
             };
             coupling.strength_hz = Some(strength_hz);
             break;
@@ -343,11 +379,13 @@ struct Circuit {
 }
 
 impl Circuit {
-    fn transition(&self, flux: f64) -> Result<(f64, f64), SystemError> {
+    fn josephson_energy(&self, flux: f64) -> f64 {
         let x = std::f64::consts::PI * flux;
-        let ej =
-            self.ej_max_hz * (x.cos().powi(2) + self.asymmetry.powi(2) * x.sin().powi(2)).sqrt();
-        dressing::transmon_transition(self.ec_hz, ej)
+        self.ej_max_hz * (x.cos().powi(2) + self.asymmetry.powi(2) * x.sin().powi(2)).sqrt()
+    }
+
+    fn transition(&self, flux: f64) -> Result<(f64, f64), SystemError> {
+        dressing::transmon_transition(self.ec_hz, self.josephson_energy(flux))
             .map_err(|error| invalid("calibration", error.to_string()))
     }
 
@@ -434,6 +472,15 @@ impl SourceCalibration {
         }
         Ok(source)
     }
+}
+
+fn pair_names(pair: &str) -> Result<(&str, &str), SystemError> {
+    pair.split_once('-').ok_or_else(|| {
+        invalid(
+            "calibration",
+            "a calibrated pair must name its auxiliary and data qudits",
+        )
+    })
 }
 
 fn number(entry: &Value) -> Result<f64, SystemError> {

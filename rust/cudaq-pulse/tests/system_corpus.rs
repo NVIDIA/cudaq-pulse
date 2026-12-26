@@ -237,6 +237,40 @@ fn retuned_measurement_exchange_matches_python() {
 }
 
 #[test]
+fn measurement_idle_observables_match_python() {
+    let reference = read_json(&Path::new(SYSTEMS).join("../targets/measurement_circuit.json"));
+    let system = QuantumSystem::from_dict(&json!({
+        "name": "transmon_surface17",
+        "calibration": "transmon_surface17",
+        "measurement_run": "2022-main",
+    }))
+    .unwrap();
+    let calibration = system.measurement_calibration().unwrap();
+    let pair = "X2-D4";
+    for (actual, name) in [
+        (
+            calibration.exchange_hz(pair, None, None).unwrap(),
+            "x2_d4_idle_exchange_hz",
+        ),
+        (
+            calibration.exchange_hz(pair, None, 4.4e9).unwrap(),
+            "x2_d4_exchange_at_4_4_ghz_hz",
+        ),
+        (calibration.idle_zz_hz(pair).unwrap(), "x2_d4_idle_zz_hz"),
+        (
+            calibration.detuning_for_flux("X2", 0.25).unwrap(),
+            "x2_detuning_at_quarter_flux_hz",
+        ),
+    ] {
+        let expected = reference[name].as_f64().unwrap();
+        assert!(
+            (actual - expected).abs() < 1e-5 + expected.abs() * 1e-10,
+            "{name}: {actual} vs {expected}"
+        );
+    }
+}
+
+#[test]
 fn system_file_backend_binding_matches_python() {
     use cudaq_pulse::backends::{Backend, BackendError, FlatProgram};
 
