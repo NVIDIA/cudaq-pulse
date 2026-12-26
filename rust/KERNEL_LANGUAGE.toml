@@ -67,8 +67,9 @@ status = "pending"
 [constructs.counted_loops]
 python = "for i in range(n): rolled unless small; unrolled when the index or carried state is read"
 source = "kernels.rst:276-311, :487-526"
-rust = "k.repeat(n, Fn) (no index; rolled per threshold); k.for_range(n, |k, i|) (unrolled); a macro for picks by syntax, as Python does by bytecode"
-status = "pending"
+rust = "k.repeat(lower, upper, step, body) records a loop; ordinary Rust for records each round. The macro rolls fixed-shape builder bodies above the default threshold."
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::counted_loops_follow_the_python_trace_threshold"
 
 [constructs.iterator_loops]
 python = "for over Python values (lists, dicts, enumerate, zip, reversed, any finite iterable), unrolled, with break, continue, else"

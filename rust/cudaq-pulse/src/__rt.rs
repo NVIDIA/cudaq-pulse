@@ -1,7 +1,37 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::{BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, Measurement};
+use std::ops::Range;
+
+use crate::{BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, Measurement};
+
+const DEFAULT_UNROLL_THRESHOLD: usize = 8;
+
+/// Use the default tracing threshold to record or unroll a fixed-shape range.
+#[track_caller]
+pub fn repeat<'a>(
+    builder: &mut KernelBuilder<'a>,
+    range: Range<impl TryInto<i64>>,
+    calls: usize,
+    mut body: impl FnMut(&mut KernelBuilder<'a>) -> BuildResult<()>,
+) -> BuildResult<()> {
+    let out_of_range = |_| BuildError::LimitExceeded("a pulse loop bound must fit in i64");
+    let start = range.start.try_into().map_err(out_of_range)?;
+    let end = range.end.try_into().map_err(out_of_range)?;
+    if end <= start {
+        return Ok(());
+    }
+    let trips = end.checked_sub(start).ok_or(BuildError::LimitExceeded(
+        "a pulse loop may have at most i64::MAX trips",
+    ))?;
+    if trips > (DEFAULT_UNROLL_THRESHOLD / calls.max(1)) as i64 {
+        return builder.repeat(start, end, 1, body);
+    }
+    for _ in start..end {
+        body(builder)?;
+    }
+    Ok(())
+}
 
 /// A host decision or a recorded condition accepted by the kernel attribute.
 #[diagnostic::on_unimplemented(
