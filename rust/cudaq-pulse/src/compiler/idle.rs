@@ -13,7 +13,7 @@ use crate::{
     BuildError, BuildResult, Detail, Error, Kernel, KernelBuilder, LineRole, Pulse, Qudit,
     SiteKind, SiteLineRole, SiteTree, Target,
     exposure::{IdleInterval, flat_idle_intervals},
-    module::{FlatIdleFill, TargetMemoryLimits},
+    module::{FlatIdleFill, TargetControllerLimits},
     system::{QuantumSystem, SystemError, stagger},
 };
 
@@ -352,7 +352,7 @@ impl Scheduled {
         check_schedule(
             &schedule.module,
             schedule.schedule.readout_latency,
-            TargetMemoryLimits::for_target(target).as_ref(),
+            TargetControllerLimits::for_target(target).as_ref(),
         )?;
         let replaced = schedule.module.site_tree()?;
         let filled_drives = recorded.iter().map(|fill| fill.drives).sum();

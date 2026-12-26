@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+struct SlewPlay {
+  int64_t start, end;
+  double frequency, startPhase, endPhase;
+  const std::vector<ControllerEventWalk::Condition> &conditions;
+  const std::optional<controller_export::SlewEnvelope> &envelope;
+};
+
+bool containsSlewArm(const SlewPlay &play,
+                     const ControllerEventWalk::Condition &condition,
+                     bool same) {
+  const auto &[branch, arm, readouts, answers, test] = condition;
+  return llvm::any_of(play.conditions, [&](const auto &other) {
+    return std::get<0>(other) == branch && (std::get<1>(other) == arm) == same;
+  });
+}
+
+bool exclusiveSlewPlays(const SlewPlay &left, const SlewPlay &right) {
+  return llvm::any_of(left.conditions, [&](const auto &condition) {
+    return containsSlewArm(right, condition, false);
+  });
+}
+
+bool alwaysWithSlewPlay(const SlewPlay &other, const SlewPlay &play) {
+  return llvm::all_of(other.conditions, [&](const auto &condition) {
+    return containsSlewArm(play, condition, true);
+  });
+}
+
+double slewStep(const SlewPlay &before, const SlewPlay &after) {
+  const auto last = before.envelope->last;
+  const auto first = after.envelope->first;
+  const double turn = after.startPhase - before.endPhase;
+  if (!std::isfinite(turn) || !std::isfinite(after.frequency) ||
+      after.frequency != before.frequency)
+    return std::abs(last) + std::abs(first);
+  return std::abs(
+      first * std::complex<double>(std::cos(turn), -std::sin(turn)) - last);
+}
+
+void checkSlewLine(const std::vector<SlewPlay> &plays, std::string_view name,
+                   const DriveSlewLine &limit, double rate,
+                   std::vector<std::string> &violations) {
+  std::unordered_map<int64_t, std::vector<const SlewPlay *>> starts, ends;
+  for (const auto &play : plays) {
+    starts[play.start].push_back(&play);
+    ends[play.end].push_back(&play);
+  }
+  char maximum[32];
+  std::snprintf(maximum, sizeof maximum, "%g", limit.maximum);
+  const std::string bound =
+      std::string("the line drives at most ") + maximum + " per ns (" +
+      (limit.lineOverride ? "DriveLine" : "Controller") + ".max_slew_per_ns)";
+  for (const auto &play : plays) {
+    const auto at =
+        std::string(name) + ": the drive at " + std::to_string(play.start);
+    if (!play.envelope) {
+      violations.push_back(
+          at +
+          " has an envelope that is not known before it runs, so how fast it "
+          "changes cannot be checked; " +
+          bound +
+          ": give it values known when the kernel is lowered, or give the "
+          "line max_slew_per_ns=math.inf (no limit)");
+      continue;
+    }
+    auto check = [&](double step, std::string_view where) {
+      const double perNs = step * rate;
+      if (perNs <= limit.maximum * (1.0 + 1e-9))
+        return;
+      char observed[32];
+      std::snprintf(observed, sizeof observed, "%.6g", perNs);
+      violations.push_back(at + " changes by " + observed + " per ns " +
+                           std::string(where) + "; " + bound);
+    };
+    check(play.envelope->largestChange, "within its envelope");
+    bool idleBefore = true;
+    if (const auto previous = ends.find(play.start); previous != ends.end())
+      for (const SlewPlay *before : previous->second) {
+        if (exclusiveSlewPlays(*before, play))
+          continue;
+        idleBefore &= !alwaysWithSlewPlay(*before, play);
+        if (before->envelope)
+          check(slewStep(*before, play), "from the drive at " +
+                                             std::to_string(before->start) +
+                                             " it follows");
+      }
+    if (idleBefore)
+      check(std::abs(play.envelope->first), "from idle at its start");
+    const auto following = starts.find(play.end);
+    if (following == starts.end() ||
+        llvm::none_of(following->second, [&](const SlewPlay *after) {
+          return alwaysWithSlewPlay(*after, play);
+        }))
+      check(std::abs(play.envelope->last), "into idle at its end");
+  }
+}
+
+std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
+                                        const DriveSlewSpec &limits) {
+  if (!std::isfinite(limits.maximum) &&
+      llvm::none_of(limits.lines, [](const auto &line) {
+        return std::isfinite(line.second.maximum);
+      }))
+    return {};
+  ControllerEventWalk walk(module.getContext(), module);
+  walk.holdsProbe = holdsProbe(module);
+  walk.exactPhases = true;
+  walk.trackFrames = false;
+  if (classical::declaresClassicalCalls(module)) {
+    walk.segmentWalk.emplace(module);
+    walk.followSegments();
+  }
+  std::vector<ControllerLine> lines;
+  if (runtime)
+    walkControllerEvents<true>(module, walk, lines, nullptr);
+  else
+    walkControllerEvents<false>(module, walk, lines, nullptr);
+
+  const auto places = readLinePlaces(module);
+  const DriveSlewLine fallback{limits.maximum, false, -1, {}};
+  auto limitOf = [&](size_t line) -> const DriveSlewLine & {
+    const auto &[role, qudit] = lines[line];
+    const auto place = line < places.size() ? places[line] : int64_t{0};
+    const auto found = limits.lines.find({qudit, place});
+    return found == limits.lines.end() ? fallback : found->second;
+  };
+  using namespace controller_export;
+  std::map<std::pair<std::string, int64_t>, std::optional<SlewEnvelope>>
+      samples;
+  std::map<size_t, std::vector<SlewPlay>> played;
+  auto exact = walk.exact.begin();
+  for (size_t index = 0; index < walk.result.size(); ++index) {
+    const auto &[kind, line, qudit, start, duration, iteration, waveform,
+                 frequency, phase, conditions, joined, refs, callee, mode,
+                 timeout] = walk.result[index];
+    if (kind != "drive" || line < 0 ||
+        static_cast<size_t>(line) >= lines.size() ||
+        std::get<0>(lines[line]) != "drive" || !start || !duration ||
+        !std::isfinite(limitOf(line).maximum))
+      continue;
+    const auto end = checkedAdd(*start, *duration);
+    if (!end)
+      throw std::overflow_error("drive end overflows program cycles");
+    while (exact != walk.exact.end() && std::get<0>(*exact) < index)
+      ++exact;
+    double startPhase = std::numeric_limits<double>::quiet_NaN();
+    double endPhase = startPhase;
+    if (exact != walk.exact.end() && std::get<0>(*exact) == index) {
+      const auto &[record, from, to] = *exact;
+      if (from.known() && to.known()) {
+        startPhase = walk.turns().radians(from);
+        endPhase = walk.turns().radians(to);
+      }
+    }
+    const auto tree = waveformTree(waveform);
+    auto [sampled, inserted] =
+        samples.try_emplace(std::pair(canonicalJson(tree), *duration));
+    if (inserted)
+      sampled->second =
+          waveformSlew(tree, *duration, {limits.samplesNum, limits.samplesDen});
+    played[line].push_back({*start, *end, frequency, startPhase, endPhase,
+                            conditions, sampled->second});
+  }
+
+  std::set<int64_t> outputs;
+  std::vector<std::string> violations;
+  for (const auto &[line, plays] : played) {
+    const auto &limit = limitOf(line);
+    if (limit.output >= 0 && !outputs.insert(limit.output).second)
+      throw cudaq_pulse::Unsupported("checking slew for multiple tones on one "
+                                     "drive output is not supported");
+    const auto &[role, qudit] = lines[line];
+    const std::string name =
+        limit.name.empty()
+            ? "line " + std::to_string(line) + " (drive of qudit " +
+                  std::to_string(qudit) + ")"
+            : "drive line " + pythonRepr(Value(limit.name)) + " of qudit " +
+                  std::to_string(qudit) + " (line " + std::to_string(line) +
+                  ")";
+    checkSlewLine(plays, name, limit, limits.sampleRateGHz, violations);
+  }
+  return violations;
+}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ControllerDetail.h"
+#include "ControllerSlew.h"
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -64,6 +65,7 @@
 #include "DetectorLeases.h"
 #include "Errors.h"
 #include "EventReadout.h"
+#include "EventTiming.h"
 #include "EventWalk.h"
 #include "cudaq-pulse/Analysis/ClassicalTiming.h"
 #include "cudaq-pulse/Analysis/Execution.h"
@@ -482,6 +484,8 @@ std::string checkPulseMemory(mlir::ModuleOp module, bool runtime,
   return PulseMemoryCount(walk, limits).violation();
 }
 
+#include "ControllerSlew.inc"
+
 void requireKnownTones(const controller_export::ExportedEvents &body,
                        uint8_t refusedTones) {
   for (size_t capability = 0; capability < body.firstUnknown.size();
@@ -600,6 +604,12 @@ std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
                                        const PulseMemorySpec &limits) {
   return checkPulseMemory(module, runtime, limits);
 }
+
+std::vector<std::string> checkControllerDriveSlew(mlir::ModuleOp module,
+                                                  bool runtime,
+                                                  const DriveSlewSpec &limits) {
+  return checkDriveSlew(module, runtime, limits);
+}
 } // namespace coupled_controller
 #else
 namespace coupled_controller {
@@ -614,6 +624,9 @@ ControllerLimitResult checkControllerProgram(mlir::ModuleOp module,
                                              bool resolve);
 std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
                                        const PulseMemorySpec &limits);
+std::vector<std::string> checkControllerDriveSlew(mlir::ModuleOp module,
+                                                  bool runtime,
+                                                  const DriveSlewSpec &limits);
 } // namespace coupled_controller
 
 namespace {
@@ -856,6 +869,15 @@ std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
     return coupled_controller::checkControllerPulseMemory(module, runtime,
                                                           limits);
   return checkPulseMemory(module, runtime, limits);
+}
+
+std::vector<std::string> checkControllerDriveSlew(mlir::ModuleOp module,
+                                                  bool runtime,
+                                                  const DriveSlewSpec &limits) {
+  if (pulse::holdsCouplingLine(module))
+    return coupled_controller::checkControllerDriveSlew(module, runtime,
+                                                        limits);
+  return checkDriveSlew(module, runtime, limits);
 }
 #endif
 } // namespace cudaq_pulse

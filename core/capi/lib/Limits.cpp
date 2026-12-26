@@ -4,6 +4,7 @@
 #include "cudaq-pulse-c/limits.h"
 
 #include "ControllerDetail.h"
+#include "ControllerSlew.h"
 #include "Handle.h"
 #include "Status.h"
 
@@ -159,6 +160,46 @@ cqp_status cqp_module_controller_check(cqp_module module,
     cqp_buffer messages = collectMessages(result);
     *out = {size, result.violations.size(), result.unresolved.size(),
             result.needsSummary, messages};
+  });
+}
+
+cqp_status cqp_module_check_drive_slew(cqp_module module,
+                                       const cqp_drive_slew_limits *input,
+                                       cqp_controller_limit_result *out) {
+  return capi::protect([&] {
+    const size_t size = prepareResult(out);
+    if (!module || !input)
+      throw std::invalid_argument("module and slew limits must be provided");
+    if (input->size < sizeof(*input))
+      throw capi::AbiError("cqp_drive_slew_limits is too small");
+    if (input->samples_num < 1 || input->samples_den < 1 ||
+        !std::isfinite(input->sample_rate_ghz) || input->sample_rate_ghz <= 0 ||
+        !(input->max_slew_per_ns > 0))
+      throw std::invalid_argument("invalid drive slew limit or sample rate");
+    DriveSlewSpec limits{input->samples_num,
+                         input->samples_den,
+                         input->sample_rate_ghz,
+                         input->max_slew_per_ns,
+                         {}};
+    for (const auto &line : entries(input->lines, input->line_count, "lines")) {
+      if (line.qudit < 0 || line.place < 0 || line.line_override > 1 ||
+          !(line.max_slew_per_ns > 0) ||
+          !limits.lines
+               .emplace(std::pair(line.qudit, line.place),
+                        DriveSlewLine{line.max_slew_per_ns,
+                                      line.line_override != 0, line.output,
+                                      line.name ? line.name : ""})
+               .second)
+        throw std::invalid_argument("invalid or duplicate drive slew line");
+    }
+    auto violations = [&] {
+      std::lock_guard guard(module->mutex);
+      return checkControllerDriveSlew(*module->decoded.module,
+                                      module->decoded.runTime, limits);
+    }();
+    const size_t count = violations.size();
+    auto messages = collectMessages({std::move(violations), {}, false});
+    *out = {size, count, 0, false, messages};
   });
 }
 

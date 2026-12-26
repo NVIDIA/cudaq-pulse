@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{CompileMetrics, Schedule, Scheduled, check_schedule, link_names};
-use crate::module::TargetMemoryLimits;
+use crate::module::TargetControllerLimits;
 use crate::{
     Error, ErrorCode, ErrorKind, LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind,
     Module, ReadOptions, ScheduleOptions, Target,
@@ -226,7 +226,7 @@ fn verify_bound(
     check_schedule(
         module,
         schedule.readout_latency,
-        TargetMemoryLimits::for_target(target).as_ref(),
+        TargetControllerLimits::for_target(target).as_ref(),
     )
 }
 

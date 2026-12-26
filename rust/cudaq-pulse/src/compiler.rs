@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use crate::module::TargetMemoryLimits;
+use crate::module::TargetControllerLimits;
 use crate::{
     BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, Module, NumericType,
     PackedParameter, ParameterInfo, ScheduleOptions, Target, Time, UnitWarning,
@@ -483,14 +483,14 @@ pub struct CompiledKernel {
     runtime_qudits: Option<RuntimeQudits>,
     metrics: CompileMetrics,
     check_program_limits: bool,
-    memory_limits: Option<TargetMemoryLimits>,
+    controller_limits: Option<TargetControllerLimits>,
     cache: Mutex<SpecializationCache>,
 }
 
 fn check_schedule(
     module: &Module,
     readout_latency: i64,
-    limits: Option<&TargetMemoryLimits>,
+    limits: Option<&TargetControllerLimits>,
 ) -> Result<(), Error> {
     module.check_program_limits(readout_latency)?;
     if let Some(limits) = limits {
@@ -504,14 +504,14 @@ fn optimize_and_schedule(
     passes: &[&str],
     schedule: &ScheduleOptions<'_>,
     checks: bool,
-    memory_limits: Option<&TargetMemoryLimits>,
+    controller_limits: Option<&TargetControllerLimits>,
 ) -> Result<(), Error> {
     if !passes.is_empty() {
         module.run_passes(passes)?;
     }
     module.schedule(schedule)?;
     if checks {
-        check_schedule(module, schedule.readout_latency, memory_limits)?;
+        check_schedule(module, schedule.readout_latency, controller_limits)?;
     }
     Ok(())
 }
@@ -588,9 +588,9 @@ pub fn compile(
         drive_frequencies_hz: kernel.target.qudit_frequencies_hz().to_vec(),
         readout_frequencies_hz: kernel.target.readout_frequencies_hz().to_vec(),
     });
-    let memory_limits = options
+    let controller_limits = options
         .check_program_limits
-        .then(|| TargetMemoryLimits::for_target(kernel.target))
+        .then(|| TargetControllerLimits::for_target(kernel.target))
         .flatten();
     if parameters.is_empty() && runtime_qudits.is_none() {
         optimize_and_schedule(
@@ -598,7 +598,7 @@ pub fn compile(
             &passes,
             &schedule,
             options.check_program_limits,
-            memory_limits.as_ref(),
+            controller_limits.as_ref(),
         )?;
     }
     let metrics = CompileMetrics {
@@ -618,7 +618,7 @@ pub fn compile(
         runtime_qudits,
         metrics,
         check_program_limits: options.check_program_limits,
-        memory_limits,
+        controller_limits,
         cache: Mutex::default(),
     })
 }
@@ -773,7 +773,7 @@ impl CompiledKernel {
                 &self.passes,
                 &self.schedule,
                 self.check_program_limits,
-                self.memory_limits.as_ref(),
+                self.controller_limits.as_ref(),
             )?;
             cache.misses = cache.misses.saturating_add(1);
             if cache.calls.len() == CACHE_CAPACITY {

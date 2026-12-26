@@ -7,6 +7,7 @@
 #include "ControllerDetail.h"
 #include "ControllerExportValue.h"
 
+#include <complex>
 #include <span>
 #include <unordered_map>
 
@@ -32,6 +33,16 @@ Value sampleWaveform(const Value &waveform, int64_t duration,
 /// Envelope peak at eight midpoint samples per program cycle.
 /// A waveform requiring run-time values or a host callback has no peak yet.
 std::optional<double> waveformPeak(const Value &waveform);
+
+struct SlewEnvelope {
+  std::complex<double> first, last;
+  double largestChange = 0;
+};
+
+/// Sample a concrete envelope in batches and retain its edges and largest
+/// change between samples.
+std::optional<SlewEnvelope> waveformSlew(const Value &waveform,
+                                         int64_t duration, SampleRatio ratio);
 
 /// Sample selected flat events after converting their times to the
 /// controller's clock.

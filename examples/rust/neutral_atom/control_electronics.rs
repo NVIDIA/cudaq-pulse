@@ -6,8 +6,8 @@
 use std::fmt::Write;
 
 use cudaq_pulse::{
-    CompileOptions, Kernel, NS, Scheduled, SiteMove, Target, US, compile,
-    export::{ControllerProgram, ExportOptions},
+    CompileError, CompileOptions, Error, Kernel, NS, Scheduled, SiteMove, Target, US, compile,
+    export::ExportOptions,
 };
 use cudaq_pulse_examples::{ExampleResult, electronics::scheduled_events};
 use serde_json::Value;
@@ -87,7 +87,7 @@ fn park_and_drive(target: &Target, sites: &[[f64; 2]]) -> ExampleResult<Schedule
     Ok(compile(&kernel, &CompileOptions::default())?.lower(&[])?)
 }
 
-fn reject_steep_pulse(target: &Target, limit: f64, output: &mut String) -> ExampleResult {
+fn reject_steep_pulse(target: &Target, output: &mut String) -> ExampleResult {
     let kernel = Kernel::new("too_steep", target, |builder| {
         let atoms = [
             builder.qudit(0)?,
@@ -99,30 +99,16 @@ fn reject_steep_pulse(target: &Target, limit: f64, output: &mut String) -> Examp
         let pulse = builder.square(500, 1.0)?;
         builder.drive(&mut laser, pulse)
     })?;
-    let scheduled = compile(&kernel, &CompileOptions::default())?.lower(&[])?;
-    let mut export = ExportOptions::new("atom-row", target);
-    export.sample_rate_ghz = Some(1.0);
-    let compact = ControllerProgram::from_bytes(&scheduled.export_v2(&export)?)?;
-    let samples = compact
-        .samples
-        .as_ref()
-        .and_then(|rows| rows.first())
-        .and_then(Option::as_ref)
-        .ok_or("the laser pulse needs sampled amplitudes")?;
-    let first = samples.re[0].hypot(samples.im[0]) * compact.sample_rate_ghz;
-    let last = samples
-        .re
-        .last()
-        .unwrap()
-        .hypot(*samples.im.last().unwrap())
-        * compact.sample_rate_ghz;
-    assert!(first > limit && last > limit);
+    let Err(CompileError::Native {
+        error: Error::ControllerLimit { violations },
+        ..
+    }) = compile(&kernel, &CompileOptions::default())
+    else {
+        return Err("the square should exceed the laser's slew limit".into());
+    };
     writeln!(output, "the program does not fit the control system:")?;
-    for (change, direction, edge) in [(first, "from", "start"), (last, "into", "end")] {
-        writeln!(
-            output,
-            "  drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by {change} per ns {direction} idle at its {edge}; the line drives at most {limit} per ns (DriveLine.max_slew_per_ns)"
-        )?;
+    for message in violations {
+        writeln!(output, "  {message}")?;
     }
     Ok(())
 }
@@ -229,7 +215,7 @@ fn main() -> ExampleResult {
         after / 1e3
     )?;
     writeln!(output, "a and b, parked: {:.1} MHz", parked / 1e6)?;
-    reject_steep_pulse(&target, limit, &mut output)?;
+    reject_steep_pulse(&target, &mut output)?;
 
     let flat = spots_then_laser(&target)?;
     let lines = flat["lines"].as_array().ok_or("missing exported lines")?;

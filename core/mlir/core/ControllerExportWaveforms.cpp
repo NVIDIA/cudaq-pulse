@@ -480,8 +480,8 @@ std::string waveformParameterName(std::string_view name, size_t count,
   return std::to_string(operand);
 }
 
-Value sampleWaveform(const Value &waveform, int64_t duration,
-                     SampleRatio ratio) {
+static std::pair<int64_t, double> sampleGrid(int64_t duration,
+                                             SampleRatio ratio) {
   if (duration < 0 || ratio.numerator < 1 || ratio.denominator < 1)
     throw std::invalid_argument(
         "duration and sample rate must define a valid envelope");
@@ -499,8 +499,45 @@ Value sampleWaveform(const Value &waveform, int64_t duration,
   if (!count ||
       static_cast<uint64_t>(*count) > std::vector<double>().max_size())
     throw std::overflow_error("controller waveform sample count is too large");
-  const auto [re, im] = Sampler(duration, *count, rate).evaluate(waveform);
+  return {*count, rate};
+}
+
+Value sampleWaveform(const Value &waveform, int64_t duration,
+                     SampleRatio ratio) {
+  const auto [count, rate] = sampleGrid(duration, ratio);
+  const auto [re, im] = Sampler(duration, count, rate).evaluate(waveform);
   return Value::Object{{"re", numbers(re)}, {"im", numbers(im)}};
+}
+
+std::optional<SlewEnvelope> waveformSlew(const Value &waveform,
+                                         int64_t duration, SampleRatio ratio) {
+  try {
+    const auto [count, rate] = sampleGrid(duration, ratio);
+    if (count == 0 || std::holds_alternative<std::monostate>(waveform.data))
+      return std::nullopt;
+    SlewEnvelope envelope;
+    constexpr int64_t batchSize = 4096;
+    for (int64_t offset = 0; offset < count;) {
+      const auto size = std::min(batchSize, count - offset);
+      const auto [real, imag] =
+          Sampler(duration, size, rate, offset).evaluate(waveform);
+      for (size_t i = 0; i < real.size(); ++i) {
+        const std::complex<double> sample(real[i], imag[i]);
+        if (!std::isfinite(sample.real()) || !std::isfinite(sample.imag()))
+          return std::nullopt;
+        if (offset == 0 && i == 0)
+          envelope.first = sample;
+        else
+          envelope.largestChange = std::max(envelope.largestChange,
+                                            std::abs(sample - envelope.last));
+        envelope.last = sample;
+      }
+      offset += size;
+    }
+    return envelope;
+  } catch (const std::invalid_argument &) {
+    return std::nullopt;
+  }
 }
 
 static std::optional<double> waveformSpan(const Value &waveform) {

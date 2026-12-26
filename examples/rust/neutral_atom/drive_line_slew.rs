@@ -6,7 +6,7 @@
 use std::f64::consts::TAU;
 
 use cudaq_pulse::{
-    CompileOptions, Kernel, Target, compile,
+    CompileError, CompileOptions, Error, Kernel, Target, compile,
     export::{ControllerProgram, ExportOptions},
 };
 use cudaq_pulse_examples::ExampleResult;
@@ -25,7 +25,33 @@ fn sampled_slew(target: &Target, gaussian: bool) -> ExampleResult<(i64, f64)> {
         };
         builder.drive(&mut line, wave)
     })?;
-    let scheduled = compile(&kernel, &CompileOptions::default())?.lower(&[])?;
+    let checked = compile(&kernel, &CompileOptions::default());
+    let compiled = if gaussian {
+        checked?
+    } else {
+        let Err(CompileError::Native {
+            error: Error::ControllerLimit { violations },
+            ..
+        }) = checked
+        else {
+            return Err("the square should exceed the drive-line slew limit".into());
+        };
+        assert_eq!(violations.len(), 2);
+        assert!(
+            violations
+                .iter()
+                .all(|text| text.contains("DriveLine.max_slew_per_ns"))
+        );
+        // Inspect the rejected waveform's samples for the comparison below.
+        compile(
+            &kernel,
+            &CompileOptions {
+                check_program_limits: false,
+                ..Default::default()
+            },
+        )?
+    };
+    let scheduled = compiled.lower(&[])?;
     let mut options = ExportOptions::new("one-atom", target);
     options.sample_rate_ghz = Some(1.0);
     let program = ControllerProgram::from_bytes(&scheduled.export_v2(&options)?)?;

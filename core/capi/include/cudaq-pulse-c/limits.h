@@ -81,6 +81,37 @@ CQP_API cqp_status cqp_module_controller_check(
     cqp_controller_limit_result *out);
 
 typedef struct {
+  int64_t qudit;
+  int64_t place;
+  /* Records that reach the same physical output share an output index.
+   * A negative index identifies a dedicated output. */
+  int64_t output;
+  double max_slew_per_ns;
+  const char *name;
+  /* One when the limit is set by the drive line, zero for an inherited limit.
+   */
+  uint8_t line_override;
+} cqp_drive_slew_line;
+
+typedef struct {
+  size_t size;
+  int64_t samples_num;
+  int64_t samples_den;
+  double sample_rate_ghz;
+  /* Positive, or infinity to disable the default. A line may use infinity
+   * to disable its inherited limit. */
+  double max_slew_per_ns;
+  const cqp_drive_slew_line *lines;
+  size_t line_count;
+} cqp_drive_slew_limits;
+
+/* Check a concrete schedule's drive lines. Initialize both size fields.
+ * Each checked physical output may play through one walk line. */
+CQP_API cqp_status cqp_module_check_drive_slew(
+    cqp_module module, const cqp_drive_slew_limits *limits,
+    cqp_controller_limit_result *out);
+
+typedef struct {
   size_t size;
   int64_t max_pulses;
   /* Controller cycles per program cycle, for diagnostic times. */

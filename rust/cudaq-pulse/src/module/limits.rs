@@ -8,6 +8,9 @@ use cudaq_pulse_sys as sys;
 use super::{Buffer, Module, c_string, check_status, string_pointers};
 use crate::{Error, Target};
 
+mod slew;
+use slew::ControllerSlew;
+
 /// Limits of a controller, in program cycles unless otherwise specified.
 #[derive(Clone, Copy, Debug)]
 pub struct ControllerLimits<'a> {
@@ -79,15 +82,16 @@ struct PulseMemory {
 }
 
 #[derive(Debug)]
-struct TargetControllerMemory {
+struct TargetControllerChecks {
     name: String,
     waveform_and_tones: Option<ControllerLimits<'static>>,
     pulse_memory: Option<PulseMemory>,
+    slew: Option<ControllerSlew>,
 }
 
 #[derive(Debug)]
-pub(crate) struct TargetMemoryLimits {
-    controllers: Vec<TargetControllerMemory>,
+pub(crate) struct TargetControllerLimits {
+    controllers: Vec<TargetControllerChecks>,
     owners: BTreeMap<(bool, i64), usize>,
 }
 
@@ -98,11 +102,13 @@ fn ratio(row: &serde_json::Value) -> Option<[i64; 2]> {
     }
 }
 
-impl TargetMemoryLimits {
+impl TargetControllerLimits {
     pub(crate) fn for_target(target: &Target) -> Option<Self> {
         let control = target.export_control_system();
-        let controllers = control["controllers"]
-            .as_array()?
+        let mut line_places = BTreeMap::new();
+        let controllers = control["controllers"].as_array()?;
+        let has_slew = controllers.iter().any(ControllerSlew::is_configured);
+        let controllers = controllers
             .iter()
             .enumerate()
             .map(|(index, row)| {
@@ -137,17 +143,25 @@ impl TargetMemoryLimits {
                 let name = row["name"]
                     .as_str()
                     .map_or_else(|| format!("controllers[{index}]"), str::to_owned);
-                TargetControllerMemory {
+                TargetControllerChecks {
                     name,
                     waveform_and_tones,
                     pulse_memory,
+                    slew: has_slew
+                        .then(|| {
+                            ControllerSlew::for_controller(
+                                row,
+                                target.clock_ghz(),
+                                &mut line_places,
+                            )
+                        })
+                        .flatten(),
                 }
             })
             .collect::<Vec<_>>();
-        if controllers
-            .iter()
-            .all(|row| row.waveform_and_tones.is_none() && row.pulse_memory.is_none())
-        {
+        if controllers.iter().all(|row| {
+            row.waveform_and_tones.is_none() && row.pulse_memory.is_none() && row.slew.is_none()
+        }) {
             return None;
         }
 
@@ -209,6 +223,17 @@ impl TargetMemoryLimits {
                         .into_iter()
                         .map(prefix),
                 );
+            }
+        }
+        for controller in &self.controllers {
+            if let Some(slew) = &controller.slew {
+                violations.extend(slew.check(module)?.violations.into_iter().map(|message| {
+                    if single {
+                        message
+                    } else {
+                        format!("{}: {message}", controller.name)
+                    }
+                }));
             }
         }
         if violations.is_empty() {
