@@ -3,7 +3,9 @@
 
 use std::ops::Range;
 
-use crate::{BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, Measurement};
+use crate::{
+    BlockPolicy, BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, Measurement,
+};
 
 const DEFAULT_UNROLL_THRESHOLD: usize = 8;
 
@@ -48,6 +50,18 @@ pub fn repeat_measurement<'a>(
         builder.repeat_named_measurement(start, end, 1, name, body)?;
     }
     Ok(())
+}
+
+/// Record a scoped body with its own scheduling policy.
+#[track_caller]
+pub fn timing_block<'a>(
+    policy: BlockPolicy,
+    name: &str,
+    max_duration_cycles: Option<i64>,
+    body: impl FnOnce(&mut KernelBuilder<'a>) -> BuildResult<()>,
+    builder: &mut KernelBuilder<'a>,
+) -> BuildResult<()> {
+    builder.block(policy, name, max_duration_cycles, body)
 }
 
 /// A host decision or a recorded condition accepted by the kernel attribute.

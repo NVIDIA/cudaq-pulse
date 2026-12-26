@@ -32,6 +32,10 @@ pub mod __rt;
 /// }
 /// ```
 ///
+/// Use `block(policy, name, max_duration_cycles, { ... })?` to give a
+/// group of operations its own scheduling policy. The body uses the same
+/// bare operations as the surrounding kernel and ends with a unit value.
+///
 /// A function whose first argument is a mutable [KernelBuilder] keeps
 /// the explicit builder form. Use `#[kernel(implicit)]` when the first
 /// argument of a bare-operation kernel is a mutable host reference.

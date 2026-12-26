@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    BuildError, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
-    CompileOptions, Cond, EventKind, Gate, Kernel, Line, NS, Scheduled, Target, compile,
+    BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType,
+    CompileOptions, Cond, EventKind, Gate, Line, NS, Scheduled, Target, Time, compile,
     export::{ControllerProgram, ExportOptions},
+    kernel,
     system::QuantumSystem,
 };
 use cudaq_pulse_examples::{
@@ -46,6 +47,58 @@ fn qpu(base: &Target, feedback_ns: f64) -> ExampleResult<Target> {
 // [/docs:setup]
 
 // [docs:round]
+#[kernel]
+fn corrected(ancilla: i64, data: &[i64], cz_slot: Time, timeout_ns: f64) -> BuildResult<()> {
+    let decode = decoder();
+    let qudit = qudit(ancilla)?;
+    let mut ancilla_drive = drive_line(&qudit)?;
+    let mut readout_port = readout_line(&qudit)?;
+    let mut data_drives = Vec::with_capacity(data.len());
+    for &carrier in data {
+        let qudit = qudit(carrier)?;
+        data_drives.push(drive_line(&qudit)?);
+    }
+    let half = drive_calibration(&ancilla_drive, Gate::X90, [0, 1])?;
+    let measurement = readout_calibration(&readout_port, [0, 1])?;
+
+    drive_calibrated(&mut ancilla_drive, half)?;
+    for data in &mut data_drives {
+        sync(&mut ancilla_drive, &mut *data)?;
+        wait(&mut ancilla_drive, cz_slot.clone())?;
+        wait(&mut *data, cz_slot.clone())?;
+        sync(&mut ancilla_drive, &mut *data)?;
+    }
+    drive_calibrated(&mut ancilla_drive, half)?;
+
+    sync(&mut ancilla_drive, &mut readout_port)?;
+    let outcome = readout_calibrated(&mut readout_port, measurement)?;
+    let mut request = submit_classical(&decode, &[ClassicalArgument::Measurements(&[outcome])])?;
+    let reply = wait_classical(&mut request, Some(timeout_ns))?;
+    let (Some(in_time), [ClassicalAnswer::Bit(answer)]) = (reply.in_time, reply.answers.as_slice())
+    else {
+        return Err(BuildError::InvalidInput(
+            "decoder needs one bit and a timeout",
+        ));
+    };
+    let mut lines = vec![
+        Line::from(&mut ancilla_drive),
+        Line::from(&mut readout_port),
+    ];
+    lines.extend(data_drives.iter_mut().map(Line::from));
+    sync(&mut lines)?;
+
+    let in_time = Cond::from(in_time);
+    let correction = (in_time.clone() & *answer) | (!in_time & Cond::from(outcome));
+    let data = data_drives
+        .first_mut()
+        .ok_or(BuildError::InvalidInput("the round needs data qudits"))?;
+    let flip = drive_calibration(data, Gate::X, [0, 1])?;
+    if &correction {
+        drive_calibrated(data, flip)?;
+    }
+    Ok(())
+}
+
 fn round_on(
     target: &Target,
     ancilla: i64,
@@ -53,60 +106,7 @@ fn round_on(
     cz_ns: f64,
     timeout_ns: f64,
 ) -> ExampleResult<Scheduled> {
-    let decode = decoder();
-    let cz_slot = NS.checked_scale(cz_ns)?;
-    let kernel = Kernel::new("corrected", target, |kernel| {
-        let qudit = kernel.qudit(ancilla)?;
-        let mut ancilla_drive = kernel.drive_line(&qudit)?;
-        let mut readout = kernel.readout_line(&qudit)?;
-        let mut data_drives = data
-            .iter()
-            .map(|&carrier| {
-                let qudit = kernel.qudit(carrier)?;
-                kernel.drive_line(&qudit)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let half = ancilla_drive.calibration(kernel, Gate::X90, [0, 1])?;
-        let measurement = readout.calibration(kernel, [0, 1])?;
-
-        kernel.drive_calibrated(&mut ancilla_drive, half)?;
-        for data in &mut data_drives {
-            kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut *data).into()])?;
-            kernel.wait(&mut ancilla_drive, cz_slot.clone())?;
-            kernel.wait(&mut *data, cz_slot.clone())?;
-            kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut *data).into()])?;
-        }
-        kernel.drive_calibrated(&mut ancilla_drive, half)?;
-
-        kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut readout).into()])?;
-        let outcome = kernel.readout_calibrated(&mut readout, measurement)?;
-        let mut request =
-            kernel.submit_classical(&decode, &[ClassicalArgument::Measurements(&[outcome])])?;
-        let reply = kernel.wait_classical(&mut request, Some(timeout_ns))?;
-        let (Some(in_time), [ClassicalAnswer::Bit(answer)]) =
-            (reply.in_time, reply.answers.as_slice())
-        else {
-            return Err(BuildError::InvalidInput(
-                "decoder needs one bit and a timeout",
-            ));
-        };
-        let mut lines = vec![Line::from(&mut ancilla_drive), Line::from(&mut readout)];
-        lines.extend(data_drives.iter_mut().map(Line::from));
-        kernel.sync(&mut lines)?;
-
-        let in_time = Cond::from(in_time);
-        let correction = (in_time.clone() & *answer) | (!in_time & Cond::from(outcome));
-        let data = data_drives
-            .first_mut()
-            .ok_or(BuildError::InvalidInput("the round needs data qudits"))?;
-        let flip = data.calibration(kernel, Gate::X, [0, 1])?;
-        kernel.if_cond(&correction, |kernel, reached| {
-            if reached {
-                kernel.drive_calibrated(data, flip)?;
-            }
-            Ok(())
-        })
-    })?;
+    let kernel = corrected(target, ancilla, data, NS.checked_scale(cz_ns)?, timeout_ns)?;
     Ok(compile(&kernel, &CompileOptions::default())?.lower(&[])?)
 }
 

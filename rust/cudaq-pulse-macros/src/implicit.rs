@@ -80,6 +80,12 @@ impl VisitMut for Operations<'_> {
         let attrs = &call.attrs;
         let operation = name.to_string();
         let method = match operation.as_str() {
+            "block" => {
+                // The control-flow visitor lowers the block body within its
+                // own recording scope.
+                self.lowered += 1;
+                return;
+            }
             "get_drive_line" => Ident::new("drive_line", span),
             "get_readout_line" => Ident::new("readout_line", span),
             "get_coupling_line" => Ident::new("coupling_line", span),

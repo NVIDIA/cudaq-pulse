@@ -711,6 +711,47 @@ fn probe_block(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     })
 }
 
+#[test]
+fn bare_timing_blocks_record_nested_conditions_and_match_explicit_words() -> BuildResult<()> {
+    #[pulse::kernel]
+    fn timed_reset() -> BuildResult<()> {
+        let qudit = qudit(0)?;
+        let mut control = drive_line(&qudit)?;
+        let mut acquisition = readout_line(&qudit)?;
+        block(pulse::BlockPolicy::Asap, "outer", None, {
+            if readout(&mut acquisition, square(40, 0.05)?)? {
+                block(pulse::BlockPolicy::Alap, "inner", Some(24), {
+                    drive(&mut control, square(20, 0.5)?)?;
+                })?;
+            }
+        })
+    }
+
+    let target = pulse::Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let mut builder = KernelBuilder::for_target(&target);
+    let qudit = builder.qudit(0)?;
+    let mut control = builder.drive_line(&qudit)?;
+    let mut acquisition = builder.readout_line(&qudit)?;
+    builder.block(pulse::BlockPolicy::Asap, "outer", None, |builder| {
+        let probe = builder.square(40, 0.05)?;
+        let measured = builder.readout(&mut acquisition, probe)?;
+        builder.if_(measured, |builder, taken| {
+            if taken {
+                builder.block(pulse::BlockPolicy::Alap, "inner", Some(24), |builder| {
+                    let flip = builder.square(20, 0.5)?;
+                    builder.drive(&mut control, flip)
+                })?;
+            }
+            Ok(())
+        })
+    })?;
+    assert_eq!(timed_reset(&target)?.packed_words(), builder.words()?);
+    Ok(())
+}
+
 #[pulse::kernel]
 fn classical_feedback(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     use pulse::{ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType, Comparison};

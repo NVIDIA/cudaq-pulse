@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use cudaq_pulse::{
     Argument, BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction,
-    ClassicalType, CompileError, CompileOptions, ControllerLimits, Expr, Kernel, Param, Scheduled,
-    Target,
+    ClassicalType, CompileError, CompileOptions, ControllerLimits, Expr, Param, Scheduled, Target,
     backends::{Backend, FlatProgram},
     compile,
     export::ExportOptions,
+    kernel,
 };
 use cudaq_pulse_examples::{
     ExampleResult,
@@ -22,24 +22,20 @@ use cudaq_pulse_examples::{
 use serde_json::json;
 
 // [docs:reset]
-fn active_reset(target: &Target, flip_cycles: i64) -> BuildResult<Kernel<'_>> {
-    Kernel::new("active_reset", target, |builder| {
-        let qubit = builder.qudit(0)?;
-        let mut drive = builder.drive_line(&qubit)?;
-        let mut readout = builder.readout_line(&qubit)?;
-        let flip = builder.gaussian(flip_cycles, 0.5, 10.0)?;
-        builder.drive(&mut drive, flip)?;
-        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-        let wave = builder.square(200, 0.05)?;
-        let outcome = builder.readout(&mut readout, wave)?;
-        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-        builder.if_(outcome, |builder, excited| {
-            if excited {
-                builder.drive(&mut drive, flip)?;
-            }
-            Ok(())
-        })
-    })
+#[kernel]
+fn active_reset(flip_cycles: i64) -> BuildResult<()> {
+    let qubit = qudit(0)?;
+    let mut control = drive_line(&qubit)?;
+    let mut acquisition = readout_line(&qubit)?;
+    let flip = gaussian(flip_cycles, 0.5, 10.0)?;
+    drive(&mut control, flip)?;
+    sync(&mut control, &mut acquisition)?;
+    let outcome = readout(&mut acquisition, square(200, 0.05)?)?;
+    sync(&mut control, &mut acquisition)?;
+    if outcome {
+        drive(&mut control, flip)?;
+    }
+    Ok(())
 }
 // [/docs:reset]
 
@@ -65,27 +61,23 @@ fn pick_wait(outcome: bool) -> f64 {
     if outcome { 400.0 } else { 80.0 }
 }
 
-fn measure_then_wait(target: &Target) -> BuildResult<Kernel<'_>> {
+#[kernel]
+fn measure_then_wait() -> BuildResult<()> {
     let mut service = ClassicalFunction::new("pick_wait__1", 100.0);
     service.args = vec![ClassicalType::Bits(1)];
     service.results = vec![ClassicalType::F64];
-    Kernel::new("measure_then_wait", target, |builder| {
-        let qubit = builder.qudit(0)?;
-        let mut drive = builder.drive_line(&qubit)?;
-        let mut readout = builder.readout_line(&qubit)?;
-        let wave = builder.square(200, 0.05)?;
-        let outcome = builder.readout(&mut readout, wave)?;
-        let mut request =
-            builder.submit_classical(&service, &[ClassicalArgument::Measurements(&[outcome])])?;
-        let reply = builder.wait_classical(&mut request, None)?;
-        let [ClassicalAnswer::Number(wait_ns)] = reply.answers.as_slice() else {
-            return Err(BuildError::InvalidInput("pick_wait needs one number"));
-        };
-        builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-        builder.variable_wait(&mut drive, wait_ns.clone(), 80, Some(400))?;
-        let flip = builder.gaussian(40, 0.5, 10.0)?;
-        builder.drive(&mut drive, flip)
-    })
+    let qubit = qudit(0)?;
+    let mut control = drive_line(&qubit)?;
+    let mut acquisition = readout_line(&qubit)?;
+    let outcome = readout(&mut acquisition, square(200, 0.05)?)?;
+    let mut request = submit_classical(&service, &[ClassicalArgument::Measurements(&[outcome])])?;
+    let reply = wait_classical(&mut request, None)?;
+    let [ClassicalAnswer::Number(wait_ns)] = reply.answers.as_slice() else {
+        return Err(BuildError::InvalidInput("pick_wait needs one number"));
+    };
+    sync(&mut control, &mut acquisition)?;
+    variable_wait(&mut control, wait_ns.clone(), 80, Some(400))?;
+    drive(&mut control, gaussian(40, 0.5, 10.0)?)
 }
 // [/docs:wait_kernel]
 
@@ -193,18 +185,15 @@ fn main() -> ExampleResult {
 
     // [docs:parameters]
     docs_snippets::region("parameters"); // docs:hide
-    fn rabi(target: &Target, amplitude: impl Into<Expr>) -> BuildResult<Kernel<'_>> {
-        Kernel::new("rabi", target, |builder| {
-            let qubit = builder.qudit(0)?;
-            let mut drive = builder.drive_line(&qubit)?;
-            let mut readout = builder.readout_line(&qubit)?;
-            let flip = builder.gaussian(40, amplitude, 10.0)?;
-            builder.drive(&mut drive, flip)?;
-            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-            let wave = builder.square(200, 0.05)?;
-            builder.readout(&mut readout, wave)?;
-            Ok(())
-        })
+    #[kernel]
+    fn rabi(amplitude: impl Into<Expr>) -> BuildResult<()> {
+        let qubit = qudit(0)?;
+        let mut control = drive_line(&qubit)?;
+        let mut acquisition = readout_line(&qubit)?;
+        drive(&mut control, gaussian(40, amplitude, 10.0)?)?;
+        sync(&mut control, &mut acquisition)?;
+        readout(&mut acquisition, square(200, 0.05)?)?;
+        Ok(())
     }
 
     let amplitude = Param::<f64>::new(0, "amplitude");

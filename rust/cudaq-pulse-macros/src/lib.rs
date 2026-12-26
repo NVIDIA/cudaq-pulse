@@ -129,6 +129,41 @@ impl Lower<'_> {
         }
     }
 
+    fn timing_block(&mut self, expression: &mut Expr) {
+        let Expr::Call(call) = expression else {
+            unreachable!("timing block is a call");
+        };
+        let mut arguments = call.args.iter_mut();
+        let (Some(policy), Some(name), Some(maximum), Some(Expr::Block(body)), None) = (
+            arguments.next(),
+            arguments.next(),
+            arguments.next(),
+            arguments.next(),
+            arguments.next(),
+        ) else {
+            self.refuse(
+                expression,
+                "a pulse block needs a policy, a name, a maximum duration, and a block body",
+            );
+            return;
+        };
+        self.visit_expr_mut(policy);
+        self.visit_expr_mut(name);
+        self.visit_expr_mut(maximum);
+        joined::join_local_bindings(&mut body.block.stmts);
+        self.visit_arm(&mut body.block);
+
+        let span = call.func.span();
+        let builder = self.builder;
+        let attrs = &call.attrs;
+        *expression = parse_quote_spanned! {span=> #(#attrs)*
+            ::cudaq_pulse::__rt::timing_block(#policy, #name, #maximum, |#builder| {
+                let () = #body;
+                ::core::result::Result::Ok(())
+            }, #builder)
+        };
+    }
+
     fn counted_loop(&mut self, loop_: &mut ExprForLoop) -> Option<Stmt> {
         let calls = counted::builder_calls(loop_, self.builder, self.implicit)?;
         let builder = self.builder;
@@ -338,6 +373,14 @@ impl VisitMut for Lower<'_> {
 
     fn visit_expr_mut(&mut self, expression: &mut Expr) {
         match expression {
+            Expr::Call(call)
+                if self.implicit
+                    && matches!(call.func.as_ref(), Expr::Path(path)
+                        if path.qself.is_none() && path.path.is_ident("block")) =>
+            {
+                self.timing_block(expression);
+            }
+
             Expr::If(branch)
                 if branch.else_branch.is_some()
                     && !has_let(&branch.cond)

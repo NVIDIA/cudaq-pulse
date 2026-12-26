@@ -991,8 +991,9 @@ called kernels and schedules the whole program with one:
 
 .. lang-only:: rust
 
-   Record the operations in a block to preserve their ASAP timing. Record
-   them directly in the caller to place them under the caller's ALAP policy.
+   Use ``block`` inside the kernel to give a group of operations its own
+   scheduling policy. The ASAP block keeps its internal timing. Operations
+   written directly in this caller use its ALAP policy.
 
 .. code-block:: python
 

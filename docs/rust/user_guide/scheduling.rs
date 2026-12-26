@@ -3,7 +3,7 @@
 
 use cudaq_pulse::{
     Argument, BlockPolicy, BuildResult, CompileError, CompileOptions, Error, EventKind, Gate,
-    IrLevel, Kernel, KernelBuilder, NS, Param, Schedule, Scheduled, Target, Time, compile,
+    IrLevel, Kernel, NS, Param, Schedule, Scheduled, Target, Time, compile, kernel,
     simulation::{CpuProgramOptions, SimOptions, simulate},
     system::QuantumSystem,
 };
@@ -11,73 +11,58 @@ use cudaq_pulse::{
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 // [docs:prepare]
-fn prepare_and_reset<'a>(
-    target: &'a Target,
-    long_duration: &Time,
-    long_sigma: &Time,
-) -> BuildResult<Kernel<'a>> {
-    Kernel::new("prepare_and_reset", target, |kernel| {
-        let a = kernel.qudit(0)?;
-        let b = kernel.qudit(1)?;
-        let c = kernel.qudit(2)?;
-        let mut drive_a = kernel.drive_line(&a)?;
-        let mut drive_b = kernel.drive_line(&b)?;
-        let mut drive_c = kernel.drive_line(&c)?;
-        let mut readout_c = kernel.readout_line(&c)?;
-        let flip_a = drive_a.calibration(kernel, Gate::X, [0, 1])?;
-        let flip_b = drive_b.calibration(kernel, Gate::X, [0, 1])?;
-        let flip_c = drive_c.calibration(kernel, Gate::X, [0, 1])?;
-        let measurement = readout_c.calibration(kernel, [0, 1])?;
-        let amplitude = Param::<f64>::new(0, "long_amplitude");
+#[kernel]
+fn prepare_and_reset(long_duration: &Time, long_sigma: &Time) -> BuildResult<()> {
+    let a = qudit(0)?;
+    let b = qudit(1)?;
+    let c = qudit(2)?;
+    let mut drive_a = drive_line(&a)?;
+    let mut drive_b = drive_line(&b)?;
+    let mut drive_c = drive_line(&c)?;
+    let mut readout_c = readout_line(&c)?;
+    let flip_a = drive_calibration(&drive_a, Gate::X, [0, 1])?;
+    let flip_b = drive_calibration(&drive_b, Gate::X, [0, 1])?;
+    let flip_c = drive_calibration(&drive_c, Gate::X, [0, 1])?;
+    let measurement = readout_calibration(&readout_c, [0, 1])?;
+    let amplitude = Param::<f64>::new(0, "long_amplitude");
 
-        kernel.drive_calibrated(&mut drive_a, flip_a)?;
-        kernel.drive_calibrated(&mut drive_b, flip_b)?;
-        kernel.drive_calibrated(&mut drive_b, flip_b)?;
-        let long = kernel.gaussian(long_duration.clone(), &amplitude, long_sigma.clone())?;
-        kernel.drive(&mut drive_c, long)?;
+    drive_calibrated(&mut drive_a, flip_a)?;
+    drive_calibrated(&mut drive_b, flip_b)?;
+    drive_calibrated(&mut drive_b, flip_b)?;
+    drive(
+        &mut drive_c,
+        gaussian(long_duration.clone(), &amplitude, long_sigma.clone())?,
+    )?;
 
-        kernel.sync(&mut [
-            (&mut drive_a).into(),
-            (&mut drive_b).into(),
-            (&mut drive_c).into(),
-            (&mut readout_c).into(),
-        ])?;
-        let outcome = kernel.readout_calibrated(&mut readout_c, measurement)?;
-        kernel.sync(&mut [(&mut drive_c).into(), (&mut readout_c).into()])?;
-        kernel.if_(outcome, |kernel, excited| {
-            if excited {
-                kernel.drive_calibrated(&mut drive_c, flip_c)?;
-            }
-            Ok(())
-        })
-    })
+    sync(&mut drive_a, &mut drive_b, &mut drive_c, &mut readout_c)?;
+    let outcome = readout_calibrated(&mut readout_c, measurement)?;
+    sync(&mut drive_c, &mut readout_c)?;
+    if outcome {
+        drive_calibrated(&mut drive_c, flip_c)?;
+    }
+    Ok(())
 }
 // [/docs:prepare]
 
 // [docs:excite_and_hold]
-fn excite_and_hold(target: &Target, hold: Time) -> BuildResult<Kernel<'_>> {
-    Kernel::new("excite_and_hold", target, |kernel| {
-        let busy = kernel.qudit(0)?;
-        let held = kernel.qudit(1)?;
-        let mut drive_busy = kernel.drive_line(&busy)?;
-        let mut drive_held = kernel.drive_line(&held)?;
-        let mut readout_held = kernel.readout_line(&held)?;
-        let flip_busy = drive_busy.calibration(kernel, Gate::X, [0, 1])?;
-        let flip_held = drive_held.calibration(kernel, Gate::X, [0, 1])?;
-        let measurement = readout_held.calibration(kernel, [0, 1])?;
+#[kernel]
+fn excite_and_hold(hold: Time) -> BuildResult<()> {
+    let busy = qudit(0)?;
+    let held = qudit(1)?;
+    let mut drive_busy = drive_line(&busy)?;
+    let mut drive_held = drive_line(&held)?;
+    let mut readout_held = readout_line(&held)?;
+    let flip_busy = drive_calibration(&drive_busy, Gate::X, [0, 1])?;
+    let flip_held = drive_calibration(&drive_held, Gate::X, [0, 1])?;
+    let measurement = readout_calibration(&readout_held, [0, 1])?;
 
-        kernel.drive_calibrated(&mut drive_busy, flip_busy)?;
-        kernel.wait(&mut drive_busy, hold)?;
-        kernel.drive_calibrated(&mut drive_busy, flip_busy)?;
-        kernel.drive_calibrated(&mut drive_held, flip_held)?;
-        kernel.sync(&mut [
-            (&mut drive_busy).into(),
-            (&mut drive_held).into(),
-            (&mut readout_held).into(),
-        ])?;
-        kernel.readout_calibrated(&mut readout_held, measurement)?;
-        Ok(())
-    })
+    drive_calibrated(&mut drive_busy, flip_busy)?;
+    wait(&mut drive_busy, hold)?;
+    drive_calibrated(&mut drive_busy, flip_busy)?;
+    drive_calibrated(&mut drive_held, flip_held)?;
+    sync(&mut drive_busy, &mut drive_held, &mut readout_held)?;
+    readout_calibrated(&mut readout_held, measurement)?;
+    Ok(())
 }
 // [/docs:excite_and_hold]
 
@@ -206,16 +191,19 @@ fn main() -> AnyResult<()> {
 
     // [docs:six_drives]
     docs_snippets::region("six_drives"); // docs:hide
+    #[kernel]
+    fn flip_all() -> BuildResult<()> {
+        for id in 0..6 {
+            let qudit = qudit(id)?;
+            let mut line = drive_line(&qudit)?;
+            let flip = drive_calibration(&line, Gate::X, [0, 1])?;
+            drive_calibrated(&mut line, flip)?;
+        }
+        Ok(())
+    }
+
     for (target, policy) in [(&target, Schedule::Alap), (&two_lanes, Schedule::Rcp)] {
-        let kernel = Kernel::new("flip_all", target, |kernel| {
-            for id in 0..6 {
-                let qudit = kernel.qudit(id)?;
-                let mut line = kernel.drive_line(&qudit)?;
-                let flip = line.calibration(kernel, Gate::X, [0, 1])?;
-                kernel.drive_calibrated(&mut line, flip)?;
-            }
-            Ok(())
-        })?;
+        let kernel = flip_all(target)?;
         let program = lower(&kernel, policy, &[])?;
         let events = program.events(100)?;
         let pulse_starts: Vec<_> = events
@@ -233,23 +221,22 @@ fn main() -> AnyResult<()> {
 
     // [docs:fixed_period]
     docs_snippets::region("fixed_period"); // docs:hide
-    let held = Kernel::new("held", &target, |kernel| {
-        let a = kernel.qudit(0)?;
-        let b = kernel.qudit(1)?;
-        let mut drive_a = kernel.drive_line(&a)?;
-        let mut drive_b = kernel.drive_line(&b)?;
-        kernel.repeat(0, 3, 1, |kernel| {
-            kernel.round_period(72)?;
-            let wide = kernel.square(40, 0.25)?;
-            let short = kernel.square(16, 0.1)?;
-            kernel.drive(&mut drive_a, wide)?;
-            kernel.drive(&mut drive_b, short)
-        })?;
-        let wide = kernel.square(40, 0.25)?;
-        let short = kernel.square(16, 0.1)?;
-        kernel.drive(&mut drive_a, wide)?;
-        kernel.drive(&mut drive_b, short)
-    })?;
+    #[kernel]
+    fn held() -> BuildResult<()> {
+        let a = qudit(0)?;
+        let b = qudit(1)?;
+        let mut drive_a = drive_line(&a)?;
+        let mut drive_b = drive_line(&b)?;
+        for _ in 0..3 {
+            round_period(72)?;
+            drive(&mut drive_a, square(40, 0.25)?)?;
+            drive(&mut drive_b, square(16, 0.1)?)?;
+        }
+        drive(&mut drive_a, square(40, 0.25)?)?;
+        drive(&mut drive_b, square(16, 0.1)?)
+    }
+
+    let held = held(&target)?;
     for policy in unrestricted {
         let program = lower(&held, policy, &[])?;
         let events = program.events(100)?;
@@ -304,12 +291,18 @@ fn main() -> AnyResult<()> {
         "control_system": {"controllers": [{"min_pulse_cycles": 64}]},
     }))?
     .target()?;
-    let rounds = Kernel::new("rounds", &short, |kernel| {
-        let qudit = kernel.runtime_qudit(0)?;
-        let mut drive = kernel.drive_line(&qudit)?;
-        let pulse = kernel.square(16, 0.1)?;
-        kernel.repeat(0, 100_000, 1, |kernel| kernel.drive(&mut drive, pulse))
-    })?;
+    #[kernel]
+    fn rounds(count: i64) -> BuildResult<()> {
+        let qudit = runtime_qudit(0)?;
+        let mut line = drive_line(&qudit)?;
+        let pulse = square(16, 0.1)?;
+        for _ in 0..count {
+            drive(&mut line, pulse)?;
+        }
+        Ok(())
+    }
+
+    let rounds = rounds(&short, 100_000)?;
     let compiled = compile(&rounds, &CompileOptions::default())?;
     let Err(CompileError::Native {
         error:
@@ -333,26 +326,30 @@ fn main() -> AnyResult<()> {
 
     // [docs:schedule_block]
     docs_snippets::region("schedule_block"); // docs:hide
+    #[kernel]
+    fn caller(flatten: bool) -> BuildResult<()> {
+        let a = qudit(0)?;
+        let b = qudit(1)?;
+        let mut drive_a = drive_line(&a)?;
+        let mut drive_b = drive_line(&b)?;
+        let flip_a = drive_calibration(&drive_a, Gate::X, [0, 1])?;
+        let flip_b = drive_calibration(&drive_b, Gate::X, [0, 1])?;
+        if flatten {
+            drive_calibrated(&mut drive_a, flip_a)?;
+            drive_calibrated(&mut drive_b, flip_b)?;
+            drive_calibrated(&mut drive_b, flip_b)?;
+        } else {
+            block(BlockPolicy::Asap, "start_together", None, {
+                drive_calibrated(&mut drive_a, flip_a)?;
+                drive_calibrated(&mut drive_b, flip_b)?;
+                drive_calibrated(&mut drive_b, flip_b)?;
+            })?;
+        }
+        sync(&mut drive_a, &mut drive_b)
+    }
+
     for flatten in [false, true] {
-        let caller = Kernel::new("caller", &target, |kernel| {
-            let a = kernel.qudit(0)?;
-            let b = kernel.qudit(1)?;
-            let mut drive_a = kernel.drive_line(&a)?;
-            let mut drive_b = kernel.drive_line(&b)?;
-            let flip_a = drive_a.calibration(kernel, Gate::X, [0, 1])?;
-            let flip_b = drive_b.calibration(kernel, Gate::X, [0, 1])?;
-            let mut start_together = |kernel: &mut KernelBuilder<'_>| {
-                kernel.drive_calibrated(&mut drive_a, flip_a)?;
-                kernel.drive_calibrated(&mut drive_b, flip_b)?;
-                kernel.drive_calibrated(&mut drive_b, flip_b)
-            };
-            if flatten {
-                start_together(kernel)?;
-            } else {
-                kernel.block(BlockPolicy::Asap, "start_together", None, start_together)?;
-            }
-            kernel.sync(&mut [(&mut drive_a).into(), (&mut drive_b).into()])
-        })?;
+        let caller = caller(&target, flatten)?;
         let program = lower(&caller, Schedule::Alap, &[])?;
         println!(
             "flatten={flatten}: D1's pulse starts at cycle {}",
