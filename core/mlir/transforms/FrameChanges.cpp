@@ -3380,7 +3380,7 @@ private:
            ++l)
         with.periods[l] = at.periods[l];
       if (loops.loops.size() != was.periods.size())
-        return;
+        return false;
       // Over the rounds its loops make; where the two repeat alike, by
       // their first round alone, without the loops' trips.
       bool alike = with.periods == was.periods;
