@@ -9,6 +9,7 @@ pub enum LoadCase {
     Bytecode,
     CallsAsap,
     CallsRcp,
+    CallsDelayed,
     KeptLoop,
 }
 
@@ -19,6 +20,7 @@ impl LoadCase {
             Self::Bytecode => "load_bytecode",
             Self::CallsAsap => "load_calls_asap",
             Self::CallsRcp => "load_calls_rcp",
+            Self::CallsDelayed => "load_calls_delayed",
             Self::KeptLoop => "load_kept_loop",
         }
     }
@@ -33,7 +35,7 @@ impl LoadCase {
     const fn schedule(self) -> Option<&'static str> {
         match self {
             Self::Bytecode => None,
-            Self::CallsAsap | Self::KeptLoop => Some("asap"),
+            Self::CallsAsap | Self::CallsDelayed | Self::KeptLoop => Some("asap"),
             Self::CallsRcp => Some("rcp"),
         }
     }
@@ -42,6 +44,7 @@ impl LoadCase {
         match self {
             Self::CallsAsap => include_str!("../fixtures/load_calls_asap_target.json"),
             Self::CallsRcp => include_str!("../fixtures/load_calls_rcp_target.json"),
+            Self::CallsDelayed => include_str!("../fixtures/load_calls_delayed_target.json"),
             Self::Bytecode | Self::KeptLoop => super::TARGET,
         }
     }
@@ -78,6 +81,11 @@ impl PreparedLoad {
             ),
             LoadCase::CallsAsap | LoadCase::CallsRcp => (
                 mlir_body(include_str!("../fixtures/load_calls.mlir")),
+                &[0, 1, 2, 3],
+                CARRIED_VALUES,
+            ),
+            LoadCase::CallsDelayed => (
+                mlir_body(include_str!("../fixtures/load_calls_delayed.mlir")),
                 &[0, 1, 2, 3],
                 CARRIED_VALUES,
             ),
@@ -129,7 +137,7 @@ fn mlir_body(source: &str) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cudaq_pulse::export::ExportOptions;
+    use cudaq_pulse::{EventKind, export::ExportOptions};
     use serde_json::Value;
     use sha2::{Digest, Sha256};
 
@@ -137,7 +145,12 @@ mod tests {
     fn text_load_matches_python_program_sizes_and_schedules() {
         let reference: Value =
             serde_json::from_str(include_str!("../fixtures/load_calls.json")).unwrap();
-        for case in [LoadCase::CallsAsap, LoadCase::CallsRcp, LoadCase::KeptLoop] {
+        for case in [
+            LoadCase::CallsAsap,
+            LoadCase::CallsRcp,
+            LoadCase::CallsDelayed,
+            LoadCase::KeptLoop,
+        ] {
             let name = case.name();
             let row = &reference[name];
             let prepared = PreparedLoad::prepare(case);
@@ -145,12 +158,37 @@ mod tests {
             assert_eq!(row["repetitions"], PreparedLoad::REPETITIONS, "{name}");
             assert_eq!(row["input_bytes"], prepared.source.len(), "{name}");
             assert_eq!(row["op_count"], program.metrics().op_count, "{name}");
-            let actual = program
-                .export_v2(&ExportOptions::new("perf-gate", &prepared.target))
-                .unwrap();
+            let (field, bytes) = if row.get("schedule_sha256").is_some() {
+                let table = program.events(1000).unwrap();
+                let events = table
+                    .root_events()
+                    .iter()
+                    .map(|event| match &event.kind {
+                        EventKind::Timed {
+                            kind,
+                            line,
+                            qudit,
+                            duration_cycles,
+                        } => (
+                            kind.as_str(),
+                            *line,
+                            *qudit,
+                            event.start_cycles,
+                            *duration_cycles,
+                        ),
+                        _ => panic!("expected a timed schedule"),
+                    })
+                    .collect::<Vec<_>>();
+                ("schedule_sha256", serde_json::to_vec(&events).unwrap())
+            } else {
+                let actual = program
+                    .export_v2(&ExportOptions::new("perf-gate", &prepared.target))
+                    .unwrap();
+                ("export_sha256", actual)
+            };
             assert_eq!(
-                row["export_sha256"].as_str().unwrap(),
-                format!("{:x}", Sha256::digest(actual)),
+                row[field].as_str().unwrap(),
+                format!("{:x}", Sha256::digest(bytes)),
                 "{name}",
             );
         }

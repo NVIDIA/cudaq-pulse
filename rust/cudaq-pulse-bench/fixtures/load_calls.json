@@ -70,5 +70,11 @@
       }
     },
     "export_sha256": "130696473458dcfd15900bb8f16027867e671733399a0b524d241d04b991ac81"
+  },
+  "load_calls_delayed": {
+    "repetitions": 3,
+    "input_bytes": 22967,
+    "op_count": 164,
+    "schedule_sha256": "a67738d95d14c5b0c7b383ddee3323902d27bcef32f5e4ea5b0093a7dfdc3043"
   }
 }

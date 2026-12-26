@@ -204,8 +204,8 @@ note = "The benchmark matches 44 Python operations and the RCP controller schedu
 [twins.load_calls_delayed]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "The Python target exporter refuses targets with nonzero drive or readout line delays. The benchmark needs those placement facts to reproduce the delayed calls."
+capability = "available"
+note = "The benchmark matches 164 Python operations and their scheduled lines, carriers, times and durations with calibrated delays. Hosted measurement is pending."
 
 [twins.load_kept_loop]
 status = "pending"
