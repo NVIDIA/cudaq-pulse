@@ -4,7 +4,8 @@
 //! Hold a cat with a pump and buffer drive, then simulate the eliminated buffer.
 
 use cudaq_pulse::{
-    Argument, CompileOptions, CouplingPump, Kernel, NS, Param, Scheduled, Target, compile,
+    Argument, BuildResult, CompileOptions, CouplingPump, Duration, Expr, Kernel, KernelBuilder, NS,
+    Param, Scheduled, Target, compile,
     simulation::{
         CollapseOperator, Complex64, CpuProgramOptions, SimOptions, SimulationResult,
         TwoPhotonCoupling, eliminated_cat_jump, simulate,
@@ -12,6 +13,8 @@ use cudaq_pulse::{
 };
 use cudaq_pulse_examples::ExampleResult;
 use serde::Deserialize;
+
+mod stabilized_cat_fill;
 
 const STORAGE: i64 = 0;
 const BUFFER: i64 = 1;
@@ -31,6 +34,7 @@ struct Reference {
     buffer_amplitude: f64,
     held: ResultReference,
     eliminated: ResultReference,
+    pump_fill: stabilized_cat_fill::Reference,
 }
 
 #[derive(Deserialize)]
@@ -48,36 +52,52 @@ struct ResultReference {
 
 fn hold(target: &Target, reference: &Reference) -> ExampleResult<Scheduled> {
     let kernel = Kernel::new("hold", target, |k| {
-        let storage = k.qudit(STORAGE)?;
-        let buffer = k.qudit(BUFFER)?;
-        let mut storage_line = k.drive_line(&storage)?;
-        let mut buffer_line = k.drive_line(&buffer)?;
-        let mut pump_line = k.coupling_line(&[storage, buffer])?;
-        let tone = k.coupling_tone(
-            &pump_line,
-            CouplingPump {
-                frequency_hz: 2.0 * reference.frequency_hz[0] - reference.frequency_hz[1],
-                followers: [(STORAGE, 2), (BUFFER, -1)],
-            },
-        )?;
-        k.sync(&mut [
-            (&mut storage_line).into(),
-            (&mut buffer_line).into(),
-            (&mut pump_line).into(),
-        ])?;
         let duration = Param::<i64>::new(2, "duration");
         let pump = Param::<f64>::new(0, "pump");
         let buffer_drive = Param::<f64>::new(1, "buffer_drive");
-        let pulse = k.square(duration.expr(), pump.expr())?;
-        k.drive_coupling_with_tone(&mut pump_line, pulse, tone)?;
-        let pulse = k.square(duration.expr(), buffer_drive.expr())?;
-        k.drive(&mut buffer_line, pulse)
+        record_hold(
+            k,
+            [STORAGE, BUFFER],
+            2.0 * reference.frequency_hz[0] - reference.frequency_hz[1],
+            duration.expr().into(),
+            [pump.expr(), buffer_drive.expr()],
+        )
     })?;
     Ok(compile(&kernel, &CompileOptions::default())?.lower(&[
         Argument::Float(1.0),
         Argument::Float(reference.buffer_amplitude),
         Argument::Integer((HOLD_NS * target.clock_ghz()).round() as i64),
     ])?)
+}
+
+fn record_hold(
+    k: &mut KernelBuilder<'_>,
+    [storage_id, buffer_id]: [i64; 2],
+    pump_hz: f64,
+    duration: Duration,
+    [pump, buffer_drive]: [Expr; 2],
+) -> BuildResult<()> {
+    let storage = k.qudit(storage_id)?;
+    let buffer = k.qudit(buffer_id)?;
+    let mut storage_line = k.drive_line(&storage)?;
+    let mut buffer_line = k.drive_line(&buffer)?;
+    let mut pump_line = k.coupling_line(&[storage, buffer])?;
+    let tone = k.coupling_tone(
+        &pump_line,
+        CouplingPump {
+            frequency_hz: pump_hz,
+            followers: [(storage_id, 2), (buffer_id, -1)],
+        },
+    )?;
+    k.sync(&mut [
+        (&mut storage_line).into(),
+        (&mut buffer_line).into(),
+        (&mut pump_line).into(),
+    ])?;
+    let pulse = k.square(duration.clone(), pump)?;
+    k.drive_coupling_with_tone(&mut pump_line, pulse, tone)?;
+    let pulse = k.square(duration, buffer_drive)?;
+    k.drive(&mut buffer_line, pulse)
 }
 
 fn close(actual: f64, expected: f64, tolerance: f64) {
@@ -209,5 +229,11 @@ fn main() -> ExampleResult {
         },
     )?;
     println!("Eliminated buffer: {:?}", eliminated.dims);
-    check_result(&eliminated, &reference.eliminated, reference.photons)
+    check_result(&eliminated, &reference.eliminated, reference.photons)?;
+    stabilized_cat_fill::verify(
+        &reference.pump_fill,
+        reference.buffer_amplitude,
+        reference.g2_hz,
+        reference.photons,
+    )
 }

@@ -481,7 +481,14 @@ For people who run programs without control electronics. Run first:
       A cat held by the pump and the buffer drive on the shipped ``cat_chain:1``, its code states, the same hold with the buffer left out, and ``pump_fill`` holding a waiting cat of ``cat_chain:2``
 
       Source: :example:`Python <cat/stabilized_cat.py>`,
-      :example:`Rust <rust/cat/stabilized_cat.rs>` for the CPU holds and code-state projection.
+      :example:`Rust <rust/cat/stabilized_cat.rs>` for the CPU holds, code-state projection,
+      and independent-storage evolution with a hold placed in the idle interval.
+
+      The Rust example reads idle intervals from a fixed, flat schedule and
+      builds the pump and buffer drive for the selected interval. Its CPU
+      replay uses the two storage modes' independent dynamics. General idle
+      replacement, including arbitrary fills and control flow, is tracked
+      separately in the Rust parity ledger.
 
    .. grid-item-card:: ``neutral_atom/transition_carriers.py``
 
