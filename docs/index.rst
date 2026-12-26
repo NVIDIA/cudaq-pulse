@@ -69,7 +69,7 @@ Then pick what you are doing
       Describe your controllers, check programs against their limits and write the backend that feeds your sequencers.
 
    .. grid-item-card:: Calibrate a device
-      :link: targets/transmons/tutorials/coherence
+      :link: tutorials/coherence
       :link-type: doc
       :link-alt: Calibrate a device
 

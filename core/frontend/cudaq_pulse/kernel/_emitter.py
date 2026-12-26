@@ -1014,7 +1014,13 @@ def _sync_lines(fname: str, call_args: list[Any]) -> list[IRValue]:
         chan = v.chan
         lines.append(v if chan is None else chan.value)
     else:
-        if len(lines) >= 2:
+        # A line given twice is refused here, not left for the extension:
+        # the sync would give the line two values, and a kept loop carries
+        # one of them.
+        if len(lines) == 2:
+            if lines[0] is not lines[1]:
+                return lines
+        elif len(set(map(id, lines))) == len(call_args) > 2:
             return lines
     lines = []
 
@@ -1291,8 +1297,8 @@ class _Lines:
     ) -> None:
         slots = emitter._slots
         names: dict[int, str | None] | None = None
-        if fname == "sync" and len(call_args) == 2 and call_args[0] is not call_args[1]:
-            # Two distinct lines: their names are found in one pass.
+        if fname == "sync" and len(call_args) == 2:
+            # Two lines (_sync_lines): their names are found in one pass.
             first, second = call_args
             if first.chan is not None and second.chan is not None and len(results) == 2:
                 # Both are claimable, so each claims its own result.

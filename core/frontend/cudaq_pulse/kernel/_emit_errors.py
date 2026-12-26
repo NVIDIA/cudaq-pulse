@@ -692,16 +692,26 @@ def unknown_op(emitter: Any, fname: str, call_args: list[Any]) -> tuple[Any, ...
 
 def named_subscript(error: Exception, obj: Any, index: Any) -> CompilationError | None:
     """The error in place of *error*, the tracer's for ``obj[index]`` read,
-    assigned or deleted that Python refused, when *index* is or holds a
-    pulse value: it names the value by what it is. Indexing a list, tuple
-    or string by one is refused for what the value is, and the message
-    says so; any other failure keeps Python's message. None for an index
-    of plain values, whose message stands."""
+    assigned or deleted that Python refused, when *obj* is a pulse value or
+    *index* is or holds one: it names the value by what it is. A pulse value
+    is not indexed, and a list, tuple or string is not indexed by one; the
+    message says so. Any other failure keeps Python's message. None for
+    plain values, whose message stands."""
     from ._conditions import _BRANCH_ON_IT, measured, pulse_value, quoted
 
     cause = error.__cause__
     if error.__class__ is not CompilationError or cause is None:
         return None
+    if obj is not None and pulse_value((obj,)) is obj:
+        text = quoted(obj)
+        if not text.startswith("("):
+            text = f"({text})"
+        reason = f"{_describe(obj)} is not indexed"
+        if obj.__class__ is IRValue and obj.vtype == "waveform":
+            reason += "; read its samples with pulse.controller.sample_waveform after compiling"
+        return CompilationError(
+            f"cannot trace {text}[{quoted(index)}]: {reason}", code="python_error"
+        )
     found = pulse_value((index,))
     if found is None:
         return None

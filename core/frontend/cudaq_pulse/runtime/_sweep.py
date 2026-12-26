@@ -347,21 +347,21 @@ class SweepResult:
         sweep[16].level_population(1)  # member 16 alone: amplitude 0.16
     """
 
-    __slots__ = ("_members", "shape")
+    __slots__ = ("_indices", "_members", "shape")
 
     shape: tuple[int, ...]
 
     def __init__(self, members: list[SimulationResult], shape: tuple[int, ...]) -> None:
-        held = np.empty(len(members), dtype=object)
-        for k, member in enumerate(members):
-            held[k] = member
-        self._members = held.reshape(shape)
+        # A member's callback can refer back to the sweep through its globals.
+        # An object array hides that cycle from Python's garbage collector.
+        self._members = tuple(members)
+        self._indices = np.arange(len(members)).reshape(shape)
         self.shape = tuple(shape)
 
     @property
     def size(self) -> int:
         """The number of members."""
-        return int(self._members.size)
+        return len(self._members)
 
     @property
     def ndim(self) -> int:
@@ -377,27 +377,25 @@ class SweepResult:
 
     def __getitem__(self, index: Any) -> Any:
         try:
-            found = self._members[index]
+            found = self._indices[index]
         except IndexError as refused:
             raise _bad_index(index, self.shape, refused) from None
         if isinstance(found, np.ndarray):
-            return SweepResult(list(found.reshape(-1)), found.shape)
-        return found
+            return SweepResult([self._members[k] for k in found.flat], found.shape)
+        return self._members[found]
 
     def _each(self, read: Callable[[SimulationResult], Any]) -> Any:
-        return _stacked([read(m) for m in self._members.reshape(-1)], self.shape)
+        return _stacked([read(m) for m in self._members], self.shape)
 
     @property
     def qudits(self) -> tuple[int, ...]:
         """The qudits every member models (``SimulationResult.qudits``)."""
-        first: tuple[int, ...] = self._members.reshape(-1)[0].qudits
-        return first
+        return self._members[0].qudits
 
     @property
     def dims(self) -> tuple[int, ...]:
         """The levels of each qudit, in every member (``SimulationResult.dims``)."""
-        first: tuple[int, ...] = self._members.reshape(-1)[0].dims
-        return first
+        return self._members[0].dims
 
     @property
     def density_matrix(self) -> npt.NDArray[np.complex128]:
@@ -439,7 +437,7 @@ class SweepResult:
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)
-        members = self._members.reshape(-1)
+        members = self._members
         try:
             first = getattr(members[0], name)
         except AttributeError as error:
@@ -464,7 +462,7 @@ class SweepResult:
         return sorted(set(super().__dir__()) | {n for n in dir(SimulationResult) if n[0] != "_"})
 
     def __reduce__(self) -> tuple[Any, ...]:
-        return SweepResult, (list(self._members.reshape(-1)), self.shape)
+        return SweepResult, (list(self._members), self.shape)
 
     def __repr__(self) -> str:
         return (

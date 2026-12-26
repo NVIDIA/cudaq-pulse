@@ -363,7 +363,7 @@ def echo_contrast(page) -> None:
 
 
 def main() -> None:
-    page = page_namespace("coherence.rst", stop_before="def echo_t2_us")
+    page = page_namespace("coherence.rst", stop_before="def echo_t2_us", target="transmons")
     t1_levels(page)
     echo_detunings(page)
     echo_refocus(page)
