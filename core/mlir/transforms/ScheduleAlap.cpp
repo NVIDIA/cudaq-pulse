@@ -17608,6 +17608,34 @@ static void smallestLoops(mlir::Region &region, mlir::Operation *root) {
   }
 }
 
+/// On a loop of a module with calls: the rounds pulse-frame-changes asks
+/// taken off its front and back, found with the calls stood in for
+/// (FrameChanges.cpp, askFirstRounds).
+constexpr llvm::StringLiteral kRoundsOffAttr = "pulse.rounds_off";
+
+/// Add to `crossings` each loop under `root` that asks for rounds taken off
+/// (kRoundsOffAttr) and is not in them yet, for its first tone change.
+[[gnu::cold, gnu::noinline]] static void
+addRoundsAsked(mlir::Operation *root,
+               llvm::SmallVectorImpl<pulse::AnswerCrossing> &crossings) {
+  root->walk([&](mlir::scf::ForOp loop) {
+    auto off = loop->getAttrOfType<mlir::DenseI64ArrayAttr>(kRoundsOffAttr);
+    if (!off || off.size() != 2 ||
+        llvm::any_of(crossings, [&](const pulse::AnswerCrossing &c) {
+          return std::get<0>(c) == loop.getOperation();
+        }))
+      return;
+    mlir::Operation *change = loop;
+    loop->walk([&](mlir::Operation *op) {
+      if (!isToneChange(op))
+        return mlir::WalkResult::advance();
+      change = op;
+      return mlir::WalkResult::interrupt();
+    });
+    crossings.emplace_back(loop.getOperation(), off[0], off[1], change);
+  });
+}
+
 template <bool Gridded, bool Stated>
 static mlir::LogicalResult
 scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
@@ -18015,6 +18043,11 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
         mlir::isa<mlir::func::FuncOp>(root)) [[unlikely]] {
       llvm::SmallVector<pulse::AnswerCrossing> crossings =
           pulse::loopsAnswersCross(root, latency);
+      // In a module with calls, the loops pulse-frame-changes found with
+      // the calls stood in for, which the calls' wrappers here hide
+      // (`pulse.rounds_off`, FrameChanges.cpp).
+      if (retunesLooped) [[unlikely]]
+        addRoundsAsked(root, crossings);
       // A loop noted inside another one noted waits for a round to come:
       // reshaping the outer one may copy or erase it.
       llvm::erase_if(crossings, [&](const pulse::AnswerCrossing &c) {
@@ -18023,6 +18056,11 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
                  std::get<0>(o)->isProperAncestor(std::get<0>(c));
         });
       });
+      // An ask taken up is not taken up again by the rounds peeled off.
+      if (retunesLooped) [[unlikely]]
+        for (const pulse::AnswerCrossing &c : crossings)
+          if (region.isAncestor(std::get<0>(c)->getParentRegion()))
+            std::get<0>(c)->removeAttr(kRoundsOffAttr);
       for (auto [loop, front, back, change] : crossings) {
         if (!region.isAncestor(loop->getParentRegion()) ||
             loop->hasAttr(kStatedPeriodAttr))

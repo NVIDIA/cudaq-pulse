@@ -178,6 +178,12 @@ namespace {
 /// the passes again once and remove it.
 constexpr llvm::StringLiteral kFirstRoundsWantedAttr =
     "pulse.first_rounds_wanted";
+/// On a loop of a module with calls: the rounds to take off its front and
+/// back that a change placed with the calls stood in for asks
+/// (askFirstRounds); read and removed by ScheduleAlap.cpp, and by the
+/// bindings with the module's ask.
+[[maybe_unused]] constexpr llvm::StringLiteral kRoundsOffAttr =
+    "pulse.rounds_off";
 
 #if PULSE_COUPLED
 /// Whether `change` changes the drive tone of a qudit that the tone of a
@@ -3832,16 +3838,36 @@ private:
                    def->hasTrait<mlir::OpTrait::ConstantLike>());
   }
 
+  /// Whether `value` is the same all through a run: a constant, an
+  /// argument of its function (a kernel's float argument, bound once for
+  /// the run), or arith of such. It is then the same in every round of a
+  /// loop, as a constant is.
+  static bool fixedValue(mlir::Value value, int depth = 0) {
+    mlir::Operation *def = value.getDefiningOp();
+    if (constantValue(def))
+      return true;
+    if (!def) {
+      mlir::Block *block = mlir::cast<mlir::BlockArgument>(value).getOwner();
+      return block->isEntryBlock() &&
+             mlir::isa_and_nonnull<mlir::func::FuncOp>(block->getParentOp());
+    }
+    if (depth >= 4 || def->getNumRegions() || !def->getDialect() ||
+        def->getDialect()->getNamespace() != "arith")
+      return false;
+    return llvm::all_of(def->getOperands(), [&](mlir::Value operand) {
+      return fixedValue(operand, depth + 1);
+    });
+  }
+
   /// Whether `change`'s value is not one known before the program runs.
   static bool valueChosenBy(mlir::Operation *change) {
     if (change->getNumOperands() < 2)
       return false;
-    return !constantValue(change->getOperand(1).getDefiningOp());
+    return !fixedValue(change->getOperand(1));
   }
 
   static bool valueChosen(mlir::Operation *change) {
-    if (change->getNumOperands() >= 2 &&
-        !constantValue(change->getOperand(1).getDefiningOp()))
+    if (change->getNumOperands() >= 2 && !fixedValue(change->getOperand(1)))
       return true;
     for (mlir::Operation *op = change->getParentOp();
          op && !mlir::isa<mlir::func::FuncOp>(op); op = op->getParentOp())
@@ -5263,6 +5289,8 @@ struct PulseFrameChangesPass
     if (mlir::failed(stood) || !*stood)
       return stood;
     placeAndMark<true>(*standing, readoutLatency);
+    if ((*standing)->hasAttr(kFirstRoundsWantedAttr)) [[unlikely]]
+      askFirstRounds(*standing, module);
     for (auto copy : standing->getOps<mlir::func::FuncOp>()) {
       auto function =
           module.lookupSymbol<mlir::func::FuncOp>(copy.getSymName());
@@ -5285,6 +5313,46 @@ struct PulseFrameChangesPass
                          pulse::periodCycles(from));
     }
     return true;
+  }
+
+  /// The loops of `module` whose first rounds the changes placed on
+  /// `standing`, its copy with the calls stood in for, want taken off: each
+  /// is told the rounds to take off its front and back (kRoundsOffAttr),
+  /// as pulse::loopsAnswersCross finds them on the copy, and the module
+  /// asks the schedule passes to run again. The schedule passes see the
+  /// calls only as wrappers, so they could not find these loops
+  /// themselves.
+  void askFirstRounds(mlir::ModuleOp standing, mlir::ModuleOp module) {
+    mlir::MLIRContext *context = module.getContext();
+    bool asked = false;
+    for (auto copy : standing.getOps<mlir::func::FuncOp>()) {
+      auto function =
+          module.lookupSymbol<mlir::func::FuncOp>(copy.getSymName());
+      if (!function)
+        continue;
+      llvm::SmallVector<pulse::AnswerCrossing> crossings =
+          pulse::loopsAnswersCross(copy, readoutLatency);
+      if (crossings.empty())
+        continue;
+      // The loops in the same order in both: standing in for a call adds
+      // none.
+      llvm::SmallVector<mlir::Operation *> copies, own;
+      copy.walk([&](mlir::scf::ForOp loop) { copies.push_back(loop); });
+      function.walk([&](mlir::scf::ForOp loop) { own.push_back(loop); });
+      if (copies.size() != own.size())
+        continue;
+      for (auto [loop, front, back, change] : crossings) {
+        auto at = llvm::find(copies, loop);
+        if (at == copies.end())
+          continue;
+        own[at - copies.begin()]->setAttr(
+            kRoundsOffAttr,
+            mlir::DenseI64ArrayAttr::get(context, {front, back}));
+        asked = true;
+      }
+    }
+    if (asked)
+      module->setAttr(kFirstRoundsWantedAttr, mlir::UnitAttr::get(context));
   }
 
   int64_t readoutLatency;

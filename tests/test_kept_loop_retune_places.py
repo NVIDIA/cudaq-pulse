@@ -523,3 +523,74 @@ def test_generated_kept_loops_retune_as_written_out(policy: str) -> None:
         if isinstance(kept, str) or written_out_differs(written, kept):
             wrong.append(seed)
     assert not wrong, f"seeds {wrong}, the first:\n{_program(wrong[0])}"
+
+
+# The same two drives as a gate of the system, whose call the schedule
+# places by the definition's own schedule.
+@pulse.kernel
+def _gate_two(q: pulse.Qudit):
+    d = get_drive_line(q)
+    drive(d, square(16, 0.1))
+    drive(d, square(8, 0.2))
+
+
+CALLED = QS.replace(mlir_definitions={"two": _gate_two})
+
+# Programs in which TWO is two drives on d: kept with the drives called as a
+# gate, or with their change values passed as kernel arguments, each is
+# compared with the inline, literal program written out.
+GIVEN = {
+    "retune_before_a_readout": """\
+    for _ in range(3):
+        shift_frequency(d.tone, DF)
+        _read(r)
+        TWO
+""",
+    "retunes_in_an_inner_loop": """\
+    for _ in range(3):
+        for _ in range(2):
+            shift_frequency(d.tone, DF)
+        _read(r)
+        TWO
+""",
+    "retune_after_a_wait_on_another_line": """\
+    for _ in range(3):
+        wait(r, 37)
+        shift_frequency(d.tone, DF)
+        for _ in range(2):
+            _read(r)
+        TWO
+""",
+}
+
+
+def _given(body: str, threshold: int, policy: str, how: str) -> list[dict]:
+    """*body* with TWO and DF as *how* says: inline and literal, a call of the
+    gate, or a kernel argument."""
+    two = "gate(q)" if how == "call" else "_two(d)"
+    value = "df" if how == "argument" else "1e5"
+    source = (
+        f"def k(q{', df: float' if how == 'argument' else ''}):\n"
+        "    r = get_readout_line(q)\n"
+        "    d = get_drive_line(q)\n"
+        + body.replace("TWO", two).replace("DF", value)
+        + "    drive(get_drive_line(q), square(16, 0.45))\n"
+    )
+    system = CALLED if how == "call" else QS
+    names = dict(NAMES, gate=CALLED.gate("two"))
+    exec(compile(source, "<given>", "exec"), names)  # noqa: S102
+    kernel = pulse.kernel(unroll_threshold=threshold)(names["k"])
+    compiled = pulse.compile(kernel, quantum_system=system, schedule=policy)
+    arguments = (1e5,) if how == "argument" else ()
+    return _events(compiled.lower(system.qudits[0], *arguments))
+
+
+@pytest.mark.parametrize("how", ["call", "argument"])
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("name", sorted(GIVEN))
+def test_kept_loop_retunes_as_written_out_with_a_gate_call_or_an_argument(
+    name: str, policy: str, how: str
+) -> None:
+    written = _given(GIVEN[name], WRITTEN_OUT, policy, "inline")
+    assert all(event["phase_rad"] is not None for event in written)
+    assert written_out_differs(written, _given(GIVEN[name], KEPT, policy, how)) == []

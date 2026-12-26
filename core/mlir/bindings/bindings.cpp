@@ -2754,6 +2754,25 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
   return module;
 }
 
+/// The second run runAsAsked makes, where `pm` holds a schedule pass,
+/// which alone takes a loop's first round off (a pipeline of other passes,
+/// such as the tone changes placed again after line delays, is not run
+/// again); the asks removed after, the module's and its loops' (a module
+/// with calls, FrameChanges.cpp askFirstRounds).
+[[gnu::cold, gnu::noinline]] mlir::LogicalResult
+runAgainAsked(mlir::PassManager &pm, mlir::Operation *op) {
+  std::string pipeline;
+  llvm::raw_string_ostream os(pipeline);
+  pm.printAsTextualPipeline(os);
+  llvm::StringRef passes(pipeline);
+  bool schedules = passes.contains("pulse-schedule-") ||
+                   passes.contains("PulseScheduleModulePass");
+  mlir::LogicalResult again = schedules ? pm.run(op) : mlir::success();
+  op->removeAttr("pulse.first_rounds_wanted");
+  op->walk([](mlir::scf::ForOp loop) { loop->removeAttr("pulse.rounds_off"); });
+  return again;
+}
+
 /// Run `pm` on `op`; once more where the module asks for the schedule
 /// passes again (`pulse.first_rounds_wanted`, set by pulse-frame-changes
 /// where a kept loop's first round places a tone change elsewhere than the
@@ -2764,9 +2783,7 @@ mlir::LogicalResult runAsAsked(mlir::PassManager &pm, mlir::Operation *op) {
   if (!mlir::isa<mlir::ModuleOp>(op) ||
       !op->hasAttr("pulse.first_rounds_wanted")) [[likely]]
     return mlir::success();
-  mlir::LogicalResult again = pm.run(op);
-  op->removeAttr("pulse.first_rounds_wanted");
-  return again;
+  return runAgainAsked(pm, op);
 }
 
 /// Run `pm` on `op`, raising with the collected diagnostics on failure.
@@ -2780,7 +2797,7 @@ void runPipeline(mlir::PassManager &pm, mlir::Operation *op,
 /// Whether CUDAQ_PULSE_VERIFY=1 asks for the verifications that only catch a
 /// bug of the compiler itself: of the module run_passes() leaves, of a
 /// specialization rescheduled from a verified module, and of the scheduled
-/// module beyond its reads of values not yet made (refuseReadsBeforeMade).
+/// module beyond its reads of values not yet made (verifyReads).
 /// The test suite sets it; read once per process.
 bool verifyEverything() {
   static const bool on = [] {
@@ -2795,37 +2812,47 @@ bool verifyEverything() {
   return on;
 }
 
+/// Whether `op` reads no value where it is not yet made, with an error in
+/// the verifier's words for the first such read: in a user's process the
+/// one check of the verifier a program from the kernel builder can fail,
+/// as when it reads after a loop kept as a loop a value made in one of its
+/// rounds. The builder refuses unfit ops as it makes them, so the rest of
+/// the verifier only catches a bug of the compiler, and runs with
+/// verifyEverything().
+mlir::LogicalResult verifyReads(mlir::Operation *op) {
+  mlir::DominanceInfo dominance;
+  mlir::WalkResult walked = op->walk([&](mlir::Operation *user) {
+    for (mlir::OpOperand &operand : user->getOpOperands()) {
+      mlir::Value value = operand.get();
+      if (dominance.properlyDominates(value, user)) [[likely]]
+        continue;
+      mlir::InFlightDiagnostic error =
+          user->emitError() << "operand #" << operand.getOperandNumber()
+                            << " does not dominate this use";
+      if (mlir::Operation *def = value.getDefiningOp())
+        error.attachNote(def->getLoc()) << "operand defined here";
+      else
+        error.attachNote(value.getLoc())
+            << "operand defined as a block argument";
+      return mlir::WalkResult::interrupt();
+    }
+    return mlir::WalkResult::advance();
+  });
+  return mlir::failure(walked.wasInterrupted());
+}
+
 /// Run `pm` on `op` and, with `verify`, verify `op` once at the end, where
-/// the pass manager would verify all of it after each pass that changed it.
-/// Run as the module asks (runAsAsked).
+/// the pass manager would verify all of it after each pass that changed it;
+/// with `reads` instead, only that it reads no value before it is made
+/// (verifyReads). Run as the module asks (runAsAsked).
 void runPipelineVerifyingOnce(mlir::PassManager &pm, mlir::Operation *op,
-                              const std::string &what, bool verify = true) {
+                              const std::string &what, bool verify = true,
+                              bool reads = false) {
   DiagnosticCollector diagnostics(pm.getContext());
   pm.enableVerifier(false);
   if (mlir::failed(runAsAsked(pm, op)) ||
-      (verify && mlir::failed(mlir::verify(op))))
-    diagnostics.fail(what);
-}
-
-/// Refuse, with `what` and the verifier's words, a read of a value where it
-/// is not yet made: in a user's process the one check of the verifier a
-/// program from the kernel builder can fail, as when it reads after a loop
-/// kept as a loop a value made in one of its rounds. The builder refuses
-/// unfit ops as it makes them, so the rest of the verifier only catches a
-/// bug of the compiler, and runs with verifyEverything().
-void refuseReadsBeforeMade(mlir::ModuleOp module, const std::string &what) {
-  DiagnosticCollector diagnostics(module.getContext());
-  mlir::DominanceInfo dominance;
-  bool refused = false;
-  module.walk([&](mlir::Operation *op) {
-    for (mlir::OpOperand &operand : op->getOpOperands())
-      if (!dominance.properlyDominates(operand.get(), op)) [[unlikely]] {
-        op->emitError() << "operand #" << operand.getOperandNumber()
-                        << " does not dominate this use";
-        refused = true;
-      }
-  });
-  if (refused) [[unlikely]]
+      (verify && mlir::failed(mlir::verify(op))) ||
+      (!verify && reads && mlir::failed(verifyReads(op))))
     diagnostics.fail(what);
 }
 
@@ -12916,9 +12943,7 @@ private:
       addSchedule(*passes, options);
     }
     runPipelineVerifyingOnce(*passes, module, what,
-                             verify && verifyEverything());
-    if (verify && !verifyEverything())
-      refuseReadsBeforeMade(module, what);
+                             verify && verifyEverything(), verify);
     ContextStore::keep(ctx_.get(), std::move(options), std::move(passes));
   }
 
