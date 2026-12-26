@@ -18066,17 +18066,16 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
                  std::get<0>(o)->isProperAncestor(std::get<0>(c));
         });
       });
-      // An ask taken up is not taken up again by the rounds peeled off,
-      // nor by the copies reshaping makes of the loops inside: those are
-      // asked again by pulse-frame-changes once the passes have run, which
-      // the bindings run again for.
+      // An ask taken up is not taken up again by the rounds peeled off. A
+      // loop inside one reshaped keeps its ask, and each copy the reshaping
+      // makes of it carries it into the next round, which takes it up: the
+      // tone changes were placed for that loop with its first round off,
+      // and the passes run again only once.
       if (roundsAsked) [[unlikely]]
         for (const pulse::AnswerCrossing &c : crossings)
           if (region.isAncestor(std::get<0>(c)->getParentRegion()) &&
               !std::get<0>(c)->hasAttr(kStatedPeriodAttr))
-            std::get<0>(c)->walk([](mlir::scf::ForOp loop) {
-              loop->removeAttr(kRoundsOffAttr);
-            });
+            std::get<0>(c)->removeAttr(kRoundsOffAttr);
       for (auto [loop, front, back, change] : crossings) {
         if (!region.isAncestor(loop->getParentRegion()) ||
             loop->hasAttr(kStatedPeriodAttr))

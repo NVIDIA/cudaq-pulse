@@ -5322,9 +5322,11 @@ struct PulseFrameChangesPass
           continue;
         // Which of the loop's tone changes asks, counted in walk order:
         // the schedule passes name it where they refuse the loop.
+        // (A structured binding is not captured: clang 14.)
+        mlir::Operation *asks = change;
         int64_t which = 0, counted = 0;
         loop->walk([&](mlir::Operation *op) {
-          if (op == change)
+          if (op == asks)
             which = counted;
           counted += isFrameChange(op);
         });
