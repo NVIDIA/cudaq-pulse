@@ -2754,30 +2754,74 @@ mlir::OwningOpRef<mlir::ModuleOp> parseModule(const std::string &text,
   return module;
 }
 
-/// The second run runAsAsked makes, where `pm` holds a schedule pass,
-/// which alone takes a loop's first round off (a pipeline of other passes,
-/// such as the tone changes placed again after line delays, is not run
-/// again); the asks removed after, the module's and its loops' (a module
-/// with calls, FrameChanges.cpp askFirstRounds).
+/// Remove the module's ask for its loops' first rounds taken off, and its
+/// loops' (a module with calls, FrameChanges.cpp askFirstRounds).
+void dropFirstRoundAsks(mlir::Operation *op) {
+  op->removeAttr("pulse.first_rounds_wanted");
+  op->walk([](mlir::scf::ForOp loop) { loop->removeAttr("pulse.rounds_off"); });
+}
+
+/// The runs runAsAsked makes again, where `pm` holds a schedule pass, which
+/// alone takes a loop's first round off (a pipeline of other passes, such
+/// as the tone changes placed again after line delays, is not run again);
+/// the asks removed after. Placing the tone changes of the loops a run
+/// reshaped can ask again, for loops the reshaping made: the passes run
+/// again while it does, at most kFirstRoundRuns times in all, and an ask
+/// that stands after that refuses the module, at a loop that asks where
+/// one says so.
 [[gnu::cold, gnu::noinline]] mlir::LogicalResult
 runAgainAsked(mlir::PassManager &pm, mlir::Operation *op) {
+  constexpr int kFirstRoundRuns = 4;
   std::string pipeline;
   llvm::raw_string_ostream os(pipeline);
   pm.printAsTextualPipeline(os);
   llvm::StringRef passes(pipeline);
-  bool schedules = passes.contains("pulse-schedule-") ||
-                   passes.contains("PulseScheduleModulePass");
-  // The schedule passes place only a call that states no start yet.
-  if (schedules)
-    op->walk([](pulse::CallOp call) {
+  if (!passes.contains("pulse-schedule-") &&
+      !passes.contains("PulseScheduleModulePass")) {
+    dropFirstRoundAsks(op);
+    return mlir::success();
+  }
+  auto module = mlir::cast<mlir::ModuleOp>(op);
+  for (int run = 1; run < kFirstRoundRuns; ++run) {
+    // The schedule passes place only a call that states no start yet, and
+    // delay a call's definition by its lines' delays: a call of the copy
+    // the last run made for those delays runs its definition again.
+    op->walk([&](pulse::CallOp call) {
       call.setStartCycles(std::nullopt);
       call.setDurationCycles(std::nullopt);
       call.setPeriodCycles(llvm::ArrayRef<int64_t>());
+      auto callee =
+          module.lookupSymbol<mlir::func::FuncOp>(call.getCalleeAttr());
+      if (callee && callee->hasAttr(pulse::kLineDelaysAttr))
+        if (auto from = callee->getAttrOfType<mlir::FlatSymbolRefAttr>(
+                pulse::kScheduledFromAttr))
+          call.setCalleeAttr(from);
     });
-  mlir::LogicalResult again = schedules ? pm.run(op) : mlir::success();
-  op->removeAttr("pulse.first_rounds_wanted");
-  op->walk([](mlir::scf::ForOp loop) { loop->removeAttr("pulse.rounds_off"); });
-  return again;
+    op->removeAttr("pulse.first_rounds_wanted");
+    if (mlir::failed(pm.run(op))) {
+      dropFirstRoundAsks(op);
+      return mlir::failure();
+    }
+    if (!op->hasAttr("pulse.first_rounds_wanted"))
+      break;
+  }
+  if (op->hasAttr("pulse.first_rounds_wanted")) [[unlikely]] {
+    mlir::Operation *at = op;
+    op->walk([&](mlir::scf::ForOp loop) {
+      if (!loop->hasAttr("pulse.rounds_off"))
+        return mlir::WalkResult::advance();
+      at = loop;
+      return mlir::WalkResult::interrupt();
+    });
+    at->emitError() << "a tone change in this loop is made elsewhere in its "
+                       "first round than in the rest, and that round is "
+                       "still not taken off after the schedule passes ran "
+                    << kFirstRoundRuns << " times";
+    dropFirstRoundAsks(op);
+    return mlir::failure();
+  }
+  dropFirstRoundAsks(op);
+  return mlir::success();
 }
 
 /// Run `pm` on `op`; once more where the module asks for the schedule
@@ -2785,8 +2829,13 @@ runAgainAsked(mlir::PassManager &pm, mlir::Operation *op) {
 /// where a kept loop's first round places a tone change elsewhere than the
 /// rest), the ask removed after.
 mlir::LogicalResult runAsAsked(mlir::PassManager &pm, mlir::Operation *op) {
-  if (mlir::failed(pm.run(op)))
+  if (mlir::failed(pm.run(op))) [[unlikely]] {
+    // A failed run leaves no ask behind.
+    if (mlir::isa<mlir::ModuleOp>(op) &&
+        op->hasAttr("pulse.first_rounds_wanted"))
+      dropFirstRoundAsks(op);
     return mlir::failure();
+  }
   if (!mlir::isa<mlir::ModuleOp>(op) ||
       !op->hasAttr("pulse.first_rounds_wanted")) [[likely]]
     return mlir::success();

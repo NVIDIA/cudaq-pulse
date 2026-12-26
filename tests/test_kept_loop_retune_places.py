@@ -24,6 +24,7 @@ from typing import Any
 
 import cudaq_pulse as pulse
 import pytest
+from cudaq_pulse.controller import DriveLine, ReadoutLine
 from cudaq_pulse.ops import (
     drive,
     get_drive_line,
@@ -535,6 +536,22 @@ def _gate_two(q: pulse.Qudit):
 
 
 CALLED = QS.replace(mlir_definitions={"two": _gate_two})
+# The same with the drive line of qudit 0 four nanoseconds late: a call on
+# it runs a copy of the gate with its pulses that much later.
+DELAYED = pulse.quantum_system(
+    name="retuned_late",
+    qudits={
+        i: PhysicalQudit(i, 5.0e9 + 1.0e8 * i, 50.0, 30.0, anharmonicity_hz=-3.0e8)
+        for i in range(2)
+    },
+    control_system=pulse.ControlSystem(
+        controllers=[
+            pulse.Controller(
+                drive_lines=[DriveLine(0, delay_ns=4.0)], readout_lines=[ReadoutLine(0)]
+            )
+        ]
+    ),
+).replace(mlir_definitions={"two": _gate_two})
 
 # Programs in which TWO is two drives on d: kept with the drives called as a
 # gate, or with their change values passed as kernel arguments, each is
@@ -565,9 +582,10 @@ GIVEN = {
 
 
 def _given(body: str, threshold: int, policy: str, how: str) -> list[dict]:
-    """*body* with TWO and DF as *how* says: inline and literal, a call of the
-    gate, or a kernel argument."""
-    two = "gate(q)" if how == "call" else "_two(d)"
+    """*body* with TWO and DF as *how* says: inline and literal (on the late
+    line too), a call of the gate (on the late line too), or a kernel
+    argument."""
+    two = "gate(q)" if how.startswith("call") else "_two(d)"
     value = "df" if how == "argument" else "1e5"
     source = (
         f"def k(q{', df: float' if how == 'argument' else ''}):\n"
@@ -576,8 +594,8 @@ def _given(body: str, threshold: int, policy: str, how: str) -> list[dict]:
         + body.replace("TWO", two).replace("DF", value)
         + "    drive(get_drive_line(q), square(16, 0.45))\n"
     )
-    system = CALLED if how == "call" else QS
-    names = dict(NAMES, gate=CALLED.gate("two"))
+    system = {"call": CALLED, "call on a late line": DELAYED, "late": DELAYED}.get(how, QS)
+    names = dict(NAMES, gate=system.gate("two") if system is not QS else None)
     exec(compile(source, "<given>", "exec"), names)  # noqa: S102
     kernel = pulse.kernel(unroll_threshold=threshold)(names["k"])
     compiled = pulse.compile(kernel, quantum_system=system, schedule=policy)
@@ -594,3 +612,49 @@ def test_kept_loop_retunes_as_written_out_with_a_gate_call_or_an_argument(
     written = _given(GIVEN[name], WRITTEN_OUT, policy, "inline")
     assert all(event["phase_rad"] is not None for event in written)
     assert written_out_differs(written, _given(GIVEN[name], KEPT, policy, how)) == []
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("name", sorted(GIVEN))
+def test_a_kept_loop_calling_a_gate_on_a_late_line_plays_as_the_gate_inline(
+    name: str, policy: str
+) -> None:
+    # On lines with delays a kept loop's tone changes keep the places they
+    # had before issue #1319 (the place the rounds written out give them is
+    # not looked for there), so the call is compared with the same kept loop
+    # inline: each of the gate's pulses is late once, by the line's delay.
+    inline = _given(GIVEN[name], KEPT, policy, "late")
+    called = _given(GIVEN[name], KEPT, policy, "call on a late line")
+    assert written_out_differs(inline, called) == []
+
+
+# A loop whose only tone change is a phase shift made in the arm of a
+# measured if, with the two drives called as a gate.
+MEASURED = {
+    "phase_shift_in_an_arm": """\
+    for _ in range(3):
+        _read(r)
+        if readout(r, square(24, 0.05)):
+            shift_phase(d.tone, 0.3)
+        TWO
+""",
+    "phase_shift_in_an_arm_before_a_wait": """\
+    for _ in range(3):
+        if readout(r, square(24, 0.05)):
+            shift_phase(d.tone, 0.3)
+        wait(r, 37)
+        _read(r)
+        TWO
+""",
+}
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize("name", sorted(MEASURED))
+def test_a_kept_loop_with_a_measured_phase_shift_and_a_gate_call_plays_as_written_out(
+    name: str, policy: str
+) -> None:
+    written = _given(MEASURED[name], WRITTEN_OUT, policy, "inline")
+    # The phases after the if are known only as the program runs.
+    assert any(event["phase_rad"] is None for event in written)
+    assert written_out_differs(written, _given(MEASURED[name], KEPT, policy, "call")) == []

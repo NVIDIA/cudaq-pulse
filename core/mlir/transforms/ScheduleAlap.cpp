@@ -16291,16 +16291,13 @@ static bool walkPreOrder(mlir::Region &region, Fn &&fn) {
 }
 
 /// Whether the tone change `op` may wait for a value (Scheduler::tonesWait):
-/// its value is not a constant, or it is in an arm of a branch.
+/// its value is not the same all through the run, or it is in an arm of a
+/// branch.
 [[gnu::noinline]] static bool toneChangeMayWait(mlir::Operation *op) {
-  if (op->getNumOperands() >= 2) {
-    // arith.constant, a kernel's literal, is told by its class first:
-    // asking for the trait looks through every trait of the op.
-    mlir::Operation *value = op->getOperand(1).getDefiningOp();
-    if (!value || (!mlir::isa<mlir::arith::ConstantOp>(value) &&
-                   !value->hasTrait<mlir::OpTrait::ConstantLike>()))
-      return true;
-  }
+  // A value the same all through the run (pulse::fixedValue) is in from
+  // the start.
+  if (op->getNumOperands() >= 2 && !pulse::fixedValue(op->getOperand(1)))
+    return true;
   return op->getParentOfType<mlir::scf::IfOp>() != nullptr;
 }
 
@@ -17609,25 +17606,29 @@ static void smallestLoops(mlir::Region &region, mlir::Operation *root) {
 }
 
 /// On a loop of a module with calls: the rounds pulse-frame-changes asks
-/// taken off its front and back, found with the calls stood in for
-/// (FrameChanges.cpp, askFirstRounds).
+/// taken off its front and back, found with the calls stood in for, and
+/// which of the loop's tone changes asks, in walk order (FrameChanges.cpp,
+/// askFirstRounds).
 constexpr llvm::StringLiteral kRoundsOffAttr = "pulse.rounds_off";
 
 /// Add to `crossings` each loop under `root` that asks for rounds taken off
-/// (kRoundsOffAttr) and is not in them yet, for its first tone change.
+/// (kRoundsOffAttr) and is not in them yet, for the tone change that asks.
 [[gnu::cold, gnu::noinline]] static void
 addRoundsAsked(mlir::Operation *root,
                llvm::SmallVectorImpl<pulse::AnswerCrossing> &crossings) {
   root->walk([&](mlir::scf::ForOp loop) {
     auto off = loop->getAttrOfType<mlir::DenseI64ArrayAttr>(kRoundsOffAttr);
-    if (!off || off.size() != 2 ||
+    if (!off || off.size() != 3 ||
         llvm::any_of(crossings, [&](const pulse::AnswerCrossing &c) {
           return std::get<0>(c) == loop.getOperation();
         }))
       return;
     mlir::Operation *change = loop;
+    int64_t counted = 0;
     loop->walk([&](mlir::Operation *op) {
       if (!isToneChange(op))
+        return mlir::WalkResult::advance();
+      if (counted++ < off[2])
         return mlir::WalkResult::advance();
       change = op;
       return mlir::WalkResult::interrupt();
@@ -17666,6 +17667,12 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
   // rounds taken off: only then can a loop's changes cross
   // (pulse::loopsAnswersCross).
   bool retunesChosen = retunesLooped;
+  // Whether pulse-frame-changes asked for loops' first rounds taken off: in
+  // a module with calls its loops say which (kRoundsOffAttr), whatever
+  // change asks.
+  mlir::Operation *asking = root->getParentOfType<mlir::ModuleOp>();
+  const bool roundsAsked =
+      asking && asking->hasAttr("pulse.first_rounds_wanted");
   // Rounds the loops whose changes cross wrote out (or copied, peeling or
   // splitting a loop that holds rounds written out): in all, and inside
   // each loop, so that a loop around rounds written out counts each of
@@ -18039,28 +18046,37 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
     // Where no block of at most 1024 rounds does, the loop is refused
     // rather than make a change elsewhere than written.
     retunesChosen = retunesChosen || scheduler.chosenRetune;
-    if (problems.empty() && retunesChosen &&
+    if (problems.empty() && (retunesChosen || roundsAsked) &&
         mlir::isa<mlir::func::FuncOp>(root)) [[unlikely]] {
-      llvm::SmallVector<pulse::AnswerCrossing> crossings =
-          pulse::loopsAnswersCross(root, latency);
+      llvm::SmallVector<pulse::AnswerCrossing> crossings;
+      if (retunesChosen)
+        crossings = pulse::loopsAnswersCross(root, latency);
       // In a module with calls, the loops pulse-frame-changes found with
       // the calls stood in for, which the calls' wrappers here hide
       // (`pulse.rounds_off`, FrameChanges.cpp).
-      if (retunesLooped) [[unlikely]]
+      if (roundsAsked) [[unlikely]]
         addRoundsAsked(root, crossings);
       // A loop noted inside another one noted waits for a round to come:
-      // reshaping the outer one may copy or erase it.
+      // reshaping the outer one may copy or erase it. A loop that states
+      // its period is not reshaped, so it hides none.
       llvm::erase_if(crossings, [&](const pulse::AnswerCrossing &c) {
         return llvm::any_of(crossings, [&](const pulse::AnswerCrossing &o) {
           return std::get<0>(o) != std::get<0>(c) &&
+                 !std::get<0>(o)->hasAttr(kStatedPeriodAttr) &&
                  std::get<0>(o)->isProperAncestor(std::get<0>(c));
         });
       });
-      // An ask taken up is not taken up again by the rounds peeled off.
-      if (retunesLooped) [[unlikely]]
+      // An ask taken up is not taken up again by the rounds peeled off,
+      // nor by the copies reshaping makes of the loops inside: those are
+      // asked again by pulse-frame-changes once the passes have run, which
+      // the bindings run again for.
+      if (roundsAsked) [[unlikely]]
         for (const pulse::AnswerCrossing &c : crossings)
-          if (region.isAncestor(std::get<0>(c)->getParentRegion()))
-            std::get<0>(c)->removeAttr(kRoundsOffAttr);
+          if (region.isAncestor(std::get<0>(c)->getParentRegion()) &&
+              !std::get<0>(c)->hasAttr(kStatedPeriodAttr))
+            std::get<0>(c)->walk([](mlir::scf::ForOp loop) {
+              loop->removeAttr(kRoundsOffAttr);
+            });
       for (auto [loop, front, back, change] : crossings) {
         if (!region.isAncestor(loop->getParentRegion()) ||
             loop->hasAttr(kStatedPeriodAttr))
@@ -18106,11 +18122,8 @@ scheduleRounds(mlir::Region &region, mlir::Operation *root, Resources resources,
           // A change of a value known before the program runs is made
           // where its tone is free, which only the first round of a loop
           // differs in: that round taken off is more than the budget.
-          bool chosen = false;
-          if (change->getNumOperands() >= 2) {
-            mlir::Operation *def = change->getOperand(1).getDefiningOp();
-            chosen = !def || !def->hasTrait<mlir::OpTrait::ConstantLike>();
-          }
+          bool chosen = change->getNumOperands() >= 2 &&
+                        !pulse::fixedValue(change->getOperand(1));
           for (mlir::Operation *op = change->getParentOp();
                !chosen && op && !mlir::isa<mlir::func::FuncOp>(op);
                op = op->getParentOp())

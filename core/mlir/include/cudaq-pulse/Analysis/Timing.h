@@ -30,6 +30,7 @@
 #ifndef CUDAQ_PULSE_TIMING_SEEN
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinAttributes.h"
 #include "mlir/IR/Operation.h"
@@ -48,6 +49,31 @@ inline std::optional<int64_t> constantIndex(mlir::Value value) {
     if (auto attr = mlir::dyn_cast<mlir::IntegerAttr>(constant.getValue()))
       return attr.getInt();
   return std::nullopt;
+}
+
+/// Whether `value` is the same all through a run: a constant, an argument
+/// of its function (a kernel's float argument, bound once for the run), or
+/// arith of such. It is then the same in every round of a loop, as a
+/// constant is, and in from the start. arith.constant, a kernel's literal,
+/// is told by its class first: asking for the trait looks through every
+/// trait of the op.
+inline bool fixedValue(mlir::Value value, int depth = 0) {
+  mlir::Operation *def = value.getDefiningOp();
+  if (!def) {
+    mlir::Block *block = mlir::cast<mlir::BlockArgument>(value).getOwner();
+    return block->isEntryBlock() &&
+           mlir::isa_and_nonnull<mlir::func::FuncOp>(block->getParentOp());
+  }
+  if (mlir::isa<mlir::arith::ConstantOp>(def) ||
+      def->hasTrait<mlir::OpTrait::ConstantLike>())
+    return true;
+  if (depth >= 4 || def->getNumRegions() || !def->getDialect() ||
+      def->getDialect()->getNamespace() != "arith")
+    return false;
+  for (mlir::Value operand : def->getOperands())
+    if (!fixedValue(operand, depth + 1))
+      return false;
+  return true;
 }
 
 /// constantInteger for a value that is not a plain integer constant: integer

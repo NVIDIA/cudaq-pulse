@@ -179,9 +179,9 @@ namespace {
 constexpr llvm::StringLiteral kFirstRoundsWantedAttr =
     "pulse.first_rounds_wanted";
 /// On a loop of a module with calls: the rounds to take off its front and
-/// back that a change placed with the calls stood in for asks
-/// (askFirstRounds); read and removed by ScheduleAlap.cpp, and by the
-/// bindings with the module's ask.
+/// back that a change placed with the calls stood in for asks, and which of
+/// the loop's tone changes that is, in walk order (askFirstRounds); read and
+/// removed by ScheduleAlap.cpp, and by the bindings with the module's ask.
 [[maybe_unused]] constexpr llvm::StringLiteral kRoundsOffAttr =
     "pulse.rounds_off";
 
@@ -3829,45 +3829,16 @@ private:
     return at;
   }
 
-  /// Whether `def`, what gives a change its value, is a constant. The
-  /// constant a kernel's literal is, arith.constant, is told by its class
-  /// first: asking for the trait looks through every trait of the op, and
-  /// each change asks this several times.
-  static bool constantValue(mlir::Operation *def) {
-    return def && (mlir::isa<mlir::arith::ConstantOp>(def) ||
-                   def->hasTrait<mlir::OpTrait::ConstantLike>());
-  }
-
-  /// Whether `value` is the same all through a run: a constant, an
-  /// argument of its function (a kernel's float argument, bound once for
-  /// the run), or arith of such. It is then the same in every round of a
-  /// loop, as a constant is.
-  static bool fixedValue(mlir::Value value, int depth = 0) {
-    mlir::Operation *def = value.getDefiningOp();
-    if (constantValue(def))
-      return true;
-    if (!def) {
-      mlir::Block *block = mlir::cast<mlir::BlockArgument>(value).getOwner();
-      return block->isEntryBlock() &&
-             mlir::isa_and_nonnull<mlir::func::FuncOp>(block->getParentOp());
-    }
-    if (depth >= 4 || def->getNumRegions() || !def->getDialect() ||
-        def->getDialect()->getNamespace() != "arith")
-      return false;
-    return llvm::all_of(def->getOperands(), [&](mlir::Value operand) {
-      return fixedValue(operand, depth + 1);
-    });
-  }
-
   /// Whether `change`'s value is not one known before the program runs.
   static bool valueChosenBy(mlir::Operation *change) {
     if (change->getNumOperands() < 2)
       return false;
-    return !fixedValue(change->getOperand(1));
+    return !pulse::fixedValue(change->getOperand(1));
   }
 
   static bool valueChosen(mlir::Operation *change) {
-    if (change->getNumOperands() >= 2 && !fixedValue(change->getOperand(1)))
+    if (change->getNumOperands() >= 2 &&
+        !pulse::fixedValue(change->getOperand(1)))
       return true;
     for (mlir::Operation *op = change->getParentOp();
          op && !mlir::isa<mlir::func::FuncOp>(op); op = op->getParentOp())
@@ -5317,14 +5288,18 @@ struct PulseFrameChangesPass
 
   /// The loops of `module` whose first rounds the changes placed on
   /// `standing`, its copy with the calls stood in for, want taken off: each
-  /// is told the rounds to take off its front and back (kRoundsOffAttr),
+  /// is told the rounds to take off its front and back, and which of its
+  /// tone changes asks (kRoundsOffAttr),
   /// as pulse::loopsAnswersCross finds them on the copy, and the module
   /// asks the schedule passes to run again. The schedule passes see the
   /// calls only as wrappers, so they could not find these loops
   /// themselves.
   void askFirstRounds(mlir::ModuleOp standing, mlir::ModuleOp module) {
     mlir::MLIRContext *context = module.getContext();
-    bool asked = false;
+    // What an earlier run asked and its schedule did not take up is asked
+    // again below where it still stands.
+    module.walk(
+        [](mlir::scf::ForOp loop) { loop->removeAttr(kRoundsOffAttr); });
     for (auto copy : standing.getOps<mlir::func::FuncOp>()) {
       auto function =
           module.lookupSymbol<mlir::func::FuncOp>(copy.getSymName());
@@ -5345,14 +5320,23 @@ struct PulseFrameChangesPass
         auto at = llvm::find(copies, loop);
         if (at == copies.end())
           continue;
+        // Which of the loop's tone changes asks, counted in walk order:
+        // the schedule passes name it where they refuse the loop.
+        int64_t which = 0, counted = 0;
+        loop->walk([&](mlir::Operation *op) {
+          if (op == change)
+            which = counted;
+          counted += isFrameChange(op);
+        });
         own[at - copies.begin()]->setAttr(
             kRoundsOffAttr,
-            mlir::DenseI64ArrayAttr::get(context, {front, back}));
-        asked = true;
+            mlir::DenseI64ArrayAttr::get(context, {front, back, which}));
       }
     }
-    if (asked)
-      module->setAttr(kFirstRoundsWantedAttr, mlir::UnitAttr::get(context));
+    // The module asks even where no loop of its own could be told: the
+    // schedule passes look for the loops themselves then, and the bindings
+    // refuse the module if the ask stands after the passes ran again.
+    module->setAttr(kFirstRoundsWantedAttr, mlir::UnitAttr::get(context));
   }
 
   int64_t readoutLatency;
