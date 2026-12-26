@@ -73,6 +73,21 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn new(case: Case) -> Self {
+        let compiled = Self::compile_wait_sweep(&CompileOptions::default());
+        compiled
+            .lower_placed(&[Argument::Float(1.0)], &[0])
+            .expect("seed the same specialization as the Python benchmark");
+
+        let prepared = Self { case, compiled };
+        let first = case.repetitions();
+        // Warm values past the measured range so its misses stay misses.
+        for index in first..first + WARMUP {
+            prepared.run_one(index);
+        }
+        prepared
+    }
+
+    fn compile_wait_sweep(options: &CompileOptions<'_>) -> CompiledKernel {
         let target = Target::from_json(TARGET).expect("load the Python gate's target");
         let tau = Param::<f64>::new(0, "tau");
         let kernel = Kernel::new("_wait_sweep", &target, |builder| {
@@ -88,19 +103,7 @@ impl Prepared {
             Ok(())
         })
         .expect("build the wait sweep");
-        let compiled =
-            compile(&kernel, &CompileOptions::default()).expect("compile the wait sweep");
-        compiled
-            .lower_placed(&[Argument::Float(1.0)], &[0])
-            .expect("seed the same specialization as the Python benchmark");
-
-        let prepared = Self { case, compiled };
-        let first = case.repetitions();
-        // Warm values past the measured range so its misses stay misses.
-        for index in first..first + WARMUP {
-            prepared.run_one(index);
-        }
-        prepared
+        compile(&kernel, options).expect("compile the wait sweep")
     }
 
     fn lower(&self, index: usize) -> Scheduled {
@@ -176,6 +179,30 @@ mod tests {
             assert_eq!(
                 format!("{:x}", Sha256::digest(bytes)),
                 digest.as_str().unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn eager_bind_preserves_the_generic_pulse_ir() {
+        use cudaq_pulse::{DEFAULT_PASSES, IrLevel, Pass};
+
+        let prepared = Prepared::new(Case::BindNewValue);
+        let mut passes = DEFAULT_PASSES.to_vec();
+        // Repeating verification takes the explicitly requested pass path.
+        passes.push(Pass::Verify);
+        let generic = Prepared::compile_wait_sweep(&CompileOptions {
+            passes: &passes,
+            ..CompileOptions::default()
+        });
+        for index in [0, 1, 199] {
+            let value = Case::BindNewValue.argument(index);
+            let expected = generic
+                .lower_placed(&[Argument::Float(value)], &[0])
+                .unwrap();
+            assert_eq!(
+                prepared.lower(index).mlir(IrLevel::Pulse).unwrap(),
+                expected.mlir(IrLevel::Pulse).unwrap(),
             );
         }
     }
