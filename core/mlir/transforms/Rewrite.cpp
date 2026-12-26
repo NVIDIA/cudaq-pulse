@@ -8,6 +8,7 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Interfaces/LoopLikeInterface.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "mlir/Rewrite/FrozenRewritePatternSet.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "mlir/Transforms/LoopInvariantCodeMotionUtils.h"
@@ -46,6 +47,25 @@ constexpr pulse::RewriteStage stages[] = {
      "Merge back-to-back square-pulse drives of the same amplitude into one",
      pulse::populateFusionPatterns, false, false, /*onBinding=*/true},
 };
+
+// These line operations have no constant folds. A bound function that
+// otherwise consists of pure operations needs only those on the worklist.
+bool collectStraightLineFolds(mlir::func::FuncOp function,
+                              llvm::SmallVectorImpl<mlir::Operation *> &ops) {
+  if (function.getNumArguments() || !function.getBody().hasOneBlock())
+    return false;
+  for (mlir::Operation &op : function.getBody().front()) {
+    const auto name = op.getName().getStringRef();
+    if (name == "pulse.drive" || name == "pulse.readout" ||
+        name == "pulse.wait" || name == "pulse.sync" ||
+        mlir::isa<mlir::func::ReturnOp>(op))
+      continue;
+    if (op.getNumRegions() || op.getNumSuccessors() || !mlir::isPure(&op))
+      return false;
+    ops.push_back(&op);
+  }
+  return true;
+}
 
 struct PulseRewritePass
     : public mlir::PassWrapper<PulseRewritePass,
@@ -110,6 +130,17 @@ struct PulseRewritePass
     if (!removeUnused)
       config.setRegionSimplificationLevel(
           mlir::GreedySimplifyRegionLevel::Disabled);
+    if (foldConstants && stages.size() == 1) {
+      llvm::SmallVector<mlir::Operation *, 16> ops;
+      if (collectStraightLineFolds(getOperation(), ops)) {
+        config.setScope(&getOperation().getBody());
+        config.setStrictness(mlir::GreedyRewriteStrictness::ExistingAndNewOps);
+        if (!ops.empty() &&
+            mlir::failed(mlir::applyOpPatternsGreedily(ops, patterns, config)))
+          signalPassFailure();
+        return;
+      }
+    }
     if (mlir::failed(
             mlir::applyPatternsGreedily(getOperation(), patterns, config)))
       signalPassFailure();
