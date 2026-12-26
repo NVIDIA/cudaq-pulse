@@ -4,7 +4,7 @@
 use std::f64::consts::{PI, TAU};
 
 use cudaq_pulse::{
-    Argument, CompileOptions, Kernel, NS, Param, Target, compile,
+    Argument, CompileOptions, NS, Param, Target, compile, kernel,
     simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
@@ -15,15 +15,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let qudit = 0;
     let scale = TAU * 2e-3;
     println!("π pulse at amplitude 1: {:.1} ns", PI / scale);
-    let kernel = Kernel::new("chevron", &target, |kernel| {
-        let carrier = kernel.qudit(qudit)?;
-        let mut drive = kernel.drive_line(&carrier)?;
+    #[kernel]
+    fn chevron(carrier: i64) {
+        let qudit = qudit(carrier)?;
+        let mut control = drive_line(&qudit)?;
         let amplitude = Param::<f64>::new(0, "amplitude");
         let detuning = Param::<f64>::new(1, "detuning_hz");
-        kernel.shift_frequency(drive.tone(), &detuning)?;
-        let wave = kernel.square(NS.checked_scale(250.0)?, &amplitude)?;
-        kernel.drive(&mut drive, wave)
-    })?;
+        shift_frequency(control.tone(), &detuning)?;
+        let wave = square(NS.checked_scale(250.0)?, &amplitude)?;
+        drive(&mut control, wave)?;
+    }
+    let kernel = chevron(&target, qudit)?;
     // [/docs:kernel]
 
     // [docs:grid]

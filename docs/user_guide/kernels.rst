@@ -19,8 +19,10 @@ Write a Pulse Kernel
 
 .. lang-only:: rust
 
-   ``Kernel::new`` records pulse operations through a builder closure.
-   Compile the kernel for its target and lower it to a concrete schedule.
+   Write a ``#[kernel]`` function with bare pulse operations. Declare the
+   experiment arguments in its signature, then call the function with the
+   target followed by those arguments. Compile the returned kernel and lower
+   it to a concrete schedule. Use ``?`` to propagate recording failures.
    The :download:`complete Rust example <../rust/user_guide/kernels.rs>`
    uses the :download:`transmon target <../rust/targets/transmon_surface17.json>`.
    Put the target in ``../targets/`` relative to the Rust source.

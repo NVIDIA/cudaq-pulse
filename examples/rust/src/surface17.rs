@@ -3,9 +3,9 @@
 
 //! Physical metadata and the drive-only Surface-17 cycle.
 
-use crate::{ExampleResult, control_systems_compared::Fixture, schedule};
+use crate::{ExampleResult, control_systems_compared::Fixture};
 use cudaq_pulse::{
-    BuildResult, DriveLine, Gate, KernelBuilder, Module, NS, Target,
+    BuildResult, CompileOptions, Gate, NS, Schedule, Scheduled, Target, compile, kernel,
     system::{Calibration, PhysicalQudit, QuantumSystem},
 };
 
@@ -54,22 +54,17 @@ pub fn print_cz_steps(system: &QuantumSystem, fixture: &Fixture) {
     }
 }
 
-fn barrier(kernel: &mut KernelBuilder<'_>, drives: &mut [DriveLine]) -> BuildResult<()> {
-    let mut lines: Vec<_> = drives.iter_mut().map(Into::into).collect();
-    kernel.sync(&mut lines)
-}
-
-/// Compile the calibrated drives and reserved CZ slots for a full code cycle.
-pub fn surface_code_cycle(target: &Target, fixture: &Fixture) -> ExampleResult<Module> {
-    let mut kernel = KernelBuilder::for_target(target);
+/// Record the calibrated drives and reserved CZ slots for one Surface-17 cycle.
+#[kernel]
+fn code_cycle(fixture: &Fixture) -> BuildResult<()> {
     let mut lines = Vec::new();
     let mut pi = Vec::new();
     let mut half_pi = Vec::new();
     for index in 0..17 {
-        let qudit = kernel.qudit(index)?;
-        let line = kernel.drive_line(&qudit)?;
-        pi.push(line.calibration(&kernel, Gate::X, [0, 1])?);
-        half_pi.push(line.calibration(&kernel, Gate::X90, [0, 1])?);
+        let qudit = qudit(index)?;
+        let line = drive_line(&qudit)?;
+        pi.push(drive_calibration(&line, Gate::X, [0, 1])?);
+        half_pi.push(drive_calibration(&line, Gate::X90, [0, 1])?);
         lines.push(line);
     }
 
@@ -77,28 +72,39 @@ pub fn surface_code_cycle(target: &Target, fixture: &Fixture) -> ExampleResult<M
     let data = 0..9;
     for (auxiliaries, basis_change, steps) in [(13..17, 0..0, 0..4), (9..13, 0..9, 4..8)] {
         for index in auxiliaries.clone().chain(basis_change.clone()) {
-            kernel.drive_calibrated(&mut lines[index], half_pi[index])?;
+            drive_calibrated(&mut lines[index], half_pi[index])?;
         }
         for (slot, layer) in fixture.cz_layers[steps].iter().enumerate() {
-            barrier(&mut kernel, &mut lines)?;
+            sync(&mut lines.iter_mut().map(Into::into).collect::<Vec<_>>())?;
             // The calibration reserves each flux CZ's 98 ns slot.
             for &(aux, data) in layer {
-                kernel.wait(&mut lines[aux], cz_slot.clone())?;
-                kernel.wait(&mut lines[data], cz_slot.clone())?;
+                wait(&mut lines[aux], cz_slot.clone())?;
+                wait(&mut lines[data], cz_slot.clone())?;
             }
             if slot == 1 {
-                barrier(&mut kernel, &mut lines)?;
+                sync(&mut lines.iter_mut().map(Into::into).collect::<Vec<_>>())?;
                 for index in data.clone() {
-                    kernel.drive_calibrated(&mut lines[index], pi[index])?;
+                    drive_calibrated(&mut lines[index], pi[index])?;
                 }
             }
         }
-        barrier(&mut kernel, &mut lines)?;
+        sync(&mut lines.iter_mut().map(Into::into).collect::<Vec<_>>())?;
         for index in auxiliaries.chain(basis_change) {
-            kernel.drive_calibrated(&mut lines[index], half_pi[index])?;
+            drive_calibrated(&mut lines[index], half_pi[index])?;
         }
-        barrier(&mut kernel, &mut lines)?;
+        sync(&mut lines.iter_mut().map(Into::into).collect::<Vec<_>>())?;
     }
+    Ok(())
+}
 
-    schedule(target, &kernel, "surface_code_cycle", &[])
+/// Compile the cycle with the timing from the Surface-17 example.
+pub fn surface_code_cycle(target: &Target, fixture: &Fixture) -> ExampleResult<Scheduled> {
+    let cycle = code_cycle(target, fixture)?;
+    let options = CompileOptions {
+        schedule: Schedule::Alap,
+        passes: &[],
+        check_program_limits: false,
+        ..CompileOptions::default()
+    };
+    Ok(compile(&cycle, &options)?.lower(&[])?)
 }

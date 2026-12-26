@@ -3,31 +3,36 @@
 
 //! Lower a calibrated transmon sequence through the operator stack without a GPU runtime.
 
-use cudaq_pulse::{CompileOptions, EventKind, Gate, IrLevel, Kernel, NS, compile};
+use cudaq_pulse::{
+    BuildResult, CompileOptions, EventKind, Gate, IrLevel, NS, compile, kernel, lines,
+};
 use cudaq_pulse_examples::{ExampleResult, transmon_target};
+
+#[kernel]
+fn cz_pair(auxiliary_id: i64, data_id: i64, cz_ns: f64) -> BuildResult<()> {
+    let x1 = qudit(auxiliary_id)?;
+    let d2 = qudit(data_id)?;
+    let mut auxiliary = drive_line(&x1)?;
+    let mut data = drive_line(&d2)?;
+    let x90 = drive_calibration(&auxiliary, Gate::X90, [0, 1])?;
+    let x = drive_calibration(&data, Gate::X, [0, 1])?;
+
+    drive_calibrated(&mut auxiliary, x90)?;
+    drive_calibrated(&mut data, x)?;
+    sync(&mut lines![&mut auxiliary, &mut data])?;
+
+    // Reserve the published CZ slot before applying the closing X90.
+    let cz_slot = NS.checked_scale(cz_ns)?;
+    wait(&mut auxiliary, cz_slot.clone())?;
+    wait(&mut data, cz_slot)?;
+    sync(&mut lines![&mut auxiliary, &mut data])?;
+
+    drive_calibrated(&mut auxiliary, x90)
+}
 
 fn main() -> ExampleResult {
     let target = transmon_target()?;
-    let kernel = Kernel::new("cz_pair", &target, |builder| {
-        let x1 = builder.qudit(9)?;
-        let d2 = builder.qudit(1)?;
-        let mut auxiliary = builder.drive_line(&x1)?;
-        let mut data = builder.drive_line(&d2)?;
-        let x90 = auxiliary.calibration(builder, Gate::X90, [0, 1])?;
-        let x = data.calibration(builder, Gate::X, [0, 1])?;
-
-        builder.drive_calibrated(&mut auxiliary, x90)?;
-        builder.drive_calibrated(&mut data, x)?;
-        builder.sync(&mut [(&mut auxiliary).into(), (&mut data).into()])?;
-
-        // The Python program waits for the published X1–D2 CZ duration.
-        let cz_slot = NS.checked_scale(98.0)?;
-        builder.wait(&mut auxiliary, cz_slot.clone())?;
-        builder.wait(&mut data, cz_slot)?;
-        builder.sync(&mut [(&mut auxiliary).into(), (&mut data).into()])?;
-
-        builder.drive_calibrated(&mut auxiliary, x90)
-    })?;
+    let kernel = cz_pair(&target, 9, 1, 98.0)?;
     let program = compile(&kernel, &CompileOptions::default())?.lower(&[])?;
     let events = program.events(10_000)?;
     let timed: Vec<_> = events

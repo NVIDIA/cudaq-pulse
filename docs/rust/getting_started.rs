@@ -2,27 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [docs:hello_world]
-use cudaq_pulse::{Argument, CompileOptions, EventKind, Kernel, NS, Param, Target, compile};
+use cudaq_pulse::{Argument, CompileOptions, EventKind, NS, Param, Target, compile, kernel};
+
+#[kernel]
+fn rabi() {
+    let qubit = qudit(0)?;
+    let mut control = drive_line(&qubit)?;
+    let mut acquisition = readout_line(&qubit)?;
+    let amplitude = Param::<f64>::new(0, "amplitude");
+    let pulse = gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
+    drive(&mut control, pulse)?;
+    // Start the readout after the drive pulse ends.
+    sync(&mut control, &mut acquisition)?;
+    readout(&mut acquisition, square(NS.checked_scale(300.0)?, 0.05)?)?;
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     docs_snippets::region("hello_world"); // docs:hide
     let target = Target::from_json(include_str!("targets/transmon_surface17.json"))?;
 
-    let amplitude = Param::<f64>::new(0, "amplitude");
-    let rabi = Kernel::new("rabi", &target, |kernel| {
-        let qubit = kernel.qudit(0)?;
-        let mut drive_line = kernel.drive_line(&qubit)?;
-        let mut readout_line = kernel.readout_line(&qubit)?;
-        let pulse = kernel.gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
-        kernel.drive(&mut drive_line, pulse)?;
-        // Start the readout after the drive pulse ends.
-        kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
-        let envelope = kernel.square(NS.checked_scale(300.0)?, 0.05)?;
-        kernel.readout(&mut readout_line, envelope)?;
-        Ok(())
-    })?;
-
-    let program = compile(&rabi, &CompileOptions::default())?;
+    let program = compile(&rabi(&target)?, &CompileOptions::default())?;
     let scheduled = program.lower(&[Argument::Float(0.16)])?;
 
     let events = scheduled.events(10_000)?;

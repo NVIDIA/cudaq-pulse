@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, compile,
+    Argument, CompileOptions, EventKind, IrLevel, NS, Param, Target, compile, kernel,
     simulation::{Complex64, CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
@@ -20,19 +20,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:kernel]
     docs_snippets::region("kernel"); // docs:hide
-    let kernel = Kernel::new("rabi", &target, |kernel| {
-        let qubit = kernel.qudit(0)?;
-        let mut drive_line = kernel.drive_line(&qubit)?;
-        let mut readout_line = kernel.readout_line(&qubit)?;
+    #[kernel]
+    fn rabi() {
+        let qubit = qudit(0)?;
+        let mut control = drive_line(&qubit)?;
+        let mut acquisition = readout_line(&qubit)?;
         let amplitude = Param::<f64>::new(0, "amplitude");
-        let pulse = kernel.gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
-        kernel.drive(&mut drive_line, pulse)?;
+        let pulse = gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
+        drive(&mut control, pulse)?;
         // Start the readout after the drive pulse ends.
-        kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
-        let envelope = kernel.square(NS.checked_scale(300.0)?, 0.05)?;
-        kernel.readout(&mut readout_line, envelope)?;
-        Ok(())
-    })?;
+        sync(&mut control, &mut acquisition)?;
+        readout(&mut acquisition, square(NS.checked_scale(300.0)?, 0.05)?)?;
+    }
+    let kernel = rabi(&target)?;
     // [/docs:kernel]
 
     // [docs:schedule]

@@ -4,139 +4,117 @@
 use std::{collections::BTreeSet, f64::consts::FRAC_PI_2};
 
 use cudaq_pulse::{
-    BuildResult, CompileOptions, Gate, Kernel, KernelBuilder, NS, Schedule, Scheduled, Target,
-    compile,
+    BuildResult, CompileOptions, Gate, Kernel, LoopMode, NS, Schedule, Scheduled, Target, compile,
     export::{
         ControllerEvent, ControllerProgram, EventKind, ExportOptions, LineRole, ShapeKey, shape_key,
     },
+    kernel,
 };
 
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
-type Round = fn(&mut KernelBuilder<'_>, i64) -> BuildResult<()>;
+type Round = for<'a> fn(&'a Target, i64, LoopMode) -> BuildResult<Kernel<'a>>;
 const TRANSMON_DATA: [(i64, &str); 4] = [(4, "D5"), (7, "D8"), (3, "D4"), (6, "D7")];
 
-fn repeat_round<'a>(
-    kernel: &mut KernelBuilder<'a>,
-    rounds: i64,
-    body: impl FnOnce(&mut KernelBuilder<'a>) -> BuildResult<()>,
-) -> BuildResult<()> {
-    if rounds == 1 {
-        body(kernel)
-    } else {
-        kernel.repeat(0, rounds, 1, body)
-    }
-}
-
 // [docs:transmon_kernel]
-fn transmon_round(kernel: &mut KernelBuilder<'_>, rounds: i64) -> BuildResult<()> {
-    let ancilla = kernel.qudit(14)?; // Z2
-    let mut check = kernel.drive_line(&ancilla)?;
-    let mut probe = kernel.readout_line(&ancilla)?;
-    let half = check.calibration(kernel, Gate::X90, [0, 1])?;
-    let mut data = TRANSMON_DATA
-        .map(|(id, _)| {
-            let qudit = kernel.qudit(id)?;
-            kernel.drive_line(&qudit)
-        })
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()?;
-    repeat_round(kernel, rounds, |kernel| {
-        kernel.drive_calibrated(&mut check, half)?;
+#[kernel]
+fn transmon_round(rounds: i64, mode: LoopMode) -> BuildResult<()> {
+    let ancilla = qudit(14)?; // Z2
+    let mut check = drive_line(&ancilla)?;
+    let mut acquisition = readout_line(&ancilla)?;
+    let half = drive_calibration(&check, Gate::X90, [0, 1])?;
+    let mut data = Vec::new();
+    for (id, _) in TRANSMON_DATA {
+        let qudit = qudit(id)?;
+        data.push(drive_line(&qudit)?);
+    }
+    repeat(0..rounds, mode, {
+        drive_calibrated(&mut check, half)?;
         for line in &mut data {
-            kernel.sync(&mut [(&mut check).into(), (&mut *line).into()])?;
-            kernel.wait(&mut check, NS.checked_scale(98.0)?)?;
-            kernel.wait(&mut *line, NS.checked_scale(98.0)?)?;
-            kernel.sync(&mut [(&mut check).into(), (&mut *line).into()])?;
+            sync(&mut check, &mut *line)?;
+            wait(&mut check, NS.checked_scale(98.0)?)?;
+            wait(&mut *line, NS.checked_scale(98.0)?)?;
+            sync(&mut check, &mut *line)?;
         }
-        kernel.drive_calibrated(&mut check, half)?;
+        drive_calibrated(&mut check, half)?;
         for line in &mut data {
-            let flip = line.calibration(kernel, Gate::X, [0, 1])?;
-            kernel.drive_calibrated(line, flip)?;
+            let flip = drive_calibration(line, Gate::X, [0, 1])?;
+            drive_calibrated(line, flip)?;
         }
-        kernel.sync(&mut [(&mut check).into(), (&mut probe).into()])?;
-        let measurement = probe.calibration(kernel, [0, 1])?;
-        let outcome = kernel.readout_calibrated(&mut probe, measurement)?;
-        kernel.sync(&mut [(&mut check).into(), (&mut probe).into()])?;
-        let flip = check.calibration(kernel, Gate::X, [0, 1])?;
-        kernel.if_(outcome, |kernel, excited| {
-            if excited {
-                kernel.drive_calibrated(&mut check, flip)?;
-            }
-            Ok(())
-        })
+        sync(&mut check, &mut acquisition)?;
+        let measurement = readout_calibration(&acquisition, [0, 1])?;
+        let outcome = readout_calibrated(&mut acquisition, measurement)?;
+        sync(&mut check, &mut acquisition)?;
+        let flip = drive_calibration(&check, Gate::X, [0, 1])?;
+        if outcome {
+            drive_calibrated(&mut check, flip)?;
+        }
     })
 }
 // [/docs:transmon_kernel]
 
 // [docs:cat_kernel]
-fn cat_round(kernel: &mut KernelBuilder<'_>, rounds: i64) -> BuildResult<()> {
-    let storage = kernel.qudit(0)?; // C0
-    let ancilla = kernel.qudit(4)?; // A01
-    let mut s = kernel.drive_line(&storage)?;
-    let mut d = kernel.drive_line(&ancilla)?;
-    let mut r = kernel.readout_line(&ancilla)?;
+#[kernel]
+fn cat_round(rounds: i64, mode: LoopMode) -> BuildResult<()> {
+    let storage = qudit(0)?; // C0
+    let ancilla = qudit(4)?; // A01
+    let mut s = drive_line(&storage)?;
+    let mut d = drive_line(&ancilla)?;
+    let mut r = readout_line(&ancilla)?;
     let rate = FRAC_PI_2 / 20.0 / 0.12566370614359174;
-    let quarter = kernel.square(NS.checked_scale(20.0)?, rate)?;
-    let push = kernel.square(NS.checked_scale(40.0)?, 0.05)?;
-    repeat_round(kernel, rounds, |kernel| {
-        kernel.drive(&mut s, push)?;
-        kernel.drive(&mut d, quarter)?;
-        kernel.sync(&mut [(&mut s).into(), (&mut d).into()])?;
-        kernel.wait(&mut d, NS.checked_scale(480.0)?)?;
-        kernel.drive(&mut d, quarter)?;
-        kernel.sync(&mut [(&mut s).into(), (&mut d).into(), (&mut r).into()])?;
-        let probe = kernel.square(NS.checked_scale(200.0)?, 0.05)?;
-        let odd = kernel.readout(&mut r, probe)?;
-        kernel.sync(&mut [(&mut d).into(), (&mut r).into()])?;
-        kernel.if_(odd, |kernel, excited| {
-            if excited {
-                let flip = kernel.square(NS.checked_scale(40.0)?, rate)?;
-                kernel.drive(&mut d, flip)?;
-            }
-            Ok(())
-        })
+    let quarter = square(NS.checked_scale(20.0)?, rate)?;
+    let push = square(NS.checked_scale(40.0)?, 0.05)?;
+    repeat(0..rounds, mode, {
+        drive(&mut s, push)?;
+        drive(&mut d, quarter)?;
+        sync(&mut s, &mut d)?;
+        wait(&mut d, NS.checked_scale(480.0)?)?;
+        drive(&mut d, quarter)?;
+        sync(&mut s, &mut d, &mut r)?;
+        let probe = square(NS.checked_scale(200.0)?, 0.05)?;
+        let odd = readout(&mut r, probe)?;
+        sync(&mut d, &mut r)?;
+        if odd {
+            let flip = square(NS.checked_scale(40.0)?, rate)?;
+            drive(&mut d, flip)?;
+        }
     })
 }
 // [/docs:cat_kernel]
 
 // [docs:atom_kernel]
-fn atom_round(kernel: &mut KernelBuilder<'_>, rounds: i64) -> BuildResult<()> {
-    let a = kernel.qudit(0)?;
-    let b = kernel.qudit(1)?;
-    let mut da = kernel.drive_line(&a)?;
-    let mut db = kernel.drive_line(&b)?;
-    let mut ra = kernel.readout_line(&a)?;
-    let mut rb = kernel.readout_line(&b)?;
-    repeat_round(kernel, rounds, |kernel| {
-        let flip_a = kernel.square(NS.checked_scale(250.0)?, 1.0)?;
-        let flip_b = kernel.square(NS.checked_scale(250.0)?, 1.0)?;
-        kernel.drive(&mut da, flip_a)?;
-        kernel.drive(&mut db, flip_b)?;
-        kernel.sync(&mut [
-            (&mut da).into(),
-            (&mut db).into(),
-            (&mut ra).into(),
-            (&mut rb).into(),
-        ])?;
-        let probe_a = kernel.square(NS.checked_scale(10_000.0)?, 0.1)?;
-        let probe_b = kernel.square(NS.checked_scale(10_000.0)?, 0.1)?;
-        kernel.readout(&mut ra, probe_a)?;
-        kernel.readout(&mut rb, probe_b)?;
-        kernel.sync(&mut [
-            (&mut da).into(),
-            (&mut db).into(),
-            (&mut ra).into(),
-            (&mut rb).into(),
-        ])
+#[kernel]
+fn atom_round(rounds: i64, mode: LoopMode) -> BuildResult<()> {
+    let a = qudit(0)?;
+    let b = qudit(1)?;
+    let mut da = drive_line(&a)?;
+    let mut db = drive_line(&b)?;
+    let mut ra = readout_line(&a)?;
+    let mut rb = readout_line(&b)?;
+    repeat(0..rounds, mode, {
+        let flip_a = square(NS.checked_scale(250.0)?, 1.0)?;
+        let flip_b = square(NS.checked_scale(250.0)?, 1.0)?;
+        drive(&mut da, flip_a)?;
+        drive(&mut db, flip_b)?;
+        sync(&mut da, &mut db, &mut ra, &mut rb)?;
+        let probe_a = square(NS.checked_scale(10_000.0)?, 0.1)?;
+        let probe_b = square(NS.checked_scale(10_000.0)?, 0.1)?;
+        readout(&mut ra, probe_a)?;
+        readout(&mut rb, probe_b)?;
+        sync(&mut da, &mut db, &mut ra, &mut rb)?;
     })
 }
 // [/docs:atom_kernel]
 
 fn scheduled(chip: &Target, round: Round, rounds: i64, policy: Schedule) -> AnyResult<Scheduled> {
-    let kernel = Kernel::new("check", chip, |kernel| round(kernel, rounds))?;
+    let mode = if rounds == 1 {
+        LoopMode::Expanded
+    } else {
+        LoopMode::Recorded
+    };
+    let kernel = round(chip, rounds, mode)?;
     let options = CompileOptions {
         schedule: policy,
-        ..CompileOptions::default()
+        ..Default::default()
     };
     Ok(compile(&kernel, &options)?.lower(&[])?)
 }

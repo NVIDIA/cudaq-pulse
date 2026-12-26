@@ -365,8 +365,8 @@ Write a pulse kernel
 
 .. lang-only:: rust
 
-   In Rust, the closure passed to ``Kernel::new`` records pulse operations
-   for a target.
+   In Rust, write a function with ``#[kernel]`` and call it with the target
+   to record its pulse operations.
    The ``Param<f64>`` at index zero leaves the drive amplitude open until
    you bind a value to it. Operations that advance a line take it by mutable
    reference so later operations use its latest state.

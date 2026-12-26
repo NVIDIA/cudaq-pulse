@@ -949,9 +949,11 @@ A violation inside a rolled loop is one in every round, and
        print(len(error.violations), error.violations[1])
        pprint.pprint(error.exceeded, sort_dicts=False, width=88)
 
-.. rust-code:: pending
+.. rust-code:: user_guide/scheduling.rs
+   :region: short_pulse_rounds
 
 .. code-block:: text
+   :class: output
 
    100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
    ({'where': 'controllers[0]',
@@ -963,9 +965,19 @@ A violation inside a rolled loop is one in every round, and
      'unit': 'cycles',
      'cycle': 0},)
 
-A program that asks for no summary pays nothing for it: the summary loads
-when first used, and the entries are read only when ``exceeded`` or a
-summary asks for them, so a ``lower()`` that refuses a program makes none.
+.. rust-output::
+
+   100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
+   line 0: 100000 violations, shortest 16 cycles, minimum 64 cycles, first at 0
+
+.. lang-only:: rust
+
+   A large minimum-pulse failure retains a summary and a bounded set of
+   individual diagnostics. The count includes all executions of the
+   retained loops in the native schedule.
+
+Python reads summary entries when ``exceeded`` or ``summary`` asks for them.
+A ``lower()`` that refuses a program makes none.
 
 Schedules inside schedules
 --------------------------
@@ -979,8 +991,9 @@ called kernels and schedules the whole program with one:
 
 .. lang-only:: rust
 
-   Record the operations in a block to preserve their ASAP timing. Record
-   them directly in the caller to place them under the caller's ALAP policy.
+   Use ``block`` inside the kernel to give a group of operations its own
+   scheduling policy. The ASAP block keeps its internal timing. Operations
+   written directly in this caller use its ALAP policy.
 
 .. code-block:: python
 

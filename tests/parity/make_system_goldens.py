@@ -3,17 +3,23 @@
 """Regenerate Python's targets, normalized definitions, and invalid paths."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from cudaq_pulse import QuantumSystem, QuantumSystemDefinitionError, quantum_system
 from cudaq_pulse._system import _quantum_data
 from cudaq_pulse._target import canonical_bytes, export
 from cudaq_pulse.quantum_systems._shipped_calibrations import SHIPPED as SHIPPED_CALIBRATIONS
+from cudaq_pulse.quantum_systems.calibration import Calibration
 
 SYSTEMS = Path(__file__).with_name("systems")
 FRAME_FREQUENCIES = SYSTEMS / "frame_frequencies.json"
 REGISTERED = SYSTEMS.parent / "targets/registered_systems.json"
 CALIBRATIONS = SYSTEMS.parent / "targets/registered_calibrations.json"
+BOUND_BACKEND = SYSTEMS.parent / "targets/bound_backend.json"
+BOUND_BACKEND_GOLDEN = BOUND_BACKEND.with_suffix(".golden.json")
+MEASUREMENT_CIRCUIT = SYSTEMS.parent / "targets/measurement_circuit.json"
+REGISTERED_MEASUREMENT = SYSTEMS.parent / "targets/registered_measurement.json"
 SHIPPED = {
     "atom_array.json": "atom_array:4:grid",
     "cat_chain.json": "cat_chain:2",
@@ -65,7 +71,62 @@ def registered_calibration_data():
     }
 
 
+def bound_backend_system_data():
+    class FixtureBackend:
+        name = "fixture"
+        backend_id = "unit-test-1"
+
+    source = json.loads(BOUND_BACKEND.read_bytes())
+    system = QuantumSystem.from_dict(source, backends=[FixtureBackend()])
+    return {"system": system_data(system, source), "target": export(system)}
+
+
+def measurement_circuit_data():
+    calibration = Calibration.load("transmon_surface17")
+    auxiliary_hz = calibration.circuit("X2").f01_hz(0.1)
+    data_hz = calibration.circuit("D4").f01_hz(0.15)
+    return {
+        "auxiliary_hz": auxiliary_hz,
+        "data_hz": data_hz,
+        "exchange_hz": calibration.exchange_hz("X2-D4", auxiliary_hz, data_hz),
+        "d4_detuning_at_quarter_flux_hz": calibration.detuning_for_flux("D4", 0.25),
+        "d4_flux_at_500_mhz_detuning": calibration.flux_for_detuning("D4", 500e6),
+        "d4_charging_energy_hz": calibration.entry("qudits", "D4", "ec")["value"],
+        "x2_d4_idle_exchange_hz": calibration.exchange_hz("X2-D4"),
+        "x2_d4_exchange_with_retuned_auxiliary_hz": calibration.exchange_hz(
+            "X2-D4", auxiliary_hz=auxiliary_hz
+        ),
+        "x2_d4_exchange_at_4_4_ghz_hz": calibration.exchange_hz("X2-D4", data_hz=4.4e9),
+        "x2_d4_idle_zz_hz": calibration.idle_zz_hz("X2-D4"),
+        "x2_detuning_at_quarter_flux_hz": calibration.detuning_for_flux("X2", 0.25),
+    }
+
+
+def registered_measurement_data():
+    calibration = json.loads((SYSTEMS / "measurement-data.json").read_bytes())["calibration"]
+    calibration["coupling"]["charge_coupling_g_c"]["idle_exchange"] = {}
+    items = []
+    for name, label in (("transmon_lattice:4", "Q0"), ("transmon_surface17", "D1")):
+        data = deepcopy(calibration)
+        groups = [
+            data["qudits"],
+            *data["single_qubit_gates"].values(),
+            data["readout"]["assignment"],
+        ]
+        for group in groups:
+            group[label] = group.pop("Q0")
+        source = {"name": name, "calibration": data, "measurement_run": "run-b"}
+        system = QuantumSystem.from_dict(source)
+        items.append(
+            {"source": source, "system": system_data(system, source), "target": export(system)}
+        )
+    return items
+
+
 def main():
+    REGISTERED_MEASUREMENT.write_bytes(canonical_bytes(registered_measurement_data()))
+    MEASUREMENT_CIRCUIT.write_bytes(canonical_bytes(measurement_circuit_data()))
+    BOUND_BACKEND_GOLDEN.write_bytes(canonical_bytes(bound_backend_system_data()))
     CALIBRATIONS.write_bytes(canonical_bytes(registered_calibration_data()))
     REGISTERED.write_bytes(canonical_bytes(registered_system_data()))
     for path in sorted(SYSTEMS.glob("*.json")):

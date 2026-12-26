@@ -116,11 +116,242 @@ fn registered_calibration_references_match_python() {
             let saved = system.as_dict();
             assert_eq!(saved["calibration"], "transmon_surface17");
             assert_eq!(&saved["measurement_run"], run.unwrap_or(expected_run));
+            let loaded = system.measurement_calibration().unwrap();
+            assert_eq!(loaded.name(), "transmon_surface17");
+            assert_eq!(
+                loaded.measurement_run(),
+                run.unwrap_or(expected_run).as_str().unwrap()
+            );
+            assert!(loaded.entry(&["qudits", "D4", "ec"]).is_some());
             assert_eq!(system.target().unwrap().canonical_json(), canonical);
             assert_eq!(system.qudits(), baseline.qudits());
             assert_eq!(QuantumSystem::from_dict(&saved).unwrap().as_dict(), saved);
         }
     }
+}
+
+#[test]
+fn registered_custom_measurements_match_python() {
+    let items = read_json(&Path::new(SYSTEMS).join("../targets/registered_measurement.json"));
+    for item in items.as_array().unwrap() {
+        let system = QuantumSystem::from_dict(&item["source"]).unwrap();
+        assert_eq!(
+            system.measurement_calibration().unwrap().measurement_run(),
+            "run-b"
+        );
+        let normalized = &item["system"];
+        let mut actual = system.as_dict();
+        // Preserve the existing Rust reference syntax when the input omits layout.
+        actual["layout"] = json!(system.layout());
+        assert_eq!(&actual, normalized);
+        let target = system.target().unwrap();
+        let reference = Target::from_json(item["target"].to_string()).unwrap();
+        assert_eq!(
+            target.canonical_json(),
+            reference.canonical_json(),
+            "{}",
+            system.name()
+        );
+    }
+}
+
+#[test]
+fn inline_and_file_measurements_preserve_the_original_description() {
+    let input = read_json(&Path::new(SYSTEMS).join("measurement-data.json"));
+    let system = QuantumSystem::from_dict(&input).unwrap();
+    let calibration = system.measurement_calibration().unwrap();
+    assert_eq!(calibration.name(), "inline");
+    assert_eq!(calibration.measurement_run(), "run-b");
+    assert_eq!(calibration.measurement_runs().len(), 2);
+    assert_eq!(
+        calibration.value(&["single_qubit_gates", "x", "Q0", "beta"]),
+        Some(&json!(6.5e-10))
+    );
+    assert_eq!(system.coupling(0, 1).unwrap().strength_hz, Some(1.4e6));
+    let qudit = system.qudit(0).unwrap();
+    assert_eq!(qudit.gate("x", [0, 1]).unwrap().fields()["beta_ns"], 0.65);
+    assert_eq!(
+        qudit.readout.as_ref().unwrap().fields()["confusion"],
+        json!([[0.98, 0.02], [0.03, 0.97]])
+    );
+    assert_eq!(system.as_dict()["couplings"][0]["strength_hz"], 1e6);
+
+    let path = std::env::temp_dir().join(format!(
+        "cudaq-pulse-measurement-{}.json",
+        std::process::id()
+    ));
+    fs::write(&path, serde_json::to_vec(&input["calibration"]).unwrap()).unwrap();
+    let mut external = input;
+    external["calibration"] = json!(path);
+    let external_system = QuantumSystem::from_dict(&external);
+    fs::remove_file(&path).unwrap();
+    let external_system = external_system.unwrap();
+    assert_eq!(external_system.as_dict(), system.as_dict());
+    assert_eq!(
+        external_system.target().unwrap().canonical_json(),
+        system.target().unwrap().canonical_json()
+    );
+}
+
+#[test]
+fn retuned_measurement_exchange_matches_python() {
+    let reference = read_json(&Path::new(SYSTEMS).join("../targets/measurement_circuit.json"));
+    let value = |key: &str| reference[key].as_f64().unwrap();
+    let auxiliary = value("auxiliary_hz");
+    let data = value("data_hz");
+    let source = json!({
+        "name": "retuned",
+        "qudits": [
+            {"index": 0, "label": "X2", "frequency_hz": auxiliary, "anharmonicity_hz": -2e8, "t1_us": 0, "t2_star_us": 0},
+            {"index": 1, "label": "D4", "frequency_hz": data, "anharmonicity_hz": -2e8, "t1_us": 0, "t2_star_us": 0},
+        ],
+        "couplings": [{"qudits": [0, 1], "strength_hz": 2e6}],
+        "calibration": "transmon_surface17",
+        "measurement_run": "2022-main",
+    });
+    let system = QuantumSystem::from_dict(&source).unwrap();
+    let expected = value("exchange_hz");
+    let actual = system.coupling(0, 1).unwrap().strength_hz.unwrap();
+    assert!(
+        (actual / expected - 1.0).abs() < 1e-10,
+        "{actual} vs {expected}"
+    );
+    let calibration = system.measurement_calibration().unwrap();
+    let expected = value("d4_detuning_at_quarter_flux_hz");
+    let actual = calibration.detuning_for_flux("D4", 0.25).unwrap();
+    assert!(
+        (actual / expected - 1.0).abs() < 1e-10,
+        "{actual} vs {expected}"
+    );
+    let expected = value("d4_flux_at_500_mhz_detuning");
+    let actual = calibration.flux_for_detuning("D4", 500e6).unwrap();
+    assert!((actual - expected).abs() < 1e-9, "{actual} vs {expected}");
+    let target: Value = serde_json::from_str(&system.target().unwrap().canonical_json()).unwrap();
+    let reach: Vec<_> = target["coupling_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| &line["qudits"])
+        .collect();
+    assert_eq!(reach, [&json!([0]), &json!([1])]);
+}
+
+#[test]
+fn measurement_idle_observables_match_python() {
+    let reference = read_json(&Path::new(SYSTEMS).join("../targets/measurement_circuit.json"));
+    let system = QuantumSystem::from_dict(&json!({
+        "name": "transmon_surface17",
+        "calibration": "transmon_surface17",
+        "measurement_run": "2022-main",
+    }))
+    .unwrap();
+    let calibration = system.measurement_calibration().unwrap();
+    let pair = "X2-D4";
+    let auxiliary_hz = reference["auxiliary_hz"].as_f64().unwrap();
+    let data_hz = reference["data_hz"].as_f64().unwrap();
+    for (actual, name) in [
+        (
+            calibration
+                .exchange_hz(pair, auxiliary_hz, data_hz)
+                .unwrap(),
+            "exchange_hz",
+        ),
+        (
+            calibration.exchange_hz(pair, auxiliary_hz, None).unwrap(),
+            "x2_d4_exchange_with_retuned_auxiliary_hz",
+        ),
+        (
+            calibration.exchange_hz(pair, None, None).unwrap(),
+            "x2_d4_idle_exchange_hz",
+        ),
+        (
+            calibration.exchange_hz(pair, None, 4.4e9).unwrap(),
+            "x2_d4_exchange_at_4_4_ghz_hz",
+        ),
+        (calibration.idle_zz_hz(pair).unwrap(), "x2_d4_idle_zz_hz"),
+        (
+            calibration.detuning_for_flux("X2", 0.25).unwrap(),
+            "x2_detuning_at_quarter_flux_hz",
+        ),
+    ] {
+        let expected = reference[name].as_f64().unwrap();
+        assert!(
+            (actual - expected).abs() < 1e-5 + expected.abs() * 1e-10,
+            "{name}: {actual} vs {expected}"
+        );
+    }
+}
+
+#[test]
+fn system_file_backend_binding_matches_python() {
+    use cudaq_pulse::backends::{Backend, BackendError, FlatProgram};
+
+    struct FixtureBackend(&'static str);
+
+    impl Backend for FixtureBackend {
+        type Artifact = ();
+        type Output = ();
+
+        fn name(&self) -> &str {
+            "fixture"
+        }
+
+        fn backend_id(&self) -> Option<&str> {
+            Some(self.0)
+        }
+
+        fn control_system(&self) -> Value {
+            Value::Null
+        }
+
+        fn emit(&self, _: &FlatProgram) -> Result<(), BackendError> {
+            Ok(())
+        }
+
+        fn run(&self, _: &(), _: usize) -> Result<(), BackendError> {
+            Ok(())
+        }
+    }
+
+    let file = Path::new(SYSTEMS).join("../targets/bound_backend.json");
+    let reference = read_json(&file.with_extension("golden.json"));
+    let source = read_json(&file);
+    let good = FixtureBackend("unit-test-1");
+    let wrong = FixtureBackend("unit-test-2");
+
+    for result in [
+        QuantumSystem::from_dict(&source),
+        QuantumSystem::from_dict_with_backends(&source, &[&wrong]),
+    ] {
+        let error = result.err().unwrap();
+        let problem = &error.problems()[0];
+        assert_eq!(problem.path, "control_system.controllers[0].backend");
+        assert_eq!(problem.kind, ProblemKind::Invalid);
+    }
+    let mut malformed = source.clone();
+    malformed["control_system"]["controllers"][0]["backend"]["id"] = json!(1);
+    let error = QuantumSystem::from_dict_with_backends(&malformed, &[&good])
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.problems()[0].path,
+        "control_system.controllers[0].backend"
+    );
+
+    let system = QuantumSystem::load_with_backends(&file, &[&wrong, &good]).unwrap();
+    let chosen = system.controller_backend(0, &[&wrong, &good]).unwrap();
+    assert!(std::ptr::eq(chosen, &good));
+    assert!(system.controller_backend(0, &[&wrong]).is_none());
+    assert_eq!(
+        system.mlir_definitions().keys().collect::<Vec<_>>(),
+        ["gate"]
+    );
+    assert_eq!(system.as_dict(), reference["system"]);
+    let expected = Target::from_json(reference["target"].to_string()).unwrap();
+    assert_eq!(
+        system.target().unwrap().canonical_json(),
+        expected.canonical_json()
+    );
 }
 
 #[test]

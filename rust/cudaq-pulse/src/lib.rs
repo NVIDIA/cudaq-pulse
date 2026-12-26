@@ -13,10 +13,39 @@ extern crate self as cudaq_pulse;
 pub mod __rt;
 
 #[cfg(feature = "macros")]
-/// Record kernel branches from Rust control flow.
+/// Record a kernel with bare pulse operations and Rust control flow.
 ///
-/// The first argument is a mutable [KernelBuilder]. A statement branch
-/// tests its recorded condition through the builder. An expression such
+/// Call the resulting function with a [`Target`] followed by its declared
+/// arguments. It returns a [`Kernel`] for [`compile`]. Bare operation
+/// names such as `qudit`, `drive_line`, `square`, `drive` and `readout`
+/// are reserved inside this form. A qualified call remains an ordinary
+/// Rust call.
+///
+/// ```
+/// use cudaq_pulse::{BuildResult, kernel};
+///
+/// #[kernel]
+/// fn first_pulse(carrier: i64) -> BuildResult<()> {
+///     let qubit = qudit(carrier)?;
+///     let mut line = drive_line(&qubit)?;
+///     drive(&mut line, square(40, 0.25)?)
+/// }
+/// ```
+///
+/// Use `block(policy, name, max_duration_cycles, { ... })?` to give a
+/// group of operations its own scheduling policy. The body uses the same
+/// bare operations as the surrounding kernel and ends with a unit value.
+///
+/// Use `repeat(range, mode, { ... })?` to select a recorded or expanded
+/// loop with [`LoopMode`]. The block has a fixed shape and does not receive
+/// the range index. A Rust `for` loop can use the index in host code.
+///
+/// A function whose first argument is a mutable [KernelBuilder] keeps
+/// the explicit builder form. Use `#[kernel(implicit)]` when the first
+/// argument of a bare-operation kernel is a mutable host reference.
+///
+/// A statement branch records the reachable arms for a measured condition.
+/// An expression such
 /// as `let amplitude = if measured { 0.5 } else { 0.0 };` creates a
 /// [Chosen] value. A `bool` condition uses the selected host branch.
 ///
@@ -120,6 +149,15 @@ macro_rules! lines {
         $crate::lines!(@append flattened; $($items)*);
         flattened
     }};
+}
+
+/// How a bare `repeat` emits a fixed-shape kernel body.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoopMode {
+    /// Record one body and a trip count.
+    Recorded,
+    /// Record the body separately for each trip.
+    Expanded,
 }
 
 pub mod backends;
@@ -236,6 +274,13 @@ pub enum Error {
     Compilation { error: NativeError, code: ErrorCode },
     /// Limit violations reported while checking a scheduled program.
     ControllerLimit { violations: Vec<String> },
+    /// Other controller violations and a bounded report for a large minimum-pulse failure.
+    SummarizedControllerLimit {
+        violations: Vec<String>,
+        minimum_pulses: controller::MinimumPulseReport,
+    },
+    /// The schedule cannot be represented in a controller report.
+    UnsupportedControllerReport(&'static str),
     /// A string passed to the C API contains an interior NUL byte.
     InteriorNul {
         argument: &'static str,
@@ -281,6 +326,20 @@ impl fmt::Display for Error {
         match self {
             Self::Native(error) | Self::Compilation { error, .. } => error.fmt(f),
             Self::ControllerLimit { violations } => f.write_str(&violations.join("\n")),
+            Self::SummarizedControllerLimit {
+                violations,
+                minimum_pulses,
+            } => {
+                for message in violations.iter().chain(&minimum_pulses.diagnostics) {
+                    writeln!(f, "{message}")?;
+                }
+                write!(
+                    f,
+                    "{} minimum-pulse violations",
+                    minimum_pulses.violation_count
+                )
+            }
+            Self::UnsupportedControllerReport(reason) => f.write_str(reason),
             Self::InteriorNul { argument, position } => {
                 write!(f, "{argument} contains a NUL byte at offset {position}")
             }
@@ -326,11 +385,13 @@ impl Error {
         match self {
             Self::Native(error) => error.kind(),
             Self::Compilation { .. } => ErrorKind::Compilation,
-            Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
-            Self::ClassicalExecution(_) | Self::ClassicalNotReady => ErrorKind::Execution,
-            Self::CpuOnlySimulationModel(_) | Self::UnsupportedReadoutCrosstalk { .. } => {
-                ErrorKind::Unsupported
+            Self::ControllerLimit { .. } | Self::SummarizedControllerLimit { .. } => {
+                ErrorKind::ControllerLimit
             }
+            Self::ClassicalExecution(_) | Self::ClassicalNotReady => ErrorKind::Execution,
+            Self::CpuOnlySimulationModel(_)
+            | Self::UnsupportedReadoutCrosstalk { .. }
+            | Self::UnsupportedControllerReport(_) => ErrorKind::Unsupported,
             Self::InteriorNul { .. }
             | Self::InvalidWireInput(_)
             | Self::InvalidLoadInput(_)
@@ -346,7 +407,9 @@ impl Error {
         match self {
             Self::Native(error) => error.error_code(),
             Self::Compilation { code, .. } => Some(*code),
-            Self::ControllerLimit { .. } => Some(ErrorCode::LimitExceeded),
+            Self::ControllerLimit { .. } | Self::SummarizedControllerLimit { .. } => {
+                Some(ErrorCode::LimitExceeded)
+            }
             _ => None,
         }
         .filter(|code| *code != ErrorCode::None)

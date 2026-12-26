@@ -2,14 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    CALIBRATION_FORMAT, Calibration, CatBuffer, CatModel, CompileData, Coupling, DispersiveReadout,
-    Drive, FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel, PhysicalQudit, Problem,
-    ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk, ResidualZZ, SYSTEM_FORMAT,
-    SiteGeometry, SystemError, SystemModel, derive_spectrum, frequency_value,
+    BACKEND_FORMAT, CALIBRATION_FORMAT, Calibration, CatBuffer, CatModel, CompileData, Coupling,
+    DispersiveReadout, Drive, FluorescenceReadout, Frequency, MeasurementCalibration, ModelKind,
+    NeutralAtomModel, PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi,
+    ReadoutCrosstalk, RegisteredMeasurement, ResidualZZ, SYSTEM_FORMAT, SiteGeometry,
+    SourceCalibration, SystemError, SystemModel, derive_spectrum, frequency_value,
 };
 use cudaq_pulse_sys as sys;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub(super) const BUILD_IN_PYTHON: &str =
     "build this system in Python and export its target: `python -m cudaq_pulse._target …`";
@@ -1365,6 +1369,7 @@ impl Reader {
         input: Option<&Value>,
         declared: Option<f64>,
         qudits: &BTreeMap<i64, PhysicalQudit>,
+        backend_given: &dyn Fn(&str, &str) -> bool,
     ) -> (Option<Value>, f64) {
         let mut clock = declared.unwrap_or(2.0);
         let Some(input) = input.filter(|value| !value.is_null()) else {
@@ -1408,8 +1413,32 @@ impl Reader {
                             .invalid(&path, "a system file can only give an empty move-line list"),
                     }
                 }
-                if controller.get("backend").is_some_and(Value::is_object) {
-                    self.unsupported(&format!("{base}.backend"), "backend objects");
+                if let Some(backend) = controller
+                    .get("backend")
+                    .filter(|value| !value.is_null() && !value.is_string())
+                {
+                    let path = format!("{base}.backend");
+                    let identity = backend
+                        .as_object()
+                        .filter(|record| record.len() == 2)
+                        .and_then(|record| {
+                            Some((record.get("name")?.as_str()?, record.get("id")?.as_str()?))
+                        });
+                    if let Some((name, id)) = identity {
+                        if !backend_given(name, id) {
+                            self.record(
+                                &path,
+                                ProblemKind::Invalid,
+                                &format!("backend {name:?} of {id} is not given"),
+                                Some("supply that backend to from_dict_with_backends or load_with_backends"),
+                            );
+                        }
+                    } else {
+                        self.invalid(
+                            &path,
+                            "must be a backend name or an object with string name and id",
+                        );
+                    }
                 }
                 for field in ["model", "version"] {
                     if controller
@@ -1625,11 +1654,14 @@ fn read_definitions(fields: &Map<String, Value>, reader: &mut Reader) -> BTreeMa
     let Some(block) = fields.get("calibrations") else {
         return definitions;
     };
-    if fields.get("format").and_then(Value::as_str) != Some(CALIBRATION_FORMAT) {
+    if !matches!(
+        fields.get("format").and_then(Value::as_str),
+        Some(CALIBRATION_FORMAT | BACKEND_FORMAT)
+    ) {
         reader.record(
             "calibrations",
             ProblemKind::Invalid,
-            "is read only from a system file of format cudaq-pulse.system/2",
+            "is read from system files of format cudaq-pulse.system/2 or /3",
             Some("state \"format\": \"cudaq-pulse.system/2\""),
         );
         return definitions;
@@ -1769,18 +1801,8 @@ fn calibration_reference(
         }
         return None;
     };
-    let Some(name) = calibration.as_str() else {
-        if calibration.is_object() {
-            reader.unsupported("calibration", "inline calibration data");
-        } else {
-            reader.invalid("calibration", "must name a calibration");
-        }
-        return None;
-    };
-    let Some((name, metadata)) = super::target::registered_calibration(name) else {
-        reader.unsupported("calibration", "unembedded calibration data");
-        return None;
-    };
+    let name = calibration.as_str()?;
+    let (name, metadata) = super::target::registered_calibration(name)?;
     let Some(run) = run else {
         return Some((name, &metadata.default_run));
     };
@@ -1799,12 +1821,20 @@ fn calibration_reference(
 }
 
 pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
-    read_definition(input, None)
+    read_with_backends(input, &|_, _| false)
+}
+
+pub(super) fn read_with_backends(
+    input: &Value,
+    backend_given: &dyn Fn(&str, &str) -> bool,
+) -> Result<QuantumSystem, SystemError> {
+    read_definition(input, None, backend_given)
 }
 
 fn read_definition(
     input: &Value,
     preset: Option<CompileData>,
+    backend_given: &dyn Fn(&str, &str) -> bool,
 ) -> Result<QuantumSystem, SystemError> {
     let mut reader = Reader::default();
     let Some(fields) = reader.object(input, "") else {
@@ -1821,8 +1851,7 @@ fn read_definition(
         .and_then(Value::as_str)
         .unwrap_or(SYSTEM_FORMAT);
     match format {
-        SYSTEM_FORMAT | CALIBRATION_FORMAT => {}
-        "cudaq-pulse.system/3" => reader.unsupported("format", "backend objects"),
+        SYSTEM_FORMAT | CALIBRATION_FORMAT | BACKEND_FORMAT => {}
         _ => reader.invalid("format", "unknown system-file format"),
     }
     if fields
@@ -1842,8 +1871,8 @@ fn read_definition(
         );
         String::new()
     };
-    let calibration = calibration_reference(fields, &mut reader);
     if !fields.contains_key("qudits") {
+        let calibration = calibration_reference(fields, &mut reader);
         if !reader.problems.is_empty() {
             return Err(SystemError::Definition(reader.problems));
         }
@@ -1865,6 +1894,29 @@ fn read_definition(
                 if let Some(value) = fields.get("written_by") {
                     description["written_by"] = value.clone();
                 }
+                if calibration.is_none() {
+                    for key in ["calibration", "measurement_run"] {
+                        if let Some(value) = fields.get(key) {
+                            description[key] = value.clone();
+                        }
+                    }
+                }
+                let calibration = calibration
+                    .map(|(name, run)| RegisteredMeasurement::new(name, run, true))
+                    .or_else(|| {
+                        if name == "transmon_surface17"
+                            && fields.get("calibration").is_none_or(Value::is_null)
+                        {
+                            let (name, metadata) = super::target::registered_calibration(&name)?;
+                            Some(RegisteredMeasurement::new(
+                                name,
+                                &metadata.default_run,
+                                false,
+                            ))
+                        } else {
+                            None
+                        }
+                    });
                 return read_definition(
                     &description,
                     Some(CompileData::Registered {
@@ -1872,6 +1924,7 @@ fn read_definition(
                         layout_explicit: layout.is_some(),
                         calibration,
                     }),
+                    backend_given,
                 );
             }
         }
@@ -1880,12 +1933,6 @@ fn read_definition(
             "the registered system or its overrides require a Python target",
         );
         return Err(SystemError::Definition(reader.problems));
-    }
-    if calibration.is_some() {
-        reader.unsupported(
-            "calibration",
-            "applying calibration data to an inline system",
-        );
     }
     if let Some(value) = fields.get("clock_ghz") {
         let description_rejects = match value {
@@ -2027,8 +2074,12 @@ fn read_definition(
             true
         }
     };
-    let (control_system, clock_ghz) =
-        reader.control(fields.get("control_system"), declared, &qudits);
+    let (control_system, clock_ghz) = reader.control(
+        fields.get("control_system"),
+        declared,
+        &qudits,
+        backend_given,
+    );
     if legacy_peer_writer(fields.get("written_by"))
         && control_system
             .as_ref()
@@ -2044,6 +2095,10 @@ fn read_definition(
         return Err(SystemError::Definition(reader.problems));
     }
     check_definitions(&definitions, clock_ghz)?;
+    let source_calibration = MeasurementCalibration::for_system(fields)?
+        .map(|calibration| SourceCalibration::apply(calibration, &mut qudits, &mut couplings))
+        .transpose()?
+        .map(Arc::new);
     let compile_data = match preset {
         Some(CompileData::Registered {
             mut target,
@@ -2066,7 +2121,7 @@ fn read_definition(
         .and_then(|value| value["links"].as_object())
         .map(|links| links.keys().cloned().collect())
         .unwrap_or_default();
-    Ok(QuantumSystem {
+    let mut system = QuantumSystem {
         name,
         model,
         qudits,
@@ -2089,6 +2144,19 @@ fn read_definition(
         control_system,
         link_order,
         definitions,
+        source_calibration,
         compile_data,
-    })
+    };
+    let calibrated = match &system.compile_data {
+        CompileData::Registered { target, .. } => {
+            super::target::registered_measurements(&system, target)?
+        }
+        CompileData::Inline(_) => None,
+    };
+    if let (Some(calibrated), CompileData::Registered { target, .. }) =
+        (calibrated, &mut system.compile_data)
+    {
+        **target = calibrated;
+    }
+    Ok(system)
 }

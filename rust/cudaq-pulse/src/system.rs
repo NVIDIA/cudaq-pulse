@@ -6,6 +6,7 @@
 mod cat;
 mod crosstalk;
 pub mod drift;
+mod measurement;
 mod neutral_atom;
 pub(crate) mod stagger;
 
@@ -22,6 +23,8 @@ pub use cat::{CatBuffer, CatModel};
 pub use crosstalk::{ReadoutChi, ReadoutCrosstalk};
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
+pub use measurement::MeasurementCalibration;
+use measurement::{RegisteredMeasurement, SourceCalibration};
 pub use neutral_atom::{FluorescenceReadout, NeutralAtomModel};
 use serde_json::{Map, Value, json};
 use std::{
@@ -30,10 +33,12 @@ use std::{
     ffi::OsStr,
     fmt, fs, io,
     path::Path,
+    sync::Arc,
 };
 
 const SYSTEM_FORMAT: &str = "cudaq-pulse.system/1";
 const CALIBRATION_FORMAT: &str = "cudaq-pulse.system/2";
+const BACKEND_FORMAT: &str = "cudaq-pulse.system/3";
 const PROCESS_SYSTEM_ENV: &str = "CUDAQ_PULSE_QUANTUM_SYSTEM";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -322,7 +327,7 @@ enum CompileData {
     Registered {
         target: Box<crate::Target>,
         layout_explicit: bool,
-        calibration: Option<(&'static str, &'static str)>,
+        calibration: Option<RegisteredMeasurement>,
     },
 }
 
@@ -346,6 +351,7 @@ pub struct QuantumSystem {
     control_system: Option<Value>,
     link_order: Vec<String>,
     definitions: BTreeMap<String, String>,
+    source_calibration: Option<Arc<SourceCalibration>>,
     compile_data: CompileData,
 }
 
@@ -359,6 +365,18 @@ impl QuantumSystem {
     #[doc = include_str!("python_links/system/QuantumSystem/from_dict.md")]
     pub fn from_dict(input: &Value) -> Result<Self, SystemError> {
         reader::read(input)
+    }
+
+    /// Read a system with backend bindings resolved against the supplied instances.
+    pub fn from_dict_with_backends<B: crate::backends::Backend>(
+        input: &Value,
+        backends: &[&B],
+    ) -> Result<Self, SystemError> {
+        reader::read_with_backends(input, &|name, id| {
+            backends
+                .iter()
+                .any(|backend| backend.name() == name && backend.backend_id() == Some(id))
+        })
     }
 
     #[doc = include_str!("python_links/system/QuantumSystem/load.md")]
@@ -395,6 +413,16 @@ impl QuantumSystem {
             }
         }
         Self::load(path)
+    }
+
+    /// Read a system file with backend bindings resolved against supplied instances.
+    pub fn load_with_backends<B: crate::backends::Backend>(
+        path: impl AsRef<Path>,
+        backends: &[&B],
+    ) -> Result<Self, SystemError> {
+        let data = fs::read(path).map_err(SystemError::Io)?;
+        let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;
+        Self::from_dict_with_backends(&value, backends)
     }
 
     pub fn name(&self) -> &str {
@@ -482,7 +510,43 @@ impl QuantumSystem {
         self.control_system.as_ref()
     }
 
+    /// Select the backend this controller names from the supplied instances.
+    pub fn controller_backend<'a, B: crate::backends::Backend>(
+        &self,
+        controller: usize,
+        backends: &[&'a B],
+    ) -> Option<&'a B> {
+        let record = self.control_system.as_ref()?["controllers"].get(controller)?;
+        let backend = &record["backend"];
+        if let Some(name) = backend.as_str() {
+            return backends
+                .iter()
+                .copied()
+                .find(|backend| backend.name() == name);
+        }
+        let (name, id) = (backend["name"].as_str()?, backend["id"].as_str()?);
+        backends
+            .iter()
+            .copied()
+            .find(|backend| backend.name() == name && backend.backend_id() == Some(id))
+    }
+
+    fn system_format(&self) -> &'static str {
+        let has_backend = self
+            .control_system()
+            .and_then(|control| control["controllers"].as_array())
+            .is_some_and(|controllers| controllers.iter().any(|row| row["backend"].is_object()));
+        if has_backend {
+            BACKEND_FORMAT
+        } else if self.definitions.is_empty() {
+            SYSTEM_FORMAT
+        } else {
+            CALIBRATION_FORMAT
+        }
+    }
+
     /// The acquisition tail stated by this controller, in cycles.
+    #[doc = include_str!("python_links/system/QuantumSystem/controller_acquisition_stop_dead_cycles.md")]
     pub fn controller_acquisition_stop_dead_cycles(&self, index: usize) -> Option<u64> {
         let controller = self.control_system.as_ref()?["controllers"].get(index)?;
         controller
@@ -498,6 +562,19 @@ impl QuantumSystem {
         crate::controller::Shot::from_dict(data)
             .ok()
             .filter(|shot| shot != &crate::controller::Shot::default())
+    }
+
+    /// Measurement data applied while reading the system.
+    pub fn measurement_calibration(&self) -> Option<&MeasurementCalibration> {
+        if let Some(source) = &self.source_calibration {
+            return Some(&source.calibration);
+        }
+        match &self.compile_data {
+            CompileData::Registered { calibration, .. } => {
+                calibration.as_ref().map(RegisteredMeasurement::get)
+            }
+            CompileData::Inline(_) => None,
+        }
     }
 
     /// Named calibration definitions published with the system.
@@ -590,7 +667,7 @@ impl QuantumSystem {
     pub fn as_dict(&self) -> Value {
         if let CompileData::Registered {
             layout_explicit,
-            calibration,
+            ref calibration,
             ..
         } = self.compile_data
         {
@@ -598,28 +675,45 @@ impl QuantumSystem {
             if layout_explicit {
                 fields["layout"] = json!(self.layout);
             }
-            if let Some((name, run)) = calibration {
-                fields["calibration"] = json!(name);
-                fields["measurement_run"] = json!(run);
+            if let Some(calibration) = calibration
+                .as_ref()
+                .filter(|calibration| calibration.explicit)
+            {
+                fields["calibration"] = json!(calibration.name);
+                fields["measurement_run"] = json!(calibration.run);
+            }
+            if let Some(source) = &self.source_calibration {
+                fields["calibration"] = source.calibration.file_value();
+                fields["measurement_run"] = json!(source.calibration.measurement_run());
             }
             if let Some(writer) = &self.written_by {
                 fields["written_by"] = json!(writer);
             }
             return fields;
         }
+        let (qudits, couplings) = self
+            .source_calibration
+            .as_ref()
+            .map_or((&self.qudits, &self.couplings), |source| {
+                (&source.qudits, &source.couplings)
+            });
         let mut fields = json!({
-            "format": if self.definitions.is_empty() { SYSTEM_FORMAT } else { CALIBRATION_FORMAT },
+            "format": self.system_format(),
             "name": self.name,
             "model": self.model.as_value(),
             "attribution": self.attribution,
-            "qudits": self.qudits.values().map(PhysicalQudit::as_value).collect::<Vec<_>>(),
-            "couplings": self.couplings.iter().map(Coupling::as_value).collect::<Vec<_>>(),
+            "qudits": qudits.values().map(PhysicalQudit::as_value).collect::<Vec<_>>(),
+            "couplings": couplings.iter().map(Coupling::as_value).collect::<Vec<_>>(),
             "residual_zz": self.residual_zz.iter().map(ResidualZZ::as_value).collect::<Vec<_>>(),
             "layout": self.layout,
             "clock_ghz": self.clock_ghz,
         });
         if let Some(writer) = &self.written_by {
             fields["written_by"] = json!(writer);
+        }
+        if let Some(calibration) = self.measurement_calibration() {
+            fields["calibration"] = calibration.file_value();
+            fields["measurement_run"] = json!(calibration.measurement_run());
         }
         if let Some(control) = &self.control_system {
             fields["control_system"] = target::system_control(control);

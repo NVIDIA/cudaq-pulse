@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // [docs:imports]
-use cudaq_pulse::{Argument, CompileOptions, Kernel, NS, Param, Target, compile};
+use cudaq_pulse::{
+    Argument, BuildResult, CompileOptions, Kernel, NS, Param, Target, Time, compile, kernel, lines,
+};
 // [/docs:imports]
 use cudaq_pulse::{
     Chosen, Cond, Error, EventKind, ExitWhen, Expr, Gate, Line, LoopExit, NumericType, Scheduled,
@@ -33,25 +35,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     docs_snippets::region("rabi"); // docs:hide
     let options = CompileOptions::default();
     let target = Target::from_json(include_bytes!("../targets/transmon_surface17.json"))?;
-    let rabi = Kernel::new("rabi_oscillation", &target, |kernel| {
-        let qudit = kernel.qudit(0)?;
-        let mut drive = kernel.drive_line(&qudit)?;
-        let waveform = kernel.gaussian(NS.checked_scale(32.0)?, 0.5, NS.checked_scale(8.0)?)?;
-        kernel.drive(&mut drive, waveform)
-    })?;
+    #[kernel]
+    fn rabi_oscillation(carrier: i64) -> BuildResult<()> {
+        let qudit = qudit(carrier)?;
+        let mut line = drive_line(&qudit)?;
+        drive(
+            &mut line,
+            gaussian(NS.checked_scale(32.0)?, 0.5, NS.checked_scale(8.0)?)?,
+        )
+    }
+
+    let rabi = rabi_oscillation(&target, 0)?;
     let program = compile(&rabi, &options)?.lower(&[])?;
     assert_eq!(program.duration_cycles()?, 64);
     // [/docs:rabi]
 
     // [docs:define]
     docs_snippets::region("define"); // docs:hide
-    let my_kernel = Kernel::new("my_kernel", &target, |kernel| {
-        let qudit = kernel.qudit(0)?;
-        let mut drive = kernel.drive_line(&qudit)?;
-        let waveform = kernel.gaussian(NS.checked_scale(20.0)?, 0.3, NS.checked_scale(5.0)?)?;
-        kernel.drive(&mut drive, waveform)
-    })?;
-    let program = compile(&my_kernel, &options)?.lower(&[])?;
+    #[kernel]
+    fn my_kernel(carrier: i64, duration: Time, sigma: Time) -> BuildResult<()> {
+        let qudit = qudit(carrier)?;
+        let mut line = drive_line(&qudit)?;
+        drive(&mut line, gaussian(duration, 0.3, sigma)?)
+    }
+
+    let rotation = my_kernel(&target, 0, NS.checked_scale(20.0)?, NS.checked_scale(5.0)?)?;
+    let program = compile(&rotation, &options)?.lower(&[])?;
     assert_eq!(program.duration_cycles()?, 40);
     // [/docs:define]
 
@@ -318,21 +327,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:runtime_branch]
     docs_snippets::region("runtime_branch"); // docs:hide
-    let reset = Kernel::new("active_reset", &target, |kernel| {
-        let qudit = kernel.qudit(0)?;
-        let mut drive = kernel.drive_line(&qudit)?;
-        let mut readout = kernel.readout_line(&qudit)?;
-        let probe = kernel.square(1000, 0.05)?;
-        let outcome = kernel.readout(&mut readout, probe)?;
-        kernel.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-        kernel.if_(outcome, |kernel, excited| {
-            if excited {
-                let pulse = kernel.drag(40, 0.5, 10, 0.5)?;
-                kernel.drive(&mut drive, pulse)?;
-            }
-            Ok(())
-        })
-    })?;
+    #[kernel]
+    fn active_reset(carrier: i64) -> BuildResult<()> {
+        let qudit = qudit(carrier)?;
+        let mut control = drive_line(&qudit)?;
+        let mut acquisition = readout_line(&qudit)?;
+        let excited = readout(&mut acquisition, square(1000, 0.05)?)?;
+        sync(&mut lines![&mut control, &mut acquisition])?;
+        if excited {
+            drive(&mut control, drag(40, 0.5, 10, 0.5)?)?;
+        }
+        Ok(())
+    }
+
+    let reset = active_reset(&target, 0)?;
     assert_eq!(
         windows(&compile(&reset, &options)?.lower(&[])?)?,
         [(0, 1000), (1000, 40)]

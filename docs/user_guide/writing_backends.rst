@@ -290,6 +290,14 @@ same name:
 
    [["0 drive line 0 gaussian at 5e+09 Hz", "40 readout line 1 square at 5e+09 Hz"]]
 
+.. lang-only:: rust
+
+   A system file can bind a controller to a backend by its name and
+   ``backend_id()``. Pass the matching instances to
+   ``QuantumSystem::load_with_backends`` or
+   ``QuantumSystem::from_dict_with_backends``, then use
+   ``controller_backend`` to select the instance for a controller.
+
 .. _writing-backends-validating:
 
 Validating a backend

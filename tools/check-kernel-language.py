@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = re.compile(r"packed-opcodes (\S+) (\[.*\])$")
+BUILDER_AUTHORING = re.compile(r"\bKernelBuilder\b|\bKernel\s*::\s*new\s*\(")
 
 
 def load(path: Path) -> dict:
@@ -40,6 +41,15 @@ def corpus_opcodes(path: Path, valid: set[int]) -> set[int]:
     return covered
 
 
+def builder_authoring_files(root: Path) -> list[Path]:
+    return [
+        source.relative_to(root)
+        for directory in ("docs/rust", "examples/rust", "rust/cudaq-pulse-bench/src")
+        for source in sorted((root / directory).rglob("*.rs"))
+        if BUILDER_AUTHORING.search(source.read_text(encoding="utf-8"))
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -64,7 +74,12 @@ def main() -> int:
             f"Kernel-language constructs: {len(constructs) - len(pending)}/{len(constructs)} done"
         )
         print(f"Schema writers: {len(opcodes) - len(schema['rust_pending'])}/{len(opcodes)}")
-        gaps = bool(pending)
+        builder_files = builder_authoring_files(args.root)
+        print(f"Rust docs, examples and benchmarks referencing the builder: {len(builder_files)}")
+        if args.strict and builder_files:
+            for path in builder_files:
+                print(f"  {path}")
+        gaps = bool(pending or builder_files)
         for kind, path in (("Builder", args.builder_log), ("Macro", args.macro_log)):
             if path is None:
                 print(f"{kind} opcode coverage: awaiting a corpus log")

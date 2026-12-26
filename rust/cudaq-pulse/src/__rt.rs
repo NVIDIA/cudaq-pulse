@@ -3,7 +3,10 @@
 
 use std::ops::Range;
 
-use crate::{BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, Measurement};
+use crate::{
+    BlockPolicy, BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, LoopMode,
+    Measurement,
+};
 
 const DEFAULT_UNROLL_THRESHOLD: usize = 8;
 
@@ -33,6 +36,28 @@ pub fn repeat<'a>(
     Ok(())
 }
 
+/// Apply an explicit loop mode to a fixed-shape pulse body.
+#[track_caller]
+pub fn repeat_with_mode<'a>(
+    range: Range<impl TryInto<i64>>,
+    mode: LoopMode,
+    mut body: impl FnMut(&mut KernelBuilder<'a>) -> BuildResult<()>,
+    builder: &mut KernelBuilder<'a>,
+) -> BuildResult<()> {
+    let out_of_range = |_| BuildError::LimitExceeded("a pulse loop bound must fit in i64");
+    let start = range.start.try_into().map_err(out_of_range)?;
+    let end = range.end.try_into().map_err(out_of_range)?;
+    if start < end && end.checked_sub(start).is_none() {
+        return Err(BuildError::LimitExceeded(
+            "a pulse loop may have at most i64::MAX trips",
+        ));
+    }
+    match mode {
+        LoopMode::Recorded => builder.repeat(start, end, 1, body),
+        LoopMode::Expanded => (start..end).try_for_each(|_| body(builder)),
+    }
+}
+
 /// Record a fixed-shape range whose body can exit on a measurement.
 #[track_caller]
 pub fn repeat_measurement<'a>(
@@ -48,6 +73,18 @@ pub fn repeat_measurement<'a>(
         builder.repeat_named_measurement(start, end, 1, name, body)?;
     }
     Ok(())
+}
+
+/// Record a scoped body with its own scheduling policy.
+#[track_caller]
+pub fn timing_block<'a>(
+    policy: BlockPolicy,
+    name: &str,
+    max_duration_cycles: Option<i64>,
+    body: impl FnOnce(&mut KernelBuilder<'a>) -> BuildResult<()>,
+    builder: &mut KernelBuilder<'a>,
+) -> BuildResult<()> {
+    builder.block(policy, name, max_duration_cycles, body)
 }
 
 /// A host decision or a recorded condition accepted by the kernel attribute.

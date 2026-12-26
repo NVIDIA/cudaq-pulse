@@ -220,5 +220,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{} {}", system.name(), target.carrier_count());
     }
     // [/docs:embedded]
+
+    // [docs:measurement_calibration]
+    docs_snippets::region("measurement_calibration"); // docs:hide
+    let calibrated = QuantumSystem::from_dict(&json!({
+        "name": "transmon_surface17",
+        "calibration": "transmon_surface17",
+        "measurement_run": "2022-main",
+    }))?;
+    let calibration = calibrated
+        .measurement_calibration()
+        .ok_or("missing calibration")?;
+    let charging_energy = calibration
+        .entry(&["qudits", "D4", "ec"])
+        .and_then(|entry| entry["value"].as_f64())
+        .ok_or("missing charging energy")?;
+    let idle_exchange = calibration.exchange_hz("X2-D4", None, None)?;
+    let tuned_exchange = calibration.exchange_hz("X2-D4", None, 4.4e9)?;
+    let idle_zz = calibration.idle_zz_hz("X2-D4")?;
+    let flux = calibration.flux_for_detuning("D4", 500e6)?;
+    let detuning = calibration.detuning_for_flux("X2", 0.25)?;
+    println!("D4 charging energy: {:.3} MHz", charging_energy / 1e6);
+    println!(
+        "X2-D4 exchange: {:.3} MHz at idle, {:.3} MHz with D4 at 4.4 GHz",
+        idle_exchange / 1e6,
+        tuned_exchange / 1e6
+    );
+    println!("X2-D4 idle ZZ: {:.3} kHz", idle_zz / 1e3);
+    println!("D4 flux for +500 MHz: {flux:.6}");
+    println!("X2 detuning at 0.25 flux quanta: {:.3} MHz", detuning / 1e6);
+    // [/docs:measurement_calibration]
     Ok(())
 }

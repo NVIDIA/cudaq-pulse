@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, CompileOptions, Kernel, NS, Param, Target, compile,
+    Argument, CompileOptions, NS, Param, Target, compile, kernel,
     simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
@@ -12,15 +12,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let target = Target::from_json(include_str!("../targets/transmon_surface17.json"))?;
     let qudit = 0;
 
-    let kernel = Kernel::new("chevron", &target, |kernel| {
-        let carrier = kernel.qudit(qudit)?;
-        let mut drive = kernel.drive_line(&carrier)?;
+    #[kernel]
+    fn chevron(carrier: i64) {
+        let qudit = qudit(carrier)?;
+        let mut control = drive_line(&qudit)?;
         let amplitude = Param::<f64>::new(0, "amplitude");
         let detuning = Param::<f64>::new(1, "detuning_hz");
-        kernel.shift_frequency(drive.tone(), &detuning)?;
-        let wave = kernel.gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
-        kernel.drive(&mut drive, wave)
-    })?;
+        shift_frequency(control.tone(), &detuning)?;
+        let wave = gaussian(NS.checked_scale(32.0)?, &amplitude, NS.checked_scale(8.0)?)?;
+        drive(&mut control, wave)?;
+    }
+    let kernel = chevron(&target, qudit)?;
     // [/docs:kernel]
 
     // [docs:grid]

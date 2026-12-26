@@ -4,7 +4,7 @@
 use std::f64::consts::TAU;
 
 use cudaq_pulse::{
-    Argument, CompileOptions, EventKind, IrLevel, Kernel, NS, Param, Target, compile,
+    Argument, CompileOptions, EventKind, IrLevel, NS, Param, Target, compile, kernel,
     simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
 };
 
@@ -22,19 +22,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:kernel]
     docs_snippets::region("kernel"); // docs:hide
-    let kernel = Kernel::new("displace", &target, |kernel| {
-        let storage = kernel.qudit(0)?;
-        let mut drive_line = kernel.drive_line(&storage)?;
-        let mut readout_line = kernel.readout_line(&storage)?;
+    #[kernel]
+    fn displace() {
+        let storage = qudit(0)?;
+        let mut control = drive_line(&storage)?;
+        let mut acquisition = readout_line(&storage)?;
         let amplitude = Param::<f64>::new(0, "amplitude");
-        let pulse = kernel.square(NS.checked_scale(40.0)?, &amplitude)?;
-        kernel.drive(&mut drive_line, pulse)?;
+        let pulse = square(NS.checked_scale(40.0)?, &amplitude)?;
+        drive(&mut control, pulse)?;
         // Start the readout after the drive pulse ends.
-        kernel.sync(&mut [(&mut drive_line).into(), (&mut readout_line).into()])?;
-        let envelope = kernel.square(NS.checked_scale(200.0)?, 0.05)?;
-        kernel.readout(&mut readout_line, envelope)?;
-        Ok(())
-    })?;
+        sync(&mut control, &mut acquisition)?;
+        readout(&mut acquisition, square(NS.checked_scale(200.0)?, 0.05)?)?;
+    }
+    let kernel = displace(&target)?;
     // [/docs:kernel]
 
     // [docs:amplitude]
@@ -100,13 +100,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // [docs:displace_only]
     docs_snippets::region("displace_only"); // docs:hide
-    let displace_only = Kernel::new("displace_only", &target, |kernel| {
-        let storage = kernel.qudit(0)?;
-        let mut drive_line = kernel.drive_line(&storage)?;
+    #[kernel]
+    fn displace_only() {
+        let storage = qudit(0)?;
+        let mut control = drive_line(&storage)?;
         let amplitude = Param::<f64>::new(0, "amplitude");
-        let pulse = kernel.square(NS.checked_scale(40.0)?, &amplitude)?;
-        kernel.drive(&mut drive_line, pulse)
-    })?;
+        drive(&mut control, square(NS.checked_scale(40.0)?, &amplitude)?)?;
+    }
+    let displace_only = displace_only(&target)?;
     let drive_only = compile(&displace_only, &CompileOptions::default())?
         .lower(&[Argument::Float(amplitude)])?;
     let state = simulate(&drive_only, &options)?.density;

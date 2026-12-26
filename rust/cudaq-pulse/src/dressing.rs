@@ -277,6 +277,113 @@ fn jacobi(mut matrix: Matrix) -> Result<Eigensystem, SpectrumError> {
     Ok(Eigensystem { values, vectors })
 }
 
+const CHARGE_CUTOFF: usize = 25;
+
+fn charge(index: usize) -> f64 {
+    index as f64 - CHARGE_CUTOFF as f64
+}
+
+fn transmon_eigensystem(ec_hz: f64, ej_hz: f64) -> Result<Eigensystem, SpectrumError> {
+    let dimension = 2 * CHARGE_CUTOFF + 1;
+    let mut matrix = Matrix::zeros(dimension)?;
+    let link = -0.5 * ej_hz;
+    for index in 0..dimension {
+        matrix[(index, index)] = 4.0 * ec_hz * charge(index).powi(2);
+        if index > 0 {
+            matrix[(index - 1, index)] = link;
+            matrix[(index, index - 1)] = link;
+        }
+    }
+    if matrix.data.iter().any(|value| !value.is_finite()) {
+        return Err(SpectrumError::NonFinite);
+    }
+    jacobi(matrix)
+}
+
+fn charge_element(spectrum: &Eigensystem, first: usize, second: usize) -> f64 {
+    float_sum((0..spectrum.vectors.n).map(|index| {
+        spectrum.vectors[(index, first)] * (charge(index) * spectrum.vectors[(index, second)])
+    }))
+}
+
+/// The ground-to-first-excited transition and charge matrix element.
+pub(super) fn transmon_transition(ec_hz: f64, ej_hz: f64) -> Result<(f64, f64), SpectrumError> {
+    let spectrum = transmon_eigensystem(ec_hz, ej_hz)?;
+    let order = spectrum.sorted_columns();
+    let (ground, first) = (order[0], order[1]);
+    let frequency = spectrum.values[first] - spectrum.values[ground];
+    let dipole = charge_element(&spectrum, ground, first).abs();
+    if !frequency.is_finite() || !dipole.is_finite() {
+        return Err(SpectrumError::NonFinite);
+    }
+    Ok((frequency, dipole))
+}
+
+fn transmon_charge_basis(
+    ec_hz: f64,
+    ej_hz: f64,
+    level_count: usize,
+) -> Result<(Vec<f64>, Matrix), SpectrumError> {
+    let spectrum = transmon_eigensystem(ec_hz, ej_hz)?;
+    let order = spectrum.sorted_columns();
+    let levels = &order[..level_count];
+    let ground = spectrum.values[levels[0]];
+    let energies = levels
+        .iter()
+        .map(|&index| spectrum.values[index] - ground)
+        .collect();
+    let mut signs = vec![1.0; level_count];
+    for index in 1..level_count {
+        let element = charge_element(&spectrum, levels[index - 1], levels[index]);
+        if signs[index - 1] * element < 0.0 {
+            signs[index] = -1.0;
+        }
+    }
+    let mut elements = Matrix::zeros(level_count)?;
+    for i in 0..level_count {
+        for j in 0..level_count {
+            elements[(i, j)] =
+                signs[i] * signs[j] * charge_element(&spectrum, levels[i], levels[j]);
+        }
+    }
+    Ok((energies, elements))
+}
+
+/// The idle ZZ of a pair with five levels per transmon and charge coupling.
+pub(super) fn transmon_idle_zz(
+    data: (f64, f64),
+    auxiliary: (f64, f64),
+    coupling_hz: f64,
+) -> Result<f64, SpectrumError> {
+    let n = 5;
+    let (data_energies, data_charge) = transmon_charge_basis(data.0, data.1, n)?;
+    let (auxiliary_energies, auxiliary_charge) =
+        transmon_charge_basis(auxiliary.0, auxiliary.1, n)?;
+    let mut matrix = Matrix::zeros(n * n)?;
+    for row in 0..(n * n) {
+        let (a, b) = (row / n, row % n);
+        for column in 0..(n * n) {
+            let (c, d) = (column / n, column % n);
+            matrix[(row, column)] = coupling_hz * (data_charge[(a, c)] * auxiliary_charge[(b, d)]);
+        }
+        matrix[(row, row)] += data_energies[a] + auxiliary_energies[b];
+    }
+    if matrix.data.iter().any(|value| !value.is_finite()) {
+        return Err(SpectrumError::NonFinite);
+    }
+    let spectrum = jacobi(matrix)?;
+    let energy = |state| {
+        let mut owner = 0;
+        for candidate in 1..(n * n) {
+            if spectrum.vectors[(state, candidate)].abs() > spectrum.vectors[(state, owner)].abs() {
+                owner = candidate;
+            }
+        }
+        spectrum.values[owner]
+    };
+    Ok(energy(n + 1) - energy(n) - energy(1) + energy(0))
+}
+
 /// The dressed E11 - E01 - E10 + E00 of an exchange-coupled pair in Hz.
 pub(super) fn exchange_zz_hz(
     model: ModelKind,

@@ -57,7 +57,8 @@ choice, then shows that QPU's code.
 .. lang-only:: rust
 
    The :download:`complete Rust example <../rust/tutorials/schedule_resources.rs>`
-   reads timings from ``Scheduled`` and waveform and line data from a
+   records repeated rounds with ``LoopMode::Recorded``. It reads timings
+   from ``Scheduled`` and waveform and line data from a
    controller /2 export. It counts each distinct waveform shape and
    length once per line.
 

@@ -48,6 +48,11 @@
       "gpu": false,
       "output": "flatten=false: D1's pulse starts at cycle 0\nflatten=true: D1's pulse starts at cycle 80"
     },
+    "short_pulse_rounds": {
+      "abridged": false,
+      "gpu": false,
+      "output": "100000 line 0 (drive of qudit 0): the drive at 16 lasts 16 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)\nline 0: 100000 violations, shortest 16 cycles, minimum 64 cycles, first at 0"
+    },
     "six_drives": {
       "abridged": false,
       "gpu": false,

@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cudaq_pulse::{
-    CompileError, CompileOptions, ControllerLimits, Error, Gate, Kernel, KernelBuilder, NS,
+    BuildResult, CompileError, CompileOptions, ControllerLimits, Error, Gate, LoopMode, NS,
     Schedule, Scheduled, Target, US, compile,
     export::{ControllerEvent, ControllerProgram, EventKind, ExportOptions, ShapeKey, shape_key},
+    kernel,
     system::QuantumSystem,
 };
 use serde_json::{Value, json};
@@ -14,56 +15,49 @@ use serde_json::{Value, json};
 type ExampleResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 // [docs:kernel]
-fn rounds_of(
+#[kernel]
+fn rounds_of(rounds: i64, mode: LoopMode) -> BuildResult<()> {
+    let ancilla = qudit(14)?; // Z2
+    let mut ancilla_drive = drive_line(&ancilla)?;
+    let mut ancilla_readout = readout_line(&ancilla)?;
+    let half_flip = drive_calibration(&ancilla_drive, Gate::X90, [0, 1])?;
+    let flip = drive_calibration(&ancilla_drive, Gate::X, [0, 1])?;
+    let measurement = readout_calibration(&ancilla_readout, [0, 1])?;
+    let mut data_drives = Vec::new();
+    for carrier in [4, 7, 3, 6] {
+        let qudit = qudit(carrier)?;
+        data_drives.push(drive_line(&qudit)?);
+    }
+    let cz_slot = NS.checked_scale(98.0)?;
+    repeat(0..rounds, mode, {
+        drive_calibrated(&mut ancilla_drive, half_flip)?;
+        for data in &mut data_drives {
+            sync(&mut ancilla_drive, &mut *data)?;
+            wait(&mut ancilla_drive, cz_slot.clone())?;
+            wait(&mut *data, cz_slot.clone())?;
+            sync(&mut ancilla_drive, &mut *data)?;
+        }
+        drive_calibrated(&mut ancilla_drive, half_flip)?;
+        for data in &mut data_drives {
+            let echo = drive_calibration(data, Gate::X, [0, 1])?;
+            drive_calibrated(data, echo)?;
+        }
+        sync(&mut ancilla_drive, &mut ancilla_readout)?;
+        let outcome = readout_calibrated(&mut ancilla_readout, measurement)?;
+        sync(&mut ancilla_drive, &mut ancilla_readout)?;
+        if outcome {
+            drive_calibrated(&mut ancilla_drive, flip)?;
+        }
+    })
+}
+
+fn scheduled_rounds(
     chip: &Target,
     rounds: i64,
-    keep_loop: bool,
+    mode: LoopMode,
     policy: Schedule,
 ) -> ExampleResult<Scheduled> {
-    let kernel = Kernel::new("rounds_of", chip, |kernel| {
-        let ancilla = kernel.qudit(14)?; // Z2
-        let mut ancilla_drive = kernel.drive_line(&ancilla)?;
-        let mut ancilla_readout = kernel.readout_line(&ancilla)?;
-        let half_flip = ancilla_drive.calibration(kernel, Gate::X90, [0, 1])?;
-        let flip = ancilla_drive.calibration(kernel, Gate::X, [0, 1])?;
-        let measurement = ancilla_readout.calibration(kernel, [0, 1])?;
-        let mut data_drives = [4, 7, 3, 6]
-            .into_iter()
-            .map(|carrier| {
-                let qudit = kernel.qudit(carrier)?;
-                kernel.drive_line(&qudit)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let cz_slot = NS.checked_scale(98.0)?;
-        let mut round = |kernel: &mut KernelBuilder<'_>| {
-            kernel.drive_calibrated(&mut ancilla_drive, half_flip)?;
-            for data in &mut data_drives {
-                kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut *data).into()])?;
-                kernel.wait(&mut ancilla_drive, cz_slot.clone())?;
-                kernel.wait(&mut *data, cz_slot.clone())?;
-                kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut *data).into()])?;
-            }
-            kernel.drive_calibrated(&mut ancilla_drive, half_flip)?;
-            for data in &mut data_drives {
-                let echo = data.calibration(kernel, Gate::X, [0, 1])?;
-                kernel.drive_calibrated(data, echo)?;
-            }
-            kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut ancilla_readout).into()])?;
-            let outcome = kernel.readout_calibrated(&mut ancilla_readout, measurement)?;
-            kernel.sync(&mut [(&mut ancilla_drive).into(), (&mut ancilla_readout).into()])?;
-            kernel.if_(outcome, |kernel, excited| {
-                if excited {
-                    kernel.drive_calibrated(&mut ancilla_drive, flip)?;
-                }
-                Ok(())
-            })
-        };
-        if keep_loop {
-            kernel.repeat(0, rounds, 1, round)
-        } else {
-            (0..rounds).try_for_each(|_| round(kernel))
-        }
-    })?;
+    let kernel = rounds_of(chip, rounds, mode)?;
     let options = CompileOptions {
         schedule: policy,
         ..Default::default()
@@ -207,7 +201,7 @@ fn main() -> ExampleResult<()> {
     docs_snippets::region("kernel"); // docs:hide
     // [docs:usage]
     docs_snippets::region("usage"); // docs:hide
-    let round = rounds_of(&chip, 1, false, Schedule::AlapRcp)?;
+    let round = scheduled_rounds(&chip, 1, LoopMode::Expanded, Schedule::AlapRcp)?;
     let report = round.check_limits(&limits)?;
     assert!(report.violations.is_empty() && report.unresolved.is_empty());
     let export = controller(&round, &chip)?;
@@ -253,7 +247,7 @@ fn main() -> ExampleResult<()> {
         json!({"feedback_latency_cycles": feedback, "max_pulses": 6}),
         Some(2),
     )?;
-    let refused = rounds_of(&tight, 1, false, Schedule::Rcp).unwrap_err();
+    let refused = scheduled_rounds(&tight, 1, LoopMode::Expanded, Schedule::Rcp).unwrap_err();
     let Some(CompileError::Native {
         error: Error::ControllerLimit { violations },
         ..
@@ -270,7 +264,7 @@ fn main() -> ExampleResult<()> {
     // [docs:many_rounds]
     docs_snippets::region("many_rounds"); // docs:hide
     for rounds in [10, 100] {
-        let kept = rounds_of(&chip, rounds, true, Schedule::AlapRcp)?;
+        let kept = scheduled_rounds(&chip, rounds, LoopMode::Recorded, Schedule::AlapRcp)?;
         let export = controller(&kept, &chip)?;
         println!(
             "{rounds} rounds kept in a loop: {} instructions held",
@@ -280,7 +274,7 @@ fn main() -> ExampleResult<()> {
 
     // Inspect the unconstrained placement to see which resource bounds it exceeds.
     let plain = attach_controller(&base, json!({"feedback_latency_cycles": feedback}), None)?;
-    let written = rounds_of(&plain, 20, false, Schedule::Alap)?;
+    let written = scheduled_rounds(&plain, 20, LoopMode::Expanded, Schedule::Alap)?;
     let report = written.check_limits(&limits)?;
     for violation in &report.violations {
         println!("{violation}");
@@ -296,14 +290,15 @@ fn main() -> ExampleResult<()> {
 
     // [docs:duration]
     docs_snippets::region("duration"); // docs:hide
-    let kept = rounds_of(&chip, 10, true, Schedule::AlapRcp)?;
+    let kept = scheduled_rounds(&chip, 10, LoopMode::Recorded, Schedule::AlapRcp)?;
     let timing = kept.timing()?;
     let period = timing.loops[0].repeated_period_cycles.unwrap();
     let most = longest.to_cycles(chip.clock_ghz())? / period;
     println!("a round is {period} cycles; at most {most} rounds");
-    let fitting = rounds_of(&chip, most, true, Schedule::AlapRcp)?;
+    let fitting = scheduled_rounds(&chip, most, LoopMode::Recorded, Schedule::AlapRcp)?;
     println!("{} cycles", fitting.duration_cycles()?);
-    let error = rounds_of(&chip, most + 1, true, Schedule::AlapRcp).unwrap_err();
+    let error =
+        scheduled_rounds(&chip, most + 1, LoopMode::Recorded, Schedule::AlapRcp).unwrap_err();
     let Some(CompileError::Native {
         error: Error::Native(native),
         ..
@@ -319,7 +314,12 @@ fn main() -> ExampleResult<()> {
     // [docs:export]
     docs_snippets::region("export"); // docs:hide
     for rounds in [1, 10, 100, 1000] {
-        let kept = rounds_of(&plain, rounds, rounds > 1, Schedule::Alap)?;
+        let mode = if rounds == 1 {
+            LoopMode::Expanded
+        } else {
+            LoopMode::Recorded
+        };
+        let kept = scheduled_rounds(&plain, rounds, mode, Schedule::Alap)?;
         let bytes = kept.export_v2(&ExportOptions::new("transmon_surface17", &plain))?;
         println!("{rounds:>4} rounds: /2 {:>4} bytes", bytes.len());
     }
