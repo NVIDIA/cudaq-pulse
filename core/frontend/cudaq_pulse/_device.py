@@ -252,7 +252,20 @@ class Qudit:
         couplings it is the qudit's ``frequency_hz``, which stays the bare
         value the Hamiltonian uses. Where the qudits give their frequencies
         as offsets from a shared reference it is an ``Offset`` from it, and
-        where they give none it is ``None``."""
+        where they give none it is ``None``.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+            q = qs.qudits[0]
+            print(f"Qudit 0 bare 0-1: {qs.qudit_freq[0] / 1e9:.6f} GHz")
+            print(f"Qudit 0 dressed 0-1: {q.dressed_frequency_hz / 1e9:.6f} GHz")
+
+            # Qudit 0 bare 0-1: 3.885000 GHz
+            # Qudit 0 dressed 0-1: 3.884969 GHz
+        """
         system = self.quantum_system
         frequency = float(system.frequencies[self.index])
         frame = system._description._frame
@@ -757,7 +770,18 @@ class QuantumSystem:
     @property
     def qudit_freq(self) -> npt.NDArray[np.float64]:
         """Read-only array; ``qudit_freq[q]`` gives qudit ``q``'s 0-1 transition
-        frequency in Hz.
+        frequency in Hz before coupling shifts. For the default 0-1 drive
+        tone on a coupled system, use the qudit handle's
+        ``dressed_frequency_hz``.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+            print(f"Qudit 0 bare 0-1: {qs.qudit_freq[0] / 1e9:.6f} GHz")
+
+            # Qudit 0 bare 0-1: 3.885000 GHz
         """
         return self._frequency_arrays()[0]
 
@@ -768,6 +792,29 @@ class QuantumSystem:
         ``transition_freq[q, i, j]`` gives the transition between levels ``i`` and ``j`` of
         qudit ``q``. Qudits use the user's numbering; entries beyond a qudit's last modeled
         level are NaN.
+
+        For a runtime qudit, pass the 1-2 frequency into the kernel and
+        set its drive tone explicitly.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+
+            @pulse.kernel
+            def drive_12(qudit: pulse.Qudit, f12_hz: float):
+                drive_line = get_drive_line(qudit)
+                set_frequency(drive_line.tone, f12_hz)
+                drive(drive_line, gaussian(40, 0.18, 10.0))
+
+
+            qs = pulse.quantum_system("transmon_surface17")
+            f12_hz = float(qs.transition_freq[0, 1, 2])
+            scheduled = drive_12.lower(qs.qudits[0], f12_hz)
+            tone_hz = scheduled.detail().events[0].frequency_hz
+            print(f"Qudit 0 1-2 drive tone: {tone_hz / 1e9:.6f} GHz")
+
+            # Qudit 0 1-2 drive tone: 3.701000 GHz
         """
         return self._frequency_arrays()[1]
 
@@ -815,7 +862,18 @@ class QuantumSystem:
         """The coupling of the quantum system's qudits *a* and *b* (handles, in either
         order), as calibrated: ``qs.coupling(a, b).get_calibration(
         pulse.gates.CZ)`` is its CZ. A ``NotFoundError`` names the qudits *a*
-        couples to."""
+        couples to.
+
+        Example::
+
+            import cudaq_pulse as pulse
+
+            qs = pulse.quantum_system("transmon_surface17")
+            pair = qs.coupling(qs.qudits[0], qs.qudits[13])
+            print(f"Qudits 0 and 13 exchange strength: {pair.strength_hz:.3f} Hz")
+
+            # Qudits 0 and 13 exchange strength: 6067407.570 Hz
+        """
         for handle in (a, b):
             if handle.__class__ is not Qudit:
                 raise InvalidTypeError(
