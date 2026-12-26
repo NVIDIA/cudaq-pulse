@@ -46,7 +46,7 @@ getting_started = "M3"
 "user_guide/timing" = "M5"
 "user_guide/backend_program" = "M11"
 "user_guide/custom_passes" = "M8"
-"user_guide/hardware_composition" = "Waived"
+"user_guide/hardware_composition" = "M14"
 "user_guide/writing_backends" = "M14"
 
 "targets/transmons/target" = "M4b / M6"

@@ -8,9 +8,6 @@ Compose Control Hardware from Parts
 .. meta::
    :description: Compose control hardware from parts with pulse.electronics: sequencers, converters, tone banks, memories and cables, deriving each controller's limits.
 
-.. rust-page:: python-only
-   :reason: This guide composes hardware with the Python electronics library.
-
 This page covers ``pulse.electronics``: describing control electronics as the parts
 they are made of (sequencers, converters, tone banks, memories, cables,
 wires) and letting the library derive the ``pulse.ControlSystem`` that
@@ -80,9 +77,9 @@ the name of its sequencer, so that compile errors name the part.
 Declare a component
 -------------------
 
-A component is a class whose class attributes are parts. It is declared,
-never produced by a function, and passing one object to two parts means
-they share it:
+Python components declare parts as class attributes. Rust components
+declare named fields with ``#[derive(Component)]``. Reuse one part
+wherever the instruments share it:
 
 .. code-block:: python
 
@@ -137,10 +134,13 @@ they share it:
        discriminator = Discriminator(140.0)
        read = Input(sequencer, ADC(2.0, pipeline_ns=60.0), discriminator, tones)
 
-Each call of the class is a new instrument. It copies the parts its class
-declares, and the parts those own, keeping the sharing among them; a part
-they only refer to stays the same object. A sequencer refers to its
-``Reference``, so every core locks to the one ``lab_clock``:
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: components
+
+Each Python instance copies its owned parts and preserves shared
+references. In Rust, share a part with ``Rc::clone`` and allocate a new
+``Rc`` for each independent part. Every core locks to the same
+``lab_clock``:
 
 .. code-block:: python
 
@@ -148,6 +148,9 @@ they only refer to stays the same object. A sequencer refers to its
    assert awg.cores[0].tones is not awg.cores[1].tones
    assert awg.cores[0].out.tones is awg.cores[0].tones
    assert awg.cores[0].sequencer.reference is lab_clock
+
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: identity
 
 Parts are frozen dataclasses compared by identity, and a component is
 read-only.
@@ -163,15 +166,18 @@ error that lists the parts. A swap built from the class's parts,
 instance and uses that instance's parts; a swap that uses none of them is
 used as given, so one bank given to two instances is shared by both.
 
-A part deeper inside is swapped with ``pulse.electronics.replace`` and a function
-that selects it. It returns a changed copy, made as a call of the class
-makes one:
+Both libraries return a changed copy when you replace a part. Python
+selects the part with a function. Rust selects it from the named ``Parts``
+collection:
 
 .. code-block:: python
 
    larger = replace(awg, lambda h: h.cores[2].tones, Tones(16))
    assert larger.cores[2].out.tones.count == 16
    assert awg.cores[2].tones.count == 4
+
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: replace
 
 A selector that returns a list or a tuple replaces each part in it: each
 gets its own copy of the one part given, or, given a list of as many parts,
@@ -243,6 +249,9 @@ Its latency is per wire, not per controller:
    )
    print(system.graph())
 
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: wiring
+
 .. code-block:: text
    :class: output
 
@@ -271,6 +280,9 @@ Where each number comes from
 .. code-block:: python
 
    print(system.explain())
+
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: explain
 
 .. code-block:: text
    :class: output abridged
@@ -322,7 +334,10 @@ cycles at 0.3 GHz are 20 program cycles at 1 GHz), and a delay that does
 not fit that grid and the fine delay fails to compile, with an error that
 says so and names the program clocks that keep the timestep.
 
-``control_system`` plugs into a quantum system as any control system does:
+Python passes ``control_system`` into the quantum system. For a composed
+multi-controller rack, the Rust example reads the calibrated ``target/1``
+fixture and checks its controller settings against the derived system
+before compiling:
 
 .. code-block:: python
 
@@ -350,6 +365,9 @@ says so and names the program clocks that keep the timestep.
    # the drive ends, and both reach the element 20 ns after they are scheduled.
    assert probe.start == first.end + 8 * 3
    assert conditional.start == math.ceil((probe.end + 330 * 3) / 20) * 20
+
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: compile
 
 A start is when the operation leaves its output, its line's delay added.
 The conditional drive leaves the core on its grid (2 cycles at 0.3 GHz,
@@ -384,6 +402,9 @@ bound, and ``explain()`` says which halves were measured and which derived:
        ReadoutLine(0, return_delay_ns=44.0),
    )
    print(next(line.strip() for line in halves.explain().splitlines() if "round trip" in line))
+
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: measured
 
 .. code-block:: text
    :class: output abridged
@@ -429,6 +450,9 @@ another instrument, a 10 ns line is delayed 21.5 ns:
    )
    assert fine.control_system.controllers[0].max_fine_delay_ns == 4.0
    print(next(line.strip() for line in fine.explain().splitlines() if "element 0" in line))
+
+.. rust-code:: user_guide/hardware_composition.rs
+   :region: fine
 
 .. code-block:: text
    :class: output abridged

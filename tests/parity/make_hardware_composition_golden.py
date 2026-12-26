@@ -90,6 +90,19 @@ def calibrated_paths():
     return {"initial": electronics_system(initial), "measured": electronics_system(measured)}
 
 
+def hardware_guide():
+    blocks = runpy.run_path(str(ROOT / "tests/test_tutorials.py"))["code_blocks"]
+    page = ROOT / "docs/user_guide/hardware_composition.rst"
+    guide = {"__name__": "hardware_composition_guide"}
+    with contextlib.redirect_stdout(io.StringIO()):
+        for _, code, _ in blocks(page):
+            exec(compile(code, str(page), "exec", dont_inherit=True), guide)
+    target = export(guide["qs"], guide["system"].control_system)
+    events = [[guide[name].start, guide[name].end] for name in ("first", "probe", "conditional")]
+    target_file("docs/rust/targets/hardware_composition.json", {"target": target, "events": events})
+    return {name: electronics_system(guide[name]) for name in ("system", "halves", "fine")}
+
+
 def run():
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
@@ -105,6 +118,7 @@ def run():
     systems = {
         "example35": electronics_system(example["system"]),
         "calibrated_paths": calibrated_paths(),
+        "hardware_guide": hardware_guide(),
     }
     for key in ("transmons", "cat-qubits"):
         targets[key], systems[key] = tutorial_fixture(key)

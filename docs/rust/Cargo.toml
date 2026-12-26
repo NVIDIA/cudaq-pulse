@@ -248,6 +248,10 @@ name = "user_guide--gpu_execution"
 path = "user_guide/gpu_execution.rs"
 
 [[example]]
+name = "user_guide--hardware_composition"
+path = "user_guide/hardware_composition.rs"
+
+[[example]]
 name = "user_guide--kernels"
 path = "user_guide/kernels.rs"
 

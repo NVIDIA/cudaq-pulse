@@ -270,14 +270,17 @@ def test_the_built_site_switches_the_rust_getting_started_and_tutorial():
     tutorial = _html(output, page)
     rust_code = tutorial.select(".sd-tab-content .pulse-code .pulse-lang-rust .highlight-rust")
     assert len(rust_code) == len(done)
-    page = "tutorials/control_electronics"
-    assert page not in manifest["python_only_pages"]
-    paired = [row for row in manifest["entries"] if row["page"] == page]
-    assert len(paired) == 26
-    assert all(row["status"] == "done" for row in paired)
-    assert len(_html(output, page).select(".pulse-code .pulse-lang-rust .highlight-rust")) == len(
-        paired
-    )
+    for page, count in [
+        ("tutorials/control_electronics", 26),
+        ("user_guide/hardware_composition", 8),
+    ]:
+        assert page not in manifest["python_only_pages"]
+        paired = [row for row in manifest["entries"] if row["page"] == page]
+        assert len(paired) == count
+        assert all(row["status"] == "done" for row in paired)
+        assert (
+            len(_html(output, page).select(".pulse-code .pulse-lang-rust .highlight-rust")) == count
+        )
 
 
 def test_header_fallback(source):
