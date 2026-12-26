@@ -12,6 +12,8 @@ use std::{collections::BTreeMap, fmt, rc::Rc};
 
 use serde_json::{Value, json};
 
+use crate::system::controller_ratio;
+
 mod measurements;
 
 use measurements::Readouts;
@@ -45,14 +47,14 @@ type Result<T = ()> = std::result::Result<T, ElectronicsError>;
 #[derive(Debug)]
 pub struct Reference {
     pub name: String,
-    pub mhz: u64,
+    pub ghz: f64,
 }
 
 #[derive(Debug)]
 pub struct Sequencer {
     pub name: String,
-    pub clock_mhz: u64,
-    pub reference: Rc<Reference>,
+    pub clock_ghz: f64,
+    pub reference: Option<Rc<Reference>>,
     pub issue_cycles: u64,
 }
 
@@ -71,9 +73,24 @@ pub struct Memory {
 #[derive(Clone, Debug)]
 pub struct Dac {
     pub name: String,
-    pub rate_mhz: u64,
+    pub rate_ghz: f64,
     pub grid_samples: u64,
     pub min_samples: u64,
+}
+
+/// Digitizes a received readout at the specified rate.
+#[derive(Clone, Debug)]
+pub struct Adc {
+    pub name: String,
+    pub rate_ghz: f64,
+    pub pipeline_ns: f64,
+}
+
+/// Produces a measured bit after the last ADC sample arrives.
+#[derive(Clone, Debug)]
+pub struct Discriminator {
+    pub name: String,
+    pub latency_ns: f64,
 }
 
 /// An analog output's independent delay below one controller timestep.
@@ -88,7 +105,7 @@ pub struct FineDelay {
 pub struct Output {
     pub name: String,
     pub sequencer: Rc<Sequencer>,
-    pub dacs: Vec<Dac>,
+    pub dacs: Vec<Rc<Dac>>,
     pub tones: Rc<Tones>,
     pub memory: Rc<Memory>,
     pub fine_delay: Option<Rc<FineDelay>>,
@@ -98,11 +115,8 @@ pub struct Output {
 pub struct Input {
     pub name: String,
     pub sequencer: Rc<Sequencer>,
-    pub adc_name: String,
-    pub adc_rate_mhz: u64,
-    pub adc_pipeline_ns: f64,
-    pub discriminator: String,
-    pub discriminator_latency_ns: f64,
+    pub adc: Rc<Adc>,
+    pub discriminator: Rc<Discriminator>,
     pub tones: Rc<Tones>,
 }
 
@@ -229,7 +243,7 @@ pub struct Wire {
 impl Wire {
     fn description(&self) -> String {
         let name = if self.from_discriminator {
-            &self.source.discriminator
+            &self.source.discriminator.name
         } else {
             &self.source.name
         };
@@ -360,12 +374,8 @@ fn ns(value: f64) -> String {
     format!("{} ns", numeric(value))
 }
 
-fn ghz(mhz: u64) -> f64 {
-    mhz as f64 / 1000.0
-}
-
-fn cycles(time_ns: f64, clock_mhz: u64) -> u64 {
-    let delay = time_ns * ghz(clock_mhz);
+fn cycles(time_ns: f64, clock_ghz: f64) -> u64 {
+    let delay = time_ns * clock_ghz;
     (delay - slack(delay)).ceil().max(0.0) as u64
 }
 
@@ -386,10 +396,7 @@ fn lcm(left: u64, right: u64) -> Result<u64> {
         .ok_or_else(|| "controller timestep is too large".into())
 }
 
-fn samples_per_cycle(dac: &Dac, seq: &Sequencer) -> String {
-    let gcd = gcd(dac.rate_mhz, seq.clock_mhz);
-    let top = dac.rate_mhz / gcd;
-    let bottom = seq.clock_mhz / gcd;
+fn fraction_text([top, bottom]: [u64; 2]) -> String {
     if bottom == 1 {
         top.to_string()
     } else {
@@ -416,6 +423,31 @@ impl ControllerWiring<'_> {
             .map(|o| o.name.as_str())
             .chain(self.inputs.iter().map(|i| i.name.as_str()))
             .collect()
+    }
+
+    fn shared_converters(&self, graph: &mut Vec<String>) {
+        for dac in unique(self.outputs.iter().flat_map(|output| &output.dacs).cloned()) {
+            shared(
+                graph,
+                &dac.name,
+                self.outputs
+                    .iter()
+                    .filter(|output| output.dacs.iter().any(|owned| Rc::ptr_eq(&dac, owned)))
+                    .map(|output| output.name.as_str())
+                    .collect(),
+            );
+        }
+        for adc in unique(self.inputs.iter().map(|input| input.adc.clone())) {
+            shared(
+                graph,
+                &adc.name,
+                self.inputs
+                    .iter()
+                    .filter(|input| Rc::ptr_eq(&adc, &input.adc))
+                    .map(|input| input.name.as_str())
+                    .collect(),
+            );
+        }
     }
 
     fn banks(&self) -> Vec<Rc<Tones>> {
@@ -454,8 +486,44 @@ impl ControllerWiring<'_> {
     }
 }
 
+fn check_converter_owners(outputs: &[Rc<Output>], inputs: &[Rc<Input>]) -> Result {
+    let converters = outputs
+        .iter()
+        .flat_map(|output| {
+            output.dacs.iter().map(|dac| {
+                (
+                    Rc::as_ptr(dac) as usize,
+                    "DAC",
+                    &dac.name,
+                    &output.name,
+                    &output.sequencer,
+                )
+            })
+        })
+        .chain(inputs.iter().map(|input| {
+            (
+                Rc::as_ptr(&input.adc) as usize,
+                "ADC",
+                &input.adc.name,
+                &input.name,
+                &input.sequencer,
+            )
+        }));
+    let mut owners = BTreeMap::new();
+    for (key, kind, name, port, seq) in converters {
+        let (first_port, first_seq) = *owners.entry(key).or_insert((port, seq));
+        if !Rc::ptr_eq(first_seq, seq) {
+            return Err(format!(
+                "{name} is in {first_port} on {} and in {port} on {}; a {kind} samples for one sequencer: give each sequencer its own",
+                first_seq.name, seq.name
+            ).into());
+        }
+    }
+    Ok(())
+}
+
 struct ControllerTiming {
-    rate_mhz: u64,
+    rate_ghz: f64,
     step: u64,
     min_pulse: u64,
 }
@@ -465,32 +533,37 @@ fn controller_timing(
     report: &mut Vec<String>,
 ) -> Result<ControllerTiming> {
     let seq = wiring.sequencer;
-    let dacs: Vec<_> = wiring
-        .outputs
-        .iter()
-        .flat_map(|output| &output.dacs)
-        .collect();
+    let dacs = unique(
+        wiring
+            .outputs
+            .iter()
+            .flat_map(|output| &output.dacs)
+            .cloned(),
+    );
+    let adcs = unique(wiring.inputs.iter().map(|input| input.adc.clone()));
     let converters: Vec<_> = dacs
         .iter()
-        .map(|dac| (dac.name.as_str(), dac.rate_mhz))
-        .chain(
-            wiring
-                .inputs
-                .iter()
-                .map(|input| (input.adc_name.as_str(), input.adc_rate_mhz)),
-        )
+        .map(|dac| (dac.name.as_str(), dac.rate_ghz))
+        .chain(adcs.iter().map(|adc| (adc.name.as_str(), adc.rate_ghz)))
         .collect();
-    let &(first, rate_mhz) = converters.first().ok_or("a sequencer needs a converter")?;
+    let &(first, rate_ghz) = converters.first().ok_or("a sequencer needs a converter")?;
     for &(converter, rate) in &converters {
-        if rate == 0 || rate != rate_mhz {
+        if controller_ratio(rate, rate_ghz) != Some([1, 1]) {
             return Err(
                 format!("{}: {first} and {converter} need one sample rate", seq.name).into(),
             );
         }
+        if controller_ratio(rate, seq.clock_ghz).is_none() {
+            return Err(format!(
+                "{converter}: its rate must have a ratio to {} with a denominator up to 10,000",
+                seq.name
+            )
+            .into());
+        }
     }
     report.push(format!(
         "  sample rate {} GHz <- {}",
-        numeric(ghz(rate_mhz)),
+        numeric(rate_ghz),
         converters
             .iter()
             .map(|&(name, _)| name)
@@ -500,29 +573,32 @@ fn controller_timing(
     let mut step = seq.issue_cycles;
     let mut reasons = Vec::new();
     let mut shortest = None;
-    for &dac in &dacs {
+    for dac in &dacs {
         if dac.grid_samples == 0 {
             return Err(format!("{} has a zero sample grid", dac.name).into());
         }
+        let ratio =
+            controller_ratio(dac.rate_ghz, seq.clock_ghz).expect("validated converter ratio");
+        let [samples, clock] = ratio;
         let numerator = dac
             .grid_samples
-            .checked_mul(seq.clock_mhz)
+            .checked_mul(clock)
             .ok_or("converter grid is too large")?;
-        let grid = numerator / gcd(numerator, rate_mhz);
+        let grid = numerator / gcd(numerator, samples);
         step = lcm(step, grid)?;
         reasons.push(format!(
             "{}-sample grid of {} at {} samples per cycle = {grid}",
             dac.grid_samples,
             dac.name,
-            samples_per_cycle(dac, seq),
+            fraction_text(ratio),
         ));
         let min = dac
             .min_samples
-            .checked_mul(seq.clock_mhz)
+            .checked_mul(clock)
             .ok_or("minimum pulse is too long")?
-            .div_ceil(rate_mhz);
-        if min > 0 && shortest.is_none_or(|(previous, _)| min > previous) {
-            shortest = Some((min, dac));
+            .div_ceil(samples);
+        if min > 0 && shortest.is_none_or(|(previous, _, _)| min > previous) {
+            shortest = Some((min, dac, ratio));
         }
     }
     reasons.push(format!("issue every {}", seq.issue_cycles));
@@ -532,19 +608,19 @@ fn controller_timing(
     ));
     report.push(format!(
         "  line delays on timesteps of {} at a program clock that is a whole multiple of {} GHz; at another, the program compiles them on the fewest whole program cycles that are whole timesteps",
-        ns(step as f64 / ghz(seq.clock_mhz)), numeric(ghz(seq.clock_mhz) / step as f64)
+        ns(step as f64 / seq.clock_ghz), numeric(seq.clock_ghz / step as f64)
     ));
     let mut min_pulse = 0;
-    if let Some((shortest, dac)) = shortest {
+    if let Some((shortest, dac, ratio)) = shortest {
         min_pulse = shortest
             .div_ceil(step)
             .checked_mul(step)
             .ok_or("minimum pulse is too long")?;
-        let samples = samples_per_cycle(dac, seq);
+        let samples = fraction_text(ratio);
         let rounded = if min_pulse == shortest {
             String::new()
         } else {
-            let count = numeric(min_pulse as f64 * rate_mhz as f64 / seq.clock_mhz as f64);
+            let count = u128::from(min_pulse / ratio[1]) * u128::from(ratio[0]);
             format!(", rounded up to whole {step}-cycle timesteps ({count} samples)")
         };
         report.push(format!(
@@ -553,7 +629,7 @@ fn controller_timing(
         ));
     }
     Ok(ControllerTiming {
-        rate_mhz,
+        rate_ghz,
         step,
         min_pulse,
     })
@@ -717,7 +793,7 @@ fn feedback(
             .iter()
             .position(|own| Rc::ptr_eq(own.sequencer, &wire.target))
         {
-            let total = cycles(used, seq.clock_mhz);
+            let total = cycles(used, seq.clock_ghz);
             peers
                 .entry(target)
                 .and_modify(|old| *old = (*old).max(total))
@@ -727,7 +803,7 @@ fn feedback(
             descriptions.push(format!("{line}; its target plays no line, not lowered"));
         }
     }
-    let feedback = cycles(latency, seq.clock_mhz);
+    let feedback = cycles(latency, seq.clock_ghz);
     controller["feedback_latency_cycles"] = json!(feedback);
     report.push(format!(
         "  feedback {} = {feedback} cycles <- {source}",
@@ -796,11 +872,17 @@ impl Rack {
         let outputs = unique(self.lines.iter().filter_map(Line::output).cloned());
         let inputs = unique(self.lines.iter().filter_map(Line::input).cloned());
         for seq in &self.sequencers {
-            if seq.clock_mhz == 0
-                || seq.reference.mhz == 0
-                || seq.issue_cycles == 0
-                || seq.clock_mhz % seq.reference.mhz != 0
-            {
+            if !seq.clock_ghz.is_finite() || seq.clock_ghz <= 0.0 || seq.issue_cycles == 0 {
+                return Err(
+                    format!("{} needs a finite positive clock and issue grid", seq.name).into(),
+                );
+            }
+            if seq.reference.as_ref().is_some_and(|reference| {
+                !reference.ghz.is_finite()
+                    || reference.ghz <= 0.0
+                    || controller_ratio(seq.clock_ghz, reference.ghz)
+                        .is_none_or(|ratio| ratio[1] != 1)
+            }) {
                 return Err(format!(
                     "{}: its clock must be a whole multiple of its reference",
                     seq.name
@@ -814,14 +896,15 @@ impl Rack {
             .any(|o| o.dacs.is_empty() || !attached(&o.sequencer))
             || inputs.iter().any(|i| {
                 !attached(&i.sequencer)
-                    || !finite_nonnegative(i.adc_pipeline_ns)
-                    || !finite_nonnegative(i.discriminator_latency_ns)
+                    || !finite_nonnegative(i.adc.pipeline_ns)
+                    || !finite_nonnegative(i.discriminator.latency_ns)
             })
         {
             return Err(
                 "all outputs and inputs need a declared sequencer and valid converters".into(),
             );
         }
+        check_converter_owners(&outputs, &inputs)?;
         for output in &outputs {
             if let Some(fine) = &output.fine_delay
                 && (!fine.step_ns.is_finite()
@@ -870,10 +953,14 @@ impl Rack {
             .map(|line| (readouts.propagation(line), line))
             .reduce(|a, b| if b.0 > a.0 { b } else { a })
             .ok_or("the rack needs a drive or probe line")?;
-        let reference = &wiring[0].sequencer.reference;
-        let common_reference = wiring
-            .iter()
-            .all(|own| Rc::ptr_eq(reference, &own.sequencer.reference));
+        let common_reference = wiring[0].sequencer.reference.as_ref().filter(|reference| {
+            wiring.iter().all(|own| {
+                own.sequencer
+                    .reference
+                    .as_ref()
+                    .is_some_and(|other| Rc::ptr_eq(reference, other))
+            })
+        });
         let mut report = vec![format!(
             "line delays: each controller adds to a line the longest line's {} ({} line of element {}) minus its own, so that every line reaches its element at once",
             ns(longest_delay),
@@ -883,6 +970,7 @@ impl Rack {
         let mut graph = vec!["shared (one object, used by several):".to_owned()];
         for controller in &wiring {
             shared(&mut graph, &controller.sequencer.name, controller.names());
+            controller.shared_converters(&mut graph);
             for bank in controller.banks() {
                 let users = controller.users_of_bank(&bank);
                 if users.len() > 1 {
@@ -927,11 +1015,11 @@ impl Rack {
                 &mut report,
             )?);
         }
-        let reference_clock_ghz = common_reference.then(|| ghz(reference.mhz));
-        if common_reference {
+        let reference_clock_ghz = common_reference.map(|reference| reference.ghz);
+        if let Some(reference) = common_reference {
             report.push(format!(
                 "reference clock {} GHz <- {}, shared by every sequencer",
-                numeric(ghz(reference.mhz)),
+                numeric(reference.ghz),
                 reference.name
             ));
         } else {
@@ -971,13 +1059,13 @@ impl Rack {
         report.push(format!(
             "{} -> controllers[{index}] at {} GHz",
             seq.name,
-            numeric(ghz(seq.clock_mhz))
+            numeric(seq.clock_ghz)
         ));
         let timing = controller_timing(own, report)?;
         let mut controller = json!({
             "model": seq.name,
-            "clock_ghz": ghz(seq.clock_mhz),
-            "sample_rate_ghz": ghz(timing.rate_mhz),
+            "clock_ghz": seq.clock_ghz,
+            "sample_rate_ghz": timing.rate_ghz,
             "cycles_per_timestep": timing.step,
             "alignment_tolerance_cycles": 0,
             "backend": null,
@@ -1050,7 +1138,7 @@ impl Rack {
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
-        let step_ns = timing.step as f64 / ghz(seq.clock_mhz);
+        let step_ns = timing.step as f64 / seq.clock_ghz;
         let fine_delay = fine_delay_grid(own, &mut controller, report)?;
         let mut drives = Vec::new();
         let mut probes = Vec::new();

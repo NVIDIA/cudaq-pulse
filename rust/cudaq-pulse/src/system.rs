@@ -12,6 +12,8 @@ mod reader;
 #[path = "system_target.rs"]
 mod target;
 
+pub(crate) use target::controller_ratio;
+
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
 use serde_json::{Map, Value, json};

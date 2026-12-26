@@ -17,9 +17,9 @@ use cudaq_pulse_examples::{
 fn build_rack() -> Rack {
     let lab_clock = Rc::new(Reference {
         name: "lab_clock".into(),
-        mhz: 100,
+        ghz: 0.1,
     });
-    let awg = [0, 1, 2, 3].map(|index| Rc::new(awg_core(index, &lab_clock, 300, 2400, 16)));
+    let awg = [0, 1, 2, 3].map(|index| Rc::new(awg_core(index, &lab_clock, 0.3, 2.4, 16)));
     assert!(!Rc::ptr_eq(&awg[0].tones, &awg[1].tones));
     let larger = Output {
         tones: Rc::new(Tones {
@@ -34,8 +34,8 @@ fn build_rack() -> Rack {
     assert!(Rc::ptr_eq(&probe.tones, &read.tones));
     let tile = Rc::new(Sequencer {
         name: "tile.sequencer".into(),
-        clock_mhz: 600,
-        reference: lab_clock,
+        clock_ghz: 0.6,
+        reference: Some(lab_clock),
         issue_cycles: 1,
     });
     let bank = Rc::new(Tones {
@@ -50,12 +50,12 @@ fn build_rack() -> Rack {
         Rc::new(Output {
             name: name.into(),
             sequencer: tile.clone(),
-            dacs: vec![Dac {
+            dacs: vec![Rc::new(Dac {
                 name: format!("{name}.dacs[0]"),
-                rate_mhz: 2400,
+                rate_ghz: 2.4,
                 grid_samples: 8,
                 min_samples: 16,
-            }],
+            })],
             tones: bank.clone(),
             memory: memory.clone(),
             fine_delay: None,

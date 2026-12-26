@@ -77,7 +77,7 @@ fn ratio_json(value: &BigRational) -> Value {
 }
 
 /// The continued-fraction denominator bound used for controller clocks.
-pub(super) fn controller_ratio(own: f64, program: f64) -> Option<[u64; 2]> {
+pub(crate) fn controller_ratio(own: f64, program: f64) -> Option<[u64; 2]> {
     let value = BigRational::from_float(own / program)?;
     if !value.is_positive() {
         return None;

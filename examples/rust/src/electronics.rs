@@ -7,7 +7,9 @@ use std::rc::Rc;
 
 use cudaq_pulse::{
     Target,
-    electronics::{Dac, Input, Memory, Output, Reference, Sequencer, System, Tones},
+    electronics::{
+        Adc, Dac, Discriminator, Input, Memory, Output, Reference, Sequencer, System, Tones,
+    },
 };
 use serde_json::Value;
 
@@ -18,8 +20,8 @@ use crate::ExampleResult;
 pub fn awg_core(
     index: usize,
     reference: &Rc<Reference>,
-    clock_mhz: u64,
-    rate_mhz: u64,
+    clock_ghz: f64,
+    rate_ghz: f64,
     grid_samples: u64,
 ) -> Output {
     let core = format!("awg.cores[{index}]");
@@ -27,16 +29,18 @@ pub fn awg_core(
         name: format!("{core}.out"),
         sequencer: Rc::new(Sequencer {
             name: format!("{core}.sequencer"),
-            clock_mhz,
-            reference: reference.clone(),
+            clock_ghz,
+            reference: Some(reference.clone()),
             issue_cycles: 1,
         }),
         dacs: ["i", "q"]
-            .map(|channel| Dac {
-                name: format!("{core}.{channel}"),
-                rate_mhz,
-                grid_samples,
-                min_samples: 32,
+            .map(|channel| {
+                Rc::new(Dac {
+                    name: format!("{core}.{channel}"),
+                    rate_ghz,
+                    grid_samples,
+                    min_samples: 32,
+                })
             })
             .to_vec(),
         tones: Rc::new(Tones {
@@ -58,8 +62,8 @@ pub fn awg_core(
 pub fn readout_unit(reference: &Rc<Reference>) -> (Rc<Output>, Rc<Input>) {
     let seq = Rc::new(Sequencer {
         name: "qa.sequencer".into(),
-        clock_mhz: 500,
-        reference: reference.clone(),
+        clock_ghz: 0.5,
+        reference: Some(reference.clone()),
         issue_cycles: 4,
     });
     let tones = Rc::new(Tones {
@@ -69,12 +73,12 @@ pub fn readout_unit(reference: &Rc<Reference>) -> (Rc<Output>, Rc<Input>) {
     let probe = Rc::new(Output {
         name: "qa.probe".into(),
         sequencer: seq.clone(),
-        dacs: vec![Dac {
+        dacs: vec![Rc::new(Dac {
             name: "qa.probe.dacs[0]".into(),
-            rate_mhz: 2000,
+            rate_ghz: 2.0,
             grid_samples: 1,
             min_samples: 0,
-        }],
+        })],
         tones: tones.clone(),
         fine_delay: None,
         memory: Rc::new(Memory {
@@ -85,11 +89,15 @@ pub fn readout_unit(reference: &Rc<Reference>) -> (Rc<Output>, Rc<Input>) {
     let input = Rc::new(Input {
         name: "qa.read".into(),
         sequencer: seq,
-        adc_name: "qa.read.adc".into(),
-        adc_rate_mhz: 2000,
-        adc_pipeline_ns: 60.0,
-        discriminator: "qa.discriminator".into(),
-        discriminator_latency_ns: 140.0,
+        adc: Rc::new(Adc {
+            name: "qa.read.adc".into(),
+            rate_ghz: 2.0,
+            pipeline_ns: 60.0,
+        }),
+        discriminator: Rc::new(Discriminator {
+            name: "qa.discriminator".into(),
+            latency_ns: 140.0,
+        }),
         tones,
     });
     (probe, input)

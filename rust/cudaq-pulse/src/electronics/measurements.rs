@@ -192,11 +192,11 @@ impl<'a> Readouts<'a> {
             .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
             .expect("a wired input has a returned signal");
         (
-            trip + input.adc_pipeline_ns + input.discriminator_latency_ns,
+            trip + input.adc.pipeline_ns + input.discriminator.latency_ns,
             format!(
                 "{why} + ADC {} + discriminator {}",
-                numeric(input.adc_pipeline_ns),
-                numeric(input.discriminator_latency_ns)
+                numeric(input.adc.pipeline_ns),
+                numeric(input.discriminator.latency_ns)
             ),
         )
     }

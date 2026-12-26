@@ -37,15 +37,18 @@ fn rack(ancilla: i64, data: i64, check_identity: bool) -> Rack {
     }
     let lab_clock = Rc::new(Reference {
         name: "lab_clock".into(),
-        mhz: 100,
+        ghz: 0.1,
     });
-    let [first, second] = [0, 1].map(|index| Rc::new(awg_core(index, &lab_clock, 500, 2000, 8)));
+    let [first, second] = [0, 1].map(|index| Rc::new(awg_core(index, &lab_clock, 0.5, 2.0, 8)));
     let (probe, read) = readout_unit(&lab_clock);
 
     if check_identity {
         println!("{}", Rc::ptr_eq(&first.tones, &second.tones));
         println!("{}", Rc::ptr_eq(&probe.tones, &read.tones));
-        println!("{}", Rc::ptr_eq(&second.sequencer.reference, &lab_clock));
+        println!(
+            "{}",
+            Rc::ptr_eq(second.sequencer.reference.as_ref().unwrap(), &lab_clock)
+        );
     }
     // [/docs:instruments]
 
