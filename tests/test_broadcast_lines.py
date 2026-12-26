@@ -17,6 +17,8 @@ import pytest
 from cudaq_pulse.controller import DriveLine, ReadoutLine, unroll
 from cudaq_pulse.quantum_systems import Offset, PhysicalQudit
 
+from tests.export_v2.plugin import child_hook
+
 
 def _qudits(count, step_hz=0.0):
     return pulse.quantum_system(
@@ -826,7 +828,7 @@ def test_a_pickle_is_read_by_a_process_that_made_no_broadcast_line(tmp_path):
         "module = sys.modules['cudaq_pulse._broadcast_lines']\n"
         "assert '__getattr__' not in vars(module)\n"
     )
-    subprocess.run([sys.executable, "-c", code, str(path)], check=True)
+    subprocess.run([sys.executable, "-c", child_hook() + code, str(path)], check=True)
 
 
 def test_a_compiled_program_pickles():
@@ -962,7 +964,7 @@ def test_no_other_control_system_loads_the_broadcast_line_code():
         "    repr(controller), qs.as_dict()\n"
         "assert 'cudaq_pulse._broadcast_lines' not in sys.modules, 'loaded'\n"
     )
-    subprocess.run([sys.executable, "-c", code], check=True)
+    subprocess.run([sys.executable, "-c", child_hook() + code], check=True)
 
 
 def test_a_program_that_leaves_the_line_alone_exports_as_on_dedicated_lines():
