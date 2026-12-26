@@ -93,7 +93,6 @@ META, DOCS, PYTHON, NATIVE = (
         (["docs/tutorials/coherence.rst"], DOCS),
         (["README.md"], DOCS),
         (["CHANGELOG.md", "CITATION.cff"], DOCS),
-        (["changelog.d/1342.fixed.md"], DOCS),
         # Files that tests read: the contributing guide, the license files.
         (["CONTRIBUTING.md"], DOCS),
         (["LICENSE", "LICENSES/Apache-2.0.txt", "NOTICE", "THIRD_PARTY_NOTICES"], DOCS),

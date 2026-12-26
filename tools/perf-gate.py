@@ -247,7 +247,6 @@ PYTHON_OR_TEXT = (
     "tools/ci-*.py",
     "tools/stubtest-allowlist.txt",
     "tools/tutorial-scripts.py",
-    "tools/changelog.py",
     "tools/release-notes.py",
     "benchmarks/baselines/*",
     "challenges/*",
