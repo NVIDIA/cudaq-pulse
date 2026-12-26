@@ -2770,7 +2770,9 @@ runAgainAsked(mlir::PassManager &pm, mlir::Operation *op) {
   // The schedule passes place only a call that states no start yet.
   if (schedules)
     op->walk([](pulse::CallOp call) {
-      pulse::setTiming(call, std::nullopt, std::nullopt, {});
+      call.setStartCycles(std::nullopt);
+      call.setDurationCycles(std::nullopt);
+      call.setPeriodCycles(llvm::ArrayRef<int64_t>());
     });
   mlir::LogicalResult again = schedules ? pm.run(op) : mlir::success();
   op->removeAttr("pulse.first_rounds_wanted");
