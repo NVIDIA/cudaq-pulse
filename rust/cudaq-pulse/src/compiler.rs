@@ -441,7 +441,7 @@ pub fn load(
         Some("alap_rcp") => Schedule::AlapRcp,
         Some(_) => return Err(Error::InvalidLoadInput("unknown schedule policy")),
     };
-    let lines = target.native_control().line_availability(carriers);
+    let lines = target.line_availability(carriers);
     let read = ReadOptions {
         entry: Some(options.entry),
         definitions: Some(target.calibration_definitions()),

@@ -232,6 +232,26 @@ impl Target {
         &self.document["control_system"]
     }
 
+    pub(crate) fn line_availability(&self, carriers: &[i64]) -> Vec<(bool, bool)> {
+        let owners = self.export_control_system()["line_owners"]
+            .as_array()
+            .expect("validated line owners");
+        if owners.is_empty() {
+            return Vec::new();
+        }
+        carriers
+            .iter()
+            .map(|&carrier| {
+                let has_line = |role| {
+                    owners.iter().any(|row| {
+                        row["qudit"].as_i64() == Some(carrier) && row["role"].as_str() == Some(role)
+                    })
+                };
+                (has_line("drive"), has_line("readout"))
+            })
+            .collect()
+    }
+
     fn single_controller_drive_lines(&self) -> Option<&[Value]> {
         let [controller] = self.export_control_system()["controllers"]
             .as_array()?

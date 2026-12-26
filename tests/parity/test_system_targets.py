@@ -12,8 +12,9 @@ from pathlib import Path
 import cudaq_pulse as pulse
 import pytest
 from cudaq_pulse._target import FORMAT, canonical_bytes, export
-from cudaq_pulse.controller import DriveLine
+from cudaq_pulse.controller import DriveLine, ReadoutLine
 
+from .make_line_delay_golden import fixture as line_delay_fixture
 from .make_system_goldens import SHIPPED
 
 TARGETS = Path(__file__).with_name("targets")
@@ -76,11 +77,35 @@ def test_target_control_fields_are_compile_values():
     assert grid["sample_rate"] == [1, round(system.clock_ghz)]
 
 
-def test_target_refuses_line_delays():
+def test_target_preserves_line_delays_and_fine_readout_delay():
     system = pulse.quantum_system("transmon_lattice:2")
-    delayed = pulse.Controller(drive_lines=[DriveLine(0, delay_ns=1.0)])
-    with pytest.raises(pulse.UnsupportedError, match="line delays"):
-        export(system, delayed)
+    controller = pulse.Controller(
+        clock_ghz=1.0,
+        cycles_per_timestep=4,
+        max_fine_delay_ns=1.0,
+        fine_delay_step_ns=0.25,
+        drive_lines=[DriveLine(0, delay_ns=4.0), DriveLine(1)],
+        readout_lines=[ReadoutLine(0, delay_ns=4.75), ReadoutLine(1)],
+    )
+    control = pulse.ControlSystem(controllers=[controller], reference_clock_ghz=1.0)
+
+    target = export(system, control)["control_system"]
+    coarse = round(4 * system.clock_ghz)
+    assert target["native"]["lines"] == [
+        (False, 0, 0, coarse, 0.0),
+        (True, 0, 0, coarse, 0.75),
+    ]
+    assert [(row["role"], row["qudit"]) for row in target["line_owners"]] == [
+        ("drive", 0),
+        ("drive", 1),
+        ("readout", 0),
+        ("readout", 1),
+    ]
+
+
+def test_line_delay_schedule_fixture_matches_python():
+    saved = TARGETS.parent / "line_delays.json"
+    assert saved.read_bytes() == canonical_bytes(line_delay_fixture()) + b"\n"
 
 
 def test_canonical_numeric_spelling():

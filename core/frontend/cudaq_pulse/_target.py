@@ -22,6 +22,7 @@ from .compiler import (
     _control_link_facts,
     _control_program_limit_facts,
     _dispatch_tables,
+    _line_delays,
 )
 from .controller import _samples_per_own_cycle
 from .kernel._coupling import line_grid as _coupling_grid
@@ -345,8 +346,6 @@ def export(
     selected = quantum_system.control_system if control_system is None else control_system
     options = CompileOptions.make(control_system=selected)
     machine = options.machine
-    if machine._line_delays:
-        raise UnsupportedError("cudaq-pulse.target/1 cannot describe drive or readout line delays")
 
     clock = float(quantum_system.clock_ghz)
     builder = PackedIRBuilder(clock_ghz=clock)
@@ -372,8 +371,11 @@ def export(
         latency = clocks.readout_latency_cycles
     frequencies = _frequency_data(quantum_system)
     links = _link_data(machine, control)
+    shifts, fine_delays = (
+        _line_delays(machine, quantum_system, clocks) if machine._line_delays else ({}, None)
+    )
     native_control = {
-        "lines": _control_line_facts(machine, {}, None),
+        "lines": _control_line_facts(machine, shifts, fine_delays),
         "controllers": _control_controller_facts(machine, clocks, clock),
         "program_limits": _control_program_limit_facts(machine),
         "links": _control_link_facts(machine, [link["id"] for link in links], clock),

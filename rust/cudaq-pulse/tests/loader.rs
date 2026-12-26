@@ -93,6 +93,38 @@ fn unscheduled_load_uses_the_requested_policy_and_named_length() {
 }
 
 #[test]
+fn delayed_target_load_matches_python_under_single_and_mixed_clocks() {
+    use serde::Deserialize;
+    use std::collections::BTreeMap;
+
+    #[derive(Deserialize)]
+    struct Case {
+        target: serde_json::Value,
+        schedules: BTreeMap<String, Vec<(String, i64, i64, i64)>>,
+    }
+
+    let cases: BTreeMap<String, Case> =
+        serde_json::from_str(include_str!("../../../tests/parity/line_delays.json")).unwrap();
+    for Case { target, schedules } in cases.into_values() {
+        let target = Target::from_json(target.to_string()).unwrap();
+        for (policy, rows) in schedules {
+            let values = [("width", LoadValue::Integer(16))];
+            let options = LoadOptions {
+                schedule: Some(&policy),
+                values: &values,
+                ..LoadOptions::new("shot", target.clock_ghz(), 2)
+            };
+            let program = load(WIDTH, &target, &[0, 1], &options).unwrap();
+            let expected = rows
+                .iter()
+                .map(|(kind, qudit, start, duration)| (kind.as_str(), *qudit, *start, *duration))
+                .collect::<Vec<_>>();
+            assert_events(&program, &expected);
+        }
+    }
+}
+
+#[test]
 fn loaded_numeric_arguments_keep_signature_order_after_length_folding() {
     let target = Target::from_json(TARGET).unwrap();
     let values = [
