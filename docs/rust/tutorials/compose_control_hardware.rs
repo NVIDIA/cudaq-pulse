@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use cudaq_pulse::{
     CompileOptions, Gate, Kernel, NS, Target, compile,
-    electronics::{Line, Rack, Reference, Stage, System, Wire},
+    electronics::{DigitalLink, Line, Rack, Reference, Stage, System, Wire},
 };
 use cudaq_pulse_examples::{
     ExampleResult,
@@ -53,15 +53,7 @@ fn rack(ancilla: i64, data: i64, check_identity: bool) -> Rack {
     // [/docs:instruments]
 
     // [docs:wire_rack]
-    let drive_stages = || {
-        vec![
-            Stage::Attenuator(20.0),
-            Stage::Cable {
-                delay_ns: 20.0,
-                loss_db: 3.0,
-            },
-        ]
-    };
+    let drive_stages = || vec![Stage::attenuator(20.0), Stage::cable(20.0, 3.0)];
     Rack {
         sequencers: vec![
             first.sequencer.clone(),
@@ -70,17 +62,15 @@ fn rack(ancilla: i64, data: i64, check_identity: bool) -> Rack {
         ],
         wires: vec![
             Wire {
-                source: read.clone(),
-                from_discriminator: false,
-                target: first.sequencer.clone(),
-                link_ns: 100.0,
+                source: read.clone().into(),
+                target: first.sequencer.clone().into(),
+                via: Some(Rc::new(DigitalLink { latency_ns: 100.0 })),
                 measured_ns: Some(330.0),
             },
             Wire {
-                source: read.clone(),
-                from_discriminator: false,
-                target: second.sequencer.clone(),
-                link_ns: 100.0,
+                source: read.clone().into(),
+                target: second.sequencer.clone().into(),
+                via: Some(Rc::new(DigitalLink { latency_ns: 100.0 })),
                 measured_ns: None,
             },
         ],
@@ -98,21 +88,12 @@ fn rack(ancilla: i64, data: i64, check_identity: bool) -> Rack {
             Line::Probe {
                 output: probe,
                 element: ancilla,
-                stages: vec![Stage::Cable {
-                    delay_ns: 12.0,
-                    loss_db: 0.0,
-                }],
+                stages: vec![Stage::cable(12.0, 0.0)],
             },
             Line::Return {
                 input: read,
                 element: ancilla,
-                stages: vec![
-                    Stage::Cable {
-                        delay_ns: 16.0,
-                        loss_db: 0.0,
-                    },
-                    Stage::Amplifier(40.0),
-                ],
+                stages: vec![Stage::cable(16.0, 0.0), Stage::amplifier(40.0)],
             },
         ],
     }

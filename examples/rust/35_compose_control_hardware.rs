@@ -7,7 +7,9 @@ use std::{fmt::Write, rc::Rc};
 
 use cudaq_pulse::{
     CompileOptions, Kernel, NS, Target, compile,
-    electronics::{Dac, Line, Memory, Output, Rack, Reference, Sequencer, Stage, Tones, Wire},
+    electronics::{
+        Dac, DigitalLink, Line, Memory, Output, Rack, Reference, Sequencer, Stage, Tones, Wire,
+    },
 };
 use cudaq_pulse_examples::{
     ExampleResult,
@@ -67,52 +69,31 @@ fn build_rack() -> Rack {
         Line::Drive {
             element: 0,
             output: awg[0].clone(),
-            stages: vec![
-                Stage::Attenuator(20.0),
-                Stage::Cable {
-                    delay_ns: 20.0,
-                    loss_db: 3.0,
-                },
-            ],
+            stages: vec![Stage::attenuator(20.0), Stage::cable(20.0, 3.0)],
         },
         Line::Drive {
             element: 1,
             output: outputs[0].clone(),
-            stages: vec![Stage::Cable {
-                delay_ns: 10.0,
-                loss_db: 1.0,
-            }],
+            stages: vec![Stage::cable(10.0, 1.0)],
         },
         Line::Drive {
             element: 2,
             output: outputs[1].clone(),
-            stages: vec![Stage::Cable {
-                delay_ns: 10.0,
-                loss_db: 1.0,
-            }],
+            stages: vec![Stage::cable(10.0, 1.0)],
         },
     ];
     for element in 0..3 {
         lines.push(Line::Probe {
             element,
             output: probe.clone(),
-            stages: vec![Stage::Cable {
-                delay_ns: 12.0,
-                loss_db: 0.0,
-            }],
+            stages: vec![Stage::cable(12.0, 0.0)],
         });
     }
     for element in 0..3 {
         lines.push(Line::Return {
             element,
             input: read.clone(),
-            stages: vec![
-                Stage::Cable {
-                    delay_ns: 16.0,
-                    loss_db: 0.0,
-                },
-                Stage::Amplifier(40.0),
-            ],
+            stages: vec![Stage::cable(16.0, 0.0), Stage::amplifier(40.0)],
         });
     }
     Rack {
@@ -124,17 +105,15 @@ fn build_rack() -> Rack {
         lines,
         wires: vec![
             Wire {
-                source: read.clone(),
-                from_discriminator: false,
-                target: awg[0].sequencer.clone(),
-                link_ns: 100.0,
+                source: read.clone().into(),
+                target: awg[0].sequencer.clone().into(),
+                via: Some(Rc::new(DigitalLink { latency_ns: 100.0 })),
                 measured_ns: Some(330.0),
             },
             Wire {
-                source: read,
-                from_discriminator: true,
-                target: tile,
-                link_ns: 30.0,
+                source: read.discriminator.clone().into(),
+                target: tile.into(),
+                via: Some(Rc::new(DigitalLink { latency_ns: 30.0 })),
                 measured_ns: None,
             },
         ],

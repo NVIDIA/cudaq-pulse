@@ -4,8 +4,8 @@
 use std::rc::Rc;
 
 use cudaq_pulse::electronics::{
-    Adc, Dac, Discriminator, FineDelay, Input, Line, MeasurementPoint, Memory, Output, Rack,
-    Reference, Sequencer, Stage, System, Tones, Wire,
+    Adc, Dac, DigitalLink, Discriminator, FineDelay, Input, Line, MeasurementPoint, Memory, Output,
+    Rack, Reference, Sequencer, Stage, System, Tones, Wire,
 };
 use serde_json::Value;
 
@@ -61,10 +61,9 @@ fn rack() -> Rack {
         tones: probe.tones.clone(),
     });
     let wire = Wire {
-        source: read.clone(),
-        from_discriminator: false,
-        target: drive.sequencer.clone(),
-        link_ns: 10.0,
+        source: read.clone().into(),
+        target: drive.sequencer.clone().into(),
+        via: Some(Rc::new(DigitalLink { latency_ns: 10.0 })),
         measured_ns: None,
     };
     Rack {
@@ -78,18 +77,12 @@ fn rack() -> Rack {
             Line::Probe {
                 output: probe,
                 element: 0,
-                stages: vec![Stage::Cable {
-                    delay_ns: 8.0,
-                    loss_db: 0.0,
-                }],
+                stages: vec![Stage::cable(8.0, 0.0)],
             },
             Line::Return {
                 input: read,
                 element: 0,
-                stages: vec![Stage::Cable {
-                    delay_ns: 16.0,
-                    loss_db: 0.0,
-                }],
+                stages: vec![Stage::cable(16.0, 0.0)],
             },
         ],
         wires: vec![wire],
@@ -183,4 +176,75 @@ fn a_fractional_sample_clock_uses_whole_cycles_and_whole_samples() {
     assert_eq!(control["controllers"][0]["cycles_per_timestep"], 5);
     assert_eq!(control["controllers"][0]["min_pulse_cycles"], 10);
     assert!(system.explain().contains("13 samples of dac at 12/5 samples per cycle, rounded up to whole 5-cycle timesteps (24 samples)"));
+}
+
+#[test]
+fn analog_ports_and_digital_wire_ends_keep_their_distinct_roles() {
+    use cudaq_pulse::electronics::{Amplifier, Cable, QuantumElement};
+
+    let mut rack = rack();
+    let element = QuantumElement::new(0).unwrap();
+    let readout = element.readout();
+    let probe = readout.probe().unwrap();
+    assert_eq!(
+        MeasurementPoint::try_from(&probe).unwrap(),
+        MeasurementPoint::Probe(0)
+    );
+    assert_eq!(
+        MeasurementPoint::try_from(&readout).unwrap(),
+        MeasurementPoint::Readout(0)
+    );
+    assert!(element.drive().probe().is_err());
+    let drive = rack.lines[0].output().unwrap().clone();
+    let read = rack.lines[2].input().unwrap().clone();
+    assert!(Line::connect(element.drive(), vec![], read.clone()).is_err());
+    let bank = &drive.tones;
+    assert_eq!(bank.tone(0).unwrap(), bank.tone(0).unwrap());
+    assert_ne!(
+        bank.tone(0).unwrap(),
+        Rc::new(Tones {
+            name: "another".into(),
+            count: 4
+        })
+        .tone(0)
+        .unwrap()
+    );
+    assert!(bank.tone(4).is_err());
+    let stages = vec![
+        Cable {
+            delay_ns: 0.1,
+            loss_db: 3.0,
+            band_hz: Some([0.0, 10e9]),
+        }
+        .into(),
+        Stage::cable(0.2, 4.0),
+        Amplifier {
+            gain_db: 7.0,
+            delay_ns: 0.3,
+            band_hz: None,
+        }
+        .into(),
+    ];
+    let forward = Line::connect(drive.clone(), stages.clone(), element.drive()).unwrap();
+    let reverse = Line::connect(
+        drive.clone(),
+        stages.into_iter().rev().collect(),
+        element.drive(),
+    )
+    .unwrap();
+    assert_eq!(forward.delay_ns(), 0.6);
+    assert_eq!(forward.delay_ns(), reverse.delay_ns());
+    assert_eq!(forward.gain_db(), 0.0);
+    rack.wires[0].source = read.discriminator.clone().into();
+    rack.wires[0].target = drive.into();
+    let system = rack.derive().unwrap();
+    assert!(
+        system
+            .graph()
+            .contains("read.discriminator -> drive via link 10 ns")
+    );
+    assert_eq!(
+        system.control_system().as_dict()["controllers"][1]["peer_latency_cycles"]["0"],
+        5
+    );
 }

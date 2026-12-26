@@ -14,7 +14,14 @@ use serde_json::{Value, json};
 
 use crate::system::controller_ratio;
 
+mod analog;
+mod digital;
 mod measurements;
+mod ports;
+
+pub use analog::{Amplifier, Attenuator, Cable, Stage};
+pub use digital::{DigitalLink, Wire, WireSource, WireTarget};
+pub use ports::{LineEnd, Port, QuantumElement};
 
 use measurements::Readouts;
 
@@ -120,38 +127,6 @@ pub struct Input {
     pub tones: Rc<Tones>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum Stage {
-    Cable { delay_ns: f64, loss_db: f64 },
-    Attenuator(f64),
-    Amplifier(f64),
-}
-
-impl Stage {
-    fn delay(self) -> f64 {
-        match self {
-            Self::Cable { delay_ns, .. } => delay_ns,
-            Self::Attenuator(_) | Self::Amplifier(_) => 0.0,
-        }
-    }
-
-    fn gain(self) -> f64 {
-        match self {
-            Self::Cable { loss_db, .. } | Self::Attenuator(loss_db) => -loss_db,
-            Self::Amplifier(gain_db) => gain_db,
-        }
-    }
-
-    fn description(self) -> String {
-        let kind = match self {
-            Self::Cable { .. } => "Cable",
-            Self::Attenuator(_) => "Attenuator",
-            Self::Amplifier(_) => "Amplifier",
-        };
-        format!("{kind} {}", numeric(self.delay()))
-    }
-}
-
 #[derive(Clone, Debug)]
 pub enum Line {
     Drive {
@@ -172,7 +147,7 @@ pub enum Line {
 }
 
 impl Line {
-    fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> &'static str {
         match self {
             Self::Drive { .. } => "drive",
             Self::Probe { .. } => "probe",
@@ -180,7 +155,7 @@ impl Line {
         }
     }
 
-    fn element(&self) -> i64 {
+    pub fn element(&self) -> i64 {
         match self {
             Self::Drive { element, .. }
             | Self::Probe { element, .. }
@@ -188,21 +163,21 @@ impl Line {
         }
     }
 
-    fn output(&self) -> Option<&Rc<Output>> {
+    pub fn output(&self) -> Option<&Rc<Output>> {
         match self {
             Self::Drive { output, .. } | Self::Probe { output, .. } => Some(output),
             Self::Return { .. } => None,
         }
     }
 
-    fn input(&self) -> Option<&Rc<Input>> {
+    pub fn input(&self) -> Option<&Rc<Input>> {
         match self {
             Self::Return { input, .. } => Some(input),
             _ => None,
         }
     }
 
-    fn stages(&self) -> &[Stage] {
+    pub fn stages(&self) -> &[Stage] {
         match self {
             Self::Drive { stages, .. }
             | Self::Probe { stages, .. }
@@ -210,8 +185,12 @@ impl Line {
         }
     }
 
-    fn delay(&self) -> f64 {
-        self.stages().iter().copied().map(Stage::delay).sum()
+    pub fn delay_ns(&self) -> f64 {
+        analog::sum_stages(self.stages().iter().copied().map(Stage::delay_ns))
+    }
+
+    pub fn gain_db(&self) -> f64 {
+        analog::sum_stages(self.stages().iter().copied().map(Stage::gain_db))
     }
 
     fn description(&self) -> String {
@@ -222,35 +201,11 @@ impl Line {
             Self::Return { input, .. } => format!("element {element} readout -> {}", input.name),
         };
         // A lossless line reports positive zero even when its cable carries zero loss.
-        let gain = self.stages().iter().copied().map(Stage::gain).sum::<f64>() + 0.0;
+        let gain = self.gain_db() + 0.0;
         format!(
             "{ends} via {}: {}, {gain:+} dB",
             stages_text(self.stages(), ", "),
-            ns(self.delay())
-        )
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Wire {
-    pub source: Rc<Input>,
-    pub from_discriminator: bool,
-    pub target: Rc<Sequencer>,
-    pub link_ns: f64,
-    pub measured_ns: Option<f64>,
-}
-
-impl Wire {
-    fn description(&self) -> String {
-        let name = if self.from_discriminator {
-            &self.source.discriminator.name
-        } else {
-            &self.source.name
-        };
-        format!(
-            "{name} -> {} via link {}",
-            self.target.name,
-            ns(self.link_ns)
+            ns(self.delay_ns())
         )
     }
 }
@@ -748,16 +703,17 @@ fn feedback(
     };
     let mut peers = BTreeMap::<usize, u64>::new();
     let mut descriptions = Vec::new();
-    for (index, wire) in wires.iter().enumerate().filter(|(_, wire)| {
-        wiring
-            .inputs
-            .iter()
-            .any(|input| Rc::ptr_eq(input, &wire.source))
-    }) {
+    for (index, wire) in wires.iter().enumerate() {
+        let Some(reader) = wire.reader(controllers.iter().flat_map(|other| &other.inputs)) else {
+            continue;
+        };
+        if !Rc::ptr_eq(&reader.sequencer, seq) {
+            continue;
+        }
         let measured = readouts.measurements.get(&MeasurementPoint::Wire(index));
-        let (time, text) = readouts.local(&wire.source, measured.is_some());
-        let derived = time + wire.link_ns;
-        let why = format!("{text} + link {}", numeric(wire.link_ns));
+        let (time, text) = readouts.local(reader, measured.is_some());
+        let derived = time + wire.latency_ns();
+        let why = format!("{text} + link {}", numeric(wire.latency_ns()));
         let (used, description) = if let Some(&measured) = measured {
             if measured < derived - slack(derived) {
                 return Err(format!(
@@ -781,7 +737,7 @@ fn feedback(
             )
         };
         let line = format!("  wire {}: {description}", wire.description());
-        if Rc::ptr_eq(&wire.target, seq) {
+        if Rc::ptr_eq(wire.sequencer(), seq) {
             if used > latency {
                 latency = used;
                 source = format!("wire {}, {description}", wire.description());
@@ -791,7 +747,7 @@ fn feedback(
             ));
         } else if let Some(target) = controllers
             .iter()
-            .position(|own| Rc::ptr_eq(own.sequencer, &wire.target))
+            .position(|own| Rc::ptr_eq(own.sequencer, wire.sequencer()))
         {
             let total = cycles(used, seq.clock_ghz);
             peers
@@ -859,11 +815,9 @@ impl Rack {
                 )
                 .into());
             }
-            if !line.delay().is_finite()
-                || line
-                    .stages()
-                    .iter()
-                    .any(|stage| !finite_nonnegative(stage.delay()) || !stage.gain().is_finite())
+            if !line.delay_ns().is_finite()
+                || !line.gain_db().is_finite()
+                || line.stages().iter().any(|stage| !stage.valid())
             {
                 return Err(format!("invalid stage on {}", line.description()).into());
             }
@@ -920,9 +874,9 @@ impl Rack {
             }
         }
         for wire in &self.wires {
-            if !attached(&wire.target)
-                || !inputs.iter().any(|input| Rc::ptr_eq(input, &wire.source))
-                || !finite_nonnegative(wire.link_ns)
+            if !attached(wire.sequencer())
+                || wire.reader(inputs.iter()).is_none()
+                || !finite_nonnegative(wire.latency_ns())
             {
                 return Err(
                     format!("invalid or unwired digital link {}", wire.description()).into(),
@@ -1171,7 +1125,7 @@ impl Rack {
             let plural = if elements.len() > 1 { "s" } else { "" };
             let what = format!("{kind} line of element{plural} {elements_text}");
             let suffix = split_delay(&what, output, delay, step_ns, fine_delay)?;
-            let original = group[0].delay();
+            let original = group[0].delay_ns();
             let stages = if own_delay != original {
                 format!("measured (its stages derive {})", ns(original))
             } else {

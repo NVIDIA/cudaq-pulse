@@ -16,7 +16,7 @@ struct ReadoutPath<'a> {
 impl<'a> ReadoutPath<'a> {
     fn new(probe: &'a Line, returned: &'a Line, measured: &Measurements) -> Result<Self> {
         let element = probe.element();
-        let estimate = probe.delay();
+        let estimate = probe.delay_ns();
         let (probe_ns, forward) = match measured.get(&MeasurementPoint::Probe(element)) {
             Some(&latency) => {
                 if latency < estimate - slack(estimate) {
@@ -37,7 +37,7 @@ impl<'a> ReadoutPath<'a> {
             }
             None => (estimate, format!("probe {} derived", ns(estimate))),
         };
-        let estimate = returned.delay();
+        let estimate = returned.delay_ns();
         let (back_ns, back) = match measured.get(&MeasurementPoint::Readout(element)) {
             Some(&trip) => {
                 let lower = probe_ns + estimate;
@@ -73,8 +73,8 @@ impl<'a> ReadoutPath<'a> {
 
     fn feedback(&self, derived: bool) -> (f64, String) {
         let (mut trip, mut text) = if derived {
-            let probe = self.probe.delay();
-            let returned = self.returned.delay();
+            let probe = self.probe.delay_ns();
+            let returned = self.returned.delay_ns();
             (
                 probe + returned,
                 format!(
@@ -163,7 +163,7 @@ impl<'a> Readouts<'a> {
     pub(super) fn propagation(&self, line: &Line) -> f64 {
         match line {
             Line::Probe { element, .. } => self.paths[element].probe_ns,
-            _ => line.delay(),
+            _ => line.delay_ns(),
         }
     }
 
