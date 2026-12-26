@@ -14,6 +14,17 @@ fn words(record: impl FnOnce(&mut KernelBuilder<'_>) -> BuildResult<()>) -> Buil
     Ok(builder.words()?.to_vec())
 }
 
+fn python_words(case: &str) -> Vec<i64> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    oracle[case]["packed_words"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_i64().unwrap())
+        .collect()
+}
+
 #[pulse::kernel]
 fn first_pulse(k: &mut KernelBuilder<'_>, first: bool) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
@@ -153,16 +164,8 @@ fn selected_amplitude(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
 
 #[test]
 fn expression_choices_match_python() -> BuildResult<()> {
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
-    let expected = oracle["selected_amplitude"]["packed_words"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|word| word.as_i64().unwrap())
-        .collect::<Vec<_>>();
     let observed = words(selected_amplitude)?;
-    assert_eq!(observed, expected);
+    assert_eq!(observed, python_words("selected_amplitude"));
     packed_opcodes::report("selected_amplitude", &observed);
     Ok(())
 }
@@ -212,17 +215,9 @@ fn literal_match_uses_first_arm_and_matches_python() -> BuildResult<()> {
             k.drive(&mut drive, pulse)
         })
     })?;
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
-    let python = oracle["match_chosen"]["packed_words"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|word| word.as_i64().unwrap())
-        .collect::<Vec<_>>();
     let observed = words(chosen_match)?;
     assert_eq!(observed, expected);
-    assert_eq!(observed, python);
+    assert_eq!(observed, python_words("match_chosen"));
     packed_opcodes::report("match_chosen", &observed);
     Ok(())
 }
@@ -299,8 +294,6 @@ fn host_collections(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
 
 #[test]
 fn host_iterators_and_collections_match_python() -> BuildResult<()> {
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
     for (case, observed) in [
         (
             "host_iteration_complete",
@@ -309,13 +302,7 @@ fn host_iterators_and_collections_match_python() -> BuildResult<()> {
         ("host_iteration_break", words(|k| host_iterators(k, true))?),
         ("host_comprehension", words(host_collections)?),
     ] {
-        let expected = oracle[case]["packed_words"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|word| word.as_i64().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(observed, expected, "{case}");
+        assert_eq!(observed, python_words(case), "{case}");
         packed_opcodes::report(case, &observed);
     }
     Ok(())
@@ -392,16 +379,8 @@ fn nested_sync(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
 
 #[test]
 fn nested_lines_sync_in_python_order() -> BuildResult<()> {
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
-    let expected = oracle["nested_sync"]["packed_words"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|word| word.as_i64().unwrap())
-        .collect::<Vec<_>>();
     let observed = words(nested_sync)?;
-    assert_eq!(observed, expected);
+    assert_eq!(observed, python_words("nested_sync"));
     packed_opcodes::report("nested_sync", &observed);
     Ok(())
 }
@@ -418,16 +397,8 @@ fn runtime_lengths(k: &mut KernelBuilder<'_>, length: pulse::Param<f64>) -> Buil
 
 #[test]
 fn dynamic_wait_and_waveform_lengths_match_python() -> BuildResult<()> {
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
-    let expected = oracle["runtime_lengths"]["packed_words"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|word| word.as_i64().unwrap())
-        .collect::<Vec<_>>();
     let observed = words(|k| runtime_lengths(k, pulse::Param::<f64>::new(0, "length")))?;
-    assert_eq!(observed, expected);
+    assert_eq!(observed, python_words("runtime_lengths"));
     packed_opcodes::report("runtime_lengths", &observed);
     Ok(())
 }
@@ -478,19 +449,11 @@ fn line_containers(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
 
 #[test]
 fn branch_local_and_contained_lines_match_python() -> BuildResult<()> {
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
     for (case, observed) in [
         ("arm_local_lines", words(arm_local_lines)?),
         ("line_containers", words(line_containers)?),
     ] {
-        let expected = oracle[case]["packed_words"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|word| word.as_i64().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(observed, expected, "{case}");
+        assert_eq!(observed, python_words(case), "{case}");
         packed_opcodes::report(case, &observed);
     }
     Ok(())
@@ -511,17 +474,99 @@ fn time_arithmetic(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
 
 #[test]
 fn arithmetic_on_rust_times_matches_python_cycles() -> BuildResult<()> {
-    let oracle: serde_json::Value =
-        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
-    let expected = oracle["time_arithmetic"]["packed_words"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|word| word.as_i64().unwrap())
-        .collect::<Vec<_>>();
     let observed = words(time_arithmetic)?;
-    assert_eq!(observed, expected);
+    assert_eq!(observed, python_words("time_arithmetic"));
     packed_opcodes::report("time_arithmetic", &observed);
+    Ok(())
+}
+
+#[pulse::kernel]
+fn shaped_waveforms(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let a = k.gaussian_square(20, 0.2, 2.0, 12)?;
+    let b = k.tanh_ramp(20, 0.1, 3.0)?;
+    let product = k.wf_mul(a, b)?;
+    let derivative = k.derivative(product)?;
+    let difference = k.wf_sub(derivative, a)?;
+    let pulse = k.wf_scale_complex(difference, 0.5, 0.125)?;
+    k.drive(&mut drive, pulse)
+}
+
+#[pulse::kernel]
+fn expectation_paths(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q0 = k.qudit(0)?;
+    let q1 = k.qudit(1)?;
+    let mut drive = k.drive_line(&q0)?;
+    let mut readout = k.readout_line(&q0)?;
+    let pulse = k.square(12, 0.2)?;
+    k.drive(&mut drive, pulse)?;
+    k.expectation(&[q0], "photon_number")?;
+    k.expectation(&[q0, q1], "photon_number")?;
+    k.wait(&mut readout, 2)
+}
+
+#[pulse::kernel]
+fn probe_block(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut line = k.readout_line(&qudit)?;
+    k.block(pulse::BlockPolicy::Asap, "scheduled_probe", None, |k| {
+        let envelope = k.square(80, 0.05)?;
+        let probe = k.probe(&mut line, envelope)?;
+        let weights = k.square(48, 1.0)?;
+        k.acquire(probe, weights, 12, &[[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]])?;
+        Ok(())
+    })
+}
+
+#[pulse::kernel]
+fn classical_feedback(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    use pulse::{ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalType, Comparison};
+
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let mut readout = k.readout_line(&qudit)?;
+    let probe = k.square(40, 0.05)?;
+    let measurement = k.readout(&mut readout, probe)?;
+    let mut score = ClassicalFunction::new("score__1", 100.0);
+    score.minimum_ns = 60.0;
+    score.nominal_ns = 80.0;
+    score.args = vec![ClassicalType::Bits(1), ClassicalType::F64];
+    score.results = vec![ClassicalType::F64];
+    let mut call = k.submit_classical(
+        &score,
+        &[
+            ClassicalArgument::Measurements(&[measurement]),
+            ClassicalArgument::Numbers(&[0.5.into()]),
+        ],
+    )?;
+    let reply = k.wait_classical(&mut call, None)?;
+    let [ClassicalAnswer::Number(answer)] = reply.answers.as_slice() else {
+        panic!("score returns one number");
+    };
+    if k.compare_classical(
+        Comparison::Greater,
+        answer.clone(),
+        0.25,
+        pulse::NumericType::F64,
+    )? {
+        let correction = k.square(20, 0.2)?;
+        k.drive(&mut drive, correction)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn waveform_expectation_acquisition_and_classical_examples_match_python() -> BuildResult<()> {
+    for (case, observed) in [
+        ("waveform_shapes", words(shaped_waveforms)?),
+        ("expectation_paths", words(expectation_paths)?),
+        ("probe_block", words(probe_block)?),
+        ("classical_answer", words(classical_feedback)?),
+    ] {
+        assert_eq!(observed, python_words(case), "{case}");
+        packed_opcodes::report(case, &observed);
+    }
     Ok(())
 }
 
