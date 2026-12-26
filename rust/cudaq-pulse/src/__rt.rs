@@ -56,6 +56,44 @@ pub fn if_<'a>(
     condition.branch(builder, arm)
 }
 
+/// A host or chosen match subject accepted by a literal-pattern match statement.
+pub trait MatchSubject<T> {
+    /// Run the first matching arm, or record the match over reachable outcomes.
+    fn match_<'a>(
+        &self,
+        builder: &mut KernelBuilder<'a>,
+        patterns: &[&[T]],
+        arm: impl FnMut(&mut KernelBuilder<'a>, usize) -> BuildResult<()>,
+    ) -> BuildResult<()>;
+}
+
+impl<T: PartialEq> MatchSubject<T> for T {
+    fn match_<'a>(
+        &self,
+        builder: &mut KernelBuilder<'a>,
+        patterns: &[&[T]],
+        mut arm: impl FnMut(&mut KernelBuilder<'a>, usize) -> BuildResult<()>,
+    ) -> BuildResult<()> {
+        let index = patterns
+            .iter()
+            .position(|pattern| pattern.contains(self))
+            .unwrap_or(patterns.len());
+        arm(builder, index)
+    }
+}
+
+impl<T: PartialEq> MatchSubject<T> for Chosen<T> {
+    #[track_caller]
+    fn match_<'a>(
+        &self,
+        builder: &mut KernelBuilder<'a>,
+        patterns: &[&[T]],
+        arm: impl FnMut(&mut KernelBuilder<'a>, usize) -> BuildResult<()>,
+    ) -> BuildResult<()> {
+        builder.match_(self, patterns, arm)
+    }
+}
+
 /// A condition that can select a value from two branch outputs.
 #[diagnostic::on_unimplemented(
     message = "a pulse value branch needs a bool, measurement, or classical answer bit"

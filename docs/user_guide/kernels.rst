@@ -873,6 +873,11 @@ while the kernel traces:
    Convert the resulting ``Chosen<bool>`` to ``Cond`` for
    ``if_short_circuit``.
 
+   Use ``KernelBuilder::match_`` to select the first matching pattern from
+   slices of literal alternatives. Inside ``#[pulse::kernel]``, use a
+   ``match`` statement with literal patterns, ``|`` alternatives, and a
+   final ``_`` arm.
+
 This compiles to the ifs ``if not s0 and s1:`` gives. A result is not
 tested where the test comes out the same whichever way it went, given the
 results tested before it: ``if lo + hi >= 2:`` is ``if s1:``. No arithmetic runs with the

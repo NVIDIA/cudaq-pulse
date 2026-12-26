@@ -120,8 +120,9 @@ test = "rust/cudaq-pulse/tests/builder.rs::chosen_numbers_match_python_packed_wo
 [constructs.match_patterns]
 python = "match with literal and | patterns"
 source = "kernels.rst:1019-1020"
-rust = "Rust match on build-time values; k.match_(chosen, [(1, ..), ..]) on chosen numbers; the macro maps match"
-status = "pending"
+rust = "Rust match on build-time values; k.match_(&chosen, &[&[1, 2], &[3]], arm) on chosen numbers; the macro maps literal match statements with a final wildcard"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::literal_match_uses_first_arm_and_matches_python"
 
 [constructs.early_loop_exit]
 python = "Leaving a loop on a result or an answer (if flag: break); loop_exit= modes; records padded with -1"

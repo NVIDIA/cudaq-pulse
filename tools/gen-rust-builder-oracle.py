@@ -139,6 +139,24 @@ def selected_amplitude(q):
 
 
 @pulse.kernel
+def match_chosen(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    probe = square(40, 0.05)
+    first = readout(r, probe)
+    second = readout(r, probe)
+    low = 1 if first else 0
+    high = 2 if second else 0
+    match low + high:
+        case 1 | 2:
+            drive(d, square(20, 0.25))
+        case 2 | 3:
+            wait(d, 20)
+        case _:
+            drive(d, square(20, 0.125))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -468,6 +486,7 @@ def timed_period(q0, q1):
         "classical_answer": oracle(classical_answer, [target.qudits[0]], target),
         "decoder_messages": oracle(decoder_messages, [target.qudits[0]], target),
         "selected_amplitude": oracle(selected_amplitude, [target.qudits[0]], target),
+        "match_chosen": oracle(match_chosen, [target.qudits[0]], target),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

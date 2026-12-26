@@ -7,7 +7,7 @@ use proc_macro::TokenStream;
 use proc_macro2::Span;
 use quote::quote;
 use syn::{
-    Error, Expr, ExprForLoop, FnArg, Ident, ItemFn, Pat, Stmt, Type, parse_macro_input,
+    Error, Expr, ExprForLoop, ExprMatch, FnArg, Ident, ItemFn, Pat, Stmt, Type, parse_macro_input,
     parse_quote_spanned,
     spanned::Spanned,
     visit_mut::{self, VisitMut},
@@ -15,6 +15,7 @@ use syn::{
 
 mod component;
 mod counted;
+mod patterns;
 
 /// Collect the named parts of a control-electronics instrument.
 #[proc_macro_derive(Component)]
@@ -27,6 +28,8 @@ pub fn component(input: TokenStream) -> TokenStream {
 }
 
 /// Lower branches on recorded conditions through the kernel builder.
+/// A match statement on a chosen value accepts literals and `|` alternatives
+/// followed by a wildcard arm.
 #[proc_macro_attribute]
 pub fn kernel(attribute: TokenStream, input: TokenStream) -> TokenStream {
     let mut function = parse_macro_input!(input as ItemFn);
@@ -144,6 +147,43 @@ impl Lower<'_> {
             }
         };
     }
+
+    fn match_statement(&mut self, expression: &mut ExprMatch) -> Option<Stmt> {
+        let patterns = patterns::literal_arms(&expression.arms)?;
+        self.visit_expr_mut(&mut expression.expr);
+        let enclosing_arm = self.recorded_arm;
+        self.recorded_arm = true;
+        for arm in &mut expression.arms {
+            self.visit_expr_mut(&mut arm.body);
+        }
+        self.recorded_arm = enclosing_arm;
+
+        let span = expression.match_token.span;
+        let builder = self.builder;
+        let subject = &expression.expr;
+        let value = Ident::new("__pulse_match_subject", Span::mixed_site());
+        let index = Ident::new("__pulse_match_arm", Span::mixed_site());
+        let arms = expression.arms.iter().enumerate().map(|(index, arm)| {
+            let body = &arm.body;
+            if index < patterns.len() {
+                quote! { #index => { #body; } }
+            } else {
+                quote! { _ => { #body; } }
+            }
+        });
+        Some(parse_quote_spanned! {span=>
+            {
+                let #value = &(#subject);
+                ::cudaq_pulse::__rt::MatchSubject::match_(
+                    #value, #builder, &[#(#patterns),*], |#builder, #index| {
+                        let _ = &#builder;
+                        match #index { #(#arms),* }
+                        ::core::result::Result::Ok(())
+                    }
+                )?;
+            }
+        })
+    }
 }
 
 fn has_let(expression: &Expr) -> bool {
@@ -158,6 +198,12 @@ fn has_let(expression: &Expr) -> bool {
 
 impl VisitMut for Lower<'_> {
     fn visit_stmt_mut(&mut self, statement: &mut Stmt) {
+        if let Stmt::Expr(Expr::Match(expression), _) = statement {
+            if let Some(lowered) = self.match_statement(expression) {
+                *statement = lowered;
+                return;
+            }
+        }
         if let Stmt::Expr(Expr::ForLoop(loop_), _) = statement {
             if let Some(lowered) = self.counted_loop(loop_) {
                 *statement = lowered;

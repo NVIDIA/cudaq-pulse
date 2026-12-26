@@ -160,6 +160,63 @@ impl<T> Chosen<T> {
     }
 }
 
+impl<'target> super::KernelBuilder<'target> {
+    /// Record a match on a chosen value. Each pattern lists its alternatives.
+    /// The first matching pattern wins, and `patterns.len()` selects the default arm.
+    #[track_caller]
+    pub fn match_<T: PartialEq>(
+        &mut self,
+        value: &Chosen<T>,
+        patterns: &[&[T]],
+        mut arm: impl FnMut(&mut Self, usize) -> BuildResult<()>,
+    ) -> BuildResult<()> {
+        let index = value.map(|value| {
+            patterns
+                .iter()
+                .position(|pattern| pattern.contains(value))
+                .unwrap_or(patterns.len())
+        });
+        let mut reachable = std::collections::BTreeSet::new();
+        index.collect_arms(&mut reachable);
+        let reachable = reachable.into_iter().collect::<Vec<_>>();
+        self.trace_match(&index, &reachable, &mut arm)
+    }
+
+    #[track_caller]
+    fn trace_match(
+        &mut self,
+        index: &Chosen<usize>,
+        remaining: &[usize],
+        arm: &mut impl FnMut(&mut Self, usize) -> BuildResult<()>,
+    ) -> BuildResult<()> {
+        let (&candidate, later) = remaining.split_first().expect("a choice has a value");
+        if later.is_empty() {
+            return arm(self, candidate);
+        };
+        self.if_short_circuit(&Cond::from(&index.eq(candidate)), |builder, matches| {
+            if matches {
+                arm(builder, candidate)
+            } else {
+                builder.trace_match(index, later, arm)
+            }
+        })
+    }
+}
+
+impl Chosen<usize> {
+    fn collect_arms(&self, indices: &mut std::collections::BTreeSet<usize>) {
+        match self.node.as_ref() {
+            Choice::Value(value) => {
+                indices.insert(*value);
+            }
+            Choice::Select { yes, no, .. } => {
+                yes.collect_arms(indices);
+                no.collect_arms(indices);
+            }
+        }
+    }
+}
+
 impl From<&Chosen<bool>> for Cond {
     fn from(chosen: &Chosen<bool>) -> Self {
         match chosen.node.as_ref() {

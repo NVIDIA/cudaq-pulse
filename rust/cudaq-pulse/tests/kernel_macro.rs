@@ -168,6 +168,91 @@ fn expression_choices_match_python() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn chosen_match(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let mut readout = k.readout_line(&qudit)?;
+    let probe = k.square(40, 0.05)?;
+    let first = k.readout(&mut readout, probe)?;
+    let second = k.readout(&mut readout, probe)?;
+    let low = if first { 1 } else { 0 };
+    let high = if second { 2 } else { 0 };
+    match (low + high)? {
+        1 | 2 => {
+            let pulse = k.square(20, 0.25)?;
+            k.drive(&mut drive, pulse)?;
+        }
+        2 | 3 => k.wait(&mut drive, 20)?,
+        _ => {
+            let pulse = k.square(20, 0.125)?;
+            k.drive(&mut drive, pulse)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn literal_match_uses_first_arm_and_matches_python() -> BuildResult<()> {
+    let expected = words(|k| {
+        let qudit = k.qudit(0)?;
+        let mut drive = k.drive_line(&qudit)?;
+        let mut readout = k.readout_line(&qudit)?;
+        let probe = k.square(40, 0.05)?;
+        let first = k.readout(&mut readout, probe)?;
+        let second = k.readout(&mut readout, probe)?;
+        k.if_(first, |_, _| Ok(()))?;
+        let low = Chosen::select(first, Chosen::value(1), Chosen::value(0))?;
+        k.if_(second, |_, _| Ok(()))?;
+        let high = Chosen::select(second, Chosen::value(2), Chosen::value(0))?;
+        k.match_(&(low + high)?, &[&[1, 2], &[2, 3]], |k, arm| {
+            if arm == 1 {
+                return k.wait(&mut drive, 20);
+            }
+            let pulse = k.square(20, if arm == 0 { 0.25 } else { 0.125 })?;
+            k.drive(&mut drive, pulse)
+        })
+    })?;
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    let python = oracle["match_chosen"]["packed_words"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_i64().unwrap())
+        .collect::<Vec<_>>();
+    let observed = words(chosen_match)?;
+    assert_eq!(observed, expected);
+    assert_eq!(observed, python);
+    packed_opcodes::report("match_chosen", &observed);
+    Ok(())
+}
+
+#[pulse::kernel]
+fn host_match(k: &mut KernelBuilder<'_>, mode: u8) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    match mode {
+        1 | 2 => k.wait(&mut drive, 20)?,
+        3 => k.wait(&mut drive, 40)?,
+        _ => k.wait(&mut drive, 60)?,
+    }
+    Ok(())
+}
+
+#[test]
+fn literal_host_match_traces_only_the_selected_arm() -> BuildResult<()> {
+    for (mode, duration) in [(0, 60), (1, 20), (2, 20), (3, 40)] {
+        let expected = words(|k| {
+            let qudit = k.qudit(0)?;
+            let mut drive = k.drive_line(&qudit)?;
+            k.wait(&mut drive, duration)
+        })?;
+        assert_eq!(words(|k| host_match(k, mode))?, expected);
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
