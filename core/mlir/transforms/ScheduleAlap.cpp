@@ -1642,9 +1642,14 @@ loopGroups(mlir::scf::ForOp loop, const llvm::SmallBitVector &carriesOutcome,
             bool unread = mlir::isa<classical::WaitOp>(op) &&
                           op->getParentOfType<mlir::scf::ForOp>() != loop &&
                           op->use_empty();
-            return unread || op->hasAttr("classical.blocking") ||
-                           op->hasAttr("classical.variable") ||
-                           op->hasAttr(classical::kInstanceAttr)
+            // Each is a discardable attribute: read from the op's own
+            // dictionary, most often empty, not by name among its
+            // properties first.
+            mlir::DictionaryAttr held = op->getRawDictionaryAttrs();
+            return unread || (!held.empty() &&
+                              (held.contains("classical.blocking") ||
+                               held.contains("classical.variable") ||
+                               held.contains(classical::kInstanceAttr)))
                        ? mlir::WalkResult::interrupt()
                        : mlir::WalkResult::advance();
           })
