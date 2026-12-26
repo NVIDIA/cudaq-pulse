@@ -594,7 +594,8 @@ def not_compared(value: _NotMeasurement, symbol: str, other: Any) -> Any:
 def _truth_logic(symbol: str, lhs: Any, rhs: Any) -> Any:
     """``lhs & rhs``, ``lhs | rhs`` or ``lhs ^ rhs`` of conditions, one at
     least kept in a value; None for anything else, such as a measurement
-    result itself, whose bits are its level's."""
+    result itself: ``^`` of two results is ``_result_pair``'s, and any
+    other use of one keeps the error ``bit_logic`` gives it."""
     if lhs.__class__ is IRValue or rhs.__class__ is IRValue:
         return None
     a, b = truth_value(lhs, ()), truth_value(rhs, ())

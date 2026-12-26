@@ -84,9 +84,6 @@ _CLASSICAL_DECLARE = 36
 _CLASSICAL_SUBMIT = 37
 _CLASSICAL_WAIT = 38
 _CLASSICAL_COMPARE = 39
-# pulse.is_set of a measurement: [result, measurement]. A condition on two
-# measurement results compares two of these (kernel/_classical.py).
-_IS_SET = 62
 _VARIABLE_WAIT = 40
 _SELECT = 41
 _MAX_CYCLES = 42
@@ -101,6 +98,9 @@ _WF_DERIVATIVE = 55
 # 59, a call of a definition of the quantum system by name:
 # kernel/_definition_calls.py.
 # 60 and 61, ceil and max of floats: kernel/_rounding.py.
+# pulse.is_set of a measurement: [result, measurement]. A condition on two
+# measurement results compares two of these (kernel/_classical.py).
+_IS_SET = 62
 _LATENCY_MODE = {"bounded": 0, "timeout": 1, "blocking": 2}
 # "and" and "or" take two i1 values only (compare_bits).
 _COMPARE = {"==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5, "and": 6, "or": 7}

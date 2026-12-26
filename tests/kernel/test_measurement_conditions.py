@@ -342,7 +342,6 @@ _REJECTED = [
         r"cannot trace \(measurement == (True|False)\): a measurement result is known only",
     ),
     ("    if s0 & s1:\n" + _FLAG, r"cannot trace \(measurement & measurement\)"),
-    ("    if s0 == s1:\n" + _FLAG, r"cannot trace \(measurement == measurement\)"),
     ("    x = s1 if s0 else 0.5\n", r"an if chooses only between two numbers"),
 ]
 
