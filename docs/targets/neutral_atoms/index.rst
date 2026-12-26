@@ -64,6 +64,21 @@ All of this use case: :doc:`../../tutorials/by_use_case/start`.
 
       Drive a register of atoms at their sites, line pulses up with sync, compare two schedules, see the Rydberg blockade of a pair
 
+Calibrate a device
+~~~~~~~~~~~~~~~~~~
+
+All of this use case: :doc:`../../tutorials/by_use_case/calibration`.
+
+.. grid:: 1 1 2 3
+   :gutter: 3
+
+   .. grid-item-card:: Coherence: T1, Ramsey and Echo
+      :link: ../../tutorials/coherence.html?target=neutral-atoms
+      :link-type: url
+      :link-alt: Coherence: T1, Ramsey and Echo
+
+      Measure Rydberg decay and Ramsey contrast and refocus the atom with an echo
+
 Run feedback and error correction
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

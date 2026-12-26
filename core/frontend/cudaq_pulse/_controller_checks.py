@@ -199,8 +199,26 @@ def _instructions(size: Any) -> Any:
     return size
 
 
+def _detector_index(value: Any, name: str) -> int:
+    index = _whole(value)
+    if isinstance(index, bool) or not isinstance(index, int):
+        raise InvalidTypeError(f"Controller.detectors {name} must be an int, got {value!r}")
+    if index < 0:
+        raise InvalidValueError(f"Controller.detectors {name} cannot be negative, got {value!r}")
+    return index
+
+
 def _detectors(value: Any) -> Any:
-    return MappingProxyType(dict(value))
+    if not isinstance(value, Mapping):
+        raise InvalidTypeError(
+            f"Controller.detectors must map qudit indices to detector indices, got {value!r}"
+        )
+    return MappingProxyType(
+        {
+            _detector_index(qudit, "key"): _detector_index(detector, f"value for qudit {qudit!r}")
+            for qudit, detector in value.items()
+        }
+    )
 
 
 def _drive_lines(value: Any) -> Any:
@@ -259,9 +277,13 @@ def _capability(given: Any) -> Any:
 def _supports(value: Any) -> Any:
     if value is None:
         return None
-    if isinstance(value, str):
+    try:
+        capabilities = iter(value)
+    except TypeError:
+        capabilities = None
+    if capabilities is None or isinstance(value, str):
         raise InvalidTypeError(f"Controller.supports is a list of capabilities, got {value!r}")
-    return tuple(dict.fromkeys([_capability(given) for given in value]))
+    return tuple(dict.fromkeys(_capability(given) for given in capabilities))
 
 
 def _backend(value: Any) -> Any:

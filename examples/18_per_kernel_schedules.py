@@ -102,7 +102,9 @@ def first_round(scheduled: pulse.ScheduledKernel) -> dict[int, list[tuple[str, i
     return {line: events[: events_per_round[line]] for line, events in per_line.items()}
 
 
-def report(label: str, scheduled: pulse.ScheduledKernel) -> None:
+def report(
+    label: str, scheduled: pulse.ScheduledKernel
+) -> tuple[int, list[int], list[int], list[int]]:
     timeline = first_round(scheduled)
     data_lines = sorted(timeline)[2:]
     makespan = max(e.end for e in scheduled.schedule)
@@ -111,13 +113,16 @@ def report(label: str, scheduled: pulse.ScheduledKernel) -> None:
     layer = [timeline[line][0][1] for line in data_lines]
     print(f"    first layer starts on the data lines: {layer}")
     readout = next(e for e in timeline[1] if e[0] == "readout")
-    print(f"    ancilla readout: [{readout[1]}, {readout[1] + readout[2]}]")
+    window = [readout[1], readout[1] + readout[2]]
+    print(f"    ancilla readout: {window}")
     dd = [start for kind, start, _ in timeline[data_lines[0]][2:] if kind == "drive"]
     print(f"    XY4 pulses on the first data line: {dd}")
+    return makespan, layer, window, dd
 
 
 def main():
     qs = pulse.quantum_system("transmon_surface17")
+    reports = []
     for label, cycle in (
         ("per-kernel schedules", stabilizer_cycle),
         (
@@ -135,7 +140,17 @@ def main():
             readout_duration=400 * pulse.ns,
             dd_tau=60 * pulse.ns,
         )
-        report(label, scheduled)
+        reports.append(report(label, scheduled))
+
+    makespan, layer, readout, dd = reports[0]
+    flat_makespan, flat_layer, flat_readout, flat_dd = reports[1]
+    assert makespan == flat_makespan, "flattening changed the makespan"
+    assert readout == flat_readout, "flattening changed the ancilla readout window"
+    assert dd == flat_dd, "flattening changed the XY4 pulse starts"
+    assert layer == [0] * data_qudits, f"expected the first layer to start at 0, got {layer}"
+    assert len(set(flat_layer)) == data_qudits, (
+        f"expected distinct first-layer starts after flattening, got {flat_layer}"
+    )
 
 
 if __name__ == "__main__":

@@ -156,7 +156,7 @@ What the readers cost, and what they refuse:
   call shares with every other call, and the call's values), so results
   kept in numbers keep no module each.
 
-:doc:`../targets/transmons/tutorials/coherence` reads the error of a gate
+:doc:`../tutorials/coherence` reads the error of a gate
 on a qubit whose frequency moved; :doc:`../api/simulation` is the reference
 of the readers.
 
@@ -354,7 +354,7 @@ for, as a ``Drift`` does: an idle on a qudit 100 kHz away shows no phase in
 To measure a phase as the tone sees it, turn it onto a population with a
 pulse and read that, or read the result's ``gate_error``, ``leakage``
 and ``pauli_error``, which see one run from the program's tones
-(:doc:`../targets/transmons/tutorials/coherence` shows both).
+(:doc:`../tutorials/coherence` shows both).
 
 ``result.postselect(keep)`` is the result over the branches the test
 ``keep`` accepts, a function of a ``Branch``: its state is their state,

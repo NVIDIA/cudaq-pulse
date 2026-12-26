@@ -157,7 +157,7 @@ Calibrate a device
 ------------------
 
 For people who tune up and characterize qubits. Read first:
-:doc:`../targets/transmons/tutorials/coherence`.
+:doc:`coherence`.
 
 Today "a device" is the simulated model: these tutorials calibrate the
 model of the built-in system, and on hardware the same kernels run through
@@ -170,15 +170,15 @@ protects a qubit while a neighbour is read out.
    :gutter: 3
 
    .. grid-item-card:: Coherence: T1, Ramsey and Echo
-      :link: ../targets/transmons/tutorials/coherence
+      :link: coherence
       :link-type: doc
       :link-alt: Coherence: T1, Ramsey and Echo
 
-      Measure T1, Ramsey fringes and an echo on a simulated qubit
+      Fit T1 and Ramsey T2* and see how an echo cancels a detuning
 
       .. card-footer::
 
-         Transmons
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: Idle Replacement: Decoupling a Readout's Crosstalk
       :link: ../targets/transmons/tutorials/idle_replacement

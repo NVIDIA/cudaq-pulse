@@ -85,6 +85,21 @@ All of this use case: :doc:`../../tutorials/by_use_case/control_electronics`.
 
       Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
 
+Calibrate a device
+~~~~~~~~~~~~~~~~~~
+
+All of this use case: :doc:`../../tutorials/by_use_case/calibration`.
+
+.. grid:: 1 1 2 3
+   :gutter: 3
+
+   .. grid-item-card:: Coherence: T1, Ramsey and Echo
+      :link: ../../tutorials/coherence.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Coherence: T1, Ramsey and Echo
+
+      Measure photon loss and Ramsey contrast in a storage mode
+
 Run feedback and error correction
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

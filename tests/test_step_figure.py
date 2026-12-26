@@ -51,7 +51,9 @@ _STYLE = _DOCS / "_static" / "step-figure.css"
 _SITE = _ROOT / "build" / "docs" / "docs" / "html"
 _BUDGET_GZ = 4 * 1024
 _SVG = "{http://www.w3.org/2000/svg}"
-_DIRECTIVE = re.compile(r"^\.\. (step|choose)-figure:: (\S+)\n((?:[ \t]+:[\w-]+:.*\n)+)", re.M)
+_DIRECTIVE = re.compile(
+    r"^[ \t]*\.\. (step|choose)-figure:: (\S+)\n((?:[ \t]+:[\w-]+:.*\n)+)", re.M
+)
 _WORD = {"step": "step", "choose": "choice"}
 
 pytestmark = pytest.mark.skipif(not _SCRIPT.exists(), reason="needs the source tree")
