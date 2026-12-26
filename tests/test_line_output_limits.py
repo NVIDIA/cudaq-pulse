@@ -39,7 +39,7 @@ from cudaq_pulse.ops import (
     wait,
     wf_scale,
 )
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from tests import _seeds
@@ -2223,8 +2223,9 @@ def _tone_plan(tones, param, offsets=(0.0, 2.5e6, -37.7e6, -3.0e8), tunes=None):
 
 
 _TONE_PLAN = _tone_plan((0, 1), True)
-# One tone, each phase known: the five-round reading holds for every plan.
-_ONE_TONE_PLAN = _tone_plan((0,), False)
+# One tone at a fixed frequency, each phase known: the five-round reading
+# holds for every plan.
+_ONE_TONE_PLAN = _tone_plan((0,), False, tunes=())
 # Two tones never at one frequency (no -300 MHz offset, no set frequency),
 # each phase known: the five-round reading holds for every plan too.
 _TWO_TONE_PLAN = _tone_plan((0, 1), False, offsets=(0.0, 2.5e6, -37.7e6), tunes=())
@@ -2338,6 +2339,18 @@ def _walked(lowered, box=None):
 
 
 @settings(max_examples=examples(60), deadline=None)
+@example(
+    # A nested retune changes the frequency played after the first round.
+    plan=(
+        [],
+        [("drive", 0, 0), ("param", 0.0, 0)],
+        ([("tune", 5.0e9, 0)], 3),
+        [],
+        -3.0e8,
+        False,
+    ),
+    rounds=70,
+)
 @given(plan=_TONE_PLAN, rounds=st.one_of(st.sampled_from((8, 9, 70)), st.integers(65, 300)))
 def test_a_kept_loop_that_changes_its_tone_is_checked_as_walking_every_round(plan, rounds):
     """A kept loop whose rounds set or turn the phase of either of a line's
@@ -2354,18 +2367,24 @@ def test_a_kept_loop_that_changes_its_tone_is_checked_as_walking_every_round(pla
 
 
 @settings(max_examples=examples(15), deadline=None)
+@example(plan=([], [("tune", 5.0e9, 0), ("param", 0.0, 0)], None, [], -3.0e8, False))
 @given(plan=st.one_of(_ONE_TONE_PLAN, _TWO_TONE_PLAN))
 def test_the_slew_check_of_a_kept_loop_that_changes_its_tone_builds_as_many_drives_at_any_count(
     plan,
 ):
-    """The drives the slew check builds for a kept loop that changes its
-    tone, or either of two tones at different frequencies, by ops of its
-    own do not grow with its rounds, from 1e3 to 1e8; at 1e3 it finds what
-    a walk of every round finds."""
+    """With each drive at a stable frequency and a known phase across its
+    kept loop, the number of drives the slew check builds stays constant
+    from 1e3 to 1e8 rounds. At 1e3 it finds what a walk of every round finds."""
+
+    def refuse_full_walk(_lowered, _phases):
+        raise AssertionError("a constant-work slew plan requested a full loop walk")
+
     counts = []
     for rounds in (10**3, 10**4, 10**5, 10**8):
         lowered = _tone_lowered(plan, rounds)
-        found, made = _counted_check(lowered)
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            monkeypatch.setattr("cudaq_pulse.controller._check_walk", refuse_full_walk)
+            found, made = _counted_check(lowered)
         counts.append(made)
         if rounds == 10**3:
             every = _walked(lowered)
