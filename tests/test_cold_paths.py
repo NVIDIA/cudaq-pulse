@@ -855,16 +855,11 @@ _FIRST_COMPILE = {
     # _Lines). Plus 8 (30,853 -> 30,861) from main: the count of changes
     # a kept loop's ifs compare is kept per trace, in the list the emitters
     # share.
-    # Main's own count is 30,777 since then. And 17 nodes (30,777 -> 30,794):
-    # _resolve_global keeps the placeholder for a pulse op's name it does not
-    # find (one compare more on each bare op name) and gives any other name
-    # to kernel/_undefined.py (loaded there), which refuses its use as
-    # Python's NameError (#1286). The changes merged with it add 43 more
-    # (30,794 -> 30,837): the two measurement results of a parity condition
-    # tested once (#1187), 42; an unexpected keyword named (#1278), 2; a
-    # custom() envelope that raises named (#1273), 1; and a complex NumPy
-    # envelope refused (#1280), less 2.
-    "cudaq_pulse.kernel._emitter": 30_837,
+    # And 17 nodes (30,861 -> 30,878): _resolve_global keeps the placeholder
+    # for a pulse op's name it does not find (one compare more on each bare
+    # op name) and gives any other name to kernel/_undefined.py (loaded
+    # there), which refuses its use as Python's NameError (#1286).
+    "cudaq_pulse.kernel._emitter": 30_878,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if
