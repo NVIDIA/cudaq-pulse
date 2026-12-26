@@ -2357,6 +2357,34 @@ struct ControllerWalk : ControllerExpressions {
       return;
     }
   }
+
+  /// The leave records (latestLeave, loopLeaves) where the walk drops its
+  /// records from `b` on: a record of a later round walked names the same
+  /// leave point's record in [a, b), the round kept (rolledFrom), which the
+  /// loop record put at `a` moves one place on (`inserted`); with nothing
+  /// kept in its place, it is dropped. restore() keeps the latest record
+  /// of the same leave point before `b`.
+  [[gnu::cold, gnu::noinline]] void keepLeaves(size_t a, size_t b,
+                                               bool inserted) {
+    auto kept = [&](size_t at) -> size_t {
+      if (at < b)
+        return inserted && at >= a ? at + 1 : at;
+      if (at < result.size())
+        for (size_t i = b; i-- > a;)
+          if (result[i].op == result[at].op &&
+              llvm::StringRef(result[i].kind) == result[at].kind)
+            return inserted ? i + 1 : i;
+      return SIZE_MAX;
+    };
+    if (latestLeave != SIZE_MAX)
+      latestLeave = kept(latestLeave);
+    std::vector<size_t> leaves;
+    for (size_t at : loopLeaves)
+      if (size_t to = kept(at);
+          to != SIZE_MAX && !llvm::is_contained(leaves, to))
+        leaves.push_back(to);
+    loopLeaves = std::move(leaves);
+  }
 #endif
 
   /// A submission (with the readout records whose measurements it sends) or
@@ -3112,6 +3140,10 @@ struct ControllerWalk : ControllerExpressions {
     reached = std::move(state.reached);
     latest = std::move(state.latest);
     nextBranch = state.nextBranch;
+#if PULSE_BINDINGS_LEAVES
+    if (exits) [[unlikely]]
+      keepLeaves(0, state.size, false);
+#endif
     result.resize(state.size);
     if (exact.size() > state.size)
       exact.resize(state.size);
@@ -4150,6 +4182,12 @@ struct ControllerWalk : ControllerExpressions {
     frames = std::move(framesAfter);
     if (!carried.empty())
       rolledIterations(loop, depth, trips, entry.carried);
+#if PULSE_BINDINGS_LEAVES
+    // The body's records stand for every round from here on: so do its
+    // leave records (the loop record goes in at `a` below).
+    if (exits) [[unlikely]]
+      keepLeaves(a, b, true);
+#endif
     result.resize(b);
     if (exact.size() > b)
       exact.resize(b);
