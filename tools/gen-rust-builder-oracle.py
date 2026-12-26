@@ -238,6 +238,13 @@ def line_containers(q0, q1):
 
 
 @pulse.kernel
+def time_arithmetic(q):
+    length = (10 * pulse.ns + 0.05 * pulse.us - 10 * pulse.ns) / 2
+    d = get_drive_line(q)
+    drive(d, square(length, 0.25))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -579,6 +586,7 @@ def timed_period(q0, q1):
         ),
         "arm_local_lines": oracle(arm_local_lines, list(target.qudits[:3]), target),
         "line_containers": oracle(line_containers, list(target.qudits[:2]), target),
+        "time_arithmetic": oracle(time_arithmetic, [target.qudits[0]], target),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

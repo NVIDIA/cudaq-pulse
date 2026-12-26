@@ -49,8 +49,9 @@ status = "pending"
 [constructs.time_arithmetic]
 python = "Time arithmetic rules (time × time is an error; time + cycles is an error)"
 source = "kernels.rst:225-237"
-rust = "No Mul<Time> for Time, no Add<i64> for Time: compile-time errors"
-status = "pending"
+rust = "Time::checked_add, checked_sub, checked_scale and checked_div preserve exact times; multiplying times or adding cycles fails type checking"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::arithmetic_on_rust_times_matches_python_cycles"
 
 [constructs.numeric_parameters]
 python = "A runtime float parameter through + - * / and negation; any other use makes it static, with a PulseWarning"

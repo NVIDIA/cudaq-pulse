@@ -88,6 +88,18 @@ enum Nanoseconds {
 ///
 /// A floating-point input contributes its shortest decimal spelling. For
 /// example, `US.checked_scale(0.1)` is exactly 100 nanoseconds.
+/// Use `checked_add`, `checked_sub`, `checked_scale`, and `checked_div`
+/// to keep wall-clock time distinct from cycle counts.
+///
+/// ```compile_fail,E0369
+/// use cudaq_pulse::{NS, US};
+/// let time_squared = NS * US;
+/// ```
+///
+/// ```compile_fail,E0369
+/// use cudaq_pulse::NS;
+/// let time_plus_cycles = NS + 2_i64;
+/// ```
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 #[doc = include_str!("python_links/units/Time.md")]
 pub struct Time(Nanoseconds);

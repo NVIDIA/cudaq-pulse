@@ -497,6 +497,35 @@ fn branch_local_and_contained_lines_match_python() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn time_arithmetic(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let offset = pulse::NS.checked_scale(10.0)?;
+    let length = offset
+        .checked_add(&pulse::US.checked_scale(0.05)?)?
+        .checked_sub(&offset)?
+        .checked_div(2.0)?;
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let pulse = k.square(length, 0.25)?;
+    k.drive(&mut drive, pulse)
+}
+
+#[test]
+fn arithmetic_on_rust_times_matches_python_cycles() -> BuildResult<()> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    let expected = oracle["time_arithmetic"]["packed_words"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_i64().unwrap())
+        .collect::<Vec<_>>();
+    let observed = words(time_arithmetic)?;
+    assert_eq!(observed, expected);
+    packed_opcodes::report("time_arithmetic", &observed);
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
