@@ -6,6 +6,7 @@ use std::{
     fmt::{self, Write},
     fs, io,
     path::Path,
+    sync::Arc,
 };
 
 use serde::Deserialize;
@@ -204,6 +205,11 @@ struct WireTarget {
 /// the native compiler. Frequency slices are indexed by physical carrier ID.
 #[derive(Clone, Debug)]
 pub struct Target {
+    data: Arc<TargetData>,
+}
+
+#[derive(Debug)]
+struct TargetData {
     document: Value,
     carrier_count: usize,
     carrier_ids: Vec<i64>,
@@ -224,12 +230,12 @@ pub struct Target {
 
 impl Target {
     pub(crate) fn cpu_only_model(&self) -> Option<&'static str> {
-        (self.document["simulation_model"].as_str() == Some("neutral_atom"))
+        (self.data.document["simulation_model"].as_str() == Some("neutral_atom"))
             .then_some("NeutralAtomModel")
     }
 
     pub(crate) fn export_control_system(&self) -> &Value {
-        &self.document["control_system"]
+        &self.data.document["control_system"]
     }
 
     pub(crate) fn line_availability(&self, carriers: &[i64]) -> Vec<(bool, bool)> {
@@ -341,7 +347,7 @@ impl Target {
         {
             return None;
         }
-        if self.own_carrier {
+        if self.data.own_carrier {
             return line["frequency_hz"].is_null().then_some(0.0);
         }
         if let Some(frequency) = line["frequency_hz"].as_f64() {
@@ -351,7 +357,8 @@ impl Target {
             return None;
         };
         let frequency_at = |carrier: i64| {
-            self.qudit_frequencies_hz
+            self.data
+                .qudit_frequencies_hz
                 .get(usize::try_from(carrier).ok()?)
                 .copied()
         };
@@ -473,99 +480,104 @@ impl Target {
         }
 
         Ok(Self {
-            document,
-            carrier_count,
-            carrier_ids: wire.carrier_ids,
-            clock_ghz: wire.clock_ghz,
-            clock_ratio: wire.clock_ratio,
-            layout: wire.layout,
-            own_carrier: wire.own_carrier,
-            qudit_frequencies_hz,
-            readout_frequencies_hz,
-            readout_depletion_ns: wire.readout_depletion_ns,
-            tones,
-            grids,
-            schedule,
-            native_control: native,
-            calibration_definitions: wire.calibration_definitions,
-            gate_calibrations,
+            data: Arc::new(TargetData {
+                document,
+                carrier_count,
+                carrier_ids: wire.carrier_ids,
+                clock_ghz: wire.clock_ghz,
+                clock_ratio: wire.clock_ratio,
+                layout: wire.layout,
+                own_carrier: wire.own_carrier,
+                qudit_frequencies_hz,
+                readout_frequencies_hz,
+                readout_depletion_ns: wire.readout_depletion_ns,
+                tones,
+                grids,
+                schedule,
+                native_control: native,
+                calibration_definitions: wire.calibration_definitions,
+                gate_calibrations,
+            }),
         })
     }
 
     /// Return the canonical `cudaq-pulse.target/1` JSON without a trailing newline.
     pub fn canonical_json(&self) -> String {
         let mut result = String::new();
-        write_json(&self.document, &mut result);
+        write_json(&self.data.document, &mut result);
         result
     }
 
     /// The program clock in GHz.
     pub fn clock_ghz(&self) -> f64 {
-        self.clock_ghz
+        self.data.clock_ghz
     }
 
     /// The exact program clock numerator and denominator as decimal integers.
     pub fn clock_ratio(&self) -> [&str; 2] {
-        [self.clock_ratio[0].as_str(), self.clock_ratio[1].as_str()]
+        [
+            self.data.clock_ratio[0].as_str(),
+            self.data.clock_ratio[1].as_str(),
+        ]
     }
 
     /// Length of the contiguous prefix of physical carrier IDs starting at zero.
     pub fn carrier_count(&self) -> usize {
-        self.carrier_count
+        self.data.carrier_count
     }
 
     /// The sorted physical carrier IDs, including those past a gap.
     pub fn carrier_ids(&self) -> &[i64] {
-        &self.carrier_ids
+        &self.data.carrier_ids
     }
 
     /// Physical carrier IDs in logical register order.
     pub fn layout(&self) -> &[i64] {
-        &self.layout
+        &self.data.layout
     }
 
     /// Whether any qudit uses its own carrier.
     pub fn has_own_carrier(&self) -> bool {
-        self.own_carrier
+        self.data.own_carrier
     }
 
     /// Dense resolved 0–1 transition frequencies in Hz.
     pub fn qudit_frequencies_hz(&self) -> &[f64] {
-        &self.qudit_frequencies_hz
+        &self.data.qudit_frequencies_hz
     }
 
     /// Dense resolved readout frequencies in Hz.
     pub fn readout_frequencies_hz(&self) -> &[f64] {
-        &self.readout_frequencies_hz
+        &self.data.readout_frequencies_hz
     }
 
     /// Readout depletion in ns, indexed by carrier. An empty table means zero.
     pub fn readout_depletion_ns(&self) -> &[f64] {
-        &self.readout_depletion_ns
+        &self.data.readout_depletion_ns
     }
 
     /// Frequencies of the transitions available on a drive or readout line.
     pub fn line_tones(&self, qudit: i64, role: LineRole) -> Option<&LineTones> {
-        self.tones.get(&(qudit, role == LineRole::Readout))
+        self.data.tones.get(&(qudit, role == LineRole::Readout))
     }
 
     /// Cycle grid and sample rate for a drive or readout line.
     pub fn line_grid(&self, qudit: i64, role: LineRole) -> Option<LineGrid> {
-        self.grids.get(&(qudit, role)).copied()
+        self.data.grids.get(&(qudit, role)).copied()
     }
 
     /// Scheduling defaults read from the control system.
     pub fn schedule_settings(&self) -> ScheduleSettings {
-        self.schedule
+        self.data.schedule
     }
 
     pub(crate) fn native_control(&self) -> &ControlAttributes {
-        &self.native_control
+        &self.data.native_control
     }
 
     /// Pulse MLIR text of each named calibration definition.
     pub fn calibration_definitions(&self) -> &BTreeMap<String, String> {
-        &self.calibration_definitions
+        &self.data.calibration_definitions
     }
 
     /// Get the resolved gate pulse for a physical carrier and transition.
@@ -575,11 +587,11 @@ impl Target {
         gate: Gate,
         transition: [i64; 2],
     ) -> Option<GateCalibration> {
-        if let Some(pulse) = self.gate_calibrations.get(&(qudit, gate, transition)) {
+        if let Some(pulse) = self.data.gate_calibrations.get(&(qudit, gate, transition)) {
             return Some(*pulse);
         }
         let [lower, upper] = transition;
-        if self.carrier_ids.binary_search(&qudit).is_err() || lower < 0 || upper <= lower {
+        if self.data.carrier_ids.binary_search(&qudit).is_err() || lower < 0 || upper <= lower {
             return None;
         }
         let phase_rad = match gate {

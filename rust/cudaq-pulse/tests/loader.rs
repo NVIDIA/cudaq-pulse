@@ -196,3 +196,83 @@ fn loaded_calibration_calls_use_the_module_scheduler() {
         }
     }
 }
+
+#[test]
+fn rebind_loaded_numbers_preserves_placement_and_prior_programs() {
+    let target = Target::from_json(TARGET).unwrap();
+    let values = [
+        ("first", LoadValue::Float(0.125)),
+        ("width", LoadValue::Integer(16)),
+        ("second", LoadValue::Float(0.375)),
+    ];
+    let options = LoadOptions {
+        schedule: Some("rcp"),
+        values: &values,
+        ..LoadOptions::new("shot", target.clock_ghz(), 2)
+    };
+    let original = load(NUMERIC, &target, &[2, 0], &options).unwrap();
+    let new = original
+        .rebind(&[("first", LoadValue::Float(0.25))])
+        .unwrap();
+    assert_eq!(new.events(10).unwrap(), original.events(10).unwrap());
+    let bytes = new
+        .export_v2(&ExportOptions::new("transmon_surface17", &target))
+        .unwrap();
+    let exported = ControllerProgram::from_bytes(&bytes).unwrap();
+    assert!(
+        exported
+            .waveforms
+            .iter()
+            .any(|waveform| { sample_waveform(waveform, 16, 1, 1).unwrap().re == vec![0.25; 16] })
+    );
+
+    let longer = new.rebind(&[("width", LoadValue::Integer(24))]).unwrap();
+    assert_eq!(original.duration_cycles().unwrap(), 16);
+    assert_eq!(new.duration_cycles().unwrap(), 16);
+    assert_eq!(longer.duration_cycles().unwrap(), 24);
+    assert!(
+        original
+            .rebind(&[("missing", LoadValue::Float(1.0))])
+            .is_err()
+    );
+    assert!(
+        original
+            .rebind(&[("first", LoadValue::Float(f64::NAN))])
+            .is_err()
+    );
+}
+
+#[test]
+fn rebind_loaded_definitions_preserves_values_and_qudit_order() {
+    let mut target: serde_json::Value = serde_json::from_str(TARGET).unwrap();
+    target["calibration_definitions"] = serde_json::json!({ "x": CALIBRATION_X });
+    let target = Target::from_json(target.to_string()).unwrap();
+    let values = [
+        ("width", LoadValue::Integer(24)),
+        ("amplitude", LoadValue::Float(0.25)),
+    ];
+    let options = LoadOptions {
+        schedule: Some("asap"),
+        values: &values,
+        ..LoadOptions::new("shot", target.clock_ghz(), 2)
+    };
+    let original = load(CALIBRATION_CALLS, &target, &[2, 0], &options).unwrap();
+    let changed = CALIBRATION_X.replace("arith.constant 0.0", "arith.constant 0.125");
+    let rebound = original.rebind_definitions(&[("x", &changed)]).unwrap();
+    assert_eq!(original.events(10).unwrap(), rebound.events(10).unwrap());
+    let export = ExportOptions::new("transmon_surface17", &target);
+    assert_ne!(
+        original.export_v2(&export).unwrap(),
+        rebound.export_v2(&export).unwrap()
+    );
+    let new_width = rebound
+        .rebind(&[("width", LoadValue::Integer(32))])
+        .unwrap();
+    assert_eq!(original.duration_cycles().unwrap(), 24);
+    assert_eq!(new_width.duration_cycles().unwrap(), 32);
+    assert!(
+        original
+            .rebind_definitions(&[("cx", CALIBRATION_X)])
+            .is_err()
+    );
+}
