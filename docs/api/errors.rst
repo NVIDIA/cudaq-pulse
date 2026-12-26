@@ -6,6 +6,9 @@
 Errors
 ======
 
+.. meta::
+   :description: API reference for CUDA-Q Pulse errors: PulseError and its subclasses for compilation, controller limits, backends and unknown quantum systems.
+
 Every error CUDA-Q Pulse raises on purpose derives from ``PulseError``, so
 ``except cudaq_pulse.PulseError`` catches them all. Each also has the
 built-in base of its kind of error, so ``except ValueError`` or ``except

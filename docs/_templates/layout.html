@@ -1,0 +1,13 @@
+{#- SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+    SPDX-License-Identifier: Apache-2.0
+
+    The landing page's title already names the project, so it goes without
+    the " - CUDA-Q Pulse" every other page's title ends with. -#}
+{% extends "!layout.html" %}
+{%- block htmltitle %}
+{%- if pagename == root_doc %}
+    <title>{{ title|striptags|e }}</title>
+{%- else %}
+{{ super() }}
+{%- endif %}
+{%- endblock %}

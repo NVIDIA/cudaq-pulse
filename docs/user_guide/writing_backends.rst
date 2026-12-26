@@ -5,6 +5,9 @@
 Write and Validate a Backend
 ============================
 
+.. meta::
+   :description: Write and validate a quantum controller backend: a complete minimal backend that lowers a scheduled pulse program to instructions, packaged by entry point.
+
 A controller backend runs compiled kernels on a quantum controller: it
 lowers a scheduled program to the controller's own instructions and
 waveform memory, and runs it there. Backends live outside cudaq-pulse, in
@@ -364,8 +367,17 @@ functions of ``cudaq_pulse.backends`` that it may rely on:
 - ``backends._coupling_pulses(backend, program)`` gives ``(lines,
   pulses)``: ``lines`` is ``program.lines``, and ``pulses`` lists each pulse
   on a coupling line in program order, sampled, as ``(line, start, samples,
-  trips, arms, call)``, its loops kept rolled (``trips``, their rounds) and
-  the arms of the measured ``if`` statements around it (``arms``);
+  trips, arms, call, tone)``, its loops kept rolled (``trips``, their
+  rounds) and the arms of the measured ``if`` statements around it
+  (``arms``). ``tone`` is None for a pulse with no tone; a pulse at the
+  line's own tone, such as a pump, gives its complex envelope as
+  ``samples`` and ``(frequency_hz, phase_rad, shifts)`` as ``tone``: the
+  tone's frequency and phase at its start, and how much one round of each
+  loop around it changes them, None where they are known only when the
+  program runs. The tone is the one the compiled program gives the pump:
+  after a measured ``if`` whose arms leave it different, its frequency or
+  phase is None (a program that shifts a drive tone the pump's tone
+  follows is refused with ``UnsupportedError`` for now);
 - ``backends._without_coupling_lines(program)`` gives the same scheduled
   program with every operation on a coupling line erased, which
   ``export_to_controller()`` exports in either format as a program without

@@ -11,6 +11,7 @@
                                                      # but no GPU device exists
     python -m cudaq_pulse.doctor --setup-editor      # configure mypy and ruff for
                                                      # the kernel language
+    python -m cudaq_pulse.doctor --system transmon_lattice:4
     python -m cudaq_pulse.doctor --system lab.json   # check a quantum system file
     python -m cudaq_pulse.doctor --system lab.json --json
 
@@ -22,12 +23,11 @@ up once a CUDA extra is installed or ``CUDAQ_PULSE_CUDA`` or
 ``CUDM_RUNTIME_LIB`` is set; then it must work too, so that a driver too old
 for the extra, or both extras installed, exits non-zero. ``--json`` prints the
 same report as one JSON object, a key for each line, with the same exit code.
-``--system FILE`` instead loads a system file (``QuantumSystem.as_dict()``) with
-``pulse.QuantumSystem.load(FILE)``, prints each problem of its definition as
-``FILE:LINE:COLUMN: error: PATH: MESSAGE``, or with ``--json`` as one JSON
-object, and shows its controllers, links and whether each controller's backend
-is installed; it exits non-zero if the file has a problem or names a backend
-that is not installed.
+``--system NAME|FILE`` instead checks a registered quantum system or a system
+file, as accepted by ``--quantum-system``. It shows the controllers, links
+and whether each controller's backend is installed. File diagnostics include
+the line and column. With ``--json`` the report is one JSON object. A problem
+with the system or a missing backend gives a non-zero exit code.
 ``--setup-editor`` instead shows the change to the mypy and ruff
 configuration of the project in the current directory (or ``--project``)
 and writes it only when confirmed, or with ``--yes``.
@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import _build_config
-from ._errors import UNSET, Problem, QuantumSystemDefinitionError, _count, _hide
+from ._errors import UNSET, Problem, PulseError, _count, _hide
 from .runtime import gpu
 
 # pytest leaves this module's lines out of a PulseError's traceback.
@@ -541,28 +541,28 @@ def _problem_json(problem: Problem) -> dict[str, Any]:
     return fields
 
 
-def _check_system(file: Path, as_json: bool, write: Callable[[str], None]) -> int:
-    """Check the quantum system or system file *file*, and that the backends of its
-    controllers are installed; return the exit code."""
-    from ._device import QuantumSystem
+def _check_system(spec: str, as_json: bool, write: Callable[[str], None]) -> int:
+    """Check a registered quantum system or system file and its controller backends."""
+    from ._device import QuantumSystem, quantum_system
+    from .quantum_systems._registry import names_system_file
 
     problems: tuple[Problem, ...] = ()
     summary: dict[str, Any] | None = None
     try:
-        dev = QuantumSystem.load(file)
-    except QuantumSystemDefinitionError as error:
-        problems = error.problems
+        dev = QuantumSystem.load(spec) if names_system_file(spec) else quantum_system(spec)
+    except PulseError as error:
+        problems = error.problems or (Problem(str(error), file=spec),)
     except OSError as error:
-        problems = (Problem(f"cannot read the file: {error.strerror or error}", file=str(file)),)
+        problems = (Problem(f"cannot read the file: {error.strerror or error}", file=spec),)
     else:
         summary = {"name": dev.name, "qudits": len(dev.layout), "layout": list(dev.layout)}
         if dev.control_system is not None:
-            summary["control_system"], problems = _control_summary(dev.control_system, file)
+            summary["control_system"], problems = _control_summary(dev.control_system, spec)
     if as_json:
         import json
 
         report = {
-            "file": str(file),
+            "file": spec,
             "ok": not problems,
             "quantum_system": summary,
             "problems": [_problem_json(p) for p in problems],
@@ -572,17 +572,17 @@ def _check_system(file: Path, as_json: bool, write: Callable[[str], None]) -> in
     if summary is not None:
         state = "ok" if not problems else "loads"
         qudits = _count(summary["qudits"], "qudit")
-        write(f"{file}: {state}, quantum system {summary['name']} with {qudits}")
+        write(f"{spec}: {state}, quantum system {summary['name']} with {qudits}")
         for line in _control_lines(summary.get("control_system")):
             write(f"  {line}")
     for problem in problems:
         write(_problem_line(problem))
     if problems:
-        write(f"{file}: {len(problems)} problem{'' if len(problems) == 1 else 's'}")
+        write(f"{spec}: {len(problems)} problem{'' if len(problems) == 1 else 's'}")
     return 1 if problems else 0
 
 
-def _control_summary(system: Any, file: Path) -> tuple[dict[str, Any], tuple[Problem, ...]]:
+def _control_summary(system: Any, spec: str) -> tuple[dict[str, Any], tuple[Problem, ...]]:
     """The controllers and links of *system* as data, and a problem for each
     backend of a controller that is not installed."""
     from . import backends
@@ -610,7 +610,7 @@ def _control_summary(system: Any, file: Path) -> tuple[dict[str, Any], tuple[Pro
                         f"backend {controller.backend!r} is not installed",
                         path=f"control_system.controllers[{index}].backend",
                         value=controller.backend,
-                        file=str(file),
+                        file=spec,
                         fix="install the package that provides it; python -m "
                         "cudaq_pulse.doctor lists the installed backends",
                     )
@@ -681,16 +681,14 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     )
     modes.add_argument(
         "--system",
-        type=Path,
-        metavar="FILE",
-        help="check the system file FILE as pulse.QuantumSystem.load(FILE) does: every "
-        "problem, its controllers and links, and whether their backends are installed",
+        metavar="NAME|FILE",
+        help="check a registered quantum system (e.g. transmon_lattice:4) or a system file, "
+        "including its controllers, links and installed backends",
     )
     parser.add_argument(
         "--json",
         action="store_true",
-        help="print the report as one JSON object (the installation report, or with "
-        "--system the system file's)",
+        help="print the installation or --system report as one JSON object",
     )
     parser.add_argument(
         "--project",

@@ -5,6 +5,9 @@
 The atom_array Quantum System
 =============================
 
+.. meta::
+   :description: atom_array, a row or grid of neutral atoms in optical tweezers: its sites, Rydberg interaction, coherence and imaging, addressing and a control system.
+
 ``atom_array:N`` is the neutral-atom quantum system that comes with CUDA-Q
 Pulse: N atoms held in optical tweezers, in a row or, as
 ``atom_array:N:grid``, on a square grid. Each atom is a qubit of its ground

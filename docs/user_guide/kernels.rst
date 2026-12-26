@@ -7,6 +7,9 @@
 Write a Pulse Kernel
 ====================
 
+.. meta::
+   :description: Write a pulse kernel with the @pulse.kernel decorator: drive lines, readouts, waveforms, loops, branches and arguments in plain Python, traced to MLIR.
+
 The ``@pulse.kernel`` decorator is the entry point for writing
 pulse-level quantum programs. It captures the decorated function's
 Python bytecode and traces it into an intermediate representation
@@ -638,11 +641,28 @@ with the ops after it up to the last that uses the answer; an op written
 between them that does not use the call runs once, before the branch.
 No quantum system takes a selected
 value at run time yet. Either way the op waits for the measurement, and
-the program schedules and simulates the same. A name assigned in only one branch, with no value
-before the ``if``, has none after it: reading it raises a
-``CompilationError`` that names it and the line of the ``if``. Other Python
-values, qudits, and lines of different kinds must not differ between the
-branches. Compiling keeps the
+the program schedules and simulates the same. An ``if`` is never refused for what its
+branches leave on a name; using the name later may be. A name assigned in
+only one branch, with no value before the ``if``, has none after it. So has
+a name the branches leave values the ``if`` cannot choose between: other
+Python values, qudits, and lines of different kinds that differ between the
+branches (a tuple or a list one branch builds anew differs from the one the
+other leaves, whatever it holds). Reading such a name after the ``if``
+raises a ``CompilationError`` that names it and the line of the ``if``;
+rebinding it does not, and neither does leaving it unread. Values the
+branches return are read as the function returns. A name, or a place of a
+list, that the branches leave on different lines of one kind holds one line
+when the measurement is set and another when it is not. A use of its line
+after the ``if`` (a drive or readout on it, reading its ``.tone``, a
+``sync`` with another line), later in the round, in a later round of a
+loop, or after the loop, raises a ``CompilationError`` that names it.
+Rebinding it, reading it into a name, a list or a tuple that nothing uses
+so, or a ``sync`` of it alone (which does nothing) does not. A loop around
+such an ``if`` whose body binds the name before any round reads it compiles
+as one loop. One whose next round would use the line before rebinding the
+name, that binds the name in one branch only, or whose branches leave a
+place of a list on different lines, is written out round by round when it
+has at most 1,024 rounds, and refused otherwise. Compiling keeps the
 branch as an ``scf.if`` on ``pulse.is_set`` (whether the readout
 observed a nonzero level), whose arms yield the lines and tones they
 advance; both arms start once the measurement completes, and the code after
@@ -935,6 +955,7 @@ program again, as a wait's does:
    print([(e.start_cycles, e.duration_cycles) for e in longer.schedule])
 
 .. code-block:: text
+   :class: output
 
    [(0, 40), (40, 136), (176, 40)]
 
@@ -997,8 +1018,12 @@ and will raise ``CompilationError``:
 - ``try`` / ``except`` and ``with`` blocks
 - ``match`` with sequence, mapping or class patterns (literal and ``|``
   patterns work)
-- Assignments to globals and to attributes (``obj.x = ...``), class
+- Assignments to globals, to ``nonlocal`` variables
+  and to attributes (``obj.x = ...``), class
   definitions, ``async`` code and star imports
+- ``globals()``, ``locals()``, ``vars()`` and ``dir()`` without an argument,
+  and ``eval`` and ``exec`` without a namespace; read each name itself, or
+  pass the names the source reads, as in ``eval(source, {"x": x})``
 - Ordering comparisons (``<``, ``>``, ``<=``, ``>=``) of measurement
   results or boolean answers, which are known only when the program runs;
   combine them with ``and``, ``or`` and ``not``

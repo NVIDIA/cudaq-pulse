@@ -45,7 +45,7 @@ import sys
 from bisect import bisect_left
 from typing import Any
 
-from .._errors import _hide
+from .._errors import CompilationError, _hide
 from . import _bytecode_normalize as bc
 from ._emitter import (
     _MISSING,
@@ -53,6 +53,7 @@ from ._emitter import (
     _Choice,
     _NotMeasurement,
     _NotRollableError,
+    _UndefinedLocalError,
     _Unrolled,
 )
 from .ir_builder import IRValue, same_number
@@ -547,6 +548,9 @@ def entering_names(
                 loaded.add(arg)
         elif op in _LOADS:
             loaded.add(arg)
+    assigned = bc.targets_in(prog.instrs[for_idx + 1 : exit_idx])
+    stored |= assigned
+    loaded |= assigned
     if not stored:
         return
     # id of a result -> the names of it that the body stores to.
@@ -611,10 +615,10 @@ def left_by_both(
 ) -> Any:
     """What an if does with *a* and *b*, which its arms leave on *name*
     and which it does not choose between (the error for that is being
-    handled), in a trace that left an arm untraced: *a* where the two are
-    one value; else ``_MISSING``, after noting why the name has no value
+    handled): ``_MISSING``, after noting why the name has no value
     (*where*), for a read of it (``PulseIREmitter._undefined``): the name
-    is then as one that only one arm binds.
+    is then as one that only one arm binds (``apart``). In a trace that
+    left an arm untraced, *a* where the two are one value.
 
     Both arms bind such a name where the statement that binds it follows
     the if and is traced in each arm: the arms meet later than at that
@@ -629,6 +633,10 @@ def left_by_both(
     if is still to be read (*entered* holds the names bound then): it was
     run when it was made, with the values its names had then, and the name
     it read would be given another value here without a refusal."""
+    if emitter._lines.entering is None:
+        # No arm of the trace was left untraced: two values, whatever they
+        # hold.
+        return apart(emitter, name, where, entered)
     for value in entered.values():
         if value.__class__ is _Unrolled:
             raise  # noqa: PLE0704
@@ -637,6 +645,31 @@ def left_by_both(
             return a
     except RecursionError:
         pass
+    return _apart(emitter, name, where)
+
+
+def apart(emitter: Any, name: str, where: tuple[Any, ...], entered: dict[str, Any]) -> Any:
+    """What an if does with *a* and *b* (in *where*), which its arms leave
+    on *name* and which it cannot choose between (the error for that is
+    being handled): ``_MISSING``, after noting why the name has no value,
+    for a read of it (``PulseIREmitter._undefined``). A name nothing reads
+    after the if is no error; a read of it raises that one.
+
+    The error is raised at once where a generator expression made before
+    the if is still to be read (*entered* holds the names bound then)."""
+    if name == "return":
+        # What the arms return (_returned_arms.RETURNED), read as the
+        # function returns.
+        raise  # noqa: PLE0704
+    for value in entered.values():
+        if value.__class__ is _Unrolled:
+            raise  # noqa: PLE0704
+    # A loop kept as one body looks at the names it leaves (_round_joins).
+    emitter._lines.differ = True
+    return _apart(emitter, name, where)
+
+
+def _apart(emitter: Any, name: str, where: tuple[Any, ...]) -> Any:
     # As a name only one arm binds, with a place whose line is asked for
     # the text of that refusal: asking raises this one.
     apart = (_Apart(emitter, name, where), where[1])
@@ -645,6 +678,36 @@ def left_by_both(
     except AttributeError:
         emitter._one_arm = {name: apart}
     return _MISSING
+
+
+def too_many_values(emitter: Any, name: str, error: CompilationError) -> None:
+    """The choice an if would leave on *name* has too many values
+    (*error*, raised again if it is another): the name is left without a
+    value, and a read of it raises *error* (``PulseIREmitter._undefined``)."""
+    if error.code != "limit_exceeded" or error.__class__ is not CompilationError:
+        raise error
+    try:
+        emitter._one_arm[name] = (_TooMany(name, error), 0)
+    except AttributeError:
+        emitter._one_arm = {name: (_TooMany(name, error), 0)}
+
+
+class _TooMany:
+    """In place of the function a name bound in one arm only is noted with:
+    the error for a choice of too many values, raised where the name is
+    read."""
+
+    __slots__ = ("name", "error")
+
+    def __init__(self, name: str, error: CompilationError) -> None:
+        self.name = name
+        self.error = error
+
+    def location(self, index: int) -> Any:
+        e = self.error
+        error = _UndefinedLocalError(self.name, str(e))
+        error.__dict__.update(e.__dict__)
+        raise error from None
 
 
 class _Apart:
@@ -661,7 +724,14 @@ class _Apart:
 
     def location(self, index: int) -> Any:
         prog, at, a, b, first, value = self.where
-        self.emitter._check_choosable(self.name, a, b, prog, at, first, value)
+        try:
+            self.emitter._check_choosable(self.name, a, b, prog, at, first, value)
+        except CompilationError as e:
+            # As a read of a name with no value, which a loop being traced
+            # again with the name unbound learns from (``_roll``).
+            error = _UndefinedLocalError(self.name, str(e))
+            error.__dict__.update(e.__dict__)
+            raise error from None
         return prog.location(index)
 
 

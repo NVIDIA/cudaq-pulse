@@ -5,6 +5,9 @@
 Where Timing Is Exact and Where It Can Move
 ===========================================
 
+.. meta::
+   :description: Where a compiled pulse schedule is exact and where its timing can move at run time: feedback latency, classical calls, and which lines move together.
+
 A compiled program is a schedule: every drive, readout and wait has a start
 in clock cycles, and a controller places each one there. This page says
 where that schedule is exact, where a program's timing can move while it

@@ -7,6 +7,9 @@
 Describe a Quantum System
 =========================
 
+.. meta::
+   :description: Describe a quantum system: qudit frequencies, anharmonicity, couplings, residual ZZ, T1 and T2, calibrated gate pulses, the pulse clock and the layout.
+
 A *quantum system* is the calibrated physics of a machine (qudit
 frequencies and anharmonicities, couplings, residual ZZ, T1/T2, the pulses
 its gates are calibrated for, and the pulse clock) together with a
@@ -205,8 +208,11 @@ the offending value and a fix; for a file, the line and column too:
      lab.json:4:22: measurement_run: 'x' is given without a calibration; add "calibration", a shipped name or a file path, or remove "measurement_run"
 
 ``python -m cudaq_pulse.doctor --system lab.json`` runs the same checks
-without a script, one problem per line; ``--json`` prints them as JSON, and
-it exits 1 when the file has a problem.
+without a script. Like ``--quantum-system``, ``--system`` also accepts a
+registered name with its argument, for example
+``python -m cudaq_pulse.doctor --system transmon_lattice:4``.
+The doctor prints one problem per line and exits 1 if it finds any.
+With ``--json``, the report's ``file`` field holds the name or path you gave.
 
 Stating decay per transition
 ----------------------------
@@ -562,9 +568,17 @@ quantum system*:
    CUDAQ_PULSE_QUANTUM_SYSTEM=transmon_surface17 python script.py
    python -m cudaq_pulse --quantum-system transmon_lattice:4 script.py --script-args
    python -m cudaq_pulse --quantum-system transmon_lattice:4 --quiet -m package.module --module-args
+   python -m cudaq_pulse --quantum-system my_qpu.json script.py
+
+The last line gives a system file by its path, as ``CUDAQ_PULSE_QUANTUM_SYSTEM`` also
+takes one: a value that ends in ``.json`` or names a file, and is no registered name,
+is read with ``QuantumSystem.load``, its layout, calibration and control system
+included. The launcher sets the variable to the file's absolute path, so a process the
+script starts gets the same system.
 
 The launcher sets ``CUDAQ_PULSE_QUANTUM_SYSTEM`` for the script and passes the
-script's own arguments through unparsed. With ``-m MODULE`` it runs a module instead,
+script's own arguments through unparsed. As ``python`` does, it also runs a zip file or
+a directory that holds a ``__main__.py``. With ``-m MODULE`` it runs a module instead,
 as ``python -m`` does, and everything after the module name, dashes included, goes to
 the module; the launcher's own options (``--quantum-system``, ``--quiet``, which drops
 the banner it prints to stderr) come before ``-m``. ``pulse.quantum_system()`` with no

@@ -7,6 +7,9 @@
 Units, Time and Sign Conventions
 ================================
 
+.. meta::
+   :description: Units, time bases and sign conventions of CUDA-Q Pulse: bare numbers, phase direction of a tone, virtual detuning and Ramsey fringes, exported phases.
+
 This page states the units, time bases and signs a program depends on and
 its code does not show: what a bare number means, which way a frame phase
 turns the pulses after it, which way a virtual detuning moves Ramsey

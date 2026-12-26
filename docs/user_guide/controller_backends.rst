@@ -7,6 +7,9 @@
 Controller Backends
 ===================
 
+.. meta::
+   :description: Controller backends in CUDA-Q Pulse: where to describe a controller, read the program a backend receives, and write and validate a backend of your own.
+
 This page was divided in three:
 
 - :doc:`control_systems` describes a controller to the compiler: its

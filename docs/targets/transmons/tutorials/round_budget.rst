@@ -5,6 +5,9 @@
 Breaking a Feedback Round into Its Stages
 =========================================
 
+.. meta::
+   :description: Break a QEC feedback round into its stages: entangling gates, ancilla readout, feedback latency, decoder answer and correction, from the compiled schedule.
+
 A round of error correction with feedback is as long as its slowest
 chain: the gates that entangle an ancilla with its data qubits, the
 ancilla's readout, the controller's feedback latency, a decoder's answer

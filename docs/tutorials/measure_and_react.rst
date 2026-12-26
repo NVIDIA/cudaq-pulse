@@ -2,8 +2,11 @@
    SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    SPDX-License-Identifier: Apache-2.0
 
-Measure and React
-=================
+Measure and React: Active Qubit Reset
+=====================================
+
+.. meta::
+   :description: Active qubit reset with mid-circuit measurement: read a qudit out and drive it back to ground only if it was excited, in the same shot, on any QPU type.
 
 A readout's outcome can decide what a program drives next, during the same
 shot. This tutorial builds an active reset: measure a qudit, and flip it

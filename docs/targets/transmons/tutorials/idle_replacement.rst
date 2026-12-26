@@ -2,8 +2,14 @@
    SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    SPDX-License-Identifier: Apache-2.0
 
-Idle Replacement: Echoing a Readout's Crosstalk
-===============================================
+.. The address this page's title had before it was shortened.
+.. _idle-replacement-dynamical-decoupling-of-a-readout-s-crosstalk:
+
+Idle Replacement: Decoupling a Readout's Crosstalk
+===============================================================
+
+.. meta::
+   :description: Dynamical decoupling of readout crosstalk: measure the conditional phase a neighbour's readout leaves, and fill the idle time with echo pulses that cancel it.
 
 When an ancilla qubit is read out, the photons in its resonator can shift
 a data qubit beside it. The data qubit then turns by an angle that depends

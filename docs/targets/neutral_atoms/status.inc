@@ -56,13 +56,16 @@
      - Built
      - A broadcast ``DriveLine``, named ``DriveLine(k, name=...)`` lines, a
        ``MoveLine`` subclass carrying atoms between the system's sites
-       (compiled and scheduled; no export) and one ``ReadoutLine``;
+       (compiled and scheduled; no export, and not simulated) and one
+       ``ReadoutLine``;
        :example:`neutral_atom/control_electronics.py`.
 
 Coming next, with no date given:
 
 - ``NeutralAtomModel`` with three levels per atom, a qubit and its Rydberg
   level (today an atom of three levels is simulated under ``TransmonModel``);
+- simulating the moves of a program: today ``pulse.simulate`` refuses a
+  program with ``move()``;
 - drive and readout lines that reach a zone, a deflector line that
   several atoms share beside the global laser, and an export of moves;
 - a detuning that changes during a drive, and one that differs from atom

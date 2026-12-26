@@ -52,6 +52,7 @@ from .quantum_systems.base import (
     _as_float,
     _Description,
     _DressedTones,
+    _exchange_pairs,
     dressed_frequencies,
 )
 from .quantum_systems.models import SimulationModel
@@ -71,6 +72,7 @@ if TYPE_CHECKING:
     import numpy as np
     import numpy.typing as npt
 
+    from ._stored_gate import StoredGate
     from ._system import ControlSystem
     from .gates import Gate
     from .kernel._kernel import Kernel
@@ -352,6 +354,17 @@ class Register(Sequence[Qudit]):
                 raise InvalidTypeError(
                     f"a Register holds Qudit handles; item {position} is {type(qudit).__name__}"
                 )
+            first, other = qudits[0].quantum_system, qudit.quantum_system
+            if other is not first:
+                got = f"qudits of {first.name} and {other.name}"
+                if other.name == first.name:
+                    got = f"qudits of two separate quantum systems, both named {other.name!r}"
+                if other == first:
+                    got += (
+                        ", with the same definition, as two pulse.quantum_system() calls"
+                        " make; pass handles of one quantum system"
+                    )
+                raise InvalidValueError(f"a Register holds qudits of one quantum system; got {got}")
         self._qudits = qudits
 
     def __len__(self) -> int:
@@ -517,8 +530,9 @@ class QuantumSystem:
     _spec: str | None = None
     _drift = False
     # Each qudit's dressed 0-1 frequency, in a system whose couplings move
-    # some (dressed_frequencies); else None.
-    _dressed: dict[int, float] | None = None
+    # some (dressed_frequencies); else None. Worked out with the frequencies
+    # when first read (__getattr__), so no class value stands in for it.
+    _dressed: dict[int, float] | None
     # What a kernel whose qudits are runtime parameters depends on, made by
     # the first such kernel (_programs._structure).
     _structure: str | None = None
@@ -595,14 +609,18 @@ class QuantumSystem:
         target, layout, control_system = self._description, self.layout, self.control_system
         # The tones' frequencies: each qudit's 0-1 frequency, dressed by the
         # couplings in a system that has some (the Hamiltonian keeps the
-        # bare frequency_hz). A system without couplings does no more than
-        # test that it has none.
-        self.frequencies: Mapping[int, float] = target.frequencies
-        if target.couplings:
-            dressed = dressed_frequencies(target)
-            if dressed is not None:
-                self.frequencies = self._dressed = dressed
-                self._line_tones = self._dressed_line_tones  # type: ignore[method-assign]
+        # bare frequency_hz). Those are worked out when first read
+        # (__getattr__, _dress): building a large lattice reads none.
+        if target.couplings and target.frames == "dressed" and _exchange_pairs(target):
+            self._line_tones = self._dressed_line_tones  # type: ignore[method-assign]
+        else:
+            self.frequencies: Mapping[int, float] = target.frequencies
+            # Couplings that move no frequency: kept, so a variant, whose
+            # tones go through the dressed method (__init__), reads None
+            # without __getattr__. Not read through self.__dict__, which
+            # would make every system's attributes dict lookups.
+            if target.couplings:
+                self._dressed = None
         self.fingerprint = _fingerprint(target, layout, self.calibration)
         # What equality compares: the fingerprint alone without a control
         # system, so comparing such quantum systems costs one string comparison.
@@ -610,6 +628,15 @@ class QuantumSystem:
             self.fingerprint if control_system is None else (self.fingerprint, control_system)
         )
         self.qudits = _Handles(tuple(Qudit(self, p, i) for i, p in enumerate(layout)))
+
+    # Each qudit's 0-1 frequency, dressed by the couplings where they move it.
+    def _dress(self) -> None:
+        target = self._description
+        dressed = dressed_frequencies(target)
+        # The dressed table first: another thread that sees the frequencies
+        # stored reads it, and must not read None in between.
+        self._dressed = dressed
+        self.frequencies = target.frequencies if dressed is None else dressed
 
     def _frequency_arrays(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         if self._arrays is None:
@@ -658,8 +685,7 @@ class QuantumSystem:
         self, index: int, readout: bool
     ) -> tuple[tuple[int, int], Mapping[tuple[int, int], float]]:
         default, tones = QuantumSystem._line_tones(self, index, readout)
-        # The tone table: made first in a variant (__getattr__ finishes it).
-        self.frequencies  # noqa: B018
+        # Reading the dressed table first works it out (__getattr__).
         if self._dressed is None or readout or index < 0:
             return default, tones
         return default, _DressedTones(self._description, index, tones)
@@ -795,7 +821,11 @@ class QuantumSystem:
                 f"qudit {label!r} is carrier {carrier} of {self._description.name}, which the "
                 f"layout of quantum system {self.name!r} leaves out"
             )
-        close = _closest(str(label), labels)
+        # A wrong case is a likely slip, and a two-character label then scores too low
+        # for _closest.
+        wanted = str(label).lower()
+        cased = next((other for other in labels if other.lower() == wanted), None)
+        close = cased or _closest(str(label), labels)
         hint = f"did you mean {close!r}? " if close else ""
         known = f"its labels are {', '.join(labels)}" if labels else "its qudits have no labels"
         raise NotFoundError(
@@ -833,6 +863,33 @@ class QuantumSystem:
         # Set after the module's other names (_mlir_definitions).
         @property
         def mlir_definitions(self) -> Mapping[str, str]: ...
+
+    def gate(self, name: str) -> StoredGate:
+        """The gate *name* of ``mlir_definitions``, to call from a kernel by
+        a name of its own::
+
+            x = qs.gate("x")
+
+            @pulse.kernel
+            def shot(q, amplitude: float):
+                x(q, amplitude=amplitude)   # as call("x", q, amplitude=amplitude)
+
+        The gate is its name: the definition it
+        runs is read when the kernel compiles, from the quantum system that
+        compile binds. A ``NotFoundError`` names the definitions there are
+        when this system has none of the name."""
+        from ._stored_gate import StoredGate
+
+        if not isinstance(name, str):
+            raise InvalidTypeError(f"QuantumSystem.gate takes a name, a str; got {name!r}")
+        definitions = self.mlir_definitions
+        if name not in definitions:
+            known = ", ".join(sorted(definitions)) or "none"
+            raise NotFoundError(
+                f"quantum system {self.name!r} has no definition {name!r} in its "
+                f"mlir_definitions (its definitions: {known})"
+            )
+        return StoredGate(name)
 
     # ``line.get_calibration(gate, transition)`` of the drive (or
     # readout) line of carrier *index*, while a kernel is traced.
@@ -946,11 +1003,15 @@ class QuantumSystem:
         if name == "physical_qudits":
             return self.__dict__["_description"].qudits
         if (
-            name in ("qudits", "fingerprint", "_identity", "frequencies")
+            name in ("qudits", "fingerprint", "_identity", "frequencies", "_dressed")
             and "layout" in self.__dict__
         ):
-            self._finish()
-            return self.__dict__[name]
+            if "qudits" not in self.__dict__:
+                self._finish()
+            if name in ("frequencies", "_dressed") and "frequencies" not in self.__dict__:
+                self._dress()
+            # _dressed is kept only where the couplings move a frequency.
+            return self.__dict__.get(name) if name == "_dressed" else self.__dict__[name]
         if name in {
             "couplings",
             "residual_zz",
@@ -1056,14 +1117,43 @@ class QuantumSystem:
                 "QuantumSystem.replace(): attribution must be a str, "
                 f"got {type(changes['attribution']).__name__}"
             )
-        return QuantumSystem(
-            described.replace(**changes),
-            name=changes.get("name", self.name),
-            layout=layout,
-            source=f"{self.name}.replace()",
-            control_system=control_system,
-            clock_ghz=clock_ghz,
-            _variant=True,
+        try:
+            return QuantumSystem(
+                described.replace(**changes),
+                name=changes.get("name", self.name),
+                layout=layout,
+                source=f"{self.name}.replace()",
+                control_system=control_system,
+                clock_ghz=clock_ghz,
+                _variant=True,
+            )
+        except QuantumSystemDefinitionError as error:
+            cause = self._some_qudits_cause(changes)
+            if cause is None:
+                raise
+            # The cause first, then the problems of the variant asked for.
+            raise QuantumSystemDefinitionError(
+                f"{cause}\n{error._header()}", problems=error.problems
+            ) from None
+
+    # Why a variant whose ``qudits=`` names only some of the system's qudits,
+    # and no ``couplings=``, has problems: ``qudits=`` replaces them all.
+    # ``None`` when that is not the mistake.
+    def _some_qudits_cause(self, changes: Mapping[str, Any]) -> str | None:
+        given = changes.get("qudits")
+        if not isinstance(given, Mapping) or "couplings" in changes:
+            return None
+        keys = [key for key in given if isinstance(key, int) and not isinstance(key, bool)]
+        every = self.physical_qudits
+        if len(keys) != len(given) or not set(keys) < set(every):
+            return None
+        names = ", ".join(map(str, sorted(keys)))
+        edits = ", ".join(f"{key}: ..." for key in sorted(keys))
+        return (
+            f"QuantumSystem.replace(qudits=...) takes every qudit, and got {len(keys)} of "
+            f"{len(every)} ({names}); to change some, pass "
+            f"qudits={{**qs.physical_qudits, {edits}}}, or pass couplings= too for a "
+            "smaller system"
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -1585,7 +1675,8 @@ def quantum_system(
     one. A string is always a name: ``QuantumSystem.load(path)`` reads
     a system file, and ``QuantumSystem.from_dict(data)`` its data. ``quantum_system()`` is
     the process quantum system, named by ``CUDAQ_PULSE_QUANTUM_SYSTEM`` (``python -m
-    cudaq_pulse --quantum-system NAME`` sets it); without one it raises
+    cudaq_pulse --quantum-system NAME`` sets it), which may also be the path of
+    a system file; without one it raises
     ``NoProcessQuantumSystemError``.
 
     Example::
@@ -1748,11 +1839,21 @@ def quantum_system(
                 from .quantum_systems._registry import current_quantum_system
 
                 return current_quantum_system()
-            from .quantum_systems._registry import ENV_VAR, _no_quantum_system_message
+            from .quantum_systems._registry import (
+                ENV_VAR,
+                _no_quantum_system_message,
+                names_system_file,
+            )
 
             name = os.environ.get(ENV_VAR)
             if not name:
                 raise NoProcessQuantumSystemError(_no_quantum_system_message())
+            if names_system_file(name):
+                raise InvalidValueError(
+                    f"the process quantum system is the system file {name!r}, which gives its own "
+                    "layout, calibration, control system and clock; "
+                    "pulse.quantum_system().replace(...) makes a variant of it"
+                )
             if name.partition(":")[0] not in _registry():
                 _unknown_target(name)
         elif isinstance(name, str):
@@ -1926,9 +2027,17 @@ def _from_file(path: str | os.PathLike[str]) -> QuantumSystem:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
-        problem = Problem(
-            f"not valid JSON: {error.msg}", file=file, line=error.lineno, column=error.colno
-        )
+        message = f"not valid JSON: {error.msg}"
+        line, column = error.lineno, error.colno
+        if not text.strip():
+            message = (
+                "the file is empty; a quantum system file is a JSON object, "
+                'as {"name": "transmon_surface17"}'
+            )
+            line = column = 1
+        elif file.endswith((".toml", ".yaml", ".yml")):
+            message += "; a quantum system file is JSON, whatever its extension"
+        problem = Problem(message, file=file, line=line, column=column)
         raise QuantumSystemDefinitionError(
             f"1 problem in quantum system file {file}", problems=[problem]
         ) from error

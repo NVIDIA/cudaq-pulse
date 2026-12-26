@@ -20,7 +20,9 @@ of: a quantum system without one never loads this module."""
 from __future__ import annotations
 
 import re
+import weakref
 from collections.abc import Mapping
+from contextvars import ContextVar
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -240,50 +242,162 @@ def of_kernel(kernel: Any, name: str, system: QuantumSystem, problems: list[Prob
     return None
 
 
+# Set while a definition kernel compiles: get_coupling_line of a qudit a
+# call binds is checked by the call, which binds it (kernel/_coupling.py).
+DEFINING: ContextVar[bool] = ContextVar("defining", default=False)
+
+
+def _is_int(annotation: Any) -> bool:
+    return annotation is int or annotation == "int"
+
+
+# Per kernel kept as a definition, its copies by the lengths traced as
+# values (_apart): each keeps its specializations, so a replace() of the
+# same kernel again finds its definition compiled.
+_COPIES: weakref.WeakKeyDictionary[Any, dict[tuple[tuple[str, ...], bool], Any]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _apart(kernel: Any, lengths: tuple[str, ...] = (), unfused: bool = False) -> Any:
+    """*kernel*'s function as a kernel of its own, its compiles kept apart
+    from *kernel*'s (they skip a check a call makes); the parameters
+    *lengths* annotated ``float``, so that they trace as values. With
+    *unfused*, compiled without ``fuse_pulses``: a kernel with lengths is
+    compiled at its lengths and with them as values, and the two must
+    place the same operations, which fusing back-to-back drives of
+    constant lengths would make differ. Made once per kernel and lengths."""
+    copies = _COPIES.get(kernel)
+    if copies is None:
+        copies = _COPIES[kernel] = {}
+    made = copies.get((lengths, unfused))
+    if made is not None:
+        return made
+    import dataclasses
+    import types
+
+    from .compiler import Pass
+    from .kernel._kernel import Kernel
+
+    fn = kernel.__wrapped__
+    copy = types.FunctionType(
+        fn.__code__, fn.__globals__, fn.__name__, fn.__defaults__, fn.__closure__
+    )
+    copy.__qualname__ = fn.__qualname__
+    copy.__module__ = fn.__module__
+    copy.__kwdefaults__ = fn.__kwdefaults__
+    annotations = dict(fn.__annotations__)
+    for length in lengths:
+        annotations[length] = float
+    copy.__annotations__ = annotations
+    made = Kernel(copy)
+    if unfused:
+        options = made._dispatch.options
+        made._dispatch.options = dataclasses.replace(
+            options, passes=tuple(p for p in options.passes if p is not Pass.FUSE_PULSES)
+        )
+    copies[(lengths, unfused)] = made
+    return made
+
+
 def _lowered(kernel: Any, name: str, system: QuantumSystem) -> str | tuple[str, str]:
     """``of_kernel``'s text, or what is wrong with *kernel* and its fix."""
+    import inspect
     import warnings
 
     from ._errors import PulseError, _SpecializationWarning
     from ._native import _cudaq_pulse_native as native
     from .kernel._kernel import _FLOAT, _QUDIT
 
-    def traced_with() -> str:
-        # Float parameters tracing made static: their values would be kept.
-        static = [kernel._names[i] for i in kernel._split[0] if kernel._kinds.get(i) == _FLOAT]
-        return ", ".join(map(repr, static))
-
-    annotate = "annotate each qudit parameter Qudit and each value float"
+    annotate = "annotate each qudit parameter Qudit, each value float and each length int"
     as_numbers = (
-        "write the lengths and the Python control flow of a definition with numbers; "
-        "its float values go to the waveforms"
+        "write the Python control flow of a definition with numbers; its float values go "
+        "to the waveforms, and its int lengths to the lengths of waveforms and waits"
     )
     names, kinds = kernel._names, kernel._kinds
+    parameters = inspect.signature(kernel.__wrapped__).parameters
+    lengths = tuple(
+        n for i, n in enumerate(names) if i not in kinds and _is_int(parameters[n].annotation)
+    )
     others = [n for i, n in enumerate(names) if kinds.get(i) not in (_FLOAT, _QUDIT)]
+    others = [n for n in others if n not in lengths]
     if others:
         taken = ", ".join(map(repr, others))
-        return f"takes {taken}; a definition takes qudits and float values", annotate
-    if traced_with():
-        return f"needs {traced_with()} while it traces", as_numbers
+        return f"takes {taken}; a definition takes qudits, float values and int lengths", annotate
+    for n in lengths:
+        default = parameters[n].default
+        if default is inspect.Parameter.empty:
+            said = "with no default"
+        elif default.__class__ is not int:
+            said = f"with the default {default!r}, which is not an int"
+        elif default < 1:
+            said = f"with the default {default}, below 1 cycle"
+        else:
+            continue
+        return (
+            f"takes the length {n!r} {said}; a definition is written and timed at the "
+            "default of each length, a whole number of cycles from 1, and a call that "
+            "gives other lengths runs it timed for them",
+            f"give it the length it is written at, as {n}: int = 40",
+        )
     count = sum(kind == _QUDIT for kind in kinds.values())
     if not count:
         return "takes no qudit; a definition is a function of the qudits it acts on", annotate
     if count > len(system.qudits):
         return f"takes {count} qudits, and the quantum system has {len(system.qudits)}", ""
-    stand_ins = iter(system.qudits)
-    values = tuple(0.0 if kinds[i] == _FLOAT else next(stand_ins) for i in range(len(names)))
+
+    def stand_ins(made: Any, as_float: bool) -> tuple[Any, ...]:
+        qudits = iter(system.qudits)
+        values: list[Any] = []
+        for i, n in enumerate(names):
+            if n in lengths:
+                default = parameters[n].default
+                values.append(float(default) if as_float else default)
+            elif made._kinds[i] == _QUDIT:
+                values.append(next(qudits))
+            else:
+                values.append(0.0)
+        return tuple(values)
+
+    def traced_with(made: Any) -> str:
+        # Values tracing made static: their numbers would be kept.
+        static = [made._names[i] for i in made._split[0] if made._kinds.get(i) == _FLOAT]
+        return ", ".join(map(repr, static))
+
+    # Compiled apart, with the lengths as values: a definition of them; and,
+    # with lengths, again at their defaults, which times it.
+    made = _apart(kernel, lengths, bool(lengths))
+    timed = _apart(kernel, (), True) if lengths else None
     failed = None
-    with warnings.catch_warnings():
-        # A float the trace needs is refused below, in place of the warning
-        # that the kernel compiles again for each of its values.
-        warnings.simplefilter("ignore", _SpecializationWarning)
-        try:
-            entry = kernel._dispatch.lookup(values)
-        except PulseError as error:
-            failed = error
-    if traced_with():
-        return f"needs {traced_with()} while it traces", as_numbers
-    if failed is not None:
+    entry = None
+    timed_text = ""
+    defining = DEFINING.set(True)
+    try:
+        with warnings.catch_warnings():
+            # A value the trace needs is refused below, in place of the
+            # warning that the kernel compiles again for each of its values.
+            warnings.simplefilter("ignore", _SpecializationWarning)
+            try:
+                entry = made._dispatch.lookup(stand_ins(made, True))
+                if timed is not None and not traced_with(made):
+                    timed_text = timed._dispatch.lookup(stand_ins(timed, False)).lowered.mlir()
+            except PulseError as error:
+                failed = error
+    finally:
+        DEFINING.reset(defining)
+    if traced_with(made):
+        needed = [n for n in names if n in lengths and repr(n) in traced_with(made).split(", ")]
+        if needed and len(needed) == len(traced_with(made).split(", ")):
+            # Only lengths: computed with what a length cannot be.
+            return (
+                f"needs the length {needed[0]!r} while it traces: a definition computes "
+                "a length from its int lengths with +, - and * (not //, % or /, and no "
+                "Python control flow on it)",
+                f"give the length it computes as an int length of its own, as "
+                f"half: int = {max(parameters[needed[0]].default // 2, 1)}",
+            )
+        return f"needs {traced_with(made)} while it traces", as_numbers
+    if failed is not None or entry is None:
         return f"does not compile: {failed}", ""
     returned = _readouts(entry.returns)
     if returned is None:
@@ -292,8 +406,28 @@ def _lowered(kernel: Any, name: str, system: QuantumSystem) -> str | tuple[str, 
             "the measurement of a readout, or a tuple of them",
             "",
         )
+    module = entry.lowered.mlir()
+    if not lengths and "#pulse.schedule_state<timed>" not in module:
+        # Scheduled with each call's lengths: a float value sets one.
+        return (
+            "sets a length with a float value, so it is not timed where it compiles",
+            "annotate each length int, with the length it is written at as its default",
+        )
     try:
-        text: str = native.definition_of_kernel(entry.lowered.mlir(), name, returned)
+        if lengths:
+            # Each length's place among the function's float arguments,
+            # which come first.
+            places = [i for i in made._split[1] if made._kinds[i] == _FLOAT]
+            text: str = native.definition_of_kernel(
+                module,
+                name,
+                returned,
+                timed_text,
+                [places.index(names.index(n)) for n in lengths],
+                {n: parameters[n].default for n in lengths},
+            )
+        else:
+            text = native.definition_of_kernel(module, name, returned)
     except ValueError as error:
         return f"makes no definition: {error}", ""
     return text

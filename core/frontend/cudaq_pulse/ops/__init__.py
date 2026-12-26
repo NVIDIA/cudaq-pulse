@@ -365,7 +365,9 @@ def call(name: str, /, *qudits: Any, **values: Numeric) -> Any:
     ``get_readout_line()`` and ``get_coupling_line()`` fetch them, and runs
     the definition as one unit: the schedule places it by the definition's
     own schedule, line by line, and each line goes on after it. A line the
-    kernel holds goes on after the call too.
+    kernel holds goes on after the call too. A gate bound to a Python name,
+    ``cz = system.gate("cz")``, runs this call when a kernel calls it:
+    ``cz(aux, data, ...)`` is ``call("cz", aux, data, ...)``.
 
     Each value is given by the name the definition gives it, as a number or
     a float argument of the kernel. A number is a value of the program,
@@ -385,14 +387,21 @@ def call(name: str, /, *qudits: Any, **values: Numeric) -> Any:
 
     Example::
 
+        from cudaq_pulse.quantum_systems.transmon import transmon_surface17_flux_cz
+
+        qs = pulse.quantum_system("transmon_surface17").replace(
+            mlir_definitions={"cz": transmon_surface17_flux_cz()}
+        )
+
         @pulse.kernel
         def k(aux, data, transition: float):
             call("cz", aux, data, amplitude=0.21, transition=transition,
                  park=0.33, phase_aux=0.0, phase_data=0.0,
-                 plateau=62, edge=2, buffer=8)
+                 plateau=51, step=2, ramp=32, buffer=8)
             d = get_drive_line(data)
             drive(d, gaussian(40, 0.3, 10))
 
+        aux, data = qs.qudit("X2"), qs.qudit("D4")
         program = pulse.compile(k).lower(aux, data, 0.199)
         stronger = program.rebind({"X2__D4.cz.amplitude": 0.22})
 
@@ -407,6 +416,16 @@ def call(name: str, /, *qudits: Any, **values: Numeric) -> Any:
         The measurements the definition returns: ``None``, one
         ``MeasurementResult``, or a tuple of them.
     """
+    import sys
+
+    gate = sys.modules.get("cudaq_pulse._stored_gate")
+    if gate is not None and sys._getframe(1).f_code is gate.CALL_CODE:
+        # A stored gate called outside a kernel: named as the program names it.
+        raise CompilationError(
+            f"the gate {name!r} (QuantumSystem.gate) must be called inside a "
+            "@cudaq_pulse.kernel function",
+            code="unsupported_construct",
+        )
     return _require_context("call")
 
 
@@ -1168,6 +1187,12 @@ def custom(
     its samples, one per clock cycle, times the cycle.
 
     Example::
+
+        import math
+
+        def triangle(t):
+            # 0 at the ends of the 80 cycles (40 ns at 2 GHz), 1 at the middle
+            return 1 - abs(t - 40) / 40
 
         @pulse.kernel
         def k(qudit):

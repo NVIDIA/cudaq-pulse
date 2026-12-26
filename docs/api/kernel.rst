@@ -5,6 +5,9 @@
 Kernel API
 ==========
 
+.. meta::
+   :description: API reference for the @pulse.kernel decorator and the Kernel object it returns: calling, compiling and inspecting a pulse kernel from Python.
+
 This page documents the ``@pulse.kernel`` decorator and the ``Kernel``
 object it returns. See :doc:`../user_guide/kernels` for how to write a
 pulse kernel.

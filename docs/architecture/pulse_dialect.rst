@@ -5,6 +5,9 @@
 The Pulse Dialect
 =================
 
+.. meta::
+   :description: The pulse MLIR dialect: qudits, lines, tones, waveforms, drives, readouts and timing of a scheduled program, and how its operations work together.
+
 The ``pulse`` dialect is the program a kernel compiles to: the qudits it
 plays on, the lines that reach them, the tones played on those lines, the
 waveforms, readouts and the timing between them. A control system is

@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """The release tag checks, the release bundle check, the workflow pin check,
-the release hygiene check, the GPU CI matrix, the classical remnant check and
-the license header check, and the MLIR toolchain fetcher (source tree only)."""
+the release hygiene check, the release notes and their draft, the GPU CI matrix, the
+classical remnant check and the license header check, and the MLIR toolchain
+fetcher (source tree only)."""
 
 import argparse
 import hashlib
@@ -278,6 +279,129 @@ def test_release_notes_fail_closed(version, message):
 def test_release_notes_reject_an_empty_section():
     with pytest.raises(ValueError, match="empty"):
         _load("release-notes").release_notes("0.1.0rc1", "## [0.1.0] - Unreleased\n\n## [0.0.1]\n")
+
+
+def _pull(number, title, login="dev", merged_at="2026-12-01T10:00:00Z", labels=(), kind="User"):
+    return {
+        "number": number,
+        "title": title,
+        "user": {"login": login, "type": kind},
+        "labels": [{"name": name} for name in labels],
+        "merged_at": merged_at,
+        "updated_at": merged_at or "2026-12-01T10:00:00Z",
+    }
+
+
+# A canned answer of the pulls API: what the draft keeps, groups and leaves out.
+_PULLS = [
+    _pull(12, "Name the bad keyword in a call", labels=["bug", "python"]),
+    _pull(11, "Add QuantumSystem.gate", login="alice", labels=["enhancement"]),
+    _pull(10, "Docs: a tutorial for coupling lines", merged_at="2026-11-30T09:00:00Z"),
+    _pull(9, "Fix the doctor's exit code", login="bob"),
+    _pull(8, "Explain sync in the user guide", labels=["documentation"]),
+    _pull(7, "Run the perf gate beside the tests", login="carol"),
+    _pull(6, "Bump numpy", login="dependabot[bot]", kind="Bot", labels=["dependencies"]),
+    _pull(5, "Update pinned actions", login="app/github-actions"),
+    _pull(4, "Closed without merging", merged_at=None),
+    _pull(3, "Merged before the release", merged_at="2026-11-12T23:59:59Z"),
+]
+_SINCE = "2026-11-13T00:00:00+00:00"
+_DRAFT = """<!-- Draft: 6 pull request(s) merged into main since v0.1.0 (2026-11-13). \
+Edit into entries under the version's Keep a Changelog headings and commit to CHANGELOG.md. -->
+
+### Fixed
+
+- Fix the doctor's exit code (#9, @bob)
+- Name the bad keyword in a call (#12, @dev)
+
+### Added
+
+- Add QuantumSystem.gate (#11, @alice)
+
+### Documentation
+
+- Docs: a tutorial for coupling lines (#10, @dev)
+- Explain sync in the user guide (#8, @dev)
+
+### Other
+
+- Run the perf gate beside the tests (#7, @carol)
+"""
+
+
+def test_the_draft_lists_merged_pull_requests_by_group_without_bots():
+    tool = _load("release-notes")
+    since = tool.datetime.fromisoformat(_SINCE)
+    assert tool.draft(_PULLS, "v0.1.0", since) == _DRAFT
+    assert "No pull requests merged" in tool.draft(_PULLS[6:], "v0.1.0", since)
+
+
+def test_the_draft_lists_a_pull_request_on_two_pages_once():
+    # A pull request updated while the pages are read moves to an earlier
+    # page and can be read twice.
+    tool = _load("release-notes")
+    since = tool.datetime.fromisoformat(_SINCE)
+    assert tool.draft(_PULLS + _PULLS[:2], "v0.1.0", since) == _DRAFT
+    assert [pull["number"] for pull in tool.merged_since(_PULLS[:1] * 3, since)] == [12]
+
+
+def test_the_draft_command_reads_from_the_last_release_tag(monkeypatch, capsys):
+    tool = _load("release-notes")
+    asked = []
+
+    def run(*args):
+        asked.append(args)
+        if args[:2] == ("git", "tag"):
+            return "v0.0.9\nv0.1.0rc1\nv0.1.0\nv0.1.0.post1\nv0.2.0rc1\nnot-a-tag\n"
+        if args[:2] == ("git", "log"):
+            return "2026-11-12T17:00:00-07:00\n"
+        assert args[:2] == ("gh", "api")
+        return json.dumps(_PULLS)
+
+    monkeypatch.setattr(tool, "_run", run)
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", "draft"])
+    assert tool.main() == 0
+    assert capsys.readouterr() == (_DRAFT.replace("v0.1.0 ", "v0.1.0.post1 "), "")
+    assert asked[1][-2] == "v0.1.0.post1"
+    assert "repos/NVIDIA/cudaq-pulse/pulls?state=closed&base=main" in asked[2][2]
+    # --since and --repo choose the tag and the repository.
+    asked.clear()
+    monkeypatch.setattr(
+        sys, "argv", ["release-notes.py", "draft", "--since", "v0.0.9", "--repo", "o/r"]
+    )
+    assert tool.main() == 0
+    assert [args[:2] for args in asked] == [("git", "log"), ("gh", "api")]
+    assert asked[1][2].startswith("repos/o/r/pulls?")
+
+
+def test_the_draft_stops_paging_at_pull_requests_older_than_the_tag(monkeypatch):
+    tool = _load("release-notes")
+    new = _pull(1, "New", merged_at="2026-12-01T00:00:00Z")
+    old = _pull(2, "Old", merged_at="2026-11-01T00:00:00Z")
+    pages = {1: [new] * 100, 2: [new] * 99 + [old], 3: [new]}
+    monkeypatch.setattr(
+        tool, "_run", lambda *args: json.dumps(pages[int(args[2].rsplit("=", 1)[1])])
+    )
+    assert len(tool.fetch_pulls("o/r", tool.datetime.fromisoformat(_SINCE))) == 200
+
+
+@pytest.mark.parametrize(
+    "args, message",
+    [(["draft", "--since"], "needs a value"), (["draft", "--x"], "--x"), (["draft", "v1"], "v1")],
+)
+def test_the_draft_command_rejects_bad_arguments(args, message, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", *args])
+    assert _load("release-notes").main() == 2
+    output = capsys.readouterr()
+    assert output.out == "" and message in output.err
+
+
+def test_the_draft_command_needs_a_release_tag(monkeypatch, capsys):
+    tool = _load("release-notes")
+    monkeypatch.setattr(tool, "_run", lambda *args: "v0.1.0rc1\n")
+    monkeypatch.setattr(sys, "argv", ["release-notes.py", "draft"])
+    assert tool.main() == 1
+    assert "give --since TAG" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

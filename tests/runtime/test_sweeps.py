@@ -5,10 +5,12 @@
 Each member of a sweep is what ``simulate`` gives for its values alone, to
 the integrator's own error: the members that evolve together (stacked, one
 RK4 step for all) against a loop of single simulations, on one qudit and
-two, through a measurement, with shots, on a grid and for a ``list[float]``
-parameter; the members that are simulated one by one (a readout model, the
-GPU) the same. Which arguments sweep, the broadcasting of several and its
-errors, and the readers' shapes. A call without a swept argument loads
+two, through a measurement, with shots, on a grid, for a ``list[float]``
+parameter and for swept waits (Ramsey, T1, echo), whose members share each
+pulse they can; the members that are simulated one by one (a readout model,
+steps adapted to each state, a coupling line, trajectories, the GPU) the
+same. Which arguments sweep, the broadcasting of several and its errors,
+and the readers' shapes. A call without a swept argument loads
 nothing of the sweep."""
 
 from __future__ import annotations
@@ -17,15 +19,24 @@ import copy
 import gc
 import math
 import pickle
+import re
 import subprocess
 import sys
+import warnings
 import weakref
 
 import cudaq_pulse as pulse
 import numpy as np
 import pytest
-from cudaq_pulse.quantum_systems import PhysicalQudit
+from cudaq_pulse.controller import CouplingLine
+from cudaq_pulse.ops import expectation
+from cudaq_pulse.quantum_systems import Coupling, PhysicalQudit
+from cudaq_pulse.runtime import _propagate
 from cudaq_pulse.runtime import simulate as simulate_module
+from cudaq_pulse.runtime._trajectories import _TrajectoryOscillatorModel, _TrajectoryResult
+
+from tests.test_coupling_lines_control_system import _box
+from tests.test_coupling_lines_control_system import _system as _tunable_pair
 
 # What a member may differ by from its simulation alone: rounding, where the
 # two take the same steps.
@@ -74,6 +85,53 @@ def pair_drive(a, b, amplitude: float):
     drive(db, gaussian(24 * pulse.ns, 0.5 * amplitude, 6 * pulse.ns))
 
 
+@pulse.kernel
+def decay(qudit, wait_ns: float):
+    drive_line = get_drive_line(qudit)
+    readout_line = get_readout_line(qudit)
+    drive(drive_line, gaussian(32 * pulse.ns, 0.16, 8 * pulse.ns))
+    wait(drive_line, wait_ns * pulse.ns)
+    sync(drive_line, readout_line)
+    return readout(readout_line, square(100 * pulse.ns, 0.05))
+
+
+@pulse.kernel
+def ramsey(qudit, wait_ns: float, amplitude: float):
+    drive_line = get_drive_line(qudit)
+    half = gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns)
+    drive(drive_line, half)
+    wait(drive_line, wait_ns * pulse.ns)
+    drive(drive_line, half)
+
+
+@pulse.kernel
+def ramsey_pair(a, b, wait_ns: float):
+    da, db = get_drive_line(a), get_drive_line(b)
+    half = gaussian(32 * pulse.ns, 0.08, 8 * pulse.ns)
+    drive(da, half)
+    drive(db, half)
+    wait(da, wait_ns * pulse.ns)
+    wait(db, wait_ns * pulse.ns)
+    drive(da, half)
+    drive(db, half)
+
+
+@pulse.kernel
+def echo(qudit, before_ns: float, after_ns: float):
+    drive_line = get_drive_line(qudit)
+    half = gaussian(32 * pulse.ns, 0.08, 8 * pulse.ns)
+    drive(drive_line, half)
+    wait(drive_line, before_ns * pulse.ns)
+    drive(drive_line, gaussian(32 * pulse.ns, 0.16, 8 * pulse.ns))
+    wait(drive_line, after_ns * pulse.ns)
+    drive(drive_line, half)
+
+
+@pulse.kernel
+def pulse_of_length(qudit, length_ns: float):
+    drive(get_drive_line(qudit), gaussian(length_ns * pulse.ns, 0.1, 8 * pulse.ns))
+
+
 def _system():
     return pulse.quantum_system("transmon_surface17")
 
@@ -83,16 +141,37 @@ def _qubit():
 
 
 def _together(monkeypatch):
-    """The member counts of each stacked evolution, as they come."""
+    """The member counts of each stacked evolution, as they come; one that is
+    refused, as a program that holds a coupling line is, is not counted."""
     counts: list[int] = []
     evolve = simulate_module._evolve_members
 
-    def counted(module, dims, dt_ns, base, lock, arguments, *rest):
-        counts.append(len(arguments))
-        return evolve(module, dims, dt_ns, base, lock, arguments, *rest)
+    def counted(programs, *rest):
+        evolved = evolve(programs, *rest)
+        counts.append(sum(len(program.members) for program in programs))
+        return evolved
 
     monkeypatch.setattr(simulate_module, "_evolve_members", counted)
     return counts
+
+
+def _pulses(monkeypatch):
+    """How many members each stretch of a shaped pulse is stepped for at
+    once, as they come: 1 for one state, which members may share."""
+    sizes: list[int] = []
+    alone, stacked = simulate_module._Stepper._stretch, simulate_module._rk4_members
+
+    def one(stepper, rho, values):
+        sizes.append(1)
+        return alone(stepper, rho, values)
+
+    def several(stepper, rho, *rest):
+        sizes.append(len(rho))
+        return stacked(stepper, rho, *rest)
+
+    monkeypatch.setattr(simulate_module._Stepper, "_stretch", one)
+    monkeypatch.setattr(simulate_module, "_rk4_members", several)
+    return sizes
 
 
 def _assert_members(sweep, alone, tolerance=_ROUNDING):
@@ -106,6 +185,14 @@ def _assert_members(sweep, alone, tolerance=_ROUNDING):
         assert [b.probability for b in member.branches] == pytest.approx(
             [b.probability for b in single.branches], abs=tolerance
         )
+
+
+def _assert_refused(sweep, refusals):
+    """Each index of *refusals* is refused with its error, whose message has
+    its text."""
+    for index, error, message in refusals:
+        with pytest.raises(error, match=re.escape(message)):
+            sweep[index]
 
 
 def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
@@ -129,6 +216,33 @@ def test_an_amplitude_sweep_is_a_loop_of_simulations(monkeypatch):
     assert [m.level_population(1) for m in sweep] == pytest.approx(list(population))
     assert sweep.qudits == (0,) and sweep.dims == (3,)
     assert repr(sweep) == "<SweepResult of 41 members, shape (41,), qudits (0,), dims (3,)>"
+    past, wrong = pulse.IndexOutOfRangeError, pulse.InvalidTypeError
+    assert issubclass(past, IndexError)
+    members = "the sweep has 41 members, indexed 0 to 40 (or -41 to -1)"
+    _assert_refused(
+        sweep,
+        [
+            (41, past, f"sweep index 41 is out of range: {members}"),
+            (np.int64(-42), past, f"sweep index -42 is out of range: {members}"),
+            ([0, 50], past, f"sweep index 50 is out of range: {members}"),
+            ((1, 0), past, "the sweep has shape (41,): it takes 1 index, got 2"),
+            ([True, False], past, "the sweep has shape (41,): boolean index did not match"),
+            ("amplitude", wrong, "got str: its members, of shape (41,), are in the order of"),
+            (1.0, wrong, "got float: its members, of shape (41,)"),
+        ],
+    )
+    _assert_refused(sweep[:0], [(0, past, "index 0 is out of range: the sweep has no members")])
+
+
+def test_a_missing_reader_names_the_sweep():
+    sweep = pulse.simulate(rabi, _qubit(), [0.05, 0.16], shots_count=10, seed=11)
+    with pytest.raises(AttributeError, match="SweepResult") as caught:
+        sweep.level_populaton(1)
+    assert caught.value.name == "level_populaton"
+    assert caught.value.obj is sweep
+    assert not hasattr(sweep, "nope")
+    assert isinstance(sweep.counts, np.ndarray)
+    assert sweep.returned.shape == (2, 10)
 
 
 def test_shots_are_drawn_from_each_member_s_own_seed():
@@ -169,6 +283,40 @@ def test_a_grid_of_two_parameters_broadcasts_as_numpy_does(monkeypatch):
     assert np.abs(crossed.level_population(1) - grid.level_population(1)).max() <= _ROUNDING
     row = pulse.simulate(chevron, q, 0.05, detunings)
     assert row.shape == (4,)
+    past, wrong = pulse.IndexOutOfRangeError, pulse.InvalidTypeError
+    shape = "the sweep has shape (3, 4)"
+    _assert_refused(
+        grid,
+        [
+            (
+                3,
+                past,
+                f"sweep index 3 is out of range on axis 0: {shape}, that axis indexed 0 to 2",
+            ),
+            ((0, -5), past, f"on axis 1: {shape}, that axis indexed 0 to 3 (or -4 to -1)"),
+            ((..., 4), past, f"sweep index 4 is out of range on axis 1: {shape}"),
+            ((0, 1, 2), past, f"{shape}: it takes 2 indices, got 3"),
+            ((0, "detuning"), wrong, "got str: its members, of shape (3, 4), are in the order of"),
+            (["amplitude"], wrong, "got str: its members, of shape (3, 4)"),
+        ],
+    )
+
+
+def test_a_sweep_is_indexed_as_an_array_of_its_members():
+    line = pulse.simulate(rabi, _qubit(), [0.0, 0.1, 0.2])
+    grid = pulse.simulate(rabi, _qubit(), np.array([[0.0, 0.1, 0.2], [0.3, 0.2, 0.1]]))
+    for sweep in (line, grid):
+        members = np.empty(sweep.shape, dtype=object)
+        for k in np.ndindex(sweep.shape):
+            members[k] = sweep[k]
+            assert isinstance(sweep[k], pulse.SimulationResult)
+        for index in (0, -1, np.int64(1), slice(1, None), slice(None, None, -1), [1, 0], ..., None):
+            taken, expected = sweep[index], members[index]
+            if isinstance(expected, np.ndarray):
+                assert isinstance(taken, pulse.SweepResult) and taken.shape == expected.shape
+                assert all(taken[k] is expected[k] for k in np.ndindex(expected.shape))
+            else:
+                assert taken is expected
 
 
 def test_a_square_pulse_sweep_takes_each_member_s_exact_propagator():
@@ -195,6 +343,136 @@ def test_two_qudits_step_together_as_matrices(monkeypatch):
     assert counts == [4]
 
 
+def test_a_t1_sweep_evolves_its_pulse_once(monkeypatch):
+    q = _qubit()
+    waits = [0.0, 200.0, 1000.0, 5000.0, 20000.0]
+    sizes = _pulses(monkeypatch)
+    sweep = pulse.simulate(decay, q, waits, shots_count=200, seed=7)
+    assert sizes == [1]
+    # Each member measures at a time of its own.
+    alone = [pulse.simulate(decay, q, w, shots_count=200, seed=7) for w in waits]
+    _assert_members(sweep, alone)
+    assert all((m.records == a.records).all() for m, a in zip(sweep, alone, strict=True))
+
+
+def test_a_ramsey_sweep_of_two_qudits_steps_together_after_its_waits(monkeypatch):
+    system = _system()
+    a, b = system.qudits[0], system.qudits[1]
+    waits = [0.0, 20.0, 150.0, 1000.0]
+    sizes = _pulses(monkeypatch)
+    sweep = pulse.simulate(ramsey_pair, a, b, waits, dt_ns=0.05)
+    # Without a wait the pulses are one stretch, of a length of its own. The
+    # other three members share their first pulses and stack the last ones.
+    assert sizes == [1, 1, 3]
+    _assert_members(sweep, [pulse.simulate(ramsey_pair, a, b, w, dt_ns=0.05) for w in waits])
+
+
+def test_an_echo_sweep_steps_together_after_each_of_its_waits(monkeypatch):
+    q = _qubit()
+    before, after = np.linspace(20, 1000, 5), np.linspace(1000, 40, 5)
+    # More levels than a register's pulses are mapped at.
+    options = {"levels": 5, "dt_ns": 0.04}
+    sizes = _pulses(monkeypatch)
+    sweep = pulse.simulate(echo, q, before, after, **options)
+    assert sizes == [1, 5, 5]
+    alone = [pulse.simulate(echo, q, *w, **options) for w in zip(before, after, strict=True)]
+    _assert_members(sweep, alone)
+
+
+def test_a_wait_sweep_on_a_small_register_takes_its_pulses_by_their_kept_maps(monkeypatch):
+    q = _qubit()
+    waits = np.linspace(20, 1000, 5)
+    alone = [pulse.simulate(ramsey, q, w, 0.08) for w in waits]
+    built: list[int] = []
+    build = _propagate.rk4_map
+
+    def counted(*args):
+        built.append(1)
+        return build(*args)
+
+    monkeypatch.setattr(_propagate, "rk4_map", counted)
+    sizes = _pulses(monkeypatch)
+    _propagate.clear_cache()
+    sweep = pulse.simulate(ramsey, q, waits, 0.08)
+    _assert_members(sweep, alone)
+    # No member steps through a pulse: the first pulse is one map for all of
+    # them, and the second one map for each.
+    assert sizes == [1] * 6
+    assert 1 <= len(built) <= 6
+    # A second sweep finds the maps.
+    built.clear()
+    pulse.simulate(ramsey, q, waits, 0.08)
+    assert not built
+
+
+def test_a_grid_of_waits_and_amplitudes_steps_together(monkeypatch):
+    q = _qubit()
+    waits, amplitudes = np.array([20.0, 150.0, 1000.0]), np.linspace(0.04, 0.16, 4)
+    sizes = _pulses(monkeypatch)
+    grid = pulse.simulate(ramsey, q, waits[:, None], amplitudes)
+    # The first pulse once per amplitude, the second once per member.
+    assert sizes == [4, 12]
+    assert grid.shape == (3, 4)
+    _assert_members(grid, [pulse.simulate(ramsey, q, w, a) for w in waits for a in amplitudes])
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        # Ends within the second pulse of some members, before it for others.
+        {"t_end": 90.0},
+        # Divides no member's length: each takes steps of its own.
+        {"dt_ns": 0.07},
+        {"initial_state": [0.6, 0.8, 0.0]},
+        {"levels": 2},
+        {"levels": 5, "dt_ns": 0.04},
+    ],
+    ids=["t_end", "own-steps", "initial_state", "levels-2", "levels-5"],
+)
+def test_a_wait_sweep_takes_the_options_of_its_calls(options):
+    q = _qubit()
+    waits = [0.0, 16.0, 40.0, 52.0, 300.0]
+    sweep = pulse.simulate(ramsey, q, waits, 0.08, **options)
+    _assert_members(sweep, [pulse.simulate(ramsey, q, w, 0.08, **options) for w in waits])
+
+
+def test_a_wait_sweep_of_coupled_qudits_steps_each_member_by_its_engine():
+    # The coupling turns at the qudits' detuning all along, waits included.
+    system = pulse.quantum_system(
+        name="turning",
+        qudits={i: PhysicalQudit(i, 5e9 + 1.3e8 * i, 20.0, 15.0) for i in range(2)},
+        couplings=[Coupling((0, 1), 3e6)],
+    )
+    a, b = system.qudits[0], system.qudits[1]
+    waits = [0.0, 20.0, 45.0]
+    options = {"levels": 2, "dt_ns": 0.05}
+    sweep = pulse.simulate(ramsey_pair, a, b, waits, **options)
+    _assert_members(sweep, [pulse.simulate(ramsey_pair, a, b, w, **options) for w in waits])
+
+
+def test_a_swept_pulse_length_stacks_the_members_of_one_length(monkeypatch):
+    q = _qubit()
+    lengths = [24.0, 32.0, 24.0, 40.0]
+    sizes = _pulses(monkeypatch)
+    sweep = pulse.simulate(pulse_of_length, q, lengths)
+    assert sizes == [1, 1, 1]
+    _assert_members(sweep, [pulse.simulate(pulse_of_length, q, x) for x in lengths])
+
+
+def test_members_whose_coefficients_take_too_many_bytes_step_in_batches(monkeypatch):
+    q = _qubit()
+    waits = np.linspace(40, 1000, 9)
+    options = {"levels": 5, "dt_ns": 0.04}
+    alone = [pulse.simulate(echo, q, w, w, **options) for w in waits]
+    # Room for 4 members: the 802 steps a 32 ns pulse reaches into, each of
+    # 24 bytes for each of the drive's two quadratures.
+    monkeypatch.setattr(simulate_module, "_SWEEP_BYTES", 4 * 802 * 24 * 2)
+    sizes = _pulses(monkeypatch)
+    sweep = pulse.simulate(echo, q, waits, waits, **options)
+    assert sizes == [1, 4, 4, 1, 4, 4, 1, 1, 1]
+    _assert_members(sweep, alone)
+
+
 def test_a_list_parameter_takes_a_list_as_one_value_and_sweeps_an_array_of_lists():
     q = _qubit()
     one = pulse.simulate(train, q, [0.05, 0.1])
@@ -203,6 +481,46 @@ def test_a_list_parameter_takes_a_list_as_one_value_and_sweeps_an_array_of_lists
     sweep = pulse.simulate(train, q, lists)
     assert sweep.shape == (3,)
     _assert_members(sweep, [pulse.simulate(train, q, list(row)) for row in lists])
+
+
+def test_arguments_by_name_simulate_as_by_position():
+    """A keyword that names a kernel parameter goes to it, as kernel.lower takes
+    it, and an array given by name sweeps as one given by position."""
+    qubit = _qubit()
+    by_position = pulse.simulate(chevron, qubit, 0.1, 2e6)
+    for by_name in (
+        pulse.simulate(chevron, qubit, 0.1, detuning_hz=2e6),
+        pulse.simulate(chevron, qudit=qubit, amplitude=0.1, detuning_hz=2e6),
+    ):
+        assert np.abs(by_name.density_matrix - by_position.density_matrix).max() <= _ROUNDING
+    amplitudes = np.linspace(0.0, 0.32, 3)
+    sweep = pulse.simulate(chevron, qubit, amplitude=amplitudes, detuning_hz=2e6)
+    _assert_members(sweep, [pulse.simulate(chevron, qubit, a, 2e6) for a in amplitudes])
+
+
+def test_a_keyword_that_is_neither_an_option_nor_a_parameter_is_refused():
+    with pytest.raises(
+        pulse.InvalidValueError,
+        match=r"simulate\(\) has no option 'shots' and rabi\(\) no parameter 'shots'; "
+        r"did you mean shots_count=\?",
+    ):
+        pulse.simulate(rabi, _qubit(), 0.16, shots=100)
+
+
+@pulse.kernel
+def seeded(qudit, seed: float):
+    drive(get_drive_line(qudit), gaussian(32 * pulse.ns, seed, 8 * pulse.ns))
+
+
+def test_a_parameter_named_like_an_option_is_given_by_position():
+    """seed= is simulate's option even when the kernel has a parameter named
+    seed; the kernel's own seed is reached by position."""
+    qubit = _qubit()
+    plain = pulse.simulate(seeded, qubit, 0.16)
+    with_option = pulse.simulate(seeded, qubit, 0.16, seed=3, shots_count=4)
+    assert np.abs(with_option.density_matrix - plain.density_matrix).max() <= _ROUNDING
+    with pytest.raises(TypeError, match="seed"):
+        pulse.simulate(seeded, qubit, seed=3)
 
 
 def test_which_arguments_sweep():
@@ -223,6 +541,29 @@ def test_which_arguments_sweep():
     # A module's float parameters sweep too.
     generic = rabi.lower(q, 0.1).generic
     assert pulse.simulate(generic, np.array([0.1, 0.2])).shape == (2,)
+
+
+def test_an_array_for_an_int_parameter_is_refused_before_tracing():
+    @pulse.kernel
+    def ramsey(qudit, idle_cycles: int, amplitude: float):
+        drive_line = get_drive_line(qudit)
+        drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+        wait(drive_line, idle_cycles)
+        drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+
+    q = _qubit()
+    for waits in (np.array([40, 80]), [40, 80], (40, 80)):
+        with pytest.raises(
+            pulse.InvalidTypeError, match="'idle_cycles' is an int parameter.*sweep"
+        ):
+            pulse.simulate(ramsey, q, waits, 0.08)
+    # Also refused alongside a swept float parameter and via pulse.compile().
+    with pytest.raises(pulse.InvalidTypeError, match="'idle_cycles' is an int parameter"):
+        pulse.simulate(ramsey, q, [40, 80], np.array([0.04, 0.08]))
+    with pytest.raises(pulse.InvalidTypeError, match="'idle_cycles' is an int parameter"):
+        pulse.simulate(pulse.compile(ramsey), q, np.array([40, 80]), 0.08)
+    # A single int still runs.
+    assert isinstance(pulse.simulate(ramsey, q, 40, 0.08), pulse.SimulationResult)
 
 
 def test_shapes_that_do_not_broadcast_are_refused():
@@ -255,6 +596,37 @@ def test_values_a_float_argument_refuses_are_refused_in_a_sweep():
         pulse.simulate(train, q, [[0.05, 0.1], [0.1, 0.05]])
 
 
+@pytest.mark.parametrize(
+    "bad, shape, index",
+    [
+        (math.nan, (4,), (2,)),
+        (math.inf, (4,), (2,)),
+        (-math.inf, (4,), (2,)),
+        (math.nan, (2, 2), (1, 0)),
+        (math.inf, (2, 2), (1, 0)),
+        (-math.inf, (2, 2), (1, 0)),
+    ],
+)
+def test_a_nonfinite_sweep_value_names_its_kernel_and_index(bad, shape, index):
+    amplitudes = np.full(shape, 0.1)
+    amplitudes[index] = bad
+    with pytest.raises(pulse.InvalidValueError) as error:
+        pulse.simulate(rabi, _qubit(), amplitudes)
+    assert str(error.value) == (
+        f"rabi(): the sweep of 'amplitude' holds {bad!r} at index {index}; "
+        "a float argument must be a finite number"
+    )
+
+
+@pytest.mark.parametrize("bad", [math.inf, -math.inf])
+def test_a_scalar_infinity_names_its_kernel(bad):
+    with pytest.raises(pulse.InvalidValueError) as error:
+        pulse.simulate(rabi, _qubit(), bad)
+    assert str(error.value) == (
+        f"rabi(): argument 'amplitude' is {bad!r}; a float argument must be a finite number"
+    )
+
+
 def test_times_sweep_a_float_parameter_in_nanoseconds():
     q = _qubit()
     times = pulse.simulate(wait_then_flip, q, [1 * pulse.us, 2 * pulse.us])
@@ -266,6 +638,29 @@ def test_times_sweep_a_float_parameter_in_nanoseconds():
     # A single time is refused, as without a sweep.
     with pytest.raises(pulse.InvalidTypeError, match="is a time"):
         pulse.simulate(wait_then_flip, q, 1 * pulse.us)
+
+
+@pytest.mark.filterwarnings("ignore:pulse kernel excite_both")
+def test_a_member_on_more_qudits_is_simulated_with_their_interaction():
+    # The first member drives one atom. The others drive its neighbour too,
+    # which the interaction of the two keeps in its ground level.
+    system = pulse.quantum_system("atom_array:2")
+    atom, neighbour = system.qudits[0], system.qudits[1]
+
+    @pulse.kernel
+    def excite_both(atom, length_ns: float):
+        line = get_drive_line(atom)
+        drive(line, square(250 * pulse.ns, 1.0))
+        if length_ns > 0:
+            other = get_drive_line(neighbour)
+            sync(line, other)
+            drive(other, square(length_ns * pulse.ns, 1.0))
+
+    lengths = [0.0, 125.0, 250.0]
+    sweep = pulse.simulate(excite_both, atom, lengths)
+    assert [member.qudits for member in sweep] == [(0,), (0, 1), (0, 1)]
+    _assert_members(sweep, [pulse.simulate(excite_both, atom, x) for x in lengths])
+    assert sweep[2].level_population(1, neighbour) < 0.05
 
 
 def test_members_a_readout_model_simulates_one_by_one(monkeypatch):
@@ -280,6 +675,74 @@ def test_members_a_readout_model_simulates_one_by_one(monkeypatch):
         assert np.abs(member.density_matrix - alone.density_matrix).max() <= _ROUNDING
 
 
+def test_members_whose_values_set_a_length_run_together(monkeypatch):
+    q = _qubit()
+    waits = [0.0, 100.0, 300.0]
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(wait_then_flip, q, waits)
+    assert counts == [3]
+    _assert_members(sweep, [pulse.simulate(wait_then_flip, q, w) for w in waits])
+    assert len({member.times_ns for member in sweep}) == 3
+
+
+@pytest.mark.parametrize("dt_ns", [None, 0.025], ids=["adapted-steps", "dt_ns"])
+def test_members_of_5_levels_run_together_only_with_dt_ns(monkeypatch, dt_ns):
+    q = _qubit()
+    amplitudes = np.linspace(0.0, 0.32, 3)
+    options = {"levels": 5} if dt_ns is None else {"levels": 5, "dt_ns": dt_ns}
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(rabi, q, amplitudes, **options)
+    assert counts == ([] if dt_ns is None else [3])
+    assert sweep.dims == (5,)
+    _assert_members(sweep, [pulse.simulate(rabi, q, a, **options) for a in amplitudes])
+
+
+@pulse.kernel
+def drive_beside_a_coupling_pulse(a, b, amplitude: float):
+    drive(get_coupling_line(a), square(60, 0.31))
+    drive(get_drive_line(b), gaussian(40, amplitude, 10.0))
+
+
+def test_members_that_hold_a_coupling_line_are_simulated_one_by_one(monkeypatch):
+    # Two levels each: a register of 4 is not one whose steps adapt.
+    qudits = _tunable_pair(_box(CouplingLine(0))).qudits
+    amplitudes = [0.0, 0.05, 0.1]
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(drive_beside_a_coupling_pulse, *qudits, amplitudes, levels=2)
+    assert counts == []
+    alone = [
+        pulse.simulate(drive_beside_a_coupling_pulse, *qudits, a, levels=2) for a in amplitudes
+    ]
+    _assert_members(sweep, alone)
+
+
+@pulse.kernel
+def flip_and_decay(qudit, amplitude: float):
+    drive_line = get_drive_line(qudit)
+    drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+    wait(drive_line, 500 * pulse.ns)
+
+
+def test_members_a_model_simulates_by_trajectories_are_simulated_one_by_one(monkeypatch):
+    # A register of 3 levels, past the size the model simulates densely, whose
+    # decay makes the trajectories differ by the seed.
+    system = pulse.quantum_system(
+        name="traced",
+        qudits={0: PhysicalQudit(0, 5e9, 1.0, 0.8, anharmonicity_hz=-2e8)},
+        model=_TrajectoryOscillatorModel(levels={0: 3}, dense_up_to=2),
+    )
+    q = system.qudits[0]
+    amplitudes = [0.05, 0.1, 0.16]
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(flip_and_decay, q, amplitudes, shots_count=1000, seed=3)
+    assert counts == []
+    assert all(type(member) is _TrajectoryResult for member in sweep)
+    alone = [pulse.simulate(flip_and_decay, q, a, shots_count=1000, seed=3) for a in amplitudes]
+    _assert_members(sweep, alone)
+    other = pulse.simulate(flip_and_decay, q, amplitudes[-1], shots_count=1000, seed=4)
+    assert np.abs(other.density_matrix - alone[-1].density_matrix).max() > _ROUNDING
+
+
 def test_the_process_readers_read_each_member():
     q = _qubit()
     amplitudes = np.array([0.15, 0.16])
@@ -292,6 +755,67 @@ def test_the_process_readers_read_each_member():
     assert sweep.leakage().shape == (2,)
     pauli = sweep.pauli_error(pulse.gates.X)
     assert set(pauli) == {"X", "Y", "Z"} and pauli["X"].shape == (2,)
+
+
+def _number(a):
+    return a.conj().T @ a
+
+
+@pulse.kernel
+def drive_then_expect(qudit, amplitude: float):
+    drive(get_drive_line(qudit), gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+    return expectation(qudit, _number)
+
+
+@pulse.classical(max_latency_ns=100)
+def _first_bit(outcome: pulse.Bits) -> bool:
+    return bool(outcome[0])
+
+
+@pulse.kernel
+def flip_on_a_call(qudit, amplitude: float):
+    drive_line = get_drive_line(qudit)
+    readout_line = get_readout_line(qudit)
+    drive(drive_line, gaussian(32 * pulse.ns, amplitude, 8 * pulse.ns))
+    sync(drive_line, readout_line)
+    answer = _first_bit.submit([readout(readout_line, square(200 * pulse.ns, 0.05))])
+    if answer.result():
+        drive(drive_line, gaussian(32 * pulse.ns, 0.16, 8 * pulse.ns))
+
+
+def test_members_that_take_an_expectation_simulate_one_by_one(monkeypatch):
+    q = _qubit()
+    amplitudes = np.linspace(0, 0.32, 5)
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(drive_then_expect, q, amplitudes)
+    assert counts == []
+    alone = [pulse.simulate(drive_then_expect, q, float(a)) for a in amplitudes]
+    _assert_members(sweep, alone)
+    returned = np.asarray(sweep.returned, dtype=float)
+    assert returned.shape == (5,)
+    assert returned == pytest.approx([r.returned for r in alone], abs=_ROUNDING)
+
+
+def test_members_that_call_a_classical_function_simulate_one_by_one(monkeypatch):
+    q = _qubit()
+    amplitudes = np.linspace(0, 0.32, 5)
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(flip_on_a_call, q, amplitudes)
+    assert counts == []
+    _assert_members(sweep, [pulse.simulate(flip_on_a_call, q, float(a)) for a in amplitudes])
+
+
+def test_members_stopped_by_t_end_during_a_called_readout_simulate_one_by_one(monkeypatch):
+    # The readout runs from 32 ns to 232 ns: t_end stops every member in it,
+    # before the classical function has its outcome.
+    q = _qubit()
+    amplitudes = np.linspace(0, 0.32, 5)
+    counts = _together(monkeypatch)
+    sweep = pulse.simulate(flip_on_a_call, q, amplitudes, t_end=100.0)
+    assert counts == []
+    alone = [pulse.simulate(flip_on_a_call, q, float(a), t_end=100.0) for a in amplitudes]
+    _assert_members(sweep, alone)
+    assert all(member.times_ns == (0.0, 100.0) for member in sweep)
 
 
 @pulse.kernel
@@ -469,13 +993,57 @@ def test_array_subclasses_are_taken_as_their_arrays(tmp_path):
     assert isinstance(pulse.simulate(rabi, q, np.ma.masked_array(0.1)), pulse.SimulationResult)
 
 
-def test_members_from_a_matrix_that_is_not_hermitian_are_their_simulations():
-    # initial_state is checked for its trace only: a step that takes the
-    # members as Hermitian would be wrong here.
+def test_a_sweep_refuses_a_matrix_that_is_not_hermitian_as_one_simulation_does():
     q = _qubit()
     start = np.zeros((5, 5), dtype=complex)
     start[0, 0], start[0, 1] = 1.0, 0.3
     options = {"levels": 5, "dt_ns": 0.04, "initial_state": start}
-    amplitudes = [0.05, 0.1]
-    sweep = pulse.simulate(chevron, q, amplitudes, 0.0, **options)
-    _assert_members(sweep, [pulse.simulate(chevron, q, a, 0.0, **options) for a in amplitudes])
+    with pytest.raises(pulse.InvalidValueError, match="not Hermitian"):
+        pulse.simulate(chevron, q, 0.05, 0.0, **options)
+    with pytest.raises(pulse.InvalidValueError, match="not Hermitian"):
+        pulse.simulate(chevron, q, [0.05, 0.1], 0.0, **options)
+
+
+@pytest.mark.parametrize(
+    ("kernel", "start", "levels", "dt_ns"),
+    [("pair_drive", 9, 3, 0.125), ("train", 3, 3, 0.25)],
+)
+def test_a_coarse_step_result_is_taken_back_as_a_start(kernel, start, levels, dt_ns):
+    # Fixed-step RK4 at a coarse dt_ns returns density matrices with
+    # slightly negative eigenvalues (-8.9e-9 and -1.2e-4 here, with no
+    # warning): a later simulation takes them as they are.
+    q0, q1 = _system().qudits[:2]
+
+    def run(state):
+        options = {"levels": levels, "dt_ns": dt_ns, "initial_state": state}
+        if kernel == "pair_drive":
+            return pulse.simulate(pair_drive, q0, q1, 0.7, **options)
+        return pulse.simulate(train, q0, [0.3, 0.7, 1.1, 0.4], **options)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rho = run(np.eye(start)[0]).density_matrix
+        if kernel == "train":
+            assert np.linalg.eigvalsh(rho).min() < -1e-5
+        chained = run(rho).density_matrix
+    assert np.trace(chained).real == pytest.approx(1.0, abs=1e-6)
+
+
+def test_simulate_names_itself_when_a_module_gets_the_wrong_number_of_values():
+    generic = rabi.lower(_qubit(), 0.1).generic
+    a = np.linspace(0, 0.2, 3)
+    with pytest.raises(
+        pulse.InvalidTypeError,
+        match=r"^simulate\(\) got 2 values for 1 float parameter \(amplitude\); "
+        r"1 more than it has parameters$",
+    ):
+        pulse.simulate(generic, a, a)
+    with pytest.raises(
+        pulse.InvalidValueError, match=r"pass their values, as in simulate\(program, 0\.5\)"
+    ):
+        pulse.simulate(generic)
+    # bind() itself keeps its name, and counts one parameter in the singular.
+    with pytest.raises(
+        pulse.InvalidTypeError, match=r"^bind\(\) got 2 values for 1 float parameter "
+    ):
+        generic.bind([0.1, 0.2])

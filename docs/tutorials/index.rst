@@ -5,6 +5,9 @@
 Tutorials
 =========
 
+.. meta::
+   :description: CUDA-Q Pulse tutorials in reading order: first pulse program, Rabi chevron, coherence, active reset, real-time decoding, control electronics and more.
+
 Each tutorial builds one idea from a few short snippets you can run on a
 laptop, and ends by pointing to the example files that take it further.
 Each page's code is also one Python script you can download from the page.
@@ -78,6 +81,28 @@ it. Read first: :doc:`control_electronics`.
       :link-alt: From a Kernel to Your Control Electronics
 
       Describe a control system, compile for it and lower a program to per-channel sequencer instructions
+
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: compose_control_hardware
+      :link-type: doc
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare sequencers, converters, tone banks and cables once, derive the control system, and see a measured link latency in the schedule
+
+      .. card-footer::
+
+         Transmons · Cat Qubits
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: coupling_lines
+      :link-type: doc
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
+      .. card-footer::
+
+         Transmons · Cat Qubits
 
    .. grid-item-card:: One QPU, Several Control Systems
       :link: ../targets/transmons/tutorials/control_systems
@@ -155,10 +180,10 @@ protects a qubit while a neighbour is read out.
 
          Transmons
 
-   .. grid-item-card:: Idle Replacement: Echoing a Readout's Crosstalk
+   .. grid-item-card:: Idle Replacement: Decoupling a Readout's Crosstalk
       :link: ../targets/transmons/tutorials/idle_replacement
       :link-type: doc
-      :link-alt: Idle Replacement: Echoing a Readout's Crosstalk
+      :link-alt: Idle Replacement: Decoupling a Readout's Crosstalk
 
       Protect a qubit during a neighbour's readout with echo pulses
 
@@ -199,12 +224,23 @@ decoders and estimators. Read first: :doc:`measure_and_react`.
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Measure and React
+   .. grid-item-card:: Measure and React: Active Qubit Reset
       :link: measure_and_react
       :link-type: doc
-      :link-alt: Measure and React
+      :link-alt: Measure and React: Active Qubit Reset
 
       Branch on a readout during a shot: read a qudit out and flip it back only if it read 1
+
+      .. card-footer::
+
+         Transmons · Cat Qubits · Neutral Atoms
+
+   .. grid-item-card:: Many Rounds: Kept Loops, Periods and Early Exits
+      :link: many_rounds
+      :link-type: doc
+      :link-alt: Many Rounds: Kept Loops, Periods and Early Exits
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
       .. card-footer::
 
@@ -232,10 +268,10 @@ decoders and estimators. Read first: :doc:`measure_and_react`.
 
          Transmons
 
-   .. grid-item-card:: T-State Injection and a Heralded Repeat-Until-Success Loop
+   .. grid-item-card:: T-State Injection with Repeat-Until-Success
       :link: ../targets/transmons/tutorials/t_state_injection
       :link-type: doc
-      :link-alt: T-State Injection and a Heralded Repeat-Until-Success Loop
+      :link-alt: T-State Injection with Repeat-Until-Success
 
       Prepare a T state, measure it by tomography and improve it with a herald
 
@@ -388,7 +424,7 @@ For people who run programs without control electronics; see also
          Transmons
 
    .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
-      :link: ../targets/transmons/tutorials/rabi_chevron
+      :link: rabi_chevron
       :link-type: doc
       :link-alt: A Rabi Chevron: Sweeping Two Values
 
@@ -396,7 +432,7 @@ For people who run programs without control electronics; see also
 
       .. card-footer::
 
-         Transmons
+         Transmons · Cat Qubits · Neutral Atoms
 
    .. grid-item-card:: A Storage Mode and Its Ancilla
       :link: ../targets/cat_qubits/tutorials/storage_mode

@@ -33,6 +33,16 @@ if __name__ == "__main__":
         drives = [e for e in scheduled.export_to_controller()["events"] if e["kind"] == "drive"]
         tones = ", ".join(f"{e['frequency_hz'] / 1e9:.4f}" for e in drives)
         print(f"qudit {i}: drive tones {tones} GHz")
+        # A drive line's own tone is its qudit's 0-1 frequency as the system's
+        # couplings shift it (tens of kHz here), not qs.qudit_freq[i].
+        f01, f01_hz = drives[0]["frequency_hz"], qs.qudits[i].dressed_frequency_hz
+        f12 = drives[1]["frequency_hz"]
+        assert abs(f01 - f01_hz) < 1, f"qudit {i}: the first drive is not on its 0-1 tone"
+        assert abs(f12 - f12_hz) < 1, f"qudit {i}: the second drive is not on its 1-2 tone"
 
     print("runtime parameters:", excite_to_two.runtime_parameters)
-    print("compiles:", excite_to_two.cache_info().compiled)
+    compiles = excite_to_two.cache_info().compiled
+    print("compiles:", compiles)
+    assert compiles == 1, (
+        f"one compile serves every qudit, but the kernel compiled {compiles} times"
+    )

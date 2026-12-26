@@ -1046,6 +1046,17 @@ def test_the_launcher_sets_the_process_target(tmp_path: Path):
     assert bad.returncode != 0 and "no registered quantum system 'nope'" in bad.stderr
 
 
+def _launcher_env() -> dict[str, str]:
+    """The environment without a chosen quantum system, importing what this process imports.
+
+    The import path is absolute: CI may set a relative ``PYTHONPATH`` that does
+    not resolve from the directory a launched script runs in.
+    """
+    env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
+    env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
+    return env
+
+
 def _launch_module(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     """Run ``python -m cudaq_pulse *argv`` with a probe module ``launcher_probe`` importable."""
     (tmp_path / "launcher_probe.py").write_text(
@@ -1057,10 +1068,8 @@ def _launch_module(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[st
             """
         )
     )
-    env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
-    env["PYTHONPATH"] = os.pathsep.join(
-        p for p in (str(tmp_path), os.environ.get("PYTHONPATH", "")) if p
-    )
+    env = _launcher_env()
+    env["PYTHONPATH"] = os.pathsep.join((str(tmp_path), env["PYTHONPATH"]))
     return subprocess.run(
         [sys.executable, "-m", "cudaq_pulse", *argv],
         capture_output=True,
@@ -1144,6 +1153,88 @@ def test_the_launcher_lists_the_quantum_systems_for_a_bad_quantum_system_argumen
     assert "available quantum systems:" in run.stderr and "transmon_surface17" in run.stderr
 
 
+def _system_file(tmp_path: Path) -> Path:
+    """A system file whose layout, which no registered name gives, is part of it."""
+    path = tmp_path / "my_qpu.json"
+    system = pulse.quantum_system("transmon_lattice:3", layout=[2, 0])
+    path.write_text(json.dumps(system.as_dict()))
+    return path
+
+
+def test_the_launcher_runs_a_script_on_a_system_file(tmp_path: Path):
+    path = _system_file(tmp_path)
+    (tmp_path / "elsewhere").mkdir()
+    script = tmp_path / "probe.py"
+    script.write_text(
+        textwrap.dedent(
+            """
+            import os, subprocess, sys
+            import cudaq_pulse as pulse
+            from cudaq_pulse.ops import drive, get_drive_line, square
+
+            qs = pulse.quantum_system()
+
+            @pulse.kernel
+            def excite():
+                drive(get_drive_line(qs.qudits[0]), square(40, 0.1))
+
+            excite.lower()
+            print(qs.name, list(qs.layout), flush=True)
+            child = "import cudaq_pulse as p; print(list(p.quantum_system().layout))"
+            subprocess.run([sys.executable, "-c", child], cwd="elsewhere", check=True)
+            """
+        )
+    )
+    run = subprocess.run(
+        [sys.executable, "-m", "cudaq_pulse", "--quantum-system", path.name, script.name],
+        capture_output=True,
+        text=True,
+        env=_launcher_env(),
+        cwd=tmp_path,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.splitlines() == ["transmon_lattice:3 [2, 0]", "[2, 0]"]
+    assert f"quantum system transmon_lattice:3 from {os.path.realpath(path)}" in run.stderr
+
+
+def test_the_launcher_reports_a_system_file_it_cannot_load(tmp_path: Path):
+    missing = _launch_module(
+        tmp_path, "--quantum-system", str(tmp_path / "missing.json"), "-m", "launcher_probe"
+    )
+    assert missing.returncode == 2 and "Traceback" not in missing.stderr
+    assert f"cannot read the system file {tmp_path / 'missing.json'}: " in missing.stderr
+    data = json.loads(_system_file(tmp_path).read_text())
+    data["layout"] = [0, 9]
+    data["clok"] = 1
+    broken = tmp_path / "broken.json"
+    broken.write_text(json.dumps(data))
+    with pytest.raises(pulse.QuantumSystemDefinitionError) as caught:
+        pulse.QuantumSystem.load(broken)
+    run = _launch_module(tmp_path, "--quantum-system", str(broken), "-m", "launcher_probe")
+    assert run.returncode == 2 and "Traceback" not in run.stderr
+    assert str(caught.value) in run.stderr
+    assert "no registered quantum system" not in missing.stderr + run.stderr
+
+
+def test_the_environment_variable_takes_a_system_file(tmp_path: Path, monkeypatch):
+    path = _system_file(tmp_path)
+    monkeypatch.setenv(ENV_VAR, str(path))
+    system = pulse.quantum_system()
+    assert system == pulse.QuantumSystem.load(path)
+    assert list(system.layout) == [2, 0]
+    assert pulse.quantum_system() is system
+    with pytest.raises(pulse.InvalidValueError, match=r"is the system file .*\.replace\("):
+        pulse.quantum_system(layout=[0])
+
+
+def test_a_registered_name_wins_over_a_file_of_that_name(tmp_path: Path, monkeypatch):
+    (tmp_path / "transmon_surface17").write_text("not a system file")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(ENV_VAR, "transmon_surface17")
+    assert pulse.quantum_system().name == "transmon_surface17"
+
+
 def test_the_launcher_prints_its_version(tmp_path: Path):
     version = _launch_module(tmp_path, "--version")
     assert version.returncode == 0, version.stderr
@@ -1170,6 +1261,43 @@ def test_the_launcher_help_lists_the_registered_quantum_systems(tmp_path: Path):
     for name in _builtin_factories():
         assert name in run.stdout
     assert "--quantum-system transmon_lattice:4" in run.stdout
+    assert "--quantum-system my_qpu.json" in run.stdout
+
+
+def test_the_launcher_runs_a_directory_that_holds_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "helper.py").write_text("GREETING = 'app runs on'\n")
+    (app / "__main__.py").write_text(
+        textwrap.dedent(
+            """
+            import os, sys
+            import cudaq_pulse as pulse
+            os.chdir(os.path.dirname(os.getcwd()))
+            from helper import GREETING
+            print(GREETING, pulse.quantum_system().name, sys.argv[1:])
+            print(sys.path[0])
+            """
+        )
+    )
+    run = _launch_module(tmp_path, "--quantum-system", "transmon_surface17", "app", "--flag")
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.splitlines() == [
+        "app runs on transmon_surface17 ['--flag']",
+        str(app),
+    ]
+
+
+def test_the_launcher_refuses_a_directory_without_main(tmp_path: Path):
+    run = _launch_module(tmp_path, "--quantum-system", "transmon_surface17", str(tmp_path))
+    assert run.returncode == 2
+    assert "Traceback" not in run.stderr
+    assert run.stderr.splitlines()[-1] == (
+        f"python -m cudaq_pulse: error: the directory {tmp_path} has no __main__.py to run"
+    )
 
 
 def test_the_launcher_reports_a_missing_script_or_module_without_a_traceback(tmp_path: Path):
@@ -1181,16 +1309,6 @@ def test_the_launcher_reports_a_missing_script_or_module_without_a_traceback(tmp
     assert (
         missing_script.stderr.splitlines()[-1]
         == "python -m cudaq_pulse: error: cannot find the script missing.py"
-    )
-
-    directory_script = _launch_module(
-        tmp_path, "--quantum-system", "transmon_surface17", str(tmp_path)
-    )
-    assert directory_script.returncode == 2
-    assert "Traceback" not in directory_script.stderr
-    assert (
-        directory_script.stderr.splitlines()[-1]
-        == f"python -m cudaq_pulse: error: cannot find the script {tmp_path}"
     )
 
     missing_module = _launch_module(

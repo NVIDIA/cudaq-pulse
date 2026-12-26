@@ -5,6 +5,9 @@
 Describe Your Control System
 ============================
 
+.. meta::
+   :description: Describe your control electronics to the compiler: each controller, its lines, clocks, waveform memory and limits, for FPGA and AWG control stacks.
+
 This page covers how to describe control electronics to the compiler: each
 controller, its lines, its clocks, its waveform memory and its limits. It
 is for people who own the control electronics. To derive these fields from

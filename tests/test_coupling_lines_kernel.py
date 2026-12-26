@@ -577,6 +577,98 @@ def test_a_line_the_quantum_system_declares_no_control_for_is_refused():
     assert "qudit 0 has no tuning" in _raises(tuned, untuned.qudits[0])
 
 
+def _measured(a):
+    return readout(get_readout_line(a), square(100, 0.05))
+
+
+@pulse.kernel
+def _fetched_in_both_arms(a, d):
+    if _measured(a):
+        c = get_coupling_line(a, d)
+        drive(c, square(16, 0.5))
+    else:
+        c = get_coupling_line(a, d)
+    drive(c, square(16, 0.2))
+    again = get_coupling_line(a, d)
+    drive(again, square(16, 0.1))
+
+
+@pulse.kernel
+def _fetched_in_both_arms_not_after(a, d):
+    if _measured(a):
+        c = get_coupling_line(a, d)
+        drive(c, square(16, 0.5))
+    else:
+        c = get_coupling_line(a, d)
+    drive(c, square(16, 0.2))
+    drive(c, square(16, 0.1))
+
+
+@pulse.kernel
+def _fetched_in_both_arms_only_again(a, d):
+    if _measured(a):
+        c = get_coupling_line(a, d)
+        drive(c, square(16, 0.5))
+    else:
+        c = get_coupling_line(a, d)
+    drive(get_coupling_line(a, d), square(16, 0.2))
+    drive(get_coupling_line(a, d), square(16, 0.1))
+
+
+@pulse.kernel
+def _fetched_before_the_if(a, d):
+    r = get_readout_line(a)
+    c = get_coupling_line(a, d)
+    if readout(r, square(100, 0.05)):
+        drive(c, square(16, 0.5))
+    drive(c, square(16, 0.2))
+    drive(c, square(16, 0.1))
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+@pytest.mark.parametrize(
+    "kernel",
+    [_fetched_in_both_arms, _fetched_in_both_arms_not_after, _fetched_in_both_arms_only_again],
+    ids=["fetched_after", "name_after", "only_fetched_after"],
+)
+def test_a_coupling_line_both_arms_fetch_schedules_as_one_fetched_before_the_if(kernel, policy):
+    # Each arm fetches the line as its own and binds one name to it: after
+    # the if, the name and a fetch again are the one line, as if it were
+    # fetched before the if.
+    compiled = pulse.compile(kernel, quantum_system=QS, schedule=policy).lower(A, D)
+    before = pulse.compile(_fetched_before_the_if, quantum_system=QS, schedule=policy)
+    assert _events(compiled) == _events(before.lower(A, D))
+
+
+def test_a_coupling_line_both_arms_fetch_next_to_a_tone_they_take_compiles():
+    # Each arm also takes a tone of another transition as its own, which the
+    # log of acquisitions holds next to the line's fetch.
+    @pulse.kernel
+    def in_arms(a, d):
+        e = get_drive_line(a)
+        if _measured(a):
+            c = get_coupling_line(a, d)
+            shift_phase(e.tones[(1, 2)], 0.4)
+        else:
+            c = get_coupling_line(a, d)
+            shift_phase(e.tones[(1, 2)], 0.4)
+        drive(c, square(16, 0.2))
+
+    @pulse.kernel
+    def before(a, d):
+        e = get_drive_line(a)
+        r = get_readout_line(a)
+        c = get_coupling_line(a, d)
+        if readout(r, square(100, 0.05)):
+            shift_phase(e.tones[(1, 2)], 0.4)
+        else:
+            shift_phase(e.tones[(1, 2)], 0.4)
+        drive(c, square(16, 0.2))
+
+    compiled = pulse.compile(in_arms, quantum_system=QS).lower(A, D)
+    assert _events(compiled) == _events(pulse.compile(before, quantum_system=QS).lower(A, D))
+
+
 def test_two_coupling_lines_swapped_in_one_arm_are_refused():
     @pulse.kernel
     def swapped(a, d, e):

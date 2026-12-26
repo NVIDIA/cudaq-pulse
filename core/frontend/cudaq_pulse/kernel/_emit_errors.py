@@ -6,11 +6,14 @@ of kernel source lines an error carries, loaded only when one is raised.
 
 from __future__ import annotations
 
+import builtins
+import inspect
 import linecache
+import sys
 import types
 from typing import Any
 
-from .._errors import _closest, _hide
+from .._errors import PulseError, _closest, _hide
 from ._emitter import (
     _LINE_TYPES,
     _OPERAND_TYPES,
@@ -19,14 +22,22 @@ from ._emitter import (
     _TYPE_WORDS,
     _WAVEFORM,
     _WAVEFORMS,
+    _Choice,
     _describe,
     _find_choice,
     _Loop,
+    _NotMeasurement,
     _parameter_names,
-    _unrolled_loops,
-    _widest,
 )
-from .ir_builder import KERNEL_OPS, OP_TABLE, CompilationError, IRValue, SymbolicValueError
+from ._unrolled_loops import unrolled_loops, widest
+from .ir_builder import (
+    KERNEL_OPS,
+    CompilationError,
+    IRValue,
+    SymbolicValueError,
+    is_symbolic,
+)
+from .packed_ir_builder import MAX_CUSTOM_SAMPLES
 
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
@@ -210,7 +221,7 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
     return CompilationError(message, code="wrong_argument", fix=fix)
 
 
-# The waveform constructors whose wrong arguments name their parameters.
+# The waveform constructors whose arity errors name their parameters.
 _WAVEFORM_CONSTRUCTORS = _WAVEFORMS - {"custom"}
 
 
@@ -231,18 +242,20 @@ def arity_error(
     )
 
 
-def bind_error(fn: Any, kwargs: dict[str, Any], error: TypeError) -> CompilationError:
-    """The error for a call of *fn* whose arguments Python does not bind
-    (*error*): for a waveform constructor, its first unknown keyword, with
-    the closest of its parameters."""
+def bind_error(
+    hit: tuple[Any, inspect.Signature],
+    args: list[Any],
+    kwargs: dict[str, Any],
+    error: TypeError,
+) -> CompilationError:
+    """Name the first unknown keyword even when Python reports a missing argument
+    first. *hit* is the callee and its signature."""
+    fn, signature = hit
     name = getattr(fn, "__name__", fn)
-    if name in _WAVEFORM_CONSTRUCTORS:
-        from .. import ops
-
-        if getattr(ops, name) is fn:
-            unknown = unexpected_keyword(name, OP_TABLE[name][1], kwargs)
-            if unknown is not None:
-                return unknown
+    if kwargs:
+        unknown = unexpected_keyword(name, signature, len(args), kwargs)
+        if unknown is not None:
+            return unknown
     return CompilationError(f"{name}: {error}", code="wrong_argument")
 
 
@@ -289,16 +302,33 @@ def waveform_arity_error(fname: str, params: tuple[str, ...], count: int) -> Com
 
 
 def unexpected_keyword(
-    fname: str, params: tuple[str, ...], kwargs: dict[str, Any]
+    fname: str, signature: inspect.Signature, positional: int, kwargs: dict[str, Any]
 ) -> CompilationError | None:
-    """The error for the first keyword of *kwargs* that waveform *fname* does
-    not take, with the closest of its *params*; None when it takes them all."""
+    """Suggest only parameters the call has not already supplied."""
+    params = []
+    available = []
+    for i, p in enumerate(signature.parameters.values()):
+        if p.kind is p.VAR_KEYWORD:
+            return None
+        if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY):
+            params.append(p.name)
+            if (i >= positional or p.kind is p.KEYWORD_ONLY) and p.name not in kwargs:
+                available.append(p)
     for key in kwargs:
         if key not in params:
             message = f"{fname}() got an unexpected keyword argument {key!r}"
-            close = _closest(key, list(params))
+            # The only parameter left can be clear even when the spelling
+            # differs, as in shift_phase(tone, angle=...) for phase.
+            close = _closest(key, [p.name for p in available])
+            if (
+                close is None
+                and len(available) == 1
+                and available[0].default is inspect.Parameter.empty
+            ):
+                close = available[0].name
             if close is None:
-                return CompilationError(message, code="wrong_argument")
+                fix = f"its parameters are {', '.join(params)}" if params else ""
+                return CompilationError(message, code="wrong_argument", fix=fix)
             return CompilationError(
                 message,
                 code="wrong_argument",
@@ -335,6 +365,58 @@ def envelope_number(value: Any, t: float) -> complex:
     )
 
 
+def envelope_refused(envelope: Any) -> CompilationError:
+    """The error for custom()'s argument 2, a name or what is not callable."""
+    if isinstance(envelope, str):
+        return CompilationError(
+            f"custom(): got the name {envelope!r}; pass a callable f(t) that returns "
+            "the envelope at t clock cycles, or the samples to custom_samples()",
+            code="wrong_argument",
+        )
+    return CompilationError(
+        f"custom(): argument 2 must be a callable f(t), got {_describe(envelope)}",
+        code="wrong_argument",
+    )
+
+
+def too_many_samples(count: int) -> CompilationError:
+    """The error for custom() of *count* cycles, one sample each."""
+    return CompilationError(
+        f"custom(): a duration of {count} clock cycles is over the limit of "
+        f"{MAX_CUSTOM_SAMPLES}, one sample per cycle; split the envelope into "
+        "consecutive drives of at most that length",
+        code="limit_exceeded",
+    )
+
+
+def envelope_raised(envelope: Any, t: float, error: Exception) -> None:
+    """Raise the error for custom()'s *envelope*, which raised *error* at
+    *t*, from it; return for an error cudaq-pulse raised itself, which the
+    caller raises again."""
+    if isinstance(error, PulseError):
+        return
+    name = getattr(envelope, "__name__", None) or type(envelope).__name__
+    raise CompilationError(
+        f"custom(): the envelope {name} raised {type(error).__name__} at t={t}: {error}",
+        code="invalid_waveform",
+    ) from error
+
+
+def envelope_value(number: complex, t: float) -> CompilationError:
+    """The error of a custom() envelope that returned *number*, complex or
+    not finite, at time *t*."""
+    if number.imag != 0.0:
+        return CompilationError(
+            f"custom(): the envelope returned {number} at t={t}; complex envelopes "
+            "are not supported yet, so return real values",
+            code="invalid_waveform",
+        )
+    return CompilationError(
+        f"custom(): the envelope returned {number.real} at t={t}",
+        code="invalid_waveform",
+    )
+
+
 def host_call(function: Any) -> CompilationError:
     """A classical function called in a kernel, not submitted."""
     from ._classical import overrides_submit
@@ -359,6 +441,20 @@ def compiled_kernel_call(compiled: Any) -> CompilationError:
     return CompilationError(
         f"a compiled kernel, cudaq_pulse.compile({name}), runs from Python and is not "
         f"called in a kernel; call the kernel itself, {name}(...)",
+        code="unsupported_construct",
+    )
+
+
+def not_callable(value: Any) -> CompilationError:
+    """The error for calling *value*, which Python does not call either."""
+    if value.__class__ is IRValue or value.__class__ is _NotMeasurement:
+        called = _describe(value)
+    else:
+        called = f"an object of type {type(value).__name__!r}"
+    return CompilationError(
+        f"cannot call {called} in a kernel; "
+        "a kernel calls pulse ops, other kernels, Python functions and methods, "
+        "and classical functions' .submit()",
         code="unsupported_construct",
     )
 
@@ -540,6 +636,30 @@ def call_error(
     )
 
 
+def check_scope_reader(fn: Any, fname: str, args: list[Any], kwargs: dict[str, Any] | None) -> None:
+    """Refuse the builtin *fn* where it would read the names of the function
+    calling it: here that is the tracer, not the kernel. Given an object or
+    a namespace, it reads that instead."""
+    if fn is not getattr(builtins, fname):
+        return
+    if fname in ("eval", "exec"):
+        namespace = args[1] if len(args) > 1 else (kwargs or {}).get("globals")
+        if not args or namespace is not None:
+            return
+        raise CompilationError(
+            f"{fname}() without a namespace cannot read the names of a kernel",
+            code="unsupported_construct",
+            fix=f"pass the names the source reads, as in {fname}(source, {{'x': x}})",
+        )
+    if args or kwargs:
+        return
+    raise CompilationError(
+        f"{fname}() cannot read the names of a kernel",
+        code="unsupported_construct",
+        fix="read each global, argument or variable by its name",
+    )
+
+
 def unknown_op(emitter: Any, fname: str, call_args: list[Any]) -> tuple[Any, ...]:
     """What ``_emit_pulse_call`` does for a name the op table has not:
     ``"acquire"`` is traced by kernel/_acquire.py and ``"call"`` by
@@ -612,16 +732,16 @@ def trace_limit_error(
     were counted (kernel/_watched.py)."""
     past = f"traces more than {limit:,} operations"
     raise_it = "raise compile(max_traced_operations=...)"
-    loops = _unrolled_loops()
+    loops = unrolled_loops()
     if not loops:
         return CompilationError(f"the kernel {past}; {raise_it}", code="limit_exceeded")
     if estimated is not None:
         watched, per_round, projected = estimated
         found = [entry for entry in loops if entry[0] is watched]
-        loop, trips, started, frames = found[0] if found else _widest(loops)
+        loop, trips, started, frames = found[0] if found else widest(loops)
         per: float = per_round
     else:
-        loop, trips, started, frames = _widest(loops)
+        loop, trips, started, frames = widest(loops)
         seen = checks.get(id(loop))
         if seen is not None and started > seen[0]:
             per = (op_count - seen[1]) / (started - seen[0])
@@ -662,6 +782,10 @@ def add_source_note(e: BaseException, heading: str | None = None) -> None:
     if source is None or getattr(e, "pulse_noted", False):
         return
     frames = [source, *getattr(e, "pulse_callers", ())]
+    gate = sys.modules.get("cudaq_pulse._stored_gate")
+    if gate is not None and len(frames) > 1:
+        # A stored gate's call is the line that calls the gate.
+        frames = [f for f in frames if f[0].code is not gate.CALL_CODE] or frames
     lines = [heading or "while tracing the kernel:"]
     for prog, index in reversed(frames):
         filename, lineno, *_ = prog.location(index)
@@ -683,3 +807,95 @@ def _area_call() -> Any:
     from ._area import AreaCall
 
     return AreaCall
+
+
+def not_iterable(value: Any) -> CompilationError:
+    """The error for ``for ... in value`` over a value a kernel's for loop
+    cannot run over (_emitter._iterate)."""
+    if isinstance(value, IRValue):
+        message = (
+            f"cannot iterate over a pulse {value.vtype} value; for loops "
+            "in pulse kernels run over Python values known at compile time"
+        )
+        if value.vtype in _LINE_TYPES:
+            message += "; a line is one value, and its tone is line.tone"
+        return CompilationError(message, code="unsupported_construct")
+    if is_symbolic(value):
+        if value.__class__ is _Choice:
+            return CompilationError(f"cannot iterate over {value.origin}", code="runtime_value")
+        names = _parameter_names(value)
+        return SymbolicValueError(
+            f"cannot iterate over kernel parameter {', '.join(map(repr, names))}",
+            tuple(names),
+            "a for loop over it",
+        )
+    return CompilationError(
+        f"cannot iterate over {type(value).__name__} in a pulse kernel",
+        code="wrong_argument",
+    )
+
+
+def unassigned(e: Any) -> CompilationError:
+    """The plain error for a name read before it is bound, from the
+    tracer's private one (_emitter.PulseIREmitter.trace)."""
+    if e.message:
+        error = CompilationError(e.message, code="unassigned_name")
+    else:
+        error = CompilationError(
+            f"{e.name!r} is used before it is assigned",
+            code="unassigned_name",
+            fix="assign it on every path that reaches this line (an if on a value "
+            "known while tracing takes only one arm)",
+        )
+    # The private error's attributes, but the fix just given.
+    fix = error.fix
+    error.__dict__.update(e.__dict__)
+    error.fix = fix
+    return error
+
+
+def sync_error(fname: str, value: Any, where: str = "") -> CompilationError:
+    """The error for the lines given to *fname* (``sync``, ``barrier``):
+    an argument *where* that is not a line, or no lines, or one line twice
+    in the list *value* (_emitter._sync_lines)."""
+    if where:
+        message = f"{fname}(): {where} must be a line, got {_describe(value)}"
+        if value.__class__ is IRValue and value.vtype == "tone":
+            message += f"; pass the lines, not their tones, as in {fname}(d, r)"
+        return CompilationError(message, code="wrong_argument")
+    if not value:
+        return CompilationError(
+            f"{fname}() got no lines; it aligns one or more lines, as in {fname}(d, r)",
+            code="wrong_argument",
+        )
+    places: dict[int, int] = {}
+    for place, line in enumerate(value, 1):
+        first = places.setdefault(id(line), place)
+        if first != place:
+            break
+    return CompilationError(
+        f"{fname}(): lines {first} and {place} are the same line; a line is in "
+        "step with itself, so pass it once",
+        code="wrong_argument",
+    )
+
+
+def arm_changed_a_container(emitter: Any, header: int, containers: Any) -> CompilationError:
+    """The error of an arm of a measurement-conditioned branch that changed
+    a container other than by rebinding a list entry to a line or a tone;
+    *header* is the loop header of a comprehension the arm is in (-1 for
+    none)."""
+    from ._conditions import filtered
+
+    if header >= 0 and filtered(emitter, containers):
+        return CompilationError(
+            "a comprehension or generator expression cannot filter on a condition "
+            "known only when the program runs: which items it has would be decided "
+            "as the program runs; loop with a for statement and branch with an if "
+            "statement in its body instead",
+            code="runtime_value",
+        )
+    return CompilationError(
+        "a measurement-conditioned branch may only change list entries that hold lines or tones",
+        code="runtime_value",
+    )

@@ -86,10 +86,15 @@ class Link:
                 raise InvalidTypeError(message)
             if not (isinstance(value, (int, float)) and math.isfinite(value) and value >= 0):
                 raise InvalidValueError(message)
-        message = f"Link.slots must be at least 1, got {self.slots!r}"
-        if isinstance(self.slots, bool) or not isinstance(self.slots, numbers.Real):
+        # One sentence that is true for every refused value: 1.5 and 2.0 are at
+        # least 1, what is wrong with them is that they are not ints.
+        message = (
+            "Link.slots is how many requests the link holds at once, an int of 1 or more; "
+            f"got {self.slots!r}"
+        )
+        if isinstance(self.slots, bool) or not isinstance(self.slots, int):
             raise InvalidTypeError(message)
-        if not isinstance(self.slots, int) or self.slots < 1:
+        if self.slots < 1:
             raise InvalidValueError(message)
         message = f"Link.slot_bytes must exceed the 24-byte header, got {self.slot_bytes!r}"
         if isinstance(self.slot_bytes, bool) or not isinstance(self.slot_bytes, numbers.Real):

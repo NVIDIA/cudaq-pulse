@@ -5,6 +5,9 @@
 Simulation
 ==========
 
+.. meta::
+   :description: Simulate pulse programs on a CPU or an NVIDIA GPU with CUDA-Q Pulse: the open-system model, the simulation lowering, and emulation in virtual time.
+
 A compiled program can be run without control electronics in two ways.
 *Simulation* evolves the quantum system's model under the program's pulses,
 on a CPU or on an NVIDIA GPU. *Emulation* runs the program's timing and its
@@ -373,6 +376,25 @@ model declares (three for a transmon); ``levels=2`` simulates qubits, an int
 sets every qudit's levels and a dict by quantum system qudit index sets those it
 names. With three or more levels a transmon includes its anharmonicity.
 
+Given an ``accuracy`` (``simulate(kernel, q, accuracy=1e-8)``), the CPU
+backend may integrate a shaped stretch with a longer step than the default
+one: a whole multiple of it and a whole fraction of a clock cycle, on a
+register of at most 4 levels in all. Each stretch takes the longest such
+step whose error on the state it is given, estimated from two runs of the
+stretch at longer steps, is within its share of ``accuracy``, its length
+over the time simulated, so the whole result stays within ``accuracy`` of a
+converged step. No step resolves the fastest frequency the simulation holds,
+or the rate at which a stretch's coefficients turn (a tone moved off its
+qudit), with fewer than 20 steps per period. The runs are kept by the
+stretch, not the state, so a recurring stretch reuses them. A stretch they
+would not pay for (on one two-level qudit, one of under about 150 ns) keeps
+the default step, and a state the default step already misses by more than
+``accuracy`` is not given a finer step. ``accuracy`` is refused together
+with ``dt_ns``. The members of a sweep, the process readers
+(``gate_error``), the GPU backend and a model that simulates trajectories
+keep the default step, and so does a ``simulate`` a classical handler calls
+unless it is given an ``accuracy`` itself.
+
 Expectation values
 ~~~~~~~~~~~~~~~~~~
 
@@ -729,7 +751,10 @@ What sweeps, and what stays fixed:
   ``list[float]``. The kernel is specialized on such a value, as without a
   sweep, so an array given to an unannotated parameter is one value (a
   waveform's samples, say), not a sweep: annotate the parameter ``float``
-  to sweep it.
+  to sweep it. An array, list or tuple given for an ``int`` parameter is
+  refused with ``InvalidTypeError`` naming the parameter, before anything
+  is traced: sweep a ``float`` parameter in nanoseconds instead, or call
+  ``simulate`` once per value.
 - To sweep a wait or a duration, take it as a ``float`` in nanoseconds
   and multiply in the kernel: ``wait(line, wait_ns * pulse.ns)`` with
   ``np.array([0.0, 2000.0, 5000.0])`` for ``wait_ns``. A list or an array
@@ -840,24 +865,36 @@ and then each goes on alone from its own state there, so it branches and
 draws its shots as its own simulation does. Each member's result is its
 simulation alone, to rounding.
 
+A sweep of a wait (a T1, Ramsey or echo experiment) goes together as well,
+though each member's program then has a length of its own. Up to the first
+wait the members are in one state, which evolves once. Each wait takes one
+propagator per length, and the pulses after it step together again, at
+whatever time each member plays them. A register of at most 4 levels keeps
+the propagators of its pulses from call to call, and there a sweep of waits
+alone uses those. Members whose pulses differ in length do not share a
+step, so a sweep of a pulse's length gains less.
+
 On a Linux x86-64 CI runner, a sweep of the kernel above took about a
 third of the time of a loop of ``pulse.simulate`` calls over 41
 amplitudes, and about a sixth of it over 401; 20 members of a Rabi pulse
 on two or three transmons with ``dt_ns=0.05`` took between a third and
 a half of the loop's time at dimensions 4 to 9, and 0.6 of it on three
 qutrits, dimension 27 (``benchmarks/simulation/sweep_batching.py
---registers``). The ratio depends on the machine: on a macOS CI runner
-the registers past 4 levels took about as long as the loop.
+--registers``). On another Linux x86-64 machine, a Ramsey sweep of 20 to
+40 waits on two transmons with ``dt_ns=0.05`` took between a fifth and a
+third of the loop's time (``--registers 2q-wait``). The ratio depends on
+the machine: on a macOS CI runner the registers past 4 levels took about
+as long as the loop.
 
 The members are simulated one by one, with the same
 results, where a simulation already runs its own way: the GPU backend
 (cuDensityMat evolves a batch of states under one operator, and the members'
 coefficients differ), a program that calls classical functions, a readout
 model, a program that takes expectations or holds a coupling line, a model
-simulated by trajectories, members whose values set a length, which
-schedules each member's program on its own, and a register of more than 4
-levels simulated without ``dt_ns``, whose steps adapt to each member's own
-state (with ``dt_ns`` such members run together, as above).
+simulated by trajectories, members whose programs hold different qudits,
+and a register of more than 4 levels simulated without ``dt_ns``, whose
+steps adapt to each member's own state (with ``dt_ns`` such members run
+together, as above).
 
 How simulation lowers a program
 -------------------------------

@@ -847,8 +847,9 @@ def test_restart_needs_the_quantum_system_s_absolute_frequencies():
 
 @pulse.kernel(unroll_threshold=0)
 def set_after_shift(a, b, c):
-    """ALAP starts the set_phase of dc's tone (which does not read the
-    shift's phase) long before the shift that comes before it."""
+    """A set_phase of dc's tone after a shift of it, in a kept loop of one
+    round that plays nothing on the tone before them: ALAP places both at
+    cycle 128, the set_phase after the shift, as the loop written out."""
     da, db, dc = get_drive_line(a), get_drive_line(b), get_drive_line(c)
     rb = get_readout_line(b)
     drive(da, gaussian(40, 0.06, 10.0))
@@ -920,11 +921,10 @@ def cut_or_refused(lowered, cuts):
     return stitched
 
 
-def test_no_cut_lies_between_a_tone_s_operations_out_of_program_order():
-    """ALAP starts the set_phase (cycle 52) before the shift that comes
-    before it on dc's tone (cycle 128). A cut between them would run them in
-    the wrong order: the window pass refuses it, and every other cut gives
-    the whole program's phases."""
+def test_every_cut_after_a_set_that_follows_a_shift_gives_the_whole_phases():
+    """The set_phase follows the shift on dc's tone (both at cycle 128), as
+    in the program: no cut lies between them out of program order, so each
+    one is taken and gives the whole program's phases."""
     lowered = pulse.compile(
         set_after_shift, quantum_system=LADDER, control_system=THREE, schedule="alap"
     ).lower(Q[0], Q[1], Q[2])
@@ -935,11 +935,8 @@ def test_no_cut_lies_between_a_tone_s_operations_out_of_program_order():
     assert 56 in places
     for cuts in [[place] for place in places] + [places]:
         stitched = cut_or_refused(lowered, cuts)
-        if stitched is None:
-            assert any(52 < cut <= 128 for cut in cuts), cuts
-        else:
-            assert not any(52 < cut <= 128 for cut in cuts), cuts
-            assert_same_phases(stitched, whole, cuts)
+        assert stitched is not None, cuts
+        assert_same_phases(stitched, whole, cuts)
 
 
 def split_phases(kernel, control_system, schedule, *args):
@@ -972,7 +969,6 @@ def test_a_split_keeps_a_tone_s_operations_in_program_order(cut_at):
         if stitched is None:
             continue
         split_some = split_some or len(starts) > 1
-        assert not any(52 < start <= 128 for start in starts), starts
         assert_same_phases(stitched, pulse_phases(whole.export_to_controller()), starts)
     assert split_some
 

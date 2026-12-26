@@ -1625,7 +1625,8 @@ def test_a_call_that_cannot_be_written_out_fails_at_compile(lengths, kernel):
     args = (0.2,) if kernel is far_call_of else ()
     with pytest.raises(
         CompilationError,
-        match=r"the kernel calls x with a start, duration or period outside 0 to 2\^50",
+        match=r"the kernel calls x (\(the call at line \d+\) )?with a start, duration or "
+        r"period outside 0 to 2\^50",
     ):
         pulse.compile(kernel).lower(q, *args)
 

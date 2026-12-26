@@ -18,6 +18,8 @@ from pathlib import Path
 import cudaq_pulse as pulse
 import pytest
 
+from tests.export_v2.plugin import child_hook
+
 _ROOT = str(Path(pulse.__file__).parent.parent)
 
 # Modules of half a millisecond or more that compiling and exporting do not use.
@@ -63,10 +65,18 @@ low = p.compile(k, control_system=system).lower(dev.qudits[0])
 """
 
 
-def _loaded(code: str, tmp_path: Path, modules: tuple[str, ...] = _HEAVY) -> list[str]:
+def _loaded(
+    code: str, tmp_path: Path, modules: tuple[str, ...] = _HEAVY, *, replay: str = ""
+) -> list[str]:
     script = tmp_path / "probe.py"
-    script.write_text(f"{code}\nprint(sorted(m for m in {modules!r} if m in sys.modules))\n")
+    source = f"{code}\nprint(sorted(m for m in {modules!r} if m in sys.modules))\n"
     env = dict(os.environ, PYTHONPATH=_ROOT)
+    # Let the probe report its imports before loading the equivalence hook.
+    hook = child_hook() if replay else ""
+    if hook:
+        source += hook + replay + "\n"
+        env["PYTHONPATH"] += os.pathsep + str(Path(__file__).resolve().parents[1])
+    script.write_text(source)
     result = subprocess.run(
         [sys.executable, str(script)], env=env, capture_output=True, text=True, check=False
     )
@@ -108,7 +118,7 @@ def test_exports_load_no_heavy_module(tmp_path):
         + "evaluate_expression({'op': 'ne', 'type': 'int', 'of': [{'readout': 0}, {'const': 0}]},"
         + " readouts={0: 1})\n"
     )
-    assert _loaded(code, tmp_path) == []
+    assert _loaded(code, tmp_path, replay="low.export_to_controller(version=2)") == []
 
 
 def test_sampled_exports_load_no_heavy_module(tmp_path):
@@ -120,11 +130,12 @@ def test_sampled_exports_load_no_heavy_module(tmp_path):
         + "low.export_to_controller(sample_rate_ghz=rate)\n"
         + "low.export_to_controller(sample_rate_ghz=rate, version=2)\n"
     )
-    assert _loaded(code, tmp_path) == []
+    replay = "low.export_to_controller(sample_rate_ghz=rate, version=2)"
+    assert _loaded(code, tmp_path, replay=replay) == []
     sample = code + "from cudaq_pulse.controller import sample_waveform\n"
     sample += "sample_waveform({'shape': 'neg', 'of': [{'shape': 'custom_samples',"
     sample += " 'samples': [0.5]}]}, 4)\n"
-    assert _loaded(sample, tmp_path, ("numpy",)) == ["numpy"]
+    assert _loaded(sample, tmp_path, ("numpy",), replay=replay) == ["numpy"]
 
 
 def test_a_device_with_a_control_system_loads_no_heavy_module(tmp_path):
@@ -815,7 +826,36 @@ _FIRST_COMPILE = {
     # acquired through the tracer's channels (_branch_journal.JournalLines.
     # drop_acquired), which keeps those of lines first fetched in arms for a
     # fetch after the if (kernel/_arm_lines.py).
-    "cudaq_pulse.kernel._emitter": 31_102,
+    # And 15 nodes (31,102 -> 31,117): a name a kept loop's body binds to a
+    # value of a line made before the loop, which the body left as it was
+    # (fetched, never driven), is not carried through the loop
+    # (_stale_names): carried, it was a second value of the line, and the
+    # loops around used the one from before them. The test is one compare
+    # more for such a name only. And 25 nodes (31,117 -> 31,142): where two
+    # names a kept loop's body left hold one value of a line (``p = d``),
+    # the loop carries the line once (kernel/_line_names.py, loaded there):
+    # carried for each name, the line had two values in the loop. The test
+    # is one compare of two lengths a kept loop, after the names.
+    # Less 289 nodes (31,142 -> 30,853; the tracer had 31,128): the loops a
+    # trace is writing out now, read off the call stack for the error of a
+    # trace past its limit, are in kernel/_unrolled_loops.py, loaded there
+    # (721 nodes). Names a kept loop's body rebinds add 446: after a kept
+    # loop, a list its body made holds each line's value after the loop, as
+    # a name does (run by a kept loop whose body changed a list); a body
+    # that changed a list, or is traced again with list places entering on
+    # new channels, has its list places looked at in kernel/_kept_slots.py
+    # (loaded there); a waveform left by the body, a name an arm binds
+    # alone, a choice of too many values and a line both arms fetch are each
+    # an import and a call in the branch that meets them
+    # (kernel/_kept_waveforms.py, _round_joins.py, _settled.py,
+    # _arm_lines.py); a roll undone gives back the rounds its trace counted
+    # as written out; and a loop the default threshold writes out, written
+    # out kept as its rounds differ, is not traced as one body again (one
+    # look per roll at a set that is None until then, and its slot of
+    # _Lines). Plus 8 (30,853 -> 30,861) from main: the count of changes
+    # a kept loop's ifs compare is kept per trace, in the list the emitters
+    # share.
+    "cudaq_pulse.kernel._emitter": 30_861,
     "cudaq_pulse.kernel.bytecode_bridge": 526,
     # The select of a value that results chose is not counted here: it is in
     # _conditions, loaded at the first such value. The record of what an if

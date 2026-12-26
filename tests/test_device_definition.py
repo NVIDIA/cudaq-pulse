@@ -310,6 +310,42 @@ def test_a_file_that_is_not_json_or_not_an_object(tmp_path: Path):
     assert (problem.line, problem.column) == (1, 1)
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("empty.json", ""),
+        ("spaces.json", "  \n"),
+    ],
+)
+def test_an_empty_system_file(tmp_path: Path, name, text):
+    path = tmp_path / name
+    path.write_text(text)
+    (problem,) = _problems(path).problems
+    assert problem.message == (
+        "the file is empty; a quantum system file is a JSON object, "
+        'as {"name": "transmon_surface17"}'
+    )
+    assert (problem.file, problem.line, problem.column) == (str(path), 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("system.toml", 'name = "transmon_surface17"\n'),
+        ("system.yaml", "name: transmon_surface17\n"),
+        ("system.yml", "name: transmon_surface17\n"),
+    ],
+)
+def test_a_non_json_system_file(tmp_path: Path, name, text):
+    path = tmp_path / name
+    path.write_text(text)
+    (problem,) = _problems(path).problems
+    assert problem.message == (
+        "not valid JSON: Expecting value; a quantum system file is JSON, whatever its extension"
+    )
+    assert (problem.file, problem.line, problem.column) == (str(path), 1, 1)
+
+
 def test_a_calibration_file_that_is_not_json(tmp_path: Path):
     path = tmp_path / "cal.json"
     path.write_text('{"measurement_runs": ')
@@ -432,6 +468,53 @@ def test_replace_makes_a_variant_of_a_quantum_system():
         TypeError, match=r"unexpected keyword argument 'calibration'; it takes name"
     ):
         qs.replace(calibration=None)
+
+
+@pytest.mark.parametrize(
+    "keys, listed",
+    [
+        ((4,), "got 1 of 17 (4); to change some, pass qudits={**qs.physical_qudits, 4: ...}"),
+        (
+            (0, 4, 9),
+            "got 3 of 17 (0, 4, 9); to change some, pass qudits={**qs.physical_qudits, "
+            "0: ..., 4: ..., 9: ...}",
+        ),
+    ],
+    ids=["one", "three"],
+)
+def test_replace_with_some_of_the_qudits_says_that_qudits_takes_every_one(keys, listed):
+    qs = pulse.quantum_system(TRANSMON_SURFACE17)
+    some = {key: qs.physical_qudits[key].replace(t1_us=60.0) for key in keys}
+    with pytest.raises(pulse.QuantumSystemDefinitionError) as raised:
+        qs.replace(qudits=some)
+    first, second, *rest = str(raised.value).splitlines()
+    assert first == (
+        "QuantumSystem.replace(qudits=...) takes every qudit, and "
+        + listed
+        + ", or pass couplings= too for a smaller system"
+    )
+    # Then the problems of the variant asked for, as before.
+    assert re.fullmatch(r"\d+ problems in the quantum system 'transmon_surface17':", second)
+    assert rest and "is not a qudit of the quantum system" in rest[0]
+    assert raised.value.problems
+
+
+def test_replace_with_every_qudit_or_a_smaller_system_with_its_couplings_builds():
+    qs = pulse.quantum_system(TRANSMON_SURFACE17)
+    d4 = qs.physical_qudits[4]
+    full = qs.replace(qudits={**qs.physical_qudits, 4: d4.replace(t1_us=60.0)})
+    assert len(full.qudits) == 17 and full.physical_qudits[4].t1_us == 60.0
+    # A smaller system named with its own couplings (and the other fields that
+    # name qudits) builds as before, with no hint.
+    coupling = qs.couplings[0]
+    pair = set(coupling.qudits)
+    small = qs.replace(
+        qudits={key: qs.physical_qudits[key] for key in sorted(pair)},
+        couplings=[coupling],
+        residual_zz=[zz for zz in qs.residual_zz if set(zz.qudits) <= pair],
+        readout_crosstalk=[c for c in qs.readout_crosstalk if set(c.qudits) <= pair],
+    )
+    assert len(small.qudits) == 2
 
 
 def test_replace_refuses_empty_or_non_string_name_and_non_string_attribution():

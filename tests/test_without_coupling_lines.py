@@ -852,6 +852,9 @@ def test_random_programs_with_the_tone_of_a_coupling_line():
             lowered = pulse.compile(
                 kernel, quantum_system=system, schedule=policy, unroll_threshold=threshold
             ).lower(system.qudits[0], system.qudits[1], rng.choice([0.0, 0.4]))
+            # The module with the call's values: a followed change made while
+            # a pump that follows it plays is refused when it is made.
+            lowered.mlir()
         except (pulse.CompilationError, pulse.UnsupportedError):
             # What a coupling line's tone does not take yet (a set_phase or
             # set_frequency of a drive tone it follows, ...), refused by name.

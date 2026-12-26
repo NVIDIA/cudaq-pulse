@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""The README's quick example and the getting-started Hello World run.
+"""The README's example and the getting-started Hello World run.
 
-Both run as a reader would run them, in a fresh namespace. The README's
-example is the Hello World kernel: it prints the schedule that the README
-and Getting Started both show, then the outcome of one simulated shot, a
-level of its transmon. The Hello World of Getting Started
+They run as a reader would run them, in a fresh namespace. The README's
+"Get started in 2 minutes" block prints what the README shows after it, and
+its drive pulse lasts as long as the drive of the kernel Getting Started
+schedules. The Hello World of Getting Started
 prints the schedule and the sweep its output blocks show, and the
 simulation page, which defines the same kernel, the P(1), the shots count
 and the sweeps of its own.
@@ -19,7 +19,6 @@ import os
 import re
 from pathlib import Path
 
-import cudaq_pulse as pulse
 import pytest
 
 from tests.test_tutorials import code_blocks
@@ -42,47 +41,32 @@ def _cudaq_pulse_opt_on_path(monkeypatch):
     monkeypatch.delenv("CUDAQ_PULSE_QUANTUM_SYSTEM", raising=False)
 
 
-def _first_python_fence(text: str) -> str:
-    """The first block fenced with three backticks and ``python``."""
-    match = _PYTHON_FENCE.search(text)
-    assert match is not None, "no ```python block found"
+def _python_fence_under(text: str, heading: str) -> str:
+    """The first block fenced with three backticks and ``python`` under the
+    section *heading*."""
+    match = _PYTHON_FENCE.search(text, text.index(f"\n{heading}\n"))
+    assert match is not None, f"no ```python block under {heading!r}"
     return match.group(1)
 
 
-@pytest.mark.skipif(
-    not (_README.is_file() and _GETTING_STARTED.is_file()),
-    reason="needs the source tree's README.md and docs/",
-)
-def test_the_readme_quick_example_runs(capsys):
+@pytest.mark.skipif(not _README.is_file(), reason="needs the source tree's README.md")
+def test_the_readme_get_started_block_prints_what_it_shows(capsys):
     readme = _README.read_text()
-    code = _first_python_fence(readme)
-    namespace: dict = {"__name__": "readme_quick_example"}
-    exec(compile(code, "README.md, quick example", "exec"), namespace)
-    lines = capsys.readouterr().out.splitlines()
-    # The schedule comes first: the lines Getting Started shows for the same
-    # kernel, which are also the lines of the README's own output block.
-    outputs = [output for _, _, output in code_blocks(_GETTING_STARTED) if output is not None]
-    shown = outputs[0]
-    assert len(shown) == 3 and shown[0].startswith("length:")
-    assert lines[:-1] == shown, "the schedule is not the one Getting Started shows"
+    code = _python_fence_under(readme, "## Get started in 2 minutes")
+    namespace: dict = {"__name__": "readme_get_started"}
+    exec(compile(code, "README.md, get started", "exec"), namespace)
     fence = _TEXT_FENCE.search(readme, readme.index(code) + len(code))
-    assert fence is not None, "no ```text block after the quick example"
-    assert fence.group(1).splitlines() == shown, "the README shows another schedule"
-    # Then the one simulated shot. It is not seeded, so its line is any
-    # outcome the simulated transmon can give: one of its three levels, the
-    # third one included (a few shots in a thousand end in it).
-    kernel = namespace["rabi"]
-    assert "rabi(qubit, 0.16)" in code and "rabi.lower(qubit, 0.16)" in code
-    result = pulse.simulate(kernel, namespace["qubit"], 0.16)
-    probability = {branch.levels[0]: branch.probability for branch in result.branches}
-    assert set(probability) == {0, 1, 2}
-    assert all(p > 0 for p in probability.values())
-    assert lines[-1] in {str(level) for level in probability}, (
-        f"last line {lines[-1]!r} is not a readout outcome"
-    )
-    # The README says most shots read 1 and states no number.
-    assert "most shots read 1" in " ".join(readme.split())
-    assert probability[1] > 0.9
+    assert fence is not None, "no ```text block after the get-started block"
+    assert capsys.readouterr().out.splitlines() == fence.group(1).splitlines()
+    # It is the drive of the Getting Started kernel: the same pulse, so the
+    # same length as the drive in the schedule shown there.
+    if _GETTING_STARTED.is_file():
+        outputs = [out for _, _, out in code_blocks(_GETTING_STARTED) if out is not None]
+        drive = outputs[0][1].split()
+        assert drive[0] == "drive", outputs[0]
+        cycles = int(drive[-1]) - int(drive[-3])
+        scheduled = namespace["rabi"].lower(namespace["qubit"], 0.16)
+        assert [(e.kind, e.end - e.start) for e in scheduled.schedule] == [("drive", cycles)]
 
 
 @pytest.mark.skipif(not _GETTING_STARTED.is_file(), reason="needs the source tree's docs/")

@@ -13,123 +13,75 @@ import math
 
 import cudaq_pulse as pulse
 import numpy as np
+from cudaq_pulse import Qudit
+from cudaq_pulse.ops import (
+    drive,
+    get_coupling_line,
+    get_drive_line,
+    shift_phase,
+    square,
+    tanh_ramp,
+    wait,
+    wf_sub,
+)
 from cudaq_pulse.quantum_systems.transmon import transmon_surface17_flux_cz
 from cudaq_pulse.quantum_systems.tuning import FluxTuning
 
 
 AUX, DATA = 10, 3  # X2 and D4: the pair the CZ is shown on
 PAIR = "X2__D4"
-DRIVE = "!pulse.drive_line, !pulse.tone"
-COUPLING = "!pulse.coupling_line"
 
 
-# %% The gate as one definition
-CZ = transmon_surface17_flux_cz()
-print(CZ)
-
-# Prints:
-#   module attributes {pulse.coupling_lines} {
-#     func.func @cz(%amplitude: f64, %transition: f64, %park: f64, %phase_aux: f64,
-#         %phase_data: f64, %plateau: i64, %step: i64, %ramp: i64, %buffer: i64,
-#         %aux: !pulse.qudit, %data: !pulse.qudit)
-#             attributes {pulse.schedule_state = #pulse.schedule_state<timed>} {
-#       %zero = arith.constant 0.0 : f64
-#       %sigmas = arith.constant 8.0 : f64
-#       %one = arith.constant 1 : i64
-#       %second = arith.subi %plateau, %one : i64
-#       %held = arith.addi %plateau, %step : i64
-#       %held_second = arith.addi %second, %step : i64
-#       %half_ramped = arith.addi %held, %ramp : i64
-#       %half = arith.addi %half_ramped, %buffer : i64
-#       %twice = arith.addi %half, %half : i64
-#       %whole = arith.subi %twice, %one : i64
-#       %buffer_time = pulse.duration_from_int %buffer : (i64) -> !pulse.duration
-#       %whole_time = pulse.duration_from_int %whole : (i64) -> !pulse.duration
-#       %ramp_f = arith.sitofp %ramp : i64 to f64
-#       %sigma = arith.divf %ramp_f, %sigmas : f64
-#       %da, %ta = pulse.get_drive_line %aux
-#           : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-#       %dd, %td = pulse.get_drive_line %data
-#           : (!pulse.qudit) -> (!pulse.drive_line, !pulse.tone)
-#       %fa = pulse.get_coupling_line %aux : (!pulse.qudit) -> !pulse.coupling_line
-#       %fd = pulse.get_coupling_line %data : (!pulse.qudit) -> !pulse.coupling_line
-#       %minus_amplitude = arith.negf %amplitude : f64
-#       %minus_transition = arith.negf %transition : f64
-#       %minus_park = arith.negf %park : f64
-#       %rise = pulse.tanh_ramp %ramp, %amplitude, %sigma : i64, f64, f64 -> !pulse.waveform
-#       %top = pulse.square %ramp, %amplitude, %zero : i64, f64, f64 -> !pulse.waveform
-#       %fall = pulse.sub %rise, %top : !pulse.waveform
-#       %up = pulse.square %plateau, %amplitude, %zero : i64, f64, f64 -> !pulse.waveform
-#       %mid_up = pulse.square %step, %transition, %zero : i64, f64, f64 -> !pulse.waveform
-#       %mid_down = pulse.square %step, %minus_transition, %zero
-#           : i64, f64, f64 -> !pulse.waveform
-#       %down = pulse.square %second, %minus_amplitude, %zero
-#           : i64, f64, f64 -> !pulse.waveform
-#       %park_rise = pulse.tanh_ramp %ramp, %park, %sigma : i64, f64, f64 -> !pulse.waveform
-#       %park_top = pulse.square %ramp, %park, %zero : i64, f64, f64 -> !pulse.waveform
-#       %park_fall = pulse.sub %park_rise, %park_top : !pulse.waveform
-#       %park_up = pulse.square %held, %park, %zero : i64, f64, f64 -> !pulse.waveform
-#       %park_down = pulse.square %held_second, %minus_park, %zero : i64, f64, f64 -> !pulse.waveform
-#       %fd1 = pulse.wait %fd, %buffer_time
-#           <{duration_cycles = 8 : i64, start_cycles = 0 : i64}>
-#           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-#       %fd2 = pulse.drive_baseband %fd1, %rise
-#           <{duration_cycles = 32 : i64, start_cycles = 8 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fd3 = pulse.drive_baseband %fd2, %up
-#           <{duration_cycles = 51 : i64, start_cycles = 40 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fd4 = pulse.drive_baseband %fd3, %mid_up
-#           <{duration_cycles = 2 : i64, start_cycles = 91 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fd5 = pulse.drive_baseband %fd4, %mid_down
-#           <{duration_cycles = 2 : i64, start_cycles = 93 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fd6 = pulse.drive_baseband %fd5, %down
-#           <{duration_cycles = 50 : i64, start_cycles = 95 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fd7 = pulse.drive_baseband %fd6, %fall
-#           <{duration_cycles = 32 : i64, start_cycles = 145 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fd8 = pulse.wait %fd7, %buffer_time
-#           <{duration_cycles = 8 : i64, start_cycles = 177 : i64}>
-#           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-#       %fa1 = pulse.wait %fa, %buffer_time
-#           <{duration_cycles = 8 : i64, start_cycles = 0 : i64}>
-#           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-#       %fa2 = pulse.drive_baseband %fa1, %park_rise
-#           <{duration_cycles = 32 : i64, start_cycles = 8 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fa3 = pulse.drive_baseband %fa2, %park_up
-#           <{duration_cycles = 53 : i64, start_cycles = 40 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fa4 = pulse.drive_baseband %fa3, %park_down
-#           <{duration_cycles = 52 : i64, start_cycles = 93 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fa5 = pulse.drive_baseband %fa4, %park_fall
-#           <{duration_cycles = 32 : i64, start_cycles = 145 : i64}>
-#           : !pulse.coupling_line, !pulse.waveform -> !pulse.coupling_line
-#       %fa6 = pulse.wait %fa5, %buffer_time
-#           <{duration_cycles = 8 : i64, start_cycles = 177 : i64}>
-#           : (!pulse.coupling_line, !pulse.duration) -> !pulse.coupling_line
-#       %da1 = pulse.wait %da, %whole_time
-#           <{duration_cycles = 185 : i64, start_cycles = 0 : i64}>
-#           : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line
-#       %dd1 = pulse.wait %dd, %whole_time
-#           <{duration_cycles = 185 : i64, start_cycles = 0 : i64}>
-#           : (!pulse.drive_line, !pulse.duration) -> !pulse.drive_line
-#       %ta1 = pulse.shift_phase %ta, %phase_aux
-#           <{duration_cycles = 0 : i64, start_cycles = 185 : i64}>
-#           : !pulse.tone, f64 -> !pulse.tone
-#       %td1 = pulse.shift_phase %td, %phase_data
-#           <{duration_cycles = 0 : i64, start_cycles = 185 : i64}>
-#           : !pulse.tone, f64 -> !pulse.tone
-#       return
-#     }
-#   }
+# %% The gate as a kernel
+@pulse.kernel
+def flux_cz(
+    amplitude: float,
+    transition: float,
+    park: float,
+    phase_aux: float,
+    phase_data: float,
+    aux: Qudit,
+    data: Qudit,
+    plateau: int = 51,
+    step: int = 2,
+    ramp: int = 32,
+    buffer: int = 8,
+):
+    """The CZ of a pair: net-zero flux on the data qubit, the auxiliary
+    parked, both drive lines held, then each drive tone turned. Lengths are
+    cycles of the program clock; a ramp is a tanh of 8 sigmas."""
+    sigma = ramp / 8
+    rise = tanh_ramp(ramp, amplitude, sigma)
+    park_rise = tanh_ramp(ramp, park, sigma)
+    # The data qubit: up, two transition sections, down, back to 0.
+    data_flux = get_coupling_line(data)
+    wait(data_flux, buffer)
+    drive(data_flux, rise)
+    drive(data_flux, square(plateau, amplitude))
+    drive(data_flux, square(step, transition))
+    drive(data_flux, square(step, -transition))
+    # The ramp down starts at the top: this plateau is one cycle shorter.
+    drive(data_flux, square(plateau - 1, -amplitude))
+    drive(data_flux, wf_sub(rise, square(ramp, amplitude)))
+    wait(data_flux, buffer)
+    # The auxiliary: parked at +park, then -park, for the two halves.
+    aux_flux = get_coupling_line(aux)
+    wait(aux_flux, buffer)
+    drive(aux_flux, park_rise)
+    drive(aux_flux, square(plateau + step, park))
+    drive(aux_flux, square(plateau - 1 + step, -park))
+    drive(aux_flux, wf_sub(park_rise, square(ramp, park)))
+    wait(aux_flux, buffer)
+    # Both drive lines held for the gate, then each tone's correction.
+    whole = 2 * (plateau + step + ramp + buffer) - 1
+    aux_drive, data_drive = get_drive_line(aux), get_drive_line(data)
+    wait(aux_drive, whole)
+    wait(data_drive, whole)
+    shift_phase(aux_drive.tone, phase_aux)
+    shift_phase(data_drive.tone, phase_data)
 
 
-system = pulse.quantum_system("transmon_surface17").replace(mlir_definitions={"cz": CZ})
+system = pulse.quantum_system("transmon_surface17").replace(mlir_definitions={"cz": flux_cz})
 system = pulse.QuantumSystem.from_dict(system.as_dict())  # as a system file keeps it
 aux, data = system.physical_qudits[AUX], system.physical_qudits[DATA]
 cz_slot = system.coupling(system.qudits[AUX], system.qudits[DATA]).get_calibration(pulse.gates.CZ)
@@ -178,47 +130,41 @@ print(f"auxiliary 1-2 transition at {sum(aux_tuning(park)) / 1e9:.4f} GHz")
 
 
 # %% A shot that calls the gate by name
-# The named values of the gate on one pair, in the order the definition takes them.
-FLOATS = ["amplitude", "transition", "park", "phase_aux", "phase_data"]
-LENGTHS = ["plateau", "step", "ramp", "buffer"]
-NAMES = [f"{PAIR}.cz.{name}" for name in FLOATS + LENGTHS]
+cz = system.gate("cz")
 
 
-def shot() -> str:
-    """A shot of the two qudits that calls the CZ by name: its values are
-    the shot's, named after the pair."""
-    floats = ", ".join(f"%{name}: f64" for name in FLOATS)
-    lengths = ", ".join(f"%{name}: i64" for name in LENGTHS)
-    passed = ", ".join(f"%{name}" for name in FLOATS + LENGTHS)
-    types = ", ".join(["f64"] * len(FLOATS) + ["i64"] * len(LENGTHS))
-    names = ", ".join(f'"{name}"' for name in NAMES)
-    return f"""module attributes {{pulse.coupling_lines, pulse.param_names = [{names}]}} {{
-  func.func @shot({floats}, {lengths}, %aux: !pulse.qudit, %data: !pulse.qudit) {{
-    %da, %ta = pulse.get_drive_line %aux : (!pulse.qudit) -> ({DRIVE})
-    %dd, %td = pulse.get_drive_line %data : (!pulse.qudit) -> ({DRIVE})
-    %fa = pulse.get_coupling_line %aux : (!pulse.qudit) -> {COUPLING}
-    %fd = pulse.get_coupling_line %data : (!pulse.qudit) -> {COUPLING}
-    %da1, %ta1, %dd1, %td1, %fa1, %fd1 = pulse.call @cz({passed}, %da, %ta, %dd, %td, %fa, %fd)
-        : ({types}, {DRIVE}, {DRIVE}, {COUPLING}, {COUPLING})
-        -> ({DRIVE}, {DRIVE}, {COUPLING}, {COUPLING})
-    return
-  }}
-}}"""
+@pulse.kernel
+def shot(
+    aux, data, amplitude: float, transition: float, park: float, phase_aux: float, phase_data: float
+):
+    """The CZ of the pair, called by the name the program gives it. Its
+    amplitudes and phase corrections are the shot's arguments; its lengths,
+    in cycles of the program clock, are numbers the call names
+    X2__D4.cz.<name>."""
+    cz(
+        aux,
+        data,
+        amplitude=amplitude,
+        transition=transition,
+        park=park,
+        phase_aux=phase_aux,
+        phase_data=phase_data,
+        plateau=51,
+        step=2,
+        ramp=32,
+        buffer=8,
+    )
 
 
 values = {
-    f"{PAIR}.cz.amplitude": amplitude,
-    f"{PAIR}.cz.transition": 0.99 * amplitude,
-    f"{PAIR}.cz.park": park,
-    f"{PAIR}.cz.phase_aux": 0.0,
-    f"{PAIR}.cz.phase_data": 0.0,
-    f"{PAIR}.cz.plateau": 51,
-    f"{PAIR}.cz.step": 2,
-    f"{PAIR}.cz.ramp": 32,
-    f"{PAIR}.cz.buffer": 8,
+    "amplitude": amplitude,
+    "transition": 0.99 * amplitude,
+    "park": park,
+    "phase_aux": 0.0,
+    "phase_data": 0.0,
 }
-pair = [system.qudits[AUX], system.qudits[DATA]]
-program = pulse.load(shot(), entry="shot", qudits=pair, schedule="asap", values=values)
+compiled = pulse.compile(shot, schedule="asap")
+program = compiled.lower(system.qudits[AUX], system.qudits[DATA], **values)
 for event in program.schedule:
     if event.kind == "drive":
         print(event.kind, event.start_cycles, event.duration_cycles)
@@ -236,6 +182,32 @@ print(f"gate length: {float(program.duration)} ns")
 #   drive 93 52
 #   drive 145 32
 #   gate length: 92.5 ns
+
+
+# %% The same gate as the library's
+# The library ships the same gate written as Pulse MLIR text. The shot
+# compiled on a system that keeps that text instead places the same pulses,
+# and the simulator ends in the same state.
+shipped = system.replace(mlir_definitions={"cz": transmon_surface17_flux_cz()})
+written = compiled.lower(shipped.qudits[AUX], shipped.qudits[DATA], **values)
+for plateau in (51, 53):
+    ours = program.rebind({f"{PAIR}.cz.plateau": plateau})
+    theirs = written.rebind({f"{PAIR}.cz.plateau": plateau})
+    rows = [
+        [(e.kind, e.qudit, e.start_cycles, e.duration_cycles) for e in p.schedule]
+        for p in (ours, theirs)
+    ]
+    states = [pulse.simulate(p, levels=3).density_matrix for p in (ours, theirs)]
+    difference = float(np.max(np.abs(states[0] - states[1])))
+    print(
+        f"plateau {plateau}: same schedule {rows[0] == rows[1]}, "
+        f"largest difference of the simulated states {difference:.1e}"
+    )
+    assert rows[0] == rows[1] and difference < 1e-12
+
+# Prints:
+#   plateau 51: same schedule True, largest difference of the simulated states 0.0e+00
+#   plateau 53: same schedule True, largest difference of the simulated states 0.0e+00
 
 
 # %% What the simulator says
@@ -291,16 +263,16 @@ assert abs(phase - 180.0) < 1.0 and leakage < 1e-3 and swap < 1e-4
 # %% The phase corrections and the gate's error
 # Each drive tone turns back by the phase its qubit gathered.
 corrections = {
-    f"{PAIR}.cz.phase_data": -math.radians(data_phase),
-    f"{PAIR}.cz.phase_aux": -math.radians(aux_phase),
+    "phase_data": -math.radians(data_phase),
+    "phase_aux": -math.radians(aux_phase),
 }
 corrected = program.rebind(corrections)
-cz = pulse.simulate(corrected, levels=LEVELS)
-error = cz.gate_error(pulse.gates.CZ)  # simulates the gate from 81 states
-print(f"CZ error {error:.1e}, fidelity {1.0 - error:.4f}, leakage {cz.leakage():.1e}")
+simulated = pulse.simulate(corrected, levels=LEVELS)
+error = simulated.gate_error(pulse.gates.CZ)  # simulates the gate from 81 states
+print(f"CZ error {error:.1e}, fidelity {1.0 - error:.4f}, leakage {simulated.leakage():.1e}")
 # Errors equal by symmetry (X and Y on a qubit) differ in the last bits;
 # rounded, they tie and go in the order of their labels.
-errors = cz.pauli_error(pulse.gates.CZ)
+errors = simulated.pauli_error(pulse.gates.CZ)
 largest = sorted(errors.items(), key=lambda kv: (-round(kv[1], 9), kv[0]))[:4]
 print("largest Pauli errors:", ", ".join(f"{label} {p:.1e}" for label, p in largest))
 assert error < 7e-3
@@ -317,10 +289,7 @@ lasting = {
     for index, qudit in system.physical_qudits.items()
 }
 still = system.replace(qudits=lasting)
-still_pair = [still.qudits[AUX], still.qudits[DATA]]
-coherent = pulse.load(
-    shot(), entry="shot", qudits=still_pair, schedule="asap", values={**values, **corrections}
-)
+coherent = compiled.lower(still.qudits[AUX], still.qudits[DATA], **{**values, **corrections})
 coherent_error = pulse.simulate(coherent, levels=LEVELS).gate_error(pulse.gates.CZ)
 print(f"without decay: CZ error {coherent_error:.1e}, fidelity {1.0 - coherent_error:.5f}")
 assert coherent_error < 1e-3
@@ -331,7 +300,7 @@ assert coherent_error < 1e-3
 
 # %% Sweeping the named values
 for fraction in (0.97, 0.99, 1.01):
-    swept = program.rebind({f"{PAIR}.cz.transition": fraction * amplitude})
+    swept = program.rebind({"transition": fraction * amplitude})
     phase, leakage, _, _ = cz_numbers(swept)
     print(f"transition {fraction:.2f} x amplitude: {phase:6.1f} degrees, leakage {leakage:.1e}")
 
@@ -342,7 +311,7 @@ for fraction in (0.97, 0.99, 1.01):
 
 
 for offset_mhz in (-3, -1.125, 1):
-    swept = program.rebind({f"{PAIR}.cz.park": park_for(offset_mhz * 1e6)})
+    swept = program.rebind({"park": park_for(offset_mhz * 1e6)})
     phase, leakage, _, _ = cz_numbers(swept)
     print(f"1-2 transition {offset_mhz:+.3f} MHz off: {phase:6.1f} degrees, leakage {leakage:.1e}")
 
@@ -353,7 +322,7 @@ for offset_mhz in (-3, -1.125, 1):
 
 
 # %% A new length
-same = program.rebind({f"{PAIR}.cz.transition": 0.98 * amplitude})
+same = program.rebind({"transition": 0.98 * amplitude})
 assert [(e.start_cycles, e.duration_cycles) for e in same.schedule] == [
     (e.start_cycles, e.duration_cycles) for e in program.schedule
 ]

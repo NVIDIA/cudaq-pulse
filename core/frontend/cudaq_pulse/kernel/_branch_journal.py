@@ -41,13 +41,17 @@ class _LoggedSlots(dict):  # type: ignore[type-arg]
     trace's first measurement-conditioned if on, which note each value whose
     record they write or drop (``written``) and each place a record names in
     a list ``places`` follows, so that the next if makes only those records
-    canonical (``_canonical_list``). Before that if the records are a dict."""
+    canonical (``_canonical_list``). Before that if the records are a dict.
+    ``settled``: as the last if put its then arm's lists back, the record of
+    changed containers it was traced in and the trace's count of changes then
+    (``SlotJournalLines.settle``)."""
 
-    __slots__ = ("written", "places")
+    __slots__ = ("written", "places", "settled")
 
     if TYPE_CHECKING:
         written: dict[int, IRValue]
         places: dict[int, list[Any]]
+        settled: tuple[Any, int]
 
     def __setitem__(self, key: int, entry: tuple[list[Any], int, IRValue]) -> None:
         self.written[key] = entry[2]
@@ -683,13 +687,26 @@ class SlotJournalLines(JournalLines):
         slots.places = self.places
         _reach(emitter, old, slots, top)
 
+    def settle(self, emitter: PulseIREmitter, canon: tuple[int, ...]) -> None:
+        """As an if has put back the lists of lines its then arm wrote
+        (*canon*, their ids in order) and made their slot records canonical:
+        the next if records only the slots written since, unless code
+        changes one of the lists first (``watch``)."""
+        self.canon = canon
+        self.dirty = False
+        slots: Any = emitter._slots
+        slots.settled = (emitter._mutated, emitter._acquired[1])
+
     def watch(self, emitter: PulseIREmitter, containers: list[tuple[Any, Any]]) -> bool:
         """At a measured if, before its arms: whether code changed one of
         the lists of lines it puts back from its slot logs (*containers*
         without a copy) since the last if, outside an arm, as its record of
         changed containers shows; if so, or if code ran where no record was
         kept, the if records their slots afresh (``dirty``, returned: an if
-        in its arm may clear it first)."""
+        in its arm may clear it first). In a record other than ``between``
+        (a rolled body's, an arm's), whose entries stay once noted, code
+        changed none of the lists when the tracer noted no change at all
+        since the last if in that record put them back (``_acquired[1]``)."""
         top = self.between
         current = emitter._mutated
         if current is None:
@@ -706,6 +723,14 @@ class SlotJournalLines(JournalLines):
                 self.unwatched = False
             return True
         if self.unwatched:
+            if current is not top:
+                settled = getattr(emitter._slots, "settled", None)
+                if (
+                    settled is not None
+                    and settled[0] is current
+                    and settled[1] == emitter._acquired[1]
+                ):
+                    return self.dirty
             self.dirty = True
             if current is top:
                 top.clear()
@@ -740,6 +765,7 @@ class SlotJournalLines(JournalLines):
         (*mutated* the ``_Between``): one that may change a list (not pure,
         or given it) has each such list copied as it was when the arm began
         (``_materialize``), or between ifs noted as changed."""
+        emitter._acquired[1] += 1
         if mutated.__class__ is _Between:
             between = emitter._mutated is mutated
             if between:

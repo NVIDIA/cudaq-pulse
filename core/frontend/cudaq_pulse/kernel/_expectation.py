@@ -138,9 +138,9 @@ def traced(emitter: Any, call_args: list[Any]) -> Expected:
         # other wrappers of the builder's emit, such as the check of a
         # system whose qudits give no frequency, change nothing here.
         raise _not_yet("in a program whose idle windows are replaced (replace_idle)")
-    from ._emitter import _unrolled_loops
+    from ._unrolled_loops import unrolled_loops
 
-    if _unrolled_loops():
+    if unrolled_loops():
         raise _not_yet("in a loop")
     lines = emitter._lines
     values: list[IRValue] = []

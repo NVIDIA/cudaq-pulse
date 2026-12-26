@@ -5,6 +5,9 @@
 Start
 =====
 
+.. meta::
+   :description: Start with CUDA-Q Pulse: install it, write and simulate a first pulse kernel, then program several qubits, with the tutorials in reading order.
+
 For everyone. New here? Start with :doc:`../../getting_started`, then
 :doc:`../first_pulse_program`. This group comes before the use cases of
 :doc:`the landing page <../../index>` and is not one of them.

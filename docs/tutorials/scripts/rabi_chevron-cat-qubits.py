@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""A Rabi Chevron: Sweeping Two Values (Cat Qubits): the code of the tutorial, as one script.
+
+https://nvidia.github.io/cudaq-pulse/tutorials/rabi_chevron.html?target=cat-qubits
+
+Generated from docs/tutorials/rabi_chevron.rst by tools/tutorial-scripts.py: edit
+the page, not this file.
+"""
+
+# %% The kernel
+import math
+
+import numpy as np
+
+import cudaq_pulse as pulse
+
+system = pulse.quantum_system("cat_chain:2")
+qubit = system.qudit("A01")
+ancilla = system.physical_qudits[qubit.index]
+model = system.model
+assert isinstance(model, pulse.quantum_systems.SimulationModel)
+assert ancilla.drive is not None
+assert ancilla.drive.amplitude_scale_rad_per_ns is not None
+scale: float = ancilla.drive.amplitude_scale_rad_per_ns
+print(ancilla.label, "levels:", model.levels_of(qubit.index))
+print(f"π pulse at amplitude 1: {math.pi / scale:.1f} ns")
+
+
+@pulse.kernel
+def chevron(qudit, amplitude: float, detuning_hz: float):
+    drive_line = get_drive_line(qudit)
+    shift_frequency(drive_line.tone, detuning_hz)
+    drive(drive_line, square(25 * pulse.ns, amplitude))
+
+# Prints:
+#   A01 levels: 2
+#   π pulse at amplitude 1: 25.0 ns
+
+
+# %% The grid
+amplitudes = np.linspace(0.0, 2.0, 17)
+detunings_hz = np.linspace(-40e6, 40e6, 9)
+grid_amplitudes, grid_detunings = np.meshgrid(
+    amplitudes, detunings_hz, indexing="ij"
+)
+
+grid = pulse.simulate(chevron, qubit, grid_amplitudes, grid_detunings)
+print(grid)
+print("compilations:", chevron.cache_info().compiled)
+
+# Prints:
+#   <SweepResult of 153 members, shape (17, 9), qudits (4,), dims (2,)>
+#   compilations: 1
+
+
+# %% Reading the grid
+excited = grid.level_population(1)
+print(excited.shape)
+print(excited[::4].round(2))
+
+# Prints:
+#   (17, 9)
+#   [[0.   0.   0.   0.   0.   0.   0.   0.   0.  ]
+#    [0.   0.04 0.19 0.4  0.5  0.4  0.19 0.04 0.  ]
+#    [0.03 0.03 0.32 0.77 1.   0.77 0.32 0.03 0.03]
+#    [0.18 0.02 0.06 0.34 0.5  0.34 0.06 0.02 0.18]
+#    [0.46 0.32 0.11 0.01 0.   0.01 0.11 0.32 0.46]]
+
+
+on_resonance = excited[:, 4]
+best = int(np.argmax(on_resonance))
+print(f"π amplitude {amplitudes[best]:.2f}: P(1) {on_resonance[best]:.3f}")
+for detuning_hz, p in zip(detunings_hz, excited[best], strict=True):
+    print(f"  {detuning_hz / 1e6:+3.0f} MHz: P(1) {p:.3f}")
+assert on_resonance[best] > 0.9
+assert np.argmax(excited[best]) == 4
+assert excited[best, 0] < 0.5 and excited[best, -1] < 0.5
+
+# Prints:
+#   π amplitude 1.00: P(1) 1.000
+#     -40 MHz: P(1) 0.026
+#     -30 MHz: P(1) 0.029
+#     -20 MHz: P(1) 0.317
+#     -10 MHz: P(1) 0.773
+#      +0 MHz: P(1) 1.000
+#     +10 MHz: P(1) 0.773
+#     +20 MHz: P(1) 0.317
+#     +30 MHz: P(1) 0.029
+#     +40 MHz: P(1) 0.026
+
+
+assert np.allclose(excited, excited[:, ::-1], atol=1e-9)
+
+
+# %% One member
+member = grid[best, 2]
+alone = pulse.simulate(chevron, qubit, amplitudes[best], detunings_hz[2])
+print(member)
+difference = abs(member.level_population(1) - alone.level_population(1))
+print("the member is the simulation alone:", difference < 1e-12)
+assert difference < 1e-12
+
+# Prints:
+#   <SimulationResult qudits (4,), dims (2,), 0 measurements, 1 branch, no records, 0.0 to 25.0 ns>
+#   the member is the simulation alone: True
+
+
+# %% The same grid, and a row of it
+same = pulse.simulate(chevron, qubit, amplitudes[:, None], detunings_hz)
+row = pulse.simulate(chevron, qubit, amplitudes[best], detunings_hz)
+print(same.shape, row.shape)
+assert np.allclose(same.level_population(1), excited, atol=1e-12)
+assert np.allclose(row.level_population(1), excited[best], atol=1e-12)
+
+# Prints:
+#   (17, 9) (9,)
+
+
+try:
+    pulse.simulate(chevron, qubit, amplitudes, detunings_hz)
+except pulse.InvalidValueError as error:
+    print(error)
+
+# Prints:
+#   the swept arguments do not broadcast together: amplitude (17,), detuning_hz (9,). Arrays broadcast as NumPy's do: give arrays of the same shape, or a grid from np.meshgrid (or a[:, None] against b) to sweep every pair

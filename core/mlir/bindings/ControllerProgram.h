@@ -2657,19 +2657,26 @@ struct ControllerWalk : ControllerExpressions {
           period[g] = own;
       });
     }
-    // Groups of one period are walked as one, in the place of the first.
+    // Groups of one period are walked as one, in the place of the first. A
+    // group of period 0 (changes of a tone the loop does not play, each at
+    // its place written out) is walked with the first group that moves:
+    // alone it makes no record, so its rounds would be walked one by one.
     llvm::DenseMap<int64_t, int32_t> byPeriod;
     std::vector<int32_t> merged(period.size());
     for (size_t g = 0; g < period.size(); ++g) {
       if (!timed[g] || !period[g])
         return nullptr;
-      merged[g] =
-          byPeriod
-              .try_emplace(*period[g], static_cast<int32_t>(byPeriod.size()))
-              .first->second;
+      if (*period[g] != 0)
+        merged[g] =
+            byPeriod
+                .try_emplace(*period[g], static_cast<int32_t>(byPeriod.size()))
+                .first->second;
     }
     if (byPeriod.size() < 2)
       return nullptr;
+    for (size_t g = 0; g < period.size(); ++g)
+      if (*period[g] == 0)
+        merged[g] = 0;
     for (auto &[op, g] : made->groupOf)
       g = merged[g];
     made->groups = static_cast<int32_t>(byPeriod.size());

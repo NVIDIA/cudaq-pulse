@@ -5,6 +5,9 @@
 Transmons
 =========
 
+.. meta::
+   :description: Pulse-level control of superconducting transmon qubits: the transmon target, the shipped 17-qubit surface-code system, and transmon tutorials.
+
 Superconducting transmon qudits, each driven through its drive line and
 read out through a resonator, coupled to its neighbours. It is the target
 the library is built and tested on first: the shipped system
@@ -66,6 +69,20 @@ All of this use case: :doc:`../../tutorials/by_use_case/control_electronics`.
 .. grid:: 1 1 2 3
    :gutter: 3
 
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: ../../tutorials/compose_control_hardware.html?target=transmons
+      :link-type: url
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare the rack that drives Z2 and D5 from parts, derive its control system and compile a feedback round against it
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: ../../tutorials/coupling_lines.html?target=transmons
+      :link-type: url
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
    .. grid-item-card:: One QPU, Several Control Systems
       :link: tutorials/control_systems
       :link-type: doc
@@ -95,10 +112,10 @@ All of this use case: :doc:`../../tutorials/by_use_case/calibration`.
 
       Measure T1, Ramsey fringes and an echo on a simulated qubit
 
-   .. grid-item-card:: Idle Replacement: Echoing a Readout's Crosstalk
+   .. grid-item-card:: Idle Replacement: Decoupling a Readout's Crosstalk
       :link: tutorials/idle_replacement
       :link-type: doc
-      :link-alt: Idle Replacement: Echoing a Readout's Crosstalk
+      :link-alt: Idle Replacement: Decoupling a Readout's Crosstalk
 
       Protect a qubit during a neighbour's readout with echo pulses
 
@@ -124,12 +141,19 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Measure and React
+   .. grid-item-card:: Measure and React: Active Qubit Reset
       :link: ../../tutorials/measure_and_react.html?target=transmons
       :link-type: url
-      :link-alt: Measure and React
+      :link-alt: Measure and React: Active Qubit Reset
 
       Build an active reset: read a qubit out and flip it back only if it read 1
+
+   .. grid-item-card:: Many Rounds: Kept Loops, Periods and Early Exits
+      :link: ../../tutorials/many_rounds.html?target=transmons
+      :link-type: url
+      :link-alt: Many Rounds: Kept Loops, Periods and Early Exits
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
    .. grid-item-card:: Calling Classical Code During Quantum Runtime
       :link: tutorials/classical_calls
@@ -145,10 +169,10 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
 
       Decode a repetition code's syndrome with a deadline, and fall back to a table when the decoder is late
 
-   .. grid-item-card:: T-State Injection and a Heralded Repeat-Until-Success Loop
+   .. grid-item-card:: T-State Injection with Repeat-Until-Success
       :link: tutorials/t_state_injection
       :link-type: doc
-      :link-alt: T-State Injection and a Heralded Repeat-Until-Success Loop
+      :link-alt: T-State Injection with Repeat-Until-Success
 
       Prepare a T state, measure it by tomography and improve it with a herald
 
@@ -226,8 +250,8 @@ All of this use case: :doc:`../../tutorials/by_use_case/simulate`.
       Run a coupled pair on the CPU and then on a GPU (research preview)
 
    .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
-      :link: tutorials/rabi_chevron
-      :link-type: doc
+      :link: ../../tutorials/rabi_chevron.html?target=transmons
+      :link-type: url
       :link-alt: A Rabi Chevron: Sweeping Two Values
 
       Sweep a drive's amplitude against its detuning in one call, read the grid and one member of it
@@ -252,11 +276,11 @@ The examples of ``examples/transmon/``, each run on ``transmon_surface17``:
   surface-code memory experiment as three pulse gadgets, each gate
   described once and given its pulses by a calibration passed as a kernel
   argument.
-- :example:`transmon/transmon_surface17_flux_cz.py`: a flux CZ kept as
-  Pulse MLIR in the system's calibrations, with net-zero flux pulses on the
-  coupling lines and a phase correction of each drive tone.
-- :example:`transmon/transmon_surface17_flux_cz_call.py`: a flux CZ kept
-  as a calibration definition, run from a kernel with ``call``.
+- :example:`transmon/transmon_surface17_flux_cz.py`: a flux CZ written as
+  a kernel and kept in the system's calibrations, with net-zero flux pulses
+  on the coupling lines and a phase correction of each drive tone.
+- :example:`transmon/transmon_surface17_flux_cz_call.py`: the same CZ
+  kernel called from a shot by a name of its own, ``system.gate("cz")``.
 
 The numbered examples of :doc:`../../examples` use ``transmon_surface17``
 too, where they need a device.

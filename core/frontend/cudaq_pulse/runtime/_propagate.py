@@ -40,6 +40,14 @@ MAX_MAPPED_DIM = 4
 _CACHE_ENTRIES = 4096
 
 _cache: dict[Any, npt.NDArray[np.complex128]] = {}
+# The maps a step chosen to an accuracy only estimates with (simulate.py _step_plan),
+# kept apart, at most _ESTIMATE_ENTRIES: they never push a map a simulation
+# applies out of _cache.
+_ESTIMATE_ENTRIES = 1024
+_estimates: dict[Any, npt.NDArray[np.complex128]] = {}
+# The step each stretch took from each state (simulate.py _Stepper._chosen),
+# as a multiple of the schedule step, at most _CACHE_ENTRIES.
+_choices: dict[Any, int] = {}
 _cache_lock = threading.Lock()
 
 # Coefficients of the degree-13 Pade approximant (Higham 2005).
@@ -104,12 +112,44 @@ def keep(key: Any, value: npt.NDArray[np.complex128]) -> None:
         _cache[key] = value
 
 
+def cached_estimate(key: Any, take: bool = False) -> npt.NDArray[np.complex128] | None:
+    """The map only estimated with under *key*; with *take*, removed from
+    that cache (it moves to the main one)."""
+    with _cache_lock:
+        return _estimates.pop(key, None) if take else _estimates.get(key)
+
+
+def keep_estimate(key: Any, value: npt.NDArray[np.complex128]) -> None:
+    """``keep`` for a map only estimated with, in its own cache."""
+    with _cache_lock:
+        if len(_estimates) >= _ESTIMATE_ENTRIES:
+            for old in list(_estimates)[: _ESTIMATE_ENTRIES // 2]:
+                del _estimates[old]
+        _estimates[key] = value
+
+
+def choice(key: Any) -> int | None:
+    with _cache_lock:
+        return _choices.get(key)
+
+
+def keep_choice(key: Any, multiple: int) -> None:
+    with _cache_lock:
+        if len(_choices) >= _CACHE_ENTRIES:
+            for old in list(_choices)[: _CACHE_ENTRIES // 2]:
+                del _choices[old]
+        _choices[key] = multiple
+
+
 def clear_cache() -> None:
-    """Forget every kept propagator, the idle ones (``_idle``) too."""
+    """Forget every kept propagator, the idle ones (``_idle``) and those
+    only estimated with too."""
     import sys
 
     with _cache_lock:
         _cache.clear()
+        _estimates.clear()
+        _choices.clear()
     idle = sys.modules.get(__name__.rpartition(".")[0] + "._idle")
     if idle is not None:
         idle.forget()

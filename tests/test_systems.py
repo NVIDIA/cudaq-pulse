@@ -3,6 +3,7 @@
 """pulse.systems: the shipped quantum systems as functions, each the system its
 name gives pulse.quantum_system; pulse.quantum_systems holds only their parts."""
 
+import json
 import subprocess
 import sys
 
@@ -69,6 +70,16 @@ def test_the_function_arguments_are_checked_as_the_name_s_are():
         pulse.systems.transmon_lattice(4, topology="star")
 
 
+@pytest.mark.parametrize(("topology", "hint"), [("loop", ""), ("Ring", "; did you mean 'ring'?")])
+def test_an_unknown_lattice_topology_names_the_forms_and_a_close_name(topology, hint):
+    with pytest.raises(pulse.InvalidValueError) as caught:
+        pulse.quantum_system(f"transmon_lattice:4:{topology}")
+    assert str(caught.value) == (
+        "quantum system 'transmon_lattice' is a line, a ring or a grid ('transmon_lattice:4', "
+        f"'transmon_lattice:4:ring' or 'transmon_lattice:4:grid'); got {topology!r}{hint}"
+    )
+
+
 def test_systems_loads_on_first_use_and_cats_and_atoms_on_first_call():
     code = (
         "import sys, cudaq_pulse as pulse\n"
@@ -85,3 +96,52 @@ def test_systems_loads_on_first_use_and_cats_and_atoms_on_first_call():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     ).stdout.split("\n")
     assert out[:3] == ["[False, False, False]", "[True, False, False]", "[True, True, True]"]
+
+
+@pulse.kernel
+def apply_x(q):
+    line = get_drive_line(q)
+    drive(line, line.get_calibration(pulse.gates.X))
+
+
+@pulse.kernel
+def apply_two_x90(q):
+    line = get_drive_line(q)
+    drive(line, line.get_calibration(pulse.gates.X90))
+    drive(line, line.get_calibration(pulse.gates.X90))
+
+
+CALIBRATED = [
+    # name, simulate() options, lowest P(1) after a pi rotation
+    ("transmon_lattice:2", {"levels": 3}, 0.99),
+    ("transmon_lattice:4:ring", {"levels": 3}, 0.99),
+    # Two-level model. At full scale, T2* limits it to about 0.983.
+    ("atom_array:2", {}, 0.98),
+]
+
+
+@pytest.mark.parametrize("name, options, lowest", CALIBRATED)
+@pytest.mark.parametrize("kernel", [apply_x, apply_two_x90])
+def test_the_published_pulses_take_every_qudit_from_0_to_1(kernel, name, options, lowest):
+    qs = pulse.quantum_system(name)
+    for qudit in qs.qudits:
+        result = pulse.simulate(kernel, qudit, **options)
+        assert float(result.level_population(1)) > lowest, qudit
+
+
+@pytest.mark.parametrize("name", [name for name, _, _ in CALIBRATED])
+def test_the_published_pulses_stay_within_full_scale(name):
+    for qudit in pulse.quantum_system(name).qudits:
+        for gate in (pulse.gates.X, pulse.gates.X90):
+            assert 0 < qudit.get_calibration(gate).amplitude <= 1
+
+
+@pytest.mark.parametrize("name", [name for name, _, _ in CALIBRATED])
+def test_a_system_file_keeps_the_calibrations(name):
+    qs = pulse.quantum_system(name)
+    loaded = pulse.QuantumSystem.from_dict(json.loads(json.dumps(qs.as_dict())))
+    assert loaded == qs
+    for index, qudit in qs.physical_qudits.items():
+        for gate in (pulse.gates.X, pulse.gates.X90):
+            found = loaded.physical_qudits[index].get_calibration(gate)
+            assert found == qudit.get_calibration(gate)

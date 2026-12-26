@@ -116,6 +116,7 @@
 #include "BindingsCoupled.h"
 #include "CalibrationDefinitions.h"
 #include "ContextDialects.h"
+#include "ControllerExport.h"
 #include "CoupledSites.h"
 #include "DetectorLeases.h"
 #include "DriveTones.h"
@@ -3199,8 +3200,14 @@ mlir::RewritePatternSet allCanonicalPatterns(mlir::MLIRContext *context) {
   mlir::RewritePatternSet set(context);
   for (mlir::Dialect *dialect : context->getLoadedDialects())
     dialect->getCanonicalizationPatterns(set);
-  for (mlir::RegisteredOperationName op : context->getRegisteredOperations())
+  for (mlir::RegisteredOperationName op : context->getRegisteredOperations()) {
+    size_t from = set.getNativePatterns().size();
     op.getCanonicalizationPatterns(set, context);
+    // Only scf's ops take MLIR's region branch patterns.
+    if (set.getNativePatterns().size() != from &&
+        op.getDialectNamespace() == "scf")
+      pulse::linearRegionBranchPatterns(set, from);
+  }
   return set;
 }
 
@@ -3326,7 +3333,21 @@ const mlir::PassInfo *lookupPass(llvm::StringRef name) {
     return true;
   }();
   (void)registered;
-  return mlir::PassInfo::lookup(name);
+  if (const mlir::PassInfo *info = mlir::PassInfo::lookup(name))
+    return info;
+  // Outside the registry, made once a compile asks for it (_fuse_rounds.py):
+  // a compile that never does keeps the registry and the heap it has without
+  // it, and no thread's lookup meets a registration.
+  if (name == "pulse-fuse-rounds") {
+    static const mlir::PassInfo fuseRounds(
+        "pulse-fuse-rounds",
+        "Merge back-to-back square-pulse drives of the same amplitude into "
+        "one, also across the rounds of a loop where they meet closer than "
+        "`spacing` allows",
+        pulse::createPulseFuseRoundsPass);
+    return &fuseRounds;
+  }
+  return nullptr;
 }
 
 /// The passes of `entry`, split at the commas outside option braces.
@@ -6308,6 +6329,7 @@ struct Slots {
   const double *readoutFrequencies = nullptr;
   size_t readoutCount = 0;
 };
+#include "ControllerExportObjects.h"
 #include "ControllerProgram.h"
 
 /// Raises UnsupportedError: a program that moves qudits has no export.
@@ -6788,8 +6810,14 @@ public:
   void resolvePending() {
     auto pending = std::move(kernel_->pendingDefinitions);
     if (cudaq_pulse::resolveDefinitionsIn(*module_, pending->first, "main",
-                                          pending->second))
-      cudaq_pulse::loader::retimeCalls(*module_);
+                                          pending->second)) {
+      try {
+        cudaq_pulse::loader::retimeCalls(*module_);
+      } catch (const std::invalid_argument &refused) {
+        // Said of the kernel's calls, as writing them out says it.
+        throw std::invalid_argument(kernelWording(refused.what()));
+      }
+    }
     noteCalls();
     if (auto main = module_->lookupSymbol<mlir::func::FuncOp>("main"))
       main->setAttr("pulse.loaded_entry",
@@ -9380,6 +9408,68 @@ public:
     return programWith(parameters, amplitudes, segments, rolled,
                        std::move(waveform), own, std::move(slots), exportable,
                        nb::none(), std::move(split), std::move(tied));
+  }
+
+  // The format /2 equivalence path. The public export still uses
+  // controller_program_split and the Python writer.
+  nb::tuple
+  controller_export_v2(bool segments, nb::dict metadata,
+                       std::optional<std::pair<int64_t, int64_t>> ratio,
+                       bool includeSlots, nb::handle tied) {
+    using namespace cudaq_pulse::controller_export;
+    if (takesMoveLine()) [[unlikely]]
+      refuseMoves();
+    auto nativeMetadata = controller_export_objects::fromPython(metadata);
+    const auto ties = tiesOf(tied, true);
+    std::vector<ControllerLine> lines;
+    ControllerWaveforms waveforms;
+    std::vector<int64_t> slots;
+    std::unique_ptr<ControllerWalk> walked;
+    {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      const auto observedWalks = rolledWalks_;
+      // The differential runs on the same module after its public export.
+      // Its observation does not count as a second public controller walk.
+      auto restoreCount =
+          llvm::scope_exit([&] { rolledWalks_ = observedWalks; });
+      walked = rolledWalk(segments, false, lines, &waveforms,
+                          includeSlots ? &slots : nullptr, nullptr, false, true,
+                          &ties);
+    }
+    if ((*module_)->hasAttr(pulse::kTransitionTonesAttr))
+      refuseTransitionTones(*walked);
+    CompactProgram body;
+    Value program;
+    std::array<std::optional<UnknownTone>, 2> unknown;
+    try {
+      nb::gil_scoped_release release;
+      std::lock_guard<std::recursive_mutex> guard(*lock_);
+      body =
+          CompactEvents<ControllerWalk, ControllerWaveforms>(*walked, waveforms)
+              .build(lines, slots);
+      unknown = std::move(body.firstUnknown);
+      const auto rate =
+          ratio ? std::optional(SampleRatio{ratio->first, ratio->second})
+                : std::nullopt;
+      program =
+          assemble(std::move(body), lines, std::move(nativeMetadata), rate);
+    } catch (const cudaq_pulse::controller_export::Unsupported &error) {
+      nb::object type =
+          nb::module_::import_("cudaq_pulse._errors").attr("UnsupportedError");
+      PyErr_SetString(type.ptr(), error.what());
+      throw nb::python_error();
+    }
+    static constexpr const char *capabilities[] = {"runtime_frequency",
+                                                   "runtime_phase"};
+    nb::list findings;
+    for (size_t i = 0; i < unknown.size(); ++i)
+      if (const auto &tone = unknown[i])
+        findings.append(
+            nb::make_tuple(capabilities[i], tone->kind, tone->line,
+                           tone->start ? nb::cast(*tone->start) : nb::none()));
+    return nb::make_tuple(controller_export_objects::toPython(program),
+                          nb::cast(slots), std::move(findings));
   }
 
   nb::tuple
@@ -13892,7 +13982,10 @@ public:
   /// acquire() for a module load() reads: a context that runs its work on
   /// the thread that asks for it (CompileThreads::Pool::Load), retired at
   /// the same limits, with the ops of coupling lines for a module that holds
-  /// one (as acquireCoupled gives them).
+  /// one (as acquireCoupled gives them). An error in it does not print the
+  /// operation it is on: that would print what another compiler wrote and a
+  /// load drops unmeasured (a function's attributes), with recursion as deep
+  /// as an affine expression in it.
   static std::shared_ptr<mlir::MLIRContext> acquireForLoad(bool coupled) {
     const Budget limits = budget();
     std::lock_guard<std::mutex> guard(lock());
@@ -13903,6 +13996,7 @@ public:
         ++pool.uses > limits.modules || pool.words >= limits.words) {
       pool.current = makeContext(cudaq_pulse::sharedContextDialects(),
                                  CompileThreads::Pool::Load);
+      pool.current->printOpOnDiagnostic(false);
       pool.current->loadAllAvailableDialects();
       if (pool.coupled)
         pulse::registerCouplingLines(*pool.current);
@@ -14016,7 +14110,9 @@ private:
 /// builds or reads turns out to hold an expectation; no other program
 /// reaches one, so the contexts every other program is built in never load
 /// the dialect. Made on first use, as is its handling of forks (that of
-/// SharedContextPool::handleForks).
+/// SharedContextPool::handleForks). A module load() reads may be read into
+/// one, so, as in a load's context (SharedContextPool::acquireForLoad), an
+/// error in it does not print the operation it is on.
 class SimulationContextPool {
 public:
   /// A context with the simulation dialect, charged `words` packed words.
@@ -14040,6 +14136,7 @@ public:
     if (!pool.current || ++pool.uses > limits.modules ||
         pool.words >= limits.words) {
       pool.current = makeContext(cudaq_pulse::simulationContextDialects());
+      pool.current->printOpOnDiagnostic(false);
       pool.current->loadAllAvailableDialects();
       // A program may hold a coupling line beside its statements.
       pulse::registerCouplingLines(*pool.current);
@@ -18246,6 +18343,9 @@ NB_MODULE(_cudaq_pulse_native, m) {
            "The lines and the events of the program, for a controller; a "
            "list `slots` gets each line's runtime-qudit slot, a list `ids` "
            "each event's op number (with_holds)")
+      .def("controller_export_v2", &PulseModule::controller_export_v2,
+           nb::arg("segments"), nb::arg("metadata"), nb::arg("ratio"),
+           nb::arg("include_slots"), nb::arg("tied").none() = nb::none())
       .def("controller_program_split", &PulseModule::controller_program_split,
            nb::arg("parameters"), nb::arg("amplitudes"), nb::arg("segments"),
            nb::arg("rolled") = false, nb::arg("waveform").none() = nb::none(),
@@ -18828,6 +18928,12 @@ NB_MODULE(_cudaq_pulse_native, m) {
       nb::call_guard<nb::gil_scoped_release>(),
       "Evaluate a drive-envelope callback at the given times (ns)",
       nb::arg("kind"), nb::arg("params"), nb::arg("times"));
+
+  m.def("controller_export_v2_canonical", [](nb::dict program) {
+    auto data = controller_export_objects::fromPython(program);
+    auto serialized = cudaq_pulse::controller_export::canonicalJson(data);
+    return nb::bytes(serialized.data(), serialized.size());
+  });
 
   m.def(
       "sample_envelope",

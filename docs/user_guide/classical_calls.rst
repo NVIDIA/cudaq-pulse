@@ -7,6 +7,9 @@
 Call Classical Code During a Shot
 =================================
 
+.. meta::
+   :description: Call classical code during a shot: decoders, estimators and calibration services on a GPU, host or FPGA, with request and answer timed in the schedule.
+
 ``classical`` is a classical real-time dialect for co-processing at QPU
 runtime. A pulse program calls GPU, host or FPGA services while the QPU runs:
 a decoder turns syndromes into corrections, an estimator turns outcomes into
@@ -388,6 +391,8 @@ it.
   (compiled controller code is not checked):
   ``decode_surface returned 3 bits; its result is pulse.Length[pulse.Bits,
   2]``.
+  So are the values of an ``int`` or ``list[int]`` result: a whole float such
+  as ``2.0`` is taken as the integer, and any other float is an error.
 - ``latency_branching=True`` branches a timeout on whether the answer came
   in time, with the probability of the latency model; with ``shots_count`` that
   outcome is sampled.

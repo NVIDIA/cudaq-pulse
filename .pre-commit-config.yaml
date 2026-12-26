@@ -12,7 +12,7 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
-        exclude: ^LICENSES/  # third-party license texts stay verbatim
+        exclude: ^(LICENSES/|tests/export_v2/golden/)  # byte-exact data
       - id: trailing-whitespace
         exclude: ^LICENSES/  # third-party license texts stay verbatim
 
@@ -20,6 +20,7 @@ repos:
     rev: v2.4.3
     hooks:
       - id: codespell
+        exclude: ^tests/export_v2/golden/
 
   # Keep in step with the ruff version in uv.lock (tests/test_release_tools.py).
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -52,7 +53,9 @@ repos:
         entry: python3 tools/check-license-headers.py
         language: system
         files: \.(py|pyi|c|cpp|h|td|mlir|cmake|sh|in|txt|yml|yaml|rst|map|js|css)$|(^|/)(\.gitignore|\.clang-format|CODEOWNERS)$
-        exclude: (^|/)LICENSES/  # third-party license texts stay verbatim
+        # Third-party license texts stay verbatim; the files the docs serve
+        # as they are (llms.txt) have a format of their own (REUSE.toml).
+        exclude: (^|/)LICENSES/|^docs/_extra/
       - id: release-hygiene
         name: no local paths, internal hosts or credentials
         entry: python3 tools/check-release-hygiene.py

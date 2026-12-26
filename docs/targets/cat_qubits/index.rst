@@ -5,6 +5,9 @@
 Cat Qubits
 ==========
 
+.. meta::
+   :description: Pulse-level control of cat qubits: a storage mode stabilized by two-photon loss and read through a transmon ancilla; compiles and simulates today.
+
 A qubit stored in two coherent states of a microwave resonator, held in
 place by an engineered loss of photon pairs and read through a transmon
 ancilla. The target is in development: a program on its storage, buffer,
@@ -60,6 +63,28 @@ All of this use case: :doc:`../../tutorials/by_use_case/start`.
 
       Drive a register of storage modes, line pulses up with sync, compare two schedules, see an ancilla's dispersive shift
 
+Bring up control electronics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+All of this use case: :doc:`../../tutorials/by_use_case/control_electronics`.
+
+.. grid:: 1 1 2 3
+   :gutter: 3
+
+   .. grid-item-card:: Compose Your Control Hardware from Parts
+      :link: ../../tutorials/compose_control_hardware.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Compose Your Control Hardware from Parts
+
+      Declare the rack that drives a storage mode and its ancilla from parts, derive its control system and compile a parity round against it
+
+   .. grid-item-card:: Coupling Lines on Your Controller
+      :link: ../../tutorials/coupling_lines.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Coupling Lines on Your Controller
+
+      Fetch a transmon's coupling line or a cat's pump, give its output a peak and a slew in volts, and read what a backend gets
+
 Run feedback and error correction
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -68,12 +93,19 @@ All of this use case: :doc:`../../tutorials/by_use_case/feedback_and_error_corre
 .. grid:: 1 1 2 3
    :gutter: 3
 
-   .. grid-item-card:: Measure and React
+   .. grid-item-card:: Measure and React: Active Qubit Reset
       :link: ../../tutorials/measure_and_react.html?target=cat-qubits
       :link-type: url
-      :link-alt: Measure and React
+      :link-alt: Measure and React: Active Qubit Reset
 
       Read a storage mode's parity through its ancilla, and reset the ancilla only if it read 1
+
+   .. grid-item-card:: Many Rounds: Kept Loops, Periods and Early Exits
+      :link: ../../tutorials/many_rounds.html?target=cat-qubits
+      :link-type: url
+      :link-alt: Many Rounds: Kept Loops, Periods and Early Exits
+
+      Run a round a thousand times as one loop, hold it to a period and leave it on a readout
 
 Estimate resources
 ~~~~~~~~~~~~~~~~~~
@@ -118,6 +150,13 @@ All of this use case: :doc:`../../tutorials/by_use_case/simulate`.
       :link-alt: A Storage Mode and Its Ancilla
 
       Drive and count a storage mode, lose its photons, measure an ancilla's dispersive shift and read a cat's parity (the cat-qubit target, in development)
+
+   .. grid-item-card:: A Rabi Chevron: Sweeping Two Values
+      :link: ../../tutorials/rabi_chevron.html?target=cat-qubits
+      :link-type: url
+      :link-alt: A Rabi Chevron: Sweeping Two Values
+
+      Sweep the drive of a cat chain's transmon ancilla in amplitude against detuning in one call, read the grid and one member of it
 
 Examples
 --------

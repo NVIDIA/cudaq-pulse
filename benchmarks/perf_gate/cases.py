@@ -455,6 +455,17 @@ def _export_to_controller_sampled() -> Op:
     return lambda i: lowered.export_to_controller(rate)
 
 
+def _export_to_controller_v2() -> Op:
+    lowered = _feedback_program(64)
+    return lambda i: lowered.export_to_controller(version=2)
+
+
+def _export_to_controller_v2_sampled() -> Op:
+    lowered = _feedback_program(16)
+    rate = 2 * lowered.quantum_system.clock_ghz
+    return lambda i: lowered.export_to_controller(rate, version=2)
+
+
 def _export_to_controller_detuned() -> Op:
     # A tone moved off its qudit's frequency: every pulse after the change
     # carries a phase that the export works out at the pulse's time, where
@@ -727,6 +738,32 @@ def _load_kept_loop() -> Op:
     return lambda i: pulse.load(text, entry="shot", qudits=qudits, schedule="asap", values=values)
 
 
+# 300 rounds of a drive on one qudit and a wait and a drive on another,
+# written out: 900 events.
+_BYTECODE_ROUNDS = 300
+
+
+def _load_bytecode() -> Op:
+    # A compiled program's module as the package writes it in bytecode (a
+    # pickled program's): bytecode can hold an attribute, type or location
+    # nested to any depth without recursion, so all of a bytecode module's
+    # are measured as it loads.
+    from cudaq_pulse._native import _cudaq_pulse_native as native
+
+    @pulse.kernel
+    def rounds(a: pulse.Qudit, b: pulse.Qudit):
+        for _ in range(_BYTECODE_ROUNDS):
+            drive(get_drive_line(a), gaussian(32, 0.1, 8.0))
+            wait(get_drive_line(b), 16)
+            drive(get_drive_line(b), gaussian(32, 0.2, 8.0))
+
+    compiled = pulse.compile(rounds, quantum_system=_DEVICE, unroll_threshold=100_000)
+    text = compiled.lower(Q[0], Q[1]).generic.mlir()
+    bytecode = native.MLIRPipeline().parse_to_module(text).serialize()[0]
+    qudits = (Q[0], Q[1])
+    return lambda i: pulse.load(bytecode, entry="main", qudits=qudits)
+
+
 def _rebind_amplitude() -> Op:
     program = _load_calls_asap()(0)
     # A new amplitude in every repetition: nothing is scheduled again.
@@ -919,6 +956,28 @@ def _constant_tone_chains() -> Op:
             drive(d, square(16, 0.1))
 
     return _compile(chains, (Q[0],), schedule="asap")()
+
+
+def _replace_definition_kernels() -> Op:
+    # QuantumSystem.replace(mlir_definitions=...) of three kernels, as a
+    # recalibration that keeps its gates as kernels does each time: an x
+    # and a readout of float values, and an x of an int length the call
+    # gives. Made here, as _kept_requests is.
+    @pulse.kernel
+    def square_x(amplitude: float, q: pulse.Qudit):
+        drive(get_drive_line(q), square(40, amplitude))
+
+    @pulse.kernel
+    def square_mz(amplitude: float, q: pulse.Qudit):
+        return readout(get_readout_line(q), square(64, amplitude))
+
+    @pulse.kernel
+    def square_wide(amplitude: float, q: pulse.Qudit, width: int = 40):
+        drive(get_drive_line(q), square(width, amplitude))
+
+    kernels = {"x": square_x, "mz": square_mz, "x_wide": square_wide}
+    system = pulse.quantum_system("transmon_surface17")
+    return lambda i: system.replace(mlir_definitions=kernels)
 
 
 def _first_idle_replacement() -> Op:
@@ -1144,6 +1203,13 @@ CASES: tuple[Case, ...] = (
         sizes=_op_count,
     ),
     Case(
+        "load_bytecode",
+        "load a compiled program of 300 rounds written out, given as bytecode",
+        _load_bytecode,
+        3,
+        sizes=_op_count,
+    ),
+    Case(
         "rebind_amplitude",
         "rebind() of an amplitude on the loaded shot (nothing scheduled again)",
         _rebind_amplitude,
@@ -1214,6 +1280,26 @@ CASES: tuple[Case, ...] = (
         _constant_tone_chains,
         5,
         sizes=_op_count,
+    ),
+    Case(
+        "replace_definition_kernels",
+        "QuantumSystem.replace(mlir_definitions=...) of three kernels, one with an int length",
+        _replace_definition_kernels,
+        10,
+    ),
+    Case(
+        "export_to_controller_v2",
+        "controller /2 program of 64 readouts with feedback",
+        _export_to_controller_v2,
+        3,
+        sizes=_json_bytes,
+    ),
+    Case(
+        "export_to_controller_v2_sampled",
+        "controller /2 program of 16 readouts with feedback, with envelope samples",
+        _export_to_controller_v2_sampled,
+        3,
+        sizes=_json_bytes,
     ),
 )
 

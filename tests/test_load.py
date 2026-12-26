@@ -2,10 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """``pulse.load``: a scheduled function another compiler built."""
 
+import os
+import pickle
 import re
+import subprocess
+import sys
 
 import cudaq_pulse as pulse
 import pytest
+
+from tests import _tools
 
 MODULE = """
 module {
@@ -2472,7 +2478,7 @@ def _nested_ifs(count):
 def test_regions_nested_too_deep_are_refused_after_parsing(system):
     from cudaq_pulse._native import _cudaq_pulse_native as native
 
-    # As bytecode, which the scan before parsing does not read.
+    # As bytecode, which MLIR reads without recursion.
     def bytecode(count):
         return native.MLIRPipeline().parse_to_module(_nested_ifs(count)).serialize()[0]
 
@@ -2480,6 +2486,403 @@ def test_regions_nested_too_deep_are_refused_after_parsing(system):
     assert pulse.load(bytecode(254), entry="deep", qudits=system.qudits[:1]) is not None
     with pytest.raises(pulse.CompilationError, match="nests regions deeper than 256"):
         pulse.load(bytecode(255), entry="deep", qudits=system.qudits[:1])
+
+
+# Loads a module nested `depth` deep, given as text or bytecode, in a process
+# of its own: a crash is an exit code, not the end of pytest. The bytecode is
+# written on a thread with a deep stack, since writing it parses the text; the
+# child leaves with os._exit, so no deep module is torn down after it.
+_DEEP_LOAD = r"""
+import os, pickle, sys, threading, time
+import cudaq_pulse as pulse
+from cudaq_pulse._native import _cudaq_pulse_native as native
+kind, depth = sys.argv[1], int(sys.argv[2])
+# tuple: an argument of type tuple<tuple<...i1>>; arrow: tuple<() -> tuple<...
+# whose `->` must not close a `<`. Their regions are not nested.
+inner = {"tuple": "tuple<", "arrow": "tuple<() -> "}.get(kind)
+argument = f", %x: {inner * depth}i1{'>' * depth}" if inner else ""
+# array: an attribute [[...1]] of the constant; open: [[[... never closed, one
+# byte a level; array_alias: the same array, an alias a level (#a1 = [#a0]).
+note = {"array": "[" * depth + "1" + "]" * depth, "open": "[" * depth,
+        "array_alias": f"#a{depth}"}.get(kind)
+note = f" {{note = {note}" + ("" if kind == "open" else "}") if note else ""
+before, after, loc = [], [], ""
+if kind == "array_alias":
+    before = ["#a0 = [1]"] + [f"#a{i} = [#a{i - 1}]" for i in range(1, depth + 1)]
+# loc_alias, loc_after, bytecode_loc: the constant's location a call site in
+# a call site, an alias a level, defined before the module or after it.
+# loc_after_digits: the same after the module, each alias named by digits
+# alone (#0, #1, ...), as a result's number is (%r#1).
+if kind in ("loc_alias", "loc_after", "bytecode_loc", "loc_after_digits"):
+    stem = "" if kind == "loc_after_digits" else "loc"
+    chain = [f'#{stem}0 = loc("x":1:1)'] + [
+        f"#{stem}{i} = loc(callsite(#{stem}{i - 1} at #{stem}0))" for i in range(1, depth + 1)]
+    before, after = ([], chain) if kind.startswith("loc_after") else (chain, [])
+    loc = f" loc(#{stem}{depth})"
+# affine_loc, affine_set: a location fused with an affine map or integer set
+# whose expression is d0 mod 5 mod 3 ... `depth` operations deep;
+# affine_memref: a value of a memref type whose layout is such a map.
+expression = ""
+if kind.startswith("affine"):
+    expression = "d0" + "".join(" mod 5" if i % 2 else " mod 3" for i in range(depth))
+if kind == "affine_loc":
+    loc = f' loc(fused<affine_map<(d0) -> ({expression})>>["x":1:1])'
+if kind == "affine_set":
+    loc = f' loc(fused<affine_set<(d0) : ({expression} >= 0)>>["x":1:1])'
+poison = []
+if kind == "affine_memref":
+    poison = [f"    %p = ub.poison : memref<4xf32, affine_map<(d0) -> ({expression})>>"]
+# shallow_attr, shallow_result, shallow_argument: an affine map whose
+# expression, d0 mod s0 mod s0 ... `depth` operations deep, MLIR parses
+# without recursion, so only what the loaded program keeps is measured: in an
+# attribute of the constant, in the type of a value, in the type of the
+# function's argument. callee_error: such a map in an attribute of a function
+# a call runs, which a load drops unmeasured, of a function whose recorded
+# length is not where its operations end, which the load refuses.
+functions = []
+if kind.startswith(("shallow", "callee")):
+    expression = "d0" + " mod s0" * depth
+    shallow = f"affine_map<(d0)[s0] -> ({expression})>"
+if kind == "shallow_attr":
+    note = f" {{note = {shallow}}}"
+if kind == "shallow_result":
+    poison = [f"    %p = ub.poison : tensor<4xf32, {shallow}>"]
+if kind == "shallow_argument":
+    argument = f", %x: tensor<4xf32, {shallow}>"
+if kind == "plain_memref":
+    poison = ["    %p = ub.poison : memref<4xf32>"]
+# spaced_memref, spaced_affine: the same, a blank between the keyword and
+# its `<`.
+if kind == "spaced_memref":
+    poison = ["    %p = ub.poison : memref \t <4xf32>"]
+if kind == "spaced_affine":
+    note = " {note = affine_map  <(d0) -> (d0)>}"
+# cr_memref, nul_memref, cr_affine, nul_affine: the same, a comment that a
+# carriage return ends, or a NUL byte, between the keyword and its `<`: MLIR
+# reads the one as the end of a line and the other as a blank.
+if kind == "cr_memref":
+    poison = ["    %p = ub.poison : memref //x\r<4xf32>"]
+if kind == "nul_memref":
+    poison = ["    %p = ub.poison : memref\0<4xf32>"]
+if kind == "cr_affine":
+    note = " {note = affine_map //y\r<(d0) -> (d0)>}"
+if kind == "nul_affine":
+    note = " {note = affine_map\0<(d0) -> (d0)>}"
+# cr_type_alias: a chain of type aliases, tuple<tuple<...i1>> a level each,
+# before the module, after a comment a carriage return ends: the text starts
+# with `module` only to a reader that ends the comment at a line feed.
+if kind == "cr_type_alias":
+    before = ["// c\r" + "\r".join(
+        ["!t0 = tuple<i1>"] + [f"!t{i} = tuple<!t{i - 1}>" for i in range(1, depth + 1)])]
+    poison = [f"    %p = ub.poison : !t{depth}"]
+if kind.startswith("callee_error"):
+    lines = "!pulse.drive_line, !pulse.tone"
+    functions = [
+        f"  func.func private @x(%d: !pulse.drive_line, %t: !pulse.tone) -> ({lines}) attributes "
+        "{pulse.length_cycles = 9 : i64, pulse.schedule_state = #pulse.schedule_state<timed>, "
+        f"note = {shallow}}} {{",
+        "    %n = arith.constant 8 : i64",
+        "    %amp = arith.constant 0.5 : f64",
+        "    %zero = arith.constant 0.0 : f64",
+        "    %w = pulse.square %n, %amp, %zero : i64, f64, f64 -> !pulse.waveform",
+        "    %d1, %t1 = pulse.drive %d, %w, %t"
+        " <{duration_cycles = 8 : i64, start_cycles = 0 : i64}>"
+        f" : !pulse.drive_line, !pulse.waveform, !pulse.tone -> {lines}",
+        f"    return %d1, %t1 : {lines}",
+        "  }"]
+    poison = [
+        f"    %a, %at = pulse.get_drive_line %q : (!pulse.qudit) -> ({lines})",
+        "    %a1, %at1 = pulse.call @x(%a, %at)"
+        " <{duration_cycles = 9 : i64, start_cycles = 0 : i64}>"
+        f" : ({lines}) -> ({lines})"]
+# callee_error_expectation: the same, in a function that takes an expectation,
+# which is read into a context that registers the simulation dialect.
+if kind == "callee_error_expectation":
+    poison.append(
+        "    %a2 = simulation.expectation %a1 <{duration_cycles = 0 : i64, start_cycles = 9 : i64}>"
+        ' {number = 0 : i64, operator_name = "number__0"} : !pulse.drive_line -> !pulse.drive_line')
+# bytecode_asm: a quantum system, which bytecode holds as its text, nested
+# [[...1]] deep in its own text.
+if kind == "bytecode_asm":
+    hertz = ", ".join(["5.0e+09"] * depth)
+    note = " {note = #pulse.quantum_system<qudit_frequency_hz = [" + hertz + "]>}"
+depth = depth if kind in ("text", "bytecode") else 0
+text = "\n".join(
+    before + ["module {"] + functions + [
+     "  func.func @deep(%q: !pulse.qudit" + argument + ") attributes "
+     "{pulse.schedule_state = #pulse.schedule_state<timed>} {",
+     "    %c = arith.constant" + note + " true" + loc] + poison
+    + ["    scf.if %c {"] * depth + ["    }"] * depth + ["    return", "  }", "}"] + after)
+module = [text]
+if kind.startswith("bytecode"):
+    module = []
+    threading.stack_size(1 << 30)
+    writer = threading.Thread(
+        target=lambda: module.append(native.MLIRPipeline().parse_to_module(text).serialize()[0]))
+    writer.start()
+    writer.join()
+if kind == "bytecode_asm":
+    depth = int(sys.argv[2])
+    written = bytes(module[0])
+    start = written.find(b"#pulse.quantum_system<")
+    end = written.find(b">", start) + 1
+    deep = b"#pulse.quantum_system<static_terms = " + b"[" * depth + b"1" + b"]" * depth
+    module = [written[:start] + deep + b" " * (end - start - len(deep) - 1) + b">" + written[end:]]
+qudits = pulse.quantum_system("transmon_surface17").qudits[:1]
+start = time.monotonic()
+try:
+    program = pulse.load(module[0], entry="deep", qudits=qudits)
+    # Pickling writes the module, and unpickling reads it, recursing through
+    # what it holds.
+    pickle.loads(pickle.dumps(program))
+    print(f"{time.monotonic() - start:.3f} loaded")
+except pulse.CompilationError as refused:
+    # What the error prints beside its first line, by its size.
+    size = f" ({len(str(refused))} characters)" if kind.startswith("callee_error") else ""
+    print(f"{time.monotonic() - start:.3f}", str(refused).splitlines()[0] + size)
+sys.stdout.flush()
+os._exit(0)
+"""
+
+
+_TOO_DEEP_REGIONS = "load: the module nests regions deeper than 256; write it with less nesting"
+_TOO_DEEP_ATTRIBUTES = (
+    "load: the module nests an attribute, type or location deeper than 1024 "
+    "levels; write it with less nesting"
+)
+
+
+def _load_deep(kind, depth):
+    done = subprocess.run(
+        [sys.executable, "-c", _DEEP_LOAD, kind, str(depth)],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert done.returncode == 0, (done.returncode, done.stderr[-2000:])
+    took, message = done.stdout.strip().split(" ", 1)
+    return float(took), message
+
+
+@pytest.mark.parametrize("depth", [5_000, 100_000])
+def test_text_nested_past_the_stack_is_refused_after_it_is_parsed(depth):
+    # Before, MLIR's parser ran out of stack from 5,000 levels and the process
+    # ended with a segmentation fault. The text is parsed on a stack deep
+    # enough for any text of its length.
+    _, message = _load_deep("text", depth)
+    assert message == _TOO_DEEP_REGIONS
+
+
+@pytest.mark.parametrize("kind", ["tuple", "arrow"])
+def test_types_nested_past_the_stack_are_refused_after_they_are_parsed(kind):
+    # MLIR's type parser recurses on angle brackets too: tuple< 100,000 deep
+    # ended the process with a segmentation fault; and so would printing the
+    # type later, which recurses as deep.
+    _, message = _load_deep(kind, 100_000)
+    assert message == _TOO_DEEP_ATTRIBUTES
+
+
+@pytest.mark.parametrize(("depth", "outcome"), [(1_000, "loaded"), (1_100, _TOO_DEEP_ATTRIBUTES)])
+def test_attributes_nested_deeper_than_1024_are_refused(depth, outcome):
+    # The array, its integer and the integer's type: depth + 2 levels, and one
+    # more for the dictionary that holds it.
+    _, message = _load_deep("array", depth)
+    assert message == outcome
+
+
+def test_text_nested_a_byte_a_level_is_refused_without_a_crash():
+    # [ is a level of nesting in a byte, the most stack a byte of text can take
+    # (1.3 KB a level): 200,000 of them, never closed, need 260 MB.
+    _, message = _load_deep("open", 200_000)
+    assert message.startswith("load: cannot read the module")
+
+
+@pytest.mark.parametrize("depth", [5_000, pytest.param(20_000, marks=pytest.mark.level2)])
+def test_bytecode_nested_deep_is_refused_before_it_is_verified(depth):
+    # Bytecode is read without recursion; the verifier, whose dominance check
+    # costs the square of the depth, took 12 seconds at 20,000 levels (about
+    # 0.75 at 5,000). Refused before it, the load takes about 0.01 seconds at
+    # either depth: the bound, a third of the verifier's cost, fails on a
+    # return to it. A sanitizer runtime multiplies the time, so it is not
+    # checked there.
+    took, message = _load_deep("bytecode", depth)
+    assert message == _TOO_DEEP_REGIONS
+    if not _tools.under_sanitizers():
+        assert took < 0.25 * (depth / 5_000) ** 2
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["array_alias", "loc_alias", "loc_after", "loc_after_digits", "cr_type_alias", "bytecode_loc"],
+)
+def test_nesting_built_of_aliases_is_refused(kind):
+    # Each alias is parsed on its own, so their chain nests deeper than any
+    # parse recursed: 100,000 of them loaded, and printing or pickling the
+    # program then ended the process. A location alias may be defined after
+    # the module that uses it; a chain of type aliases may stand after a
+    # comment that a carriage return ends.
+    _, message = _load_deep(kind, 2_000)
+    assert message == _TOO_DEEP_ATTRIBUTES
+
+
+@pytest.mark.parametrize("depth", [100, 30_000])
+def test_an_attribute_bytecode_holds_as_text_is_parsed_on_a_deep_stack(depth):
+    # Bytecode holds a pulse attribute as its text, which MLIR parses with
+    # recursion: 30,000 levels in it ended the process.
+    # static_terms is not a list of lists of numbers that deep, so the parse
+    # fails, and the load says it cannot read the module.
+    _, message = _load_deep("bytecode_asm", depth)
+    assert message == "load: cannot read the module"
+
+
+_AFFINE = {
+    "affine_loc": "load: the module holds an affine map (affine_map), in an attribute, "
+    "type or location of 'arith.constant'",
+    "affine_set": "load: the module holds an integer set (affine_set), in an attribute, "
+    "type or location of 'arith.constant'",
+    "affine_memref": "load: the module holds a memref, in an attribute, type or location of "
+    "'ub.poison'",
+}
+
+
+@pytest.mark.parametrize("kind", list(_AFFINE))
+@pytest.mark.parametrize("depth", [20_000, pytest.param(100_000, marks=pytest.mark.level2)])
+def test_an_affine_map_or_integer_set_is_refused(kind, depth):
+    # A pulse program uses no affine map or integer set, and MLIR prints one
+    # with recursion as deep as its expression: d0 mod 5 mod 3 ... 20,000
+    # operations deep loaded, and unpickling the program ended the process
+    # (at 100,000, pickling it did). MLIR's parse of such an expression costs
+    # the square of its length: about a minute at 100,000.
+    _, message = _load_deep(kind, depth)
+    assert message.startswith(_AFFINE[kind] + "; a pulse program has no use for one")
+
+
+@pytest.mark.parametrize(
+    ("kind", "op"),
+    [
+        ("shallow_attr", "arith.constant"),
+        ("shallow_result", "ub.poison"),
+        ("shallow_argument", "func.func"),
+    ],
+)
+def test_an_affine_map_a_text_parses_shallow_is_refused(kind, op):
+    # d0 mod s0 mod s0 ... parses without recursion, so the parse stays
+    # shallow and only what a loaded program keeps is measured; MLIR prints
+    # it with recursion as deep as it is.
+    _, message = _load_deep(kind, 20_000)
+    assert message.startswith(
+        "load: the module holds an affine map (affine_map), in an attribute, type or location "
+        f"of '{op}'; a pulse program has no use for one"
+    )
+
+
+def test_a_plain_memref_is_refused_as_a_memref():
+    # Its layout is an affine map, though its text writes none.
+    _, message = _load_deep("plain_memref", 0)
+    assert message.startswith(
+        "load: the module holds a memref, in an attribute, type or location of 'ub.poison'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "what"),
+    [
+        ("spaced_memref", "a memref"),
+        ("spaced_affine", "an affine map (affine_map)"),
+        ("cr_memref", "a memref"),
+        ("nul_memref", "a memref"),
+        ("cr_affine", "an affine map (affine_map)"),
+        ("nul_affine", "an affine map (affine_map)"),
+    ],
+)
+def test_a_memref_or_affine_map_written_apart_from_its_bracket_is_refused(kind, what):
+    # A text that parses shallow has its attributes and types measured only
+    # where it names a memref, an affine map or an integer set: a blank, a
+    # comment a carriage return ends, or a NUL byte between the keyword and
+    # its `<` still names one.
+    _, message = _load_deep(kind, 0)
+    assert message.startswith(f"load: the module holds {what}, in an attribute, type or location")
+
+
+@pytest.mark.parametrize("kind", ["callee_error", "callee_error_expectation"])
+def test_a_refused_load_does_not_print_what_it_drops(kind):
+    # A function's attributes, which a load drops, are not measured in a text
+    # that parsed shallow: an error does not print the function either, so
+    # the affine map 100,000 operations deep in one does not end the process
+    # (the error printed it, and the stack ran out) nor fill the message.
+    _, message = _load_deep(kind, 100_000)
+    first, size = message.rsplit(" (", 1)
+    assert first == "load: the calls of deep cannot be written in its place"
+    assert int(size.split()[0]) < 1_000
+
+
+def test_a_loaded_program_pickles_and_unpickles(system):
+    program = pulse.load(_nested_ifs(3), entry="deep", qudits=system.qudits[:1])
+    again = pickle.loads(pickle.dumps(program))
+    assert again.mlir() == program.mlir()
+
+
+def test_text_nested_past_the_region_bound_is_refused_after_parsing(system):
+    with pytest.raises(pulse.CompilationError, match="nests regions deeper than 256"):
+        pulse.load(_nested_ifs(300), entry="deep", qudits=system.qudits[:1])
+
+
+def test_brackets_in_strings_and_comments_do_not_count(system):
+    text = (
+        _nested_ifs(3)
+        .replace(
+            "    return",
+            "    // " + "{[(" * 600 + "\n    return",
+        )
+        .replace(
+            TIMED,
+            TIMED[:-1] + ', note = "' + "{" * 600 + '\\"' + "(" * 600 + '"}',
+        )
+    )
+    assert pulse.load(text, entry="deep", qudits=system.qudits[:1]) is not None
+
+
+def test_loads_on_many_threads_at_once_agree(system):
+    # Each thread parses a text on a deep stack of its own: loads that run at
+    # once do not share one.
+    from concurrent.futures import ThreadPoolExecutor
+
+    text = _nested_ifs(3)
+
+    def load(_):
+        return len(pulse.load(text, entry="deep", qudits=system.qudits[:1]).schedule)
+
+    with ThreadPoolExecutor(8) as pool:
+        assert set(pool.map(load, range(64))) == {load(0)}
+
+
+_LOAD_AFTER_FORK = r"""
+import os, sys
+import cudaq_pulse as pulse
+qudits = pulse.quantum_system("transmon_surface17").qudits[:1]
+text = sys.argv[1]
+pulse.load(text, entry="deep", qudits=qudits)
+child = os.fork()
+if child == 0:
+    pulse.load(text, entry="deep", qudits=qudits)
+    os._exit(0)
+print(os.waitpid(child, 0)[1])
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="no fork")
+def test_a_child_process_loads_after_a_fork():
+    # A forked child parses on its copy of the deep stack the parent's thread
+    # kept.
+    done = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", _LOAD_AFTER_FORK, _nested_ifs(3)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert (done.returncode, done.stdout.strip()) == (0, "0"), done.stderr[-2000:]
 
 
 def test_a_module_inside_the_module_is_refused(system):
@@ -3520,3 +3923,56 @@ def test_a_loop_left_at_run_time_is_refused_at_load(system):
     )
     program = pulse.load(whole, entry="reset", qudits=system.qudits[:1])
     assert [e[2] for e in events(program)] == [0, 64, 128, 192]
+
+
+def test_qudit_count_mismatch_and_qudit_alloc_messages(system):
+    """A module that allocates its own qudits names pulse.qudit_alloc and the
+    annotation that makes a kernel's generic module take them; a count mismatch
+    singularizes nouns and verbs."""
+
+    @pulse.kernel
+    def pair(a: pulse.Qudit, b: pulse.Qudit):
+        drive(get_drive_line(a), square(40 * pulse.ns, 0.3))
+        drive(get_drive_line(b), square(40 * pulse.ns, 0.3))
+
+    program = pair.lower(system.qudits[0], system.qudits[1])
+
+    with pytest.raises(
+        pulse.CompilationError,
+        match=(
+            r"load: main takes no qudits: it allocates its own \(pulse\.qudit_alloc\)\. "
+            r"A module whose function takes its qudits as arguments comes from a kernel "
+            r"whose qudit parameters are annotated pulse\.Qudit: load that kernel's "
+            r"program\.generic\.mlir\(\)"
+        ),
+    ):
+        pulse.load(program.mlir(), entry="main", qudits=system.qudits[:2])
+
+    with pytest.raises(
+        pulse.CompilationError,
+        match=r"load: main takes 2 qudits, and 1 was given",
+    ):
+        pulse.load(program.generic.mlir(), entry="main", qudits=system.qudits[:1])
+
+    loaded = pulse.load(program.generic.mlir(), entry="main", qudits=system.qudits[:2])
+    assert len(events(loaded)) == 2
+
+
+def test_a_generic_module_takes_only_the_qudits_annotated_as_qudits(system):
+    """Without the annotation, a kernel's generic module allocates its qudits
+    too, and the refusal says what to annotate."""
+
+    @pulse.kernel
+    def plain(qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(40, amplitude))
+
+    @pulse.kernel
+    def annotated(qudit: pulse.Qudit, amplitude: float):
+        drive(get_drive_line(qudit), square(40, amplitude))
+
+    qudit = system.qudits[0]
+    given = {"entry": "main", "qudits": [qudit], "values": {"amplitude": 0.1}}
+    with pytest.raises(pulse.CompilationError, match=r"are annotated pulse\.Qudit"):
+        pulse.load(plain.lower(qudit, 0.1).generic.mlir(), **given)
+    program = annotated.lower(qudit, 0.1)
+    assert events(pulse.load(program.generic.mlir(), **given)) == events(program)

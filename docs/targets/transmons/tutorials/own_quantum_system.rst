@@ -5,6 +5,9 @@
 Describe Your Own Quantum System
 ================================
 
+.. meta::
+   :description: Describe your own transmon device from measured numbers: qudits, couplings, calibrated pi pulses, one compile for every qudit, and saving a recalibration.
+
 The tutorials so far ran on ``transmon_surface17``, a model of a published
 17-qubit processor. Yours has its own frequencies, coherence times and
 couplings.
