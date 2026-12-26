@@ -5,10 +5,14 @@
 // applies several of them in a single rewrite, and
 // pulse-hoist-loop-invariants.
 
+#include "llvm/ADT/DenseSet.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/IR/Matchers.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Interfaces/LoopLikeInterface.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "mlir/Rewrite/FrozenRewritePatternSet.h"
+#include "mlir/Transforms/FoldUtils.h"
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 #include "mlir/Transforms/LoopInvariantCodeMotionUtils.h"
 
@@ -17,6 +21,7 @@
 #include "cudaq-pulse/Transforms/Passes.h"
 
 #include <string>
+#include <tuple>
 
 namespace {
 
@@ -46,6 +51,44 @@ constexpr pulse::RewriteStage stages[] = {
      "Merge back-to-back square-pulse drives of the same amplitude into one",
      pulse::populateFusionPatterns, false, false, /*onBinding=*/true},
 };
+
+struct KnownConstant {
+  mlir::Operation *op;
+  mlir::Attribute value;
+};
+
+// These line operations have no constant folds. A bound function that
+// otherwise consists of pure operations needs only those on the worklist.
+bool collectStraightLineFolds(mlir::func::FuncOp function,
+                              llvm::SmallVectorImpl<mlir::Operation *> &ops,
+                              llvm::SmallVectorImpl<KnownConstant> &constants) {
+  if (function.getNumArguments() || !function.getBody().hasOneBlock())
+    return false;
+  llvm::SmallDenseSet<std::tuple<mlir::Dialect *, mlir::Attribute, mlir::Type>,
+                      16>
+      constantKeys;
+  for (mlir::Operation &op : function.getBody().front()) {
+    const auto name = op.getName().getStringRef();
+    if (name == "pulse.drive" || name == "pulse.readout" ||
+        name == "pulse.wait" || name == "pulse.sync" ||
+        mlir::isa<mlir::func::ReturnOp>(op))
+      continue;
+    if (op.getNumRegions() || op.getNumSuccessors() || !mlir::isPure(&op))
+      return false;
+    mlir::Attribute constant;
+    if (mlir::matchPattern(&op, mlir::m_Constant(&constant))) {
+      // Removing a duplicate also enqueues its users during the region walk.
+      // Let that driver handle it to keep the original fold order.
+      auto key =
+          std::tuple{op.getDialect(), constant, op.getResult(0).getType()};
+      if (!constantKeys.insert(key).second)
+        return false;
+      constants.push_back({&op, constant});
+    }
+    ops.push_back(&op);
+  }
+  return true;
+}
 
 struct PulseRewritePass
     : public mlir::PassWrapper<PulseRewritePass,
@@ -110,6 +153,35 @@ struct PulseRewritePass
     if (!removeUnused)
       config.setRegionSimplificationLevel(
           mlir::GreedySimplifyRegionLevel::Disabled);
+    if (foldConstants && stages.size() == 1) {
+      llvm::SmallVector<mlir::Operation *, 16> ops;
+      llvm::SmallVector<KnownConstant, 8> constants;
+      if (collectStraightLineFolds(getOperation(), ops, constants)) {
+        if (ops.empty())
+          return;
+        // Place the unique constants before running the first worklist, as the
+        // region driver does when building that worklist.
+        {
+          mlir::OperationFolder folder(getOperation().getContext());
+          for (auto [op, value] : constants)
+            folder.insertKnownConstant(op, value);
+        }
+        auto worklistConfig = config;
+        worklistConfig.setScope(&getOperation().getBody());
+        worklistConfig.setStrictness(
+            mlir::GreedyRewriteStrictness::ExistingAndNewOps);
+        bool changed = false;
+        if (mlir::failed(mlir::applyOpPatternsGreedily(
+                ops, patterns, worklistConfig, &changed)))
+          return signalPassFailure();
+        // The region driver deduplicates any constants materialized by the
+        // first worklist and handles any folding they enable.
+        if (!changed)
+          return;
+        if (config.getMaxIterations() != mlir::GreedyRewriteConfig::kNoLimit)
+          config.setMaxIterations(config.getMaxIterations() - 1);
+      }
+    }
     if (mlir::failed(
             mlir::applyPatternsGreedily(getOperation(), patterns, config)))
       signalPassFailure();

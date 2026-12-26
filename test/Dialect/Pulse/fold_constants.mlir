@@ -39,3 +39,27 @@ func.func @frames() {
   %d2, %t3 = pulse.drive %d1, %y, %t2 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
   return
 }
+
+// FOLD-LABEL: func.func @straight_line_duplicate_inputs
+// FOLD-NEXT: %[[SEVEN:.*]] = arith.constant 7 : i64
+// FOLD-NEXT: %[[TWELVE:.*]] = arith.constant 12 : i64
+// FOLD-NEXT: return %[[SEVEN]], %[[TWELVE]] : i64, i64
+func.func @straight_line_duplicate_inputs() -> (i64, i64) {
+  %a = arith.constant 12 : i64
+  %b = arith.constant 5 : i64
+  %same = arith.constant 5 : i64
+  %sub = arith.subi %a, %b : i64
+  %add = arith.addi %sub, %same : i64
+  return %sub, %add : i64, i64
+}
+
+// FOLD-LABEL: func.func @straight_line_duplicate_result
+// FOLD-NEXT: %[[RESULT:.*]] = arith.constant 7 : i64
+// FOLD-NEXT: return %[[RESULT]], %[[RESULT]] : i64, i64
+func.func @straight_line_duplicate_result() -> (i64, i64) {
+  %seven = arith.constant 7 : i64
+  %four = arith.constant 4 : i64
+  %three = arith.constant 3 : i64
+  %folded = arith.addi %four, %three : i64
+  return %seven, %folded : i64, i64
+}
