@@ -31,6 +31,39 @@ pub mod __rt;
 /// ```
 ///
 /// ```compile_fail
+/// use cudaq_pulse::{BuildResult, KernelBuilder, kernel};
+///
+/// #[kernel]
+/// fn rejected(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+///     loop {
+///         let _ = builder.clock_ghz();
+///         break;
+///     }
+///     Ok(())
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use cudaq_pulse::{BuildResult, KernelBuilder, kernel};
+///
+/// #[kernel]
+/// async fn rejected(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+///     let _ = builder.clock_ghz();
+///     Ok(())
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use cudaq_pulse::{BuildResult, KernelBuilder, kernel};
+///
+/// #[kernel]
+/// fn rejected(builder: &mut KernelBuilder<'_>) -> BuildResult<()> {
+///     let _deferred_clock = async { builder.clock_ghz() };
+///     Ok(())
+/// }
+/// ```
+///
+/// ```compile_fail
 /// use cudaq_pulse::{BuildResult, KernelBuilder, Measurement, kernel};
 ///
 /// #[kernel]

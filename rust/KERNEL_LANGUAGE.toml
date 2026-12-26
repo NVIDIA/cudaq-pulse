@@ -201,8 +201,9 @@ status = "pending"
 [constructs.refused_patterns]
 python = "Unsupported: while, lambdas and inner def, generators, try/with, assignments to globals or attributes, async, eval/exec, ordering comparisons of results"
 source = "kernels.rst:1008-1032"
-rust = "The macro refuses the same list with spans (while, loop, async, return in one arm only). The builder makes the last row a type error (Cond has no PartialOrd)."
-status = "pending"
+rust = "The macro rejects while and loop expressions, async functions and blocks, and returns inside recorded arms. Rust rejects ordering comparisons on recorded results."
+status = "done"
+test = "rust/cudaq-pulse/src/lib.rs::kernel and rust/cudaq-pulse/src/builder/mod.rs compile-fail doctests"
 
 [constructs.interpreter]
 python = "Bytecode tracing itself; UnsupportedInterpreterError"
