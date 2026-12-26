@@ -181,6 +181,33 @@ mod tests {
     }
 
     #[test]
+    fn eager_bind_reuses_only_the_requested_carrier_placement() {
+        let prepared = Prepared::new(Case::BindNewValue);
+        let target = Target::from_json(TARGET).unwrap();
+        let options = ExportOptions::new("perf-gate", &target);
+        let bind = |carrier, cycles| {
+            prepared
+                .compiled
+                .lower_placed(&[Argument::Float(cycles)], &[carrier])
+        };
+        let first = bind(1, 5.0).unwrap();
+        assert!(bind(0, -100.0).is_err());
+        for (carrier, cycles) in [(0, 7.0), (1, 9.0), (0, 11.0)] {
+            let program = bind(carrier, cycles).unwrap();
+            let bytes = program.export_v2(&options).unwrap();
+            let export: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(export["qudits"], json!([carrier]));
+            assert_eq!(program.duration_cycles().unwrap(), 140 + cycles as i64);
+        }
+        prepared.compiled.cache_clear();
+        assert_eq!(prepared.compiled.cache_info().size, 0);
+        let bytes = first.export_v2(&options).unwrap();
+        let export: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(export["qudits"], json!([1]));
+        assert_eq!(first.duration_cycles().unwrap(), 145);
+    }
+
+    #[test]
     fn python_specialize_wait_has_the_same_events_and_duration() {
         let prepared = Prepared::new(Case::SpecializeWait);
         let lowered = prepared.lower(0);
