@@ -354,3 +354,9 @@ name = "sequencer_backend"
 path = "controller_backend/sequencer_backend.rs"
 test = true
 harness = false
+
+[[example]]
+name = "toy_controller"
+path = "controller_backend/toy_controller/main.rs"
+test = true
+harness = false

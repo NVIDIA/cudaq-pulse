@@ -3,7 +3,11 @@
 
 //! Interfaces for explicit Rust controller backends consuming flat exports.
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    sync::{Arc, OnceLock, RwLock},
+};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -37,10 +41,102 @@ pub trait Backend {
     }
 }
 
+struct RegisteredBackend<B> {
+    factory: Box<dyn Fn() -> Result<B, BackendError> + Send + Sync>,
+    cached: OnceLock<Arc<B>>,
+}
+
+/// A typed registry of backend factories, with instances loaded on first use.
+pub struct BackendRegistry<B> {
+    entries: RwLock<BTreeMap<String, Arc<RegisteredBackend<B>>>>,
+}
+
+impl<B> Default for BackendRegistry<B> {
+    fn default() -> Self {
+        Self {
+            entries: RwLock::new(BTreeMap::new()),
+        }
+    }
+}
+
+impl<B: Backend> BackendRegistry<B> {
+    /// Add or replace the factory for a backend name.
+    pub fn register(
+        &self,
+        name: impl Into<String>,
+        factory: impl Fn() -> Result<B, BackendError> + Send + Sync + 'static,
+    ) -> Result<(), BackendError> {
+        let name = name.into();
+        let mut characters = name.chars();
+        let identifier = characters
+            .next()
+            .is_some_and(|first| first == '_' || unicode_ident::is_xid_start(first))
+            && characters.all(unicode_ident::is_xid_continue);
+        if !identifier {
+            return Err(BackendError::Incompatible(format!(
+                "a backend name is an identifier, got {name:?}"
+            )));
+        }
+        let old = self
+            .entries
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                name,
+                Arc::new(RegisteredBackend {
+                    factory: Box::new(factory),
+                    cached: OnceLock::new(),
+                }),
+            );
+        drop(old);
+        Ok(())
+    }
+
+    /// Return a shared backend instance. Concurrent first lookups can invoke
+    /// the factory more than once and share the first successful instance.
+    /// A factory can access the registry while it runs.
+    pub fn get(&self, name: &str) -> Result<Arc<B>, BackendError> {
+        let entry = self
+            .entries
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(name)
+            .cloned()
+            .ok_or_else(|| BackendError::NotFound(name.into()))?;
+        if let Some(cached) = entry.cached.get() {
+            return Ok(Arc::clone(cached));
+        }
+        let backend = Arc::new((entry.factory)()?);
+        Ok(Arc::clone(entry.cached.get_or_init(|| backend)))
+    }
+
+    /// Return registered names in sorted order without invoking any factory.
+    pub fn available(&self) -> Vec<String> {
+        self.entries
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// Remove a factory. Any instances already held by callers stay usable.
+    pub fn unregister(&self, name: &str) {
+        let old = self
+            .entries
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(name);
+        drop(old);
+    }
+}
+
 /// Why a backend could not read, emit, or run a program.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum BackendError {
+    /// A requested name has no registered factory.
+    NotFound(String),
     /// The backend cannot emit the program.
     Incompatible(String),
     /// The program is not a well-formed flat export.
@@ -52,6 +148,7 @@ pub enum BackendError {
 impl fmt::Display for BackendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotFound(name) => write!(f, "no controller backend {name:?} is registered"),
             Self::Incompatible(message) | Self::Execution(message) => f.write_str(message),
             Self::InvalidProgram(error) => write!(f, "invalid flat controller program: {error}"),
         }

@@ -5,6 +5,7 @@
 
 pub mod sequencer;
 pub mod text;
+pub mod toy;
 
 pub(crate) fn general(value: f64) -> String {
     let scientific = format!("{value:.5e}");

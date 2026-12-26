@@ -66,9 +66,12 @@ def summarize(
         for target in targets
         if target.get("test") and (examples / "rust" / target["path"]).is_file()
     }
+    relative_examples = (path.relative_to(examples) for path in python_examples)
     path_twins = sum(
-        path.relative_to(examples).with_suffix(".rs").as_posix() in ci_examples
-        for path in python_examples
+        (path.with_name("main.rs") if path.name == "__init__.py" else path.with_suffix(".rs"))
+        .as_posix()
+        in ci_examples
+        for path in relative_examples
     )
     display = sum(symbols.get(name, {}).get("display") == "done" for name in inventory["repr"])
     class_entries = len(inventory["errors"] & symbols.keys())

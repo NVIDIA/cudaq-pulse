@@ -128,7 +128,8 @@ it. Run first: ``controller_backend/sequencer_backend.py``.
 
       A toy controller backend: its limits, ``emit`` and ``run``
 
-      Source: :example:`controller_backend/toy_controller/__init__.py <controller_backend/toy_controller/__init__.py>`
+      Source: :example:`Python <controller_backend/toy_controller/__init__.py>`,
+      :example:`Rust <rust/controller_backend/toy_controller/main.rs>`
 
    .. grid-item-card:: ``controller_backend/pyproject.toml``
 
