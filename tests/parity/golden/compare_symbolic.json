@@ -1,0 +1,17 @@
+{
+ "error": {
+  "code": "symbolic_parameter",
+  "kind": "SymbolicValueError",
+  "source": {
+   "columns": [
+    7,
+    16
+   ],
+   "function": "compare_symbolic",
+   "lines": [
+    3,
+    3
+   ]
+  }
+ }
+}

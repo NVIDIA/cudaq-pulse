@@ -869,25 +869,36 @@ and then each goes on alone from its own state there, so it branches and
 draws its shots as its own simulation does. Each member's result is its
 simulation alone, to rounding.
 
+A sweep of a wait (a T1, Ramsey or echo experiment) goes together as well,
+though each member's program then has a length of its own. Up to the first
+wait the members are in one state, which evolves once. Each wait takes one
+propagator per length, and the pulses after it step together again, at
+whatever time each member plays them. A register of at most 4 levels keeps
+the propagators of its pulses from call to call, and there a sweep of waits
+alone uses those. Members whose pulses differ in length do not share a
+step, so a sweep of a pulse's length gains less.
+
 On a Linux x86-64 CI runner, a sweep of the kernel above took about a
 third of the time of a loop of ``pulse.simulate`` calls over 41
 amplitudes, and about a sixth of it over 401; 20 members of a Rabi pulse
 on two or three transmons with ``dt_ns=0.05`` took between a third and
 a half of the loop's time at dimensions 4 to 9, and 0.6 of it on three
 qutrits, dimension 27 (``benchmarks/simulation/sweep_batching.py
---registers``). The ratio depends on the machine: on a macOS CI runner
-the registers past 4 levels took about as long as the loop.
+--registers``). On another Linux x86-64 machine, a Ramsey sweep of 20 to
+40 waits on two transmons with ``dt_ns=0.05`` took between a fifth and a
+third of the loop's time (``--registers 2q-wait``). The ratio depends on
+the machine: on a macOS CI runner the registers past 4 levels took about
+as long as the loop.
 
 The members are simulated one by one, with the same
 results, where a simulation already runs its own way: the GPU backend
 (cuDensityMat evolves a batch of states under one operator, and the members'
 coefficients differ), a program that calls classical functions, a readout
 model, a program that takes expectations or holds a coupling line, a model
-simulated by trajectories, members whose values set a length, which
-schedules each member's program on its own, members whose programs hold
-different qudits, and a register of more than 4 levels simulated without
-``dt_ns``, whose steps adapt to each member's own state (with ``dt_ns``
-such members run together, as above).
+simulated by trajectories, members whose programs hold different qudits,
+and a register of more than 4 levels simulated without ``dt_ns``, whose
+steps adapt to each member's own state (with ``dt_ns`` such members run
+together, as above).
 
 How simulation lowers a program
 -------------------------------

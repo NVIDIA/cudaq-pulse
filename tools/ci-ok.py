@@ -91,6 +91,8 @@ def plan(
         "test-free-threaded": shards,
         "old-compilers": whole and native,
         "test-docs": whole and docs and not python,
+        "export-v2-equivalence-build": whole and docs,
+        "export-v2-equivalence": whole and docs,
     }
 
 

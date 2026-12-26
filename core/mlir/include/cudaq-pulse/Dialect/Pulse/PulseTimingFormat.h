@@ -36,10 +36,15 @@ inline void print(mlir::OpAsmPrinter &p, const std::optional<int64_t> &start,
                   llvm::ArrayRef<int64_t> periods, Other other = {}) {
   if (!start && !duration && periods.empty() && !other.value)
     return;
+  using llvm::StringLiteral;
+  constexpr StringLiteral durationName = "duration_cycles";
+  constexpr StringLiteral periodName = "period_cycles";
+  constexpr StringLiteral startName = "start_cycles";
   llvm::raw_ostream &os = p.getStream();
   bool first = true;
   auto entry = [&](llvm::StringRef name) -> llvm::raw_ostream & {
-    os << (first ? " <{" : ", ") << name << " = ";
+    os << (first ? StringLiteral(" <{") : StringLiteral(", ")) << name
+       << StringLiteral(" = ");
     first = false;
     return os;
   };
@@ -50,23 +55,23 @@ inline void print(mlir::OpAsmPrinter &p, const std::optional<int64_t> &start,
       other.value = {};
     }
   };
-  otherBefore("duration_cycles");
+  otherBefore(durationName);
   if (duration)
-    entry("duration_cycles") << *duration << " : i64";
-  otherBefore("period_cycles");
+    entry(durationName) << *duration << StringLiteral(" : i64");
+  otherBefore(periodName);
   if (!periods.empty()) {
-    entry("period_cycles") << "array<i64: ";
+    entry(periodName) << StringLiteral("array<i64: ");
     llvm::interleaveComma(periods, os);
     os << '>';
   }
-  otherBefore("start_cycles");
+  otherBefore(startName);
   if (start)
-    entry("start_cycles") << *start << " : i64";
+    entry(startName) << *start << StringLiteral(" : i64");
   if (other.value) {
     entry(other.name);
     p.printAttribute(other.value);
   }
-  os << "}>";
+  os << StringLiteral("}>");
 }
 
 /// Parses an optional `<{...}>`. `takeOther` receives the entry named

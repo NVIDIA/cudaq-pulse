@@ -24,11 +24,12 @@ import math
 import numbers
 import operator
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, overload
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, overload
 
 import numpy as np
 
@@ -1619,6 +1620,7 @@ def simulate(
     quantum_system: Any = None,
     branches: BranchCoverage | str = BranchCoverage.ALL,
     iq: bool = False,
+    **kwargs: Any,
 ) -> SimulationResult | SweepResult:
     """Simulate one kernel call on the quantum system it is compiled for.
 
@@ -1676,6 +1678,16 @@ def simulate(
         other parameters. For a module with run-time parameters, their
         values, in the order of ``program.parameters``. An array for a
         ``float`` parameter (any of a module's) sweeps it.
+    kwargs:
+        For a kernel, its arguments by name, bound as ``kernel.lower`` binds
+        them; an array for a ``float`` parameter sweeps it, as one given by
+        position does. The options below keep their names: a kernel
+        parameter named like one (``seed``, ``levels``, ...) is given by
+        position. A keyword-only parameter of the kernel keeps its default.
+        A keyword that is neither an option nor a parameter of the kernel
+        raises ``InvalidValueError``, naming the closest of them. The typed
+        signature takes a kernel's arguments by position only, so a call
+        that names one runs but does not type-check.
     levels:
         Levels per qudit. By default each qudit has the levels its quantum system's
         simulation model declares for it (``QuantumSystem.model``; 3 for
@@ -1870,6 +1882,8 @@ def simulate(
             # Named for simulate(), which the user called, not the bind()
             # it calls (a sweep's members bind too).
             raise _bind_count_error(program.parameters, args, caller="simulate()")
+        if kwargs:
+            args = _named_arguments(program, args, kwargs)
         for value in args:
             # A list, a tuple or an array may sweep a float parameter
             # (runtime._sweep); any other argument is one value.
@@ -2000,6 +2014,46 @@ _ORIGIN_OPTIONS = (
 # The kind a kernel gives a list[float] parameter (kernel._kernel._VECTOR),
 # named here so that a call does not import it.
 _LIST_KIND = 1
+
+
+def _named_arguments(
+    program: Any, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> tuple[Any, ...]:
+    """The arguments of ``simulate(program, *args, **kwargs)`` by position: a
+    keyword that names a parameter of the kernel goes to it, as
+    ``kernel.lower`` takes it. An option of ``simulate`` keeps its name, so a
+    kernel parameter named like one is given by position."""
+    from ..kernel._kernel import CompiledKernel, Kernel
+
+    kernel = program.kernel if isinstance(program, CompiledKernel) else program
+    if not isinstance(kernel, Kernel):
+        name = next(iter(kwargs))
+        raise InvalidValueError(
+            f"simulate() has no option {name!r}; a compiled module takes the values of its "
+            "parameters by position, in the order of program.parameters"
+        )
+    parameters = kernel.__signature__.parameters
+    for name in kwargs:
+        parameter = parameters.get(name)
+        if parameter is None or parameter.kind is parameter.VAR_KEYWORD:
+            options = list(simulate.__kwdefaults__ or ())
+            close = _closest(name, [*options, *parameters])
+            hint = f"; did you mean {close}=?" if close else ""
+            raise InvalidValueError(
+                f"simulate() has no option {name!r} and {kernel.__name__}() no parameter "
+                f"{name!r}{hint}"
+            )
+        if parameter.kind is parameter.KEYWORD_ONLY:
+            raise InvalidValueError(
+                f"simulate() gives {kernel.__name__}() its arguments by position, so its "
+                f"keyword-only parameter {name!r} keeps its default"
+            )
+    try:
+        bound = kernel.__signature__.bind(*args, **kwargs)
+    except TypeError as error:
+        raise InvalidValueError(f"{kernel.__name__}(): {error}") from None
+    bound.apply_defaults()
+    return bound.args
 
 
 def _may_sweep(program: Any, args: tuple[Any, ...]) -> bool:
@@ -3310,7 +3364,7 @@ def _simulate_compiled(
     target: Any,
     *,
     levels: int | dict[int, int] | None,
-    initial_state: npt.ArrayLike | None,
+    initial_state: npt.ArrayLike | _SharedStart | None,
     shots_count: int | None,
     seed: int | None,
     backend: str,
@@ -3784,17 +3838,17 @@ def _simulate_members(
     """The members of a sweep simulated together; their results go to
     ``members.results``, and the first member's is returned.
 
-    Members whose programs share a module (calls of one compiled program
-    with their own values) evolve together, their states stacked, from the
-    start to the program's first measurement or its end
-    (``_evolve_members``); each member then goes on alone from its own
-    state there, as ``simulate`` of it alone does: it measures, branches and
-    draws its shots from its own seed. A member whose module is its own (a
-    call whose values are put into a copy of the module, or set lengths) is
-    simulated alone. The GPU backend, a program that calls functions or
-    takes expectations, a readout model, a backend of its own (a coupled
-    program's) and programs on different qudits refuse the members with
-    ``_UnbatchedError``: each is then simulated alone by ``simulate``."""
+    The members evolve together from the start, each to its program's first
+    measurement or its end (``_evolve_members``), whether their programs
+    share a module (calls of one compiled program with their own values) or
+    each has its own (values that set lengths). Each member then goes on
+    alone from its own state there, as ``simulate`` of it alone does: it
+    measures, branches and draws its shots from its own seed. The GPU
+    backend, a program that calls functions, takes expectations or reads
+    run-time values, a readout model, a backend of its own (a coupled
+    program's), programs on different qudits and a register whose steps
+    adapt to its state refuse the members with ``_UnbatchedError``: each is
+    then simulated alone by ``simulate``."""
     lowered = members.lowered
     if (
         tree
@@ -3802,9 +3856,26 @@ def _simulate_members(
         or cpu_backend is not _CpuBackend
         or compiled is not lowered[0]
         or members.results is not None
+        or len(lowered) == 1
+        or not compiled.qudits
         # *target* and *dt_ns* are those of the first member's qudits.
-        or any(c.qudits != compiled.qudits or getattr(c, "classical", ()) for c in lowered)
+        or any(
+            c.qudits != compiled.qudits or c.runtime_selects or getattr(c, "classical", ())
+            for c in lowered
+        )
     ):
+        raise _UnbatchedError
+    qudits = compiled.qudits
+    dims, level_fields = _level_attributes(target, qudits, levels)
+    dim = math.prod(dims)
+    if (
+        dim > _propagate.MAX_MAPPED_DIM
+        and not getattr(_FOUND, "dt_given", True)
+        and not _FIXED_STEPS.get()
+    ):
+        # Alone, a register of more than 4 levels without a dt_ns takes
+        # steps adapted to its own state; stacked members would take the
+        # fixed step, and differ from it by that step's error.
         raise _UnbatchedError
     options: dict[str, Any] = {
         "levels": levels,
@@ -3824,77 +3895,54 @@ def _simulate_members(
         "iq": iq,
     }
 
-    def alone(member: Any, state: Any, start: float) -> SimulationResult:
-        return _simulate_compiled(member, target, initial_state=state, t_start=start, **options)
-
     # The members by the module each is simulated with.
-    chosen = []
-    groups: dict[int, list[int]] = {}
+    programs: dict[int, _Program] = {}
     for k, member in enumerate(lowered):
         arguments = list(member.arguments)
         for v in arguments:
             if v.__class__ is not float and v.__class__ is not int or v - v != 0.0:
                 arguments = member._checked_arguments()
                 break
-        found = _module_for(member, arguments, (), backend, values_put_in)
-        chosen.append(found)
-        groups.setdefault(id(found[0]), []).append(k)
-    results: list[Any] = [None] * len(lowered)
-    for group in groups.values():
-        first = lowered[group[0]]
-        module, _, lock = chosen[group[0]]
-        qudits = first.qudits
-        if len(group) == 1 or not qudits or first.runtime_selects:
-            for k in group:
-                results[k] = alone(lowered[k], members.states, t_start)
-            continue
-        dims, level_fields = _level_attributes(target, qudits, levels)
-        if (
-            math.prod(dims) > _propagate.MAX_MAPPED_DIM
-            and not getattr(_FOUND, "dt_given", True)
-            and not _FIXED_STEPS.get()
-        ):
-            # Alone, a register of more than 4 levels without a dt_ns takes
-            # steps adapted to its own state; stacked members would take the
-            # fixed step, and differ from it by that step's error.
-            for k in group:
-                results[k] = alone(lowered[k], members.states, t_start)
-            continue
-        base = target._simulation_attributes(
-            qudits,
-            integrator=integrator,
-            dephasing=dephasing,
-            levels=level_fields,
-            module=module,
-        )
-        try:
-            found = module.next_measurement([])
-        except _ExpectationsHeldError:
-            raise _UnbatchedError from None
-        end = _program_end(module, clock_ghz) if t_end is None else t_end
-        if end < t_start:
-            raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
-        # Together up to the first measurement, or to the end.
-        boundary = end if found is None or found[4] > end else max(found[4], t_start)
-        dim = math.prod(dims)
-        state = _initial_state(members.states, dim)
-        if members.states is None:
-            state = _thermal_state(target, qudits, dims, state)
-        stack = np.array(np.broadcast_to(_Backend.density(state), (len(group), dim, dim)))
-        if boundary > t_start:
-            stack = _evolve_members(
-                module,
-                dims,
-                dt_ns,
-                base,
-                lock,
-                [chosen[k][1] for k in group],
-                stack,
-                t_start,
-                boundary,
+        module, arguments, lock = _module_for(member, arguments, (), backend, values_put_in)
+        program = programs.get(id(module))
+        if program is None:
+            base = target._simulation_attributes(
+                qudits,
+                integrator=integrator,
+                dephasing=dephasing,
+                levels=level_fields,
+                module=module,
             )
-        for k, rho in zip(group, stack, strict=True):
-            result = alone(lowered[k], _SharedStart.made(rho), boundary)
+            try:
+                found = module.next_measurement([])
+            except _ExpectationsHeldError:
+                raise _UnbatchedError from None
+            end = _program_end(module, clock_ghz) if t_end is None else t_end
+            if end < t_start:
+                raise InvalidValueError(f"t_end ({end}) must not precede t_start ({t_start})")
+            # To the first measurement, or to the end.
+            if found is not None and found[4] <= end:
+                end = max(found[4], t_start)
+            engine = _CpuBackend(module, dims, dt_ns, base, lock, arguments)
+            program = _Program(engine, end, [], [])
+            programs[id(module)] = program
+        program.members.append(k)
+        program.arguments.append(arguments)
+    state = _initial_state(members.states, dim)
+    if members.states is None:
+        state = _thermal_state(target, qudits, dims, state)
+    states = np.broadcast_to(_Backend.density(state), (len(lowered), dim, dim))
+    states = _evolve_members(list(programs.values()), states, t_start)
+    results: list[Any] = [None] * len(lowered)
+    for program in programs.values():
+        for k in program.members:
+            result = _simulate_compiled(
+                lowered[k],
+                target,
+                initial_state=_SharedStart.made(states[k]),
+                t_start=program.end,
+                **options,
+            )
             result.times_ns = (t_start, result.times_ns[1])
             results[k] = result
     members.results = results
@@ -3902,66 +3950,89 @@ def _simulate_members(
     return first_result
 
 
+class _Program(NamedTuple):
+    """A module that members of a sweep are simulated with: its backend, the
+    time they evolve with the others to (ns), their places among the members
+    and the arguments of each."""
+
+    engine: _CpuBackend
+    end: float
+    members: list[int]
+    arguments: list[list[float]]
+
+
+class _Run(NamedTuple):
+    """One member's steps over an interval: its place among the members, the
+    length of its steps (ns) and their number, and the parameters of its
+    drive terms."""
+
+    member: int
+    h: float
+    steps: int
+    params: list[Any]
+
+
 def _evolve_members(
-    module: Any,
-    dims: tuple[int, ...],
-    dt_ns: float,
-    base: str,
-    lock: Any,
-    arguments: list[list[float]],
-    states: npt.NDArray[np.complex128],
-    t0: float,
-    t1: float,
+    programs: list[_Program], states: npt.NDArray[np.complex128], t0: float
 ) -> npt.NDArray[np.complex128]:
     """*states* (members x dim x dim), each member's evolved by the CPU
-    backend from *t0* to *t1* with its own *arguments*, as
-    ``_CpuBackend.evolve`` evolves one, on the fixed step.
+    backend from *t0* to the end of its program of *programs* with its own
+    arguments, as ``_CpuBackend.evolve`` evolves one, on the fixed step.
 
     Members whose Hamiltonians and jumps have the same operators (their
-    values differ only in the drive terms' coefficients) step together:
-    idle stretches by one propagator for all, a stretch of constant
-    coefficients by each member's exact propagator (the same for members of
-    the same values), and the other drive stretches by one RK4 step of all
-    of them at a time, each with its own coefficients. A program whose
-    couplings act throughout (``_idle.step_through``) steps each member as
-    ``_CpuBackend.evolve`` does."""
-    engine = _Backend(module, dims, dt_ns, base, lock)
-    steps = engine.steps(t0, t1)
-    with lock:
-        module.set_attributes(engine.base, _interval_attributes([], t0, t1, steps))
-        programs = [module.operator_program(a) for a in arguments]
-    if t1 <= t0:
-        return states
-    # The members by their operators: what a program holds but its drive
-    # terms' parameters.
-    shapes: list[tuple[Any, list[int]]] = []
-    for k, program in enumerate(programs):
-        hamiltonian, collapse = program[1], program[2]
-        shape = (
-            [(re, im, kind, factors) for re, im, kind, _, factors in hamiltonian if not kind],
-            [(kind, factors) for _, _, kind, _, factors in hamiltonian if kind],
-            [(re, im, factors) for re, im, _, _, factors in collapse],
-        )
-        for held, group in shapes:
-            try:
-                same = bool(held == shape)
-            except ValueError:
-                same = False
-            if same:
-                group.append(k)
-                break
-        else:
-            shapes.append((shape, [k]))
-    h = (t1 - t0) / steps
+    values differ only in the drive terms' coefficients, and in when the
+    terms play) and whose steps are equally long step together: those of one
+    program through its pulses side by side (``_step_program``), those of
+    several each at its own pace (``_step_members``). On a small register,
+    whose pulses' maps are kept, a member with a program to itself takes its
+    pulses by those. A program whose couplings act throughout
+    (``_idle.step_through``) steps each member as ``_CpuBackend.evolve``
+    does."""
+    dims, dim = programs[0].engine.dims, programs[0].engine.dim
+    # The members by their operators, what a program holds but its drive
+    # terms' parameters, and by their step (ns), with the first one's terms:
+    # the runs of each program's.
+    shapes: list[tuple[Any, float, Any, list[tuple[_Program, list[_Run]]]]] = []
+    for program in programs:
+        engine, t1 = program.engine, program.end
+        if t1 <= t0:
+            continue
+        steps = engine.steps(t0, t1)
+        h = (t1 - t0) / steps
+        with engine.lock:
+            engine.module.set_attributes(engine.base, _interval_attributes([], t0, t1, steps))
+            terms = [engine.module.operator_program(a) for a in program.arguments]
+        for k, (_, hamiltonian, collapse, *_) in zip(program.members, terms, strict=True):
+            run = _Run(k, h, steps, [p for _, _, kind, p, _ in hamiltonian if kind])
+            shape = (
+                [(re, im, kind, factors) for re, im, kind, _, factors in hamiltonian if not kind],
+                [(kind, factors) for _, _, kind, _, factors in hamiltonian if kind],
+                [(re, im, factors) for re, im, _, _, factors in collapse],
+            )
+            for held, length, _, parts in shapes:
+                # One dt_ns over different lengths of time: equal to rounding.
+                if h != length and not math.isclose(h, length, rel_tol=1e-15):
+                    continue
+                try:
+                    same = bool(held == shape)
+                except ValueError:
+                    same = False
+                if same:
+                    if parts[-1][0] is program:
+                        parts[-1][1].append(run)
+                    else:
+                        parts.append((program, [run]))
+                    break
+            else:
+                shapes.append((shape, h, (hamiltonian, collapse), [(program, [run])]))
     out = np.array(states)
     # Whether the members start Hermitian, as density matrices are: RK4
     # then keeps them so, and a step may take a r + (a r)^+ for a r + r b
     # (_rk4_members). An initial_state is Hermitian only to 1e-9
     # (_checked_state), so this compares exactly.
     hermitian = bool(np.array_equal(out, out.conj().transpose(0, 2, 1)))
-    for _, group in shapes:
-        hamiltonian, collapse = programs[group[0]][1], programs[group[0]][2]
-        static = np.zeros((engine.dim, engine.dim), dtype=np.complex128)
+    for _, h, (hamiltonian, collapse), parts in shapes:
+        static = np.zeros((dim, dim), dtype=np.complex128)
         driven = []
         for re, im, kind, params, factors in hamiltonian:
             if kind:
@@ -3970,60 +4041,237 @@ def _evolve_members(
                 static += (re + 1j * im) * _full_operator(factors, dims)
         jumps = [(re + 1j * im) * _full_operator(f, dims) for re, im, _, _, f in collapse]
         decay = sum((c.conj().T @ c for c in jumps), np.zeros_like(static))
-        # Each member's drive terms' parameters, in the operators' order,
-        # and the ranges of steps where they act.
-        params = [[p for _, _, kind, p, _ in programs[k][1] if kind] for k in group]
-        supports = [[_propagate.support(p) for p in member] for member in params]
         # As in _CpuBackend.evolve, only the drive terms that overlap the
         # interval act in it (for some member).
+        spans = [[[_propagate.support(p) for p in run.params] for run in runs] for _, runs in parts]
         keep = [
             i
             for i in range(len(driven))
-            if any(not (spans[i][1] <= t0 or spans[i][0] >= t1) for spans in supports)
+            if any(
+                not (s[i][1] <= t0 or s[i][0] >= program.end)
+                for (program, _), each in zip(parts, spans, strict=True)
+                for s in each
+            )
         ]
         if len(keep) < len(driven):
             driven = [driven[i] for i in keep]
-            params = [[member[i] for i in keep] for member in params]
-            supports = [[spans[i] for i in keep] for spans in supports]
-        throughout = any(
-            kind == 1 and p[1] >= 1e300 and not (end <= t0 or start >= t1)
-            for member, spans in zip(params, supports, strict=True)
-            for (kind, _, _), p, (start, end) in zip(driven, member, spans, strict=True)
-        )
-        if dims[1:] and throughout:
-            for k in group:
-                alone = _CpuBackend(module, dims, dt_ns, base, lock, arguments[k])
-                out[k] = alone.evolve(out[k], [], t0, t1)
+            parts = [
+                (program, [run._replace(params=[run.params[i] for i in keep]) for run in runs])
+                for program, runs in parts
+            ]
+            spans = [[[s[i] for i in keep] for s in each] for each in spans]
+        if dims[1:] and any(
+            kind == 1 and p[1] >= 1e300 and not (end <= t0 or start >= program.end)
+            for (program, runs), each in zip(parts, spans, strict=True)
+            for run, s in zip(runs, each, strict=True)
+            for (kind, _, _), p, (start, end) in zip(driven, run.params, s, strict=True)
+        ):
+            for program, runs in parts:
+                values = dict(zip(program.members, program.arguments, strict=True))
+                for run in runs:
+                    program.engine.arguments = values[run.member]
+                    out[run.member] = program.engine.evolve(out[run.member], [], t0, program.end)
             continue
         stepper = _Stepper(dims, static, driven, jumps, decay, h)
-        by_ranges: dict[tuple[tuple[int, int], ...], list[int]] = {}
-        for position in range(len(group)):
-            stepper.supports = supports[position]
-            by_ranges.setdefault(tuple(stepper.ranges(t0, steps)), []).append(position)
-        for ranges, positions in by_ranges.items():
-            rows = [group[p] for p in positions]
-            rho = out[rows]
-            stepper.done = 0
-            for lo, hi in ranges:
-                rho = stepper.idle(rho, lo - stepper.done)
-                values = np.zeros((len(rows), len(stepper.operators), hi - lo, 3))
-                for m, position in enumerate(positions):
-                    for (kind, _, _), row, p, support in zip(
-                        driven, stepper.row_of, params[position], supports[position], strict=True
-                    ):
-                        a, b = _step_range(support, t0, h, hi)
-                        a = max(a, lo)
-                        if b <= a:
-                            continue
-                        times = _step_times(t0, h, a, b).tolist()
-                        values[m, row, a - lo : b - lo, :] += np.asarray(
-                            evaluate_callback(kind, p, times), dtype=float
-                        ).reshape(b - a, 3)
-                rho = _play_members(stepper, rho, values, hermitian)
-                stepper.done = hi
-            rho = stepper.idle(rho, steps - stepper.done)
-            out[rows] = rho
+        if len(parts) == 1 and parts[0][1][1:]:
+            runs = parts[0][1]
+            rows = [run.member for run in runs]
+            out[rows] = _step_program(stepper, out[rows], runs, spans[0], t0, hermitian)
+            continue
+        apart: dict[bool, list[tuple[_Run, list[tuple[float, float]]]]] = {}
+        for (_, runs), each in zip(parts, spans, strict=True):
+            mapped = len(runs) == 1 and dim <= _propagate.MAX_MAPPED_DIM
+            apart.setdefault(mapped, []).extend(zip(runs, each, strict=True))
+        for mapped, members in apart.items():
+            ranges = [_member_ranges(run, s, t0) for run, s in members]
+            # As many members at a time as hold at most _SWEEP_BYTES of
+            # coefficients, 24 bytes a step and operator of a range.
+            longest = max((hi - lo for member in ranges for lo, hi, _ in member), default=1)
+            count = max(1, _SWEEP_BYTES // (24 * longest * max(1, len(stepper.operators))))
+            for first in range(0, len(members), count):
+                runs = [run for run, _ in members[first : first + count]]
+                rows = [run.member for run in runs]
+                stretches = _stretches(stepper, runs, ranges[first : first + count], t0)
+                out[rows] = _step_members(stepper, out[rows], stretches, hermitian, mapped)
     return out
+
+
+def _step_program(
+    stepper: _Stepper,
+    states: npt.NDArray[np.complex128],
+    runs: list[_Run],
+    supports: list[list[tuple[float, float]]],
+    t0: float,
+    hermitian: bool,
+) -> npt.NDArray[np.complex128]:
+    """Each member's state of *states* after its run of *runs* from *t0*,
+    where the members share a program: those whose drive terms, on their
+    *supports*, play in the same ranges of steps go through them together,
+    idle between the ranges by one propagator for all."""
+    out = np.array(states)
+    h, steps = stepper.h, runs[0].steps
+    by_ranges: dict[tuple[tuple[int, int], ...], list[int]] = {}
+    for position, spans in enumerate(supports):
+        stepper.supports = spans
+        by_ranges.setdefault(tuple(stepper.ranges(t0, steps)), []).append(position)
+    for ranges, positions in by_ranges.items():
+        rho = out[positions]
+        stepper.done = 0
+        for lo, hi in ranges:
+            rho = stepper.idle(rho, lo - stepper.done)
+            values = np.zeros((len(positions), len(stepper.operators), hi - lo, 3))
+            for m, position in enumerate(positions):
+                for (kind, _, _), row, p, support in zip(
+                    stepper.driven,
+                    stepper.row_of,
+                    runs[position].params,
+                    supports[position],
+                    strict=True,
+                ):
+                    a, b = _step_range(support, t0, h, hi)
+                    a = max(a, lo)
+                    if b <= a:
+                        continue
+                    times = _step_times(t0, h, a, b).tolist()
+                    values[m, row, a - lo : b - lo, :] += np.asarray(
+                        evaluate_callback(kind, p, times), dtype=float
+                    ).reshape(b - a, 3)
+            rho = _play_members(stepper, rho, values, hermitian)
+            stepper.done = hi
+        out[positions] = stepper.idle(rho, steps - stepper.done)
+    return out
+
+
+def _member_ranges(
+    run: _Run, supports: list[tuple[float, float]], t0: float
+) -> list[tuple[int, int, tuple[Any, ...]]]:
+    """The ranges of *run*'s steps from *t0* where its drive terms play
+    (``_Stepper.ranges``), each with those that do, in the terms' order: a
+    term's number, its first step, past its last and its parameters."""
+    playing = []
+    for term, support in enumerate(supports):
+        lo, hi = _step_range(support, t0, run.h, run.steps)
+        if hi > lo:
+            playing.append((term, lo, hi, tuple(run.params[term])))
+    ranges: list[tuple[int, int, list[Any]]] = []
+    for each in sorted(playing, key=operator.itemgetter(1)):
+        _, lo, hi, _ = each
+        if ranges and lo <= ranges[-1][1]:
+            first, past, held = ranges[-1]
+            held.append(each)
+            ranges[-1] = (first, max(past, hi), held)
+        else:
+            ranges.append((lo, hi, [each]))
+    return [(lo, hi, tuple(sorted(held, key=operator.itemgetter(0)))) for lo, hi, held in ranges]
+
+
+def _stretches(
+    stepper: _Stepper,
+    runs: list[_Run],
+    ranges: list[list[tuple[int, int, tuple[Any, ...]]]],
+    t0: float,
+) -> list[Iterator[tuple[int, Any]]]:
+    """The stretches each of *runs* goes through from *t0*, as
+    ``_Stepper.idle`` and ``play`` step them, found as they are asked for:
+    a number of steps and the drive coefficients over them, one per
+    operator where they are constant, else operators x steps x 3 (a step's
+    start, middle and end). Runs that play the same terms at the same times
+    get the same arrays."""
+    idle = np.zeros(len(stepper.operators))
+
+    @lru_cache(maxsize=len(runs))
+    def played(h: float, lo: int, hi: int, terms: tuple[Any, ...]) -> list[tuple[int, Any]]:
+        values = np.zeros((len(stepper.operators), hi - lo, 3))
+        for term, a, b, params in terms:
+            times = _step_times(t0, h, a, b).tolist()
+            values[stepper.row_of[term], a - lo : b - lo, :] += np.asarray(
+                evaluate_callback(stepper.driven[term][0], params, times), dtype=float
+            ).reshape(b - a, 3)
+        flat = (values[:, :, 0] == values[:, :, 1]).all(axis=0)
+        if not flat.any():
+            return [(hi - lo, values)]
+        flat &= (values[:, :, 1] == values[:, :, 2]).all(axis=0)
+        same = np.zeros(hi - lo, dtype=bool)
+        same[1:] = flat[1:] & flat[:-1] & (values[:, 1:, 0] == values[:, :-1, 0]).all(axis=0)
+        # Copies, so that the steps between the pulses of a train are freed.
+        return [
+            (past - first, (values[:, first, 0] if constant else values[:, first:past]).copy())
+            for first, past, constant in _segments(flat, same)
+        ]
+
+    def walk(run: _Run, member: list[tuple[int, int, tuple[Any, ...]]]) -> Iterator[Any]:
+        done = 0
+        for lo, hi, terms in member:
+            if lo > done:
+                yield lo - done, idle
+            yield from played(run.h, lo, hi, terms)
+            done = hi
+        if run.steps > done:
+            yield run.steps - done, idle
+
+    return [walk(run, member) for run, member in zip(runs, ranges, strict=True)]
+
+
+def _step_members(
+    stepper: _Stepper,
+    states: npt.NDArray[np.complex128],
+    stretches: list[Iterator[tuple[int, Any]]],
+    hermitian: bool,
+    mapped: bool,
+) -> npt.NDArray[np.complex128]:
+    """Each member's state of *states* after its own *stretches*.
+
+    A member takes a stretch of constant coefficients, an idle one or a
+    swept wait among them, as ``_Stepper.constant`` does, and waits at one
+    that varies until every other member is at one or done. Those of equal
+    length then step together, one RK4 step of all of them at a time, each
+    with its own coefficients (``_rk4_members``), or, where *mapped*, each by
+    the kept map of its steps (``_Stepper._stretch``). Members in one state that
+    take the same stretch take it once: up to its first wait, a sweep of
+    waits is one member."""
+    kept: dict[bytes, Any] = {}
+    rho = [kept.setdefault(state.tobytes(), state) for state in states]
+    # The stretch each member is at, and the members that go on to their next.
+    turns: dict[int, tuple[int, Any]] = {}
+    moving: Sequence[int] = range(len(rho))
+    while True:
+        for m in moving:
+            turn = next(stretches[m], None)
+            if turn is None:
+                turns.pop(m, None)
+            else:
+                turns[m] = turn
+        if not turns:
+            return np.stack(rho)
+        constant = [m for m, (_, values) in turns.items() if values.ndim == 1]
+        moving = constant or list(turns)
+        alike = _grouped(moving, [(id(rho[m]), turns[m][0], id(turns[m][1])) for m in moving])
+        keys = [(turns[m][0], turns[m][1].tobytes() if constant else b"") for m, *_ in alike]
+        for group in _grouped(alike, keys):
+            n, values = turns[group[0][0]]
+            before = [rho[m] for m, *_ in group]
+            after: Any
+            if constant:
+                after = stepper.constant(np.stack(before), n, values)
+            elif mapped or len(group) == 1:
+                after = [
+                    stepper._stretch(state, turns[m][1])
+                    for state, (m, *_) in zip(before, group, strict=True)
+                ]
+            else:
+                each = np.stack([turns[m][1] for m, *_ in group])
+                after = _rk4_members(stepper, np.stack(before), each, hermitian)
+            for members, state in zip(group, after, strict=True):
+                for m in members:
+                    rho[m] = state
+
+
+def _grouped(items: Sequence[Any], keys: Sequence[Any]) -> list[list[Any]]:
+    """*items* of equal *keys* together, in the order they come."""
+    found: dict[Any, list[Any]] = {}
+    for item, key in zip(items, keys, strict=True):
+        found.setdefault(key, []).append(item)
+    return list(found.values())
 
 
 def _segments(flat: Any, same: Any) -> tuple[tuple[int, int, bool], ...]:
@@ -4652,6 +4900,10 @@ _ADAPTIVE_FROM = 4
 # The steps of RK4 on the state whose Lindbladian sides (_Stepper._rk4) are
 # formed at once.
 _RK4_BLOCK = 256
+
+# The drive coefficients of the members of a sweep that step together take
+# at most about this many bytes, and as many again while they are stacked.
+_SWEEP_BYTES = 1 << 27
 
 # The states of one batched GPU run take at most this many bytes.
 _BATCH_BYTES = 1 << 28
