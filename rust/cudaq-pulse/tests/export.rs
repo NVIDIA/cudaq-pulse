@@ -33,7 +33,7 @@ fn flat_export_preserves_broadcast_members_at_a_nonzero_line_placement() {
         ];
         let mut spot = builder.drive_line_named(&atoms[0], "steered0")?;
         let mut laser = builder.broadcast_drive_line(&atoms)?;
-        let pulse = builder.square(40, 0.5)?;
+        let pulse = builder.square(40, 0.005)?;
         builder.drive(&mut spot, pulse)?;
         builder.sync(&mut [(&mut spot).into(), (&mut laser).into()])?;
         builder.drive(&mut laser, pulse)
