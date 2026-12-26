@@ -4447,7 +4447,16 @@ def _two_level_confusion(
     return given
 
 
-_EVERY_INDEX = range(2**63)
+class _EveryIndex:
+    """Holds every qudit index: each int 0 or more. Only an exact ``int``
+    is one, so a subclass of int is answered at once rather than compared
+    with each index in turn."""
+
+    def __contains__(self, value: object) -> bool:
+        return type(value) is int and value >= 0
+
+
+_EVERY_INDEX = _EveryIndex()
 
 
 class _Reader:
