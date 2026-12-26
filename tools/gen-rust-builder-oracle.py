@@ -189,6 +189,17 @@ def tracing_assertion(q, duration):
 
 
 @pulse.kernel
+def nested_sync(q0, q1):
+    d0 = get_drive_line(q0)
+    d1 = get_drive_line(q1)
+    r0 = get_readout_line(q0)
+    wait(d1, 12)
+    sync(([d0, (d1,)],), [r0])
+    sync((d0,))
+    drive(d0, square(20, 0.25))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -524,6 +535,7 @@ def timed_period(q0, q1):
         "host_comprehension": oracle(host_comprehension, [target.qudits[0]], target),
         "tracing_assertion_passes": oracle(tracing_assertion, [target.qudits[0], 40], target),
         "tracing_assertion_fails": oracle(tracing_assertion, [target.qudits[0], 10], target),
+        "nested_sync": oracle(nested_sync, list(target.qudits[:2]), target),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

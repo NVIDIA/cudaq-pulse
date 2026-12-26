@@ -990,6 +990,9 @@ Besides the control flow above, a kernel body may use:
    to format the error only when the check fails. The error carries the
    source location of the check.
 
+   Use ``kernel.sync(&mut pulse::lines![[&mut d0, &mut d1], (&mut d2,)])?``
+   to synchronize a nested group of line references in order.
+
 A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length
 of a ``wait`` or of a waveform (see :ref:`wait-lengths` and

@@ -148,8 +148,9 @@ test = "rust/cudaq-pulse/tests/kernel_macro.rs::tracing_assertions_preserve_the_
 [constructs.nested_sync]
 python = "sync() over nested lists and tuples of lines; *args and **kwargs unpacking"
 source = "kernels.rst:829-834"
-rust = "k.sync(lines!(...)) over IntoIterator of line refs; option structs"
-status = "pending"
+rust = "k.sync(&mut lines!(...)) flattens nested line references; option structs handle keyword groups"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::nested_lines_sync_in_python_order"
 
 [constructs.line_containers]
 python = "Lines and tones in containers; append, pop, del on lists of lines; an op uses the line as it is now"

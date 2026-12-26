@@ -503,6 +503,10 @@ impl KernelBuilder<'_> {
     #[track_caller]
     #[doc = include_str!("../python_links/builder/KernelBuilder/sync.md")]
     pub fn sync(&mut self, lines: &mut [Line<'_>]) -> BuildResult<()> {
+        if let [line] = lines {
+            self.line_state(line.key())?;
+            return Ok(());
+        }
         if lines.is_empty() {
             return Err(BuildError::InvalidInput("sync needs at least one line"));
         }

@@ -377,6 +377,36 @@ fn tracing_assertions_preserve_the_python_diagnostic_and_success_words() -> Buil
 }
 
 #[pulse::kernel]
+fn nested_sync(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let q0 = k.qudit(0)?;
+    let q1 = k.qudit(1)?;
+    let mut d0 = k.drive_line(&q0)?;
+    let mut d1 = k.drive_line(&q1)?;
+    let mut r0 = k.readout_line(&q0)?;
+    k.wait(&mut d1, 12)?;
+    k.sync(&mut pulse::lines![([&mut d0, (&mut d1,)],), [&mut r0]])?;
+    k.sync(&mut pulse::lines![(&mut d0,)])?;
+    let pulse = k.square(20, 0.25)?;
+    k.drive(&mut d0, pulse)
+}
+
+#[test]
+fn nested_lines_sync_in_python_order() -> BuildResult<()> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    let expected = oracle["nested_sync"]["packed_words"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_i64().unwrap())
+        .collect::<Vec<_>>();
+    let observed = words(nested_sync)?;
+    assert_eq!(observed, expected);
+    packed_opcodes::report("nested_sync", &observed);
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;

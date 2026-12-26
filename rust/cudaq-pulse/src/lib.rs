@@ -63,6 +63,32 @@ macro_rules! ensure {
     }};
 }
 
+/// Flatten mutable line references from nested lists and tuples in source order.
+///
+/// Pass the result to [`KernelBuilder::sync`], for example
+/// `builder.sync(&mut lines![[&mut d0, &mut d1], (&mut readout,)])?`.
+#[macro_export]
+macro_rules! lines {
+    (@append $target:ident;) => {};
+    (@append $target:ident; [$($nested:tt)*] $(, $($rest:tt)*)?) => {
+        $crate::lines!(@append $target; $($nested)*);
+        $crate::lines!(@append $target; $($($rest)*)?);
+    };
+    (@append $target:ident; ($($nested:tt)*) $(, $($rest:tt)*)?) => {
+        $crate::lines!(@append $target; $($nested)*);
+        $crate::lines!(@append $target; $($($rest)*)?);
+    };
+    (@append $target:ident; $line:expr $(, $($rest:tt)*)?) => {
+        $target.push($crate::Line::from($line));
+        $crate::lines!(@append $target; $($($rest)*)?);
+    };
+    ($($items:tt)*) => {{
+        let mut flattened = ::std::vec::Vec::<$crate::Line<'_>>::new();
+        $crate::lines!(@append flattened; $($items)*);
+        flattened
+    }};
+}
+
 pub mod backends;
 pub mod builder;
 pub mod classical;
