@@ -158,28 +158,36 @@ capability = "available"
 note = "The checked Rust host call matches the Python submission's six arguments, one result, and value. Hosted measurement is pending."
 
 [twins.export_to_controller]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The checked /1 benchmark matches the Python feedback export. Staging Callgrind measurement is pending."
+rust_case = "export_to_controller"
+note = "Hosted Callgrind run 51867089760 verified the exact 87,794-byte Python /1 export on a staging-derived benchmark branch."
 
 [twins.export_to_controller_sampled]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The checked sampled /1 benchmark matches the Python feedback export. Staging Callgrind measurement is pending."
+rust_case = "export_to_controller_sampled"
+note = "Hosted Callgrind run 51867089760 verified the exact 49,449-byte sampled Python /1 export on a staging-derived benchmark branch."
 
 [twins.export_to_controller_detuned]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The checked /1 benchmark matches 1,001 Python events with tolerance for phase rounding. Staging Callgrind measurement is pending."
+rust_case = "export_to_controller_detuned"
+note = "Hosted Callgrind run 51867089760 verified 1,001 Python detuned /1 events and their phase values on a staging-derived benchmark branch."
 
 [twins.export_to_emulator]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The checked emulator benchmark matches the four-link Python export. Staging Callgrind measurement is pending."
+rust_case = "export_to_emulator"
+note = "Hosted Callgrind run 51867089760 verified the exact 39,736-byte four-link Python emulator export on a staging-derived benchmark branch."
 
 [twins.simulate_setup]
 status = "measured"
@@ -190,28 +198,36 @@ rust_case = "simulate_setup"
 note = "Hosted Callgrind run 51856411714 measured the fixed-step, two-level simulation after matching the Python density and time bounds."
 
 [twins.load_calls_asap]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M17"
 capability = "available"
-note = "The benchmark matches 44 Python operations and the ASAP controller schedule. Named-parameter export metadata still differs. Hosted measurement is pending."
+rust_case = "load_calls_asap"
+note = "Hosted Callgrind run 51868024448 verified 44 Python operations and the ASAP controller schedule on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
 
 [twins.load_calls_rcp]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M17"
 capability = "available"
-note = "The benchmark matches 44 Python operations and the RCP controller schedule. Named-parameter export metadata still differs. Hosted measurement is pending."
+rust_case = "load_calls_rcp"
+note = "Hosted Callgrind run 51868024448 verified 44 Python operations and the RCP controller schedule on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
 
 [twins.load_calls_delayed]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The benchmark matches 164 Python operations and their scheduled lines, carriers, times and durations with calibrated delays. Hosted measurement is pending."
+rust_case = "load_calls_delayed"
+note = "Hosted Callgrind run 51868455107 verified 164 Python operations and their scheduled lines, carriers, times and durations on a staging-derived benchmark branch."
 
 [twins.load_kept_loop]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M17"
 capability = "available"
-note = "The benchmark matches 3,000 expanded Python operations and the kept-loop controller schedule. Named-parameter export metadata still differs. Hosted measurement is pending."
+rust_case = "load_kept_loop"
+note = "Hosted Callgrind run 51868024448 verified 3,000 expanded Python operations and the retained-loop controller schedule on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
 
 [twins.load_bytecode]
 status = "measured"
@@ -222,10 +238,12 @@ rust_case = "load_bytecode"
 note = "Hosted Callgrind run 51855446855 measured loading the same 300-round bytecode and verified the Python operation count and canonical controller export."
 
 [twins.rebind_amplitude]
-status = "pending"
+status = "measured"
+measured_on = "isolated"
 milestone = "M21"
 capability = "available"
-note = "The benchmark matches the loaded Python amplitudes, controller schedule, and 44 operations. Rust reuses its placed symbolic module. Hosted measurement is pending."
+rust_case = "rebind_amplitude"
+note = "Hosted Callgrind run 51869847168 verified the loaded Python amplitudes, controller schedule, and 44 operations on a staging-derived benchmark branch. The named-parameter export metadata remains a parity gap."
 
 [twins.walk_tree_tone_changes]
 status = "pending"
