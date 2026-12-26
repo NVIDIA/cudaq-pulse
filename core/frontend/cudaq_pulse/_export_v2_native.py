@@ -17,6 +17,7 @@ from .controller import (
     _controller_index,
     _native_frequencies,
     _on_timesteps,
+    _refuse_export,
     _refuse_unknown_tones,
     _structured_controller,
     _structured_symbols,
@@ -38,13 +39,8 @@ def export(
     _check_scheduled(lowered)
     if sample_rate_ghz is not None:
         _check_sample_rate(sample_rate_ghz)
-    if lowered._module.holds_probes():
-        raise UnsupportedError(
-            "this program measures with pulse.probe and pulse.acquire, whose "
-            "acquisition windows the controller export does not carry; a "
-            "backend reads such a program through the walk (the program tree "
-            "and Program.detail)"
-        )
+    if lowered._module.export_refused():
+        _refuse_export(lowered)
     machine = lowered.options.machine
     limits = machine.controller
     system = machine._system
