@@ -571,6 +571,51 @@ fn waveform_expectation_acquisition_and_classical_examples_match_python() -> Bui
 }
 
 #[pulse::kernel]
+fn timed_rounds(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    k.limit_cycles(120)?;
+    let q0 = k.qudit(0)?;
+    let q1 = k.qudit(1)?;
+    let mut d0 = k.drive_line(&q0)?;
+    let mut d1 = k.drive_line(&q1)?;
+    let pulse = k.square(40, 0.1)?;
+    for _ in 0..3 {
+        k.drive(&mut d0, pulse)?;
+        k.sync(&mut [(&mut d0).into(), (&mut d1).into()])?;
+        k.round_period_at(60, "m3_builder_oracle.py", 9)?;
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
+fn baseband_coupling(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(14)?;
+    k.limit_cycles(120)?;
+    let mut flux = k.coupling_line(&[qudit])?;
+    let mut drive = k.drive_line(&qudit)?;
+    k.name_line(&mut flux, "flux")?;
+    k.name_line(&mut drive, "d")?;
+    for _ in 0..3 {
+        let pulse = k.square(20, 0.25)?;
+        k.drive_coupling(&mut flux, pulse)?;
+        k.wait(&mut drive, 4)?;
+        k.sync(&mut [(&mut flux).into(), (&mut drive).into()])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn line_synchronization_keeps_fixed_rounds_rolled() -> BuildResult<()> {
+    for (case, observed) in [
+        ("timed_period", words(timed_rounds)?),
+        ("baseband_coupling", words(baseband_coupling)?),
+    ] {
+        assert_eq!(observed, python_words(case), "{case}");
+        packed_opcodes::report(case, &observed);
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;

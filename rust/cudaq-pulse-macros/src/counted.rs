@@ -69,6 +69,11 @@ impl<'ast> Visit<'ast> for Body<'_> {
             {
                 self.calls += 1;
             }
+            Expr::MethodCall(call)
+                if call.method == "into"
+                    && call.args.is_empty()
+                    && call.turbofish.is_none()
+                    && mutable_line_reference(&call.receiver) => {}
             Expr::Binary(binary) if assignment(&binary.op) => {
                 self.plain_rust = true;
             }
@@ -100,6 +105,16 @@ impl<'ast> Visit<'ast> for Body<'_> {
 
     fn visit_item(&mut self, _: &'ast syn::Item) {
         self.plain_rust = true;
+    }
+}
+
+fn mutable_line_reference(expression: &Expr) -> bool {
+    match expression {
+        Expr::Paren(group) => mutable_line_reference(&group.expr),
+        Expr::Reference(reference) if reference.mutability.is_some() => {
+            matches!(reference.expr.as_ref(), Expr::Path(_))
+        }
+        _ => false,
     }
 }
 
