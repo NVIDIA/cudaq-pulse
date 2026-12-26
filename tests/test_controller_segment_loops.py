@@ -25,6 +25,7 @@ from cudaq_pulse.controller import check, unroll
 
 from tests import _child
 from tests._handles import Q
+from tests.export_v2.plugin import child_hook
 from tests.test_controller_rolled_calls import (
     _CALL_LIMITS,
     OWN_CLOCKS,
@@ -202,6 +203,7 @@ import json
 import cudaq_pulse as pulse
 from cudaq_pulse import ControlSystem, Controller
 from tests._handles import Q
+from tests.export_v2.plugin import child_hook
 
 @pulse.classical(max_latency_ns=400, latency_mode="blocking")
 def decode(bits: pulse.Bits) -> pulse.Bits:
@@ -236,15 +238,21 @@ print(json.dumps({"events": len(program["events"])}))
 def test_10_5_rounds_of_blocking_answers_are_checked_and_exported_in_bounded_memory(step, rss_mb):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
-    source = _child.limits(30, rss_mb) + _PROGRAM.format(step=step)
-    out = subprocess.run(
-        [sys.executable, "-c", source],
-        capture_output=True,
-        text=True,
-        cwd=root,
-        env=env,
-        timeout=120,
-    )
-    assert out.returncode == 0, out.stderr[-2000:]
-    result = json.loads(out.stdout.splitlines()[-1])
-    assert result.get("ops", 1) > 0 and result.get("events", 0) < 16
+    program = _PROGRAM.format(step=step)
+    sources = [_child.limits(30, rss_mb) + program]
+    hook = child_hook() if step == _EXPORTED else ""
+    if hook:
+        # The differential holds a second writer's result during comparison.
+        sources.append(_child.limits(30, 2 * rss_mb) + hook + program)
+    for source in sources:
+        out = subprocess.run(
+            [sys.executable, "-c", source],
+            capture_output=True,
+            text=True,
+            cwd=root,
+            env=env,
+            timeout=120,
+        )
+        assert out.returncode == 0, out.stderr[-2000:]
+        result = json.loads(out.stdout.splitlines()[-1])
+        assert result.get("ops", 1) > 0 and result.get("events", 0) < 16

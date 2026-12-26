@@ -18,6 +18,8 @@ from pathlib import Path
 import cudaq_pulse as pulse
 import pytest
 
+from tests.export_v2.plugin import child_hook
+
 _ROOT = str(Path(pulse.__file__).parent.parent)
 
 # Modules of half a millisecond or more that compiling and exporting do not use.
@@ -63,10 +65,18 @@ low = p.compile(k, control_system=system).lower(dev.qudits[0])
 """
 
 
-def _loaded(code: str, tmp_path: Path, modules: tuple[str, ...] = _HEAVY) -> list[str]:
+def _loaded(
+    code: str, tmp_path: Path, modules: tuple[str, ...] = _HEAVY, *, replay: str = ""
+) -> list[str]:
     script = tmp_path / "probe.py"
-    script.write_text(f"{code}\nprint(sorted(m for m in {modules!r} if m in sys.modules))\n")
+    source = f"{code}\nprint(sorted(m for m in {modules!r} if m in sys.modules))\n"
     env = dict(os.environ, PYTHONPATH=_ROOT)
+    # Let the probe report its imports before loading the equivalence hook.
+    hook = child_hook() if replay else ""
+    if hook:
+        source += hook + replay + "\n"
+        env["PYTHONPATH"] += os.pathsep + str(Path(__file__).resolve().parents[1])
+    script.write_text(source)
     result = subprocess.run(
         [sys.executable, str(script)], env=env, capture_output=True, text=True, check=False
     )
@@ -108,7 +118,7 @@ def test_exports_load_no_heavy_module(tmp_path):
         + "evaluate_expression({'op': 'ne', 'type': 'int', 'of': [{'readout': 0}, {'const': 0}]},"
         + " readouts={0: 1})\n"
     )
-    assert _loaded(code, tmp_path) == []
+    assert _loaded(code, tmp_path, replay="low.export_to_controller(version=2)") == []
 
 
 def test_sampled_exports_load_no_heavy_module(tmp_path):
@@ -120,11 +130,12 @@ def test_sampled_exports_load_no_heavy_module(tmp_path):
         + "low.export_to_controller(sample_rate_ghz=rate)\n"
         + "low.export_to_controller(sample_rate_ghz=rate, version=2)\n"
     )
-    assert _loaded(code, tmp_path) == []
+    replay = "low.export_to_controller(sample_rate_ghz=rate, version=2)"
+    assert _loaded(code, tmp_path, replay=replay) == []
     sample = code + "from cudaq_pulse.controller import sample_waveform\n"
     sample += "sample_waveform({'shape': 'neg', 'of': [{'shape': 'custom_samples',"
     sample += " 'samples': [0.5]}]}, 4)\n"
-    assert _loaded(sample, tmp_path, ("numpy",)) == ["numpy"]
+    assert _loaded(sample, tmp_path, ("numpy",), replay=replay) == ["numpy"]
 
 
 def test_a_device_with_a_control_system_loads_no_heavy_module(tmp_path):

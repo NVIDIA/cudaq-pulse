@@ -333,6 +333,17 @@ class Register(Sequence[Qudit]):
                 raise InvalidTypeError(
                     f"a Register holds Qudit handles; item {position} is {type(qudit).__name__}"
                 )
+            first, other = qudits[0].quantum_system, qudit.quantum_system
+            if other is not first:
+                got = f"qudits of {first.name} and {other.name}"
+                if other.name == first.name:
+                    got = f"qudits of two separate quantum systems, both named {other.name!r}"
+                if other == first:
+                    got += (
+                        ", with the same definition, as two pulse.quantum_system() calls"
+                        " make; pass handles of one quantum system"
+                    )
+                raise InvalidValueError(f"a Register holds qudits of one quantum system; got {got}")
         self._qudits = qudits
 
     def __len__(self) -> int:
@@ -583,6 +594,12 @@ class QuantumSystem:
             self._line_tones = self._dressed_line_tones  # type: ignore[method-assign]
         else:
             self.frequencies: Mapping[int, float] = target.frequencies
+            # Couplings that move no frequency: kept, so a variant, whose
+            # tones go through the dressed method (__init__), reads None
+            # without __getattr__. Not read through self.__dict__, which
+            # would make every system's attributes dict lookups.
+            if target.couplings:
+                self._dressed = None
         self.fingerprint = _fingerprint(target, layout, self.calibration)
         # What equality compares: the fingerprint alone without a control
         # system, so comparing such quantum systems costs one string comparison.
@@ -595,9 +612,10 @@ class QuantumSystem:
     def _dress(self) -> None:
         target = self._description
         dressed = dressed_frequencies(target)
+        # The dressed table first: another thread that sees the frequencies
+        # stored reads it, and must not read None in between.
+        self._dressed = dressed
         self.frequencies = target.frequencies if dressed is None else dressed
-        if dressed is not None:
-            self._dressed = dressed
 
     def _frequency_arrays(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         if self._arrays is None:
@@ -1988,9 +2006,17 @@ def _from_file(path: str | os.PathLike[str]) -> QuantumSystem:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as error:
-        problem = Problem(
-            f"not valid JSON: {error.msg}", file=file, line=error.lineno, column=error.colno
-        )
+        message = f"not valid JSON: {error.msg}"
+        line, column = error.lineno, error.colno
+        if not text.strip():
+            message = (
+                "the file is empty; a quantum system file is a JSON object, "
+                'as {"name": "transmon_surface17"}'
+            )
+            line = column = 1
+        elif file.endswith((".toml", ".yaml", ".yml")):
+            message += "; a quantum system file is JSON, whatever its extension"
+        problem = Problem(message, file=file, line=line, column=column)
         raise QuantumSystemDefinitionError(
             f"1 problem in quantum system file {file}", problems=[problem]
         ) from error

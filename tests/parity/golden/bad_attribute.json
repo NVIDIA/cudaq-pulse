@@ -1,0 +1,17 @@
+{
+ "error": {
+  "code": "unknown_attribute",
+  "kind": "CompilationError",
+  "source": {
+   "columns": [
+    14,
+    33
+   ],
+   "function": "bad_attribute",
+   "lines": [
+    3,
+    3
+   ]
+  }
+ }
+}
