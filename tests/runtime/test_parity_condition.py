@@ -195,11 +195,41 @@ def test_the_flag_is_driven_on_the_branches_where_python_s_condition_holds(
     order = [e.qudit for _, _, e in sorted((e.start_cycles, k, e) for k, e in enumerate(readouts))]
     seen = set()
     for branch in result.branches:
+        # The flag's readout lists both of its levels on every branch: the
+        # one the flag is not in has probability 0.
+        if branch.probability < 1e-9:
+            continue
         levels = dict(zip(order, branch.levels, strict=True))
         a, b, c, flag = (levels[q] for q in range(4))
         assert flag == int(bool(expected(bool(a), bool(b), bool(c)))), (a, b, c)
+        assert branch.probability == pytest.approx(1 / 8, abs=1e-6), (a, b, c)
         seen.add((a, b, c))
     assert seen == set(itertools.product((0, 1), repeat=3))
+
+
+@pytest.mark.level1
+@pytest.mark.parametrize(
+    ("condition", "nested"),
+    [
+        ("m0 ^ m1", "(m1 and not m0) or (m0 and not m1)"),
+        ("m0 == m1", "(m0 and m1) or (not m0 and not m1)"),
+    ],
+)
+def test_a_parity_drives_the_flag_on_the_branches_the_same_test_of_each_result_does(
+    condition, nested
+):
+    """The same condition written on each result alone, which compiles to
+    ifs on one result at a time, gives the same branches."""
+    plus = np.array([1, 1]) / np.sqrt(2)
+    state = np.kron(np.array([1, 0]), np.kron(plus, np.kron(plus, plus)))
+
+    def branches(written):
+        result = pulse.simulate(_flagged(written), initial_state=state, levels=2)
+        return sorted(
+            (b.levels, round(b.probability, 9)) for b in result.branches if b.probability > 1e-9
+        )
+
+    assert branches(condition) == branches(nested)
 
 
 def _recorded(low, shots_count, seed):
