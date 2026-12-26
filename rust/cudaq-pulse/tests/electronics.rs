@@ -180,7 +180,7 @@ fn a_fractional_sample_clock_uses_whole_cycles_and_whole_samples() {
 
 #[test]
 fn analog_ports_and_digital_wire_ends_keep_their_distinct_roles() {
-    use cudaq_pulse::electronics::{Amplifier, Cable, QuantumElement};
+    use cudaq_pulse::electronics::{Amplifier, Cable, LineEnd, PortPart, QuantumElement};
 
     let mut rack = rack();
     let element = QuantumElement::new(0).unwrap();
@@ -200,6 +200,15 @@ fn analog_ports_and_digital_wire_ends_keep_their_distinct_roles() {
     assert!(Line::connect(element.drive(), vec![], read.clone()).is_err());
     let bank = &drive.tones;
     assert_eq!(bank.tone(0).unwrap(), bank.tone(0).unwrap());
+    let tone = bank.tone(1).unwrap();
+    assert_eq!(tone.index(), Some(1));
+    assert_eq!(tone.name(), "tone");
+    let PortPart::Tones(owner) = tone.part() else {
+        panic!("a port of a tone bank")
+    };
+    assert!(Rc::ptr_eq(bank, &owner));
+    assert_eq!(readout.name(), "readout");
+    assert!(matches!(readout.part(), PortPart::Element(found) if found == element));
     assert_ne!(
         bank.tone(0).unwrap(),
         Rc::new(Tones {
@@ -235,6 +244,12 @@ fn analog_ports_and_digital_wire_ends_keep_their_distinct_roles() {
     assert_eq!(forward.delay_ns(), 0.6);
     assert_eq!(forward.delay_ns(), reverse.delay_ns());
     assert_eq!(forward.gain_db(), 0.0);
+    assert_eq!(forward.kind(), "drive");
+    assert_eq!(forward.element(), 0);
+    assert_eq!(forward.stages()[0].band_hz(), Some([0.0, 10e9]));
+    assert!(matches!(forward.source(), LineEnd::Output(found) if Rc::ptr_eq(&found, &drive)));
+    assert!(matches!(forward.target(), LineEnd::Element(port) if port == element.drive()));
+    assert!(matches!(forward.hardware(), LineEnd::Output(found) if Rc::ptr_eq(&found, &drive)));
     rack.wires[0].source = read.discriminator.clone().into();
     rack.wires[0].target = drive.into();
     let system = rack.derive().unwrap();
@@ -291,6 +306,7 @@ fn named_components_derive_and_replace_shared_parts() {
         Some("probe.tones")
     );
     assert_eq!(wired.parts().iter().count(), 4);
+    assert_eq!(wired.lines().len(), 3);
 
     let selected = parts.get("probe.tones").unwrap();
     let replacement = Rc::new(Tones {
@@ -350,5 +366,38 @@ fn replacing_a_component_endpoint_rewires_its_owned_sequencer() {
             ]
         )
         .is_err()
+    );
+}
+
+#[test]
+fn a_measured_wire_is_checked_even_when_its_input_reads_no_line() {
+    use cudaq_pulse::electronics::Parts;
+
+    let rack = rack();
+    let drive = rack.lines[0].output().unwrap().clone();
+    let reader = rack.lines[2].input().unwrap().clone();
+    let mut parts = Parts::default();
+    parts.insert("drive", drive);
+    parts.insert("read", reader);
+    let mut wire = rack.wires[0].clone();
+    wire.measured_ns = Some(212.0);
+    let system =
+        System::from_parts(parts, vec![rack.lines[0].clone()], vec![Rc::new(wire)]).unwrap();
+    assert_eq!(system.wires().len(), 1);
+    assert_eq!(
+        system.control_system().as_dict()["controllers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(system.explain().contains("measured 212 ns, 2 ns above the 210 ns derived (ADC 60 + discriminator 140 + link 10); its source reads no line, not lowered"));
+    let rejected = system
+        .with_measured([(MeasurementPoint::Wire(0), 209.0)])
+        .unwrap_err();
+    assert!(
+        rejected
+            .to_string()
+            .contains("below the 210 ns its parts take")
     );
 }

@@ -25,7 +25,10 @@ pub use components::{Component, ComponentField, Part, Parts, replace, replace_ma
 #[cfg(feature = "macros")]
 pub use cudaq_pulse_macros::Component;
 pub use digital::{DigitalLink, Wire, WireSource, WireTarget};
-pub use ports::{LineEnd, Port, QuantumElement};
+pub use ports::{LineEnd, Port, PortPart, QuantumElement};
+
+/// Measured wire and analog path latencies, in nanoseconds.
+pub type Measurements = BTreeMap<MeasurementPoint, f64>;
 
 use measurements::Readouts;
 
@@ -56,12 +59,14 @@ impl From<&str> for ElectronicsError {
 type Result<T = ()> = std::result::Result<T, ElectronicsError>;
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Reference.md")]
 pub struct Reference {
     pub name: String,
     pub ghz: f64,
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Sequencer.md")]
 pub struct Sequencer {
     pub name: String,
     pub clock_ghz: f64,
@@ -70,18 +75,21 @@ pub struct Sequencer {
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Tones.md")]
 pub struct Tones {
     pub name: String,
     pub count: u64,
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Memory.md")]
 pub struct Memory {
     pub name: String,
     pub samples: u64,
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Dac.md")]
 pub struct Dac {
     pub name: String,
     pub rate_ghz: f64,
@@ -91,6 +99,7 @@ pub struct Dac {
 
 /// Digitizes a received readout at the specified rate.
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Adc.md")]
 pub struct Adc {
     pub name: String,
     pub rate_ghz: f64,
@@ -99,6 +108,7 @@ pub struct Adc {
 
 /// Produces a measured bit after the last ADC sample arrives.
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Discriminator.md")]
 pub struct Discriminator {
     pub name: String,
     pub latency_ns: f64,
@@ -106,6 +116,7 @@ pub struct Discriminator {
 
 /// An analog output's independent delay below one controller timestep.
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/FineDelay.md")]
 pub struct FineDelay {
     pub name: String,
     pub step_ns: f64,
@@ -113,6 +124,7 @@ pub struct FineDelay {
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Output.md")]
 pub struct Output {
     pub name: String,
     pub sequencer: Rc<Sequencer>,
@@ -123,6 +135,7 @@ pub struct Output {
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Input.md")]
 pub struct Input {
     pub name: String,
     pub sequencer: Rc<Sequencer>,
@@ -132,6 +145,7 @@ pub struct Input {
 }
 
 #[derive(Clone, Debug)]
+#[doc = include_str!("python_links/electronics/Line.md")]
 pub enum Line {
     Drive {
         output: Rc<Output>,
@@ -151,6 +165,7 @@ pub enum Line {
 }
 
 impl Line {
+    #[doc = include_str!("python_links/electronics/Line/kind.md")]
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Drive { .. } => "drive",
@@ -159,6 +174,7 @@ impl Line {
         }
     }
 
+    #[doc = include_str!("python_links/electronics/Line/element.md")]
     pub fn element(&self) -> i64 {
         match self {
             Self::Drive { element, .. }
@@ -181,6 +197,7 @@ impl Line {
         }
     }
 
+    #[doc = include_str!("python_links/electronics/Line/stages.md")]
     pub fn stages(&self) -> &[Stage] {
         match self {
             Self::Drive { stages, .. }
@@ -189,10 +206,12 @@ impl Line {
         }
     }
 
+    #[doc = include_str!("python_links/electronics/Line/delay_ns.md")]
     pub fn delay_ns(&self) -> f64 {
         analog::sum_stages(self.stages().iter().copied().map(Stage::delay_ns))
     }
 
+    #[doc = include_str!("python_links/electronics/Line/gain_db.md")]
     pub fn gain_db(&self) -> f64 {
         analog::sum_stages(self.stages().iter().copied().map(Stage::gain_db))
     }
@@ -243,11 +262,13 @@ impl ControlSystem {
 }
 
 /// Controller settings and their derivation for a wired rack.
+#[doc = include_str!("python_links/electronics/System.md")]
 #[derive(Debug)]
 pub struct System {
     rack: Rack,
     parts: Parts,
-    measured: BTreeMap<MeasurementPoint, f64>,
+    declared_inputs: Vec<Rc<Input>>,
+    measured: Measurements,
     control_system: ControlSystem,
     round_trips_ns: BTreeMap<i64, f64>,
     graph: String,
@@ -255,30 +276,35 @@ pub struct System {
 }
 
 impl System {
+    #[doc = include_str!("python_links/electronics/System/lines.md")]
     pub fn lines(&self) -> &[Line] {
         &self.rack.lines
     }
 
+    #[doc = include_str!("python_links/electronics/System/wires.md")]
     pub fn wires(&self) -> &[Wire] {
         &self.rack.wires
     }
 
-    pub fn measured(&self) -> &BTreeMap<MeasurementPoint, f64> {
+    #[doc = include_str!("python_links/electronics/System/measured.md")]
+    pub fn measured(&self) -> &Measurements {
         &self.measured
     }
 
     /// Re-derive the controller settings with these measurements merged in.
+    #[doc = include_str!("python_links/electronics/System/with_measured.md")]
     pub fn with_measured(
         &self,
         updates: impl IntoIterator<Item = (MeasurementPoint, f64)>,
     ) -> Result<Self> {
         let mut measured = self.measured.clone();
         measured.extend(updates);
-        let mut system = self.rack.derive_with_measurements(measured)?;
+        let mut system = self.rack.derive_wiring(measured, &self.declared_inputs)?;
         system.parts = self.parts.clone();
         Ok(system)
     }
 
+    #[doc = include_str!("python_links/electronics/System/control_system.md")]
     pub fn control_system(&self) -> &ControlSystem {
         &self.control_system
     }
@@ -287,10 +313,12 @@ impl System {
         &self.round_trips_ns
     }
 
+    #[doc = include_str!("python_links/electronics/System/graph.md")]
     pub fn graph(&self) -> &str {
         &self.graph
     }
 
+    #[doc = include_str!("python_links/electronics/System/explain.md")]
     pub fn explain(&self) -> &str {
         &self.explanation
     }
@@ -688,14 +716,63 @@ fn split_delay(
     Ok(text)
 }
 
+struct WireTiming<'a> {
+    wire: &'a Wire,
+    reader: &'a Rc<Input>,
+    used: f64,
+    description: String,
+    active: bool,
+}
+
+fn wire_timing<'a>(
+    wire: &'a Wire,
+    reader: &'a Rc<Input>,
+    readouts: &Readouts<'_>,
+    measured: Option<f64>,
+    active: bool,
+) -> Result<WireTiming<'a>> {
+    let (time, text) = readouts.local(reader, measured.is_some());
+    let derived = time + wire.latency_ns();
+    let why = format!("{text} + link {}", numeric(wire.latency_ns()));
+    let (used, description) = if let Some(measured) = measured {
+        if measured < derived - slack(derived) {
+            return Err(format!(
+                "wire {}: measured {}, below the {} its parts take ({why}); a measured latency is at least what the parts derive: check the measurement or the parts",
+                wire.description(), ns(measured), ns(derived)
+            ).into());
+        }
+        (
+            measured,
+            format!(
+                "measured {}, {} above the {} derived ({why})",
+                ns(measured),
+                ns(measured - derived),
+                ns(derived)
+            ),
+        )
+    } else {
+        (
+            derived,
+            format!("{} derived ({why}), not measured", ns(derived)),
+        )
+    };
+    Ok(WireTiming {
+        wire,
+        reader,
+        used,
+        description,
+        active,
+    })
+}
+
 fn feedback(
     wiring: &ControllerWiring<'_>,
     controllers: &[ControllerWiring<'_>],
-    wires: &[Wire],
+    wires: &[WireTiming<'_>],
     readouts: &Readouts<'_>,
     controller: &mut Value,
     report: &mut Vec<String>,
-) -> Result {
+) {
     let seq = wiring.sequencer;
     let Some((mut latency, mut source)) = wiring
         .inputs
@@ -706,43 +783,21 @@ fn feedback(
         })
         .max_by(|a, b| a.0.total_cmp(&b.0))
     else {
-        return Ok(());
+        return;
     };
     let mut peers = BTreeMap::<usize, u64>::new();
     let mut descriptions = Vec::new();
-    for (index, wire) in wires.iter().enumerate() {
-        let Some(reader) = wire.reader(controllers.iter().flat_map(|other| &other.inputs)) else {
-            continue;
-        };
-        if !Rc::ptr_eq(&reader.sequencer, seq) {
-            continue;
-        }
-        let measured = readouts.measurements.get(&MeasurementPoint::Wire(index));
-        let (time, text) = readouts.local(reader, measured.is_some());
-        let derived = time + wire.latency_ns();
-        let why = format!("{text} + link {}", numeric(wire.latency_ns()));
-        let (used, description) = if let Some(&measured) = measured {
-            if measured < derived - slack(derived) {
-                return Err(format!(
-                    "wire {}: measured {}, below the {} its parts take ({why}); a measured latency is at least what the parts derive: check the measurement or the parts",
-                    wire.description(), ns(measured), ns(derived)
-                ).into());
-            }
-            (
-                measured,
-                format!(
-                    "measured {}, {} above the {} derived ({why})",
-                    ns(measured),
-                    ns(measured - derived),
-                    ns(derived)
-                ),
-            )
-        } else {
-            (
-                derived,
-                format!("{} derived ({why}), not measured", ns(derived)),
-            )
-        };
+    for timing in wires
+        .iter()
+        .filter(|wire| wire.active && Rc::ptr_eq(&wire.reader.sequencer, seq))
+    {
+        let WireTiming {
+            wire,
+            used,
+            description,
+            ..
+        } = timing;
+        let used = *used;
         let line = format!("  wire {}: {description}", wire.description());
         if Rc::ptr_eq(wire.sequencer(), seq) {
             if used > latency {
@@ -788,7 +843,6 @@ fn feedback(
                 .join(", ")
         ));
     }
-    Ok(())
 }
 
 impl Rack {
@@ -802,7 +856,15 @@ impl Rack {
         &self,
         measurements: impl IntoIterator<Item = (MeasurementPoint, f64)>,
     ) -> Result<System> {
-        let mut measured: measurements::Measurements = self
+        self.derive_wiring(measurements, &[])
+    }
+
+    fn derive_wiring(
+        &self,
+        measurements: impl IntoIterator<Item = (MeasurementPoint, f64)>,
+        declared_inputs: &[Rc<Input>],
+    ) -> Result<System> {
+        let mut measured: Measurements = self
             .wires
             .iter()
             .enumerate()
@@ -832,6 +894,11 @@ impl Rack {
         let readouts = Readouts::new(&self.lines, &measured, self.wires.len())?;
         let outputs = unique(self.lines.iter().filter_map(Line::output).cloned());
         let inputs = unique(self.lines.iter().filter_map(Line::input).cloned());
+        let all_inputs = if declared_inputs.is_empty() {
+            &inputs
+        } else {
+            declared_inputs
+        };
         for seq in &self.sequencers {
             if !seq.clock_ghz.is_finite() || seq.clock_ghz <= 0.0 || seq.issue_cycles == 0 {
                 return Err(
@@ -855,7 +922,7 @@ impl Rack {
         if outputs
             .iter()
             .any(|o| o.dacs.is_empty() || !attached(&o.sequencer))
-            || inputs.iter().any(|i| {
+            || all_inputs.iter().any(|i| {
                 !attached(&i.sequencer)
                     || !finite_nonnegative(i.adc.pipeline_ns)
                     || !finite_nonnegative(i.discriminator.latency_ns)
@@ -865,7 +932,7 @@ impl Rack {
                 "all outputs and inputs need a declared sequencer and valid converters".into(),
             );
         }
-        check_converter_owners(&outputs, &inputs)?;
+        check_converter_owners(&outputs, all_inputs)?;
         for output in &outputs {
             if let Some(fine) = &output.fine_delay
                 && (!fine.step_ns.is_finite()
@@ -880,15 +947,23 @@ impl Rack {
                 .into());
             }
         }
-        for wire in &self.wires {
-            if !attached(wire.sequencer())
-                || wire.reader(inputs.iter()).is_none()
-                || !finite_nonnegative(wire.latency_ns())
-            {
+        let mut resolved_wires = Vec::new();
+        for (index, wire) in self.wires.iter().enumerate() {
+            let reader = wire
+                .reader(all_inputs.iter())
+                .ok_or_else(|| format!("invalid or unwired digital link {}", wire.description()))?;
+            if !attached(wire.sequencer()) || !finite_nonnegative(wire.latency_ns()) {
                 return Err(
                     format!("invalid or unwired digital link {}", wire.description()).into(),
                 );
             }
+            resolved_wires.push(wire_timing(
+                wire,
+                reader,
+                &readouts,
+                measured.get(&MeasurementPoint::Wire(index)).copied(),
+                inputs.iter().any(|active| Rc::ptr_eq(reader, active)),
+            )?);
         }
         let wiring: Vec<_> = self
             .sequencers
@@ -966,15 +1041,22 @@ impl Rack {
         }
 
         let mut controllers = Vec::new();
-        for (index, own) in wiring.iter().enumerate() {
+        for own in &wiring {
             controllers.push(self.controller(
                 own,
-                index,
                 &wiring,
+                &resolved_wires,
                 &readouts,
                 longest_delay,
                 &mut report,
             )?);
+        }
+        for timing in resolved_wires.iter().filter(|wire| !wire.active) {
+            report.push(format!(
+                "wire {}: {}; its source reads no line, not lowered",
+                timing.wire.description(),
+                timing.description
+            ));
         }
         let reference_clock_ghz = common_reference.map(|reference| reference.ghz);
         if let Some(reference) = common_reference {
@@ -1000,6 +1082,7 @@ impl Rack {
         Ok(System {
             rack: self.clone(),
             parts: Parts::default(),
+            declared_inputs: declared_inputs.to_vec(),
             measured,
             control_system: ControlSystem(control_system),
             round_trips_ns,
@@ -1011,13 +1094,17 @@ impl Rack {
     fn controller(
         &self,
         own: &ControllerWiring<'_>,
-        index: usize,
         wiring: &[ControllerWiring<'_>],
+        wires: &[WireTiming<'_>],
         readouts: &Readouts<'_>,
         longest: f64,
         report: &mut Vec<String>,
     ) -> Result<Value> {
         let seq = own.sequencer;
+        let index = wiring
+            .iter()
+            .position(|candidate| std::ptr::eq(candidate, own))
+            .expect("controller from this rack");
         report.push(format!(
             "{} -> controllers[{index}] at {} GHz",
             seq.name,
@@ -1184,7 +1271,7 @@ impl Rack {
         }
         controller["drive_lines"] = json!(drives);
         controller["readout_lines"] = json!(probes);
-        feedback(own, wiring, &self.wires, readouts, &mut controller, report)?;
+        feedback(own, wiring, wires, readouts, &mut controller, report);
         Ok(controller)
     }
 }

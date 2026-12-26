@@ -7,6 +7,7 @@ use super::{Discriminator, Input, Output, Sequencer, ns};
 
 /// A transport that carries a measured bit to another instrument.
 #[derive(Clone, Copy, Debug)]
+#[doc = include_str!("../python_links/electronics/DigitalLink.md")]
 pub struct DigitalLink {
     pub latency_ns: f64,
 }
@@ -49,6 +50,7 @@ impl From<Rc<Output>> for WireTarget {
 
 /// The measured bit of a readout input or discriminator reaches an instrument.
 #[derive(Clone, Debug)]
+#[doc = include_str!("../python_links/electronics/Wire.md")]
 pub struct Wire {
     pub source: WireSource,
     pub target: WireTarget,

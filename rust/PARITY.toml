@@ -253,33 +253,32 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.QuantumSystemMismatchError" = { status = "pending", milestone = "M4b", display = "pending", options = { "problems" = { status = "pending" } } }
 "cudaq_pulse.Qudit" = { status = "pending", milestone = "M4b", display = "pending", options = { "index" = { status = "pending" }, "logical" = { status = "pending" }, "quantum_system" = { status = "pending" } } }
 "cudaq_pulse.Register" = { status = "pending", milestone = "M4b", display = "pending", options = { "qudits" = { status = "pending" } } }
-# Example 35 and the composition tutorial derive their wiring in Rust and
-# verify it against calibrated target/1 data. The SDK-wide electronics API
-# remains outside the v1 scope.
-"cudaq_pulse.electronics" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
-"cudaq_pulse.electronics.ADC" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "pipeline_ns" = { status = "pending" }, "rate_ghz" = { status = "pending" } } }
-"cudaq_pulse.electronics.Amplifier" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "band_hz" = { status = "pending" }, "delay_ns" = { status = "pending" }, "gain_db" = { status = "pending" } } }
-"cudaq_pulse.electronics.Attenuator" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "band_hz" = { status = "pending" }, "db" = { status = "pending" } } }
-"cudaq_pulse.electronics.Cable" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "band_hz" = { status = "pending" }, "delay_ns" = { status = "pending" }, "loss_db" = { status = "pending" } } }
-"cudaq_pulse.electronics.Component" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending" }
-"cudaq_pulse.electronics.DAC" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "grid_samples" = { status = "pending" }, "min_samples" = { status = "pending" }, "rate_ghz" = { status = "pending" } } }
-"cudaq_pulse.electronics.DigitalLink" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "latency_ns" = { status = "pending" } } }
-"cudaq_pulse.electronics.Discriminator" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "latency_ns" = { status = "pending" } } }
-"cudaq_pulse.electronics.FineDelay" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "range_ns" = { status = "pending" }, "step_ns" = { status = "pending" } } }
-"cudaq_pulse.electronics.Input" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "adc" = { status = "pending" }, "discriminator" = { status = "pending" }, "sequencer" = { status = "pending" }, "tones" = { status = "pending" } } }
-"cudaq_pulse.electronics.Line" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "source" = { status = "pending" } } }
-"cudaq_pulse.electronics.Memory" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "samples" = { status = "pending" } } }
-"cudaq_pulse.electronics.Output" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "dacs" = { status = "pending" }, "fine_delay" = { status = "pending" }, "memory" = { status = "pending" }, "sequencer" = { status = "pending" }, "tones" = { status = "pending" } } }
-"cudaq_pulse.electronics.Part" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b" }
-"cudaq_pulse.electronics.Port" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "index" = { status = "pending" }, "name" = { status = "pending" }, "part" = { status = "pending" } } }
-"cudaq_pulse.electronics.QuantumElement" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "index" = { status = "pending" } } }
-"cudaq_pulse.electronics.Reference" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "ghz" = { status = "pending" } } }
-"cudaq_pulse.electronics.Sequencer" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "clock_ghz" = { status = "pending" }, "issue_cycles" = { status = "pending" }, "reference" = { status = "pending" } } }
-"cudaq_pulse.electronics.Stage" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "band_hz" = { status = "pending" }, "delay_ns" = { status = "pending" }, "gain_db" = { status = "pending" } } }
-"cudaq_pulse.electronics.System" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "lines" = { status = "pending" }, "measured" = { status = "pending" }, "parts" = { status = "pending" }, "wires" = { status = "pending" } } }
-"cudaq_pulse.electronics.Tones" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "count" = { status = "pending" } } }
-"cudaq_pulse.electronics.Wire" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "source" = { status = "pending" }, "target" = { status = "pending" }, "via" = { status = "pending" } } }
-"cudaq_pulse.electronics.replace" = { status = "waived", reason = "Electronics composition stays in Python and reaches Rust through targets", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", options = { "new" = { status = "pending" }, "obj" = { status = "pending" }, "select" = { status = "pending" } } }
+# Electronics composition is in M14. P17 checks derived dictionaries, wiring
+# graphs and explanations against Python for named and measured racks.
+"cudaq_pulse.electronics" = { status = "pending", milestone = "M14", reason = "The Rust electronics API is exercised by P17; owner approval of the class-body syntax waiver is pending" }
+"cudaq_pulse.electronics.ADC" = { status = "done", rust = "cudaq_pulse::electronics::Adc", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "pipeline_ns" = { status = "done" }, "rate_ghz" = { status = "done" } } }
+"cudaq_pulse.electronics.Amplifier" = { status = "done", rust = "cudaq_pulse::electronics::Amplifier", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "band_hz" = { status = "done" }, "delay_ns" = { status = "done" }, "gain_db" = { status = "done" } } }
+"cudaq_pulse.electronics.Attenuator" = { status = "done", rust = "cudaq_pulse::electronics::Attenuator", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "band_hz" = { status = "done" }, "db" = { status = "done" } } }
+"cudaq_pulse.electronics.Cable" = { status = "done", rust = "cudaq_pulse::electronics::Cable", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "band_hz" = { status = "done" }, "delay_ns" = { status = "done" }, "loss_db" = { status = "done" } } }
+"cudaq_pulse.electronics.Component" = { status = "pending", milestone = "M14", reason = "The Rust struct-and-derive alternative is covered; the class-body syntax waiver requires owner approval", display = "pending" }
+"cudaq_pulse.electronics.DAC" = { status = "done", rust = "cudaq_pulse::electronics::Dac", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14", display = "pending", options = { "grid_samples" = { status = "done" }, "min_samples" = { status = "done" }, "rate_ghz" = { status = "done" } } }
+"cudaq_pulse.electronics.DigitalLink" = { status = "done", rust = "cudaq_pulse::electronics::DigitalLink", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "latency_ns" = { status = "done" } } }
+"cudaq_pulse.electronics.Discriminator" = { status = "done", rust = "cudaq_pulse::electronics::Discriminator", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "latency_ns" = { status = "done" } } }
+"cudaq_pulse.electronics.FineDelay" = { status = "done", rust = "cudaq_pulse::electronics::FineDelay", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "range_ns" = { status = "done" }, "step_ns" = { status = "done" } } }
+"cudaq_pulse.electronics.Input" = { status = "done", rust = "cudaq_pulse::electronics::Input", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "adc" = { status = "done" }, "discriminator" = { status = "done" }, "sequencer" = { status = "done" }, "tones" = { status = "done" } } }
+"cudaq_pulse.electronics.Line" = { status = "done", rust = "cudaq_pulse::electronics::Line", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "source" = { status = "done" } } }
+"cudaq_pulse.electronics.Memory" = { status = "done", rust = "cudaq_pulse::electronics::Memory", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "samples" = { status = "done" } } }
+"cudaq_pulse.electronics.Output" = { status = "done", rust = "cudaq_pulse::electronics::Output", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "dacs" = { status = "done" }, "fine_delay" = { status = "done" }, "memory" = { status = "done" }, "sequencer" = { status = "done" }, "tones" = { status = "done" } } }
+"cudaq_pulse.electronics.Part" = { status = "done", rust = "cudaq_pulse::electronics::Part", test = "rust/cudaq-pulse/tests/electronics.rs::named_components_derive_and_replace_shared_parts", milestone = "M14" }
+"cudaq_pulse.electronics.Port" = { status = "done", rust = "cudaq_pulse::electronics::Port", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "index" = { status = "done" }, "name" = { status = "done" }, "part" = { status = "done" } } }
+"cudaq_pulse.electronics.QuantumElement" = { status = "done", rust = "cudaq_pulse::electronics::QuantumElement", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "index" = { status = "done" } } }
+"cudaq_pulse.electronics.Reference" = { status = "done", rust = "cudaq_pulse::electronics::Reference", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", display = "pending", options = { "ghz" = { status = "done" } } }
+"cudaq_pulse.electronics.Sequencer" = { status = "done", rust = "cudaq_pulse::electronics::Sequencer", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14", display = "pending", options = { "clock_ghz" = { status = "done" }, "issue_cycles" = { status = "done" }, "reference" = { status = "done" } } }
+"cudaq_pulse.electronics.Stage" = { status = "done", rust = "cudaq_pulse::electronics::Stage", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "band_hz" = { status = "done" }, "delay_ns" = { status = "done" }, "gain_db" = { status = "done" } } }
+"cudaq_pulse.electronics.System" = { status = "done", rust = "cudaq_pulse::electronics::System", test = "rust/cudaq-pulse/tests/electronics.rs::named_components_derive_and_replace_shared_parts", milestone = "M14", display = "pending", options = { "lines" = { status = "done" }, "measured" = { status = "done" }, "parts" = { status = "done" }, "wires" = { status = "done" } } }
+"cudaq_pulse.electronics.Tones" = { status = "done", rust = "cudaq_pulse::electronics::Tones", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "count" = { status = "done" } } }
+"cudaq_pulse.electronics.Wire" = { status = "done", rust = "cudaq_pulse::electronics::Wire", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", display = "pending", options = { "source" = { status = "done" }, "target" = { status = "done" }, "via" = { status = "done" } } }
+"cudaq_pulse.electronics.replace" = { status = "done", rust = "cudaq_pulse::electronics::replace", test = "rust/cudaq-pulse/tests/electronics.rs::replacing_a_component_endpoint_rewires_its_owned_sequencer", milestone = "M14", rust_kind = "value", rust_arg_types = ["_", "_", "cudaq_pulse::electronics::Part"], options = { "new" = { status = "done" }, "obj" = { status = "done" }, "select" = { status = "done" } } }
 "cudaq_pulse.quantum_system" = { status = "pending", milestone = "M4b", options = { "attribution" = { status = "pending" }, "calibration" = { status = "pending" }, "clock_ghz" = { status = "pending" }, "control_system" = { status = "pending" }, "couplings" = { status = "pending" }, "frames" = { status = "pending" }, "layout" = { status = "pending" }, "measurement_run" = { status = "pending" }, "model" = { status = "pending" }, "name" = { status = "pending" }, "qudits" = { status = "pending" }, "residual_zz" = { status = "pending" }, "sites" = { status = "pending" }, "zones" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.Amplifier" = { status = "pending", milestone = "M4b", display = "pending", options = { "gain_db" = { status = "pending" }, "noise_temperature_k" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.Coupling" = { status = "done", rust = "cudaq_pulse::system::Coupling", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_systems_match_python", milestone = "M4b", display = "pending", options = { "calibrations" = { status = "pending" }, "charge_coupling_hz" = { status = "pending" }, "control" = { status = "pending" }, "operator" = { status = "pending" }, "qudits" = { status = "pending" }, "strength_hz" = { status = "pending" } } }
@@ -1039,71 +1038,71 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.controller.UsageReport.off_board" = { status = "pending" }
 "cudaq_pulse.controller.UsageReport.violations" = { status = "pending" }
 "cudaq_pulse.controller.UsageReport.within_limits" = { status = "pending" }
-"cudaq_pulse.electronics.ADC.pipeline_ns" = { status = "pending" }
-"cudaq_pulse.electronics.ADC.rate_ghz" = { status = "pending" }
-"cudaq_pulse.electronics.Amplifier.band_hz" = { status = "pending" }
-"cudaq_pulse.electronics.Amplifier.delay_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Amplifier.gain_db" = { status = "pending" }
-"cudaq_pulse.electronics.Attenuator.band_hz" = { status = "pending" }
-"cudaq_pulse.electronics.Attenuator.db" = { status = "pending" }
-"cudaq_pulse.electronics.Attenuator.delay_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Attenuator.gain_db" = { status = "pending" }
-"cudaq_pulse.electronics.Cable.band_hz" = { status = "pending" }
-"cudaq_pulse.electronics.Cable.delay_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Cable.gain_db" = { status = "pending" }
-"cudaq_pulse.electronics.Cable.loss_db" = { status = "pending" }
-"cudaq_pulse.electronics.DAC.grid_samples" = { status = "pending" }
-"cudaq_pulse.electronics.DAC.min_samples" = { status = "pending" }
-"cudaq_pulse.electronics.DAC.rate_ghz" = { status = "pending" }
-"cudaq_pulse.electronics.DigitalLink.latency_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Discriminator.latency_ns" = { status = "pending" }
-"cudaq_pulse.electronics.FineDelay.range_ns" = { status = "pending" }
-"cudaq_pulse.electronics.FineDelay.step_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Input.adc" = { status = "pending" }
-"cudaq_pulse.electronics.Input.discriminator" = { status = "pending" }
-"cudaq_pulse.electronics.Input.sequencer" = { status = "pending" }
-"cudaq_pulse.electronics.Input.tones" = { status = "pending" }
-"cudaq_pulse.electronics.Line.delay_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Line.element" = { status = "pending" }
-"cudaq_pulse.electronics.Line.gain_db" = { status = "pending" }
-"cudaq_pulse.electronics.Line.hardware" = { status = "pending" }
-"cudaq_pulse.electronics.Line.kind" = { status = "pending" }
-"cudaq_pulse.electronics.Line.source" = { status = "pending" }
-"cudaq_pulse.electronics.Line.stages" = { status = "pending" }
-"cudaq_pulse.electronics.Line.target" = { status = "pending" }
-"cudaq_pulse.electronics.Memory.samples" = { status = "pending" }
-"cudaq_pulse.electronics.Output.dacs" = { status = "pending" }
-"cudaq_pulse.electronics.Output.fine_delay" = { status = "pending" }
-"cudaq_pulse.electronics.Output.memory" = { status = "pending" }
-"cudaq_pulse.electronics.Output.sequencer" = { status = "pending" }
-"cudaq_pulse.electronics.Output.tones" = { status = "pending" }
-"cudaq_pulse.electronics.Port.index" = { status = "pending" }
-"cudaq_pulse.electronics.Port.name" = { status = "pending" }
-"cudaq_pulse.electronics.Port.part" = { status = "pending" }
-"cudaq_pulse.electronics.Port.probe" = { status = "pending" }
-"cudaq_pulse.electronics.QuantumElement.drive" = { status = "pending" }
-"cudaq_pulse.electronics.QuantumElement.index" = { status = "pending" }
-"cudaq_pulse.electronics.QuantumElement.readout" = { status = "pending" }
-"cudaq_pulse.electronics.Reference.ghz" = { status = "pending" }
-"cudaq_pulse.electronics.Sequencer.clock_ghz" = { status = "pending" }
-"cudaq_pulse.electronics.Sequencer.issue_cycles" = { status = "pending" }
-"cudaq_pulse.electronics.Sequencer.reference" = { status = "pending" }
-"cudaq_pulse.electronics.Stage.band_hz" = { status = "pending" }
-"cudaq_pulse.electronics.Stage.delay_ns" = { status = "pending" }
-"cudaq_pulse.electronics.Stage.gain_db" = { status = "pending" }
-"cudaq_pulse.electronics.System.control_system" = { status = "pending" }
-"cudaq_pulse.electronics.System.explain" = { status = "pending" }
-"cudaq_pulse.electronics.System.graph" = { status = "pending" }
-"cudaq_pulse.electronics.System.lines" = { status = "pending" }
-"cudaq_pulse.electronics.System.measured" = { status = "pending" }
-"cudaq_pulse.electronics.System.name_of" = { status = "pending", options = { "part" = { status = "pending" } } }
-"cudaq_pulse.electronics.System.parts" = { status = "pending" }
-"cudaq_pulse.electronics.System.wires" = { status = "pending" }
-"cudaq_pulse.electronics.System.with_measured" = { status = "pending", options = { "measured" = { status = "pending" } } }
-"cudaq_pulse.electronics.Tones.count" = { status = "pending" }
-"cudaq_pulse.electronics.Wire.source" = { status = "pending" }
-"cudaq_pulse.electronics.Wire.target" = { status = "pending" }
-"cudaq_pulse.electronics.Wire.via" = { status = "pending" }
+"cudaq_pulse.electronics.ADC.pipeline_ns" = { status = "done", rust = "cudaq_pulse::electronics::Adc", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.ADC.rate_ghz" = { status = "done", rust = "cudaq_pulse::electronics::Adc", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Amplifier.band_hz" = { status = "done", rust = "cudaq_pulse::electronics::Amplifier", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Amplifier.delay_ns" = { status = "done", rust = "cudaq_pulse::electronics::Amplifier", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Amplifier.gain_db" = { status = "done", rust = "cudaq_pulse::electronics::Amplifier", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Attenuator.band_hz" = { status = "done", rust = "cudaq_pulse::electronics::Attenuator", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Attenuator.db" = { status = "done", rust = "cudaq_pulse::electronics::Attenuator", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Attenuator.delay_ns" = { status = "done", rust = "cudaq_pulse::electronics::Attenuator", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Attenuator.gain_db" = { status = "done", rust = "cudaq_pulse::electronics::Attenuator", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Cable.band_hz" = { status = "done", rust = "cudaq_pulse::electronics::Cable", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Cable.delay_ns" = { status = "done", rust = "cudaq_pulse::electronics::Cable", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Cable.gain_db" = { status = "done", rust = "cudaq_pulse::electronics::Cable", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Cable.loss_db" = { status = "done", rust = "cudaq_pulse::electronics::Cable", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.DAC.grid_samples" = { status = "done", rust = "cudaq_pulse::electronics::Dac", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14" }
+"cudaq_pulse.electronics.DAC.min_samples" = { status = "done", rust = "cudaq_pulse::electronics::Dac", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14" }
+"cudaq_pulse.electronics.DAC.rate_ghz" = { status = "done", rust = "cudaq_pulse::electronics::Dac", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14" }
+"cudaq_pulse.electronics.DigitalLink.latency_ns" = { status = "done", rust = "cudaq_pulse::electronics::DigitalLink", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Discriminator.latency_ns" = { status = "done", rust = "cudaq_pulse::electronics::Discriminator", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.FineDelay.range_ns" = { status = "done", rust = "cudaq_pulse::electronics::FineDelay", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.FineDelay.step_ns" = { status = "done", rust = "cudaq_pulse::electronics::FineDelay", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Input.adc" = { status = "done", rust = "cudaq_pulse::electronics::Input", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Input.discriminator" = { status = "done", rust = "cudaq_pulse::electronics::Input", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Input.sequencer" = { status = "done", rust = "cudaq_pulse::electronics::Input", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Input.tones" = { status = "done", rust = "cudaq_pulse::electronics::Input", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Line.delay_ns" = { status = "done", rust = "cudaq_pulse::electronics::Line::delay_ns", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.element" = { status = "done", rust = "cudaq_pulse::electronics::Line::element", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.gain_db" = { status = "done", rust = "cudaq_pulse::electronics::Line::gain_db", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.hardware" = { status = "done", rust = "cudaq_pulse::electronics::Line::hardware", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.kind" = { status = "done", rust = "cudaq_pulse::electronics::Line::kind", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.source" = { status = "done", rust = "cudaq_pulse::electronics::Line::source", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.stages" = { status = "done", rust = "cudaq_pulse::electronics::Line::stages", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Line.target" = { status = "done", rust = "cudaq_pulse::electronics::Line::target", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Memory.samples" = { status = "done", rust = "cudaq_pulse::electronics::Memory", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Output.dacs" = { status = "done", rust = "cudaq_pulse::electronics::Output", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Output.fine_delay" = { status = "done", rust = "cudaq_pulse::electronics::Output", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Output.memory" = { status = "done", rust = "cudaq_pulse::electronics::Output", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Output.sequencer" = { status = "done", rust = "cudaq_pulse::electronics::Output", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Output.tones" = { status = "done", rust = "cudaq_pulse::electronics::Output", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Port.index" = { status = "done", rust = "cudaq_pulse::electronics::Port::index", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Port.name" = { status = "done", rust = "cudaq_pulse::electronics::Port::name", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Port.part" = { status = "done", rust = "cudaq_pulse::electronics::Port::part", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Port.probe" = { status = "done", rust = "cudaq_pulse::electronics::Port::probe", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.QuantumElement.drive" = { status = "done", rust = "cudaq_pulse::electronics::QuantumElement::drive", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.QuantumElement.index" = { status = "done", rust = "cudaq_pulse::electronics::QuantumElement", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.QuantumElement.readout" = { status = "done", rust = "cudaq_pulse::electronics::QuantumElement::readout", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Reference.ghz" = { status = "done", rust = "cudaq_pulse::electronics::Reference", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14" }
+"cudaq_pulse.electronics.Sequencer.clock_ghz" = { status = "done", rust = "cudaq_pulse::electronics::Sequencer", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14" }
+"cudaq_pulse.electronics.Sequencer.issue_cycles" = { status = "done", rust = "cudaq_pulse::electronics::Sequencer", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14" }
+"cudaq_pulse.electronics.Sequencer.reference" = { status = "done", rust = "cudaq_pulse::electronics::Sequencer", test = "rust/cudaq-pulse/tests/electronics.rs::a_fractional_sample_clock_uses_whole_cycles_and_whole_samples", milestone = "M14" }
+"cudaq_pulse.electronics.Stage.band_hz" = { status = "done", rust = "cudaq_pulse::electronics::Stage::band_hz", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Stage.delay_ns" = { status = "done", rust = "cudaq_pulse::electronics::Stage::delay_ns", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.Stage.gain_db" = { status = "done", rust = "cudaq_pulse::electronics::Stage::gain_db", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.control_system" = { status = "done", rust = "cudaq_pulse::electronics::System::control_system", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.explain" = { status = "done", rust = "cudaq_pulse::electronics::System::explain", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.graph" = { status = "done", rust = "cudaq_pulse::electronics::System::graph", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.lines" = { status = "done", rust = "cudaq_pulse::electronics::System::lines", test = "rust/cudaq-pulse/tests/electronics.rs::named_components_derive_and_replace_shared_parts", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.measured" = { status = "done", rust = "cudaq_pulse::electronics::System::measured", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.name_of" = { status = "done", rust = "cudaq_pulse::electronics::System::name_of", test = "rust/cudaq-pulse/tests/electronics.rs::named_components_derive_and_replace_shared_parts", milestone = "M14", rust_kind = "value", options = { "part" = { status = "done" } } }
+"cudaq_pulse.electronics.System.parts" = { status = "done", rust = "cudaq_pulse::electronics::System::parts", test = "rust/cudaq-pulse/tests/electronics.rs::named_components_derive_and_replace_shared_parts", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.wires" = { status = "done", rust = "cudaq_pulse::electronics::System::wires", test = "rust/cudaq-pulse/tests/electronics.rs::a_measured_wire_is_checked_even_when_its_input_reads_no_line", milestone = "M14", rust_kind = "value" }
+"cudaq_pulse.electronics.System.with_measured" = { status = "done", rust = "cudaq_pulse::electronics::System::with_measured", test = "rust/cudaq-pulse/tests/electronics.rs::fine_delays_and_measured_paths_match_python", milestone = "M14", rust_kind = "value", rust_arg_types = ["_", "cudaq_pulse::electronics::Measurements"], options = { "measured" = { status = "done" } } }
+"cudaq_pulse.electronics.Tones.count" = { status = "done", rust = "cudaq_pulse::electronics::Tones", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Wire.source" = { status = "done", rust = "cudaq_pulse::electronics::Wire", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Wire.target" = { status = "done", rust = "cudaq_pulse::electronics::Wire", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
+"cudaq_pulse.electronics.Wire.via" = { status = "done", rust = "cudaq_pulse::electronics::Wire", test = "rust/cudaq-pulse/tests/electronics.rs::analog_ports_and_digital_wire_ends_keep_their_distinct_roles", milestone = "M14" }
 "cudaq_pulse.kernel._bytecode_normalize.UnsupportedInterpreterError" = { status = "pending" }
 "cudaq_pulse.kernel._chosen_numbers._NoAttributeError" = { status = "pending" }
 "cudaq_pulse.kernel._emitter._ChosenOperandError" = { status = "pending" }

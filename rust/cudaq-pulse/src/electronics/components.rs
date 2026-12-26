@@ -15,6 +15,7 @@ macro_rules! parts {
     ($($kind:ident),+ $(,)?) => {
         /// An instrument part referenced by identity.
         #[derive(Clone, Debug)]
+        #[doc = include_str!("../python_links/electronics/Part.md")]
         pub enum Part {
             $($kind(Rc<$kind>)),+
         }
@@ -382,6 +383,7 @@ impl CopyParts {
 }
 
 /// Copy a component's wiring with one selected part replaced everywhere it is used.
+#[doc = include_str!("../python_links/electronics/replace.md")]
 pub fn replace(parts: &Parts, selected: &Part, replacement: impl Into<Part>) -> Result<Parts> {
     replace_many(parts, [(selected.clone(), replacement.into())])
 }
@@ -425,11 +427,13 @@ impl System {
             }
         }
         let mut sequencers = Vec::new();
+        let mut inputs = Vec::new();
         let mut all_wires = wires;
         for (_, part) in parts.walk() {
             match part {
                 Part::Sequencer(sequencer) => sequencers.push(copy.pointer(&sequencer)),
                 Part::Wire(wire) => all_wires.push(wire),
+                Part::Input(input) => inputs.push(copy.pointer(&input)),
                 _ => {}
             }
         }
@@ -443,15 +447,17 @@ impl System {
             lines,
             wires: all_wires,
         }
-        .derive()?;
+        .derive_wiring([], &inputs)?;
         system.parts = parts;
         Ok(system)
     }
 
+    #[doc = include_str!("../python_links/electronics/System/parts.md")]
     pub fn parts(&self) -> &Parts {
         &self.parts
     }
 
+    #[doc = include_str!("../python_links/electronics/System/name_of.md")]
     pub fn name_of(&self, part: &Part) -> Option<String> {
         self.parts.name_of(part)
     }

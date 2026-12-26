@@ -5,6 +5,7 @@ use super::{finite_nonnegative, numeric};
 
 /// A cable with a propagation delay and a nonnegative insertion loss.
 #[derive(Clone, Copy, Debug)]
+#[doc = include_str!("../python_links/electronics/Cable.md")]
 pub struct Cable {
     pub delay_ns: f64,
     pub loss_db: f64,
@@ -13,6 +14,7 @@ pub struct Cable {
 
 /// An attenuator with a nonnegative insertion loss.
 #[derive(Clone, Copy, Debug)]
+#[doc = include_str!("../python_links/electronics/Attenuator.md")]
 pub struct Attenuator {
     pub db: f64,
     pub band_hz: Option<[f64; 2]>,
@@ -20,6 +22,7 @@ pub struct Attenuator {
 
 /// An amplifier with a signed gain and a propagation delay.
 #[derive(Clone, Copy, Debug)]
+#[doc = include_str!("../python_links/electronics/Amplifier.md")]
 pub struct Amplifier {
     pub gain_db: f64,
     pub delay_ns: f64,
@@ -28,6 +31,7 @@ pub struct Amplifier {
 
 /// A stage of a wired analog signal path.
 #[derive(Clone, Copy, Debug)]
+#[doc = include_str!("../python_links/electronics/Stage.md")]
 pub enum Stage {
     Cable(Cable),
     Attenuator(Attenuator),
@@ -60,6 +64,7 @@ impl Stage {
         })
     }
 
+    #[doc = include_str!("../python_links/electronics/Stage/delay_ns.md")]
     pub const fn delay_ns(self) -> f64 {
         match self {
             Self::Cable(stage) => stage.delay_ns,
@@ -69,6 +74,7 @@ impl Stage {
         }
     }
 
+    #[doc = include_str!("../python_links/electronics/Stage/gain_db.md")]
     pub const fn gain_db(self) -> f64 {
         match self {
             Self::Cable(stage) => -stage.loss_db,
@@ -78,6 +84,7 @@ impl Stage {
         }
     }
 
+    #[doc = include_str!("../python_links/electronics/Stage/band_hz.md")]
     pub const fn band_hz(self) -> Option<[f64; 2]> {
         match self {
             Self::Cable(stage) => stage.band_hz,

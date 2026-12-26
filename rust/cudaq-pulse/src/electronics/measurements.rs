@@ -3,7 +3,9 @@
 
 use std::{collections::BTreeMap, rc::Rc};
 
-use super::{Input, Line, MeasurementPoint, Result, finite_nonnegative, ns, numeric, slack};
+use super::{
+    Input, Line, MeasurementPoint, Measurements, Result, finite_nonnegative, ns, numeric, slack,
+};
 
 struct ReadoutPath<'a> {
     probe: &'a Line,
@@ -102,11 +104,8 @@ impl<'a> ReadoutPath<'a> {
     }
 }
 
-pub(super) type Measurements = BTreeMap<MeasurementPoint, f64>;
-
 pub(super) struct Readouts<'a> {
     paths: BTreeMap<i64, ReadoutPath<'a>>,
-    pub(super) measurements: &'a Measurements,
 }
 
 impl<'a> Readouts<'a> {
@@ -154,10 +153,7 @@ impl<'a> Readouts<'a> {
         if paths.len() != returns.len() {
             return Err("each return line needs a probe".into());
         }
-        Ok(Self {
-            paths,
-            measurements,
-        })
+        Ok(Self { paths })
     }
 
     pub(super) fn propagation(&self, line: &Line) -> f64 {
@@ -190,11 +186,13 @@ impl<'a> Readouts<'a> {
             })
             .map(|path| path.feedback(derived))
             .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
-            .expect("a wired input has a returned signal");
+            .map_or((0.0, String::new()), |(trip, why)| {
+                (trip, format!("{why} + "))
+            });
         (
             trip + input.adc.pipeline_ns + input.discriminator.latency_ns,
             format!(
-                "{why} + ADC {} + discriminator {}",
+                "{why}ADC {} + discriminator {}",
                 numeric(input.adc.pipeline_ns),
                 numeric(input.discriminator.latency_ns)
             ),

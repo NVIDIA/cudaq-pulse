@@ -581,7 +581,11 @@ def render_rust_symbols(data: dict[str, Any]) -> str:
             # A function pointer type selects the instantiation, including
             # anonymous impl Trait parameters that cannot take a turbofish.
             annotation = f": fn({', '.join(arguments)}) -> _" if arguments else ""
-            lines.append(f"    let _{annotation} = {path};")
+            binding = f"    let _{annotation} = {path};"
+            if len(binding) > 100:
+                lines.extend((f"    let _{annotation} =", f"        {path};"))
+            else:
+                lines.append(binding)
         lines.append("}")
     return "\n".join(lines) + "\n"
 

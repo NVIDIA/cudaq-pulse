@@ -7,6 +7,7 @@ use super::{Input, Line, MeasurementPoint, Output, Result, Stage, Tones};
 
 /// The ports of one physical element.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[doc = include_str!("../python_links/electronics/QuantumElement.md")]
 pub struct QuantumElement {
     pub index: i64,
 }
@@ -19,10 +20,12 @@ impl QuantumElement {
         Ok(Self { index })
     }
 
+    #[doc = include_str!("../python_links/electronics/QuantumElement/drive.md")]
     pub const fn drive(self) -> Port {
         Port::Drive(self.index)
     }
 
+    #[doc = include_str!("../python_links/electronics/QuantumElement/readout.md")]
     pub const fn readout(self) -> Port {
         Port::Readout(self.index)
     }
@@ -30,11 +33,19 @@ impl QuantumElement {
 
 /// An element's analog port or an oscillator in a shared tone bank.
 #[derive(Clone, Debug)]
+#[doc = include_str!("../python_links/electronics/Port.md")]
 pub enum Port {
     Drive(i64),
     Readout(i64),
     Probe(i64),
     Tone { bank: Rc<Tones>, index: u64 },
+}
+
+/// An element or tone bank that owns a port.
+#[derive(Clone, Debug)]
+pub enum PortPart {
+    Element(QuantumElement),
+    Tones(Rc<Tones>),
 }
 
 impl PartialEq for Port {
@@ -54,7 +65,36 @@ impl PartialEq for Port {
 impl Eq for Port {}
 
 impl Port {
+    #[doc = include_str!("../python_links/electronics/Port/name.md")]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Drive(_) => "drive",
+            Self::Readout(_) => "readout",
+            Self::Probe(_) => "probe",
+            Self::Tone { .. } => "tone",
+        }
+    }
+
+    #[doc = include_str!("../python_links/electronics/Port/index.md")]
+    pub const fn index(&self) -> Option<u64> {
+        match self {
+            Self::Tone { index, .. } => Some(*index),
+            _ => None,
+        }
+    }
+
+    #[doc = include_str!("../python_links/electronics/Port/part.md")]
+    pub fn part(&self) -> PortPart {
+        match self {
+            Self::Drive(index) | Self::Readout(index) | Self::Probe(index) => {
+                PortPart::Element(QuantumElement { index: *index })
+            }
+            Self::Tone { bank, .. } => PortPart::Tones(bank.clone()),
+        }
+    }
+
     /// The outward half of a readout path, for measuring its propagation delay.
+    #[doc = include_str!("../python_links/electronics/Port/probe.md")]
     pub fn probe(&self) -> Result<Self> {
         match self {
             Self::Readout(element) => Ok(Self::Probe(*element)),
@@ -118,6 +158,24 @@ impl From<Port> for LineEnd {
 }
 
 impl Line {
+    #[doc = include_str!("../python_links/electronics/Line/source.md")]
+    pub fn source(&self) -> LineEnd {
+        match self {
+            Self::Drive { output, .. } | Self::Probe { output, .. } => output.clone().into(),
+            Self::Return { element, .. } => Port::Readout(*element).into(),
+        }
+    }
+
+    #[doc = include_str!("../python_links/electronics/Line/target.md")]
+    pub fn target(&self) -> LineEnd {
+        match self {
+            Self::Drive { element, .. } => Port::Drive(*element).into(),
+            Self::Probe { element, .. } => Port::Readout(*element).into(),
+            Self::Return { input, .. } => input.clone().into(),
+        }
+    }
+
+    #[doc = include_str!("../python_links/electronics/Line/hardware.md")]
     pub fn hardware(&self) -> LineEnd {
         match self {
             Self::Drive { output, .. } | Self::Probe { output, .. } => output.clone().into(),
