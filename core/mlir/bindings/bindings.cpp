@@ -2767,6 +2767,11 @@ runAgainAsked(mlir::PassManager &pm, mlir::Operation *op) {
   llvm::StringRef passes(pipeline);
   bool schedules = passes.contains("pulse-schedule-") ||
                    passes.contains("PulseScheduleModulePass");
+  // The schedule passes place only a call that states no start yet.
+  if (schedules)
+    op->walk([](pulse::CallOp call) {
+      pulse::setTiming(call, std::nullopt, std::nullopt, {});
+    });
   mlir::LogicalResult again = schedules ? pm.run(op) : mlir::success();
   op->removeAttr("pulse.first_rounds_wanted");
   op->walk([](mlir::scf::ForOp loop) { loop->removeAttr("pulse.rounds_off"); });
