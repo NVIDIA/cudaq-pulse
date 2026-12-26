@@ -81,6 +81,7 @@ library_benchmark_group!(name = compilation; benchmarks = compile);
 #[bench::load_bytecode(args = (LoadCase::Bytecode,))]
 #[bench::load_calls_asap(args = (LoadCase::CallsAsap,))]
 #[bench::load_calls_rcp(args = (LoadCase::CallsRcp,))]
+#[bench::load_calls_delayed(args = (LoadCase::CallsDelayed,))]
 #[bench::load_kept_loop(args = (LoadCase::KeptLoop,))]
 fn load(prepared: PreparedLoad) -> PreparedLoad {
     prepared.run();

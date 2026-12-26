@@ -73,7 +73,7 @@ fn compile(bencher: Bencher, case: CompilationCase) {
 }
 
 #[divan::bench(
-    args = [LoadCase::Bytecode, LoadCase::CallsAsap, LoadCase::CallsRcp, LoadCase::KeptLoop],
+    args = [LoadCase::Bytecode, LoadCase::CallsAsap, LoadCase::CallsRcp, LoadCase::CallsDelayed, LoadCase::KeptLoop],
     sample_size = 1
 )]
 fn load(bencher: Bencher, case: LoadCase) {

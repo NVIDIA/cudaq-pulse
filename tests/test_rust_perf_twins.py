@@ -190,19 +190,28 @@ def test_the_rust_text_loads_match_the_python_performance_gate():
         inputs = getclosurevars(operation).nonlocals
         program = operation(0)
         kept = case.name == "load_kept_loop"
-        filename = "load_kept_loop.mlir" if kept else "load_calls.mlir"
+        delay = case.name == "load_calls_delayed"
+        filename = f"{case.name}.mlir" if kept or delay else "load_calls.mlir"
         source = (FIXTURES / filename).read_text().partition("\n\n")[2].rstrip()
         assert case.reps == row["repetitions"]
         assert inputs["text"] == source
         assert len(source.encode()) == row["input_bytes"]
         assert case.sizes is not None
         assert case.sizes(program) == {"op_count": row["op_count"]}
-        target = export(program.quantum_system, inputs.get("control_system"))
+        control = inputs.get("machine") if delay else inputs.get("control_system")
+        target = export(program.quantum_system, control)
         target_fixture = "target.json" if kept else f"{case.name}_target.json"
         assert (FIXTURES / target_fixture).read_bytes() == canonical_bytes(target)
-        output = program.export_to_controller(version=2)
-        assert output.pop("parameters") == row["python_parameters"]
-        assert sha256(canonical(output)).hexdigest() == row["export_sha256"]
+        if delay:
+            events = [
+                (event.kind, event.line, event.qudit, event.start_cycles, event.duration_cycles)
+                for event in program.schedule
+            ]
+            assert sha256(canonical(events)).hexdigest() == row["schedule_sha256"]
+        else:
+            output = program.export_to_controller(version=2)
+            assert output.pop("parameters") == row["python_parameters"]
+            assert sha256(canonical(output)).hexdigest() == row["export_sha256"]
 
 
 def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
