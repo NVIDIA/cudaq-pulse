@@ -807,6 +807,20 @@ def _named(body, **scope):
         ("x = (1, 2)[d]", "cannot trace tuple[drive line]: a drive line is not an index", None),
         ("a = [0, 1]\n    a[s0] = 2", "cannot trace list[measurement]: ", "python_error"),
         ("a = [0, 1]\n    del a[s0]", "cannot trace list[measurement]: ", "python_error"),
+        # A pulse value indexed itself: read, assigned or deleted.
+        ("x = d[0]", "cannot trace (drive line)[0]: a drive line is not indexed", "python_error"),
+        ("d[0] = 1", "cannot trace (drive line)[0]: a drive line is not indexed", "python_error"),
+        ("del d[0]", "cannot trace (drive line)[0]: a drive line is not indexed", "python_error"),
+        (
+            "x = square(8, 0.1)[0]",
+            "cannot trace (waveform)[0]: a waveform is not indexed; read its samples with "
+            "pulse.controller.sample_waveform after compiling",
+            "python_error",
+        ),
+        ("x = square(8, 0.1)[:4]", "cannot trace (waveform)[:4]: a waveform is not", None),
+        ("x = d[s0]", "cannot trace (drive line)[measurement]: a drive line is not indexed", None),
+        ("x = s0[0]", "cannot trace (measurement)[0]: a measurement result is not indexed", None),
+        ("x = (not s0)[0]", "cannot trace (not measurement)[0]: `not` of a measurement", None),
         # Arguments of pulse operations.
         (
             "wait(d, s0)",
@@ -1023,6 +1037,7 @@ def test_an_error_that_is_not_the_pulse_values_keeps_pythons_message(body, writt
         ("x = int('a')", "failed to evaluate int(['a'])", lambda: int("a")),
         ("x = [1, 2][5]", "subscript failed: list[5]", lambda: [1, 2][5]),
         ("x = {0: 1}['k']", "subscript failed: dict['k']", lambda: {0: 1}["k"]),
+        ("x = [None][0][0]", "subscript failed: NoneType[0]", lambda: [None][0][0]),
         (
             "a = [1]\n    a[3] = 0",
             "assignment failed: list[3] = ...",
