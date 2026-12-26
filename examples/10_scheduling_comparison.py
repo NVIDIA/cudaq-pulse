@@ -65,11 +65,11 @@ def main():
     assert totals["alap"][0] == 200
     assert totals["rcp"][0] > totals["asap"][0]
 
-    # In RCP, no instant has more than max_concurrent_drives (2) drives active.
+    # In RCP, no instant has more than the 2 concurrent drives of its lanes.
     rcp_drives = [ev for ev in schedules["rcp"] if ev.kind == "drive"]
     for instant in {ev.start for ev in rcp_drives}:
         active = sum(1 for ev in rcp_drives if ev.start <= instant < ev.end)
-        assert active <= lanes.max_concurrent_drives
+        assert active <= 2
 
     # In ALAP, the four drives before the sync all end at the same cycle.
     alap_by_line: dict = {}
