@@ -641,6 +641,20 @@ impl CompiledKernel {
         self.specialization_cache().calls.clear();
     }
 
+    /// Write a calibration definition that uses the kernel's runtime qudits.
+    ///
+    /// Give every integer argument a positive default duration in cycles.
+    /// The returned measurements are selected by zero-based readout number.
+    pub fn calibration_definition(
+        &self,
+        name: &str,
+        returned_readouts: &[i64],
+        length_defaults: &[(&str, i64)],
+    ) -> Result<String, Error> {
+        self.source
+            .definition_from_kernel(name, returned_readouts, length_defaults, &self.schedule)
+    }
+
     fn specialization_cache(&self) -> MutexGuard<'_, SpecializationCache> {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner)
     }

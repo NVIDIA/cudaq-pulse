@@ -131,6 +131,27 @@ CQP_API cqp_status cqp_module_place_qudits(cqp_module module,
 CQP_API cqp_status cqp_module_specialize_placed(
     cqp_module module, cqp_span_f64 floats, cqp_span_i64 integers,
     const cqp_qudit_placement *placement, cqp_module *out);
+typedef struct {
+  const char *name;
+  int64_t cycles;
+} cqp_calibration_length;
+
+typedef struct {
+  size_t size;
+  const char *name;
+  /* The zero-based readout numbers returned by the definition. */
+  cqp_span_i64 returned_readouts;
+  const cqp_calibration_length *length_defaults;
+  size_t length_default_count;
+  const cqp_schedule_options *schedule;
+} cqp_kernel_definition_options;
+
+/* Make validated calibration MLIR from a generic kernel module. The source
+ * stays borrowed for the call. Free the returned text with cqp_buffer_free. */
+CQP_API cqp_status cqp_definition_from_kernel(
+    cqp_module module, const cqp_kernel_definition_options *options,
+    cqp_buffer *out);
+
 CQP_API void cqp_module_free(cqp_module module);
 CQP_API void cqp_buffer_free(cqp_buffer buffer);
 

@@ -268,6 +268,7 @@ impl SystemModel {
     }
 }
 
+#[derive(Clone)]
 enum CompileData {
     Inline(Spectrum),
     Registered {
@@ -279,6 +280,7 @@ enum CompileData {
 /// A validated quantum-system input and its compiler-facing definitions.
 /// Physical descriptions are available for inline systems.
 #[doc = include_str!("python_links/system/QuantumSystem.md")]
+#[derive(Clone)]
 pub struct QuantumSystem {
     name: String,
     attribution: String,

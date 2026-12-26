@@ -13,6 +13,7 @@
     cqp_context_release;
     cqp_control_system_attributes;
     cqp_control_system_attributes_with_capabilities;
+    cqp_definition_from_kernel;
     cqp_dispatch_key;
     cqp_error_code_name;
     cqp_export_controller_v1;

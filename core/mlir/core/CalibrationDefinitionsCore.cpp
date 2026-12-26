@@ -347,6 +347,10 @@ void timeLengths(mlir::func::FuncOp definition, mlir::func::FuncOp timed,
     if (index < 0 || index >= static_cast<int64_t>(body.getNumArguments()))
       throw std::invalid_argument("no argument " + std::to_string(index));
     mlir::BlockArgument length = body.getArgument(index);
+    if (length.getType().isInteger(64))
+      continue;
+    if (!length.getType().isF64())
+      throw std::invalid_argument("a calibration length must be i64 or f64");
     length.setType(builder.getI64Type());
     auto number = mlir::arith::SIToFPOp::create(builder, length.getLoc(),
                                                 builder.getF64Type(), length);

@@ -40,6 +40,9 @@ The rebind cases reuse the placed schedule for an amplitude change or a
 definition of the same timing, and reschedule a replacement of a new length.
 The host submission case runs a typed six-argument callback and takes its
 ready result.
+The definition replacement case builds three Rust kernels and installs their
+calibrations on a registered system. Its parity check loads the definitions
+and compares controller output against the Python-authored versions.
 
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix.
