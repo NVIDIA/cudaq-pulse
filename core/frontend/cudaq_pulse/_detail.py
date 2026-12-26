@@ -113,21 +113,26 @@ class Leave:
     first round runs it: its starts, and the frequency and phase of each
     tone, are those of that path. Left in round ``k`` instead, each start
     after the loop is ``k * round_cycles`` later; run to the end of its
-    budget without being left, ``ran_out_cycles`` later (the highest of
-    ``TimingBreak.bounds_cycles`` less the lowest). Where a pulse after the
+    budget without being left, ``ran_out_cycles`` later (at most the
+    highest of ``TimingBreak.bounds_cycles`` less the lowest, which is the
+    longest run: leaving in the last round, the controller's
+    ``loop_exit_cycles`` after the leave, may end later than running out).
+    Where a pulse after the
     loop plays at another frequency or phase on another way out, the pulse
     says so (``Pulse.tone_leaves``). Every ``Leave`` of the loop holds the
     same ``round_cycles`` and ``ran_out_cycles``.
 
-    What follows such a loop, on any line, starts no earlier than the point
-    where the program knows whether the loop was left, as if the loop ended
-    in a sync of every line: a line the loop does not hold waits for it
-    too, with or without a ``sync`` in the kernel, so that no start after
-    the loop depends on a way out not yet known. On several controllers,
-    those are the lines of the controllers that play the loop's lines; the
-    others are not told the outcome and keep their times. Under ``schedule="alap"``,
-    what comes before the loop on a line it does not hold ends by its first
-    leave point."""
+    Such a loop holds every line of the controllers that play its lines,
+    those it does not use too: they meet at each leave point (``lines``
+    lists them), so a line busy past the first round's leave point holds
+    the leave there, and what follows the loop on any of them starts no
+    earlier than the leave, with or without a ``sync`` in the kernel. No
+    start after the loop depends on a way out not yet known. Another
+    controller is not told the outcome: its lines keep their times, and
+    ``detail(controller=c)`` lists only the leave points of loops that
+    hold that controller's lines. Under ``schedule="alap"``, what comes
+    before the loop on a line it does not use ends by its first leave
+    point."""
 
     index: int
     start_cycles: int
@@ -354,12 +359,17 @@ def _left_in_first_round(
         rounds = out[places[1]].start_cycles - first.start_cycles if len(places) > 1 else 0
         point = next(breaks, None)
         bounds = None if point is None else point.bounds_cycles
-        ran_out = 0 if bounds is None or bounds[1] is None else bounds[1] - bounds[0]
+        # Where the loop runs out: the walk's record of its last round (the
+        # break's bounds are the longest run, which may be leaving it in its
+        # last round, the controller's exit cycles after the leave).
+        ran_out = found.get(out[places[-1]].index, {}).get("ran_out_cycles")
+        if ran_out is None:
+            ran_out = 0 if bounds is None or bounds[1] is None else bounds[1] - bounds[0]
         for place in places:
             leave = out[place]
             assert isinstance(leave, Leave)
             out[place] = replace(leave, round_cycles=rounds, ran_out_cycles=ran_out)
-        ways.loop(number, first.index, [out[place].index for place in places])
+        ways.loop(number, first.index, [out[place].index for place in places], first.lines)
     for at, event in enumerate(out):
         if isinstance(event, Pulse) and event.index in found:
             out[at] = ways.pulse(event, found[event.index]["follows"])
@@ -429,13 +439,16 @@ class _Ways:
         # records' tones for each way out (the last: run out), by tone.
         self.first: dict[int, int] = {}
         self.states: dict[int, list[dict[int, tuple[Any, ...]]]] = {}
-        # Per (loop number, tone): its loops and its value on each way out.
-        self.known: dict[tuple[int, int], tuple[tuple[int, ...], _Values] | None] = {}
+        # Per loop number: the lines it holds (those its way out moves).
+        self.lines: dict[int, tuple[int, ...]] = {}
+        # Per (loop number, tone, line): its loops and its value on each way out.
+        self.known: dict[tuple[int, int, int], tuple[tuple[int, ...], _Values] | None] = {}
         # Per (loop number, tone, state): a pulse's tone on each way out, so
         # that pulses alike after the loops pass through a table once.
         self.passed: dict[tuple[Any, ...], tuple[tuple[int, ...], _Values]] = {}
 
-    def loop(self, number: int, first: int, leaves: list[int]) -> None:
+    def loop(self, number: int, first: int, leaves: list[int], lines: tuple[int, ...]) -> None:
+        self.lines[number] = lines
         records = [self.found[index] for index in leaves]
         listed: list[Any] = [record.get("tones") for record in records]
         listed.append(records[-1].get("ran_out_tones"))
@@ -450,15 +463,19 @@ class _Ways:
         listed = [n for n in self.states if n <= number]
         return max(listed) if listed else None
 
-    def tone(self, number: int, tone: int) -> tuple[tuple[int, ...], _Values] | None:
-        """The loops up to *number* whose way out changes *tone* where loop
-        *number* is left, and its (frequency, phase) there on each way out
-        of them; None where the walk lists it on only some."""
-        key = (number, tone)
+    def tone(self, number: int, tone: int, line: int) -> tuple[tuple[int, ...], _Values] | None:
+        """The loops up to *number* whose way out changes *tone*, played on
+        *line*, where loop *number* is left, and its (frequency, phase)
+        there on each way out of them; None where the walk lists it on only
+        some. A loop that does not hold *line* (another controller's) moves
+        nothing on it: it leaves the tone alike on every way out."""
+        key = (number, tone, line)
         if key in self.known:
             return self.known[key]
         nothing: tuple[tuple[int, ...], _Values] = ((), {(): (None, None)})
         states = self.states[number]
+        if line not in self.lines.get(number, (line,)) and tone in states[0]:
+            states = [states[0]] * len(states)
         present = [tone in state for state in states]
         result: tuple[tuple[int, ...], _Values] | None
         if not any(present):
@@ -467,7 +484,7 @@ class _Ways:
             result = None
         else:
             earlier = self.before(number - 1)
-            before = nothing if earlier is None else self.tone(earlier, tone)
+            before = nothing if earlier is None else self.tone(earlier, tone, line)
             if before is None:
                 result = None
             else:
@@ -480,11 +497,11 @@ class _Ways:
         latest = self.before(number)
         if latest is None:
             return event
-        found = self.tone(latest, tone)
+        found = self.tone(latest, tone, event.line)
         if found is None:
             return replace(event, frequency_hz=None, phase_rad=None)
         state = (event.frequency_hz, event.phase_rad, how, cycles)
-        key = (latest, tone, *state)
+        key = (latest, tone, event.line, *state)
         passed = self.passed.get(key)
         if passed is None:
             passed = self.passed[key] = self._through(found, state)

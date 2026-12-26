@@ -35,10 +35,11 @@
   `loop_exit="run_out"` still needs it. Under `schedule="alap"` (the
   default), what follows the last such loop is placed as late as the
   rounds written out place it, for every way out, and loops left this way
-  back to back are placed alap too. What follows such a loop, on any line,
-  starts no earlier than where the program knows whether it was left, as
-  if the loop ended in a sync of every line, and under alap what comes
-  before it on a line it does not hold ends by its first leave point.
+  back to back are placed alap too. Such a loop holds every line of the
+  controllers that play its lines, so what follows it on any of them
+  starts no earlier than where the program knows whether it was left, and
+  under alap what comes before it on a line it does not use ends by its
+  first leave point.
   `schedule="rcp"` and
   `schedule="alap_rcp"`, and a loop left this way inside another loop that
   stays a loop, are refused at the `break` with a `CompilationError`

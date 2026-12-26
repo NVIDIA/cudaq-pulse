@@ -169,6 +169,10 @@ struct ControllerRecord {
   /// (ControllerWalk::afterLeft). A pulse after such a loop: its tone, with
   /// the frequency and phase left out.
   std::vector<ToneFollows> tones, ranOut;
+  /// On the last round's leave record: how much later than where the loop
+  /// is left in its first round what follows it starts where it runs its
+  /// rounds out (pulse.run_out_shift), or -1.
+  int64_t ranOutShift = -1;
   /// A leave record's: the number of its loop among the loops the walk has
   /// left at run time (ControllerWalk::leftLoops), whose latest before it
   /// its tones follow. A pulse's: the number of the loop its tone follows.
@@ -2205,8 +2209,18 @@ struct ControllerWalk : ControllerExpressions {
     if (auto by =
             leaveIf->getAttrOfType<mlir::IntegerAttr>("pulse.run_out_shift"))
       shift = by.getInt();
-    if (latestLeave < result.size())
-      result[latestLeave].ranOut = tonesAt(*leftFirstAt + shift);
+    // What follows starts where the loop gives its values on, left in its
+    // first round (the leave point and the controller's exit cycles); run
+    // out, the shift later.
+    int64_t from = *leftFirstAt;
+    if (auto ready = leaveIf->getAttrOfType<mlir::DenseI64ArrayAttr>(
+            "pulse.leave_ready"))
+      for (int64_t there : ready.asArrayRef())
+        from = std::max(from, there);
+    if (latestLeave < result.size()) {
+      result[latestLeave].ranOut = tonesAt(from + shift);
+      result[latestLeave].ranOutShift = shift;
+    }
     llvm::SmallVector<mlir::Operation *, 8> roots;
     for (auto &entry : frames)
       roots.push_back(entry.first);
@@ -5527,6 +5541,8 @@ private:
         put(event, nb::str("runs_out").ptr(), nb::bool_(true));
       else
         put(event, nb::str("left").ptr(), integer(r.leftLoop));
+      if (r.ranOutShift >= 0)
+        put(event, nb::str("ran_out_cycles").ptr(), integer(r.ranOutShift));
       // Every tone where the loop is left, and where it runs out.
       for (auto [name, all] : {std::pair{"tones", &r.tones},
                                std::pair{"ran_out_tones", &r.ranOut}}) {
