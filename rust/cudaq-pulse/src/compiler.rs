@@ -19,6 +19,7 @@ mod load;
 
 pub use idle::{
     IdleAlign, IdleFill, IdleOutcome, IdleReplacement, IdleReplacementError, IdleWindow,
+    IdleWindowStatus,
 };
 pub use load::load;
 
@@ -390,7 +391,7 @@ impl Scheduled {
         crate::exposure::Exposure::from_sites(&self.module.site_tree()?, self.clock_ghz, coherence)
     }
 
-    /// Read candidate idle intervals of a fixed, flat schedule, including its edges.
+    /// Read pulse-free stretches of a fixed, flat schedule, including its edges.
     pub fn flat_idle_intervals(
         &self,
         min_cycles: i64,

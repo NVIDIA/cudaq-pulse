@@ -39,6 +39,34 @@ def late(qudit, window):
     drive(get_drive_line(qudit), square(80, 0.3))
 
 
+@pulse.kernel
+def idle_at_syncs(data, other, leading: int, trailing: int):
+    a, b = get_drive_line(data), get_drive_line(other)
+    if not leading:
+        drive(a, square(40, 0.1))
+        drive(b, square(40, 0.1))
+        sync(a, b)
+    drive(b, square(80, 0.1))
+    sync(a, b)
+    drive(b, square(80, 0.1))
+    sync(a, b)
+    if not trailing:
+        drive(a, square(40, 0.1))
+
+
+@pulse.kernel
+def wait_only(qudit, window):
+    wait(get_drive_line(qudit), window)
+
+
+def drive_times(program):
+    return sorted(
+        (event.qudit, event.start_cycles, event.duration_cycles)
+        for event in program.schedule
+        if event.kind == "drive"
+    )
+
+
 def rule_batches(system):
     first, second, spectator = (system.qudits[index] for index in range(3))
     compiled = pulse.compile(between_drives, quantum_system=system)
@@ -55,15 +83,51 @@ def rule_batches(system):
                     [window.qudit, window.start, window.end, window.filled]
                     for window in program.idle_windows
                 ],
-                "pulses": sorted(
-                    (event.qudit, event.start_cycles, event.duration_cycles)
-                    for event in program.schedule
-                    if event.kind == "drive"
-                ),
+                "pulses": drive_times(program),
                 "duration_cycles": round(float(program.duration) * system.clock_ghz),
             }
         )
     return batches
+
+
+def sync_cases(system):
+    first, second = system.qudits[0], system.qudits[1]
+    compiled = pulse.compile(idle_at_syncs, quantum_system=system)
+    fills = {"drive": early, "none": None, "wait": wait_only}
+    cases = []
+    for edge, fill, threshold, enabled in (
+        ("interior", "drive", 80, False),
+        ("interior", "drive", 81, False),
+        ("interior", "none", 80, False),
+        ("interior", "wait", 80, False),
+        ("leading", "drive", 80, False),
+        ("leading", "drive", 80, True),
+        ("trailing", "drive", 80, False),
+        ("trailing", "drive", 80, True),
+    ):
+        leading, trailing = edge == "leading", edge == "trailing"
+        program = compiled.replace_idle(
+            pulse.IdleReplacement(
+                fills[fill],
+                threshold=threshold,
+                qudits=[first],
+                leading=enabled and leading,
+                trailing=enabled and trailing,
+            )
+        ).lower(first, second, int(leading), int(trailing))
+        cases.append(
+            {
+                "edge": edge,
+                "fill": fill,
+                "threshold": threshold,
+                "enabled": enabled,
+                "windows": [
+                    [window.start, window.end, window.result] for window in program.idle_windows
+                ],
+                "pulses": drive_times(program),
+            }
+        )
+    return cases
 
 
 def fixture():
@@ -138,6 +202,7 @@ def fixture():
         "chi_hz": system.readout_crosstalk[0].chi_hz,
         "counts": counts,
         "rule_batches": rule_batches(system),
+        "sync_cases": sync_cases(system),
     }
 
 

@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    ops::Bound::Excluded,
+    sync::Arc,
+};
 
 use super::{CompileError, CompileOptions, Schedule, Scheduled, check_schedule, compile};
 use crate::{
@@ -39,10 +44,27 @@ pub struct IdleReplacement<'a> {
     pub fill: Option<&'a IdleFill<'a>>,
 }
 
+/// What a replacement rule did with a candidate window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum IdleWindowStatus {
+    /// The rule placed its fill.
+    Filled,
+    /// The rule only lists windows.
+    NoFill,
+    /// The rule excludes idle time before the carrier's first operation.
+    Leading,
+    /// The rule excludes idle time after the carrier's last operation.
+    Trailing,
+    /// The callback produced no drives.
+    EmptyFill,
+}
+
 /// One idle interval reported by a replacement rule.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IdleWindow {
     pub interval: IdleInterval,
+    pub status: IdleWindowStatus,
     /// Absolute cycle at which the recorded fill starts, when it placed drives.
     pub fill_start_cycles: Option<i64>,
 }
@@ -106,7 +128,7 @@ struct RecordedFill {
 
 impl Scheduled {
     /// Place independently recorded drive fills while preserving authored event times.
-    /// The original schedule remains available for further edits or simulation.
+    /// Drive-line synchronization points divide its idle time into separate windows.
     pub fn replace_idle(
         &self,
         target: &Target,
@@ -146,26 +168,49 @@ impl Scheduled {
         }
         let duration = self.duration_cycles()?;
         let authored = self.module.site_tree()?;
+        let intervals = flat_idle_intervals(&authored, min_cycles, qudits)?;
+        let syncs = drive_syncs(&authored)?;
         let mut windows = Vec::new();
         let mut recorded = Vec::new();
-        for interval in flat_idle_intervals(&authored, min_cycles, qudits)? {
-            let rule = by_qudit.get(&interval.qudit).copied().unwrap_or(first);
-            if interval.end_cycles - interval.start_cycles < rule.threshold_cycles {
-                continue;
-            }
-            let mut fill_start_cycles = None;
-            let edge_allowed = (rule.leading || interval.start_cycles > 0)
-                && (rule.trailing || interval.end_cycles < duration);
-            if let (true, Some(fill)) = (edge_allowed, rule.fill) {
-                if let Some(placement) = record(target, interval, rule.align, fill)? {
-                    fill_start_cycles = Some(placement.start_cycles);
-                    recorded.push(placement);
+        for span in intervals {
+            let rule = by_qudit.get(&span.qudit).copied().unwrap_or(first);
+            let leading = span.start_cycles == 0;
+            let trailing = span.end_cycles == duration;
+            let split_points = syncs
+                .get(&span.qudit)
+                .into_iter()
+                .flat_map(|cycles| {
+                    cycles.range((Excluded(span.start_cycles), Excluded(span.end_cycles)))
+                })
+                .copied()
+                .chain(std::iter::once(span.end_cycles));
+            let mut start = span.start_cycles;
+            for end in split_points {
+                let interval = IdleInterval {
+                    qudit: span.qudit,
+                    start_cycles: start,
+                    end_cycles: end,
+                };
+                start = end;
+                if end - interval.start_cycles < rule.threshold_cycles {
+                    continue;
                 }
+                let (status, placement) = match rule.fill {
+                    _ if leading && !rule.leading => (IdleWindowStatus::Leading, None),
+                    _ if trailing && !rule.trailing => (IdleWindowStatus::Trailing, None),
+                    None => (IdleWindowStatus::NoFill, None),
+                    Some(fill) => match record(target, interval, rule.align, fill)? {
+                        Some(placement) => (IdleWindowStatus::Filled, Some(placement)),
+                        None => (IdleWindowStatus::EmptyFill, None),
+                    },
+                };
+                windows.push(IdleWindow {
+                    interval,
+                    status,
+                    fill_start_cycles: placement.as_ref().map(|fill| fill.start_cycles),
+                });
+                recorded.extend(placement);
             }
-            windows.push(IdleWindow {
-                interval,
-                fill_start_cycles,
-            });
         }
         if recorded.is_empty() {
             return Ok(IdleOutcome {
@@ -203,6 +248,36 @@ impl Scheduled {
         }
         Ok(IdleOutcome { schedule, windows })
     }
+}
+
+fn drive_syncs(tree: &SiteTree) -> IdleResult<BTreeMap<i64, BTreeSet<i64>>> {
+    let mut by_carrier = BTreeMap::<_, BTreeSet<_>>::new();
+    let mut ends = vec![0; tree.lines.len()];
+    for site in &tree.sites {
+        if let SiteKind::Sync(lines) = &site.kind {
+            let cycles = lines
+                .iter()
+                .flatten()
+                .map(|&line| ends[line])
+                .max()
+                .unwrap_or(0);
+            for &line in lines.iter().flatten() {
+                ends[line] = cycles;
+                let spec = tree.lines[line];
+                if let (SiteLineRole::Drive, Some(qudit)) = (spec.role, spec.carrier) {
+                    by_carrier.entry(qudit).or_default().insert(cycles);
+                }
+            }
+        } else if let (Some(line), Some(start)) = (site.line, site.start_cycles) {
+            ends[line] = start.checked_add(site.duration_cycles.unwrap_or(0)).ok_or(
+                Error::InvalidNativeOutput {
+                    operation: "read idle synchronization times",
+                    reason: "a line operation ends outside the program cycle range",
+                },
+            )?;
+        }
+    }
+    Ok(by_carrier)
 }
 
 fn disjoint_rules<'rules, 'fill>(
