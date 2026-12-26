@@ -4,7 +4,8 @@
 //! Rust workloads that share inputs and result sizes with the Python performance gate.
 
 use cudaq_pulse::{
-    Argument, CompileOptions, CompiledKernel, Kernel, Param, Scheduled, Target, compile,
+    Argument, BuildResult, CompileOptions, CompiledKernel, Param, Scheduled, Target, compile,
+    kernel,
 };
 use std::hint::black_box;
 
@@ -65,6 +66,20 @@ impl Case {
     }
 }
 
+#[kernel]
+fn _wait_sweep(tau: Param<f64>) -> BuildResult<()> {
+    let qudit = runtime_qudit(0)?;
+    let mut drive_line = drive_line(&qudit)?;
+    let mut readout_line = readout_line(&qudit)?;
+    let leading = square(40, 0.1)?;
+    drive(&mut drive_line, leading)?;
+    variable_wait(&mut drive_line, tau.expr(), 0, None)?;
+    sync(&mut drive_line, &mut readout_line)?;
+    let sample = square(100, 0.05)?;
+    readout(&mut readout_line, sample)?;
+    Ok(())
+}
+
 /// Prepare the same one-qudit wait sweep and cache state for both harnesses.
 pub struct Prepared {
     case: Case,
@@ -90,19 +105,7 @@ impl Prepared {
     fn compile_wait_sweep(options: &CompileOptions<'_>) -> CompiledKernel {
         let target = Target::from_json(TARGET).expect("load the Python gate's target");
         let tau = Param::<f64>::new(0, "tau");
-        let kernel = Kernel::new("_wait_sweep", &target, |builder| {
-            let qudit = builder.runtime_qudit(0)?;
-            let mut drive = builder.drive_line(&qudit)?;
-            let mut readout = builder.readout_line(&qudit)?;
-            let leading = builder.square(40, 0.1)?;
-            builder.drive(&mut drive, leading)?;
-            builder.variable_wait(&mut drive, tau.expr(), 0, None)?;
-            builder.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
-            let sample = builder.square(100, 0.05)?;
-            builder.readout(&mut readout, sample)?;
-            Ok(())
-        })
-        .expect("build the wait sweep");
+        let kernel = _wait_sweep(&target, tau).expect("build the wait sweep");
         compile(&kernel, options).expect("compile the wait sweep")
     }
 
