@@ -316,6 +316,53 @@ def test_a_line_passed_to_one_sync_twice_is_an_error_at_the_call(body, places, l
     assert raised.value.location.line == line
 
 
+# Kept as one body, each of these failed with another error than the sync's:
+# the loop carried one of the two values the sync gave the line.
+_REPEATED_IN_A_LOOP = {
+    # RuntimeError: packed: SSA value not found (#1345)
+    "through a list and a dict": """\
+    nn = [[d0, d0], [d1, d0]]
+    dd = {"a": d0, "b": d1}
+    for _ in range(2):
+        dd = {"a": nn[1][1], "b": dd["a"]}
+        sync(d0, nn[0][1])
+""",
+    # drive(): argument 3 must be a tone, got NoneType None (#1347)
+    "through nested lists, driven after the loop": """\
+    nn = [[d0, d0], [d0, d0]]
+    for _ in range(2):
+        sync(nn[1][-2], nn[1][0])
+        nn = [[nn[1][0], d0], [nn[0][1], nn[0][-2]]]
+        dd = {"a": nn[1][1], "b": d0}
+    drive(dd["a"], square(16, 0.45))
+""",
+    "among three lines": """\
+    nn = [[d0, d1], [d0, d1]]
+    for _ in range(3):
+        sync(nn[0][0], nn[0][1], nn[1][0])
+        nn = [[nn[1][0], d1], [nn[0][0], d1]]
+    drive(nn[0][0], square(16, 0.45))
+""",
+}
+
+
+@pytest.mark.parametrize("threshold", [0, None, 10**6])
+@pytest.mark.parametrize("case", list(_REPEATED_IN_A_LOOP))
+def test_a_line_passed_to_one_sync_twice_in_a_loop_is_the_same_error_kept(case, threshold):
+    source = (
+        "def k(q0, q1):\n    d0, d1 = get_drive_line(q0), get_drive_line(q1)\n"
+        + _REPEATED_IN_A_LOOP[case]
+    )
+    namespace: dict = {}
+    exec(source, dict(vars(pulse.ops)), namespace)
+    with pytest.raises(CompilationError) as raised:
+        pulse.compile(pulse.kernel(namespace["k"]), unroll_threshold=threshold).lower(Q[0], Q[1])
+    places = "1 and 3" if case == "among three lines" else "1 and 2"
+    assert str(raised.value).startswith(f"sync(): lines {places} are the same line")
+    line = next(n for n, text in enumerate(source.splitlines(), 1) if "sync(" in text)
+    assert raised.value.location.line == line
+
+
 def test_lines_passed_once_each_sync_as_before():
     @pulse.kernel
     def k(q0, q1):
