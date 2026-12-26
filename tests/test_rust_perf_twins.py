@@ -274,6 +274,20 @@ def test_the_rust_rebuilt_definition_workload_matches_the_python_gate():
     assert dict(case.setup()(0).mlir_definitions) == expected["definitions"]
 
 
+def test_the_rust_first_idle_replacement_matches_the_python_gate():
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    case = next(case for case in cases.CASES if case.name == "first_idle_replacement")
+    assert case.reps == 1
+    assert case.warmup == 0
+    program = case.setup()(0)
+    assert case.sizes is not None
+    assert case.sizes(program) == {"export_events": 21}
+    expected = (FIXTURES / "first_idle_replacement.json").read_bytes().rstrip()
+    assert canonical(program) == expected
+
+
 def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
     from benchmarks.perf_gate import cases
 

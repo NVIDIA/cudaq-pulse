@@ -43,6 +43,10 @@ ready result.
 The definition replacement case builds three Rust kernels and installs their
 calibrations on a registered system. Its parity check loads the definitions
 and compares controller output against the Python-authored versions.
+Callgrind measures the first idle replacement once in its own process. The
+measurement includes the two-qudit system, kernel, idle fill, and format /1
+export. Both drives use their calibrated 0–1 transition, with two levels
+declared in Rust to build the complete target tone table.
 
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix.
