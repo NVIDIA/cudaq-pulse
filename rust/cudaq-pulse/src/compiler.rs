@@ -323,6 +323,10 @@ impl Scheduled {
         self.module.events(inline_limit)
     }
 
+    pub(crate) fn minimum_pulse_events(&self) -> Result<EventTable, Error> {
+        crate::controller::minimum_pulse_events(&self.module)
+    }
+
     /// Read scheduled sites with the concrete phase and frequency updates.
     pub fn backend_tree(&self) -> Result<crate::BackendTree, Error> {
         self.module.backend_tree()

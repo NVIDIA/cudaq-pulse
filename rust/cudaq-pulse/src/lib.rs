@@ -257,6 +257,11 @@ pub enum Error {
     Compilation { error: NativeError, code: ErrorCode },
     /// Limit violations reported while checking a scheduled program.
     ControllerLimit { violations: Vec<String> },
+    /// Other controller violations and a bounded report for a large minimum-pulse failure.
+    SummarizedControllerLimit {
+        violations: Vec<String>,
+        minimum_pulses: controller::MinimumPulseReport,
+    },
     /// The schedule cannot be represented in a controller report.
     UnsupportedControllerReport(&'static str),
     /// A string passed to the C API contains an interior NUL byte.
@@ -304,6 +309,19 @@ impl fmt::Display for Error {
         match self {
             Self::Native(error) | Self::Compilation { error, .. } => error.fmt(f),
             Self::ControllerLimit { violations } => f.write_str(&violations.join("\n")),
+            Self::SummarizedControllerLimit {
+                violations,
+                minimum_pulses,
+            } => {
+                for message in violations.iter().chain(&minimum_pulses.diagnostics) {
+                    writeln!(f, "{message}")?;
+                }
+                write!(
+                    f,
+                    "{} minimum-pulse violations",
+                    minimum_pulses.violation_count
+                )
+            }
             Self::UnsupportedControllerReport(reason) => f.write_str(reason),
             Self::InteriorNul { argument, position } => {
                 write!(f, "{argument} contains a NUL byte at offset {position}")
@@ -350,7 +368,9 @@ impl Error {
         match self {
             Self::Native(error) => error.kind(),
             Self::Compilation { .. } => ErrorKind::Compilation,
-            Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
+            Self::ControllerLimit { .. } | Self::SummarizedControllerLimit { .. } => {
+                ErrorKind::ControllerLimit
+            }
             Self::ClassicalExecution(_) | Self::ClassicalNotReady => ErrorKind::Execution,
             Self::CpuOnlySimulationModel(_)
             | Self::UnsupportedReadoutCrosstalk { .. }
@@ -370,7 +390,9 @@ impl Error {
         match self {
             Self::Native(error) => error.error_code(),
             Self::Compilation { code, .. } => Some(*code),
-            Self::ControllerLimit { .. } => Some(ErrorCode::LimitExceeded),
+            Self::ControllerLimit { .. } | Self::SummarizedControllerLimit { .. } => {
+                Some(ErrorCode::LimitExceeded)
+            }
             _ => None,
         }
         .filter(|code| *code != ErrorCode::None)

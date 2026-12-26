@@ -6,7 +6,10 @@ use std::{collections::BTreeMap, mem, ptr, str};
 use cudaq_pulse_sys as sys;
 
 use super::{Buffer, Module, c_string, check_status, string_pointers};
-use crate::{Error, Target};
+use crate::{
+    Error, Target,
+    controller::{MinimumPulseLimit, check_pulse_lengths, minimum_pulse_events},
+};
 
 mod coupling;
 mod drive;
@@ -88,6 +91,8 @@ struct TargetControllerChecks {
     name: String,
     waveform_and_tones: Option<ControllerLimits<'static>>,
     pulse_memory: Option<PulseMemory>,
+    min_pulse_cycles: Option<u64>,
+    clock_ratio: [i64; 2],
     slew: Option<ControllerSlew>,
     frequency_offset: Option<ControllerFrequencyOffset>,
 }
@@ -150,6 +155,9 @@ impl TargetControllerLimits {
                             .is_none_or(|caps| caps.iter().any(|cap| cap == "loop")),
                     })
                 });
+                let min_pulse_cycles = limits["min_pulse_cycles"]
+                    .as_u64()
+                    .filter(|&cycles| cycles != 0);
                 let name = row["name"]
                     .as_str()
                     .map_or_else(|| format!("controllers[{index}]"), str::to_owned);
@@ -157,6 +165,8 @@ impl TargetControllerLimits {
                     name,
                     waveform_and_tones,
                     pulse_memory,
+                    min_pulse_cycles,
+                    clock_ratio: ratio(&row["clock_ratio"]).unwrap_or([1, 1]),
                     slew: has_slew
                         .then(|| {
                             ControllerSlew::for_controller(
@@ -181,6 +191,7 @@ impl TargetControllerLimits {
             && controllers.iter().all(|row| {
                 row.waveform_and_tones.is_none()
                     && row.pulse_memory.is_none()
+                    && row.min_pulse_cycles.is_none()
                     && row.slew.is_none()
                     && row.frequency_offset.is_none()
             })
@@ -278,6 +289,35 @@ impl TargetControllerLimits {
         violations.extend(drive_violations.into_iter().map(|(_, message)| message));
         if let Some(coupling) = &self.coupling_voltage {
             violations.extend(coupling.check(module)?.violations);
+        }
+        if self
+            .controllers
+            .iter()
+            .any(|controller| controller.min_pulse_cycles.is_some())
+        {
+            const DIAGNOSTIC_LIMIT: usize = 64;
+            let events = minimum_pulse_events(module)?;
+            let minimum_pulses =
+                check_pulse_lengths(&events, DIAGNOSTIC_LIMIT, |readout, qudit| {
+                    let index = if single {
+                        0
+                    } else {
+                        *self.owners.get(&(readout, qudit))?
+                    };
+                    let controller = self.controllers.get(index)?;
+                    Some(MinimumPulseLimit {
+                        cycles: controller.min_pulse_cycles?,
+                        clock_ratio: controller.clock_ratio,
+                        controller: (!single).then_some(controller.name.as_str()),
+                    })
+                })?;
+            if minimum_pulses.violation_count > DIAGNOSTIC_LIMIT as u64 {
+                return Err(Error::SummarizedControllerLimit {
+                    violations,
+                    minimum_pulses,
+                });
+            }
+            violations.extend(minimum_pulses.diagnostics);
         }
         if violations.is_empty() {
             Ok(())

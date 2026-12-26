@@ -972,13 +972,12 @@ A violation inside a rolled loop is one in every round, and
 
 .. lang-only:: rust
 
-   Call ``minimum_pulse_report`` with the controller's minimum duration in
-   program cycles and a cap on individual diagnostics. It counts executions
-   using the retained loops in the native schedule.
+   A large minimum-pulse failure retains a summary and a bounded set of
+   individual diagnostics. The count includes all executions of the
+   retained loops in the native schedule.
 
-A program that asks for no summary pays nothing for it: the summary loads
-when first used, and the entries are read only when ``exceeded`` or a
-summary asks for them, so a ``lower()`` that refuses a program makes none.
+Python reads summary entries when ``exceeded`` or ``summary`` asks for them.
+A ``lower()`` that refuses a program makes none.
 
 Schedules inside schedules
 --------------------------

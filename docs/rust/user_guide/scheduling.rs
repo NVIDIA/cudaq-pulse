@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, BlockPolicy, BuildResult, CompileError, CompileOptions, EventKind, Gate, IrLevel,
-    Kernel, KernelBuilder, NS, Param, Schedule, Scheduled, Target, Time, compile,
-    controller::minimum_pulse_report,
+    Argument, BlockPolicy, BuildResult, CompileError, CompileOptions, Error, EventKind, Gate,
+    IrLevel, Kernel, KernelBuilder, NS, Param, Schedule, Scheduled, Target, Time, compile,
     simulation::{CpuProgramOptions, SimOptions, simulate},
+    system::QuantumSystem,
 };
 
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -292,14 +292,36 @@ fn main() -> AnyResult<()> {
 
     // [docs:short_pulse_rounds]
     docs_snippets::region("short_pulse_rounds"); // docs:hide
-    let rounds = Kernel::new("rounds", &target, |kernel| {
-        let qudit = kernel.qudit(0)?;
+    let short = QuantumSystem::from_dict(&serde_json::json!({
+        "format": "cudaq-pulse.system/1",
+        "name": "short",
+        "model": {"kind": "transmon"},
+        "clock_ghz": 2.0,
+        "qudits": [{
+            "index": 0, "frequency_hz": 5.0e9, "anharmonicity_hz": -2.0e8,
+            "t1_us": 0.0, "t2_star_us": 0.0,
+        }],
+        "control_system": {"controllers": [{"min_pulse_cycles": 64}]},
+    }))?
+    .target()?;
+    let rounds = Kernel::new("rounds", &short, |kernel| {
+        let qudit = kernel.runtime_qudit(0)?;
         let mut drive = kernel.drive_line(&qudit)?;
         let pulse = kernel.square(16, 0.1)?;
         kernel.repeat(0, 100_000, 1, |kernel| kernel.drive(&mut drive, pulse))
     })?;
-    let program = lower(&rounds, Schedule::Asap, &[])?;
-    let report = minimum_pulse_report(&program, 64, 2)?;
+    let compiled = compile(&rounds, &CompileOptions::default())?;
+    let Err(CompileError::Native {
+        error:
+            Error::SummarizedControllerLimit {
+                minimum_pulses: report,
+                ..
+            },
+        ..
+    }) = compiled.lower_placed(&[], &[0])
+    else {
+        return Err("the controller should refuse the rounds".into());
+    };
     println!("{} {}", report.violation_count, report.diagnostics[1]);
     for row in &report.exceeded {
         println!(
