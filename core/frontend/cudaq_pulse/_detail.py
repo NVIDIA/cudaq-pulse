@@ -117,6 +117,8 @@ class Leave:
     highest of ``TimingBreak.bounds_cycles`` less the lowest, which is the
     longest run: leaving in the last round, the controller's
     ``loop_exit_cycles`` after the leave, may end later than running out).
+    It is never negative: what follows starts no earlier than the first
+    round's leave point and the exit cycles, however the loop ends.
     Where a pulse after the
     loop plays at another frequency or phase on another way out, the pulse
     says so (``Pulse.tone_leaves``). Every ``Leave`` of the loop holds the
@@ -124,15 +126,16 @@ class Leave:
 
     Such a loop holds every line of the controllers that play its lines,
     those it does not use too: they meet at each leave point (``lines``
-    lists them), so a line busy past the first round's leave point holds
-    the leave there, and what follows the loop on any of them starts no
+    lists them), and what follows the loop on any of them starts no
     earlier than the leave, with or without a ``sync`` in the kernel. No
     start after the loop depends on a way out not yet known. Another
     controller is not told the outcome: its lines keep their times, and
     ``detail(controller=c)`` lists only the leave points of loops that
-    hold that controller's lines. Under ``schedule="alap"``, what comes
-    before the loop on a line it does not use ends by its first leave
-    point."""
+    hold that controller's lines. Where a line it holds and does not use is
+    used before it, the loop starts once every line it holds is free, as
+    after a sync of them all, so that a line busy past the first round's
+    leave point holds it back; what comes before it there ends by its
+    start, under ``schedule="alap"`` too."""
 
     index: int
     start_cycles: int

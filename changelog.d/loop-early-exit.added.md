@@ -37,9 +37,9 @@
   rounds written out place it, for every way out, and loops left this way
   back to back are placed alap too. Such a loop holds every line of the
   controllers that play its lines, so what follows it on any of them
-  starts no earlier than where the program knows whether it was left, and
-  under alap what comes before it on a line it does not use ends by its
-  first leave point.
+  starts no earlier than where the program knows whether it was left;
+  where such a line is used before the loop, the loop starts once every
+  line it holds is free.
   `schedule="rcp"` and
   `schedule="alap_rcp"`, and a loop left this way inside another loop that
   stays a loop, are refused at the `break` with a `CompilationError`

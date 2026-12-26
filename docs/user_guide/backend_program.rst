@@ -106,19 +106,21 @@ shot that leaves the loop in its first round plays them: their starts, and
 the frequency and phase of each tone. When a shot leaves the loop in round
 ``k``, each of those events starts ``k * round_cycles`` later; a shot that
 runs the loop's whole budget without leaving it starts them
-``ran_out_cycles`` later.
+``ran_out_cycles`` later, never earlier: what follows the loop starts no
+earlier than its first leave point and the controller's exit cycles.
 
 Such a loop holds every line of the controllers that play its lines,
 those it does not use too: they meet at each leave point (``lines`` lists
-them), so a line busy past the first round's leave point holds the leave
-there, and every event after the loop on those lines, with or without a
+them), and every event after the loop on those lines, with or without a
 ``sync`` in the kernel, starts no earlier than the leave point. So each of
 them moves by the same offset, and none starts before the controller knows
 which way out the shot takes. Another controller is not told the outcome:
 its lines keep their times, and ``detail(controller=c)`` lists only the
-leave points of loops that hold that controller's lines. Under
-``schedule="alap"``, an event before the loop on a line it does not use ends
-by the loop's first leave point.
+leave points of loops that hold that controller's lines. Where a line the
+loop holds and does not use is used before it, the loop starts once every
+line it holds is free, as after a sync of them all: a line busy past the
+first round's leave point holds the loop back, and an event before the loop
+on such a line ends by its start, under ``schedule="alap"`` too.
 
 The tone a pulse after the loop plays at can differ between those ways
 out too: a round may turn or retune it, and what comes after the loop acts
