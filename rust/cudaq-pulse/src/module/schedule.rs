@@ -121,6 +121,35 @@ impl EventTable {
     pub fn root_events(&self) -> &[Event] {
         &self.events[..self.root_end]
     }
+
+    /// Count each timed operation in a retained loop once per trip.
+    pub(crate) fn root_operation_count(&self) -> usize {
+        if self.layout == EventLayout::Flat {
+            return self.root_end;
+        }
+        let mut count = 0usize;
+        let mut loops = Vec::<(usize, usize, usize)>::new();
+        for (index, event) in self.root_events().iter().enumerate() {
+            while let Some(&(end, outer_count, trips)) = loops.last() {
+                if end != index {
+                    break;
+                }
+                count = outer_count.saturating_add(count.saturating_mul(trips));
+                loops.pop();
+            }
+            if let EventKind::Loop { trips } = event.kind {
+                let trips = usize::try_from(trips).unwrap_or_default();
+                loops.push((event.subtree_end, count, trips));
+                count = 0;
+            } else {
+                count = count.saturating_add(1);
+            }
+        }
+        for (_, outer_count, trips) in loops.into_iter().rev() {
+            count = outer_count.saturating_add(count.saturating_mul(trips));
+        }
+        count
+    }
 }
 
 impl Module {
@@ -374,4 +403,42 @@ fn copy_event_table(raw: &sys::cqp_event_table, storage: &Buffer) -> Result<Even
         definitions,
         qudits_by_line: qudits_by_line.to_vec(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_operation_count_handles_nested_and_empty_loops() {
+        let event = |kind, subtree_end| Event {
+            kind,
+            start_cycles: None,
+            shifts: Vec::new(),
+            subtree_end,
+        };
+        let timed = || EventKind::Timed {
+            kind: "drive".to_owned(),
+            line: 0,
+            qudit: Some(0),
+            duration_cycles: Some(16),
+        };
+        let table = EventTable {
+            layout: EventLayout::Loops,
+            root_end: 8,
+            definitions: Vec::new(),
+            qudits_by_line: Vec::new(),
+            events: vec![
+                event(timed(), 1),
+                event(EventKind::Loop { trips: 2 }, 5),
+                event(EventKind::Loop { trips: 3 }, 4),
+                event(timed(), 4),
+                event(timed(), 5),
+                event(EventKind::Loop { trips: 0 }, 7),
+                event(timed(), 7),
+                event(timed(), 8),
+            ],
+        };
+        assert_eq!(table.root_operation_count(), 10);
+    }
 }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse_bench::{
-    Case, CompilationCase, ControllerExportCase, Prepared, PreparedBytecodeLoad,
-    PreparedCompilation, PreparedControllerExport, PreparedSimulation, PreparedSpecialization,
+    Case, CompilationCase, ControllerExportCase, LoadCase, Prepared, PreparedCompilation,
+    PreparedControllerExport, PreparedLoad, PreparedSimulation, PreparedSpecialization,
     SpecializationCase,
 };
 use divan::{Bencher, counter::ItemsCount};
@@ -72,11 +72,14 @@ fn compile(bencher: Bencher, case: CompilationCase) {
         .bench_local_refs(|prepared| prepared.run());
 }
 
-#[divan::bench(sample_size = 1)]
-fn load_bytecode(bencher: Bencher) {
+#[divan::bench(
+    args = [LoadCase::Bytecode, LoadCase::CallsAsap, LoadCase::CallsRcp, LoadCase::KeptLoop],
+    sample_size = 1
+)]
+fn load(bencher: Bencher, case: LoadCase) {
     bencher
-        .counter(ItemsCount::new(PreparedBytecodeLoad::REPETITIONS))
-        .with_inputs(PreparedBytecodeLoad::prepare)
+        .counter(ItemsCount::new(PreparedLoad::REPETITIONS))
+        .with_inputs(|| PreparedLoad::prepare(case))
         .bench_local_refs(|prepared| prepared.run());
 }
 

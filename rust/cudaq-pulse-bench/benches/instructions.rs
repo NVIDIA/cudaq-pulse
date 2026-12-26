@@ -3,8 +3,8 @@
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use cudaq_pulse_bench::{
-    Case, CompilationCase, ControllerExportCase, Prepared, PreparedBytecodeLoad,
-    PreparedCompilation, PreparedControllerExport, PreparedSimulation, PreparedSpecialization,
+    Case, CompilationCase, ControllerExportCase, LoadCase, Prepared, PreparedCompilation,
+    PreparedControllerExport, PreparedLoad, PreparedSimulation, PreparedSpecialization,
     SpecializationCase,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -77,9 +77,12 @@ fn compile(prepared: PreparedCompilation) -> PreparedCompilation {
 library_benchmark_group!(name = compilation; benchmarks = compile);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[library_benchmark(setup = PreparedBytecodeLoad::prepare)]
-#[bench::load_bytecode(args = ())]
-fn load(prepared: PreparedBytecodeLoad) -> PreparedBytecodeLoad {
+#[library_benchmark(setup = PreparedLoad::prepare)]
+#[bench::load_bytecode(args = (LoadCase::Bytecode,))]
+#[bench::load_calls_asap(args = (LoadCase::CallsAsap,))]
+#[bench::load_calls_rcp(args = (LoadCase::CallsRcp,))]
+#[bench::load_kept_loop(args = (LoadCase::KeptLoop,))]
+fn load(prepared: PreparedLoad) -> PreparedLoad {
     prepared.run();
     prepared
 }

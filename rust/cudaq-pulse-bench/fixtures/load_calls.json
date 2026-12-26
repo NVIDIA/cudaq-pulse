@@ -1,0 +1,74 @@
+{
+  "load_calls_asap": {
+    "repetitions": 3,
+    "input_bytes": 7239,
+    "op_count": 44,
+    "python_parameters": {
+      "cx_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.2
+      },
+      "readout_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.1
+      },
+      "x_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.25
+      }
+    },
+    "export_sha256": "959cd6262d63dc1c3d188a0a249094f75ea3e57ea5845aec09bc851be0660afb"
+  },
+  "load_calls_rcp": {
+    "repetitions": 3,
+    "input_bytes": 7239,
+    "op_count": 44,
+    "python_parameters": {
+      "cx_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.2
+      },
+      "readout_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.1
+      },
+      "x_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.25
+      }
+    },
+    "export_sha256": "f9d61ac838b9a705c0469c857628151c61014122be867f4acfed64273493005e"
+  },
+  "load_kept_loop": {
+    "repetitions": 3,
+    "input_bytes": 1941,
+    "op_count": 3000,
+    "python_parameters": {
+      "amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.25
+      },
+      "readout_amplitude": {
+        "reaches": [
+          "amplitude"
+        ],
+        "value": 0.1
+      }
+    },
+    "export_sha256": "130696473458dcfd15900bb8f16027867e671733399a0b524d241d04b991ac81"
+  }
+}

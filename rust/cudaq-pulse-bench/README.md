@@ -32,6 +32,11 @@ export with Python.
 Callgrind also measures the first Bell compile in its own process,
 including the full recording and compilation of the kernel.
 
+The loader benchmarks cover bytecode, named calibration calls under ASAP and
+RCP, and a 1,000-trip retained loop. The text cases check the loaded operation
+counts and controller schedules. Python's separate named-parameter export
+metadata is recorded in their fixtures.
+
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix. Include that prefix’s `lib/` in the loader search
 path using `DYLD_LIBRARY_PATH` on macOS or `LD_LIBRARY_PATH` on Linux.

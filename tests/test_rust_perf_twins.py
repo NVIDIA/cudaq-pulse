@@ -175,6 +175,36 @@ def test_the_rust_bytecode_load_matches_the_python_performance_gate():
     assert canonical(program.export_to_controller(version=2)) == expected["export"].encode()
 
 
+def test_the_rust_text_loads_match_the_python_performance_gate():
+    from cudaq_pulse._target import canonical_bytes, export
+
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    reference = json.loads((FIXTURES / "load_calls.json").read_bytes())
+    for case in cases.CASES:
+        if case.name not in reference:
+            continue
+        row = reference[case.name]
+        operation = case.setup()
+        inputs = getclosurevars(operation).nonlocals
+        program = operation(0)
+        kept = case.name == "load_kept_loop"
+        filename = "load_kept_loop.mlir" if kept else "load_calls.mlir"
+        source = (FIXTURES / filename).read_text().partition("\n\n")[2].rstrip()
+        assert case.reps == row["repetitions"]
+        assert inputs["text"] == source
+        assert len(source.encode()) == row["input_bytes"]
+        assert case.sizes is not None
+        assert case.sizes(program) == {"op_count": row["op_count"]}
+        target = export(program.quantum_system, inputs.get("control_system"))
+        target_fixture = "target.json" if kept else f"{case.name}_target.json"
+        assert (FIXTURES / target_fixture).read_bytes() == canonical_bytes(target)
+        output = program.export_to_controller(version=2)
+        assert output.pop("parameters") == row["python_parameters"]
+        assert sha256(canonical(output)).hexdigest() == row["export_sha256"]
+
+
 def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
     from benchmarks.perf_gate import cases
 
