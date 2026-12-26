@@ -29,7 +29,7 @@ import numbers
 import os
 import re
 import warnings
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import MISSING, dataclass, field, fields
 from functools import partial
@@ -4370,11 +4370,11 @@ def _config_systems(
     source: str,
     problems: list[Problem],
     described: _Description | None = None,
-) -> tuple[_Description | None, ControlSystem | None, set[int]]:
+) -> tuple[_Description | None, ControlSystem | None, Container[int]]:
     """The quantum and control systems of a quantum system config that is a system
     file, builds its quantum system or gives a control system, each ``None``
     with *problems* noted; *described* is one ``pulse.quantum_system`` built.
-    Also returns the indices of qudits rejected for invalid keys."""
+    Also returns the indices of qudits left out for a problem of their own."""
     from ._device import _target
 
     problems.extend(_check_format(config))
@@ -4409,7 +4409,9 @@ def _config_systems(
         problems.extend(
             p
             for p in _wiring_problems(control, target, partial)
-            if not (p.value.__class__ is int and p.value in rejected)
+            if not (
+                p.value.__class__ is int and p.value in rejected and p.value not in target.qudits
+            )
         )
     return target, control, reader.rejected_qudit_indices
 
@@ -4445,13 +4447,27 @@ def _two_level_confusion(
     return given
 
 
+class _EveryIndex:
+    """Holds every qudit index: each int 0 or more. Only an exact ``int``
+    is one, so a subclass of int is answered at once rather than compared
+    with each index in turn."""
+
+    def __contains__(self, value: object) -> bool:
+        return type(value) is int and value >= 0
+
+
+_EVERY_INDEX = _EveryIndex()
+
+
 class _Reader:
     """Builds objects from a system file's data, collecting a ``Problem``
     for everything wrong instead of stopping at the first."""
 
     def __init__(self, file: str | None = None, every_peer_latency: bool = False) -> None:
         self.problems: list[Problem] = []
-        self.rejected_qudit_indices: set[int] = set()
+        # The indices of the qudits left out for a problem of their own: every
+        # index when one is left out for its index, as an entry may mean it.
+        self.rejected_qudit_indices: Container[int] = ()
         self.file = file
         # Whether the file's writer wrote a peer latency of 0 for a
         # controller that stated none (_wrote_every_peer_latency).
@@ -4593,13 +4609,50 @@ class _Reader:
             self.problem(path, str(error))
             return None
 
+    def qudit_index(
+        self, entry: Mapping[str, Any], where: str, positions: Mapping[int, int]
+    ) -> int | None:
+        """The index a qudit's *entry* gives, or ``None`` when it gives none
+        (noted with the entry's missing keys), what is no index, or the index
+        of a qudit before it: *positions* has each one's place in the list."""
+        if "index" not in entry:
+            return None
+        index = entry["index"]
+        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
+            self.problem(
+                f"{where}.index",
+                f"{index!r} is not a qudit index, an int 0 or more",
+                value=index,
+                fix="give each qudit its index as an int, 0 or more",
+            )
+            return None
+        if index in positions:
+            self.problem(
+                f"{where}.index",
+                f"{index} is already the index of qudits[{positions[index]}]",
+                value=index,
+                fix="give each qudit an index of its own",
+            )
+            return None
+        return index
+
     def quantum_system(self, system: Mapping[str, Any]) -> _Description | None:
         """The quantum system a system file builds, from its top-level keys."""
-        from .quantum_systems.base import Coupling, PhysicalQudit, ResidualZZ, _Description
+        from .quantum_systems.base import (
+            Coupling,
+            PhysicalQudit,
+            ResidualZZ,
+            _Description,
+            _qudit_value_problems,
+        )
 
         qudits: dict[int, Any] = {}
-        # Each qudit's position in the file's list, by its index.
+        # Each index's position in the file's list: the first qudit's that
+        # gives it.
         positions: dict[int, int] = {}
+        rejected: set[int] = set()
+        # Whether a qudit gives no index of its own.
+        unindexed = False
         given = system.get("qudits")
         if not isinstance(given, Sequence) or isinstance(given, (str, bytes)):
             self.problem("qudits", f"must be a list of qudits, got {type(given).__name__}", given)
@@ -4608,6 +4661,7 @@ class _Reader:
             where = f"qudits[{i}]"
             entry = self.mapping(item, where, _QUDIT_KEYS, coupling_lines=False)
             if entry is None:
+                unindexed = True
                 continue
             unknown = entry.keys() - _QUDIT_KEYS
             required: Mapping[str, str] = _QUDIT_REQUIRED
@@ -4624,26 +4678,23 @@ class _Reader:
                 else value
                 for key, value in entry.items()
             }
+            index = self.qudit_index(entry, where, positions)
+            if index is None:
+                unindexed = True
+            else:
+                positions[index] = i
             if unknown or missing:
-                index = entry.get("index")
-                if isinstance(index, int) and not isinstance(index, bool) and index >= 0:
-                    self.rejected_qudit_indices.add(index)
-                continue
-            index = fields["index"]
-            # A negative int stays on the path main uses, which reports it only
-            # at the qudit; rejecting it here would also flag the layout entry.
-            if isinstance(index, bool) or not isinstance(index, int):
-                self.problem(
-                    f"{where}.index",
-                    f"{index!r} is not a qudit index, an int 0 or more",
-                    value=index,
-                    fix="give each qudit its index as an int, 0 or more",
-                )
+                if index is not None:
+                    rejected.add(index)
                 continue
             qudit = self.build(where, PhysicalQudit, **fields)
-            if qudit is not None:
-                qudits[qudit.index] = qudit
-                positions[qudit.index] = i
+            if qudit is None:
+                continue
+            if index is None:
+                self.problems.extend(_qudit_value_problems(qudit, where))
+            else:
+                qudits[index] = qudit
+        self.rejected_qudit_indices = _EVERY_INDEX if unindexed else rejected
         # The entries read, each with its index in the file.
         entries: dict[str, list[tuple[int, Any]]] = {"couplings": [], "residual_zz": []}
         couplings_data = system.get("couplings", ())
@@ -4744,7 +4795,7 @@ class _Reader:
 
             # An entry that names a qudit left out for a problem of its own
             # is not a second problem: that qudit's is the one.
-            rejected = self.rejected_qudit_indices
+            left_out_indices = self.rejected_qudit_indices
 
             def left_out(problem: Problem) -> bool:
                 kind, _, rest = problem.path.partition("[")
@@ -4753,7 +4804,7 @@ class _Reader:
                     kind in entries
                     and rest.partition("].")[2].startswith("qudits[")
                     and value.__class__ is int
-                    and value in rejected
+                    and value in left_out_indices
                     and value not in qudits
                 )
 

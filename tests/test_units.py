@@ -753,7 +753,7 @@ def test_a_classical_function_takes_its_latencies_as_times():
     assert timed.timeout_ns == 1000.0
     for value in (bounded.max_latency_ns, bounded.deadline_ns, timed.timeout_ns):
         assert value.__class__ is float
-    with pytest.raises(pulse.InvalidValueError, match="min <= nominal <= max"):
+    with pytest.raises(pulse.InvalidValueError, match="the latencies must satisfy min_latency_ns"):
 
         @pulse.classical.external(max_latency_ns=100 * ns, min_latency_ns=0.2 * us)
         def late() -> float:

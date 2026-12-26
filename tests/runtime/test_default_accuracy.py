@@ -31,6 +31,7 @@ from cudaq_pulse.runtime.simulate import (
 )
 
 from tests._handles import Q
+from tests._sources import whole_tree
 from tests.physics._sim import quantum_system as physics_system
 from tests.runtime._lowering import on
 from tests.runtime.test_simulate import (
@@ -410,6 +411,7 @@ def test_no_program_above_takes_more_steps_than_the_schedule():
         assert account.applied_steps <= steps
 
 
+@pytest.mark.skipif(not whole_tree(), reason="needs the complete source-tree example suite")
 def test_shipped_examples_that_simulate_stay_within_the_stated_accuracy(monkeypatch):
     checked = []
     real = pulse.simulate

@@ -14,11 +14,11 @@ its path. Three properties hold it to that on small built systems:
    each two entries, one mistake drawn in each.
 
 A mistake is a required key deleted, a key misspelled or added, a value of
-another JSON type, a number out of its range, or an index that names nothing.
-A misspelled key may be reported at the misspelling or at the key it misspells.
+another JSON type, a number out of its range, an index that names nothing, or
+a qudit given another's index. A misspelled key may be reported at the
+misspelling or at the key it misspells.
 
-The reader breaks the promise for a few families of mistakes, alone or in
-twos, today. Each is in
+The reader breaks the promise for a family of mistakes today. It is in
 ``_KNOWN`` with its issue: the properties leave its mistakes out,
 ``test_each_known_failure_still_fails`` checks that they still fail (a fix must
 remove its entry), and ``test_a_known_failure`` keeps one small file of each as
@@ -340,6 +340,13 @@ def mistakes(data: Mapping[str, Any]) -> list[Mistake]:
             lists += [
                 f"control_system.controllers[{c}].{n}" for n in ("drive_lines", "readout_lines")
             ]
+    # A qudit given the index of the next, or the last that of the first: the
+    # later of the two is the one reported.
+    indices = [qudit["index"] for qudit in data["qudits"]]
+    for i in range(len(indices)):
+        other = (i + 1) % len(indices)
+        path = _path(f"qudits[{max(i, other)}]", "index")
+        found.append(Mistake("given", f"qudits[{i}]", "index", indices[other], (path,)))
     # Each list names its own missing index, so that two mistakes never name one.
     for nothing, at in enumerate(lists, start=_NOTHING):
         for i in range(len(_at(data, at))):
@@ -359,31 +366,6 @@ def _problems(data: Mapping[str, Any]) -> list[str] | None:
 # ── Known failures ───────────────────────────────────────────────────────────
 
 
-def _qudit_index(mistake: Mistake) -> bool:
-    return re.fullmatch(r"qudits\[\d+\]", mistake.at) is not None and mistake.key == "index"
-
-
-def _named(data: Mapping[str, Any], index: Any, *, wiring: bool) -> bool:
-    """Whether a coupling or residual ZZ entry of *data* names qudit *index*,
-    or with *wiring*, the layout or a controller's line."""
-    named = [i for s in ("couplings", "residual_zz") for e in data.get(s, ()) for i in e["qudits"]]
-    if wiring:
-        named += data.get("layout") or ()
-        for controller in (data.get("control_system") or {}).get("controllers", ()):
-            named += controller["drive_lines"] + controller["readout_lines"]
-    return index in named
-
-
-def _index_left_out(mistake: Mistake, data: Mapping[str, Any]) -> bool:
-    """A qudit whose index is deleted, misspelled, negative or not an int,
-    while another entry names it: a coupling or residual ZZ entry, or for an
-    index that is gone or not an int, also the layout or a controller's line."""
-    if not _qudit_index(mistake):
-        return False
-    gone = mistake.what != "given" or type(mistake.value) is not int
-    return _named(data, _at(data, mistake.at)["index"], wiring=gone)
-
-
 def _wiring_unchecked(mistakes: tuple[Mistake, ...], data: Mapping[str, Any]) -> bool:
     """An index in the layout or a controller's lines that names nothing,
     beside a mistake that leaves the reader with no quantum system to check
@@ -394,16 +376,6 @@ def _wiring_unchecked(mistakes: tuple[Mistake, ...], data: Mapping[str, Any]) ->
         len(wiring) == 1
         and len(others) == 1
         and _Reader(None).quantum_system(others[0].apply(data)) is None
-    )
-
-
-def _index_shared(mistakes: tuple[Mistake, ...], data: Mapping[str, Any]) -> bool:
-    """Two qudits given one index, which the reader keys them by: of two
-    qudits whose index is -1, it reads, and reports, only the later."""
-    return (
-        len(mistakes) == 2
-        and all(_qudit_index(m) and m.what == "given" for m in mistakes)
-        and mistakes[0].value == mistakes[1].value
     )
 
 
@@ -418,22 +390,8 @@ class _Known:
     matches: Callable[[tuple[Mistake, ...], Mapping[str, Any]], bool]
 
 
-def _alone(matches: Callable[[Mistake, Mapping[str, Any]], bool]) -> Any:
-    return lambda mistakes, data: len(mistakes) == 1 and matches(mistakes[0], data)
-
-
 # In order: mistakes are in the first family that matches them.
 _KNOWN = (
-    _Known(
-        "#990",
-        "a qudit read without its index is reported again at each entry that names it",
-        _alone(_index_left_out),
-    ),
-    _Known(
-        "#988",
-        "qudits given one index are read as one: only the later is read and reported",
-        _index_shared,
-    ),
     _Known(
         "#989",
         "the layout and the controllers' lines are not checked when a qudit or entry has a problem",
@@ -452,11 +410,18 @@ def _tried(data: Mapping[str, Any]) -> list[Mistake]:
     return [mistake for mistake in mistakes(data) if _known((mistake,), data) is None]
 
 
-def _independent(mistake: Mistake) -> bool:
-    """Whether the properties try *mistake* beside another. A qudit index of
-    true or false is tried only alone: it is 1 or 0, and so a duplicate of
-    another qudit's index or not, depending on the other mistake."""
-    return not (_qudit_index(mistake) and type(mistake.value) is bool)
+def _qudit_index(mistake: Mistake) -> bool:
+    return re.fullmatch(r"qudits\[\d+\]", mistake.at) is not None and mistake.key == "index"
+
+
+def _one_problem(a: Mistake, b: Mistake) -> bool:
+    """Whether *a* and *b* may be one problem: a qudit's index and an entry
+    that names nothing, which may mean that qudit, or the indices of two
+    qudits, one of them given another's."""
+    names_nothing = isinstance(a.key, int) or isinstance(b.key, int)
+    if _qudit_index(a) != _qudit_index(b):
+        return names_nothing
+    return _qudit_index(a) and any(type(m.value) is int and m.value >= 0 for m in (a, b))
 
 
 def _wiring(mistake: Mistake) -> bool:
@@ -513,11 +478,13 @@ def _by_entry(mistakes: list[Mistake]) -> dict[str, list[Mistake]]:
 def _pairs(data: Mapping[str, Any], rng: Any) -> Iterator[tuple[Mistake, Mistake]]:
     """For each two entries of *data*, neither in the other, one mistake in
     each that the properties try together."""
-    entries = list(_by_entry([m for m in _tried(data) if _independent(m)]).values())
+    entries = list(_by_entry(_tried(data)).values())
     for i, first in enumerate(entries):
         for second in entries[i + 1 :]:
             if not _overlap(first[0], second[0]):
-                yield rng.choice(first), rng.choice(second)
+                pair = rng.choice(first), rng.choice(second)
+                if not _one_problem(*pair):
+                    yield pair
 
 
 # ── Properties ───────────────────────────────────────────────────────────────
@@ -603,13 +570,6 @@ def test_a_bad_controller_clock_leaves_its_peers_wiring_diagnostics(bad_clock):
 
 # One case of each known failure in _SMALL, by a name for its test.
 _EXAMPLES = {
-    "index-deleted": (
-        Mistake("deleted", "qudits[0]", "index", None, ("qudits[0].index", "qudits[0]")),
-    ),
-    "index-negative-twice": (
-        Mistake("given", "qudits[0]", "index", -1, ("qudits[0].index",)),
-        Mistake("given", "qudits[1]", "index", -1, ("qudits[1].index",)),
-    ),
     "layout-beside-a-qudit": (
         Mistake("given", "qudits[1]", "t1_us", -1.0, ("qudits[1].t1_us",)),
         Mistake("given", "layout", 0, 91, ("layout[0]",)),

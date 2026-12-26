@@ -430,6 +430,94 @@ def test_an_unknown_name_far_from_any_suggests_nothing():
     assert str(e.value) == "unknown pulse op: zzzzqqq"
 
 
+# A global the kernels below read under a close name; none reads it.
+use_echoes = True
+
+
+def _gated(qudit):
+    if use_echo:  # pyright: ignore[reportUndefinedVariable]  # noqa: F821
+        drive(get_drive_line(qudit), square(40, 0.1))
+
+
+def _padded(qudit):
+    wait(get_drive_line(qudit), pad_cycles + 4)  # pyright: ignore[reportUndefinedVariable]  # noqa: F821
+
+
+def _plain(qudit):
+    wait(get_drive_line(qudit), pad_cycles)  # pyright: ignore[reportUndefinedVariable]  # noqa: F821
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        (_gated, r"^name 'use_echo' is not defined; did you mean 'use_echoes'\?\n"),
+        (_padded, r"^name 'pad_cycles' is not defined\n"),
+        (_plain, r"^name 'pad_cycles' is not defined\n"),
+    ],
+    ids=["if", "arithmetic", "op_argument"],
+)
+def test_reading_an_undefined_name_fails_at_the_name(body, message):
+    k = pulse.kernel(body)
+    with pytest.raises(CompilationError, match=message) as e:
+        pulse.compile(k).lower(Q[0])
+    assert e.value.code == "unknown_name"
+    line = body.__code__.co_firstlineno + 1
+    assert f'File "{__file__}", line {line}, in {body.__name__}' in _note(e)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "if undefined_name == 1: wait(d, 4)",
+        "wait(d, 4 * undefined_name)",
+        "wait(d, -undefined_name)",
+        "wait(d, int(undefined_name))",
+        "wait(d, [4][undefined_name])",
+        "drive(d, square(8, 0.1), tone=undefined_name)",
+    ],
+)
+def test_each_read_of_an_undefined_name_is_refused(statement):
+    namespace: dict = {}
+    exec(f"def k(q):\n    d = get_drive_line(q)\n    {statement}\n", namespace)
+    with pytest.raises(CompilationError, match=r"^name 'undefined_name' is not defined\n"):
+        pulse.compile(pulse.kernel(namespace["k"])).lower(Q[0])
+
+
+def _apply(op, line, waveform):
+    op(line, waveform)
+
+
+def test_ops_by_their_bare_names_still_compile():
+    @pulse.kernel
+    def k(q):
+        d = get_drive_line(q)
+        drive(d, square(8, 0.1), tone=d.tone)
+        wait(d, 4)
+        for _ in range(2):
+            drive(d, gaussian(40, 0.1, 10.0))
+
+    python_ir(k, Q[0])
+
+    # An op kept or passed by its bare name is called later.
+    @pulse.kernel
+    def late(q):
+        d = get_drive_line(q)
+        send = drive
+        send(d, square(8, 0.1))
+        _apply(drive, d, square(8, 0.1))
+
+    @pulse.kernel
+    def direct(q):
+        d = get_drive_line(q)
+        drive(d, square(8, 0.1))
+        drive(d, square(8, 0.1))
+
+    def body(k):
+        return pulse.compile(k).lower(Q[0]).mlir().split("\n", 1)[1]
+
+    assert body(late) == body(direct)
+
+
 def test_pulse_dot_drive_from_the_friction_log_points_at_ops():
     @pulse.kernel
     def k(q):
