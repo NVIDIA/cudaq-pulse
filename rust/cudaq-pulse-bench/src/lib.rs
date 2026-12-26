@@ -8,6 +8,7 @@ use cudaq_pulse::{
 };
 use std::hint::black_box;
 
+mod backend_tree;
 mod compilation;
 mod controller;
 mod definitions;
@@ -17,6 +18,7 @@ mod loading;
 mod simulation;
 mod specialization;
 
+pub use backend_tree::{PreparedBackendTree, PreparedCouplingProjection, ProjectionCase};
 pub use compilation::{CompilationCase, PreparedCompilation};
 pub use controller::{ControllerExportCase, PreparedControllerExport};
 pub use definitions::PreparedDefinitionKernels;

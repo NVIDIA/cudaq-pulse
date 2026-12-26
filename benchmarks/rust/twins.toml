@@ -250,8 +250,8 @@ note = "Hosted Callgrind run 51869847168 verified the loaded Python amplitudes, 
 [twins.walk_tree_tone_changes]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust can compile and inspect tone changes. The backend program tree and its size comparison depend on M14."
+capability = "available"
+note = "The independently compiled Rust workload matches all 64 Python drive lines and all 10,240 tree nodes, including the 5,120 bound tone changes. Hosted measurement is pending."
 
 [twins.first_idle_replacement]
 status = "pending"
@@ -278,14 +278,14 @@ note = "Hosted Callgrind run 51871558021 verified 44 Python operations and both 
 [twins.without_coupling_lines]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust can compile flux pulses on coupling lines. The backend-facing removal for a flat program depends on M10b and M14."
+capability = "available"
+note = "The Rust benchmark projects the Python case's prepared module and matches both retained lines, all 128 scheduled events across 1,296 cycles, and the controller events, lines, and waveforms. Hosted measurement is pending."
 
 [twins.without_coupling_lines_rolled]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust can compile kept coupling-line loops. The backend-facing loop reconstruction depends on M10b and M14."
+capability = "available"
+note = "The Rust benchmark projects the Python case's prepared module, preserves the rolled loop, and matches both retained lines, all 128 scheduled events across 1,296 cycles, and the controller events, lines, and waveforms. Hosted measurement is pending."
 
 [twins.compile_kept_requests]
 status = "measured"

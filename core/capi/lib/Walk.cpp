@@ -177,7 +177,9 @@ void collectEvents(const EventTable &source, cqp_event_table &out) {
 
 class SiteColumns {
 public:
-  void collect(const SiteTree &source, cqp_site_table &out) {
+  void collect(const SiteTree &source, cqp_site_table &out,
+               const double **amounts = nullptr) {
+    includeAmounts = amounts != nullptr;
     std::vector<cqp_site_line> lines;
     for (const SiteLine &line : source.lines)
       lines.push_back({static_cast<uint8_t>(line.role), line.carrier});
@@ -191,6 +193,8 @@ public:
     storage.add(out.shifts.data, shifts);
     storage.add(out.shift_present, shiftPresent);
     storage.add(out.operands.data, operands);
+    if (amounts)
+      storage.add(*amounts, toneAmounts);
     out.line_count = lines.size();
     out.row_count = rows.size();
     out.shifts.size = shifts.size();
@@ -215,6 +219,9 @@ private:
          node.tone, node.start.value_or(0), node.duration.value_or(0),
          node.trips, 0, 0, shiftRange, append(operands, node.operands),
          append(operands, node.fromSites), append(operands, node.toSites)});
+    if (includeAmounts)
+      toneAmounts.push_back(
+          node.toneAmount.value_or(std::numeric_limits<double>::quiet_NaN()));
     for (const SiteNode &child : node.body)
       add(child);
     rows[index].body_end = rows.size();
@@ -228,6 +235,8 @@ private:
   std::vector<int64_t> shifts;
   std::vector<uint8_t> shiftPresent;
   std::vector<int64_t> operands;
+  bool includeAmounts = false;
+  std::vector<double> toneAmounts;
 };
 
 void collectTiming(const TimingRead &source,
@@ -688,6 +697,18 @@ cqp_status cqp_module_site_tree(cqp_module module, cqp_site_table *out) {
     cqp_site_table view{};
     view.size = prepare(module, out);
     SiteColumns{}.collect(readModule(module, readSiteTree), view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_site_tree_with_tones(cqp_module module,
+                                           cqp_site_tone_table *out) {
+  return capi::protect([&] {
+    cqp_site_tone_table view{};
+    view.size = prepare(module, out);
+    view.sites.size = sizeof(view.sites);
+    SiteColumns{}.collect(readModule(module, readSiteTreeWithTones), view.sites,
+                          &view.tone_amounts);
     *out = view;
   });
 }

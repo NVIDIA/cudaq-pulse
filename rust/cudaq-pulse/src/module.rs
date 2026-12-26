@@ -26,7 +26,7 @@ pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, ReadOptions};
 pub use readout::{ClassicalCallTiming, ClassicalIqCall, IqInputSource, ReadoutSignal};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
-pub use sites::{Site, SiteKind, SiteLine, SiteLineRole, SiteTree};
+pub use sites::{BackendTree, Site, SiteKind, SiteLine, SiteLineRole, SiteTree};
 pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
 /// Owned diagnostic from a failing native call.
@@ -377,6 +377,18 @@ fn controller_export_input(
 }
 
 impl Module {
+    /// Copy this concrete program without its coupling lines and their tones.
+    /// The retained operations keep their schedule, including rolled loops.
+    /// Returns `None` when the module has no coupling lines.
+    pub fn without_coupling_lines(&self) -> Result<Option<Self>, Error> {
+        let mut projected = ptr::null_mut();
+        // SAFETY: The module is live and the out pointer is writable for the call.
+        check_status(unsafe {
+            sys::cqp_module_without_coupling_lines(self.raw.as_ptr(), &mut projected)
+        })?;
+        Ok(ptr::NonNull::new(projected).map(|raw| Self { raw }))
+    }
+
     pub(crate) fn insert_idle_fills(&self, fills: &[FlatIdleFill<'_>]) -> Result<Self, Error> {
         let fills: Vec<_> = fills
             .iter()

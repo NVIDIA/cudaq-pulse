@@ -49,8 +49,8 @@ nanobind_add_module(
   # module that holds a coupling line (backends._coupling_pulses).
   DriveTones.cpp
   DriveTonesCoupled.cpp
-  # Last too: what backends._without_coupling_lines reads.
-  WithoutCouplingLines.cpp
+  # Keep the eraser last so the preceding native extension code keeps its order.
+  ../core/WithoutCouplingLines.cpp
 )
 
 # The bytecode the extension writes states the dialect source.

@@ -20,6 +20,7 @@
 #include "Schedule.h"
 #include "SimulationStops.h"
 #include "Status.h"
+#include "WithoutCouplingLines.h"
 #include "cudaq-pulse/Dialect/Pulse/CouplingLineType.h"
 
 #include "cudaq-pulse/Analysis/Variant.h"
@@ -624,6 +625,27 @@ cqp_status cqp_module_set_attributes(cqp_module module, const char *attr_dict) {
     mergeModuleAttributes(
         *handle.decoded.module,
         ContextStore::parsed(handle.context.get(), attr_dict));
+  });
+}
+
+cqp_status cqp_module_without_coupling_lines(cqp_module module,
+                                             cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &handle = require(module, "module");
+    std::lock_guard guard(handle.mutex);
+    auto ir = *handle.decoded.module;
+    if (!pulse::holdsCouplingLine(ir))
+      return;
+    if (auto main = ir.lookupSymbol<mlir::func::FuncOp>("main");
+        !main || main.getNumArguments())
+      throw InvalidValue("the coupling projection takes a concrete program");
+    std::string why;
+    auto copy = withoutCouplingLines(ir, why);
+    if (!copy)
+      throw Unsupported(why);
+    result = derivedModule(handle, std::move(copy));
   });
 }
 

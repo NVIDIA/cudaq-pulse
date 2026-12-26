@@ -10,6 +10,7 @@
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Location.h"
+#include "mlir/IR/Matchers.h"
 #include <algorithm>
 #include <utility>
 
@@ -53,7 +54,8 @@ std::optional<int64_t> siteOf(mlir::Operation &op) {
 
 class Walk {
 public:
-  explicit Walk(bool moves) : moves(moves) {}
+  explicit Walk(bool moves, bool readToneAmounts)
+      : moves(moves), readToneAmounts(readToneAmounts) {}
 
   SiteTree run(mlir::ModuleOp module) {
     module.walk([&](mlir::Operation *op) { collectLine(op); });
@@ -127,6 +129,12 @@ private:
           node.line = indexOf(op.getOperand(0));
         if (!wait)
           node.tone = indexOf(op.getOperand(played ? 2 : 0));
+        if (readToneAmounts && !played && !wait) {
+          mlir::Attribute amount;
+          if (mlir::matchPattern(op.getOperand(1), mlir::m_Constant(&amount)))
+            if (auto number = mlir::dyn_cast<mlir::FloatAttr>(amount))
+              node.toneAmount = number.getValueAsDouble();
+        }
         out.push_back(std::move(node));
       } else if (mlir::isa<pulse::DriveBasebandOp>(op)) {
         appendCoupling(op, out);
@@ -187,15 +195,14 @@ private:
   }
 
   bool moves;
+  bool readToneAmounts;
   SiteTree result;
   llvm::DenseMap<mlir::Operation *, int64_t> lineIndex;
   llvm::SmallVector<int64_t, 2> iteration;
   pulse::coupled::AllocationTracer trace;
 };
 
-} // namespace
-
-SiteTree readSiteTree(mlir::ModuleOp module) {
+SiteTree read(mlir::ModuleOp module, bool readToneAmounts) {
   const auto calls =
       module.walk([](pulse::CallOp) { return mlir::WalkResult::interrupt(); });
   if (calls.wasInterrupted())
@@ -205,7 +212,15 @@ SiteTree readSiteTree(mlir::ModuleOp module) {
   if (moves && pulse::saysCouplingLines(module))
     throw Unsupported("a program that moves qudits and holds a coupling line "
                       "is not supported yet");
-  return Walk(moves).run(module);
+  return Walk(moves, readToneAmounts).run(module);
+}
+
+} // namespace
+
+SiteTree readSiteTree(mlir::ModuleOp module) { return read(module, false); }
+
+SiteTree readSiteTreeWithTones(mlir::ModuleOp module) {
+  return read(module, true);
 }
 
 } // namespace cudaq_pulse

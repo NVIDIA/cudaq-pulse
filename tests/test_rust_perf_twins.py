@@ -23,6 +23,15 @@ def test_the_python_performance_cases_have_rust_twin_entries():
     assert run_path(str(CHECKER))["main"](["--check-twins"]) == 0
 
 
+def test_backend_tree_shapes_match_the_python_gate():
+    from benchmarks.rust.capture_backend_trees import capture
+
+    rows, sources = capture()
+    assert rows == json.loads((FIXTURES / "backend_trees.json").read_bytes())
+    for name, source in sources.items():
+        assert (FIXTURES / f"{name}.mlir").read_text().split("\n\n", 1)[1].strip() == source
+
+
 def test_a_new_python_case_without_a_rust_twin_entry_fails(monkeypatch, capsys):
     from benchmarks.perf_gate import cases
 

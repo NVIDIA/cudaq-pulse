@@ -78,6 +78,11 @@ CQP_API cqp_status cqp_module_run_passes(cqp_module module,
                                          size_t count);
 CQP_API cqp_status cqp_module_print(cqp_module module, cqp_ir_level level,
                                     cqp_buffer *out);
+/* Copy the scheduled program with its coupling lines, tones and operations
+ * removed. Retains the timing of the remaining operations. On success with
+ * no coupling lines, *out is NULL. The caller owns any returned module. */
+CQP_API cqp_status cqp_module_without_coupling_lines(cqp_module module,
+                                                     cqp_module *out);
 CQP_API cqp_status cqp_module_lower_selects(cqp_module module,
                                             const char *const *kinds,
                                             size_t count, int *kept);

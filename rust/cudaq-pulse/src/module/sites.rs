@@ -82,6 +82,14 @@ pub struct SiteTree {
     pub sites: Vec<Site>,
 }
 
+/// Scheduled sites for a backend, with a known frequency or phase amount on
+/// each tone update. The amount is absent for other sites and unknown values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BackendTree {
+    pub sites: SiteTree,
+    pub tone_amounts: Vec<Option<f64>>,
+}
+
 const OPERATION: &str = "read scheduled site tree";
 
 fn invalid(reason: &'static str) -> Error {
@@ -131,6 +139,29 @@ impl Module {
         let storage = Buffer(raw.storage);
         check_status(status)?;
         copy_tree(&raw, &storage)
+    }
+
+    /// Read the scheduled sites and known tone changes. The tree keeps loops
+    /// rolled and branch arms distinct. It requires calls to be expanded.
+    pub fn backend_tree(&self) -> Result<BackendTree, Error> {
+        // SAFETY: The view consists of scalars and pointers and can be zeroed.
+        let mut raw: sys::cqp_site_tone_table = unsafe { mem::zeroed() };
+        raw.size = mem::size_of::<sys::cqp_site_tone_table>();
+        // SAFETY: The module is live and the view is sized and writable.
+        let status = unsafe { sys::cqp_module_site_tree_with_tones(self.raw.as_ptr(), &mut raw) };
+        let storage = Buffer(raw.sites.storage);
+        check_status(status)?;
+        let sites = copy_tree(&raw.sites, &storage)?;
+        // SAFETY: The ABI supplies one amount per site in the same owned buffer.
+        let amounts = unsafe { storage.column(raw.tone_amounts, raw.sites.row_count, OPERATION)? };
+        let tone_amounts = amounts
+            .iter()
+            .map(|&value| (!value.is_nan()).then_some(value))
+            .collect();
+        Ok(BackendTree {
+            sites,
+            tone_amounts,
+        })
     }
 }
 

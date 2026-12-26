@@ -4,9 +4,10 @@
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use cudaq_pulse_bench::{
     Case, CompilationCase, ControllerExportCase, DefinitionRebindCase, LoadCase, Prepared,
-    PreparedAmplitudeRebind, PreparedCompilation, PreparedControllerExport,
-    PreparedDefinitionKernels, PreparedDefinitionRebind, PreparedHostSubmit, PreparedLoad,
-    PreparedSimulation, PreparedSpecialization, SpecializationCase,
+    PreparedAmplitudeRebind, PreparedBackendTree, PreparedCompilation, PreparedControllerExport,
+    PreparedCouplingProjection, PreparedDefinitionKernels, PreparedDefinitionRebind,
+    PreparedHostSubmit, PreparedLoad, PreparedSimulation, PreparedSpecialization, ProjectionCase,
+    SpecializationCase,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
@@ -39,6 +40,26 @@ fn controller_export(prepared: PreparedControllerExport) -> PreparedControllerEx
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 library_benchmark_group!(name = controller; benchmarks = controller_export);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedBackendTree::prepare)]
+#[bench::walk_tree_tone_changes(args = ())]
+fn walk(prepared: PreparedBackendTree) -> PreparedBackendTree {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark(setup = PreparedCouplingProjection::prepare)]
+#[bench::without_coupling_lines(args = (ProjectionCase::Flat,))]
+#[bench::without_coupling_lines_rolled(args = (ProjectionCase::Rolled,))]
+fn project(prepared: PreparedCouplingProjection) -> PreparedCouplingProjection {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = backend_tree; benchmarks = walk, project);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[library_benchmark(setup = PreparedSpecialization::new)]
@@ -155,7 +176,7 @@ library_benchmark_group!(name = idle; benchmarks = replace_idle);
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering, controller, specialization, compilation, loading, simulation, host, calibrations, idle
+    library_benchmark_groups = lowering, controller, backend_tree, specialization, compilation, loading, simulation, host, calibrations, idle
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

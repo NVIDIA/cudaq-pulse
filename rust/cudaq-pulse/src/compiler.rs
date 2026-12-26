@@ -321,6 +321,16 @@ impl Scheduled {
         self.module.events(inline_limit)
     }
 
+    /// Read scheduled sites with the concrete phase and frequency updates.
+    pub fn backend_tree(&self) -> Result<crate::BackendTree, Error> {
+        self.module.backend_tree()
+    }
+
+    /// Copy the scheduled module with coupling operations omitted.
+    pub fn without_coupling_lines(&self) -> Result<Option<Module>, Error> {
+        self.module.without_coupling_lines()
+    }
+
     /// Read the scheduled pulses, envelope trees and acquisition windows.
     #[doc = include_str!("python_links/compiler/Scheduled/detail.md")]
     pub fn detail(&self) -> Result<crate::Detail, Error> {

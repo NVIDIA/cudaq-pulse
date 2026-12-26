@@ -60,11 +60,13 @@
     cqp_module_simulate_cpu;
     cqp_module_simulate_gpu;
     cqp_module_site_tree;
+    cqp_module_site_tree_with_tones;
     cqp_module_specialize;
     cqp_module_specialize_placed;
     cqp_module_swap_definitions;
     cqp_module_swap_placed;
     cqp_module_timing;
+    cqp_module_without_coupling_lines;
     cqp_sample_waveform;
     cqp_simulate_cpu;
     cqp_wire_decode_request;

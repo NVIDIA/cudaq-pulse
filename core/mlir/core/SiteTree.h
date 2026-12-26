@@ -40,6 +40,7 @@ struct SiteNode {
   int64_t tone = -1;
   std::optional<int64_t> start;
   std::optional<int64_t> duration;
+  std::optional<double> toneAmount;
   std::vector<std::optional<int64_t>> shifts;
   bool variable = false;
   int64_t trips = 0;
@@ -60,6 +61,9 @@ struct SiteTree {
 /// Read a scheduled module for idle-window and exposure analysis. Loops stay
 /// rolled, and branch arms stay distinct. The caller holds the module stable.
 SiteTree readSiteTree(mlir::ModuleOp module);
+
+/// Read the scheduled sites and the known amounts of their tone changes.
+SiteTree readSiteTreeWithTones(mlir::ModuleOp module);
 
 } // namespace cudaq_pulse
 

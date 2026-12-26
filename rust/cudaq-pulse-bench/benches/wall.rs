@@ -3,9 +3,10 @@
 
 use cudaq_pulse_bench::{
     Case, CompilationCase, ControllerExportCase, DefinitionRebindCase, LoadCase, Prepared,
-    PreparedAmplitudeRebind, PreparedCompilation, PreparedControllerExport,
-    PreparedDefinitionKernels, PreparedDefinitionRebind, PreparedHostSubmit, PreparedLoad,
-    PreparedSimulation, PreparedSpecialization, SpecializationCase,
+    PreparedAmplitudeRebind, PreparedBackendTree, PreparedCompilation, PreparedControllerExport,
+    PreparedCouplingProjection, PreparedDefinitionKernels, PreparedDefinitionRebind,
+    PreparedHostSubmit, PreparedLoad, PreparedSimulation, PreparedSpecialization, ProjectionCase,
+    SpecializationCase,
 };
 use divan::{Bencher, counter::ItemsCount};
 
@@ -36,6 +37,22 @@ fn controller_export(bencher: Bencher, case: ControllerExportCase) {
     bencher
         .counter(ItemsCount::new(case.repetitions()))
         .with_inputs(|| PreparedControllerExport::new(case))
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(sample_size = 1)]
+fn walk_tree_tone_changes(bencher: Bencher) {
+    bencher
+        .counter(ItemsCount::new(PreparedBackendTree::REPETITIONS))
+        .with_inputs(PreparedBackendTree::prepare)
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(args = [ProjectionCase::Flat, ProjectionCase::Rolled], sample_size = 1)]
+fn without_coupling_lines(bencher: Bencher, case: ProjectionCase) {
+    bencher
+        .counter(ItemsCount::new(ProjectionCase::REPETITIONS))
+        .with_inputs(|| PreparedCouplingProjection::prepare(case))
         .bench_local_refs(|prepared| prepared.run());
 }
 

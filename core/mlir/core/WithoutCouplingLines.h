@@ -5,15 +5,13 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// What PulseModule::without_coupling_lines gives: a copy of a scheduled
-// module that holds coupling lines, with every op on one erased and nothing
-// scheduled again. A unit of its own, built last into the extension, so
-// that the code before it keeps its place.
+// Copy a scheduled module with its coupling lines and their operations
+// removed. Both frontends use this implementation.
 //
 //===----------------------------------------------------------------------===//
 
-#ifndef CUDAQ_PULSE_BINDINGS_WITHOUTCOUPLINGLINES_H
-#define CUDAQ_PULSE_BINDINGS_WITHOUTCOUPLINGLINES_H
+#ifndef CUDAQ_PULSE_CORE_WITHOUTCOUPLINGLINES_H
+#define CUDAQ_PULSE_CORE_WITHOUTCOUPLINGLINES_H
 
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OwningOpRef.h"
@@ -39,4 +37,4 @@ mlir::OwningOpRef<mlir::ModuleOp> withoutCouplingLines(mlir::ModuleOp module,
 
 } // namespace cudaq_pulse
 
-#endif // CUDAQ_PULSE_BINDINGS_WITHOUTCOUPLINGLINES_H
+#endif // CUDAQ_PULSE_CORE_WITHOUTCOUPLINGLINES_H

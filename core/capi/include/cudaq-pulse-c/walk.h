@@ -121,6 +121,14 @@ typedef struct {
 } cqp_site_table;
 
 typedef struct {
+  size_t size;
+  cqp_site_table sites;
+  /* One entry per site. NaN denotes an absent or unresolved tone amount.
+   * The column shares sites.storage, which the caller frees once. */
+  const double *tone_amounts;
+} cqp_site_tone_table;
+
+typedef struct {
   size_t role;
   int64_t qudit;
   int64_t latest_end;
@@ -359,6 +367,9 @@ CQP_API cqp_status cqp_module_events(cqp_module module, int64_t inline_limit,
                                      cqp_event_table *out);
 /* Read source sites with loops retained and both arms of branches distinct. */
 CQP_API cqp_status cqp_module_site_tree(cqp_module module, cqp_site_table *out);
+/* Read scheduled sites and the known phase or frequency change of each tone. */
+CQP_API cqp_status cqp_module_site_tree_with_tones(cqp_module module,
+                                                   cqp_site_tone_table *out);
 CQP_API cqp_status cqp_module_detail(cqp_module module, uint32_t flags,
                                      cqp_detail_table *out);
 CQP_API cqp_status cqp_module_timing(cqp_module module, cqp_timing_table *out);

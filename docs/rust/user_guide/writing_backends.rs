@@ -40,9 +40,7 @@ fn main() -> ExampleResult {
     use cudaq_pulse::{
         CompileOptions, CouplingPlacement, Kernel, Schedule, Target, compile, export::ExportOptions,
     };
-    use cudaq_pulse_examples::backend_examples::coupling::{
-        coupling_pulses, without_coupling_lines,
-    };
+    use cudaq_pulse_examples::backend_examples::coupling::coupling_pulses;
     use serde_json::{Value, json};
 
     let reference: Value =
@@ -97,7 +95,9 @@ fn main() -> ExampleResult {
         })
         .collect::<Vec<_>>();
     println!("{samples:?}");
-    let rest = without_coupling_lines(&programmed)?;
+    let rest = programmed
+        .without_coupling_lines()?
+        .ok_or("the flux example needs coupling lines")?;
     let options = ExportOptions {
         schedule: Schedule::Asap,
         ..ExportOptions::new("flux_pair", &target)

@@ -124,6 +124,7 @@ pub use module::{
     Acquisition, ClassicalCallTiming, ClassicalIqCall, Detail, DetailLine, IqInputSource, Pulse,
     PulseKind, ReadoutSignal,
 };
+pub use module::{BackendTree, Site, SiteKind, SiteLine, SiteLineRole, SiteTree};
 pub use module::{
     BuildInputs, Context, Event, EventDefinition, EventKind, EventLayout, EventTable, IrLevel,
     LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, Module, NativeError,
@@ -131,7 +132,6 @@ pub use module::{
 };
 pub use module::{ControllerLimitReport, ControllerLimits};
 pub use module::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
-pub use module::{Site, SiteKind, SiteLine, SiteLineRole, SiteTree};
 
 use std::{ffi::CStr, fmt};
 
