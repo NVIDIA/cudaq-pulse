@@ -32,6 +32,7 @@ add_library(CudaqPulseCore STATIC
   Schedule.cpp
   SegmentBoundaries.cpp
   SimulationStops.cpp
+  SiteTree.cpp
   TimingBreaks.cpp
   $<TARGET_OBJECTS:CudaqPulseDefinitions>)
 # InPlacePool derives from an LLVM class built without RTTI.

@@ -56,6 +56,7 @@
     cqp_module_set_attributes;
     cqp_module_simulate_cpu;
     cqp_module_simulate_gpu;
+    cqp_module_site_tree;
     cqp_module_specialize;
     cqp_module_specialize_placed;
     cqp_module_timing;

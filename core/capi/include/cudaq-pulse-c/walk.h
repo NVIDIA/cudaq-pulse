@@ -66,6 +66,60 @@ typedef struct {
   cqp_span_i64 qudits_by_line;
 } cqp_event_table;
 
+#define CQP_SITE_TIMED UINT8_C(0)
+#define CQP_SITE_SYNC UINT8_C(1)
+#define CQP_SITE_BARRIER UINT8_C(2)
+#define CQP_SITE_LOOP UINT8_C(3)
+#define CQP_SITE_BRANCH UINT8_C(4)
+#define CQP_SITE_MOVE UINT8_C(5)
+
+#define CQP_SITE_DRIVE_LINE UINT8_C(0)
+#define CQP_SITE_READOUT_LINE UINT8_C(1)
+#define CQP_SITE_COUPLING_LINE UINT8_C(2)
+#define CQP_SITE_MOVE_LINE UINT8_C(3)
+
+typedef struct {
+  uint8_t role;
+  /* Qudit, or -1 for an unbound qudit. A move line holds its own index. */
+  int64_t carrier;
+} cqp_site_line;
+
+typedef struct {
+  uint8_t kind;
+  /* Bit 0: site. Bit 1: start. Bit 2: duration. Bit 3: variable duration. */
+  uint8_t flags;
+  size_t operation;
+  int64_t site;
+  int64_t line;
+  int64_t tone;
+  int64_t start;
+  int64_t duration;
+  int64_t trips;
+  /* Body starts at the next row. For a branch, the second arm starts at
+   * body_end. For every other kind, body_end equals subtree_end. */
+  size_t body_end;
+  size_t subtree_end;
+  cqp_walk_range shifts;
+  /* A sync's line indices, or a move's carried qudits. */
+  cqp_walk_range operands;
+  cqp_walk_range from_sites;
+  cqp_walk_range to_sites;
+} cqp_site_row;
+
+typedef struct {
+  size_t size;
+  /* Free storage with cqp_buffer_free. All views point inside storage. */
+  cqp_buffer storage;
+  cqp_walk_strings strings;
+  const cqp_site_line *lines;
+  size_t line_count;
+  const cqp_site_row *rows;
+  size_t row_count;
+  cqp_span_i64 shifts;
+  const uint8_t *shift_present;
+  cqp_span_i64 operands;
+} cqp_site_table;
+
 typedef struct {
   size_t role;
   int64_t qudit;
@@ -303,6 +357,8 @@ CQP_API cqp_status cqp_module_duration_cycles(cqp_module module, int64_t *out);
  * program cycles. String offsets point at NUL-terminated UTF-8 strings. */
 CQP_API cqp_status cqp_module_events(cqp_module module, int64_t inline_limit,
                                      cqp_event_table *out);
+/* Read source sites with loops retained and both arms of branches distinct. */
+CQP_API cqp_status cqp_module_site_tree(cqp_module module, cqp_site_table *out);
 CQP_API cqp_status cqp_module_detail(cqp_module module, uint32_t flags,
                                      cqp_detail_table *out);
 CQP_API cqp_status cqp_module_timing(cqp_module module, cqp_timing_table *out);

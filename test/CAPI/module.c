@@ -95,6 +95,13 @@ static void check_modules(void) {
   assert(events.root_end == 0);
   cqp_buffer_free(events.storage);
 
+  cqp_site_table sites = {.size = sizeof(sites) - 1};
+  assert(cqp_module_site_tree(first, &sites) == CQP_ERR_ABI);
+  sites.size = sizeof(sites);
+  assert(cqp_module_site_tree(first, &sites) == CQP_OK);
+  assert(sites.row_count == 0 && sites.line_count == 0);
+  cqp_buffer_free(sites.storage);
+
   cqp_buffer bytecode = {0};
   assert(cqp_module_serialize(first, &bytecode) == CQP_OK);
   assert(cqp_module_read(bytecode.data, bytecode.size, NULL, &loaded) ==
@@ -136,6 +143,17 @@ static void check_simulation_stops(void) {
       "}";
   cqp_module module = NULL;
   assert(cqp_module_read(ir, sizeof(ir) - 1, NULL, &module) == CQP_OK);
+
+  cqp_site_table sites = {.size = sizeof(sites)};
+  assert(cqp_module_site_tree(module, &sites) == CQP_OK);
+  assert(sites.row_count == 1 && sites.line_count == 1);
+  assert(sites.lines[0].role == CQP_SITE_READOUT_LINE &&
+         sites.lines[0].carrier == 3);
+  assert(sites.rows[0].kind == CQP_SITE_TIMED && sites.rows[0].flags == 6 &&
+         sites.rows[0].line == 0 && sites.rows[0].tone == 0 &&
+         sites.rows[0].start == 10 && sites.rows[0].duration == 20 &&
+         sites.rows[0].body_end == 1 && sites.rows[0].subtree_end == 1);
+  cqp_buffer_free(sites.storage);
 
   cqp_controller_limits limits = {
       .size = offsetof(cqp_controller_limits, max_amplitude),

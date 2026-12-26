@@ -49,6 +49,7 @@ pub mod classical;
 pub mod compiler;
 pub mod controller;
 pub mod export;
+pub mod exposure;
 #[doc = include_str!("python_links/gates.md")]
 pub mod gates;
 pub mod gpu;
@@ -82,6 +83,7 @@ pub use module::{
 };
 pub use module::{ControllerLimitReport, ControllerLimits};
 pub use module::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
+pub use module::{Site, SiteKind, SiteLine, SiteLineRole, SiteTree};
 
 use std::{ffi::CStr, fmt};
 

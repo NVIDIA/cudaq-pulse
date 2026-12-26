@@ -16,6 +16,7 @@ mod limits;
 mod load;
 mod readout;
 mod schedule;
+mod sites;
 mod timing;
 
 pub(crate) use control::ControlAttributes;
@@ -25,6 +26,7 @@ pub use limits::{ControllerLimitReport, ControllerLimits};
 pub use load::{LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind, ReadOptions};
 pub use readout::{ClassicalCallTiming, ClassicalIqCall, IqInputSource, ReadoutSignal};
 pub use schedule::{Event, EventDefinition, EventKind, EventLayout, EventTable, ScheduleOptions};
+pub use sites::{Site, SiteKind, SiteLine, SiteLineRole, SiteTree};
 pub use timing::{LoopTiming, ReservedAnswer, Segment, Timing, TimingBreak, TimingLine};
 
 /// Owned diagnostic from a failing native call.

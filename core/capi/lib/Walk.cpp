@@ -9,6 +9,7 @@
 #include "EventWalk.h"
 #include "Handle.h"
 #include "SimulationStops.h"
+#include "SiteTree.h"
 #include "Status.h"
 #include "TimingBreaks.h"
 
@@ -173,6 +174,61 @@ void collectEvents(const EventTable &source, cqp_event_table &out) {
   out.qudits_by_line.size = source.quditsByLine.size();
   storage.finish(out.storage);
 }
+
+class SiteColumns {
+public:
+  void collect(const SiteTree &source, cqp_site_table &out) {
+    std::vector<cqp_site_line> lines;
+    for (const SiteLine &line : source.lines)
+      lines.push_back({static_cast<uint8_t>(line.role), line.carrier});
+    for (const SiteNode &node : source.root)
+      add(node);
+
+    TableStorage storage;
+    strings.pack(storage, out.strings);
+    storage.add(out.lines, lines);
+    storage.add(out.rows, rows);
+    storage.add(out.shifts.data, shifts);
+    storage.add(out.shift_present, shiftPresent);
+    storage.add(out.operands.data, operands);
+    out.line_count = lines.size();
+    out.row_count = rows.size();
+    out.shifts.size = shifts.size();
+    out.operands.size = operands.size();
+    storage.finish(out.storage);
+  }
+
+private:
+  void add(const SiteNode &node) {
+    const size_t index = rows.size();
+    const cqp_walk_range shiftRange{shifts.size(), node.shifts.size()};
+    for (auto shift : node.shifts) {
+      shifts.push_back(shift.value_or(0));
+      shiftPresent.push_back(shift.has_value());
+    }
+    rows.push_back(
+        {static_cast<uint8_t>(node.kind),
+         static_cast<uint8_t>(
+             node.site.has_value() | (node.start.has_value() << 1) |
+             (node.duration.has_value() << 2) | (node.variable << 3)),
+         strings.index(node.operation), node.site.value_or(0), node.line,
+         node.tone, node.start.value_or(0), node.duration.value_or(0),
+         node.trips, 0, 0, shiftRange, append(operands, node.operands),
+         append(operands, node.fromSites), append(operands, node.toSites)});
+    for (const SiteNode &child : node.body)
+      add(child);
+    rows[index].body_end = rows.size();
+    for (const SiteNode &child : node.otherwise)
+      add(child);
+    rows[index].subtree_end = rows.size();
+  }
+
+  StringTable strings;
+  std::vector<cqp_site_row> rows;
+  std::vector<int64_t> shifts;
+  std::vector<uint8_t> shiftPresent;
+  std::vector<int64_t> operands;
+};
 
 void collectTiming(const TimingRead &source,
                    const std::vector<LoopTiming> &loops,
@@ -623,6 +679,15 @@ cqp_status cqp_module_events(cqp_module module, int64_t inline_limit,
       return readEventTable(ir, options);
     });
     collectEvents(events, view);
+    *out = view;
+  });
+}
+
+cqp_status cqp_module_site_tree(cqp_module module, cqp_site_table *out) {
+  return capi::protect([&] {
+    cqp_site_table view{};
+    view.size = prepare(module, out);
+    SiteColumns{}.collect(readModule(module, readSiteTree), view);
     *out = view;
   });
 }
