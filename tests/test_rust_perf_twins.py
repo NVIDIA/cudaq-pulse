@@ -254,6 +254,17 @@ def test_the_rust_loaded_definition_rebinds_match_the_python_gate():
             assert sha256(canonical(export)).hexdigest() == result["export_sha256"]
 
 
+def test_the_rust_host_submission_matches_the_python_performance_gate():
+    from benchmarks.perf_gate import cases
+
+    case = next(case for case in cases.CASES if case.name == "submit")
+    expected = json.loads((FIXTURES / "submit.json").read_bytes())
+    run = case.setup()
+    assert case.reps == expected["repetitions"]
+    assert case.sizes is not None
+    assert case.sizes(run(0)) == expected["sizes"]
+
+
 def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
     from benchmarks.perf_gate import cases
 
