@@ -393,9 +393,9 @@ every drive line that states none:
 .. lang-only:: rust
 
    Put this controller in the system file's ``control_system.controllers``
-   list. Rust checks slew on single-tone outputs and checks each drive's
-   frequency against its line's offset limit. The shared-output slew
-   analysis below applies to Python.
+   list. Rust checks each drive's slew and frequency offset and adds
+   simultaneous envelope steps on a shared output. Rust walks every
+   iteration of a rolled loop for these checks.
 
 The line of qudit 0 changes by at most 0.2 of full scale per ns, the line of
 qudit 1 by at most 0.05. The slew of a drive is read from the samples its

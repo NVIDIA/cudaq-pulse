@@ -32,6 +32,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>

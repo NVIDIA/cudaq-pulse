@@ -37,12 +37,14 @@ std::optional<double> waveformPeak(const Value &waveform);
 struct SlewEnvelope {
   std::complex<double> first, last;
   double largestChange = 0;
+  std::vector<double> changes;
 };
 
 /// Sample a concrete envelope in batches and retain its edges and largest
-/// change between samples.
+/// change between samples. A shared output also needs each interior step.
 std::optional<SlewEnvelope> waveformSlew(const Value &waveform,
-                                         int64_t duration, SampleRatio ratio);
+                                         int64_t duration, SampleRatio ratio,
+                                         bool recordChanges);
 
 /// Sample selected flat events after converting their times to the
 /// controller's clock.

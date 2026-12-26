@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse::{
-    Argument, CompileError, CompileOptions, Error, Kernel, Param, Target, compile,
-    system::QuantumSystem,
+    Argument, BuildResult, CompileError, CompileOptions, Error, Kernel, KernelBuilder, Param,
+    Target, compile, system::QuantumSystem,
 };
 use serde_json::{Value, json};
 
@@ -20,6 +20,10 @@ fn target(controller: Value) -> Target {
             },
             {
                 "index": 1, "frequency_hz": 5.1e9, "anharmonicity_hz": -2.0e8,
+                "t1_us": 0.0, "t2_star_us": 0.0,
+            },
+            {
+                "index": 2, "frequency_hz": 5.2e9, "anharmonicity_hz": -2.0e8,
                 "t1_us": 0.0, "t2_star_us": 0.0,
             },
         ],
@@ -281,4 +285,189 @@ fn an_offset_limit_requires_the_drive_frequency_to_be_known_before_execution() {
         "readout_lines": [0, 1],
     }))
     .unwrap();
+}
+
+fn shared_controller(limit: f64, qudits: &[i64]) -> Value {
+    json!({
+        "drive_lines": [{
+            "qudits": qudits,
+            "max_concurrent_tones": qudits.len(),
+            "max_slew_per_ns": limit,
+        }],
+        "readout_lines": qudits,
+    })
+}
+
+fn check_drives(
+    controller: Value,
+    build: impl FnOnce(&mut KernelBuilder<'_>) -> BuildResult<()>,
+) -> Result<(), CompileError> {
+    let target = target(controller);
+    let kernel = Kernel::new("output_limits", &target, build).unwrap();
+    compile(&kernel, &CompileOptions::default())?.lower(&[])?;
+    Ok(())
+}
+
+fn shared_slew(change: &str, at: &str, others: &str, limit: &str) -> String {
+    format!(
+        "line 0 (drive of qudit 0): the drive at 0 changes by {change} per ns at its {at} together with the drives of qudit {others} on its output, the sum of its tones; the line drives at most {limit} per ns (DriveLine.max_slew_per_ns)"
+    )
+}
+
+fn shared_squares(limit: f64, first_amplitude: f64, gap: Option<i64>) -> Result<(), CompileError> {
+    check_drives(shared_controller(limit, &[0, 1]), |builder| {
+        let q0 = builder.qudit(0)?;
+        let q1 = builder.qudit(1)?;
+        let mut x = builder.drive_line(&q0)?;
+        let mut y = builder.drive_line(&q1)?;
+        let first = builder.square(40, first_amplitude)?;
+        let second = builder.square(40, 0.1)?;
+        if let Some(gap) = gap {
+            builder.drive(&mut x, first)?;
+            builder.sync(&mut [(&mut x).into(), (&mut y).into()])?;
+            if gap > 0 {
+                builder.wait(&mut y, gap)?;
+            }
+        } else {
+            builder.sync(&mut [(&mut x).into(), (&mut y).into()])?;
+            builder.drive(&mut x, first)?;
+        }
+        builder.drive(&mut y, second)
+    })
+}
+
+#[test]
+fn squares_on_a_shared_output_add_at_coincident_edges_and_handovers() {
+    assert_eq!(
+        violations(shared_squares(0.15, 0.1, None).unwrap_err()),
+        [
+            shared_slew("0.2", "start", "1", "0.15"),
+            shared_slew("0.2", "end", "1", "0.15"),
+        ],
+    );
+    assert_eq!(
+        violations(shared_squares(0.15, 0.1, Some(0)).unwrap_err()),
+        [shared_slew("0.2", "end", "1", "0.15")],
+    );
+    shared_squares(0.2, 0.1, None).unwrap();
+    shared_squares(0.1, 0.1, Some(4)).unwrap();
+    assert_eq!(
+        violations(shared_squares(0.15, 0.2, None).unwrap_err()),
+        [
+            "line 0 (drive of qudit 0): the drive at 0 changes by 0.2 per ns from idle at its start; the line drives at most 0.15 per ns (DriveLine.max_slew_per_ns)".to_owned(),
+            "line 0 (drive of qudit 0): the drive at 0 changes by 0.2 per ns into idle at its end; the line drives at most 0.15 per ns (DriveLine.max_slew_per_ns)".to_owned(),
+            shared_slew("0.3", "start", "1", "0.15"),
+            shared_slew("0.3", "end", "1", "0.15"),
+        ],
+    );
+}
+
+#[test]
+fn shared_samples_and_three_tone_steps_match_the_python_diagnostics() {
+    let sampled = check_drives(shared_controller(0.1, &[0, 1]), |builder| {
+        let q0 = builder.qudit(0)?;
+        let q1 = builder.qudit(1)?;
+        let mut x = builder.drive_line(&q0)?;
+        let mut y = builder.drive_line(&q1)?;
+        builder.sync(&mut [(&mut x).into(), (&mut y).into()])?;
+        let wave = builder.custom_samples(&[0.02, 0.08, 0.04])?;
+        builder.drive(&mut x, wave)?;
+        builder.drive(&mut y, wave)
+    });
+    assert_eq!(
+        violations(sampled.unwrap_err()),
+        [shared_slew("0.12", "sample 1", "1", "0.1")],
+    );
+
+    let three = check_drives(shared_controller(0.12, &[0, 1, 2]), |builder| {
+        let q0 = builder.qudit(0)?;
+        let q1 = builder.qudit(1)?;
+        let q2 = builder.qudit(2)?;
+        let mut x = builder.drive_line(&q0)?;
+        let mut y = builder.drive_line(&q1)?;
+        let mut z = builder.drive_line(&q2)?;
+        builder.sync(&mut [(&mut x).into(), (&mut y).into(), (&mut z).into()])?;
+        let long = builder.square(40, 0.05)?;
+        let short = builder.square(20, 0.05)?;
+        builder.drive(&mut x, long)?;
+        builder.drive(&mut y, long)?;
+        builder.drive(&mut z, short)
+    });
+    assert_eq!(
+        violations(three.unwrap_err()),
+        [shared_slew("0.15", "end", "1, 2", "0.12")],
+    );
+}
+
+#[test]
+fn steps_on_opposite_branch_arms_do_not_add_on_a_shared_output() {
+    check_drives(shared_controller(0.15, &[0, 1]), |builder| {
+        let q0 = builder.qudit(0)?;
+        let q1 = builder.qudit(1)?;
+        let mut x = builder.drive_line(&q0)?;
+        let mut y = builder.drive_line(&q1)?;
+        let mut readout = builder.readout_line(&q0)?;
+        let probe = builder.square(40, 0.01)?;
+        let measured = builder.readout(&mut readout, probe)?;
+        builder.sync(&mut [(&mut readout).into(), (&mut x).into(), (&mut y).into()])?;
+        let pulse = builder.square(40, 0.1)?;
+        builder.if_(measured, |builder, measured| {
+            if measured {
+                builder.drive(&mut x, pulse)
+            } else {
+                builder.drive(&mut y, pulse)
+            }
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn mixed_analog_violations_are_ordered_by_line_then_limit() {
+    let mixed = |controller| {
+        check_drives(controller, |builder| {
+            let q0 = builder.qudit(0)?;
+            let q1 = builder.qudit(1)?;
+            let mut x = builder.drive_line(&q0)?;
+            let mut y = builder.drive_line(&q1)?;
+            builder.shift_frequency(x.tone(), 5.0e8)?;
+            builder.shift_frequency(y.tone(), 5.0e8)?;
+            builder.sync(&mut [(&mut x).into(), (&mut y).into()])?;
+            let pulse = builder.square(40, 0.1)?;
+            builder.drive(&mut x, pulse)?;
+            builder.drive(&mut y, pulse)
+        })
+    };
+    let offset0 = "line 0 (drive of qudit 0): the drive at 0 plays its tone at 5500000000 Hz, 5e+08 Hz from the line's 5000000000 Hz; the line plays at most 4e+08 Hz from it (Controller.max_frequency_offset_hz)";
+    let offset1 = "line 1 (drive of qudit 1): the drive at 0 plays its tone at 5600000000 Hz, 5e+08 Hz from the line's 5100000000 Hz; the line plays at most 4e+08 Hz from it (Controller.max_frequency_offset_hz)";
+    assert_eq!(
+        violations(
+            mixed(json!({
+                "max_slew_per_ns": 0.05,
+                "max_frequency_offset_hz": 4.0e8,
+                "drive_lines": [0, 1],
+                "readout_lines": [0, 1],
+            }))
+            .unwrap_err()
+        ),
+        [
+            "line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its start; the line drives at most 0.05 per ns (Controller.max_slew_per_ns)",
+            "line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns into idle at its end; the line drives at most 0.05 per ns (Controller.max_slew_per_ns)",
+            offset0,
+            "line 1 (drive of qudit 1): the drive at 0 changes by 0.1 per ns from idle at its start; the line drives at most 0.05 per ns (Controller.max_slew_per_ns)",
+            "line 1 (drive of qudit 1): the drive at 0 changes by 0.1 per ns into idle at its end; the line drives at most 0.05 per ns (Controller.max_slew_per_ns)",
+            offset1,
+        ],
+    );
+    let mut shared = shared_controller(0.15, &[0, 1]);
+    shared["max_frequency_offset_hz"] = json!(4.0e8);
+    assert_eq!(
+        violations(mixed(shared).unwrap_err()),
+        [
+            shared_slew("0.2", "start", "1", "0.15"),
+            shared_slew("0.2", "end", "1", "0.15"),
+            offset0.to_owned(),
+            offset1.to_owned(),
+        ],
+    );
 }

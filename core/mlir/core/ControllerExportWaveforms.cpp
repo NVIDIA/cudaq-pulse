@@ -510,7 +510,8 @@ Value sampleWaveform(const Value &waveform, int64_t duration,
 }
 
 std::optional<SlewEnvelope> waveformSlew(const Value &waveform,
-                                         int64_t duration, SampleRatio ratio) {
+                                         int64_t duration, SampleRatio ratio,
+                                         bool recordChanges) {
   try {
     const auto [count, rate] = sampleGrid(duration, ratio);
     if (count == 0 || std::holds_alternative<std::monostate>(waveform.data))
@@ -527,9 +528,12 @@ std::optional<SlewEnvelope> waveformSlew(const Value &waveform,
           return std::nullopt;
         if (offset == 0 && i == 0)
           envelope.first = sample;
-        else
-          envelope.largestChange = std::max(envelope.largestChange,
-                                            std::abs(sample - envelope.last));
+        else {
+          const double change = std::abs(sample - envelope.last);
+          envelope.largestChange = std::max(envelope.largestChange, change);
+          if (recordChanges)
+            envelope.changes.push_back(change);
+        }
         envelope.last = sample;
       }
       offset += size;

@@ -105,8 +105,8 @@ typedef struct {
   size_t line_count;
 } cqp_drive_slew_limits;
 
-/* Check a concrete schedule's drive lines. Initialize both size fields.
- * Each checked physical output may play through one walk line. */
+/* Check the drive lines and the summed steps of tones on shared physical
+ * outputs. Initialize both size fields. */
 CQP_API cqp_status cqp_module_check_drive_slew(
     cqp_module module, const cqp_drive_slew_limits *limits,
     cqp_controller_limit_result *out);

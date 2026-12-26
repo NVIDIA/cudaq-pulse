@@ -2,10 +2,39 @@
 // SPDX-License-Identifier: Apache-2.0
 
 struct SlewPlay {
+  size_t record;
   int64_t start, end;
   double frequency, startPhase, endPhase;
   const std::vector<ControllerEventWalk::Condition> &conditions;
   const std::optional<controller_export::SlewEnvelope> &envelope;
+};
+
+struct LimitedDriveLine {
+  int64_t qudit;
+  const DriveLineBound &bound;
+  std::optional<double> acquisitionHz;
+};
+
+std::string limitedDriveName(size_t line, const LimitedDriveLine &drive);
+
+using SlewDiagnostics = std::map<size_t, std::vector<std::string>>;
+using SlewTick = __int128;
+
+enum class SlewPoint { Start, End, Sample };
+
+struct SlewStep {
+  SlewTick tick;
+  size_t line;
+  const SlewPlay *play;
+  const SlewPlay *previous;
+  double change;
+  SlewPoint point;
+  size_t sample = 0;
+};
+
+struct SharedSlewSteps {
+  std::vector<SlewStep> edges;
+  std::vector<std::pair<size_t, const SlewPlay *>> interior;
 };
 
 bool containsSlewArm(const SlewPlay &play,
@@ -40,24 +69,40 @@ double slewStep(const SlewPlay &before, const SlewPlay &after) {
       first * std::complex<double>(std::cos(turn), -std::sin(turn)) - last);
 }
 
-void checkSlewLine(const std::vector<SlewPlay> &plays, std::string_view name,
-                   const DriveLineBound &limit, double rate,
-                   std::vector<std::string> &violations) {
+bool exceedsDriveBound(double value, double maximum) {
+  return value > maximum * (1.0 + 1e-9);
+}
+
+std::string slewBound(const DriveLineBound &limit) {
+  char maximum[32];
+  std::snprintf(maximum, sizeof maximum, "%g", limit.maximum);
+  return std::string("the line drives at most ") + maximum + " per ns (" +
+         (limit.lineOverride ? "DriveLine" : "Controller") +
+         ".max_slew_per_ns)";
+}
+
+std::string slewStepMessage(const std::string &at, double perNs,
+                            std::string_view where, const std::string &bound) {
+  char observed[32];
+  std::snprintf(observed, sizeof observed, "%.6g", perNs);
+  return at + " changes by " + observed + " per ns " + std::string(where) +
+         "; " + bound;
+}
+
+void checkSlewLine(size_t line, const std::vector<SlewPlay> &plays,
+                   const LimitedDriveLine &drive, const DriveSlewSpec &limits,
+                   SlewDiagnostics &diagnostics, SharedSlewSteps *shared) {
   std::unordered_map<int64_t, std::vector<const SlewPlay *>> starts, ends;
   for (const auto &play : plays) {
     starts[play.start].push_back(&play);
     ends[play.end].push_back(&play);
   }
-  char maximum[32];
-  std::snprintf(maximum, sizeof maximum, "%g", limit.maximum);
-  const std::string bound =
-      std::string("the line drives at most ") + maximum + " per ns (" +
-      (limit.lineOverride ? "DriveLine" : "Controller") + ".max_slew_per_ns)";
+  const auto name = limitedDriveName(line, drive);
+  const auto bound = slewBound(drive.bound);
   for (const auto &play : plays) {
-    const auto at =
-        std::string(name) + ": the drive at " + std::to_string(play.start);
+    const auto at = name + ": the drive at " + std::to_string(play.start);
     if (!play.envelope) {
-      violations.push_back(
+      diagnostics[play.record].push_back(
           at +
           " has an envelope that is not known before it runs, so how fast it "
           "changes cannot be checked; " +
@@ -67,13 +112,17 @@ void checkSlewLine(const std::vector<SlewPlay> &plays, std::string_view name,
       continue;
     }
     auto check = [&](double step, std::string_view where) {
-      const double perNs = step * rate;
-      if (perNs <= limit.maximum * (1.0 + 1e-9))
-        return;
-      char observed[32];
-      std::snprintf(observed, sizeof observed, "%.6g", perNs);
-      violations.push_back(at + " changes by " + observed + " per ns " +
-                           std::string(where) + "; " + bound);
+      const double perNs = step * limits.sampleRateGHz;
+      if (exceedsDriveBound(perNs, drive.bound.maximum))
+        diagnostics[play.record].push_back(
+            slewStepMessage(at, perNs, where, bound));
+    };
+    auto edge = [&](int64_t cycle, double step, SlewPoint point,
+                    const SlewPlay *previous = nullptr) {
+      if (shared)
+        shared->edges.push_back(
+            {static_cast<SlewTick>(cycle) * limits.samplesNum, line, &play,
+             previous, step, point});
     };
     check(play.envelope->largestChange, "within its envelope");
     bool idleBefore = true;
@@ -82,27 +131,31 @@ void checkSlewLine(const std::vector<SlewPlay> &plays, std::string_view name,
         if (exclusiveSlewPlays(*before, play))
           continue;
         idleBefore &= !alwaysWithSlewPlay(*before, play);
-        if (before->envelope)
-          check(slewStep(*before, play), "from the drive at " +
-                                             std::to_string(before->start) +
-                                             " it follows");
+        if (before->envelope) {
+          const double change = slewStep(*before, play);
+          check(change, "from the drive at " + std::to_string(before->start) +
+                            " it follows");
+          edge(play.start, change, SlewPoint::Start, before);
+        }
       }
-    if (idleBefore)
-      check(std::abs(play.envelope->first), "from idle at its start");
+    if (idleBefore) {
+      const double change = std::abs(play.envelope->first);
+      check(change, "from idle at its start");
+      edge(play.start, change, SlewPoint::Start);
+    }
     const auto following = starts.find(play.end);
     if (following == starts.end() ||
         llvm::none_of(following->second, [&](const SlewPlay *after) {
           return alwaysWithSlewPlay(*after, play);
-        }))
-      check(std::abs(play.envelope->last), "into idle at its end");
+        })) {
+      const double change = std::abs(play.envelope->last);
+      check(change, "into idle at its end");
+      edge(play.end, change, SlewPoint::End);
+    }
+    if (shared && !play.envelope->changes.empty())
+      shared->interior.emplace_back(line, &play);
   }
 }
-
-struct LimitedDriveLine {
-  int64_t qudit;
-  const DriveLineBound &bound;
-  std::optional<double> acquisitionHz;
-};
 
 bool hasDriveLimit(const DriveLineBounds &bounds) {
   return std::isfinite(bounds.maximum) ||
@@ -157,6 +210,8 @@ std::string limitedDriveName(size_t line, const LimitedDriveLine &drive) {
          qudit + " (line " + index + ")";
 }
 
+#include "ControllerSharedSlew.inc"
+
 std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
                                         const DriveSlewSpec &limits) {
   if (!hasDriveLimit(limits.bounds))
@@ -166,7 +221,11 @@ std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
   const auto lines =
       walkLimitedDrives(walk, module, runtime, limits.bounds, fallback, true);
   using namespace controller_export;
-  std::map<std::pair<std::string, int64_t>, std::optional<SlewEnvelope>>
+  std::map<int64_t, size_t> outputLines;
+  for (const auto &line : lines)
+    if (line && line->bound.output >= 0)
+      ++outputLines[line->bound.output];
+  std::map<std::tuple<std::string, int64_t, bool>, std::optional<SlewEnvelope>>
       samples;
   std::map<size_t, std::vector<SlewPlay>> played;
   auto exact = walk.exact.begin();
@@ -193,25 +252,44 @@ std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
       }
     }
     const auto tree = waveformTree(waveform);
+    const auto output = lines[line]->bound.output;
+    const bool shared = output >= 0 && outputLines.at(output) > 1;
     auto [sampled, inserted] =
-        samples.try_emplace(std::pair(canonicalJson(tree), *duration));
+        samples.try_emplace(std::tuple(canonicalJson(tree), *duration, shared));
     if (inserted)
-      sampled->second =
-          waveformSlew(tree, *duration, {limits.samplesNum, limits.samplesDen});
-    played[line].push_back({*start, *end, frequency, startPhase, endPhase,
-                            conditions, sampled->second});
+      sampled->second = waveformSlew(
+          tree, *duration, {limits.samplesNum, limits.samplesDen}, shared);
+    played[line].push_back({index, *start, *end, frequency, startPhase,
+                            endPhase, conditions, sampled->second});
   }
 
-  std::set<int64_t> outputs;
-  std::vector<std::string> violations;
+  outputLines.clear();
   for (const auto &[line, plays] : played) {
-    const auto &limit = lines[line]->bound;
-    if (limit.output >= 0 && !outputs.insert(limit.output).second)
-      throw cudaq_pulse::Unsupported("checking slew for multiple tones on one "
-                                     "drive output is not supported");
-    checkSlewLine(plays, limitedDriveName(line, *lines[line]), limit,
-                  limits.sampleRateGHz, violations);
+    const auto output = lines[line]->bound.output;
+    if (output >= 0)
+      ++outputLines[output];
   }
+  std::map<int64_t, SharedSlewSteps> sharedOutputs;
+  SlewDiagnostics diagnostics;
+  for (const auto &[line, plays] : played) {
+    const auto &drive = *lines[line];
+    const auto output = drive.bound.output;
+    auto *shared = output >= 0 && outputLines.at(output) > 1
+                       ? &sharedOutputs[output]
+                       : nullptr;
+    checkSlewLine(line, plays, drive, limits, diagnostics, shared);
+  }
+  for (auto &[output, shared] : sharedOutputs)
+    checkSharedSlew(shared, lines, limits, diagnostics);
+
+  std::vector<std::string> violations;
+  for (const auto &[line, plays] : played)
+    for (const auto &play : plays)
+      if (auto found = diagnostics.find(play.record);
+          found != diagnostics.end())
+        violations.insert(violations.end(),
+                          std::make_move_iterator(found->second.begin()),
+                          std::make_move_iterator(found->second.end()));
   return violations;
 }
 
@@ -250,7 +328,7 @@ checkDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
         driveFrequencyReference(drive, limits.referenceByQudit);
     const bool unknown = !std::isfinite(frequency) || !std::isfinite(reference);
     const double offset = std::abs(frequency - reference);
-    if (!unknown && !(offset > limit.maximum * (1.0 + 1e-9) &&
+    if (!unknown && !(exceedsDriveBound(offset, limit.maximum) &&
                       offset - limit.maximum > 1e-6))
       continue;
 

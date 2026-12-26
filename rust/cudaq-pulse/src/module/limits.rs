@@ -9,7 +9,7 @@ use super::{Buffer, Module, c_string, check_status, string_pointers};
 use crate::{Error, Target};
 
 mod drive;
-use drive::{ControllerFrequencyOffset, ControllerSlew};
+use drive::{ControllerFrequencyOffset, ControllerSlew, diagnostic_line};
 
 /// Limits of a controller, in program cycles unless otherwise specified.
 #[derive(Clone, Copy, Debug)]
@@ -247,6 +247,7 @@ impl TargetControllerLimits {
                 );
             }
         }
+        let mut drive_violations = Vec::new();
         for controller in &self.controllers {
             let prefix = |message| {
                 if single {
@@ -255,19 +256,19 @@ impl TargetControllerLimits {
                     format!("{}: {message}", controller.name)
                 }
             };
+            let mut messages = Vec::new();
             if let Some(slew) = &controller.slew {
-                violations.extend(slew.check(module)?.violations.into_iter().map(&prefix));
+                messages = slew.check(module)?.violations;
             }
             if let Some(offset) = &controller.frequency_offset {
-                violations.extend(
-                    offset
-                        .check(module, &self.drive_frequencies_hz)?
-                        .violations
-                        .into_iter()
-                        .map(prefix),
-                );
+                messages.extend(offset.check(module, &self.drive_frequencies_hz)?.violations);
+            }
+            for message in messages {
+                drive_violations.push((diagnostic_line(&message)?, prefix(message)));
             }
         }
+        drive_violations.sort_by_key(|(line, _)| *line);
+        violations.extend(drive_violations.into_iter().map(|(_, message)| message));
         if violations.is_empty() {
             Ok(())
         } else {

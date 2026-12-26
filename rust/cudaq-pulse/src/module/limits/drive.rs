@@ -11,6 +11,26 @@ use super::{
 };
 use crate::Error;
 
+pub(super) fn diagnostic_line(message: &str) -> Result<usize, Error> {
+    // Both ABI checks name the logical line before the drive's start.
+    let line = message
+        .rsplit_once("): the drive at ")
+        .and_then(|(label, _)| {
+            if let Some(unnamed) = label.strip_prefix("line ") {
+                unnamed
+                    .split_once(" (drive of qudit ")
+                    .map(|(line, _)| line)
+            } else {
+                label.rsplit_once(" (line ").map(|(_, line)| line)
+            }
+        })
+        .and_then(|line| line.parse().ok());
+    line.ok_or(Error::InvalidNativeOutput {
+        operation: "order drive limit diagnostics",
+        reason: "diagnostic is missing its logical drive line",
+    })
+}
+
 #[derive(Debug)]
 struct DriveLineBound {
     qudit: i64,
