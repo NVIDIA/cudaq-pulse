@@ -70,6 +70,17 @@ def waveform_shapes(q0):
 
 
 @pulse.kernel
+def waveform_samples_and_tones(q, gain: float):
+    d = get_drive_line(q)
+    set_frequency(d.tone, 5.01e9)
+    gaussian_pulse = gaussian(24, 0.25, 4.0)
+    drag_pulse = drag(24, 0.125, 4.0, 0.5)
+    drive(d, wf_add(gaussian_pulse, wf_neg(drag_pulse)))
+    drive(d, wf_scale(cosine(24, 0.2), -gain))
+    drive(d, custom_samples([0.125, 0.25, 0.5, 0.25]))
+
+
+@pulse.kernel
 def baseband_coupling(q):
     flux = get_coupling_line(q)
     d = get_drive_line(q)
@@ -554,6 +565,9 @@ def timed_period(q0, q1):
         ),
         "expectation_paths": oracle(expectation_paths, list(target.qudits[:2]), target),
         "waveform_shapes": oracle(waveform_shapes, [target.qudits[0]], target),
+        "waveform_samples_and_tones": oracle(
+            waveform_samples_and_tones, [target.qudits[0], Parameter("gain", 0, "f64")], target
+        ),
         "timed_period": oracle(
             namespace["timed_period"], list(target.qudits[:2]), target, max_cycles=120
         ),
