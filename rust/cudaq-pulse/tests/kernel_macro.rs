@@ -63,6 +63,70 @@ fn first_pulse_host_condition_matches_builder() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn register_placement(
+    k: &mut KernelBuilder<'_>,
+    head: pulse::Qudit,
+    register: &[pulse::Qudit],
+) -> BuildResult<()> {
+    let mut drive = k.drive_line(&head)?;
+    let waveform = k.square(24, 0.25)?;
+    k.drive(&mut drive, waveform)?;
+    for (offset, qudit) in (0..).zip(register) {
+        let mut drive = k.drive_line(qudit)?;
+        let waveform = k.square(40 + 8 * offset, 0.125)?;
+        k.drive(&mut drive, waveform)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn fixed_and_runtime_registers_match_python_in_carrier_order() -> BuildResult<()> {
+    let document = serde_json::from_str(include_str!(
+        "../../../tests/parity/systems/surface17-inline.json"
+    ))
+    .unwrap();
+    let system = pulse::system::QuantumSystem::from_dict(&document).unwrap();
+    let target = system.target().unwrap();
+    let range = system.register(&(0..2).collect::<Vec<_>>()).unwrap();
+    assert_eq!(range.carriers(), [0, 1]);
+    let selection = system.register(&[3, 1]).unwrap();
+    let &[first, second] = selection.carriers() else {
+        panic!("the selection contains exactly two carriers");
+    };
+    let mut fixed = KernelBuilder::for_target(&target);
+    let head = fixed.qudit(0)?;
+    let register = [fixed.qudit(first)?, fixed.qudit(second)?];
+    register_placement(&mut fixed, head, &register)?;
+    assert_eq!(fixed.words()?, python_words("register_physical"));
+
+    let runtime = pulse::Kernel::new("register_placement", &target, |k| {
+        let head = k.runtime_qudit(0)?;
+        let register = [k.runtime_qudit(1)?, k.runtime_qudit(2)?];
+        register_placement(k, head, &register)
+    })?;
+    assert_eq!(runtime.packed_words(), python_words("register_runtime"));
+    let compiled = pulse::compile(&runtime, &pulse::CompileOptions::default()).unwrap();
+    for [head, first, second] in [[0, 3, 1], [1, 0, 2]] {
+        let scheduled = compiled.lower_placed(&[], &[head, first, second]).unwrap();
+        let events = scheduled.events(10).unwrap();
+        let durations = events
+            .root_events()
+            .iter()
+            .filter_map(|event| match event.kind {
+                pulse::EventKind::Timed {
+                    qudit: Some(qudit),
+                    duration_cycles: Some(cycles),
+                    ..
+                } => Some((qudit, cycles)),
+                _ => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(durations, [(head, 24), (first, 40), (second, 48)].into());
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn measure_and_react(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;

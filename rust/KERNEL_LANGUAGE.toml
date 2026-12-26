@@ -13,8 +13,9 @@ status = "pending"
 [constructs.qudit_registers]
 python = "Qudit arguments, registers, qs.qudits[0:4], qs.qudits[[0, 2]]"
 source = "kernels.rst:64-79"
-rust = "Qudit, Register, qs.qudits(0..4), qs.qudits_at(&[0, 2])"
-status = "pending"
+rust = "QuantumSystem::register takes ordered layout indices; Qudit handles are bound by physical carrier ID"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::fixed_and_runtime_registers_match_python_in_carrier_order"
 
 [constructs.variadic_arguments]
 python = "*qudits variadic parameter; keyword-only parameters after it"
@@ -25,8 +26,9 @@ status = "pending"
 [constructs.runtime_carriers]
 python = "Annotated Qudit or Register parameters are runtime; unannotated qudits specialize"
 source = "kernels.rst:105-109, kernel/_placing.py"
-rust = "RtQudit / RtRegister types (runtime) versus Qudit (specializing)"
-status = "pending"
+rust = "KernelBuilder::runtime_qudit records a placement slot; KernelBuilder::qudit records a fixed physical carrier. lower_placed binds the slots in register order."
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::fixed_and_runtime_registers_match_python_in_carrier_order"
 
 [constructs.target_inference]
 python = "The quantum system comes from passed handles, captured handles, or compile(quantum_system=); mismatch errors"

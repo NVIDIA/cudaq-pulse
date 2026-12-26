@@ -60,6 +60,13 @@ def expectation_paths(q0, q1):
 
 
 @pulse.kernel
+def register_placement(head: pulse.Qudit, register: pulse.Register):
+    drive(get_drive_line(head), square(24, 0.25))
+    for offset, qudit in enumerate(register):
+        drive(get_drive_line(qudit), square(40 + 8 * offset, 0.125))
+
+
+@pulse.kernel
 def waveform_shapes(q0):
     d0 = get_drive_line(q0)
     a = gaussian_square(20, 0.2, 2.0, 12)
@@ -571,6 +578,12 @@ def timed_period(q0, q1):
 """
     exec(compile(timing_source, "m3_builder_oracle.py", "exec"), namespace)
     target = pulse.quantum_system("transmon_surface17")
+    head = target.qudits[0]
+    register = target.qudits[[3, 1]]
+    slot_head = pulse.Qudit(target, -1, head.logical)
+    slot_register = pulse.Register(
+        [pulse.Qudit(target, -2 - slot, qudit.logical) for slot, qudit in enumerate(register)]
+    )
     target_with_definition = target.replace(mlir_definitions={"oracle_measure": oracle_measure})
     cat_target = pulse.quantum_system("cat_chain:2")
     sites = [(float(i), 0.0) for i in range(4)]
@@ -589,6 +602,8 @@ def timed_period(q0, q1):
             rabi, [target.qudits[0], Parameter("amplitude", 0, "f64")], target
         ),
         "expectation_paths": oracle(expectation_paths, list(target.qudits[:2]), target),
+        "register_physical": oracle(register_placement, [head, register], target),
+        "register_runtime": oracle(register_placement, [slot_head, slot_register], target),
         "waveform_shapes": oracle(waveform_shapes, [target.qudits[0]], target),
         "waveform_samples_and_tones": oracle(
             waveform_samples_and_tones, [target.qudits[0], Parameter("gain", 0, "f64")], target
