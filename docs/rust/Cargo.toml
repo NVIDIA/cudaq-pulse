@@ -136,6 +136,10 @@ name = "tutorials--gpu_simulation"
 path = "tutorials/gpu_simulation.rs"
 
 [[example]]
+name = "tutorials--idle_replacement"
+path = "tutorials/idle_replacement.rs"
+
+[[example]]
 name = "tutorials--isa_limits"
 path = "tutorials/isa_limits.rs"
 

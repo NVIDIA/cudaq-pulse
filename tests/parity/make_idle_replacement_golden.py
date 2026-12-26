@@ -69,9 +69,7 @@ def fixture():
     return {
         "carriers": carriers,
         "flip_cycles": scope["flip_cycles"],
-        "frequency_hz": [
-            frequencies.get(q, system.physical_qudits[q]._frame_hz) for q in carriers
-        ],
+        "frequency_hz": [frequencies.get(q, system.physical_qudits[q]._frame_hz) for q in carriers],
         "drive_scale": [system.drive_amplitude_scale(q) for q in carriers],
         "t1_ns": [system.physical_qudits[q].t1_us * 1000 for q in carriers],
         "t2_ns": [system.physical_qudits[q].t2_star_us * 1000 for q in carriers],

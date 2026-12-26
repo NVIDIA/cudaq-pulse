@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use cudaq_pulse::{
-    CompileOptions, Kernel, Module, ReadOptions, Target, compile,
+    CompileOptions, IdleReplacement, Kernel, Module, ReadOptions, Scheduled, Target, compile,
     exposure::{CoherenceTimes, Exposure},
 };
 use serde::Deserialize;
@@ -16,6 +16,62 @@ struct Case {
     coherence: BTreeMap<i64, [f64; 2]>,
     rows: Vec<Row>,
     table: String,
+}
+
+#[test]
+fn a_centered_idle_fill_splits_an_explicit_wait_without_moving_drives() {
+    let target = Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let kernel = Kernel::new("idle_wait", &target, |builder| {
+        let q = builder.qudit(0)?;
+        let mut line = builder.drive_line(&q)?;
+        let drive = builder.square(20, 0.25)?;
+        builder.drive(&mut line, drive)?;
+        builder.wait(&mut line, 40)?;
+        builder.drive(&mut line, drive)
+    })
+    .unwrap();
+    let scheduled = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let filled = scheduled
+        .replace_idle(
+            &target,
+            &IdleReplacement {
+                threshold_cycles: 40,
+                qudits: Some(&[0]),
+                fill: Some(&|builder, qudit, _| {
+                    let mut line = builder.drive_line(&qudit)?;
+                    let drive = builder.square(10, 0.5)?;
+                    builder.drive(&mut line, drive)
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let [window] = filled.windows.as_slice() else {
+        panic!("one filled idle window")
+    };
+    assert_eq!(
+        (window.interval.start_cycles, window.interval.end_cycles),
+        (20, 60)
+    );
+    assert_eq!(window.fill_start_cycles, Some(35));
+    let drive_starts = |program: &Scheduled| {
+        program
+            .detail()
+            .unwrap()
+            .pulses
+            .iter()
+            .map(|pulse| pulse.start_cycles.unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(drive_starts(&scheduled), [0, 60]);
+    assert_eq!(drive_starts(&filled.schedule), [0, 35, 60]);
+    assert_eq!(filled.schedule.duration_cycles().unwrap(), 80);
 }
 
 #[derive(Deserialize)]
