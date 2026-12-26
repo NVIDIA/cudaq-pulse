@@ -3,8 +3,8 @@
 
 use super::{
     CALIBRATION_FORMAT, Calibration, CompileData, Coupling, DispersiveReadout, Drive, Frequency,
-    ModelKind, PhysicalQudit, Problem, ProblemKind, QuantumSystem, ResidualZZ, SYSTEM_FORMAT,
-    SystemError, SystemModel, derive_spectrum, frequency_value,
+    ModelKind, PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk,
+    ResidualZZ, SYSTEM_FORMAT, SystemError, SystemModel, derive_spectrum, frequency_value,
 };
 use cudaq_pulse_sys as sys;
 use serde_json::{Map, Value, json};
@@ -40,7 +40,6 @@ const TOP: &[&str] = &[
 const REFUSED: &[&str] = &[
     "calibration",
     "measurement_run",
-    "readout_crosstalk",
     "sites",
     "zones",
     "tunings",
@@ -92,6 +91,7 @@ const READOUT: &[&str] = &[
     "amplifiers",
     "photons_at_unit_amplitude",
 ];
+const READOUT_CROSSTALK: &[&str] = &["resonator_of", "qudit", "chi_hz"];
 const DRIVE_GATES: &[&str] = &["x", "x90", "y", "y90"];
 const PHASE_GATES: &[&str] = &["z", "s", "t"];
 
@@ -217,6 +217,98 @@ impl Reader {
             self.invalid(path, "must be a finite number");
         }
         number
+    }
+
+    fn readout_crosstalk(
+        &mut self,
+        value: Option<&Value>,
+        qudits: &BTreeMap<i64, PhysicalQudit>,
+    ) -> Vec<ReadoutCrosstalk> {
+        let Some(value) = value.filter(|value| !value.is_null()) else {
+            return Vec::new();
+        };
+        let mut entries = Vec::new();
+        let before = self.problems.len();
+        let items = self.list(value, "readout_crosstalk");
+        for (index, item) in items.iter().enumerate() {
+            let path = format!("readout_crosstalk[{index}]");
+            let Some(fields) = self.object(item, &path) else {
+                continue;
+            };
+            self.keys(fields, &path, READOUT_CROSSTALK);
+            for field in READOUT_CROSSTALK {
+                if !fields.contains_key(*field) {
+                    self.invalid(&path, &format!("{field} is missing"));
+                }
+            }
+        }
+        if self.problems.len() != before {
+            return entries;
+        }
+
+        let mut seen = BTreeMap::new();
+        for (index, item) in items.iter().enumerate() {
+            let path = format!("readout_crosstalk[{index}]");
+            let mut index_at = |field: &str| {
+                let field_path = format!("{path}.{field}");
+                let Some(id) = item[field].as_i64() else {
+                    self.invalid(&field_path, "must be a qudit index (an int)");
+                    return None;
+                };
+                if !qudits.contains_key(&id) {
+                    self.invalid(
+                        &field_path,
+                        &format!("{id} is not a qudit of the quantum system"),
+                    );
+                    return None;
+                }
+                Some(id)
+            };
+            let resonator_of = index_at("resonator_of");
+            let qudit = index_at("qudit");
+            if let (Some(source), Some(dest)) = (resonator_of, qudit) {
+                if source == dest {
+                    self.invalid(
+                        &path,
+                        &format!(
+                            "names qudit {source} as both the qudit read out and the one shifted"
+                        ),
+                    );
+                } else if let Some(first) = seen.get(&(source, dest)) {
+                    self.invalid(
+                        &path,
+                        &format!("names the same qudits as readout_crosstalk[{first}]"),
+                    );
+                } else {
+                    seen.insert((source, dest), index);
+                }
+            }
+            let chi_path = format!("{path}.chi_hz");
+            let chi = match &item["chi_hz"] {
+                Value::Array(values) => {
+                    if values.is_empty() {
+                        self.invalid(&chi_path, "is an empty tuple");
+                    }
+                    let shifts = values
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(level, value)| {
+                            self.number(value, &format!("{chi_path}[{level}]"))
+                        })
+                        .collect();
+                    Some(ReadoutChi::ByLevel(shifts))
+                }
+                value => self.number(value, &chi_path).map(ReadoutChi::Constant),
+            };
+            if let (Some(resonator_of), Some(qudit), Some(chi_hz)) = (resonator_of, qudit, chi) {
+                entries.push(ReadoutCrosstalk {
+                    resonator_of,
+                    qudit,
+                    chi_hz,
+                });
+            }
+        }
+        entries
     }
 
     fn frequency(&mut self, data: &Value, path: &str) -> Option<Frequency> {
@@ -1473,6 +1565,7 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         }
     }
     let layout = reader.layout(fields.get("layout"), &qudits);
+    let readout_crosstalk = reader.readout_crosstalk(fields.get("readout_crosstalk"), &qudits);
     let dress = match fields.get("frames") {
         None => true,
         Some(value) if value.as_str() == Some("dressed") => true,
@@ -1512,6 +1605,7 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         layout,
         couplings,
         residual_zz,
+        readout_crosstalk,
         dress,
         clock_ghz,
         attribution: fields

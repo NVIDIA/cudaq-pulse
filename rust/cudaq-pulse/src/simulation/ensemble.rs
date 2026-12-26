@@ -1196,6 +1196,8 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         return Err(invalid("thermal populations must be in [0, 1]"));
     }
     let dims = dimensions(&options.program)?;
+    let modeled = program.simulation_with_system_crosstalk(options.program.modes)?;
+    let program = modeled.as_ref().unwrap_or(program);
     let dimension = dims
         .iter()
         .try_fold(1usize, |n, dim| n.checked_mul(*dim))

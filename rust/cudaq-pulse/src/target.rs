@@ -15,6 +15,7 @@ use serde_json::{Number, Value};
 use crate::ErrorKind;
 use crate::gates::{Gate, GateCalibration};
 use crate::module::ControlAttributes;
+use crate::simulation::SystemReadoutCrosstalk;
 
 const FORMAT: &str = "cudaq-pulse.target/1";
 
@@ -207,6 +208,7 @@ struct WireTarget {
 pub struct Target {
     data: Arc<TargetData>,
     bare_unit_reference_hz: Option<f64>,
+    system_readout_crosstalk: Option<Arc<SystemReadoutCrosstalk>>,
 }
 
 #[derive(Clone, Debug)]
@@ -482,6 +484,7 @@ impl Target {
 
         Ok(Self {
             bare_unit_reference_hz: None,
+            system_readout_crosstalk: None,
             data: Arc::new(TargetData {
                 document,
                 carrier_count,
@@ -550,6 +553,17 @@ impl Target {
 
     pub(crate) fn set_unit_warning_carriers(&mut self, carriers: impl Iterator<Item = f64>) {
         self.bare_unit_reference_hz = Some(self.lowest_carrier_or_clock(carriers));
+    }
+
+    pub(crate) fn system_readout_crosstalk(&self) -> Option<Arc<SystemReadoutCrosstalk>> {
+        self.system_readout_crosstalk.clone()
+    }
+
+    pub(crate) fn set_system_readout_crosstalk(
+        &mut self,
+        data: Option<Arc<SystemReadoutCrosstalk>>,
+    ) {
+        self.system_readout_crosstalk = data;
     }
 
     pub(crate) fn unit_warning_carrier_hz(&self) -> f64 {

@@ -245,7 +245,7 @@
     "kind": "unsupported"
   },
   {
-    "name": "readout_crosstalk",
+    "name": "readout_crosstalk_not_list",
     "input": {
       "format": "cudaq-pulse.system/1",
       "name": "unsupported",
@@ -258,11 +258,72 @@
           "anharmonicity_hz": -200000000.0
         }
       ],
-      "readout_crosstalk": []
+      "readout_crosstalk": 7
     },
     "paths": [
       "readout_crosstalk"
     ],
+    "kind": "invalid"
+  },
+  {
+    "name": "readout_crosstalk_fields",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {"index": 0, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0},
+        {"index": 1, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5100000000.0, "anharmonicity_hz": -200000000.0}
+      ],
+      "readout_crosstalk": [
+        {"resonator_of": 1, "qudit": 0},
+        {"resonator_of": 1, "qudit": 0, "chi_hz": -2, "kappa": 20000},
+        7,
+        {"resonator_of": 1, "qudit": 99, "chi_hz": -2}
+      ]
+    },
+    "paths": [
+      "readout_crosstalk[0]",
+      "readout_crosstalk[1].kappa",
+      "readout_crosstalk[2]"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "readout_crosstalk_entry_values",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid",
+      "qudits": [
+        {"index": 0, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0},
+        {"index": 1, "t1_us": 0, "t2_star_us": 0, "frequency_hz": 5100000000.0, "anharmonicity_hz": -200000000.0}
+      ],
+      "readout_crosstalk": [
+        {"resonator_of": 0, "qudit": 0, "chi_hz": -2},
+        {"resonator_of": 0, "qudit": 1, "chi_hz": []},
+        {"resonator_of": 0, "qudit": 1, "chi_hz": [-2, false, "Hz"]},
+        {"resonator_of": 99, "qudit": true, "chi_hz": null}
+      ]
+    },
+    "paths": [
+      "readout_crosstalk[0]",
+      "readout_crosstalk[1].chi_hz",
+      "readout_crosstalk[2]",
+      "readout_crosstalk[2].chi_hz[1]",
+      "readout_crosstalk[2].chi_hz[2]",
+      "readout_crosstalk[3].chi_hz",
+      "readout_crosstalk[3].qudit",
+      "readout_crosstalk[3].resonator_of"
+    ],
+    "kind": "invalid"
+  },
+  {
+    "name": "registered_readout_crosstalk_override",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "transmon_surface17",
+      "readout_crosstalk": [{"resonator_of": 14, "qudit": 4, "chi_hz": -20000.0}]
+    },
+    "paths": ["name"],
     "kind": "unsupported"
   },
   {

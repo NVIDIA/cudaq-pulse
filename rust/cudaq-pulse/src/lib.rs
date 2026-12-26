@@ -256,6 +256,13 @@ pub enum Error {
     ClassicalNotReady,
     /// A simulation option is inconsistent with the scheduled program.
     InvalidSimulationInput(String),
+    /// A simulated crosstalk source has no usable dispersive resonator.
+    UnsupportedReadoutCrosstalk {
+        entry: usize,
+        resonator_of: i64,
+        qudit: i64,
+        reason: &'static str,
+    },
     /// The target model requires CPU simulation.
     CpuOnlySimulationModel(&'static str),
     /// The target or program cannot be represented in controller format /2.
@@ -283,6 +290,17 @@ impl fmt::Display for Error {
             Self::ClassicalExecution(reason) => write!(f, "classical execution: {reason}"),
             Self::ClassicalNotReady => f.write_str("classical decoder has no answer ready"),
             Self::InvalidSimulationInput(reason) => write!(f, "simulation: {reason}"),
+            Self::UnsupportedReadoutCrosstalk {
+                entry,
+                resonator_of,
+                qudit,
+                reason,
+            } => write!(
+                f,
+                "readout_crosstalk[{entry}] shifts qudit {qudit} by the photons in qudit \
+                 {resonator_of}'s resonator, which simulating needs as a DispersiveReadout with its \
+                 dispersive_shift_hz and linewidth_hz; qudit {resonator_of} {reason}"
+            ),
             Self::CpuOnlySimulationModel(model) => write!(f, "{model} simulates on the CPU only"),
             Self::InvalidExport(reason) => write!(f, "controller format /2: {reason}"),
             Self::AbiMismatch { expected, found } => {
@@ -310,7 +328,9 @@ impl Error {
             Self::Compilation { .. } => ErrorKind::Compilation,
             Self::ControllerLimit { .. } => ErrorKind::ControllerLimit,
             Self::ClassicalExecution(_) | Self::ClassicalNotReady => ErrorKind::Execution,
-            Self::CpuOnlySimulationModel(_) => ErrorKind::Unsupported,
+            Self::CpuOnlySimulationModel(_) | Self::UnsupportedReadoutCrosstalk { .. } => {
+                ErrorKind::Unsupported
+            }
             Self::InteriorNul { .. }
             | Self::InvalidWireInput(_)
             | Self::InvalidLoadInput(_)

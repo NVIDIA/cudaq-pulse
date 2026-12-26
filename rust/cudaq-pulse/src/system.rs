@@ -3,6 +3,7 @@
 
 //! Inline quantum-system inputs and their compile-facing spectral data.
 
+mod crosstalk;
 pub mod drift;
 pub(crate) mod stagger;
 
@@ -15,6 +16,7 @@ mod target;
 
 pub(crate) use target::controller_ratio;
 
+pub use crosstalk::{ReadoutChi, ReadoutCrosstalk};
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
 use serde_json::{Map, Value, json};
@@ -290,6 +292,7 @@ pub struct QuantumSystem {
     layout: Vec<i64>,
     couplings: Vec<Coupling>,
     residual_zz: Vec<ResidualZZ>,
+    readout_crosstalk: Vec<ReadoutCrosstalk>,
     dress: bool,
     clock_ghz: f64,
     written_by: Option<String>,
@@ -330,6 +333,7 @@ impl QuantumSystem {
             layout: target.layout().to_vec(),
             couplings: Vec::new(),
             residual_zz: Vec::new(),
+            readout_crosstalk: Vec::new(),
             dress: true,
             clock_ghz: target.clock_ghz(),
             written_by,
@@ -407,6 +411,11 @@ impl QuantumSystem {
     #[doc = include_str!("python_links/system/QuantumSystem/residual_zz.md")]
     pub fn residual_zz(&self) -> &[ResidualZZ] {
         &self.residual_zz
+    }
+
+    /// Directed resonator shifts in system-file order.
+    pub fn readout_crosstalk(&self) -> &[ReadoutCrosstalk] {
+        &self.readout_crosstalk
     }
 
     pub fn control_system(&self) -> Option<&Value> {
@@ -510,6 +519,7 @@ impl QuantumSystem {
         let bytes = serde_json::to_vec(&value).map_err(SystemError::Json)?;
         let mut target = crate::Target::from_json(bytes).map_err(SystemError::Target)?;
         target.set_unit_warning_carriers(self.qudits.values().map(|q| q.frequency.compiler_hz()));
+        target.set_system_readout_crosstalk(self.simulation_readout_crosstalk());
         Ok(target)
     }
 
@@ -553,6 +563,14 @@ impl QuantumSystem {
         }
         if !self.dress && !self.couplings.is_empty() {
             fields["frames"] = json!("bare");
+        }
+        if !self.readout_crosstalk.is_empty() {
+            fields["readout_crosstalk"] = json!(
+                self.readout_crosstalk
+                    .iter()
+                    .map(ReadoutCrosstalk::as_value)
+                    .collect::<Vec<_>>()
+            );
         }
         fields
     }

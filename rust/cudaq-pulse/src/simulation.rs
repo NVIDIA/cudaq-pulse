@@ -28,6 +28,7 @@ pub use classical::{
 };
 pub use code_state::CodeState;
 pub use crosstalk::ReadoutCrosstalk;
+pub(crate) use crosstalk::SystemReadoutCrosstalk;
 pub(crate) use crosstalk::readout_crosstalk_attributes;
 pub(crate) use ensemble::Sampler;
 

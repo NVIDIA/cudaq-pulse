@@ -180,6 +180,7 @@ fn load_entry(
             detectors: target.single_controller_detectors().map(Arc::new),
             link_names: link_names(target),
             cpu_only_model: target.cpu_only_model(),
+            system_readout_crosstalk: target.system_readout_crosstalk(),
             loaded: None,
         },
         ArgumentBindings {

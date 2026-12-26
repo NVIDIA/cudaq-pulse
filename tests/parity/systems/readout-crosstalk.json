@@ -1,0 +1,51 @@
+{
+  "format": "cudaq-pulse.system/1",
+  "name": "readout_crosstalk_fixture",
+  "model": {"kind": "transmon"},
+  "qudits": [
+    {
+      "index": 0,
+      "frequency_hz": 4800000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 0.0,
+      "t2_star_us": 0.0,
+      "drive": {"kind": "microwave", "amplitude_scale_rad_per_ns": 0.15707963267948966}
+    },
+    {
+      "index": 1,
+      "frequency_hz": 5200000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 0.0,
+      "t2_star_us": 0.0,
+      "drive": {"kind": "microwave", "amplitude_scale_rad_per_ns": 0.15707963267948966},
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": 6800000000.0,
+        "dispersive_shift_hz": -1000000.0,
+        "linewidth_hz": 8000000.0,
+        "photons_at_unit_amplitude": 40.0
+      },
+      "calibrations": [{"gate": "readout", "duration_ns": 100.0, "amplitude": 0.25}]
+    },
+    {
+      "index": 2,
+      "frequency_hz": 5400000000.0,
+      "anharmonicity_hz": -200000000.0,
+      "t1_us": 0.0,
+      "t2_star_us": 0.0,
+      "drive": {"kind": "microwave", "amplitude_scale_rad_per_ns": 0.15707963267948966},
+      "readout": {
+        "kind": "dispersive",
+        "frequency_hz": null,
+        "dispersive_shift_hz": -1800000.0,
+        "linewidth_hz": 8000000.0
+      },
+      "calibrations": [{"gate": "readout", "duration_ns": 100.0, "amplitude": 0.4}]
+    }
+  ],
+  "readout_crosstalk": [
+    {"resonator_of": 2, "qudit": 0, "chi_hz": -19000.0},
+    {"resonator_of": 1, "qudit": 0, "chi_hz": [-20000.0, -26000.0]},
+    {"resonator_of": 1, "qudit": 2, "chi_hz": 3300.0}
+  ]
+}

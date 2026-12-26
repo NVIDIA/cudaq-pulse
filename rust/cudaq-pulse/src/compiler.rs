@@ -9,6 +9,7 @@ use std::{
 };
 
 use crate::module::TargetControllerLimits;
+use crate::simulation::SystemReadoutCrosstalk;
 use crate::{
     BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, Module, NumericType,
     PackedParameter, ParameterInfo, ScheduleOptions, Target, Time, UnitWarning,
@@ -258,6 +259,7 @@ pub struct Scheduled {
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
     link_names: Arc<BTreeMap<i64, String>>,
     cpu_only_model: Option<&'static str>,
+    system_readout_crosstalk: Option<Arc<SystemReadoutCrosstalk>>,
     loaded: Option<Arc<load::LoadedRequest>>,
 }
 
@@ -353,7 +355,12 @@ impl Scheduled {
         &self,
         options: &crate::simulation::CpuProgramOptions<'_>,
     ) -> Result<crate::simulation::CpuSimulationResult, Error> {
-        self.module.propagate_cpu(options)
+        let modeled = self.simulation_with_system_crosstalk(options.modes)?;
+        modeled
+            .as_ref()
+            .unwrap_or(self)
+            .module
+            .propagate_cpu(options)
     }
 
     /// Check the target's model before opening a GPU runtime.
@@ -369,7 +376,12 @@ impl Scheduled {
         options: &crate::simulation::CpuProgramOptions<'_>,
     ) -> Result<crate::simulation::DensityResult, Error> {
         self.check_gpu_support()?;
-        self.module.propagate_gpu(runtime, options)
+        let modeled = self.simulation_with_system_crosstalk(options.modes)?;
+        modeled
+            .as_ref()
+            .unwrap_or(self)
+            .module
+            .propagate_gpu(runtime, options)
     }
 
     /// Read the latest scheduled end across both arms of every branch.
@@ -416,11 +428,30 @@ impl Scheduled {
         shifts: &[crate::simulation::ReadoutCrosstalk<'_>],
     ) -> Result<Self, Error> {
         let attributes = crate::simulation::readout_crosstalk_attributes(shifts)?;
+        let mut copy = self.with_crosstalk_attributes(&attributes)?;
+        copy.loaded = None;
+        Ok(copy)
+    }
+
+    pub(crate) fn simulation_with_system_crosstalk(
+        &self,
+        modes: &[i64],
+    ) -> Result<Option<Self>, Error> {
+        let Some(model) = &self.system_readout_crosstalk else {
+            return Ok(None);
+        };
+        model
+            .simulation_attributes(&self.module, modes)?
+            .map(|attributes| self.with_crosstalk_attributes(&attributes))
+            .transpose()
+    }
+
+    fn with_crosstalk_attributes(&self, attributes: &str) -> Result<Self, Error> {
         let module = Module::read(&self.serialize()?, &crate::ReadOptions::default())?;
-        module.set_attributes(&attributes)?;
+        module.set_attributes(attributes)?;
         let mut copy = self.clone();
         copy.module = Arc::new(module);
-        copy.loaded = None;
+        copy.system_readout_crosstalk = None;
         Ok(copy)
     }
 
@@ -477,6 +508,7 @@ pub struct CompiledKernel {
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
     link_names: Arc<BTreeMap<i64, String>>,
     cpu_only_model: Option<&'static str>,
+    system_readout_crosstalk: Option<Arc<SystemReadoutCrosstalk>>,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
     unit_warnings: Vec<UnitWarning>,
@@ -612,6 +644,7 @@ pub fn compile(
         detectors: kernel.target.single_controller_detectors().map(Arc::new),
         link_names: link_names(kernel.target),
         cpu_only_model: kernel.target.cpu_only_model(),
+        system_readout_crosstalk: kernel.target.system_readout_crosstalk(),
         passes,
         parameters: kernel.parameters().to_vec(),
         unit_warnings: kernel.unit_warnings().to_vec(),
@@ -725,6 +758,7 @@ impl CompiledKernel {
                 detectors: self.detectors.clone(),
                 link_names: Arc::clone(&self.link_names),
                 cpu_only_model: self.cpu_only_model,
+                system_readout_crosstalk: self.system_readout_crosstalk.clone(),
                 loaded: None,
             });
         }
@@ -791,6 +825,7 @@ impl CompiledKernel {
             detectors: self.detectors.clone(),
             link_names: Arc::clone(&self.link_names),
             cpu_only_model: self.cpu_only_model,
+            system_readout_crosstalk: self.system_readout_crosstalk.clone(),
             loaded: None,
         })
     }

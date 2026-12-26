@@ -199,6 +199,14 @@ program reads it out; its entries lower nothing when the program does not.
 Values of a ``chi_hz`` tuple for levels a simulation does not keep are not
 used. A system file holds the entries under ``readout_crosstalk``.
 
+.. lang-only:: rust
+
+   Load the inline system with ``QuantumSystem::load`` and compile with its
+   ``target()``. The compiled program carries the readout model into
+   ``simulate``. Keep the system file to recover these simulation settings.
+   A standalone compile target carries the controller data, and
+   ``Scheduled::with_readout_crosstalk`` accepts explicit resonator parameters.
+
 ``qs.replace(...)`` makes a variant of a quantum system, as
 ``dataclasses.replace`` does: the same build keywords, each defaulting to
 the system's own value (``qudits`` to its ``physical_qudits``). Passing a
