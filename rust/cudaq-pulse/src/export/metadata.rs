@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap, ops::Range};
 
 use serde_json::{Map, Value, json, value::RawValue};
 
@@ -235,10 +235,28 @@ fn read_program<'a, T: serde::Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, Err
 }
 
 fn write_controller_limits(bytes: &[u8], own: &Value) -> Result<Vec<u8>, Error> {
-    // The native writer already emits canonical JSON. Keep the events and
-    // waveform samples borrowed and serialize only the controller limits.
-    let mut fields: BTreeMap<String, &RawValue> = read_program(bytes)?;
     let limits = Value::Object(controller_limits(own)?);
+    if let Some(field) = canonical_controller_field(bytes) {
+        let mut replacement = String::new();
+        let span = match field {
+            ControllerField::Value(span) => {
+                write_json(&limits, &mut replacement);
+                span
+            }
+            ControllerField::InsertBefore(offset) => {
+                replacement.push_str("\"controller\":");
+                write_json(&limits, &mut replacement);
+                replacement.push(',');
+                offset..offset
+            }
+        };
+        let mut output = Vec::with_capacity(bytes.len() - span.len() + replacement.len());
+        output.extend_from_slice(&bytes[..span.start]);
+        output.extend_from_slice(replacement.as_bytes());
+        output.extend_from_slice(&bytes[span.end..]);
+        return Ok(output);
+    }
+    let mut fields: BTreeMap<String, &RawValue> = read_program(bytes)?;
     fields.insert("controller".into(), RawValue::NULL);
     let mut text = String::with_capacity(bytes.len());
     text.push('{');
@@ -257,6 +275,47 @@ fn write_controller_limits(bytes: &[u8], own: &Value) -> Result<Vec<u8>, Error> 
     }
     text.push('}');
     Ok(text.into_bytes())
+}
+
+enum ControllerField {
+    Value(Range<usize>),
+    InsertBefore(usize),
+}
+
+// The native writer sorts its keys and emits compact JSON. Read only enough of
+// the top-level object to find the controller field, leaving the typically
+// much larger events and samples untouched. Borrowing keys makes an escaped
+// key use the full JSON reader instead.
+fn canonical_controller_field(bytes: &[u8]) -> Option<ControllerField> {
+    let mut remaining = bytes.strip_prefix(b"{")?;
+    if bytes.last() != Some(&b'}') {
+        return None;
+    }
+    let mut previous = "";
+    loop {
+        let mut key = serde_json::Deserializer::from_slice(remaining).into_iter::<&str>();
+        let name = key.next()?.ok()?;
+        let value_start = remaining[key.byte_offset()..].strip_prefix(b":")?;
+        if name <= previous || remaining.first() != Some(&b'"') {
+            return None;
+        }
+        previous = name;
+        let ordering = name.cmp("controller");
+        if ordering == Ordering::Greater {
+            return Some(ControllerField::InsertBefore(bytes.len() - remaining.len()));
+        }
+        let mut value = serde_json::Deserializer::from_slice(value_start).into_iter::<&RawValue>();
+        value.next()?.ok()?;
+        let value_end = &value_start[value.byte_offset()..];
+        if ordering == Ordering::Equal {
+            if !matches!(value_end.first(), Some(b',' | b'}')) {
+                return None;
+            }
+            let range = bytes.len() - value_start.len()..bytes.len() - value_end.len();
+            return Some(ControllerField::Value(range));
+        }
+        remaining = value_end.strip_prefix(b",")?;
+    }
 }
 
 fn controller_limits(own: &Value) -> Result<Map<String, Value>, Error> {
@@ -396,6 +455,36 @@ fn annotate_links(program: &mut Value, target_links: &[Value], compact: bool) {
                 }
                 function["link_name"] = link["name"].clone();
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controller_limits_preserve_canonical_program_fields() {
+        let own = json!({"limits": {"model": "rack \"A\""}});
+        let expected = br#"{"calls":[{"controller":"escaped \"tone\""}],"controller":{"backend":null,"model":"rack \"A\"","processors":[]},"events":[{"value":1.0}]}"#;
+        let absent = br#"{"calls":[{"controller":"escaped \"tone\""}],"events":[{"value":1.0}]}"#;
+        let present = br#"{"calls":[{"controller":"escaped \"tone\""}],"controller":{"old":"escaped \"value\""},"events":[{"value":1.0}]}"#;
+        let escaped_key = br#"{"calls":[{"controller":"escaped \"tone\""}],"contr\u006fller":null,"events":[{"value":1.0}]}"#;
+        assert!(matches!(
+            canonical_controller_field(absent),
+            Some(ControllerField::InsertBefore(_))
+        ));
+        assert!(matches!(
+            canonical_controller_field(present),
+            Some(ControllerField::Value(_))
+        ));
+        assert!(canonical_controller_field(escaped_key).is_none());
+        for input in [
+            absent.as_slice(),
+            present.as_slice(),
+            escaped_key.as_slice(),
+        ] {
+            assert_eq!(write_controller_limits(input, &own).unwrap(), expected);
         }
     }
 }
