@@ -34,10 +34,11 @@ impl Frequency {
     }
 }
 
-/// The three system-file models supported by the Rust reader.
+/// The system-file models supported by the Rust reader.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModelKind {
     Generic,
+    NeutralAtom,
     Oscillator,
     Transmon,
 }
@@ -46,13 +47,13 @@ impl ModelKind {
     /// The level count when the system does not specify one for this qudit.
     pub fn default_levels(self) -> usize {
         match self {
-            Self::Generic => 2,
+            Self::Generic | Self::NeutralAtom => 2,
             Self::Oscillator | Self::Transmon => 3,
         }
     }
 
     pub(crate) fn uses_exchange(self) -> bool {
-        self != Self::Generic
+        matches!(self, Self::Oscillator | Self::Transmon)
     }
 }
 
@@ -74,7 +75,7 @@ impl BareQudit {
 
     fn energies(self, model: ModelKind, levels: usize) -> Result<Vec<f64>, SpectrumError> {
         let frequency = self.frequency.compiler_hz();
-        if model == ModelKind::Generic {
+        if !model.uses_exchange() {
             return collect_energies(levels, |level| level as f64 * frequency);
         }
         if model == ModelKind::Transmon && levels > 2 && self.anharmonicity_hz.is_none() {

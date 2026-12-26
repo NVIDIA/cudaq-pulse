@@ -112,7 +112,7 @@ waveform_memory_samples = "supported"
 ["model_kinds"]
 cat = "refused"
 generic = "supported"
-neutral_atom = "refused"
+neutral_atom = "supported"
 oscillator = "supported"
 transmon = "supported"
 
@@ -123,7 +123,7 @@ levels = "supported"
 levels = "supported"
 
 ["model.neutral_atom"]
-c6_hz_um6 = "refused"
+c6_hz_um6 = "supported"
 
 ["model.cat"]
 buffer = "refused"
@@ -145,7 +145,7 @@ microwave = "supported"
 
 ["component.readout"]
 dispersive = "supported"
-fluorescence = "refused"
+fluorescence = "supported"
 
 ["qudit_gates"]
 readout = "supported"

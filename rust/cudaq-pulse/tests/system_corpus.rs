@@ -90,6 +90,27 @@ fn inline_systems_match_python() {
 }
 
 #[test]
+fn neutral_atom_model_and_imaging_match_python() {
+    let source_path = Path::new(SYSTEMS).join("neutral-atom.json");
+    let mut source = read_json(&source_path);
+    let system = QuantumSystem::from_dict(&source).unwrap();
+    let model = system.model().neutral_atom().unwrap();
+    assert_eq!(model.c6_hz_um6(), 862.69e9);
+    assert_eq!(model.interaction_hz(5.0).unwrap(), 55_212_160.0);
+    assert!((model.blockade_radius_um(2.0e6).unwrap() - 8.692355131311515).abs() < 1e-12);
+    assert!(model.interaction_hz(0.0).is_err());
+    assert!(model.blockade_radius_um(f64::INFINITY).is_err());
+    let atom = system.qudit(0).unwrap();
+    let imaging = atom.fluorescence_readout.unwrap();
+    assert_eq!((imaging.error_1to0, imaging.error_0to1), (0.02, 0.01));
+
+    source["qudits"][0]["readout"] = serde_json::json!({"kind": "fluorescence"});
+    let defaulted = QuantumSystem::from_dict(&source).unwrap();
+    let imaging = defaulted.qudit(0).unwrap().fluorescence_readout.unwrap();
+    assert_eq!((imaging.error_1to0, imaging.error_0to1), (0.0, 0.0));
+}
+
+#[test]
 fn inline_geometry_matches_python_target_bytes_and_preserves_controller_output() {
     let fixtures = Path::new(SYSTEMS);
     let export = |target: &Target, carrier| {

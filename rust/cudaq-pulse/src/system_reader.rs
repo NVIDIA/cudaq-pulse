@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    CALIBRATION_FORMAT, Calibration, CompileData, Coupling, DispersiveReadout, Drive, Frequency,
-    ModelKind, PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk,
-    ResidualZZ, SYSTEM_FORMAT, SiteGeometry, SystemError, SystemModel, derive_spectrum,
-    frequency_value,
+    CALIBRATION_FORMAT, Calibration, CompileData, Coupling, DispersiveReadout, Drive,
+    FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel, PhysicalQudit, Problem,
+    ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk, ResidualZZ, SYSTEM_FORMAT,
+    SiteGeometry, SystemError, SystemModel, derive_spectrum, frequency_value,
 };
 use cudaq_pulse_sys as sys;
 use serde_json::{Map, Value, json};
@@ -525,6 +525,29 @@ impl Reader {
         })
     }
 
+    fn fluorescence_readout(&mut self, data: &Value, path: &str) -> Option<FluorescenceReadout> {
+        let fields = self.object(data, path)?;
+        self.keys(fields, path, &["kind", "error_1to0", "error_0to1"]);
+        let mut probability = |name: &str| {
+            let Some(value) = fields.get(name) else {
+                return Some(0.0);
+            };
+            let error = finite(value).filter(|rate| (0.0..=1.0).contains(rate));
+            if error.is_none() {
+                self.record(
+                    &format!("{path}.{name}"),
+                    ProblemKind::Invalid,
+                    "is not a finite number in [0, 1]",
+                    Some("give the assignment error as a fraction from 0 to 1"),
+                );
+            }
+            error
+        };
+        let error_1to0 = probability("error_1to0");
+        let error_0to1 = probability("error_0to1");
+        FluorescenceReadout::new(error_1to0?, error_0to1?).ok()
+    }
+
     fn readout(&mut self, data: &Value, path: &str) -> Option<DispersiveReadout> {
         if data.is_null() {
             return None;
@@ -532,10 +555,6 @@ impl Reader {
         let fields = self.object(data, path)?;
         match fields.get("kind").and_then(Value::as_str) {
             Some("dispersive") => {}
-            Some("fluorescence") => {
-                self.unsupported(&format!("{path}.kind"), "fluorescence readout");
-                return None;
-            }
             _ => {
                 self.record(
                     &format!("{path}.kind"),
@@ -766,9 +785,16 @@ impl Reader {
         let drive = fields
             .get("drive")
             .and_then(|v| self.drive(v, &format!("{path}.drive")));
-        let readout = fields
-            .get("readout")
-            .and_then(|v| self.readout(v, &format!("{path}.readout")));
+        let mut readout = None;
+        let mut fluorescence_readout = None;
+        if let Some(value) = fields.get("readout") {
+            let readout_path = format!("{path}.readout");
+            if value.get("kind").and_then(Value::as_str) == Some("fluorescence") {
+                fluorescence_readout = self.fluorescence_readout(value, &readout_path);
+            } else {
+                readout = self.readout(value, &readout_path);
+            }
+        }
         let calibrations = self.calibrations(
             fields.get("calibrations"),
             &format!("{path}.calibrations"),
@@ -864,6 +890,7 @@ impl Reader {
             label: label.into(),
             drive,
             readout,
+            fluorescence_readout,
             calibrations,
             t1_us: fields["t1_us"].clone(),
             t2_star_us: fields["t2_star_us"].clone(),
@@ -878,6 +905,7 @@ impl Reader {
         let mut model = SystemModel {
             kind: Some(ModelKind::Transmon),
             levels: BTreeMap::new(),
+            neutral_atom: None,
         };
         let Some(value) = value else { return model };
         if value.is_null() {
@@ -891,7 +919,28 @@ impl Reader {
             Some("transmon") => Some(ModelKind::Transmon),
             Some("oscillator") => Some(ModelKind::Oscillator),
             Some("generic") => Some(ModelKind::Generic),
-            Some("cat" | "neutral_atom") => {
+            Some("neutral_atom") => {
+                self.keys(fields, "model", &["kind", "c6_hz_um6"]);
+                let path = "model.c6_hz_um6";
+                let fix = "give the van der Waals coefficient C6 / h in Hz um^6";
+                if let Some(value) = fields.get("c6_hz_um6") {
+                    model.neutral_atom = finite(value)
+                        .and_then(|coefficient| NeutralAtomModel::new(coefficient).ok());
+                    if model.neutral_atom.is_none() {
+                        self.record(
+                            path,
+                            ProblemKind::Invalid,
+                            "must be a positive finite number",
+                            Some(fix),
+                        );
+                    }
+                } else {
+                    self.record(path, ProblemKind::Invalid, "is missing", Some(fix));
+                }
+                model.kind = Some(ModelKind::NeutralAtom);
+                return model;
+            }
+            Some("cat") => {
                 self.unsupported("model.kind", "this model uses Python target data");
                 return model;
             }

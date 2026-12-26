@@ -30,8 +30,10 @@ same system. Each atom is a qudit with a label and the site it starts at:
 
 .. lang-only:: rust
 
-   The examples read a Python-exported target and its physical metadata.
-   The Rust CPU simulator takes the coherence times, imaging probabilities
+   The row example loads an inline quantum-system definition with site
+   positions, the van der Waals coefficient, and fluorescence readout.
+   The grid and shared-laser examples read Python-exported targets.
+   The CPU simulator takes the coherence times, imaging probabilities
    and pair interaction as explicit inputs.
 
 .. code-block:: python
@@ -53,6 +55,14 @@ same system. Each atom is a qudit with a label and the site it starts at:
    :class: output
 
    atom_array:4 1 GHz clock
+   A0: site 0 at (0, 0) um
+   A1: site 1 at (5, 0) um
+   A2: site 2 at (10, 0) um
+   A3: site 3 at (15, 0) um
+
+.. rust-output::
+
+   inline_atom_array 1 GHz clock
    A0: site 0 at (0, 0) um
    A1: site 1 at (5, 0) um
    A2: site 2 at (10, 0) um

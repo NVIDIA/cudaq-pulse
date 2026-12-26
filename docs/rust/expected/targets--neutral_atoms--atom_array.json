@@ -33,7 +33,7 @@
     "row": {
       "abridged": false,
       "gpu": false,
-      "output": "atom_array:4 1 GHz clock\nA0: site 0 at (0, 0) um\nA1: site 1 at (5, 0) um\nA2: site 2 at (10, 0) um\nA3: site 3 at (15, 0) um"
+      "output": "inline_atom_array 1 GHz clock\nA0: site 0 at (0, 0) um\nA1: site 1 at (5, 0) um\nA2: site 2 at (10, 0) um\nA3: site 3 at (15, 0) um"
     },
     "shots": {
       "abridged": false,

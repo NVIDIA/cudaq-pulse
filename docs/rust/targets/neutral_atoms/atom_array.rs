@@ -6,45 +6,33 @@ use std::f64::consts::{PI, SQRT_2, TAU};
 use cudaq_pulse::{
     CompileOptions, EventKind, Kernel, NS, SimOptions, Target, US, compile, simulate,
     simulation::{CpuProgramOptions, ReadoutAssignment},
-    system::ResidualZZ,
+    system::{QuantumSystem, ResidualZZ},
 };
 use cudaq_pulse_examples::ExampleResult;
 use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Deserialize)]
-struct Atom {
-    id: i64,
-    label: String,
-    site: usize,
-}
-
-#[derive(Deserialize)]
 struct Fixture {
-    name: String,
     attribution: String,
-    row: Value,
     grid: Value,
     pair: Value,
-    atoms: Vec<Atom>,
-    c6_hz_um6: f64,
-    drive_scale_rad_per_ns: f64,
-    t1_us: f64,
-    t2_star_us: f64,
-    error_1to0: f64,
-    error_0to1: f64,
 }
 
 fn main() -> ExampleResult {
     // [docs:row]
     docs_snippets::region("row"); // docs:hide
     let fixture: Fixture = serde_json::from_str(include_str!("../neutral_atom_guides.json"))?;
-    let row = Target::from_json(fixture.row.to_string())?;
-    let sites: Vec<[f64; 2]> = serde_json::from_value(fixture.row["sites"].clone())?;
-    println!("{} {} GHz clock", fixture.name, row.clock_ghz());
-    for atom in &fixture.atoms {
-        let [x, y] = sites[atom.site];
-        println!("{}: site {} at ({x}, {y}) um", atom.label, atom.site);
+    let input = serde_json::from_str(include_str!(
+        "../../../../tests/parity/systems/neutral-atom.json"
+    ))?;
+    let system = QuantumSystem::from_dict(&input)?;
+    println!("{} {} GHz clock", system.name(), system.clock_ghz());
+    for atom in system.qudits().values() {
+        let site = atom.site.ok_or("missing site")? as usize;
+        let position = &system.sites()[site];
+        let (x, y) = (position[0], position[1]);
+        println!("{}: site {site} at ({x}, {y}) um", atom.label);
     }
     // [/docs:row]
 
@@ -57,38 +45,55 @@ fn main() -> ExampleResult {
 
     // [docs:interaction]
     docs_snippets::region("interaction"); // docs:hide
-    let scale = fixture.drive_scale_rad_per_ns;
+    let laser = system
+        .qudit(0)
+        .and_then(|atom| atom.drive.as_ref())
+        .ok_or("missing laser")?;
+    let scale = laser
+        .amplitude_scale_rad_per_ns
+        .ok_or("missing drive scale")?;
     let rabi_hz = scale / TAU * 1e9;
-    let c6 = fixture.c6_hz_um6;
-    println!("C6 = {c6:.1} Hz um^6");
+    let model = system
+        .model()
+        .neutral_atom()
+        .ok_or("missing neutral-atom model")?;
+    println!("C6 = {:.1} Hz um^6", model.c6_hz_um6());
     println!("Rabi rate at amplitude 1: {} MHz", rabi_hz / 1e6);
-    println!("blockade radius: {:.2} um", (c6 / rabi_hz).powf(1.0 / 6.0));
+    println!(
+        "blockade radius: {:.2} um",
+        model.blockade_radius_um(rabi_hz)?
+    );
     for distance in [5.0, 5.0 * SQRT_2, 10.0] {
         println!(
             "{distance:.2} um apart: {:.3} MHz",
-            c6 / distance.powi(6) / 1e6
+            model.interaction_hz(distance)? / 1e6
         );
     }
     // [/docs:interaction]
 
     // [docs:coherence]
     docs_snippets::region("coherence"); // docs:hide
-    println!("Rydberg lifetime T1: {} us", fixture.t1_us);
-    println!("ground-Rydberg T2*: {} us", fixture.t2_star_us);
+    let atom = system.qudit(0).ok_or("missing atom")?;
+    let t1_us = atom.t1_us.as_f64().ok_or("missing T1")?;
+    let t2_star_us = atom.t2_star_us.as_f64().ok_or("missing T2*")?;
+    let camera = atom.fluorescence_readout.ok_or("missing camera")?;
+    println!("Rydberg lifetime T1: {t1_us} us");
+    println!("ground-Rydberg T2*: {t2_star_us} us");
     println!(
         "imaging errors P(0|1) = {}, P(1|0) = {}",
-        fixture.error_1to0, fixture.error_0to1
+        camera.error_1to0, camera.error_0to1
     );
     // [/docs:coherence]
 
     // [docs:flip_and_image]
     docs_snippets::region("flip_and_image"); // docs:hide
-    let a2 = fixture
-        .atoms
-        .iter()
+    let row = system.target()?;
+    let a2 = system
+        .qudits()
+        .values()
         .find(|atom| atom.label == "A2")
         .ok_or("missing A2")?
-        .id;
+        .index;
     let pulse = |name, image| {
         Kernel::new(name, &row, |builder| {
             let atom = builder.qudit(a2)?;
@@ -121,8 +126,8 @@ fn main() -> ExampleResult {
     }
     let count = row.carrier_count();
     let levels = vec![2; count];
-    let t1 = vec![1_000.0 * fixture.t1_us; count];
-    let t2 = vec![1_000.0 * fixture.t2_star_us; count];
+    let t1 = vec![1_000.0 * t1_us; count];
+    let t2 = vec![1_000.0 * t2_star_us; count];
     let scales = vec![scale; count];
     let physics = CpuProgramOptions {
         modes: &[a2],
@@ -143,7 +148,7 @@ fn main() -> ExampleResult {
     let after_image = simulate(&image, &options)?
         .level_population(a2, 1)
         .ok_or("missing A2 population")?;
-    let decayed = after_pulse * (-10.0 / fixture.t1_us).exp();
+    let decayed = after_pulse * (-10.0 / t1_us).exp();
     println!("P(1) after the pulse: {after_pulse:.3}");
     println!("P(1) after the image: {after_image:.3}");
     println!("{after_pulse:.3} x exp(-10 us / T1) = {decayed:.3}");
@@ -155,8 +160,8 @@ fn main() -> ExampleResult {
     let assignment = [ReadoutAssignment {
         qudit: a2,
         probabilities: &[
-            &[1.0 - fixture.error_0to1, fixture.error_0to1],
-            &[fixture.error_1to0, 1.0 - fixture.error_1to0],
+            &[1.0 - camera.error_0to1, camera.error_0to1],
+            &[camera.error_1to0, 1.0 - camera.error_1to0],
         ],
     }];
     for (mode, assignments) in [("ideal", &[][..]), ("model", &assignment[..])] {
@@ -184,7 +189,7 @@ fn main() -> ExampleResult {
     let y = sites[0][1] - sites[1][1];
     let interaction = [ResidualZZ {
         qudits: [0, 1],
-        rate_hz: c6 / x.hypot(y).powi(6),
+        rate_hz: model.interaction_hz(x.hypot(y))?,
         levels: Some([1, 1]),
     }];
     let collective_pi_ns = (PI / (SQRT_2 * scale)).round();

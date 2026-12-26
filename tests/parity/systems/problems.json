@@ -297,16 +297,46 @@
     "kind": "invalid"
   },
   {
-    "name": "neutral_atom_interaction_model",
+    "name": "neutral_atom_missing_coefficient",
     "input": {
       "format": "cudaq-pulse.system/1",
-      "name": "neutral_atoms",
-      "model": {"kind": "neutral_atom", "c6_hz_um6": 862690000000.0},
-      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0}],
-      "sites": [[0, 0]]
+      "name": "inline_atom_array",
+      "model": {"kind": "neutral_atom"},
+      "clock_ghz": 1.0,
+      "qudits": [{"index": 0, "site": 0, "frequency_hz": null, "t1_us": 0, "t2_star_us": 0}],
+      "sites": [[0.0, 0.0]]
     },
-    "paths": ["model.kind"],
-    "kind": "unsupported"
+    "paths": ["model.c6_hz_um6"],
+    "kind": "invalid"
+  },
+  {
+    "name": "neutral_atom_invalid_coefficient",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "inline_atom_array",
+      "model": {"kind": "neutral_atom", "c6_hz_um6": 0},
+      "clock_ghz": 1.0,
+      "qudits": [{"index": 0, "site": 0, "frequency_hz": null, "t1_us": 0, "t2_star_us": 0}],
+      "sites": [[0.0, 0.0]]
+    },
+    "paths": ["model.c6_hz_um6"],
+    "kind": "invalid"
+  },
+  {
+    "name": "fluorescence_invalid_errors",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "inline_atom_array",
+      "model": {"kind": "neutral_atom", "c6_hz_um6": 862690000000.0},
+      "clock_ghz": 1.0,
+      "qudits": [{
+        "index": 0, "frequency_hz": null, "site": 0, "t1_us": 0, "t2_star_us": 0,
+        "readout": {"kind": "fluorescence", "error_1to0": 1.1, "error_0to1": true}
+      }],
+      "sites": [[0.0, 0.0]]
+    },
+    "paths": ["qudits[0].readout.error_0to1", "qudits[0].readout.error_1to0"],
+    "kind": "invalid"
   },
   {
     "name": "readout_crosstalk_not_list",

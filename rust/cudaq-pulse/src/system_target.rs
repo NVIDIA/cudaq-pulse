@@ -731,6 +731,9 @@ pub(super) fn document(system: &QuantumSystem, spectrum: &Spectrum) -> Result<Va
             "line_tones": derived_tones,
         }
     });
+    if system.model().neutral_atom().is_some() {
+        target["simulation_model"] = json!("neutral_atom");
+    }
     if !depletion.is_empty() {
         target["readout_depletion_ns"] = json!(depletion);
     }

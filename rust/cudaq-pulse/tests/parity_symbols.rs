@@ -63,19 +63,21 @@ pub use cudaq_pulse::simulation::Measurement as Symbol56;
 pub use cudaq_pulse::system::Coupling as Symbol57;
 pub use cudaq_pulse::system::DispersiveReadout as Symbol58;
 pub use cudaq_pulse::system::Drive as Symbol59;
-pub use cudaq_pulse::system::PhysicalQudit as Symbol60;
-pub use cudaq_pulse::system::Problem as Symbol61;
-pub use cudaq_pulse::system::QuantumSystem as Symbol62;
-pub use cudaq_pulse::system::ResidualZZ as Symbol63;
-pub use cudaq_pulse::system::drift::OrnsteinUhlenbeck as Symbol64;
-pub use cudaq_pulse::system::drift::Telegraph as Symbol65;
-pub use cudaq_pulse::units::MS as Symbol66;
-pub use cudaq_pulse::units::NS as Symbol67;
-pub use cudaq_pulse::units::RoundDirection as Symbol68;
-pub use cudaq_pulse::units::S as Symbol69;
-pub use cudaq_pulse::units::Time as Symbol70;
-pub use cudaq_pulse::units::US as Symbol71;
-pub use cudaq_pulse::wire::dispatch_key as Symbol72;
+pub use cudaq_pulse::system::FluorescenceReadout as Symbol60;
+pub use cudaq_pulse::system::NeutralAtomModel as Symbol61;
+pub use cudaq_pulse::system::PhysicalQudit as Symbol62;
+pub use cudaq_pulse::system::Problem as Symbol63;
+pub use cudaq_pulse::system::QuantumSystem as Symbol64;
+pub use cudaq_pulse::system::ResidualZZ as Symbol65;
+pub use cudaq_pulse::system::drift::OrnsteinUhlenbeck as Symbol66;
+pub use cudaq_pulse::system::drift::Telegraph as Symbol67;
+pub use cudaq_pulse::units::MS as Symbol68;
+pub use cudaq_pulse::units::NS as Symbol69;
+pub use cudaq_pulse::units::RoundDirection as Symbol70;
+pub use cudaq_pulse::units::S as Symbol71;
+pub use cudaq_pulse::units::Time as Symbol72;
+pub use cudaq_pulse::units::US as Symbol73;
+pub use cudaq_pulse::wire::dispatch_key as Symbol74;
 
 #[test]
 fn parity_value_symbols() {
@@ -185,6 +187,9 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::gpu::GpuRuntimeError::SupportNotBuilt;
     let _ = cudaq_pulse::simulation::SimulationResult::code_state;
     let _ = cudaq_pulse::system::Frequency::Offset;
+    let _ = cudaq_pulse::system::NeutralAtomModel::blockade_radius_um;
+    let _ = cudaq_pulse::system::NeutralAtomModel::c6_hz_um6;
+    let _ = cudaq_pulse::system::NeutralAtomModel::interaction_hz;
     let _ = cudaq_pulse::system::QuantumSystem::as_dict;
     let _ = cudaq_pulse::system::QuantumSystem::controller_shot;
     let _ = cudaq_pulse::system::QuantumSystem::coupling;

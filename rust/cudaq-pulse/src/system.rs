@@ -5,6 +5,7 @@
 
 mod crosstalk;
 pub mod drift;
+mod neutral_atom;
 pub(crate) mod stagger;
 
 #[path = "dressing.rs"]
@@ -19,6 +20,7 @@ pub(crate) use target::controller_ratio;
 pub use crosstalk::{ReadoutChi, ReadoutCrosstalk};
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
+pub use neutral_atom::{FluorescenceReadout, NeutralAtomModel};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -152,6 +154,8 @@ pub struct PhysicalQudit {
     pub label: String,
     pub drive: Option<Drive>,
     pub readout: Option<DispersiveReadout>,
+    /// Assignment errors for a fluorescence image, when the qudit uses imaging.
+    pub fluorescence_readout: Option<FluorescenceReadout>,
     pub calibrations: Vec<Calibration>,
     /// The index of the site where this carrier starts, when stated.
     pub site: Option<i64>,
@@ -179,6 +183,10 @@ impl PhysicalQudit {
                 "amplitude_scale_rad_per_ns": drive.amplitude_scale_rad_per_ns
             })
         });
+        let readout = self.fluorescence_readout.map_or_else(
+            || json!(self.readout.as_ref().map(|readout| &readout.fields)),
+            FluorescenceReadout::as_value,
+        );
         let mut fields = json!({
             "index": self.index,
             "frequency_hz": frequency_value(self.frequency),
@@ -189,7 +197,7 @@ impl PhysicalQudit {
             "thermal_population": self.thermal_population,
             "label": self.label,
             "drive": drive,
-            "readout": self.readout.as_ref().map(|readout| &readout.fields)
+            "readout": readout
         });
         if !self.metadata.is_empty() {
             fields["metadata"] = json!(self.metadata);
@@ -254,6 +262,7 @@ impl ResidualZZ {
 pub struct SystemModel {
     pub kind: Option<ModelKind>,
     pub levels: BTreeMap<i64, usize>,
+    pub(super) neutral_atom: Option<NeutralAtomModel>,
 }
 
 impl SystemModel {
@@ -264,15 +273,24 @@ impl SystemModel {
             .unwrap_or_else(|| self.kind.unwrap_or(ModelKind::Generic).default_levels())
     }
 
+    /// The neutral-atom parameters of this system, if it uses that model.
+    pub fn neutral_atom(&self) -> Option<NeutralAtomModel> {
+        self.neutral_atom
+    }
+
     fn as_value(&self) -> Value {
         let Some(kind) = self.kind else {
             return Value::Null;
         };
         let mut model = json!({"kind": match kind {
             ModelKind::Generic => "generic",
+            ModelKind::NeutralAtom => "neutral_atom",
             ModelKind::Oscillator => "oscillator",
             ModelKind::Transmon => "transmon",
         }});
+        if let Some(atoms) = self.neutral_atom {
+            model["c6_hz_um6"] = json!(atoms.c6_hz_um6());
+        }
         if !self.levels.is_empty() {
             model["levels"] = json!(self.levels);
         }
@@ -345,6 +363,7 @@ impl QuantumSystem {
             model: SystemModel {
                 kind: None,
                 levels: BTreeMap::new(),
+                neutral_atom: None,
             },
             qudits: BTreeMap::new(),
             layout: target.layout().to_vec(),
