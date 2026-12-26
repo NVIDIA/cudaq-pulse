@@ -1177,7 +1177,7 @@ On transmons:
 - :example:`transmon/transmon_surface17_rabi.py` drives qubit D5 with its
   calibrated π pulse and follows the program down to the operator form the
   simulator evolves.
-- :doc:`../targets/transmons/tutorials/coherence` measures T1 and dephasing
+- :doc:`coherence` measures T1 and dephasing
   with the quantum system's calibrated pulses.
 
 On cat qubits:

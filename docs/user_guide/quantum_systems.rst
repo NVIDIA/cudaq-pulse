@@ -451,7 +451,7 @@ line, an offset from the idle point.
            Coupling((1, 2), 4.0e6, control=Table((0.0, 0.2), (4.0e6, 2.4e7))),
        ],
    )
-   assert qs.physical_qudits[1].tuning is transmon
+   assert qs.physical_qudits[1].tuning == transmon
    control = qs.coupling(qs.qudits[1], qs.qudits[2]).control
    assert control is not None
    control(0.1)                              # 1.4e7 Hz, linear between

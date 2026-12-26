@@ -163,7 +163,10 @@ def test_hints_map_to_wire_types():
     [
         ({"max_latency_ns": -1}, "finite number >= 0"),
         ({"max_latency_ns": math.inf}, "finite number >= 0"),
-        ({"min_latency_ns": 20, "max_latency_ns": 10}, "min <= nominal <= max"),
+        (
+            {"min_latency_ns": 20, "max_latency_ns": 10},
+            r"min_latency_ns \(20\) <= nominal_latency_ns",
+        ),
         ({"latency_mode": "soon"}, "latency_mode must be"),
         ({"latency_mode": "timeout"}, "timeout_ns goes with"),
         ({"timeout_ns": 5}, "timeout_ns goes with"),
@@ -188,6 +191,47 @@ def test_declaration_errors(options, message):
     options = {"max_latency_ns": 1, **options}
     with pytest.raises((ValueError, TypeError), match=message):
         pulse.classical(f, **options)
+
+
+def _declare_with_latencies(label, value):
+    def f() -> None:
+        pass
+
+    options = {"max_latency_ns": 1, label: value}
+    return pulse.classical(f, name="f", **options)
+
+
+@pytest.mark.parametrize("label", ["max_latency_ns", "min_latency_ns", "nominal_latency_ns"])
+@pytest.mark.parametrize("value", [True, "100", [100]])
+def test_a_latency_that_is_not_a_number_is_a_type_error(label, value):
+    # A bool is not 0 or 1 ns: it is not a number of ns at all.
+    with pytest.raises(
+        pulse.InvalidTypeError, match=f"f: {label} must be a finite number >= 0, got"
+    ):
+        _declare_with_latencies(label, value)
+
+
+@pytest.mark.parametrize("label", ["max_latency_ns", "min_latency_ns", "nominal_latency_ns"])
+@pytest.mark.parametrize("value", [-1, math.nan])
+def test_a_latency_that_is_negative_or_not_finite_is_a_value_error(label, value):
+    with pytest.raises(
+        pulse.InvalidValueError, match=f"f: {label} must be a finite number >= 0, got"
+    ):
+        _declare_with_latencies(label, value)
+
+
+def test_the_latency_order_message_names_each_value():
+    def f() -> None:
+        pass
+
+    with pytest.raises(
+        pulse.InvalidValueError,
+        match=(
+            r"f: the latencies must satisfy min_latency_ns \(50\) "
+            r"<= nominal_latency_ns \(10\) <= max_latency_ns \(10\)$"
+        ),
+    ):
+        pulse.classical(f, name="f", max_latency_ns=10, min_latency_ns=50)
 
 
 def test_declaring_takes_a_def_with_hints():

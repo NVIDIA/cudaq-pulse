@@ -2061,6 +2061,9 @@ constexpr char kSourceCalls[] = "pulse.source-calls";
 constexpr char kCallSource[] = "pulse.call-source";
 constexpr int kOpNumCeil = 60;
 constexpr int kOpNumMax = 61;
+// `pulse.is_set` of a measurement: [result, measurement]. A condition on two
+// measurement results compares two of these.
+constexpr int kOpIsSet = 62;
 // The attribute on an scf.for that states its period (StatedPeriods.cpp).
 constexpr llvm::StringLiteral kStatedPeriodAttr = "pulse.period_cycles";
 // The payload of a line acquisition that carries the line's own number,
@@ -10718,6 +10721,48 @@ public:
     return next;
   }
 
+  using OutcomeKey = std::pair<int64_t, std::vector<int64_t>>;
+  using OutcomeReads =
+      std::tuple<std::vector<std::tuple<int64_t, std::vector<int64_t>, double>>,
+                 std::vector<OutcomeKey>, bool>;
+
+  /// How the program uses the outcomes of its measurements, walked along
+  /// `path` (entries [readout index, iteration..., outcome]): per measurement
+  /// that a branch which ran on the path tests, as (readout index, iteration,
+  /// ns at which every arm of that branch has ended, or the measurement ends
+  /// where neither arm plays anything); then the measurements that a branch the
+  /// walk could not run tests, or that sits in the arms of one that ran (an arm
+  /// plays when that outcome is known); then whether the walk could not name
+  /// all that a branch tests, in which case any outcome may be read at any
+  /// time. A measurement in none of these is read by nothing on the path.
+  OutcomeReads outcome_reads(const std::vector<std::vector<int64_t>> &path) {
+    std::lock_guard<std::recursive_mutex> guard(*lock_);
+    auto readouts = readoutOps();
+    pulse::Path chosen = toPath(path, readouts);
+    double clockGHz = clock();
+    pulse::ExecutionWalker walker(clockGHz, chosen);
+    walker.toneValues = false;
+    pulse::ExecutionWalker::OutcomeReads found;
+    walker.reads = &found;
+    auto function = getFuncOp();
+    if (!function)
+      throw std::runtime_error("no 'main' func in module");
+    if (!walker.run(function))
+      walkFailed(walker);
+    auto indexOf = [&](mlir::Operation *op) {
+      return static_cast<int64_t>(
+          std::distance(readouts.begin(), llvm::find(readouts, op)));
+    };
+    OutcomeReads result;
+    for (const auto &[key, end] : found.ended)
+      std::get<0>(result).emplace_back(indexOf(key.readout), key.iteration,
+                                       static_cast<double>(end) / clockGHz);
+    for (const auto &key : found.open)
+      std::get<1>(result).emplace_back(indexOf(key.readout), key.iteration);
+    std::get<2>(result) = found.opaque;
+    return result;
+  }
+
   /// (number, operator name, qudits, start cycles, readouts before) of each
   /// expectation the program takes, in program order: the qudits are those
   /// whose lines it takes, in the order it takes them (-1 for a qudit not
@@ -15649,6 +15694,19 @@ public:
         break;
       }
 
+      case kOpIsSet: {
+        // [result id, measurement id]: the i1 a readout is set, which a
+        // condition on two measurement results compares with another's.
+        requirePayload(2);
+        mlir::Value measurement = look(p[1]);
+        if (!mlir::isa<pulse::MeasurementType>(measurement.getType()))
+          throw std::invalid_argument(
+              "packed: is_set of a value that is not a measurement");
+        bind(p[0], pulse::IsSetOp::create(*builder_, loc, builder_->getI1Type(),
+                                          measurement));
+        break;
+      }
+
       case kOpNumConst: {
         requirePayload(3);
         if (p[1] == 0) {
@@ -18516,6 +18574,14 @@ NB_MODULE(_cudaq_pulse_native, m) {
       .def("next_measurement", &PulseModule::next_measurement,
            nb::call_guard<nb::gil_scoped_release>(),
            "The next measurement without an outcome on a path", nb::arg("path"))
+      .def("outcome_reads", &PulseModule::outcome_reads,
+           nb::call_guard<nb::gil_scoped_release>(),
+           "How the program uses the outcomes of its measurements along a "
+           "path: (per measurement that a branch which ran tests: readout "
+           "index, iteration, ns its last arm ends; the measurements a branch "
+           "that did not run tests; whether the walk could not name all that "
+           "a branch tests)",
+           nb::arg("path"))
       .def("operator_program", &PulseModule::operator_program,
            nb::call_guard<nb::gil_scoped_release>(),
            "The lowered Hamiltonian and collapse operators as data, with the "

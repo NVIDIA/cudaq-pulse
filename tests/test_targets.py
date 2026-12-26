@@ -179,6 +179,8 @@ def test_the_index_lists_the_target_and_its_systems_and_nothing_else(folder):
 def test_each_tutorial_of_a_target_is_found_by_its_use_case(folder):
     index = _links(folder / "index.rst")
     for tutorial in sorted((folder / "tutorials").glob("*.rst")):
+        if ":orphan:" in tutorial.read_text():  # A redirect to a shared tutorial.
+            continue
         name = _docname(tutorial)
         use_cases = [
             page.name

@@ -98,6 +98,9 @@ _WF_DERIVATIVE = 55
 # 59, a call of a definition of the quantum system by name:
 # kernel/_definition_calls.py.
 # 60 and 61, ceil and max of floats: kernel/_rounding.py.
+# pulse.is_set of a measurement: [result, measurement]. A condition on two
+# measurement results compares two of these (kernel/_classical.py).
+_IS_SET = 62
 _LATENCY_MODE = {"bounded": 0, "timeout": 1, "blocking": 2}
 # "and" and "or" take two i1 values only (compare_bits).
 _COMPARE = {"==": 0, "!=": 1, "<": 2, "<=": 3, ">": 4, ">=": 5, "and": 6, "or": 7}
@@ -1248,6 +1251,13 @@ class PackedIRBuilder:
     def bit_constant(self, value: bool) -> int:
         """The id of an i1 that is *value*."""
         return self.classical_compare("==" if value else "!=", 0, 0)
+
+    def is_set(self, measurement: int) -> int:
+        """Record ``pulse.is_set`` of a measurement; returns the i1 id."""
+        result = self._next_id
+        self._next_id += 1
+        self._record(_IS_SET, [result, measurement])
+        return result
 
     def mark(self) -> int:
         return self._cur

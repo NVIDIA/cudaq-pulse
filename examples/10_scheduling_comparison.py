@@ -44,6 +44,7 @@ def main():
     # kernel: they are compiled without lanes, RCP with them.
     lanes = pulse.ControlSystem(max_concurrent_drives=2, line_switch_penalty_cycles=5)
     totals = {}
+    schedules = {}
     for policy in ("asap", "alap", "rcp"):
         control_system = lanes if policy == "rcp" else pulse.ControlSystem()
         scheduled = pulse.compile(
@@ -53,10 +54,31 @@ def main():
         if policy == "rcp":
             label += f" (max {control_system.max_concurrent_drives} concurrent drives)"
         totals[policy] = (print_timeline(scheduled, label), scheduled.metrics.schedule_ms)
+        schedules[policy] = list(scheduled.schedule)
 
     print("\n  Policy   Total cycles  Schedule ms")
     for policy, (total, ms) in totals.items():
         print(f"  {policy.upper():<8} {total:>9d}   {ms:>11.3f}")
+
+    # ASAP and ALAP both finish in 200 cycles; RCP takes longer with only 2 lanes.
+    assert totals["asap"][0] == 200
+    assert totals["alap"][0] == 200
+    assert totals["rcp"][0] > totals["asap"][0]
+
+    # In RCP, no instant has more than the 2 concurrent drives of its lanes.
+    rcp_drives = [ev for ev in schedules["rcp"] if ev.kind == "drive"]
+    for instant in {ev.start for ev in rcp_drives}:
+        active = sum(1 for ev in rcp_drives if ev.start <= instant < ev.end)
+        assert active <= 2
+
+    # In ALAP, the four drives before the sync all end at the same cycle.
+    alap_by_line: dict = {}
+    for ev in schedules["alap"]:
+        if ev.kind == "drive":
+            alap_by_line.setdefault(ev.line, []).append(ev)
+    assert len(alap_by_line) == 4
+    first_ends = {min(evs, key=lambda e: e.start).end for evs in alap_by_line.values()}
+    assert len(first_ends) == 1
 
 
 if __name__ == "__main__":

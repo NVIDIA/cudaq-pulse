@@ -229,6 +229,13 @@ _ATTRIBUTES_NOT_KEPT.update((types.ModuleType, dict, list, Future))
 
 # Whether *value* is a branch condition computed from an answer.
 def _is_answer_condition(value: Any) -> bool:
+    if value.__class__ is UndecidableComparison and value.op in ("==", "!="):
+        from ._conditions import is_result
+
+        if is_result(value.lhs) and is_result(value.rhs):
+            # Two measurement results compared: one i1 of their two is_set
+            # bits, which the classical path makes (_classical.condition).
+            return True
     return isinstance(value, (AnswerValue, UndecidableComparison)) and contains_answer(value)
 
 
@@ -1014,7 +1021,13 @@ def _sync_lines(fname: str, call_args: list[Any]) -> list[IRValue]:
         chan = v.chan
         lines.append(v if chan is None else chan.value)
     else:
-        if len(lines) >= 2:
+        # A line given twice is refused here, not left for the extension:
+        # the sync would give the line two values, and a kept loop carries
+        # one of them.
+        if len(lines) == 2:
+            if lines[0] is not lines[1]:
+                return lines
+        elif len(set(map(id, lines))) == len(call_args) > 2:
             return lines
     lines = []
 
@@ -1291,8 +1304,8 @@ class _Lines:
     ) -> None:
         slots = emitter._slots
         names: dict[int, str | None] | None = None
-        if fname == "sync" and len(call_args) == 2 and call_args[0] is not call_args[1]:
-            # Two distinct lines: their names are found in one pass.
+        if fname == "sync" and len(call_args) == 2:
+            # Two lines (_sync_lines): their names are found in one pass.
             first, second = call_args
             if first.chan is not None and second.chan is not None and len(results) == 2:
                 # Both are claimable, so each claims its own result.
@@ -3628,7 +3641,11 @@ class PulseIREmitter:
             return value
         if name in _BUILTINS:
             return _BUILTINS[name]
-        return (_UNRESOLVED, name)
+        if name in _PULSE_OP_NAMES:
+            return (_UNRESOLVED, name)
+        from ._undefined import Undefined
+
+        return Undefined(self, name)
 
     # The error for calling *name*, which nothing in scope defines.
     def _unknown_name(self, name: str) -> CompilationError:

@@ -96,7 +96,7 @@ _RESULTS = [
     ("api/controller", "Controller Backends API", None, 15, 15.5),
     ("user_guide/classical_calls", "Call Classical Code During a Shot", None, 15, 15.3),
     ("getting_started", "Getting Started", None, 15, 15.3),
-    ("targets/transmons/tutorials/coherence", "Coherence: T1, Ramsey and Echo", None, 15, 15.2),
+    ("tutorials/coherence", "Coherence: T1, Ramsey and Echo", None, 15, 15.2),
     ("api/classical", "Classical Calls API", None, 15, 15),
     ("architecture/pipeline", "Compilation Pipeline", None, 15, 15),
     ("tutorials/index", "Tutorials", None, 15, 14.7),
@@ -120,7 +120,7 @@ _WANTED = [
     ("lower", "api/compile.html#cudaq_pulse.CompiledKernel.lower", 1),
     ("readout", "api/ops.html#cudaq_pulse.ops.readout", 1),
     ("install", "getting_started.html", 1),
-    ("T1", "targets/transmons/tutorials/coherence.html", 3),
+    ("T1", "tutorials/coherence.html", 3),
     ("controller", "api/quantum_systems.html#cudaq_pulse.Controller", 3),
 ]
 
