@@ -67,6 +67,24 @@ fn physical_lines(own: &Value) -> Result<(Positions<'_>, Vec<PhysicalLine>), Err
     Ok((positions, groups))
 }
 
+fn shared_group(
+    matches: Option<&[Option<usize>]>,
+    place: Option<usize>,
+) -> Result<Option<usize>, Error> {
+    let Some([first, rest @ ..]) = matches else {
+        return Ok(None);
+    };
+    // Dedicated lines and broadcast lines all keep their native handle.
+    // A placement only matters when it selects between different groups.
+    if rest.iter().all(|group| group == first) {
+        return Ok(*first);
+    }
+    match place.and_then(|index| matches.and_then(|groups| groups.get(index))) {
+        Some(group) => Ok(*group),
+        None => Err(Error::InvalidExport("a named line is missing its place")),
+    }
+}
+
 pub(super) fn renumber(
     program: &mut Value,
     own: &Value,
@@ -87,20 +105,12 @@ pub(super) fn renumber(
             .first()
             .and_then(Value::as_i64)
             .ok_or(Error::InvalidExport("native line has no carrier"))?;
-        let matches = positions.get(&(role, qudit));
-        let place = if matches.is_some_and(|found| found.len() > 1) {
+        let shared = shared_group(
+            positions.get(&(role, qudit)).map(Vec::as_slice),
             places
                 .get(index)
-                .copied()
-                .and_then(|place| usize::try_from(place).ok())
-                .ok_or(Error::InvalidExport("a named line is missing its place"))?
-        } else {
-            0
-        };
-        let shared = matches
-            .and_then(|found| found.get(place))
-            .copied()
-            .flatten();
+                .and_then(|&place| usize::try_from(place).ok()),
+        )?;
         let line = if let Some(group) = shared {
             if let Some(&line) = shared_lines.get(&group) {
                 line
@@ -284,11 +294,7 @@ pub(super) fn decorate_flat(program: &mut Value, own: &Value) -> Result<(), Erro
             .and_then(|index| usize::try_from(index).ok())
             .ok_or(Error::InvalidExport("native line has no index"))?;
         indices.insert(native_index, handles.len());
-        let shared = match positions.get(&(role, qudit)).map(Vec::as_slice) {
-            None | Some([]) => None,
-            Some([group]) => *group,
-            Some(_) => return Err(Error::InvalidExport("a named line is missing its place")),
-        };
+        let shared = shared_group(positions.get(&(role, qudit)).map(Vec::as_slice), None)?;
         if let Some(group) = shared {
             line["qudits"] = json!(groups[group].qudits);
             line["max_concurrent_tones"] = json!(groups[group].tones);

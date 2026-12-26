@@ -74,15 +74,22 @@ impl KernelBuilder<'_> {
                 "a broadcast drive line requires distinct physical carriers",
             ));
         }
-        let frequency = self
+        let (number, frequency) = self
             .target
-            .and_then(|target| target.broadcast_drive_frequency(&members))
+            .and_then(|target| target.broadcast_drive_line(&members))
             .ok_or(BuildError::InvalidInput(
                 "the target does not publish one broadcast drive line for these carriers",
             ))?;
-        let line = self.drive_line(&qudits[0])?;
-        self.broadcast_drive_lines.insert(members, frequency);
-        Ok(line)
+        let line = crate::target::NamedDriveLine {
+            number,
+            frequency_hz: None,
+            amplitude_scale_rad_per_ns: None,
+            transition: None,
+        };
+        let (key, tone) = self.allocate_line(&qudits[0], crate::LineRole::Drive, Some(line))?;
+        self.broadcast_drive_lines
+            .insert(members, (number, frequency));
+        Ok(super::DriveLine(key, tone))
     }
 
     #[track_caller]

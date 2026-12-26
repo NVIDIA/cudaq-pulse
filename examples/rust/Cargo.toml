@@ -164,6 +164,12 @@ path = "transmon/transmon_surface17_evolve_gpu.rs"
 test = true
 
 [[example]]
+name = "neutral_atom_control_electronics"
+path = "neutral_atom/control_electronics.rs"
+test = true
+harness = false
+
+[[example]]
 name = "neutral_atom_drive_line_slew"
 path = "neutral_atom/drive_line_slew.rs"
 test = true

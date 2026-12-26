@@ -764,34 +764,50 @@ controller_export::flatFromModule(mlir::ModuleOp module, bool runtime,
     auto body =
         ExportEvents<ControllerWalk, ControllerWaveforms>(walk, waveforms)
             .buildFlat(lines, slots, !emulator);
-    if (emulator) {
-      std::map<int64_t, Value::Array> broadcast;
-      for (const auto &[allocation, index] : walk.lineIndex) {
-        auto line = mlir::dyn_cast<pulse::GetDriveLineOp>(allocation);
-        if (!line || line.getOthers().empty())
-          continue;
-        auto &qudits = broadcast[index];
-        for (auto operand : line->getOperands())
-          qudits.emplace_back(static_cast<int64_t>(
-              operand.getDefiningOp<pulse::QuditAllocOp>().getQudit()));
-      }
-      for (size_t i = 0; i < walk.result.size(); ++i) {
-        const auto &record = walk.result[i];
-        auto group = broadcast.find(record.line);
-        if (std::string_view(record.kind) == "drive" &&
-            group != broadcast.end())
-          body.events[i].set("qudits", group->second);
-      }
+    std::map<int64_t, Value::Array> broadcast;
+    for (const auto &[allocation, index] : walk.lineIndex) {
+      auto line = mlir::dyn_cast<pulse::GetDriveLineOp>(allocation);
+      if (!line || line.getOthers().empty())
+        continue;
+      auto &qudits = broadcast[index];
+      for (auto operand : line->getOperands())
+        qudits.emplace_back(static_cast<int64_t>(
+            operand.getDefiningOp<pulse::QuditAllocOp>().getQudit()));
+    }
+    for (size_t i = 0; i < walk.result.size() && !broadcast.empty(); ++i) {
+      const auto &record = walk.result[i];
+      auto group = broadcast.find(record.line);
+      if (group != broadcast.end() &&
+          (!emulator || std::string_view(record.kind) == "drive"))
+        body.events[i].set("qudits", group->second);
     }
     if (role)
       addFlatRole(metadata, body, walk, lines, slots, *role);
     Value::Array channels;
     channels.reserve(lines.size());
-    for (const auto &[role, qudit] : lines)
-      channels.emplace_back(
-          Value::Object{{"line", Value(static_cast<int64_t>(channels.size()))},
-                        {"role", role},
-                        {"qudit", Value(qudit)}});
+    for (const auto &[role, qudit] : lines) {
+      const auto index = static_cast<int64_t>(channels.size());
+      Value channel = Value::Object{
+          {"line", Value(index)}, {"role", role}, {"qudit", Value(qudit)}};
+      if (auto group = broadcast.find(index);
+          !emulator && group != broadcast.end()) {
+        channel.set("qudits", group->second);
+        channel.set("broadcast", Value(true));
+      }
+      channels.push_back(std::move(channel));
+    }
+    if (!broadcast.empty() && !emulator) {
+      auto addMembers = [&](Value &frame) {
+        const auto *line = std::get_if<int64_t>(&frame.find("line")->data);
+        if (line)
+          if (auto group = broadcast.find(*line); group != broadcast.end())
+            frame.set("qudits", group->second);
+      };
+      for (auto &frame : body.finalFrames)
+        addMembers(frame);
+      for (auto &[_, tone] : std::get<Value::Object>(body.runtimeTones.data))
+        addMembers(tone);
+    }
     metadata.set("format", "cudaq-pulse.controller/1");
     metadata.set("lines", std::move(channels));
     metadata.set("events", std::move(body.events));

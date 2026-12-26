@@ -506,8 +506,8 @@ pub fn compile(
         let lines: Vec<_> = kernel
             .broadcast_drive_lines
             .iter()
-            .map(|(qudits, frequency)| {
-                format!("{{qudits = {qudits:?}, frequency_hz = {frequency:?} : f64}}")
+            .map(|(qudits, (number, frequency))| {
+                format!("{{qudits = {qudits:?}, line = {number} : i64, frequency_hz = {frequency:?} : f64}}")
             })
             .collect();
         module.set_attributes(&format!(

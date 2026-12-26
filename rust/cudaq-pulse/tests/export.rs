@@ -11,6 +11,62 @@ use cudaq_pulse::{Module, ReadOptions, Target};
 use serde::Deserialize;
 
 #[test]
+fn flat_export_preserves_broadcast_members_at_a_nonzero_line_placement() {
+    use cudaq_pulse::{CompileOptions, Kernel, compile};
+    use serde_json::{Value, json};
+
+    let mut fixture: Value = serde_json::from_str(include_str!(
+        "../../../examples/rust/targets/neutral_atom_control_electronics.json"
+    ))
+    .unwrap();
+    fixture["control_system"]["controllers"][0]["limits"]["drive_lines"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    let target = Target::from_json(fixture.to_string()).unwrap();
+    let kernel = Kernel::new("spot_then_broadcast", &target, |builder| {
+        let atoms = [
+            builder.qudit(0)?,
+            builder.qudit(1)?,
+            builder.qudit(2)?,
+            builder.qudit(3)?,
+        ];
+        let mut spot = builder.drive_line_named(&atoms[0], "steered0")?;
+        let mut laser = builder.broadcast_drive_line(&atoms)?;
+        let pulse = builder.square(40, 0.5)?;
+        builder.drive(&mut spot, pulse)?;
+        builder.sync(&mut [(&mut spot).into(), (&mut laser).into()])?;
+        builder.drive(&mut laser, pulse)
+    })
+    .unwrap();
+    let scheduled = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+    let data = scheduled
+        .export_v1(&ExportOptions::new("atom-row", &target), None)
+        .unwrap();
+    let exported: Value = serde_json::from_slice(&data).unwrap();
+    let lines = exported["lines"].as_array().unwrap();
+    let mut plays = exported["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["kind"] == "drive");
+    let spot = plays.next().unwrap();
+    let laser = plays.next().unwrap();
+    let members = json!([0, 1, 2, 3]);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].get("broadcast").is_none());
+    assert!(spot.get("qudits").is_none());
+    assert_eq!(lines[1]["qudits"], members);
+    assert_eq!(lines[1]["broadcast"], true);
+    assert_eq!(laser["qudits"], members);
+    assert_eq!(laser["start_cycles"], 40);
+    assert!(plays.next().is_none());
+}
+
+#[test]
 fn native_sampling_matches_python_quadratures() {
     let data = include_bytes!(
         "../../../tests/export_v2/golden/3bde9b5087d8177c8b32a3b2665b5a18b3854ac920b724bf9fa228763855d40f.json"

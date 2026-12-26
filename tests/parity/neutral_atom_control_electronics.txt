@@ -1,0 +1,31 @@
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+
+(DriveLine([0, 1, 2, 3], broadcast=True, name='rydberg', max_slew_per_ns=0.01), DriveLine(0, name='steered0'), DriveLine(1, name='steered1'), DriveLine(2, name='steered2'), DriveLine(3, name='steered3'))
+kind     qudit   start  length
+drive        2   40000     800
+drive        3   40000     800
+drive        0   40800     800
+readout      0   41600   10000
+readout      1   41600   10000
+readout      2   41600   10000
+readout      3   41600   10000
+total: 51.6 us
+b and c: 18.5 MHz in the row, 10.4 kHz parked
+a and b, parked: 18.5 MHz
+the program does not fit the control system:
+  drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by 1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
+  drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by 1 per ns into idle at its end; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)
+line 0: drive   reaches [2]
+line 1: drive   reaches [0, 1, 2, 3], broadcast
+line 2: readout reaches [0, 1, 2, 3], the tone of atom 0
+line 3: readout reaches [0, 1, 2, 3], the tone of atom 1
+line 4: readout reaches [0, 1, 2, 3], the tone of atom 2
+line 5: readout reaches [0, 1, 2, 3], the tone of atom 3
+kind     line  start length
+drive       0      0    800
+drive       1    800    800
+readout     2   1600  10000
+readout     3   1600  10000
+readout     4   1600  10000
+readout     5   1600  10000

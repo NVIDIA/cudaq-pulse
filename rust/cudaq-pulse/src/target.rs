@@ -332,30 +332,30 @@ impl Target {
             .frequency_hz
     }
 
-    pub(crate) fn broadcast_drive_frequency(&self, members: &[i64]) -> Option<f64> {
-        let mut lines = self.single_controller_drive_lines()?.iter().filter(|line| {
-            line_carriers(line).any(|carrier| members.binary_search(&carrier).is_ok())
-        });
-        let line = lines.next()?;
-        if lines.next().is_some()
-            || line["broadcast"] != true
-            || !line["qudits"]
-                .as_array()?
-                .iter()
-                .map(Value::as_i64)
-                .eq(members.iter().copied().map(Some))
-        {
-            return None;
-        }
-        if self.data.own_carrier {
-            return line["frequency_hz"].is_null().then_some(0.0);
-        }
-        if let Some(frequency) = line["frequency_hz"].as_f64() {
-            return Some(frequency);
-        }
+    pub(crate) fn broadcast_drive_line(&self, members: &[i64]) -> Option<(i64, f64)> {
         let [first, rest @ ..] = members else {
             return None;
         };
+        let mut lines = self.drive_lines_on(*first).enumerate().filter(|(_, line)| {
+            line["broadcast"] == true
+                && line["qudits"].as_array().is_some_and(|qudits| {
+                    qudits
+                        .iter()
+                        .map(Value::as_i64)
+                        .eq(members.iter().copied().map(Some))
+                })
+        });
+        let (number, line) = lines.next()?;
+        let number = i64::try_from(number).ok()?;
+        if lines.next().is_some() {
+            return None;
+        }
+        if self.data.own_carrier {
+            return line["frequency_hz"].is_null().then_some((number, 0.0));
+        }
+        if let Some(frequency) = line["frequency_hz"].as_f64() {
+            return Some((number, frequency));
+        }
         let frequency_at = |carrier: i64| {
             self.data
                 .qudit_frequencies_hz
@@ -365,7 +365,7 @@ impl Target {
         let frequency = frequency_at(*first)?;
         rest.iter()
             .all(|&carrier| frequency_at(carrier) == Some(frequency))
-            .then_some(frequency)
+            .then_some((number, frequency))
     }
 
     pub(crate) fn single_controller_detectors(&self) -> Option<BTreeMap<i64, i64>> {
