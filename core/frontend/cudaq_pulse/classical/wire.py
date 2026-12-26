@@ -408,7 +408,34 @@ _MANIFEST_FORMAT = "cudaq-pulse.call-manifest/1"
 
 
 def _manifest(lowered: Any) -> dict[str, Any]:
-    """The classical functions a compiled kernel calls, for a dispatcher."""
+    """The classical functions a compiled kernel calls, for a dispatcher.
+
+    Example::
+
+        import math
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import emulation
+
+
+        @pulse.classical(max_latency_ns=2000)
+        def decode(syndrome: pulse.Bits) -> bool:
+            return bool(syndrome[0])
+
+
+        @pulse.kernel
+        def correct(q):
+            m = readout(get_readout_line(q), square(500 * pulse.ns, 0.05))
+            if decode.submit([m]).result():
+                drive(get_drive_line(q), square(20 * pulse.ns, math.pi / 20))
+
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lowered = correct.lower(qs.qudits[0])
+        (entry,) = emulation.manifest(lowered)["functions"]
+        print(entry["name"], hex(entry["dispatch_key"]))  # decode__1 0x84ca9464
+        print(entry["request_bytes"], entry["answer_bytes"])  # 25 25
+    """
     machine = lowered.options.machine
     functions = []
     for fn in lowered.classical:
@@ -455,7 +482,42 @@ def _emulation_export(lowered: Any, controller: int | None = None) -> dict[str, 
     segment's shift adds to that of the segment it follows, the one before it
     unless it names another in ``after``. On a control system of several
     controllers, the part of the one *controller* indexes, with only its
-    events, calls, links and functions, and ``controller`` its index."""
+    events, calls, links and functions, and ``controller`` its index.
+
+    Example::
+
+        import json
+        import math
+        import tempfile
+        from pathlib import Path
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse.classical import emulation
+
+
+        @pulse.classical(max_latency_ns=2000)
+        def decode(syndrome: pulse.Bits) -> bool:
+            return bool(syndrome[0])
+
+
+        @pulse.kernel
+        def correct(q):
+            m = readout(get_readout_line(q), square(500 * pulse.ns, 0.05))
+            if decode.submit([m]).result():
+                drive(get_drive_line(q), square(20 * pulse.ns, math.pi / 20))
+
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lowered = correct.lower(qs.qudits[0])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "correct.json"
+            path.write_text(json.dumps(emulation.export(lowered)))
+            print([file.name for file in Path(directory).iterdir()])  # ['correct.json']
+            program = json.loads(path.read_text())
+        print(program["format"])  # cudaq-pulse.emulation/1
+        print([event["kind"] for event in program["events"]])
+        # ['readout', 'submit', 'answer', 'drive']
+    """
     machine = lowered.options.machine
     if machine._system is not None and machine.controller is None:
         return machine._emulation_part(lowered, controller)  # type: ignore[no-any-return]
