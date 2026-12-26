@@ -382,17 +382,28 @@ def _exit(s: Shape, j: int) -> int:
 
 
 def _spare(s: Shape, j: int) -> str | None:
-    """A line loop j holds or may join that its rounds do not sync and the
-    rest of a round does not use: r1 (no round's rest uses it), else r0 (the
-    rest of a round of q1's lines alone does not use it); on two
-    controllers, a loop of q1's lines alone has none but r1, which its rounds
-    sync: only with no round after the first."""
+    """A line to count loop j's exit cycles on from its first leave point:
+    one of its controllers that the program plays on (a line that plays
+    nothing is not scheduled), that the rest of a round leaves alone (no op
+    on it or its tones), and that its rounds do not sync unless it has one
+    round. None where no line is such: then the loop has rounds after the
+    first, each longer than the exit cycles (it holds a readout), so the
+    rule asks nothing."""
+    setup = set((_SETUP + _LATE).splitlines())
+    text = "\n".join(line for line in kept_source(s).splitlines() if line not in setup)
+    played = {_line(op) for op in re.findall(r"(?:drive|readout)\([a-z0-9]+", text + "(")}
+    rest = " ".join(s.after[0 if s.nested else j]).replace("t12", "d0")
     synced = _loop_lines(s, j).split(", ")
-    if "r1" not in synced:
-        return "r1"
-    if s.system != "two":
-        return "r0"
-    return "r1" if s.rounds[j] == 1 else None
+    held = _held(s, j).split(", ")
+    for line in ("r1", "r0", "d1", "d0"):
+        if line not in held and line != "r1":
+            continue
+        if line not in played or re.search(rf"\b{line}\b", rest):
+            continue
+        if line in synced and s.rounds[j] != 1:
+            continue
+        return line
+    return None
 
 
 def _busy(s: Shape) -> str:
