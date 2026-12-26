@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use cudaq_pulse::{
-    CompileOptions, IdleReplacement, Kernel, Module, ReadOptions, Scheduled, Target, compile,
+    CompileOptions, IdleAlign, IdleReplacement, Kernel, KernelBuilder, Module, Qudit, ReadOptions,
+    Scheduled, Target, compile,
     exposure::{CoherenceTimes, Exposure},
 };
 use serde::Deserialize;
@@ -72,6 +73,130 @@ fn a_centered_idle_fill_splits_an_explicit_wait_without_moving_drives() {
     assert_eq!(drive_starts(&scheduled), [0, 60]);
     assert_eq!(drive_starts(&filled.schedule), [0, 35, 60]);
     assert_eq!(filled.schedule.duration_cycles().unwrap(), 80);
+}
+
+#[derive(Deserialize)]
+struct IdleFixture {
+    rule_batches: Vec<IdleRuleBatch>,
+}
+
+#[derive(Deserialize)]
+struct IdleRuleBatch {
+    second_threshold: i64,
+    windows: Vec<(i64, i64, i64, bool)>,
+    pulses: Vec<(i64, i64, i64)>,
+    duration_cycles: i64,
+}
+
+#[test]
+fn disjoint_idle_rules_match_python_in_one_schedule() {
+    let fixture: IdleFixture =
+        serde_json::from_str(include_str!("../../../tests/parity/idle_replacement.json")).unwrap();
+    let target = Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let kernel = Kernel::new("between_drives", &target, |builder| {
+        let a = builder.qudit(0)?;
+        let b = builder.qudit(1)?;
+        let c = builder.qudit(2)?;
+        let mut a = builder.drive_line(&a)?;
+        let mut b = builder.drive_line(&b)?;
+        let mut c = builder.drive_line(&c)?;
+        let drive = builder.square(40, 0.1)?;
+        builder.drive(&mut a, drive)?;
+        builder.drive(&mut b, drive)?;
+        builder.drive(&mut c, drive)?;
+        builder.sync(&mut [(&mut a).into(), (&mut b).into(), (&mut c).into()])?;
+        let busy = builder.square(160, 0.1)?;
+        builder.drive(&mut c, busy)?;
+        builder.sync(&mut [(&mut a).into(), (&mut b).into(), (&mut c).into()])?;
+        builder.drive(&mut a, drive)?;
+        builder.drive(&mut b, drive)
+    })
+    .unwrap();
+    let scheduled = compile(&kernel, &CompileOptions::default())
+        .unwrap()
+        .lower(&[])
+        .unwrap();
+
+    let fill = |duration, amplitude| {
+        move |builder: &mut KernelBuilder<'_>, qudit: Qudit, _| {
+            let mut line = builder.drive_line(&qudit)?;
+            let drive = builder.square(duration, amplitude)?;
+            builder.drive(&mut line, drive)
+        }
+    };
+    let early = IdleReplacement {
+        threshold_cycles: 160,
+        qudits: Some(&[0]),
+        align: IdleAlign::Start,
+        fill: Some(&fill(40, 0.2)),
+        ..Default::default()
+    };
+    let late = IdleReplacement {
+        qudits: Some(&[1]),
+        align: IdleAlign::End,
+        fill: Some(&fill(80, 0.3)),
+        ..Default::default()
+    };
+
+    for reference in fixture.rule_batches {
+        let late = IdleReplacement {
+            threshold_cycles: reference.second_threshold,
+            ..late
+        };
+        let filled = scheduled
+            .replace_idle_rules(&target, &[late, early])
+            .unwrap();
+        let windows: Vec<_> = filled
+            .windows
+            .iter()
+            .map(|window| {
+                (
+                    window.interval.qudit,
+                    window.interval.start_cycles,
+                    window.interval.end_cycles,
+                    window.fill_start_cycles.is_some(),
+                )
+            })
+            .collect();
+        let mut pulses: Vec<_> = filled
+            .schedule
+            .detail()
+            .unwrap()
+            .pulses
+            .iter()
+            .map(|pulse| {
+                (
+                    pulse.qudit.unwrap(),
+                    pulse.start_cycles.unwrap(),
+                    pulse.duration_cycles.unwrap(),
+                )
+            })
+            .collect();
+        pulses.sort_unstable();
+        assert_eq!(windows, reference.windows);
+        assert_eq!(pulses, reference.pulses);
+        assert_eq!(
+            filled.schedule.duration_cycles().unwrap(),
+            reference.duration_cycles
+        );
+    }
+
+    let unnamed = IdleReplacement {
+        qudits: None,
+        ..late
+    };
+    let inspect = IdleReplacement { fill: None, ..late };
+    for invalid in [
+        &[][..],
+        &[early, early],
+        &[early, unnamed],
+        &[early, inspect],
+    ] {
+        assert!(scheduled.replace_idle_rules(&target, invalid).is_err());
+    }
 }
 
 #[derive(Deserialize)]

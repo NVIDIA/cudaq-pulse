@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{fmt, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use super::{CompileError, CompileOptions, Schedule, Scheduled, check_schedule, compile};
 use crate::{
     BuildError, BuildResult, Detail, Error, Kernel, KernelBuilder, LineRole, Pulse, Qudit,
     SiteKind, SiteLineRole, SiteTree, Target,
-    exposure::IdleInterval,
+    exposure::{IdleInterval, flat_idle_intervals},
     module::{FlatIdleFill, TargetMemoryLimits},
 };
 
@@ -112,15 +112,47 @@ impl Scheduled {
         target: &Target,
         rule: &IdleReplacement<'_>,
     ) -> IdleResult<IdleOutcome> {
+        self.replace_idle_rules(target, std::slice::from_ref(rule))
+    }
+
+    /// Apply several rules to the original idle intervals and check the result once.
+    /// When given together, each rule must supply a fill and name its own carriers.
+    pub fn replace_idle_rules(
+        &self,
+        target: &Target,
+        rules: &[IdleReplacement<'_>],
+    ) -> IdleResult<IdleOutcome> {
+        let Some(min_cycles) = rules.iter().map(|rule| rule.threshold_cycles).min() else {
+            return Err(IdleReplacementError::InvalidFill(
+                "idle replacement needs at least one rule",
+            ));
+        };
+        let first = &rules[0];
+        let by_qudit = if rules.len() == 1 {
+            BTreeMap::new()
+        } else {
+            disjoint_rules(rules)?
+        };
+        let carriers: Vec<_> = by_qudit.keys().copied().collect();
+        let qudits = if carriers.is_empty() {
+            first.qudits
+        } else {
+            Some(carriers.as_slice())
+        };
         if target.clock_ghz() != self.clock_ghz {
             return Err(IdleReplacementError::InvalidFill(
                 "idle fills need the scheduled program's clock",
             ));
         }
         let duration = self.duration_cycles()?;
+        let authored = self.module.site_tree()?;
         let mut windows = Vec::new();
         let mut recorded = Vec::new();
-        for interval in self.flat_idle_intervals(rule.threshold_cycles, rule.qudits)? {
+        for interval in flat_idle_intervals(&authored, min_cycles, qudits)? {
+            let rule = by_qudit.get(&interval.qudit).copied().unwrap_or(first);
+            if interval.end_cycles - interval.start_cycles < rule.threshold_cycles {
+                continue;
+            }
             let mut fill_start_cycles = None;
             let edge_allowed = (rule.leading || interval.start_cycles > 0)
                 && (rule.trailing || interval.end_cycles < duration);
@@ -159,7 +191,6 @@ impl Scheduled {
             schedule.schedule.readout_latency,
             TargetMemoryLimits::for_target(target).as_ref(),
         )?;
-        let authored = self.module.site_tree()?;
         let replaced = schedule.module.site_tree()?;
         let filled_drives = recorded.iter().map(|fill| fill.drives).sum();
         if schedule.duration_cycles()? != duration
@@ -172,6 +203,32 @@ impl Scheduled {
         }
         Ok(IdleOutcome { schedule, windows })
     }
+}
+
+fn disjoint_rules<'rules, 'fill>(
+    rules: &'rules [IdleReplacement<'fill>],
+) -> IdleResult<BTreeMap<i64, &'rules IdleReplacement<'fill>>> {
+    let mut by_qudit = BTreeMap::new();
+    for rule in rules {
+        if rule.fill.is_none() {
+            return Err(IdleReplacementError::InvalidFill(
+                "a rule without a fill must be given alone",
+            ));
+        }
+        let Some(qudits) = rule.qudits.filter(|qudits| !qudits.is_empty()) else {
+            return Err(IdleReplacementError::InvalidFill(
+                "each of several rules must name its carriers",
+            ));
+        };
+        for &qudit in qudits {
+            if by_qudit.insert(qudit, rule).is_some() {
+                return Err(IdleReplacementError::InvalidFill(
+                    "each carrier can be named by only one rule",
+                ));
+            }
+        }
+    }
+    Ok(by_qudit)
 }
 
 fn record(

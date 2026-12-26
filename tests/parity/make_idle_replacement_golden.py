@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Capture schedules and resonator crosstalk from the idle replacement tutorial."""
+"""Capture Python idle replacement schedules and tutorial crosstalk."""
 
 import argparse
 import json
@@ -14,6 +14,56 @@ from cudaq_pulse.runtime._attributes import _resonator
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = Path(__file__).with_name("idle_replacement.json")
+
+
+@pulse.kernel
+def between_drives(first, second, spectator):
+    a, b, c = get_drive_line(first), get_drive_line(second), get_drive_line(spectator)
+    drive(a, square(40, 0.1))
+    drive(b, square(40, 0.1))
+    drive(c, square(40, 0.1))
+    sync(a, b, c)
+    drive(c, square(160, 0.1))
+    sync(a, b, c)
+    drive(a, square(40, 0.1))
+    drive(b, square(40, 0.1))
+
+
+@pulse.kernel
+def early(qudit, window):
+    drive(get_drive_line(qudit), square(40, 0.2))
+
+
+@pulse.kernel
+def late(qudit, window):
+    drive(get_drive_line(qudit), square(80, 0.3))
+
+
+def rule_batches(system):
+    first, second, spectator = (system.qudits[index] for index in range(3))
+    compiled = pulse.compile(between_drives, quantum_system=system)
+    batches = []
+    for second_threshold in (160, 161):
+        program = compiled.replace_idle(
+            pulse.IdleReplacement(late, threshold=second_threshold, qudits=[second], align="end"),
+            pulse.IdleReplacement(early, threshold=160, qudits=[first], align="start"),
+        ).lower(first, second, spectator)
+        batches.append(
+            {
+                "second_threshold": second_threshold,
+                "windows": [
+                    [window.qudit, window.start, window.end, window.filled]
+                    for window in program.idle_windows
+                ],
+                "pulses": sorted(
+                    (event.qudit, event.start_cycles, event.duration_cycles)
+                    for event in program.schedule
+                    if event.kind == "drive"
+                ),
+                "duration_cycles": round(float(program.duration) * system.clock_ghz),
+            }
+        )
+    return batches
 
 
 def fixture():
@@ -87,6 +137,7 @@ def fixture():
         "resonator": _resonator(system._description, z2.index),
         "chi_hz": system.readout_crosstalk[0].chi_hz,
         "counts": counts,
+        "rule_batches": rule_batches(system),
     }
 
 
