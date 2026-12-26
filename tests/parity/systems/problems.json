@@ -196,10 +196,10 @@
     "kind": "invalid"
   },
   {
-    "name": "model.kind",
+    "name": "cat_model_missing_fields",
     "input": {
       "format": "cudaq-pulse.system/1",
-      "name": "unsupported",
+      "name": "invalid_cat",
       "qudits": [
         {
           "index": 0,
@@ -214,9 +214,66 @@
       }
     },
     "paths": [
-      "model.kind"
+      "model.cats",
+      "model.photons"
     ],
-    "kind": "unsupported"
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_uncoupled",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 1}, "photons": 4},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": []
+    },
+    "paths": ["model.cats"],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_reverse_coupling",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 1}, "photons": 4},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": [{"qudits": [1, 0], "strength_hz": 1000000.0}]
+    },
+    "paths": ["couplings[0].qudits"],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_missing_buffer",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 3}, "photons": 4},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": [{"qudits": [0, 1], "strength_hz": 1000000.0}]
+    },
+    "paths": ["model.cats"],
+    "kind": "invalid"
+  },
+  {
+    "name": "cat_model_invalid_photon_storage_key",
+    "input": {
+      "name": "invalid_cat",
+      "model": {"kind": "cat", "cats": {"0": 1}, "photons": {"00": 4}},
+      "qudits": [
+        {"index": 0, "frequency_hz": 4000000000.0, "t1_us": 100.0, "t2_star_us": 150.0},
+        {"index": 1, "frequency_hz": 7000000000.0, "t1_us": 0.016, "t2_star_us": 0.032}
+      ],
+      "couplings": [{"qudits": [0, 1], "strength_hz": 1000000.0}]
+    },
+    "paths": ["model.photons"],
+    "kind": "invalid"
   },
   {
     "name": "site_dimensions_and_duplicates",

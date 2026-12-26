@@ -90,6 +90,57 @@ fn inline_systems_match_python() {
 }
 
 #[test]
+fn inline_cat_model_preserves_static_exchange_and_readback() {
+    use cudaq_pulse::system::CatBuffer;
+
+    let source = read_json(&Path::new(SYSTEMS).join("cat-model.json"));
+    let system = QuantumSystem::from_dict(&source).unwrap();
+    let model = system.model().cat().unwrap();
+    assert_eq!(
+        model
+            .cats()
+            .iter()
+            .map(|(&a, &b)| (a, b))
+            .collect::<Vec<_>>(),
+        [(0, 1), (2, 3)]
+    );
+    assert_eq!(model.photons()[&0], 4.0);
+    assert_eq!(model.alpha(0), Some(2.0));
+    assert_eq!(model.alpha(2), Some(1.5));
+    assert_eq!(model.alpha(1), None);
+    assert_eq!(model.dense_up_to(), 64);
+    assert_eq!(model.buffer(), CatBuffer::Eliminated);
+    assert_eq!(system.model().levels_of(3), 4);
+    let exchange = system.static_cat_exchange().unwrap();
+    assert_eq!(exchange.len(), 2);
+    assert_eq!(
+        (
+            exchange[0].storage,
+            exchange[0].buffer,
+            exchange[0].strength_hz
+        ),
+        (0, 1, 1.0e6)
+    );
+    assert_eq!(
+        (
+            exchange[1].storage,
+            exchange[1].buffer,
+            exchange[1].strength_hz
+        ),
+        (2, 3, 2.0e6)
+    );
+
+    let mut defaulted = source;
+    defaulted["model"] = serde_json::json!({"kind": "cat", "cats": {"0": 1, "2": 3}, "photons": 4});
+    let system = QuantumSystem::from_dict(&defaulted).unwrap();
+    let normalized = &system.as_dict()["model"];
+    assert_eq!(normalized["photons"], 4.0);
+    assert_eq!(normalized["dense_up_to"], 512);
+    assert_eq!(normalized["buffer"], "modeled");
+    assert_eq!(system.model().levels_of(0), 3);
+}
+
+#[test]
 fn registered_qudits_and_layout_match_python() {
     for (name, labels, frequencies) in [
         ("transmon_surface17", ["D3", "D1"], [3.952e9, 3.885e9]),

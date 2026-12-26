@@ -297,7 +297,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.quantum_systems.SimulationModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "levels" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.TransmonModel" = { status = "waived", reason = "The public model class API stays in Python", approval = "plan \u00a71.4, 2026-12-25", milestone = "M4b", display = "pending", options = { "levels" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.VirtualZ" = { status = "pending", milestone = "M4b", display = "pending", options = { "phase_rad" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.cat.CatModel" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b", display = "pending", options = { "buffer" = { status = "pending" }, "cats" = { status = "pending" }, "dense_up_to" = { status = "pending" }, "levels" = { status = "pending" }, "photons" = { status = "pending" } } }
+"cudaq_pulse.quantum_systems.cat.CatModel" = { status = "done", rust = "cudaq_pulse::system::CatModel", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_cat_model_preserves_static_exchange_and_readback", milestone = "M12", display = "pending", options = { "buffer" = { status = "done" }, "cats" = { status = "done" }, "dense_up_to" = { status = "done" }, "levels" = { status = "done" }, "photons" = { status = "done" } } }
 "cudaq_pulse.quantum_systems.cat.pump_fill" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b", options = { "pump" = { status = "pending" }, "quantum_system" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.cat.two_photon_exchange" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b", options = { "a" = { status = "pending" }, "b" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.drift.ConstantRate" = { status = "waived", reason = "The model or component is outside the Rust system-definition subset", approval = "decision 4, 2026-12-25", milestone = "M4b", display = "pending", options = { "per" = { status = "pending" }, "sigma" = { status = "pending" } } }
@@ -1218,16 +1218,16 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.quantum_systems.VirtualZ.replace" = { status = "pending" }
 "cudaq_pulse.quantum_systems._registry.NoProcessQuantumSystemError" = { status = "pending" }
 "cudaq_pulse.quantum_systems._registry.UnknownQuantumSystemError" = { status = "pending" }
-"cudaq_pulse.quantum_systems.cat.CatModel.alpha" = { status = "pending", options = { "storage" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.cat.CatModel.buffer" = { status = "pending" }
-"cudaq_pulse.quantum_systems.cat.CatModel.cats" = { status = "pending" }
+"cudaq_pulse.quantum_systems.cat.CatModel.alpha" = { status = "done", rust = "cudaq_pulse::system::CatModel::alpha", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_cat_model_preserves_static_exchange_and_readback", milestone = "M12", rust_kind = "value", options = { "storage" = { status = "done" } } }
+"cudaq_pulse.quantum_systems.cat.CatModel.buffer" = { status = "done", rust = "cudaq_pulse::system::CatModel::buffer", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_cat_model_preserves_static_exchange_and_readback", milestone = "M12", rust_kind = "value" }
+"cudaq_pulse.quantum_systems.cat.CatModel.cats" = { status = "done", rust = "cudaq_pulse::system::CatModel::cats", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_cat_model_preserves_static_exchange_and_readback", milestone = "M12", rust_kind = "value" }
 "cudaq_pulse.quantum_systems.cat.CatModel.code_states" = { status = "pending", options = { "levels" = { status = "pending" }, "qudit" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.cat.CatModel.default_transition" = { status = "pending" }
-"cudaq_pulse.quantum_systems.cat.CatModel.dense_up_to" = { status = "pending" }
+"cudaq_pulse.quantum_systems.cat.CatModel.dense_up_to" = { status = "done", rust = "cudaq_pulse::system::CatModel::dense_up_to", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_cat_model_preserves_static_exchange_and_readback", milestone = "M12", rust_kind = "value" }
 "cudaq_pulse.quantum_systems.cat.CatModel.energies_hz" = { status = "pending", options = { "levels" = { status = "pending" }, "qudit" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.cat.CatModel.levels" = { status = "pending" }
 "cudaq_pulse.quantum_systems.cat.CatModel.levels_of" = { status = "pending", options = { "qudit" = { status = "pending" } } }
-"cudaq_pulse.quantum_systems.cat.CatModel.photons" = { status = "pending" }
+"cudaq_pulse.quantum_systems.cat.CatModel.photons" = { status = "done", rust = "cudaq_pulse::system::CatModel::photons", test = "rust/cudaq-pulse/tests/system_corpus.rs::inline_cat_model_preserves_static_exchange_and_readback", milestone = "M12", rust_kind = "value" }
 "cudaq_pulse.quantum_systems.cat.CatModel.transitions_hz" = { status = "pending", options = { "levels" = { status = "pending" }, "qudit" = { status = "pending" } } }
 "cudaq_pulse.quantum_systems.drift.ConstantRate.per" = { status = "pending" }
 "cudaq_pulse.quantum_systems.drift.ConstantRate.sigma" = { status = "pending" }

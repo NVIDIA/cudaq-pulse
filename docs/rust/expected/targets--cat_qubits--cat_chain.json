@@ -15,6 +15,11 @@
       "gpu": false,
       "output": "(0, 1) two_photon_exchange\ng2 at pump amplitude 1: 1 MHz\nkappa_b: 9.95 MHz, kappa_2: 402 kHz\nkappa_1: 1.59 kHz, kappa_1 / kappa_2: 0.0040\nstorage Kerr: -10 kHz"
     },
+    "model": {
+      "abridged": false,
+      "gpu": false,
+      "output": "Storage and buffer by carrier: {0: 1, 2: 3, 4: 5}\nPhotons by storage: {0: 4.0, 2: 4.0, 4: 4.0}\nLevels by carrier: {0: 20, 1: 4, 2: 20, 3: 4, 4: 20, 5: 4, 6: 2, 7: 2}\nDense simulation up to 512 levels"
+    },
     "parity_checks": {
       "abridged": false,
       "gpu": false,

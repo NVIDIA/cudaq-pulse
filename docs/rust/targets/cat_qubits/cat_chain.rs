@@ -7,6 +7,7 @@ use cudaq_pulse::{
     Argument, CompileError, CompileOptions, Error, Kernel, NS, Param, SiteLineRole, Target,
     builder::{CouplingPlacement, CouplingPump},
     compile,
+    system::QuantumSystem,
 };
 use cudaq_pulse_examples::ExampleResult;
 use serde::Deserialize;
@@ -20,6 +21,7 @@ struct Fixture {
 struct Chain {
     name: String,
     attribution: String,
+    description: serde_json::Value,
     modes: Vec<Mode>,
     coupling: Coupling,
     buffers: Vec<usize>,
@@ -61,6 +63,16 @@ fn main() -> ExampleResult {
     }
     // [/docs:address]
     assert_eq!(target.layout().len(), chain.modes.len());
+
+    // [docs:model]
+    docs_snippets::region("model"); // docs:hide
+    let system = QuantumSystem::from_dict(&chain.description)?;
+    let model = system.model().cat().ok_or("missing CatModel")?;
+    println!("Storage and buffer by carrier: {:?}", model.cats());
+    println!("Photons by storage: {:?}", model.photons());
+    println!("Levels by carrier: {:?}", system.model().levels);
+    println!("Dense simulation up to {} levels", model.dense_up_to());
+    // [/docs:model]
 
     // [docs:exchange]
     docs_snippets::region("exchange"); // docs:hide

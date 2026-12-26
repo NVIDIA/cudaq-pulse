@@ -3,6 +3,7 @@
 
 //! Inline quantum-system inputs and their compile-facing spectral data.
 
+mod cat;
 mod crosstalk;
 pub mod drift;
 mod neutral_atom;
@@ -17,6 +18,7 @@ mod target;
 
 pub(crate) use target::controller_ratio;
 
+pub use cat::{CatBuffer, CatModel};
 pub use crosstalk::{ReadoutChi, ReadoutCrosstalk};
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
@@ -272,6 +274,7 @@ pub struct SystemModel {
     pub kind: Option<ModelKind>,
     pub levels: BTreeMap<i64, usize>,
     pub(super) neutral_atom: Option<NeutralAtomModel>,
+    pub(super) cat: Option<CatModel>,
 }
 
 impl SystemModel {
@@ -287,17 +290,22 @@ impl SystemModel {
         self.neutral_atom
     }
 
+    /// The storage–buffer parameters of a cat system.
+    pub fn cat(&self) -> Option<&CatModel> {
+        self.cat.as_ref()
+    }
+
     fn as_value(&self) -> Value {
         let Some(kind) = self.kind else {
             return Value::Null;
         };
-        let mut model = json!({"kind": match kind {
-            ModelKind::Cat => "cat",
-            ModelKind::Generic => "generic",
-            ModelKind::NeutralAtom => "neutral_atom",
-            ModelKind::Oscillator => "oscillator",
-            ModelKind::Transmon => "transmon",
-        }});
+        let mut model = match kind {
+            ModelKind::Cat => self.cat.as_ref().expect("validated CatModel").as_value(),
+            ModelKind::Generic => json!({"kind": "generic"}),
+            ModelKind::NeutralAtom => json!({"kind": "neutral_atom"}),
+            ModelKind::Oscillator => json!({"kind": "oscillator"}),
+            ModelKind::Transmon => json!({"kind": "transmon"}),
+        };
         if let Some(atoms) = self.neutral_atom {
             model["c6_hz_um6"] = json!(atoms.c6_hz_um6());
         }
@@ -688,6 +696,11 @@ fn derive_spectrum(
         .collect();
     let exchanges = couplings
         .iter()
+        .filter(|coupling| {
+            model.cat().is_none_or(|cat| {
+                cat.cats().get(&coupling.qudits[0]).copied() != Some(coupling.qudits[1])
+            })
+        })
         .filter_map(|row| {
             Some(Exchange {
                 qudits: row.qudits,

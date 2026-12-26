@@ -31,9 +31,8 @@ ancillas come after the cats:
 
 .. lang-only:: rust
 
-   The Rust examples use the exported target for compiler frequencies and a
-   companion metadata file for the CatModel parameters, labels and attribution.
-   Automatic voltage limit checks on the pump line still require Python.
+   The Rust examples load the cat model from a system definition and read
+   the exported compile target and the published pump parameters.
 
 .. code-block:: python
 
@@ -75,13 +74,20 @@ levels each qudit is simulated with:
    assert isinstance(model, CatModel)
    print(model)
 
-.. rust-code:: waived
-   :reason: CatModel is outside the Rust system-definition subset.
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: model
 
 .. code-block:: text
    :class: output
 
    CatModel(cats={0: 1, 2: 3, 4: 5}, photons=4.0, levels={0: 20, 1: 4, 2: 20, 3: 4, 4: 20, 5: 4, 6: 2, 7: 2}, dense_up_to=512)
+
+.. rust-output::
+
+   Storage and buffer by carrier: {0: 1, 2: 3, 4: 5}
+   Photons by storage: {0: 4.0, 2: 4.0, 4: 4.0}
+   Levels by carrier: {0: 20, 1: 4, 2: 20, 3: 4, 4: 20, 5: 4, 6: 2, 7: 2}
+   Dense simulation up to 512 levels
 
 The exchange and the pump
 -------------------------

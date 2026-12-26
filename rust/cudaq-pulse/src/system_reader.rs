@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    CALIBRATION_FORMAT, Calibration, CompileData, Coupling, DispersiveReadout, Drive,
-    FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel, PhysicalQudit, Problem,
+    CALIBRATION_FORMAT, Calibration, CatBuffer, CatModel, CompileData, Coupling, DispersiveReadout,
+    Drive, FluorescenceReadout, Frequency, ModelKind, NeutralAtomModel, PhysicalQudit, Problem,
     ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk, ResidualZZ, SYSTEM_FORMAT,
     SiteGeometry, SystemError, SystemModel, derive_spectrum, frequency_value,
 };
@@ -901,11 +901,12 @@ impl Reader {
         })
     }
 
-    fn model(&mut self, value: Option<&Value>, registered: bool) -> SystemModel {
+    fn model(&mut self, value: Option<&Value>) -> SystemModel {
         let mut model = SystemModel {
             kind: Some(ModelKind::Transmon),
             levels: BTreeMap::new(),
             neutral_atom: None,
+            cat: None,
         };
         let Some(value) = value else { return model };
         if value.is_null() {
@@ -940,10 +941,9 @@ impl Reader {
                 model.kind = Some(ModelKind::NeutralAtom);
                 return model;
             }
-            Some("cat") if registered => Some(ModelKind::Cat),
             Some("cat") => {
-                self.unsupported("model.kind", "this model uses Python target data");
-                return model;
+                model.cat = self.cat_model(fields);
+                Some(ModelKind::Cat)
             }
             _ => {
                 self.invalid("model.kind", "unknown system model");
@@ -956,7 +956,11 @@ impl Reader {
         if let Some(value) = fields.get("levels").filter(|v| !v.is_null()) {
             if let Some(levels) = self.object(value, "model.levels") {
                 for (key, value) in levels {
-                    let id = key.parse::<i64>().ok().filter(|&q| q >= 0);
+                    let id = if model.kind == Some(ModelKind::Cat) {
+                        model_index(key)
+                    } else {
+                        key.parse::<i64>().ok().filter(|&q| q >= 0)
+                    };
                     let count = value
                         .as_u64()
                         .and_then(|n| usize::try_from(n).ok())
@@ -972,6 +976,139 @@ impl Reader {
             }
         }
         model
+    }
+
+    fn cat_model(&mut self, fields: &Map<String, Value>) -> Option<CatModel> {
+        let known = &["kind", "cats", "photons", "levels", "dense_up_to", "buffer"];
+        self.keys(fields, "model", known);
+        if !self.required(
+            fields,
+            "model",
+            &[
+                (
+                    "cats",
+                    r#"give each storage's buffer by qudit index, as {"0": 1}"#,
+                ),
+                ("photons", "give |alpha|^2 of the code states, as 4.0"),
+            ],
+            known,
+        ) {
+            return None;
+        }
+        let cats = fields["cats"].as_object();
+        let by_storage = fields["photons"].as_object();
+        let bad_keys = [("cats", cats), ("photons", by_storage)]
+            .into_iter()
+            .filter(|(_, rows)| {
+                rows.is_some_and(|rows| rows.keys().any(|key| model_index(key).is_none()))
+            })
+            .map(|(field, _)| field)
+            .collect::<Vec<_>>();
+        if !bad_keys.is_empty() {
+            for field in bad_keys {
+                self.invalid(&format!("model.{field}"), "keys must be qudit indices");
+            }
+            return None;
+        }
+        let Some(cats) = cats.filter(|rows| !rows.is_empty()) else {
+            self.invalid(
+                "model",
+                "cats must map at least one storage index to its buffer",
+            );
+            return None;
+        };
+        let mut pairs = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        for (storage, buffer) in cats {
+            let storage = model_index(storage).expect("validated storage key");
+            let Some(buffer) = buffer.as_i64().filter(|&value| value >= 0) else {
+                self.invalid("model", "cats holds qudit indices (ints from 0)");
+                return None;
+            };
+            if !seen.insert(storage) || !seen.insert(buffer) {
+                self.invalid("model", "a qudit belongs to one cat");
+                return None;
+            }
+            pairs.insert(storage, buffer);
+        }
+        let photon_count = |value: &Value| finite(value).filter(|&count| count > 0.0);
+        let photons = if let Some(by_storage) = by_storage {
+            let data: Option<BTreeMap<_, _>> = by_storage
+                .iter()
+                .map(|(key, count)| {
+                    Some((
+                        model_index(key).expect("validated storage key"),
+                        photon_count(count)?,
+                    ))
+                })
+                .collect();
+            data.filter(|counts| counts.keys().eq(pairs.keys()))
+        } else {
+            photon_count(&fields["photons"])
+                .map(|count| pairs.keys().map(|&storage| (storage, count)).collect())
+        };
+        let Some(photons) = photons else {
+            self.invalid(
+                "model",
+                "photons must state a positive finite count for every storage",
+            );
+            return None;
+        };
+        let dense = fields.get("dense_up_to").map_or(Some(512), |value| {
+            value.as_u64().and_then(|limit| usize::try_from(limit).ok())
+        });
+        let Some(dense_up_to) = dense else {
+            self.invalid("model", "dense_up_to must be an int of 0 or more");
+            return None;
+        };
+        let buffer = match fields.get("buffer").map_or(Some("modeled"), Value::as_str) {
+            Some("modeled") => CatBuffer::Modeled,
+            Some("eliminated") => CatBuffer::Eliminated,
+            _ => {
+                self.invalid("model", "buffer must be modeled or eliminated");
+                return None;
+            }
+        };
+        Some(CatModel {
+            cats: pairs,
+            photons,
+            dense_up_to,
+            buffer,
+        })
+    }
+
+    fn check_cat_pairs(
+        &mut self,
+        model: &SystemModel,
+        qudits: &BTreeMap<i64, PhysicalQudit>,
+        couplings: &[Coupling],
+    ) {
+        let Some(cat) = model.cat() else {
+            return;
+        };
+        for (&storage, &buffer) in cat.cats() {
+            let mut all_known = true;
+            for (role, id) in [("storage", storage), ("buffer", buffer)] {
+                if !qudits.contains_key(&id) {
+                    all_known = false;
+                    if !self.rejected_qudits.contains(&id) {
+                        self.invalid(
+                            "model.cats",
+                            &format!("names the {role} {id}, which is not a qudit of the system"),
+                        );
+                    }
+                }
+            }
+            if all_known {
+                match couplings.iter().position(|coupling| coupling.qudits == [storage, buffer] || coupling.qudits == [buffer, storage]) {
+                    Some(index) if couplings[index].qudits == [buffer, storage] => {
+                        self.invalid(&format!("couplings[{index}].qudits"), "a cat's coupling names its storage first");
+                    }
+                    None => self.invalid("model.cats", &format!("names the cat of storage {storage} and buffer {buffer}, which no coupling of the system joins")),
+                    Some(_) => {}
+                }
+            }
+        }
     }
 
     fn connection<'a>(
@@ -1543,6 +1680,12 @@ pub(super) fn check_definitions(
     }
 }
 
+fn model_index(key: &str) -> Option<i64> {
+    key.parse::<i64>()
+        .ok()
+        .filter(|&id| id >= 0 && id.to_string() == key)
+}
+
 fn same_frequency_kind(a: Frequency, b: Frequency) -> bool {
     std::mem::discriminant(&a) == std::mem::discriminant(&b)
 }
@@ -1670,7 +1813,7 @@ fn read_definition(
                 Some(frequency)
             }
         });
-    let model = reader.model(fields.get("model"), preset.is_some());
+    let model = reader.model(fields.get("model"));
     let mut qudits = BTreeMap::new();
     let mut positions = BTreeMap::new();
     let mut labels = BTreeMap::new();
@@ -1722,6 +1865,7 @@ fn read_definition(
             }
         }
     }
+    reader.check_cat_pairs(&model, &qudits, &couplings);
     let mut residual_zz = Vec::new();
     previous.clear();
     if let Some(values) = fields.get("residual_zz") {

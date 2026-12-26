@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import cudaq_pulse as pulse
+from cudaq_pulse._system import _quantum_data
 from cudaq_pulse._target import export
 
 from tests.test_tutorials import code_blocks
@@ -34,11 +35,13 @@ def controller_targets():
 
 
 def chain_parameters():
-    """Read the cat-model data that is outside the Rust system reader."""
+    """Publish the inline cat model and its separately exported pump controls."""
     system = pulse.quantum_system("cat_chain:3")
     coupling = system.couplings[0]
     return {
         "name": system.name,
+        "description": {"name": system.name, "clock_ghz": system.clock_ghz}
+        | _quantum_data(system._description),
         "attribution": system.attribution,
         "modes": [
             {

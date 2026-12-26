@@ -48,13 +48,13 @@ impl ModelKind {
     /// The level count when the system does not specify one for this qudit.
     pub fn default_levels(self) -> usize {
         match self {
-            Self::Cat | Self::Generic | Self::NeutralAtom => 2,
-            Self::Oscillator | Self::Transmon => 3,
+            Self::Generic | Self::NeutralAtom => 2,
+            Self::Cat | Self::Oscillator | Self::Transmon => 3,
         }
     }
 
     pub(crate) fn uses_exchange(self) -> bool {
-        matches!(self, Self::Oscillator | Self::Transmon)
+        matches!(self, Self::Cat | Self::Oscillator | Self::Transmon)
     }
 }
 

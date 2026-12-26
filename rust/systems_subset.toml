@@ -110,7 +110,7 @@ waveform_memory = "supported"
 waveform_memory_samples = "supported"
 
 ["model_kinds"]
-cat = "refused"
+cat = "supported"
 generic = "supported"
 neutral_atom = "supported"
 oscillator = "supported"
@@ -126,11 +126,11 @@ levels = "supported"
 c6_hz_um6 = "supported"
 
 ["model.cat"]
-buffer = "refused"
-cats = "refused"
-dense_up_to = "refused"
-levels = "refused"
-photons = "refused"
+buffer = "supported"
+cats = "supported"
+dense_up_to = "supported"
+levels = "supported"
+photons = "supported"
 
 ["model.oscillator"]
 levels = "supported"
