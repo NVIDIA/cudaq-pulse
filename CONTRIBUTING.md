@@ -1141,6 +1141,14 @@ To run the wheels' GPU tests on a machine with an NVIDIA GPU, put the wheels
 in `wheelhouse/` and run `bash tools/ci/install-test.sh gpu-cu12` (or
 `gpu-cu13`, or `gpu` for both).
 
+## Changelog
+
+`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+A pull request does not edit it; give the pull request a title that says
+what changes for users. The release owner writes each version's section once,
+at release time, from the pull requests merged since the last release
+([Releases](#releases)).
+
 ## Versioning and stability
 
 Versions follow [PEP 440](https://peps.python.org/pep-0440/) in the shape of
@@ -1175,7 +1183,7 @@ Versions have no local segment (`+g<commit>`), which package indexes reject.
 - **Deprecation.** Where it is practical, a name or behavior that is going
   away warns with `DeprecationWarning` for at least one minor release before
   it is removed. Every break and deprecation is listed under **Changed**,
-  **Deprecated** or **Removed** in `CHANGELOG.md`.
+  **Deprecated** or **Removed** in the changelog ([Changelog](#changelog)).
 - **Python versions.** CPython 3.12 and newer. A new CPython is supported
   from its first release, and dropping one happens only in a minor release.
 - **Post releases** (`X.Y.Z.postN`) fix packaging or metadata only, never
@@ -1260,21 +1268,29 @@ twine upload dist/cudaq_pulse-*.whl
 
 Add `--repository testpypi` for TestPyPI.
 
-1. Tag a release candidate, for example `v0.1.0rc1`. `wheels.yml` builds and
+1. Write the version's section of `CHANGELOG.md`. `python tools/release-notes.py
+   draft` lists the pull requests merged into `main` since the last release
+   tag (it needs `gh`), grouped by label, with bots left out; edit the
+   draft into entries and commit it under `## [0.1.0] - Unreleased`.
+2. Tag a release candidate, for example `v0.1.0rc1`. `wheels.yml` builds and
    tests the wheels and the sdist, publishes them as a GitHub pre-release and,
    with index publishing enabled, uploads the wheels to TestPyPI.
-2. Date the version's section in `CHANGELOG.md` (`## [0.1.0] - YYYY-MM-DD`)
-   and update `version` and `date-released` in `CITATION.cff` in a pull request to `main`. The next release's section,
-   `## [X.Y.Z] - Unreleased`, starts with the first change after the tag.
-3. Tag `v0.1.0` on `main`; with index publishing enabled, its wheels go to
+3. Date the version's section, `## [0.1.0] - YYYY-MM-DD`, add the pull
+   requests merged since the release candidate to it (`python
+   tools/release-notes.py draft --since v0.1.0rc1`: without `--since`, the
+   draft starts from the last final release), and update `version`
+   and `date-released` in `CITATION.cff` in a pull request to `main`. After
+   the tag, a pull request adds the next release's section,
+   `## [X.Y.Z] - Unreleased`.
+4. Tag `v0.1.0` on `main`; with index publishing enabled, its wheels go to
    PyPI.
 
 Release notes come from `CHANGELOG.md`, not from the commit history:
 `tools/release-notes.py` prints the section for the version, and a
-pre-release uses the section of the release it precedes. Add user-visible
-changes to the top section, the next release's `## [X.Y.Z] - Unreleased`,
-in the pull request that makes them. It is the only undated section, so
-everything in it reaches the release notes.
+pre-release uses the section of the release it precedes. The section is
+written once per release (step 1 above), not by each pull request; the top
+section, `## [X.Y.Z] - Unreleased`, is the only undated one, so everything in
+it reaches the release notes.
 
 Before anything is released, the `release-meta` job checks the tag with
 `tools/release-meta.py`: it must name a version `X.Y.Z`, `X.Y.Z.postN` or

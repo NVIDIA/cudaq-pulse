@@ -45,7 +45,6 @@ body:
         - Keep the change to the files named above: no new public names, no new dependencies, and no changes to messages or behavior this issue does not name.
         - Set up and build as [CONTRIBUTING.md](https://github.com/NVIDIA/cudaq-pulse/blob/main/CONTRIBUTING.md) describes: `cmake --preset dev`, `cmake --build --preset check`. To run one test file: `export PYTHONPATH="$PWD/build/dev/python"`, then `pytest tests/<file>.py`.
         - Run `pre-commit run --all-files` before you push; it formats and lints the change.
-        - Add one entry to `CHANGELOG.md` under the unreleased version.
         - Every commit must be signed off: `git commit -s` adds the `Signed-off-by:` line (see "Developer Certificate of Origin" in CONTRIBUTING.md).
         - Comment on this issue before you start, so that two people do not do the same work.
     validations:

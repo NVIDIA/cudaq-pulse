@@ -12,7 +12,7 @@ repos:
       - id: check-toml
       - id: check-yaml
       - id: end-of-file-fixer
-        exclude: ^LICENSES/  # third-party license texts stay verbatim
+        exclude: ^(LICENSES/|tests/export_v2/golden/)  # byte-exact data
       - id: trailing-whitespace
         exclude: ^LICENSES/  # third-party license texts stay verbatim
 
@@ -20,6 +20,7 @@ repos:
     rev: v2.4.3
     hooks:
       - id: codespell
+        exclude: ^tests/export_v2/golden/
 
   # Keep in step with the ruff version in uv.lock (tests/test_release_tools.py).
   - repo: https://github.com/astral-sh/ruff-pre-commit
