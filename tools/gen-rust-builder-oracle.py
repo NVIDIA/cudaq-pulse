@@ -183,6 +183,12 @@ def host_comprehension(q):
 
 
 @pulse.kernel
+def tracing_assertion(q, duration):
+    assert duration >= 20, f"{duration} cycles, need 20"
+    drive(get_drive_line(q), square(duration, 0.25))
+
+
+@pulse.kernel
 def chosen_numeric_outcomes(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -516,6 +522,8 @@ def timed_period(q0, q1):
         "host_iteration_complete": oracle(host_iteration, [target.qudits[0], False], target),
         "host_iteration_break": oracle(host_iteration, [target.qudits[0], True], target),
         "host_comprehension": oracle(host_comprehension, [target.qudits[0]], target),
+        "tracing_assertion_passes": oracle(tracing_assertion, [target.qudits[0], 40], target),
+        "tracing_assertion_fails": oracle(tracing_assertion, [target.qudits[0], 10], target),
         "chosen_numeric_outcomes": oracle(chosen_numeric_outcomes, [target.qudits[0]], target),
         "definition_call": oracle(
             definition_call,

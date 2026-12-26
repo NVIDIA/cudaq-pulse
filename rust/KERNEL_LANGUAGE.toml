@@ -142,7 +142,8 @@ test = "rust/cudaq-pulse/tests/kernel_macro.rs::host_iterators_and_collections_m
 python = "assert and raise while tracing give a CompilationError(\"assertion failed in kernel: …\")"
 source = "kernels.rst:827-828"
 rust = "k.check(cond, \"msg\")? gives Error::Compilation with the same text; pulse::ensure! in the macro"
-status = "pending"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::tracing_assertions_preserve_the_python_diagnostic_and_success_words"
 
 [constructs.nested_sync]
 python = "sync() over nested lists and tuples of lines; *args and **kwargs unpacking"

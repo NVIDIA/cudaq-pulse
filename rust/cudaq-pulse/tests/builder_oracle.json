@@ -3119,6 +3119,35 @@
     ],
     "qudit_count": 2
   },
+  "tracing_assertion_fails": {
+    "error": {
+      "code": "kernel_raised",
+      "kind": "CompilationError"
+    }
+  },
+  "tracing_assertion_passes": {
+    "op_count": 3,
+    "packed_words": [
+      768,
+      0,
+      1,
+      2,
+      1028,
+      3,
+      40,
+      4598175219545276416,
+      0,
+      1802,
+      1,
+      3,
+      2,
+      4,
+      5,
+      -1,
+      -1
+    ],
+    "qudit_count": 1
+  },
   "waveform_shapes": {
     "op_count": 8,
     "packed_words": [

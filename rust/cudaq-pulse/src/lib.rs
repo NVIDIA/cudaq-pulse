@@ -43,6 +43,26 @@ pub mod __rt;
 /// ```
 pub use cudaq_pulse_macros::kernel;
 
+/// Check a host condition while recording a kernel.
+///
+/// Use `?` to return the assertion diagnostic. Format arguments are evaluated
+/// only when the condition is false. The diagnostic carries the invocation's
+/// file and line.
+#[macro_export]
+macro_rules! ensure {
+    ($builder:expr, $condition:expr $(,)?) => {
+        ($builder).check($condition, "")
+    };
+    ($builder:expr, $condition:expr, $($message:tt)+) => {{
+        let condition = $condition;
+        if condition {
+            ($builder).check(true, "")
+        } else {
+            ($builder).check(false, ::std::format!($($message)+))
+        }
+    }};
+}
+
 pub mod backends;
 pub mod builder;
 pub mod classical;

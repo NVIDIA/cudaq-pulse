@@ -986,7 +986,9 @@ Besides the control flow above, a kernel body may use:
 .. lang-only:: rust
 
    Use ``kernel.check(n > 0, "msg")?`` to check a host value during
-   recording. The error carries the source location of the check.
+   recording. Use ``pulse::ensure!(kernel, n > 0, "invalid count: {n}")?``
+   to format the error only when the check fails. The error carries the
+   source location of the check.
 
 A ``float`` argument stays a runtime parameter, compiled once for every
 value, through ``+``, ``-``, ``*``, ``/`` and negation, including as the length

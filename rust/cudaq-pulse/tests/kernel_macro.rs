@@ -322,6 +322,61 @@ fn host_iterators_and_collections_match_python() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn tracing_assertion(k: &mut KernelBuilder<'_>, duration: i64) -> BuildResult<()> {
+    pulse::ensure!(k, duration >= 20, "{duration} cycles, need 20")?;
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let pulse = k.square(duration, 0.25)?;
+    k.drive(&mut drive, pulse)
+}
+
+#[test]
+fn tracing_assertions_preserve_the_python_diagnostic_and_success_words() -> BuildResult<()> {
+    let oracle: serde_json::Value =
+        serde_json::from_str(include_str!("builder_oracle.json")).unwrap();
+    let expected = oracle["tracing_assertion_passes"]["packed_words"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| word.as_i64().unwrap())
+        .collect::<Vec<_>>();
+    let observed = words(|k| tracing_assertion(k, 40))?;
+    assert_eq!(observed, expected);
+    packed_opcodes::report("tracing_assertion", &observed);
+
+    let error = words(|k| tracing_assertion(k, 10)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "assertion failed in kernel: 10 cycles, need 20"
+    );
+    assert_eq!(
+        oracle["tracing_assertion_fails"]["error"]["kind"],
+        "CompilationError"
+    );
+    assert_eq!(
+        oracle["tracing_assertion_fails"]["error"]["code"],
+        "kernel_raised"
+    );
+    assert_eq!(error.error_code(), Some(pulse::ErrorCode::KernelRaised));
+
+    let builder = KernelBuilder::new(2.0)?;
+    let line = line!() + 1;
+    let bare = pulse::ensure!(builder, false).unwrap_err();
+    assert_eq!(bare.to_string(), "assertion failed in kernel");
+    let pulse::BuildError::AssertionFailed { location, .. } = bare else {
+        panic!("expected a recording assertion");
+    };
+    assert_eq!((location.file(), location.line()), (file!(), line));
+    let mut formatted = false;
+    pulse::ensure!(builder, true, "{}", {
+        formatted = true;
+        "evaluated"
+    })?;
+    assert!(!formatted);
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
