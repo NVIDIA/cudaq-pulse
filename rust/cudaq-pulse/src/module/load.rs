@@ -275,3 +275,36 @@ impl Module {
             .collect()
     }
 }
+
+impl Module {
+    pub(crate) fn held_calls(&self) -> Result<Vec<String>, Error> {
+        const OPERATION: &str = "read held calibration calls";
+        let mut out = sys::cqp_held_call_table {
+            size: mem::size_of::<sys::cqp_held_call_table>(),
+            names: ptr::null(),
+            count: 0,
+            storage: sys::cqp_buffer {
+                data: ptr::null_mut(),
+                size: 0,
+            },
+        };
+        // SAFETY: The source module is live and the output is a sized table record.
+        let status = unsafe { sys::cqp_module_held_calls(self.raw.as_ptr(), &mut out) };
+        let storage = Buffer(out.storage);
+        check_status(status)?;
+        // SAFETY: Successful calls return initialized rows in the owned storage.
+        let rows = unsafe { storage.column(out.names, out.count, OPERATION)? };
+        rows.iter()
+            .map(|row| {
+                // SAFETY: Each name is an initialized byte string in the same buffer.
+                let name = unsafe { storage.column(row.data.cast::<u8>(), row.size, OPERATION)? };
+                str::from_utf8(name)
+                    .map(str::to_owned)
+                    .map_err(|_| Error::InvalidNativeOutput {
+                        operation: OPERATION,
+                        reason: "call name is not UTF-8",
+                    })
+            })
+            .collect()
+    }
+}

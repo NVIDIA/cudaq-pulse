@@ -1,0 +1,397 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use super::{CompileMetrics, Schedule, Scheduled, check_schedule, link_names};
+use crate::module::TargetMemoryLimits;
+use crate::{
+    Error, ErrorCode, ErrorKind, LoadOptions, LoadValue, LoadedArgument, LoadedArgumentKind,
+    Module, ReadOptions, ScheduleOptions, Target,
+};
+
+/// Load a Pulse MLIR entry on the target's physical carrier IDs, in qudit
+/// argument order. The input can be assembly or bytecode known to the native
+/// dialects. With no requested policy a timed entry keeps its written times.
+///
+/// The clock and qudit count in the native load options must match the target
+/// and placement. Supply the entry's named numeric arguments in the load
+/// options. The loader folds lengths into the schedule and binds remaining
+/// floating-point values by name. Classical link IDs and declaration
+/// overrides can also be supplied explicitly.
+#[doc = include_str!("../python_links/compiler/load.md")]
+pub fn load(
+    bytes: &[u8],
+    target: &Target,
+    carriers: &[i64],
+    options: &LoadOptions<'_>,
+) -> Result<Scheduled, Error> {
+    if carriers.is_empty() {
+        return Err(Error::InvalidLoadInput("at least one carrier is required"));
+    }
+    if options.clock_ghz != target.clock_ghz() || options.qudit_count != carriers.len() as i64 {
+        return Err(Error::InvalidLoadInput(
+            "load options must match the target clock and number of placed carriers",
+        ));
+    }
+    if carriers.iter().collect::<BTreeSet<_>>().len() != carriers.len() {
+        return Err(Error::InvalidLoadInput("each carrier must be distinct"));
+    }
+    if carriers
+        .iter()
+        .any(|id| target.carrier_ids().binary_search(id).is_err())
+    {
+        return Err(Error::InvalidLoadInput(
+            "a carrier is absent from the target",
+        ));
+    }
+    let policy = match options.schedule {
+        None => Schedule::default(),
+        Some("asap") => Schedule::Asap,
+        Some("alap") => Schedule::Alap,
+        Some("rcp") => Schedule::Rcp,
+        Some("alap_rcp") => Schedule::AlapRcp,
+        Some(_) => return Err(Error::InvalidLoadInput("unknown schedule policy")),
+    };
+    let lines = target.line_availability(carriers);
+    let read = ReadOptions {
+        entry: Some(options.entry),
+        definitions: Some(target.calibration_definitions()),
+        lines: &lines,
+    };
+    let parsed = Module::read(bytes, &read)
+        .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
+    let (mut program, retained) = load_entry(&parsed, target, carriers, options, policy)?;
+    if !options.values.is_empty() || !target.calibration_definitions().is_empty() {
+        let config = LoadConfig {
+            entry: options.entry.to_owned(),
+            policy,
+            schedule: options.schedule.is_some(),
+            copy_called_functions: options.copy_called_functions,
+            latencies: options
+                .latencies
+                .iter()
+                .map(|(name, value)| (name.to_string(), *value))
+                .collect(),
+            dispatch_keys: options
+                .dispatch_keys
+                .iter()
+                .map(|(name, value)| (name.to_string(), *value))
+                .collect(),
+            link_ids: options.link_ids.to_vec(),
+        };
+        let source = ReadSource {
+            bytes: Arc::from(bytes),
+            target: target.clone(),
+            carriers: carriers.to_vec(),
+            config,
+        };
+        program.loaded = Some(Arc::new(LoadedRequest {
+            source: Arc::new(source),
+            parsed: Arc::new(parsed),
+            values: options
+                .values
+                .iter()
+                .map(|(name, value)| (name.to_string(), OwnedValue::from(*value)))
+                .collect(),
+            definitions: BTreeMap::new(),
+            retained,
+        }));
+    }
+    Ok(program)
+}
+
+fn load_entry(
+    parsed: &Module,
+    target: &Target,
+    carriers: &[i64],
+    options: &LoadOptions<'_>,
+    policy: Schedule,
+) -> Result<(Scheduled, Vec<LoadedArgument>), Error> {
+    let loaded = parsed
+        .load_function(options)
+        .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
+    let given = options.values.iter().copied().collect::<BTreeMap<_, _>>();
+    let retained = loaded.loaded_arguments()?;
+    let floats = retained
+        .iter()
+        .map(|argument| {
+            if argument.kind == LoadedArgumentKind::Waveform {
+                return Err(Error::InvalidLoadInput(
+                    "a retained waveform argument cannot be bound by this loader",
+                ));
+            }
+            match given.get(argument.name.as_str()) {
+                Some(LoadValue::Float(value)) if value.is_finite() => Ok(*value),
+                Some(LoadValue::Integer(value)) => Ok(*value as f64),
+                _ => Err(Error::InvalidLoadInput(
+                    "a remaining argument requires a finite number",
+                )),
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let module = loaded.specialize_placed(
+        &floats,
+        &[],
+        carriers,
+        target.qudit_frequencies_hz(),
+        target.readout_frequencies_hz(),
+    )?;
+    let used_links = options
+        .link_ids
+        .iter()
+        .map(|&(_, id)| id)
+        .collect::<Vec<_>>();
+    module.apply_target(target, None, &used_links)?;
+    let schedule = ScheduleOptions {
+        policy: policy.as_str(),
+        ..ScheduleOptions::for_target(target)
+    };
+    if options.schedule.is_some() {
+        module.schedule(&schedule)?;
+    } else if !used_links.is_empty() {
+        module.run_passes(&["pulse-classical-check"])?;
+    }
+    module
+        .run_passes(&["pulse-verify"])
+        .map_err(|error| load_compilation_error(error, ErrorCode::Other))?;
+    check_schedule(
+        &module,
+        schedule.readout_latency,
+        TargetMemoryLimits::for_target(target).as_ref(),
+    )?;
+    let metrics = CompileMetrics {
+        op_count: module.events(-1)?.root_operation_count(),
+        parameter_count: floats.len(),
+    };
+    Ok((
+        Scheduled {
+            module: Arc::new(module),
+            metrics,
+            schedule,
+            clock_ghz: target.clock_ghz(),
+            detectors: target.single_controller_detectors().map(Arc::new),
+            link_names: link_names(target),
+            cpu_only_model: target.cpu_only_model(),
+            loaded: None,
+        },
+        retained,
+    ))
+}
+fn load_compilation_error(error: Error, code: ErrorCode) -> Error {
+    match error {
+        Error::Native(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::InvalidValue | ErrorKind::Compilation | ErrorKind::Internal
+            ) =>
+        {
+            Error::Compilation { error, code }
+        }
+        error => error,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum OwnedValue {
+    Float(f64),
+    Integer(i64),
+    WaveformSamples(Vec<f64>),
+}
+
+impl From<LoadValue<'_>> for OwnedValue {
+    fn from(value: LoadValue<'_>) -> Self {
+        match value {
+            LoadValue::Float(value) => Self::Float(value),
+            LoadValue::Integer(value) => Self::Integer(value),
+            LoadValue::WaveformSamples(value) => Self::WaveformSamples(value.to_vec()),
+        }
+    }
+}
+
+impl OwnedValue {
+    fn as_load_value(&self) -> LoadValue<'_> {
+        match self {
+            Self::Float(value) => LoadValue::Float(*value),
+            Self::Integer(value) => LoadValue::Integer(*value),
+            Self::WaveformSamples(value) => LoadValue::WaveformSamples(value),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct LoadConfig {
+    entry: String,
+    policy: Schedule,
+    schedule: bool,
+    copy_called_functions: bool,
+    latencies: Vec<(String, [f64; 3])>,
+    dispatch_keys: Vec<(String, i64)>,
+    link_ids: Vec<(i64, i64)>,
+}
+
+#[derive(Debug)]
+struct ReadSource {
+    bytes: Arc<[u8]>,
+    target: Target,
+    carriers: Vec<i64>,
+    config: LoadConfig,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct LoadedRequest {
+    source: Arc<ReadSource>,
+    parsed: Arc<Module>,
+    values: BTreeMap<String, OwnedValue>,
+    definitions: BTreeMap<String, String>,
+    retained: Vec<LoadedArgument>,
+}
+
+impl LoadedRequest {
+    fn reload(mut self) -> Result<Scheduled, Error> {
+        let source = &self.source;
+        let config = &source.config;
+        let values = self
+            .values
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_load_value()))
+            .collect::<Vec<_>>();
+        let latencies = config
+            .latencies
+            .iter()
+            .map(|(name, value)| (name.as_str(), *value))
+            .collect::<Vec<_>>();
+        let dispatch_keys = config
+            .dispatch_keys
+            .iter()
+            .map(|(name, value)| (name.as_str(), *value))
+            .collect::<Vec<_>>();
+        let options = LoadOptions {
+            schedule: config.schedule.then(|| config.policy.as_str()),
+            copy_called_functions: config.copy_called_functions,
+            values: &values,
+            latencies: &latencies,
+            dispatch_keys: &dispatch_keys,
+            link_ids: &config.link_ids,
+            ..LoadOptions::new(
+                &config.entry,
+                source.target.clock_ghz(),
+                source.carriers.len() as i64,
+            )
+        };
+        let (mut program, retained) = load_entry(
+            &self.parsed,
+            &source.target,
+            &source.carriers,
+            &options,
+            config.policy,
+        )?;
+        self.retained = retained;
+        program.loaded = Some(Arc::new(self));
+        Ok(program)
+    }
+}
+
+impl Scheduled {
+    /// Return a loaded program with new values for its named arguments.
+    ///
+    /// A change to a value folded into the schedule requires a scheduling policy.
+    pub fn rebind(&self, values: &[(&str, LoadValue<'_>)]) -> Result<Self, Error> {
+        if values.is_empty() {
+            return Ok(self.clone());
+        }
+        let original = self.loaded.as_ref().ok_or(Error::InvalidLoadInput(
+            "rebind requires a program loaded with named values",
+        ))?;
+        let mut updated = (**original).clone();
+        let mut seen = BTreeSet::new();
+        for &(name, value) in values {
+            if !seen.insert(name) {
+                return Err(Error::InvalidLoadInput("a rebind value was given twice"));
+            }
+            let old = updated.values.get_mut(name).ok_or(Error::InvalidLoadInput(
+                "rebind name is not an argument of the loaded program",
+            ))?;
+            let value = OwnedValue::from(value);
+            if *old == value {
+                continue;
+            }
+            if !updated.source.config.schedule
+                && !updated
+                    .retained
+                    .iter()
+                    .any(|argument| argument.name == name)
+            {
+                return Err(Error::InvalidLoadInput(
+                    "changing a schedule value requires a load with a scheduling policy",
+                ));
+            }
+            *old = value;
+        }
+        if original.values == updated.values {
+            return Ok(self.clone());
+        }
+        updated.reload()
+    }
+
+    /// Reload with replacements for definitions invoked by the loaded program.
+    pub fn rebind_definitions(&self, definitions: &[(&str, &str)]) -> Result<Self, Error> {
+        if definitions.is_empty() {
+            return Ok(self.clone());
+        }
+        let original = self.loaded.as_ref().ok_or(Error::InvalidLoadInput(
+            "rebind_definitions requires a loaded program with calibration calls",
+        ))?;
+        let source = &original.source;
+        if !source.config.schedule {
+            return Err(Error::InvalidLoadInput(
+                "rebind_definitions requires a load with a scheduling policy",
+            ));
+        }
+        let mut updated = (**original).clone();
+        let mut seen = BTreeSet::new();
+        let called = original.parsed.held_calls()?;
+        let mut merged = source.target.calibration_definitions().clone();
+        merged.extend(original.definitions.clone());
+        for &(name, definition) in definitions {
+            if !seen.insert(name) {
+                return Err(Error::InvalidLoadInput(
+                    "a replacement definition was given twice",
+                ));
+            }
+            if !merged.contains_key(name)
+                || !called.iter().any(|callee| {
+                    callee.rsplit_once('.').is_some_and(|(base, suffix)| {
+                        base == name
+                            && suffix.len() == 8
+                            && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                })
+            {
+                return Err(Error::InvalidLoadInput(
+                    "the loaded program calls no calibration definition with this name",
+                ));
+            }
+            if merged[name] != definition {
+                let _ = merged.insert(name.to_owned(), definition.to_owned());
+                let _ = updated
+                    .definitions
+                    .insert(name.to_owned(), definition.to_owned());
+            }
+        }
+        if original.definitions == updated.definitions {
+            return Ok(self.clone());
+        }
+        let lines = source.target.line_availability(&source.carriers);
+        let read = ReadOptions {
+            entry: Some(&source.config.entry),
+            definitions: Some(&merged),
+            lines: &lines,
+        };
+        let parsed = Module::read(&source.bytes, &read)
+            .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
+        updated.parsed = Arc::new(parsed);
+        updated.reload()
+    }
+}

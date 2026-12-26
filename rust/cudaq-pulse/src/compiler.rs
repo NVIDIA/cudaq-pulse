@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     fmt,
     panic::Location,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -10,10 +10,13 @@ use std::{
 
 use crate::module::TargetMemoryLimits;
 use crate::{
-    BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, LoadOptions, LoadValue,
-    LoadedArgumentKind, Module, NumericType, PackedParameter, ParameterInfo, ReadOptions,
-    ScheduleOptions, Target, Time,
+    BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, Module, NumericType,
+    PackedParameter, ParameterInfo, ScheduleOptions, Target, Time,
 };
+
+mod load;
+
+pub use load::load;
 
 /// The native scheduling policy used to place the program's operations.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -250,6 +253,7 @@ pub struct Scheduled {
     detectors: Option<Arc<BTreeMap<i64, i64>>>,
     link_names: Arc<BTreeMap<i64, String>>,
     cpu_only_model: Option<&'static str>,
+    loaded: Option<Arc<load::LoadedRequest>>,
 }
 
 impl Scheduled {
@@ -398,122 +402,6 @@ impl Scheduled {
     }
 }
 
-/// Load a Pulse MLIR entry on the target's physical carrier IDs, in qudit
-/// argument order. The input can be assembly or bytecode known to the native
-/// dialects. With no requested policy a timed entry keeps its written times.
-///
-/// The clock and qudit count in the native load options must match the target
-/// and placement. Supply the entry's named numeric arguments in the load
-/// options. The loader folds lengths into the schedule and binds remaining
-/// floating-point values by name. Classical link IDs and declaration
-/// overrides can also be supplied explicitly.
-#[doc = include_str!("python_links/compiler/load.md")]
-pub fn load(
-    bytes: &[u8],
-    target: &Target,
-    carriers: &[i64],
-    options: &LoadOptions<'_>,
-) -> Result<Scheduled, Error> {
-    if carriers.is_empty() {
-        return Err(Error::InvalidLoadInput("at least one carrier is required"));
-    }
-    if options.clock_ghz != target.clock_ghz() || options.qudit_count != carriers.len() as i64 {
-        return Err(Error::InvalidLoadInput(
-            "load options must match the target clock and number of placed carriers",
-        ));
-    }
-    if carriers.iter().collect::<BTreeSet<_>>().len() != carriers.len() {
-        return Err(Error::InvalidLoadInput("each carrier must be distinct"));
-    }
-    if carriers
-        .iter()
-        .any(|id| target.carrier_ids().binary_search(id).is_err())
-    {
-        return Err(Error::InvalidLoadInput(
-            "a carrier is absent from the target",
-        ));
-    }
-    let policy = match options.schedule {
-        None => Schedule::default(),
-        Some("asap") => Schedule::Asap,
-        Some("alap") => Schedule::Alap,
-        Some("rcp") => Schedule::Rcp,
-        Some("alap_rcp") => Schedule::AlapRcp,
-        Some(_) => return Err(Error::InvalidLoadInput("unknown schedule policy")),
-    };
-    let lines = target.line_availability(carriers);
-    let read = ReadOptions {
-        entry: Some(options.entry),
-        definitions: Some(target.calibration_definitions()),
-        lines: &lines,
-    };
-    let loaded = Module::read(bytes, &read)
-        .and_then(|module| module.load_function(options))
-        .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
-    let given = options.values.iter().copied().collect::<BTreeMap<_, _>>();
-    let floats = loaded
-        .loaded_arguments()?
-        .into_iter()
-        .map(|argument| {
-            if argument.kind == LoadedArgumentKind::Waveform {
-                return Err(Error::InvalidLoadInput(
-                    "a retained waveform argument cannot be bound by this loader",
-                ));
-            }
-            match given.get(argument.name.as_str()) {
-                Some(LoadValue::Float(value)) if value.is_finite() => Ok(*value),
-                Some(LoadValue::Integer(value)) => Ok(*value as f64),
-                _ => Err(Error::InvalidLoadInput(
-                    "a remaining argument requires a finite number",
-                )),
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let module = loaded.specialize_placed(
-        &floats,
-        &[],
-        carriers,
-        target.qudit_frequencies_hz(),
-        target.readout_frequencies_hz(),
-    )?;
-    let used_links = options
-        .link_ids
-        .iter()
-        .map(|&(_, id)| id)
-        .collect::<Vec<_>>();
-    module.apply_target(target, None, &used_links)?;
-    let schedule = ScheduleOptions {
-        policy: policy.as_str(),
-        ..ScheduleOptions::for_target(target)
-    };
-    if options.schedule.is_some() {
-        module.schedule(&schedule)?;
-    } else if !used_links.is_empty() {
-        module.run_passes(&["pulse-classical-check"])?;
-    }
-    module
-        .run_passes(&["pulse-verify"])
-        .map_err(|error| load_compilation_error(error, ErrorCode::Other))?;
-    check_schedule(
-        &module,
-        schedule.readout_latency,
-        TargetMemoryLimits::for_target(target).as_ref(),
-    )?;
-    let metrics = CompileMetrics {
-        op_count: module.events(-1)?.root_operation_count(),
-        parameter_count: floats.len(),
-    };
-    Ok(Scheduled {
-        module: Arc::new(module),
-        metrics,
-        schedule,
-        clock_ghz: target.clock_ghz(),
-        detectors: target.single_controller_detectors().map(Arc::new),
-        link_names: link_names(target),
-        cpu_only_model: target.cpu_only_model(),
-    })
-}
-
 fn link_names(target: &Target) -> Arc<BTreeMap<i64, String>> {
     Arc::new(
         target.export_control_system()["links"]
@@ -523,20 +411,6 @@ fn link_names(target: &Target) -> Arc<BTreeMap<i64, String>> {
             .filter_map(|link| Some((link["id"].as_i64()?, link["name"].as_str()?.to_owned())))
             .collect(),
     )
-}
-
-fn load_compilation_error(error: Error, code: ErrorCode) -> Error {
-    match error {
-        Error::Native(error)
-            if matches!(
-                error.kind(),
-                ErrorKind::InvalidValue | ErrorKind::Compilation | ErrorKind::Internal
-            ) =>
-        {
-            Error::Compilation { error, code }
-        }
-        error => error,
-    }
 }
 
 #[derive(Debug)]
@@ -784,6 +658,7 @@ impl CompiledKernel {
                 detectors: self.detectors.clone(),
                 link_names: Arc::clone(&self.link_names),
                 cpu_only_model: self.cpu_only_model,
+                loaded: None,
             });
         }
 
@@ -849,6 +724,7 @@ impl CompiledKernel {
             detectors: self.detectors.clone(),
             link_names: Arc::clone(&self.link_names),
             cpu_only_model: self.cpu_only_model,
+            loaded: None,
         })
     }
 }
