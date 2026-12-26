@@ -35,6 +35,7 @@ cargo run --manifest-path rust/Cargo.toml -p cudaq-pulse-examples \
 | [`24_pipelined_calibration`](24_pipelined_calibration.rs) | Overlap Gaussian-process calibration suggestions and worker preparation with a CPU QPU stand-in |
 | [`25_precompiled_branches`](25_precompiled_branches.rs) | Prepare 15 calibration branches and check a simulated drift against Python |
 | [`26_drift_following`](26_drift_following.rs) | Track a drifting transmon and swap compiled calibrations between batches |
+| [`27_realtime_decoding`](27_realtime_decoding.rs) | Extract a repetition-code syndrome and compare late, on-time and uncorrected rounds |
 | [`28_t_state_injection`](28_t_state_injection.rs) | Herald a physical T state, calibrate two cross-resonance gates, and measure the encoded state |
 | [`29_waveform_envelopes`](29_waveform_envelopes.rs) | Sample and plot the eight compiled I/Q envelopes, with an optional SVG path |
 | [`30_control_systems_compared`](30_control_systems_compared.rs) | Compare active reset, syndrome-round timing, and idle error on five control systems |
@@ -69,10 +70,16 @@ Run the full suite with Cargo.
 cargo test --manifest-path rust/Cargo.toml -p cudaq-pulse-examples --examples
 ```
 
+## Query a CUDA-Q QEC decoder
+
+Example 27 runs its CPU simulations with a local decoder for the distance-3
+code. To send its host queries to a CUDA-Q QEC decoding server, configure
+decoder 0 for two syndrome bits and three correction bits and pass its
+listening address to `--decoder IP:PORT`.
+
 ## Python-only examples
 
 - `21_calibration_protocol.py` uses controller usage reports.
-- `27_realtime_decoding.py` uses CUDA-Q QEC.
 - `35_compose_control_hardware.py` and `neutral_atom/control_electronics.py`
   compose control electronics in Python.
 - The installable `controller_backend/toy_controller` package uses Python entry points.

@@ -12,6 +12,8 @@ use crate::{
     module::{Buffer, check_status},
 };
 
+pub(crate) const HEADER_BYTES: usize = 24;
+
 /// Compute the dispatch key of a compiled classical function name.
 #[doc = include_str!("python_links/wire/dispatch_key.md")]
 pub fn dispatch_key(name: &str) -> Result<u32, Error> {

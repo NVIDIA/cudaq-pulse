@@ -1,31 +1,25 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{cell::Cell, collections::BTreeMap};
-
 use cudaq_pulse::{
-    BuildError, BuildResult, ClassicalAnswer, ClassicalArgument, ClassicalFunction, ClassicalReply,
-    ClassicalType, CompileOptions, Cond, DriveLine, Error, Gate, Kernel, KernelBuilder,
-    Measurement, NS, Scheduled, Target,
+    CompileOptions, Error, Target,
     classical::{
         emulation::{EmulationOptions, EmulationRandom, InProcess, ServiceTime, emulate_with},
-        qec::{self, DecoderEndpoint},
+        qec::DecoderEndpoint,
     },
     compile,
     export::{ControllerProgram, ExportOptions},
-    simulation::{
-        ClassicalHandler, CpuProgramOptions, Measurement as Readout, SimOptions, SimulationResult,
-        simulate,
-    },
-    system::{Coupling, QuantumSystem},
+    simulation::{ClassicalHandler, Measurement as Readout},
     wire::Value,
 };
-use cudaq_pulse_examples::ExampleResult;
+use cudaq_pulse_examples::{
+    ExampleResult,
+    repetition_decoding::{
+        MODES, RepetitionDecoder, Summary, decoder, exchange_couplings, repetition_chain, round,
+        server_round, simulate_round, summarize,
+    },
+};
 use serde::Deserialize;
-use serde_json::json;
-
-const CHAIN: [i64; 5] = [0, 3, 1, 4, 2];
-const MODES: [i64; 5] = [0, 1, 2, 3, 4];
 
 #[derive(Deserialize)]
 struct Reference {
@@ -35,247 +29,6 @@ struct Reference {
     late: [Summary; 4],
     in_time: Summary,
 }
-
-#[derive(Deserialize)]
-struct Summary {
-    syndrome: [i64; 2],
-    probability: f64,
-    decoder_used: f64,
-    restored: f64,
-}
-
-// [docs:lookup]
-fn lookup([s0, s1]: [u8; 2]) -> [u8; 3] {
-    [s0 & (1 - s1), s0 & s1, s1 & (1 - s0)]
-}
-
-fn decode_payload(args: &[Value]) -> Result<Vec<Value>, Error> {
-    let [Value::U8(bits)] = args else {
-        return Err(Error::InvalidWireInput("expected a packed syndrome"));
-    };
-    let [s0, s1] = bits.as_slice() else {
-        return Err(Error::InvalidWireInput("expected two syndrome bits"));
-    };
-    Ok(vec![Value::U8(lookup([*s0, *s1]).to_vec())])
-}
-// [/docs:lookup]
-
-// [docs:declare]
-fn decoder(nominal_ns: f64, maximum_ns: f64) -> ClassicalFunction {
-    let mut decode = ClassicalFunction::new("lookup__2_3", maximum_ns);
-    decode.link = 0; // gpu
-    decode.nominal_ns = nominal_ns;
-    decode.args = vec![ClassicalType::Bits(2)];
-    decode.results = vec![ClassicalType::Bits(3)];
-    decode
-}
-// [/docs:declare]
-
-// [docs:chain]
-fn repetition_chain() -> ExampleResult<QuantumSystem> {
-    let qudits: Vec<_> = CHAIN
-        .iter()
-        .enumerate()
-        .map(|(position, &index)| {
-            json!({
-                "index": index,
-                "frequency_hz": 5.0e9 + position as f64 * 50e6,
-                "t1_us": 60.0,
-                "t2_star_us": 40.0,
-                "anharmonicity_hz": -330e6,
-                "calibrations": [{"gate": "x", "duration_ns": 40.0, "sigma_ns": 10.0}],
-            })
-        })
-        .collect();
-    let couplings: Vec<_> = CHAIN
-        .windows(2)
-        .map(|pair| json!({"qudits": pair, "strength_hz": 4.0e6}))
-        .collect();
-    Ok(QuantumSystem::from_dict(&json!({
-        "format": "cudaq-pulse.system/1",
-        "name": "repetition_chain",
-        "model": {"kind": "transmon"},
-        "qudits": qudits,
-        "couplings": couplings,
-        "control_system": {"links": {"gpu": {"feedback_ns": 50}}},
-    }))?)
-}
-// [/docs:chain]
-
-// [docs:extract]
-fn extract(
-    builder: &mut KernelBuilder<'_>,
-    drives: &mut [DriveLine; 3],
-    ancillas: &[DriveLine; 2],
-) -> BuildResult<()> {
-    let cross = builder.gaussian_square(
-        NS.checked_scale(190.0)?,
-        0.12,
-        NS.checked_scale(10.0)?,
-        NS.checked_scale(150.0)?,
-    )?;
-    for step in 0..2 {
-        for (check, ancilla) in ancillas.iter().enumerate() {
-            builder.drive_with_tone(&mut drives[check + step], cross, ancilla.tone())?;
-        }
-        let [left, middle, right] = drives;
-        builder.sync(&mut [left.into(), middle.into(), right.into()])?;
-    }
-    Ok(())
-}
-// [/docs:extract]
-
-// [docs:deadline]
-fn apply_corrections(
-    builder: &mut KernelBuilder<'_>,
-    drives: &mut [DriveLine; 3],
-    syndrome: [Measurement; 2],
-    reply: ClassicalReply,
-) -> BuildResult<()> {
-    let (
-        Some(in_time),
-        [
-            ClassicalAnswer::Bit(a),
-            ClassicalAnswer::Bit(b),
-            ClassicalAnswer::Bit(c),
-        ],
-    ) = (reply.in_time, reply.answers.as_slice())
-    else {
-        return Err(BuildError::InvalidInput(
-            "expected a timeout flag and three correction bits",
-        ));
-    };
-    let [s0, s1] = syndrome.map(Cond::from);
-    let table = [s0.clone() & !s1.clone(), s0.clone() & s1.clone(), s1 & !s0];
-    let ready = Cond::from(in_time);
-    for ((line, answer), fallback) in drives.iter_mut().zip([*a, *b, *c]).zip(table) {
-        let flip = (ready.clone() & answer) | (!ready.clone() & fallback);
-        let x = line.calibration(builder, Gate::X, [0, 1])?;
-        builder.if_cond(&flip, |builder, correct| {
-            if correct {
-                builder.drive_calibrated(line, x)?;
-            }
-            Ok(())
-        })?;
-    }
-    Ok(())
-}
-
-fn recorded_round<'target>(
-    target: &'target Target,
-    error: Option<usize>,
-    request: impl FnOnce(&mut KernelBuilder<'_>, [Measurement; 2]) -> BuildResult<ClassicalReply>,
-) -> BuildResult<Kernel<'target>> {
-    Kernel::new("qec_round", target, |builder| {
-        let [d0, d1, d2, a0, a1] = [
-            builder.qudit(0)?,
-            builder.qudit(1)?,
-            builder.qudit(2)?,
-            builder.qudit(3)?,
-            builder.qudit(4)?,
-        ];
-        let mut drives = [
-            builder.drive_line(&d0)?,
-            builder.drive_line(&d1)?,
-            builder.drive_line(&d2)?,
-        ];
-        let ancillas = [builder.drive_line(&a0)?, builder.drive_line(&a1)?];
-        let mut left = builder.readout_line(&a0)?;
-        let mut right = builder.readout_line(&a1)?;
-        if let Some(index) = error {
-            let flip = drives[index].calibration(builder, Gate::X, [0, 1])?;
-            builder.drive_calibrated(&mut drives[index], flip)?;
-        }
-        extract(builder, &mut drives, &ancillas)?;
-        builder.sync(&mut [
-            (&mut drives[0]).into(),
-            (&mut left).into(),
-            (&mut right).into(),
-        ])?;
-        let pulse = builder.square(NS.checked_scale(400.0)?, 0.05)?;
-        let syndrome = [
-            builder.readout(&mut left, pulse)?,
-            builder.readout(&mut right, pulse)?,
-        ];
-        let reply = request(builder, syndrome)?;
-        apply_corrections(builder, &mut drives, syndrome, reply)
-    })
-}
-
-fn round<'target>(
-    target: &'target Target,
-    decode: &ClassicalFunction,
-    error: Option<usize>,
-    deadline_ns: f64,
-) -> BuildResult<Kernel<'target>> {
-    recorded_round(target, error, |builder, syndrome| {
-        let mut request =
-            builder.submit_classical(decode, &[ClassicalArgument::Measurements(&syndrome)])?;
-        builder.wait_classical(&mut request, Some(deadline_ns))
-    })
-}
-// [/docs:deadline]
-
-// [docs:simulate]
-fn simulate_round(
-    scheduled: &Scheduled,
-    decode: &ClassicalFunction,
-    couplings: &[Coupling],
-    frequency_hz: &[f64],
-    drive_scale: &[f64],
-) -> ExampleResult<SimulationResult> {
-    Ok(simulate(
-        scheduled,
-        &SimOptions {
-            program: CpuProgramOptions {
-                modes: &MODES,
-                level_counts: &[2; 5],
-                qudit_frequency_hz: frequency_hz,
-                drive_scale_rad_per_ns: drive_scale,
-                t1_ns: &[60_000.0; 5],
-                t2_ns: &[40_000.0; 5],
-                anharmonicity_hz: &[-330e6; 5],
-                couplings,
-                ..CpuProgramOptions::default()
-            },
-            handlers: &[ClassicalHandler {
-                function: &decode.name,
-                handle: &decode_payload,
-            }],
-            dt_ns: Some(1.0),
-            latency_branching: true,
-            ..SimOptions::default()
-        },
-    )?)
-}
-
-fn summarize(result: &SimulationResult) -> Summary {
-    let mut shares = BTreeMap::<[i64; 2], f64>::new();
-    let mut decoder_used = 0.0;
-    for branch in &result.branches {
-        let pair = [branch.levels[0], branch.levels[1]];
-        *shares.entry(pair).or_default() += branch.probability;
-        if branch.calls.last().is_some_and(|call| call.in_time) {
-            decoder_used += branch.probability;
-        }
-    }
-    let (syndrome, probability) = shares
-        .into_iter()
-        .max_by(|(_, a), (_, b)| a.total_cmp(b))
-        .expect("the round must report a syndrome");
-    let dim = result.density.dimension();
-    let restored = (0..dim)
-        .step_by(8) // the three lowest bits are the data qubits
-        .map(|index| result.density.density()[index * dim + index].real)
-        .sum();
-    Summary {
-        syndrome,
-        probability,
-        decoder_used,
-        restored,
-    }
-}
-// [/docs:simulate]
 
 fn compare(actual: &Summary, expected: &Summary) {
     assert_eq!(actual.syndrome, expected.syndrome);
@@ -289,17 +42,6 @@ fn report(used: f64, restored: f64) {
     let rounded = (restored * 1000.0).round() / 1000.0;
     println!("data back in 000:      {rounded}");
 }
-
-// [docs:server_requests]
-fn server_round(target: &Target, endpoint: DecoderEndpoint) -> BuildResult<Kernel<'_>> {
-    recorded_round(target, Some(1), |builder, syndrome| {
-        qec::reset_decoder(builder, endpoint)?;
-        qec::enqueue_syndromes(builder, endpoint, &syndrome, 0)?;
-        let mut request = qec::get_corrections(builder, endpoint, 3, true, 500.0)?;
-        builder.wait_classical(&mut request, Some(1000.0))
-    })
-}
-// [/docs:server_requests]
 
 struct FlippedMiddle;
 
@@ -318,27 +60,10 @@ impl EmulationRandom for FlippedMiddle {
 fn server_example(target: &Target) -> ExampleResult {
     let kernel = server_round(target, DecoderEndpoint::new(0, 0)?)?;
     let scheduled = compile(&kernel, &CompileOptions::default())?.lower(&[])?;
-    let held = Cell::new(None);
-    let reset = |_: &[Value]| {
-        held.set(None);
-        Ok(Vec::new())
-    };
-    let enqueue = |args: &[Value]| {
-        let [_, _, _, Value::I64(width), Value::U8(bits)] = args else {
-            return Err(Error::InvalidWireInput(
-                "expected a decoder enqueue payload",
-            ));
-        };
-        if width != &[2] || bits.len() != 2 {
-            return Err(Error::InvalidWireInput("expected a distance-3 syndrome"));
-        }
-        held.set(Some([bits[0], bits[1]]));
-        Ok(Vec::new())
-    };
-    let corrections = |_: &[Value]| {
-        let syndrome = held.take().ok_or(Error::ClassicalNotReady)?;
-        Ok(vec![Value::U8(lookup(syndrome).to_vec())])
-    };
+    let decoder = RepetitionDecoder::default();
+    let reset = |arguments: &[Value]| decoder.reset(arguments);
+    let enqueue = |arguments: &[Value]| decoder.enqueue(arguments);
+    let corrections = |arguments: &[Value]| decoder.corrections(arguments);
 
     docs_snippets::region("server_emulation"); // docs:hide
     // [docs:server_emulation]
@@ -387,14 +112,7 @@ fn main() -> ExampleResult {
     docs_snippets::region("deadline");
     let system = repetition_chain()?;
     let target = system.target()?;
-    let couplings: Vec<_> = CHAIN
-        .windows(2)
-        .map(|pair| Coupling {
-            qudits: [pair[0], pair[1]],
-            strength_hz: Some(4.0e6),
-            calibrations: Vec::new(),
-        })
-        .collect();
+    let couplings = exchange_couplings();
     let decode = decoder(62_000.0, 75_000.0);
 
     // [docs:compile]

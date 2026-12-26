@@ -418,3 +418,61 @@ fn decoder_not_ready_uses_timeout_and_requires_one_for_an_answer() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires permission to bind a UDP loopback socket"]
+fn udp_replies_use_the_service_time_footer_and_ignore_padding() {
+    use std::{net::UdpSocket, thread, time::Duration};
+
+    use cudaq_pulse::{
+        classical::emulation::UdpChannel,
+        wire::{Request, Response},
+    };
+
+    let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let service = thread::spawn(move || {
+        let mut buffer = [0; 128];
+        let (len, peer) = server.recv_from(&mut buffer).unwrap();
+        let packet = Request::decode(&buffer[..len], None).unwrap();
+        assert_eq!(packet.request_id, 0);
+        assert_eq!(packet.payload, &[1]);
+        let mut answer = Response {
+            status: 0,
+            request_id: packet.request_id,
+            timestamp: packet.timestamp,
+            payload: packet.payload,
+        }
+        .encode()
+        .unwrap();
+        answer.extend_from_slice(&0x4355_5154u32.to_le_bytes());
+        answer.extend_from_slice(&25u64.to_le_bytes());
+        answer.resize(128, 0);
+        server.send_to(&answer, peer).unwrap();
+    });
+
+    let program = decoded_feed_forward(&oracle().decoder);
+    let options = EmulationOptions {
+        transport: Transport {
+            fixed_ns: 3.0,
+            bytes_per_ns: 1.0,
+            ..Transport::default()
+        },
+        ..EmulationOptions::default()
+    };
+    let mut channel = UdpChannel::connect(address, 128, Duration::from_secs(2)).unwrap();
+    let mut replay = Replay {
+        levels: [1].iter(),
+        jitters: [].iter(),
+    };
+    let result = emulate_with(&program, &options, &mut channel, &mut replay).unwrap();
+    service.join().unwrap();
+    let [call] = &result.calls[0][..] else {
+        panic!("expected one decoder call");
+    };
+    assert_eq!(call.latency_ns, 81.0);
+    assert_eq!(call.answer, [Value::U8(vec![1])]);
+}

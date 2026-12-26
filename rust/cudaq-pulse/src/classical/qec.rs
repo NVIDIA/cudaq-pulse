@@ -231,7 +231,21 @@ pub fn get_corrections(
     reset: bool,
     maximum_ns: f64,
 ) -> BuildResult<ClassicalCall> {
-    let function = Message::Corrections.function(endpoint, count, maximum_ns);
+    get_corrections_with_latency(builder, endpoint, count, reset, maximum_ns, maximum_ns)
+}
+
+/// Ask for corrections with distinct nominal and maximum service latencies.
+#[track_caller]
+pub fn get_corrections_with_latency(
+    builder: &mut KernelBuilder<'_>,
+    endpoint: DecoderEndpoint,
+    count: usize,
+    reset: bool,
+    nominal_ns: f64,
+    maximum_ns: f64,
+) -> BuildResult<ClassicalCall> {
+    let mut function = Message::Corrections.function(endpoint, count, maximum_ns);
+    function.nominal_ns = nominal_ns;
     let count = i64::try_from(count).map_err(|_| BuildError::ValueOverflow)?;
     use ClassicalArgument::Numbers;
     builder.submit_classical(

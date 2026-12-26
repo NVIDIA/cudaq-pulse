@@ -363,6 +363,13 @@ decoders and estimators. Run first: ``08_readout_and_branching.py``.
 
       Source: :example:`27_realtime_decoding.py <27_realtime_decoding.py>`
 
+   .. grid-item-card:: ``27_realtime_decoding.rs``
+
+      Extract a repetition-code syndrome, compare the deadline and fallback,
+      and query the decoder through its wire protocol.
+
+      :example:`Rust source <rust/27_realtime_decoding.rs>`
+
    .. grid-item-card:: ``28_t_state_injection.py``
 
       T-state preparation with the virtual-Z ``pulse.gates.T``, tomography, a herald on the controller repeated until it succeeds, and injection into a three-qubit repetition code with cross-resonance CNOTs on a custom chain

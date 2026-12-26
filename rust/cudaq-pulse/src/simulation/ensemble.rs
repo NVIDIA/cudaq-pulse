@@ -9,8 +9,10 @@ use std::{
 };
 
 use super::{
-    CallHandler, ClassicalHandler, ClassicalStop, Complex64, CpuProgramOptions, DensityResult,
-    ExpectationStop, IqCallbackModel, IqTrace, MAX_PROGRAM_DIMENSION, MeasurementStop,
+    ClassicalHandler, ClassicalHandlerWithHistory, ClassicalStop, Complex64, CpuProgramOptions,
+    DensityResult, ExpectationStop, IqCallbackModel, IqTrace, MAX_PROGRAM_DIMENSION,
+    MeasurementStop,
+    classical::Handler,
     iq::{CallbackPoint, DrawnIq, IqResult, IqSources},
 };
 use crate::{
@@ -77,6 +79,8 @@ pub struct SimOptions<'a> {
     /// Callbacks for bounded classical calls at distinct submit sites on CPU.
     /// A bounded reply-driven wait can move pulses that have yet to start.
     pub handlers: &'a [ClassicalHandler<'a>],
+    /// Callbacks that need the earlier calls made on their own branch.
+    pub handlers_with_history: &'a [ClassicalHandlerWithHistory<'a>],
     /// Dispersive readout models by carrier for IQ results and IQ-valued callbacks.
     pub iq_callbacks: &'a [IqCallbackModel<'a>],
     /// Retain the sources for drawing IQ points and traces lazily from the result.
@@ -812,7 +816,10 @@ fn evolve(
                 .module
                 .as_deref()
                 .unwrap_or_else(|| program.simulation_module())
-                .propagate_cpu_window(&settings, !options.handlers.is_empty())?,
+                .propagate_cpu_window(
+                    &settings,
+                    !options.handlers.is_empty() || !options.handlers_with_history.is_empty(),
+                )?,
             SimulationBackend::Gpu(runtime) => program.propagate_gpu(runtime, &settings)?,
         };
         if state.dimension != path.state.dimension {
@@ -947,13 +954,14 @@ struct FedIq {
 
 fn call_answers(
     call: &ClassicalIqCall,
-    handler: &CallHandler<'_>,
+    handler: Handler<'_>,
     points: &[CallPoint],
     path: &Path,
     mut retained: Option<&mut [Vec<FedIq>]>,
     random: &mut Sampler,
+    group_by_arguments: bool,
 ) -> Result<Vec<ReplyGroup>, Error> {
-    let mut groups: BTreeMap<Vec<u64>, usize> = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     let mut replies: Vec<ReplyGroup> = Vec::new();
     let mut input = call.input_values.clone();
     let schema = ClassicalStop::schema(call)?;
@@ -980,13 +988,25 @@ fn call_answers(
             }
         }
         let decoded = ClassicalStop::decode(&schema, &input)?;
-        let answer = handler(&decoded.arguments)?;
+        let answer = handler.call(&decoded.arguments, &path.calls)?;
         let values = decoded.answer(&answer)?;
-        let key: Vec<_> = values
+        let value_key: Vec<_> = values
             .iter()
             .map(|value| if *value == 0.0 { 0 } else { value.to_bits() })
             .collect();
-        let group = *groups.entry(key).or_insert_with(|| {
+        // A later callback can distinguish two IQ draws whose replies agree.
+        // Keep those calls on distinct histories when a handler reads history.
+        let argument_key = if group_by_arguments {
+            let fields = decoded
+                .arguments
+                .iter()
+                .map(crate::wire::Value::as_field)
+                .collect::<Vec<_>>();
+            schema.pack(crate::wire::Part::Arguments, &fields)?
+        } else {
+            Vec::new()
+        };
+        let group = *groups.entry((value_key, argument_key)).or_insert_with(|| {
             let index = replies.len();
             replies.push(ReplyGroup {
                 reply: CallbackReply {
@@ -1138,10 +1158,16 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
         return Err(invalid("choose dt_ns or a fixed step count"));
     }
     let mut handlers = BTreeMap::new();
-    for handler in options.handlers {
-        if handler.function.is_empty()
-            || handlers.insert(handler.function, handler.handle).is_some()
-        {
+    let plain = options
+        .handlers
+        .iter()
+        .map(|item| (item.function, Handler::Plain(item.handle)));
+    let stateful = options
+        .handlers_with_history
+        .iter()
+        .map(|item| (item.function, Handler::WithHistory(item.handle)));
+    for (function, handler) in plain.chain(stateful) {
+        if function.is_empty() || handlers.insert(function, handler).is_some() {
             return Err(invalid(
                 "classical handler names must be unique and nonempty",
             ));
@@ -1393,6 +1419,7 @@ pub fn simulate(program: &Scheduled, options: &SimOptions<'_>) -> Result<Simulat
                 &path,
                 retained.as_deref_mut(),
                 &mut iq_random,
+                !points.is_empty() && !options.handlers_with_history.is_empty(),
             )?;
             pending.extend(reply_paths(
                 &path,

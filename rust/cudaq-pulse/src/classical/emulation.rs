@@ -17,6 +17,10 @@ use crate::{
     wire::{Part, Request, Response, Schema, Value},
 };
 
+mod udp;
+
+pub use udp::UdpChannel;
+
 const NOT_READY: i32 = 4;
 
 /// The delay for one direction of a classical link.

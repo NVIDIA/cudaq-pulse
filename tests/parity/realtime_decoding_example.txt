@@ -1,0 +1,20 @@
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+
+1. Syndromes extracted with pulses
+   error on none   -> syndrome (0, 0) on 0.995 of shots
+   error on data 0 -> syndrome (1, 0) on 0.980 of shots
+   error on data 1 -> syndrome (1, 1) on 0.960 of shots
+   error on data 2 -> syndrome (0, 1) on 0.978 of shots
+2. Compile-time report, 80 us deadline
+   enqueue_syndromes: due at 0.8 us
+   get_corrections: due at 80.8 us
+3. Decoder corrections, asked from the host
+   syndrome (0, 0) -> [0, 0, 0]
+   syndrome (1, 0) -> [1, 0, 0]
+   syndrome (1, 1) -> [0, 1, 0]
+   syndrome (0, 1) -> [0, 0, 1]
+4. Simulation, 1 us deadline
+   62/75 us budget (answers late)               decoder answer used 0.0002   P(data back in 000) 0.9432
+   500 ns budget (answers in time)              decoder answer used 1.0000   P(data back in 000) 0.9432
+   no correction                                decoder answer used 0.0000   P(data back in 000) 0.2663

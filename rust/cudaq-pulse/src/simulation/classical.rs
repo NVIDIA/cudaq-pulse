@@ -3,6 +3,7 @@
 
 use cudaq_pulse_sys as sys;
 
+use super::CallRecord;
 use crate::{
     ClassicalIqCall, Error,
     wire::{FieldType, Part, Scalar, Schema, Value},
@@ -16,6 +17,36 @@ pub type CallHandler<'a> = dyn Fn(&[Value]) -> Result<Vec<Value>, Error> + 'a;
 pub struct ClassicalHandler<'a> {
     pub function: &'a str,
     pub handle: &'a CallHandler<'a>,
+}
+
+/// A host function that also reads calls already made on the current branch.
+pub type CallHandlerWithHistory<'a> =
+    dyn Fn(&[Value], &[CallRecord]) -> Result<Vec<Value>, Error> + 'a;
+
+/// Match a branch-history callback to a declared classical function.
+#[derive(Clone, Copy)]
+pub struct ClassicalHandlerWithHistory<'a> {
+    pub function: &'a str,
+    pub handle: &'a CallHandlerWithHistory<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Handler<'a> {
+    Plain(&'a CallHandler<'a>),
+    WithHistory(&'a CallHandlerWithHistory<'a>),
+}
+
+impl Handler<'_> {
+    pub(super) fn call(
+        self,
+        arguments: &[Value],
+        history: &[CallRecord],
+    ) -> Result<Vec<Value>, Error> {
+        match self {
+            Self::Plain(handle) => handle(arguments),
+            Self::WithHistory(handle) => handle(arguments, history),
+        }
+    }
 }
 
 pub(crate) struct ClassicalStop {

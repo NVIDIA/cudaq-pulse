@@ -71,6 +71,7 @@ The decoder below answers with that table:
 
 .. rust-code:: tutorials/realtime_decoding.rs
    :region: lookup
+   :example-source: src/repetition_decoding.rs
 
 .. themed-figure:: ../../../tutorials/figures/repetition_syndromes.svg
    :alt: Four small diagrams of the three data qubits with the two syndrome bits between them, one per syndrome, with what the page's lookup corrects: syndrome (0, 0), no flip; syndrome (1, 0), flip data qubit 0; syndrome (1, 1), flip data qubit 1; syndrome (0, 1), flip data qubit 2.
@@ -99,6 +100,7 @@ and 75 µs at worst:
 
 .. rust-code:: tutorials/realtime_decoding.rs
    :region: declare
+   :example-source: src/repetition_decoding.rs
 
 ``pulse.classical`` declares a function you already have, as well as
 decorating a new one. That makes it easy to declare it again with another
@@ -160,6 +162,7 @@ the ancillas as 3 and 4:
 
 .. rust-code:: tutorials/realtime_decoding.rs
    :region: chain
+   :example-source: src/repetition_decoding.rs
 
 .. themed-figure:: ../../../tutorials/figures/chain_frequencies.svg
    :alt: The five transmons of the chain, in order along it and by frequency: data 0 (qudit 0) at 5.00 GHz, ancilla 0 (qudit 3) at 5.05 GHz, data 1 (qudit 1) at 5.10 GHz, ancilla 1 (qudit 4) at 5.15 GHz, data 2 (qudit 2) at 5.20 GHz. Neighbours are 50 MHz apart and each pair is coupled at 4 MHz. Each ancilla sits between a data qubit below it in frequency and one above it.
@@ -209,6 +212,7 @@ and two different ones add up to a half turn and leave it in 1:
 
 .. rust-code:: tutorials/realtime_decoding.rs
    :region: extract
+   :example-source: src/repetition_decoding.rs
 
 What to notice: ``tone=`` plays the pulse on the data qubit's drive line at
 the ancilla's frequency. The pulse's amplitude and its 150 ns flat top set
@@ -273,6 +277,7 @@ decoder's answer, or the table's if the answer is late:
 
 .. rust-code:: tutorials/realtime_decoding.rs
    :region: deadline
+   :example-source: src/repetition_decoding.rs
 
 What to notice:
 
@@ -389,6 +394,7 @@ back in 000:
 
 .. rust-code:: tutorials/realtime_decoding.rs
    :region: simulate
+   :example-source: src/repetition_decoding.rs
 
 ``levels=2`` simulates two levels per transmon. Leakage to the third
 level, which a cross-resonance pulse on hardware has to keep small, isn't
@@ -709,7 +715,7 @@ With a CUDA-Q QEC decoder
    It submits the reset and enqueue without waiting for replies, then takes
    the correction bits with the same deadline and fallback.
 
-   .. literalinclude:: ../../../rust/tutorials/realtime_decoding.rs
+   .. literalinclude:: ../../../../examples/rust/src/repetition_decoding.rs
       :language: rust
       :start-after: // [docs:server_requests]
       :end-before: // [/docs:server_requests]
@@ -728,6 +734,10 @@ With a CUDA-Q QEC decoder
 
       syndrome: [1, 1]
       answer:   U8([0, 1, 0])
+
+   :example:`27_realtime_decoding.rs <rust/27_realtime_decoding.rs>` compares both
+   arms with an uncorrected round. Pass ``--decoder IP:PORT`` to send its host
+   queries to an existing CUDA-Q QEC UDP server.
 
 Where to go next
 ----------------

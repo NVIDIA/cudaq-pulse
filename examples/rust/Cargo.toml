@@ -224,6 +224,12 @@ test = true
 harness = false
 
 [[example]]
+name = "27_realtime_decoding"
+path = "27_realtime_decoding.rs"
+test = true
+harness = false
+
+[[example]]
 name = "28_t_state_injection"
 path = "28_t_state_injection.rs"
 test = true

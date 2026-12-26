@@ -400,9 +400,10 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 # M7
 # The opt-in Rust driver runs distinct calls in process, including deadlines,
 # two-way transport, bounded reply-driven waits, blocking delays, send-only
-# calls and a decoder's NOT_READY status. The Python RNG traces are replayed
-# for exact timing comparisons. NumPy-compatible seeded sampling, IQ,
-# random services, and full external channel parity have separate work.
+# calls and a decoder's NOT_READY status. The UDP client reads timing footers
+# and padded replies. Python RNG traces are replayed for exact timing
+# comparisons. NumPy-compatible seeded sampling, IQ, random services,
+# serving requests over UDP, and the Realtime library channel remain open.
 # Evidence: rust/cudaq-pulse/tests/emulation.rs.
 "cudaq_pulse.classical.emulation.CallTrace" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7", display = "pending", options = { "answer" = { status = "pending" }, "budget_ns" = { status = "pending" }, "function" = { status = "pending" }, "in_time" = { status = "pending" }, "inputs" = { status = "pending" }, "latency_ns" = { status = "pending" }, "submit_ns" = { status = "pending" } } }
 "cudaq_pulse.classical.emulation.EmulationResult" = { status = "waived", reason = "Classical emulation callbacks are deferred to M7", approval = "decision 10, 2026-12-25", milestone = "M7", display = "pending", options = { "calls" = { status = "pending" }, "ends_ns" = { status = "pending" }, "outcomes" = { status = "pending" }, "wall_s" = { status = "pending" } } }
