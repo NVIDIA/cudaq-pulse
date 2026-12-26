@@ -837,7 +837,7 @@ public:
     // loop's first round taken off where that one makes it elsewhere. At
     // the next pulse, or at the start of a round, it would be made later or
     // earlier than there, and its tone would play with another phase.
-    if (depth && !opensRounds && !outcomes.delayed() && retimes(change) &&
+    if (depth && !opensRounds && retimes(change) && !outcomes.delayed() &&
         (!chosenHere(change) || inArmOnly(change))) {
       // Right after a change placed so, with the same line, and the changes
       // between made with it: made with it too, as carriedPlace would find.
