@@ -146,6 +146,13 @@ if __name__ == "__main__":
         for branch in result.branches
     )
     print(f"  mean estimate over branches: {expected / 1e3:+.0f} kHz")
+    total = sum(branch.probability for branch in result.branches)
+    assert abs(total - 1) < 1e-9, f"the branch probabilities sum to {total}, not 1"
+    # Two rounds move the estimate from the prior (0) toward the true detuning.
+    assert 0 < expected < offset_hz, (
+        f"the mean estimate {expected / 1e3:+.0f} kHz is not between the prior (0) and the "
+        f"true detuning ({offset_hz / 1e3:.0f} kHz)"
+    )
 
     print("\n=== 2. Tracking a drifting quantum system between shots ===")
     # T1 switches between its calibrated value and a quarter of it, and the
@@ -203,6 +210,15 @@ if __name__ == "__main__":
     print(f"  T1 state right in {right} of {len(blocks)} blocks of {block} shots")
     print(f"  frequency tracking error (rms): {log.tracking_error('offset_hz') / 1e3:.1f} kHz")
     print(f"  store version {store.version} after {iterations} iterations")
+    assert right == len(blocks), (
+        f"the tracker found the T1 state in {right} of {len(blocks)} blocks"
+    )
+    # The frequency wanders by 100 kHz; following it, the tracker stays within 30 kHz (rms).
+    tracking_bound_hz = 30e3
+    assert log.tracking_error("offset_hz") < tracking_bound_hz, (
+        f"the rms frequency tracking error {log.tracking_error('offset_hz') / 1e3:.1f} kHz is "
+        f"above {tracking_bound_hz / 1e3:.0f} kHz"
+    )
 
     # One iteration against full simulation: the program is compiled from the
     # calibrated values and plays on the true ones as they are now. They
@@ -215,4 +231,9 @@ if __name__ == "__main__":
     print(
         f"  check at {wait_ns / 1e3:.0f} us: simulated P(1) = {p_full:.3f}, "
         f"from the true T1 {cal.survival_probability(wait_ns + 20, t1_now):.3f}"
+    )
+    # Within the thermal population the probability leaves out.
+    from_t1 = cal.survival_probability(wait_ns + 20, t1_now)
+    assert abs(p_full - from_t1) < 0.05, (
+        f"the simulated P(1) {p_full:.3f} is not within 0.05 of {from_t1:.3f} from the true T1"
     )
