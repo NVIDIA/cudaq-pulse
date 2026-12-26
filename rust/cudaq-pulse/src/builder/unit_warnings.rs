@@ -9,6 +9,7 @@ use super::{Duration, Expr, KernelBuilder, ShapeTime};
 
 /// An opt-in warning about a bare time or a frequency unlikely to be in hertz.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[doc = include_str!("../python_links/UnitWarning.md")]
 pub struct UnitWarning {
     pub message: String,
     pub location: &'static Location<'static>,

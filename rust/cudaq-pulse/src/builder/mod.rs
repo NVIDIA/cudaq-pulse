@@ -24,6 +24,15 @@
 //! fn missing(line: DriveLine) { let _ = line.missing; }
 //! ```
 //!
+//! Pulse lengths take integer cycles or an explicit [`crate::Time`].
+//!
+//! ```compile_fail,E0277
+//! use cudaq_pulse::KernelBuilder;
+//! fn ambiguous_duration(builder: &mut KernelBuilder<'_>) {
+//!     let _ = builder.square(20.0_f64, 0.25);
+//! }
+//! ```
+//!
 //! The Python tracer refuses the corpus's `while_loop` case. A Rust host
 //! `while` loop may emit a fixed number of operations as its body runs.
 //! Use a builder region for recorded loops, and use `if_` to branch on a
