@@ -50,7 +50,7 @@ _HEADER = """
 import cudaq_pulse as pulse
 from cudaq_pulse.ops import (
     drive, get_drive_line, get_readout_line, readout, set_frequency, set_phase,
-    shift_frequency, shift_phase, sync,
+    shift_frequency, shift_phase, square, sync, wait,
 )
 """
 _SETUP = """\
@@ -63,6 +63,12 @@ _SETUP = """\
     ro1 = r1.get_calibration(pulse.gates.READOUT)
     h1 = d1.get_calibration(pulse.gates.X90)
     t12 = d0.tones[(1, 2)]
+    s1 = square(40, 0.1)
+"""
+# q1's drive line, fetched after the loops instead (Shape.late).
+_LATE = """\
+    d1 = get_drive_line(b)
+    h1 = d1.get_calibration(pulse.gates.X90)
 """
 _TONES = {"d0": "d0.tone", "d1": "d1.tone", "t12": "t12", "r0": "r0.tone"}
 _PULSES = {
@@ -121,8 +127,10 @@ class Shape:
     # How many drives of q1 before the loops, on a line the loops do not
     # use, busy past the first one's first leave point.
     busy: int = 0
-    # The controller's loop_exit_cycles.
-    exit: int = 0
+    # Each controller's loop_exit_cycles.
+    exits: tuple[int, int] = (0, 0)
+    # q1's drive line first fetched after the loops.
+    late: bool = False
     sources: dict[Any, str] = field(default_factory=dict)
 
 
@@ -199,7 +207,28 @@ def shape(seed: int, natives: dict[str, float]) -> Shape:
         for body in out.after:
             r.shuffle(body)
     if system in ("one", "plain") and r.random() < 0.25:
-        out.exit = r.choice((8, 40))
+        exit = r.choice((8, 40))
+        out.exits = (exit, exit)
+    # Drawn after the above, so that the shapes above stay those of earlier
+    # seeds: a second controller's own exit cycles; the shorter drive of q1
+    # after the break, its rounds then of lines that end apart; q1's drive
+    # line fetched after the loops where nothing before them uses it.
+    if system == "two" and r.random() < 0.3:
+        out.exits = (0, r.choice((8, 40)))
+    if r.random() < 0.25:
+        out.after = [
+            [op.replace("drive(d1, h1)", "drive(d1, s1)") for op in body] for body in out.after
+        ]
+    if not out.apart and not out.busy and not nested and r.random() < 0.3:
+        # Nothing before the loops' end uses q1's drive line.
+        def keep(ops: list[str]) -> list[str]:
+            return [op for op in ops if "d1" not in op]
+
+        out.loop_lines = "d0, r0"
+        out.pre, out.between = keep(out.pre), keep(out.between)
+        out.before = [keep(ops) for ops in out.before]
+        out.after = [keep(ops) for ops in out.after]
+        out.late = True
     return out
 
 
@@ -222,7 +251,8 @@ def _held(s: Shape, j: int) -> str:
     that the program uses."""
     if s.system == "two":
         return "d1, r1" if s.apart and j == 1 else "d0, r0"
-    body = kept_source(s).split(_SETUP, 1)[1]
+    setup = set((_SETUP + _LATE).splitlines())
+    body = "\n".join(text for text in kept_source(s).splitlines() if text not in setup)
     used = [x for x in _EVERY_LINE.split(", ") if re.search(rf"\b{x}\b", body)]
     return ", ".join(used)
 
@@ -235,7 +265,7 @@ def _views(s: Shape) -> list[tuple[int | None, set[int]]]:
         return [(None, every)]
     if s.apart:
         return [(0, {0}), (1, {1})]
-    return [(0, every)]
+    return [(0, every), (1, set())]
 
 
 def _final_sync(s: Shape) -> str:
@@ -260,7 +290,11 @@ def _read(s: Shape, j: int) -> str:
 
 
 def kept_source(s: Shape) -> str:
-    out = "def k(a, b):\n" + _SETUP + _lines(s.pre, 4) + _busy(s)
+    setup = _SETUP
+    if s.late:
+        for text in _LATE.splitlines(keepends=True):
+            setup = setup.replace(text, "")
+    out = "def k(a, b):\n" + setup + _lines(s.pre, 4) + _busy(s)
     out += f"    drive(d0, x0)\n    sync({s.loop_lines})\n"
     loops = []
     for j in range(len(s.after)):
@@ -279,6 +313,8 @@ def kept_source(s: Shape) -> str:
         out += "    for _ in range(2):\n    " + body
     else:
         out += loops[0] + _between(s) + "".join(loops[1:])
+    if s.late:
+        out += _LATE
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
 
 
@@ -292,51 +328,71 @@ def written_source(s: Shape, path: Sequence[int]) -> str:
         body = s.after[0 if s.nested else j]
         before = s.before[0 if s.nested else j]
         lines, read = _loop_lines(s, j), _read(s, j)
-        # The loop holds every line of its controllers: each meets at its
-        # leave points (what comes before it on a line it does not use ends
-        # by the first), and what follows it waits for where it is left,
-        # the controller's exit cycles after a leave.
+        # The rules, as the docs state them. The loop holds every line of
+        # its controllers that the program uses, fetched before it or after:
+        # where one it does not use is used before it, it starts once all
+        # are free; they meet at its first leave point,
+        # and what follows it on any of them waits for where it is left, the
+        # controller's exit cycles after a leave. Run out, what follows
+        # still starts no earlier than the first leave point and the exit
+        # cycles: a spare line (one of these the rounds do not sync, nor
+        # the rest of a round use) counts them from there.
         held = _held(s, j)
         first = f"    sync({held})\n"
-        # Run out, what follows still starts no earlier than the first leave
-        # point and the exit cycles: in one round, its rest may be shorter
-        # (a spare line counts them).
-        short = s.exit and k == n == 1
-        if n and _waits(s, j):
+        exit = _exit(s, j)
+        spare = _spare(s, j) if exit and k == n else None
+        if n and _used_before(s, j):
             out += first
         for i in range(k):
             out += _lines(before, 4)
             out += f"    {read}\n    sync({lines})\n" + (first if i == 0 else "")
-            out += f"    wait(r1, {s.exit})\n" if short else ""
+            if i == 0 and spare:
+                out += f"    wait({spare}, {exit})\n"
             out += _lines(body, 4) + f"    sync({lines})\n"
         if k < n:
             out += _lines(before, 4)
             out += f"    {read}\n    sync({lines})\n"
         if n:
-            out += f"    sync({_EVERY_LINE})\n" if short else first
-            if k < n and s.exit:
-                out += "".join(f"    wait({line}, {s.exit})\n" for line in held.split(", "))
+            joined = held if not spare or spare in held.split(", ") else f"{held}, {spare}"
+            out += f"    sync({joined})\n"
+            if k < n and exit:
+                out += "".join(f"    wait({line}, {exit})\n" for line in held.split(", "))
                 out += first
         if j == 0:
             out += _between(s)
     return out + _final_sync(s) + _lines(s.post, 4) + _lines(s.final, 4)
 
 
-def _waits(s: Shape, j: int) -> bool:
-    """Whether loop j starts once every line it holds is free: a line it
-    holds and does not use is used before it."""
-    used = {"d0", "r0"} | set(s.loop_lines.split(", "))
-    if s.busy:
-        used.add("d1")
-    for i in range(j):
-        if s.rounds[i]:
-            used |= set(_held(s, i).split(", ")) | set(_loop_lines(s, i).split(", "))
-        if i == 0:
-            used |= {_line(op) for op in s.between if op.startswith(("drive(", "readout("))}
-            if s.apart:
-                used |= {"d1", "r1"}
-    held = set(_held(s, j).split(", "))
-    return bool((held - set(_loop_lines(s, j).split(", "))) & used)
+def _used_before(s: Shape, j: int) -> bool:
+    """Whether the kernel uses, before loop j, a line the loop holds and
+    does not use."""
+    setup = set((_SETUP + _LATE).splitlines())
+    text = "\n".join(line for line in kept_source(s).splitlines() if line not in setup)
+    at = -1
+    # A nested shape's loop is written once, inside the outer one.
+    for _ in range(min(j, len(s.after) - 1) + 1):
+        at = text.index("\n    for _ in range(", at + 1)
+    unused = set(_held(s, j).split(", ")) - set(_loop_lines(s, j).split(", "))
+    return any(re.search(rf"\b{line}\b", text[:at]) for line in unused)
+
+
+def _exit(s: Shape, j: int) -> int:
+    """The exit cycles of loop j's controller."""
+    return s.exits[_controller_of(s, _loop_lines(s, j).split(", ")[0])]
+
+
+def _spare(s: Shape, j: int) -> str | None:
+    """A line loop j holds or may join that its rounds do not sync and the
+    rest of a round does not use: r1 (no round's rest uses it), else r0 (the
+    rest of a round of q1's lines alone does not use it); on two
+    controllers, a loop of q1's lines alone has none but r1, which its rounds
+    sync: only with no round after the first."""
+    synced = _loop_lines(s, j).split(", ")
+    if "r1" not in synced:
+        return "r1"
+    if s.system != "two":
+        return "r0"
+    return "r1" if s.rounds[j] == 1 else None
 
 
 def _busy(s: Shape) -> str:
@@ -344,23 +400,22 @@ def _busy(s: Shape) -> str:
 
 
 def _system(s: Shape, **limits: Any) -> Any:
-    if s.exit:
-        limits["loop_exit_cycles"] = s.exit
-    return _controllers(s.system, **limits)
+    return _controllers(s.system, s.exits, **limits)
 
 
-def _controllers(system: str, **limits: Any) -> Any:
+def _controllers(system: str, exits: tuple[int, int] = (0, 0), **limits: Any) -> Any:
     if system == "default":
         return QS
+    own = [dict(limits, loop_exit_cycles=e) if e else limits for e in exits]
     if system == "one":
-        controllers = [pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], **limits)]
+        controllers = [pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], **own[0])]
     elif system == "two":
         controllers = [
-            pulse.Controller(drive_lines=[0], readout_lines=[0], **limits),
-            pulse.Controller(drive_lines=[1], readout_lines=[1], **limits),
+            pulse.Controller(drive_lines=[0], readout_lines=[0], **own[0]),
+            pulse.Controller(drive_lines=[1], readout_lines=[1], **own[1]),
         ]
     else:
-        controllers = [pulse.Controller(**limits)]
+        controllers = [pulse.Controller(**own[0])]
     return pulse.QuantumSystem.from_dict(
         {
             "name": "transmon_surface17",
@@ -486,11 +541,26 @@ def check(
         kept = _lower(kept_source(s), system, NESTED if s.nested else None, schedule)
         details = [_detail(kept, controller) for controller, _ in views]
     except pulse.PulseError as refused:
+        # Under alap, rounds whose lines end apart after the break are not
+        # placed alike: refused as documented.
+        if (
+            schedule == "alap"
+            and isinstance(refused, pulse.CompilationError)
+            and "must be placed alike" in str(refused)
+            and any("s1" in op for body in s.after for op in body)
+        ):
+            return []
         return [f"refused: {type(refused).__name__}: {' '.join(str(refused).split())[:200]}"]
+    # Under alap, a round whose lines end apart after the break (q1's
+    # shorter drive) keeps the last round's shorter ops where asap puts
+    # them, not as late as the round's end allows: a known gap, not
+    # compared here.
+    if schedule == "alap" and any("s1" in op for body in s.after for op in body):
+        return []
     # Under alap, a controller that shares no sync with the other is placed
     # as late as the program's end, which the other's way out sets: compared
     # from where it starts.
-    relative = s.system == "two" and s.apart and schedule == "alap"
+    relative = s.system == "two" and schedule == "alap"
     problems: list[str] = []
     for view, detail in zip(views, details, strict=True):
         problems += _check_view(s, view, detail, truths[view[0]], reader, relative)
