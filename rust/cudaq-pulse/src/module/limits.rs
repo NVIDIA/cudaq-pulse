@@ -8,8 +8,8 @@ use cudaq_pulse_sys as sys;
 use super::{Buffer, Module, c_string, check_status, string_pointers};
 use crate::{Error, Target};
 
-mod slew;
-use slew::ControllerSlew;
+mod drive;
+use drive::{ControllerFrequencyOffset, ControllerSlew};
 
 /// Limits of a controller, in program cycles unless otherwise specified.
 #[derive(Clone, Copy, Debug)]
@@ -87,12 +87,14 @@ struct TargetControllerChecks {
     waveform_and_tones: Option<ControllerLimits<'static>>,
     pulse_memory: Option<PulseMemory>,
     slew: Option<ControllerSlew>,
+    frequency_offset: Option<ControllerFrequencyOffset>,
 }
 
 #[derive(Debug)]
 pub(crate) struct TargetControllerLimits {
     controllers: Vec<TargetControllerChecks>,
     owners: BTreeMap<(bool, i64), usize>,
+    drive_frequencies_hz: Vec<f64>,
 }
 
 fn ratio(row: &serde_json::Value) -> Option<[i64; 2]> {
@@ -105,9 +107,13 @@ fn ratio(row: &serde_json::Value) -> Option<[i64; 2]> {
 impl TargetControllerLimits {
     pub(crate) fn for_target(target: &Target) -> Option<Self> {
         let control = target.export_control_system();
-        let mut line_places = BTreeMap::new();
+        let mut slew_line_places = BTreeMap::new();
+        let mut frequency_line_places = BTreeMap::new();
         let controllers = control["controllers"].as_array()?;
         let has_slew = controllers.iter().any(ControllerSlew::is_configured);
+        let has_frequency_offset = controllers
+            .iter()
+            .any(ControllerFrequencyOffset::is_configured);
         let controllers = controllers
             .iter()
             .enumerate()
@@ -152,7 +158,15 @@ impl TargetControllerLimits {
                             ControllerSlew::for_controller(
                                 row,
                                 target.clock_ghz(),
-                                &mut line_places,
+                                &mut slew_line_places,
+                            )
+                        })
+                        .flatten(),
+                    frequency_offset: has_frequency_offset
+                        .then(|| {
+                            ControllerFrequencyOffset::for_controller(
+                                row,
+                                &mut frequency_line_places,
                             )
                         })
                         .flatten(),
@@ -160,7 +174,10 @@ impl TargetControllerLimits {
             })
             .collect::<Vec<_>>();
         if controllers.iter().all(|row| {
-            row.waveform_and_tones.is_none() && row.pulse_memory.is_none() && row.slew.is_none()
+            row.waveform_and_tones.is_none()
+                && row.pulse_memory.is_none()
+                && row.slew.is_none()
+                && row.frequency_offset.is_none()
         }) {
             return None;
         }
@@ -183,6 +200,11 @@ impl TargetControllerLimits {
         Some(Self {
             controllers,
             owners,
+            drive_frequencies_hz: if has_frequency_offset {
+                target.qudit_frequencies_hz().to_vec()
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -226,14 +248,24 @@ impl TargetControllerLimits {
             }
         }
         for controller in &self.controllers {
+            let prefix = |message| {
+                if single {
+                    message
+                } else {
+                    format!("{}: {message}", controller.name)
+                }
+            };
             if let Some(slew) = &controller.slew {
-                violations.extend(slew.check(module)?.violations.into_iter().map(|message| {
-                    if single {
-                        message
-                    } else {
-                        format!("{}: {message}", controller.name)
-                    }
-                }));
+                violations.extend(slew.check(module)?.violations.into_iter().map(&prefix));
+            }
+            if let Some(offset) = &controller.frequency_offset {
+                violations.extend(
+                    offset
+                        .check(module, &self.drive_frequencies_hz)?
+                        .violations
+                        .into_iter()
+                        .map(prefix),
+                );
             }
         }
         if violations.is_empty() {

@@ -112,6 +112,35 @@ CQP_API cqp_status cqp_module_check_drive_slew(
     cqp_controller_limit_result *out);
 
 typedef struct {
+  int64_t qudit;
+  int64_t place;
+  double max_frequency_offset_hz;
+  /* NaN takes the acquisition's frequency or the qudit's reference. */
+  double reference_hz;
+  const char *name;
+  /* One when the limit is set by the drive line, zero for an inherited limit.
+   */
+  uint8_t line_override;
+} cqp_drive_frequency_offset_line;
+
+typedef struct {
+  size_t size;
+  /* Nonnegative, or infinity to disable the default. A line may use infinity
+   * to disable its inherited limit. */
+  double max_frequency_offset_hz;
+  /* Optional dense fallback reference frequencies indexed by physical qudit. */
+  cqp_span_f64 reference_hz_by_qudit;
+  const cqp_drive_frequency_offset_line *lines;
+  size_t line_count;
+} cqp_drive_frequency_offset_limits;
+
+/* Check the drive frequencies of a concrete schedule. Initialize both size
+ * fields. Each drive is checked against its own line's reference. */
+CQP_API cqp_status cqp_module_check_drive_frequency_offset(
+    cqp_module module, const cqp_drive_frequency_offset_limits *limits,
+    cqp_controller_limit_result *out);
+
+typedef struct {
   size_t size;
   int64_t max_pulses;
   /* Controller cycles per program cycle, for diagnostic times. */

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "ControllerDetail.h"
-#include "ControllerSlew.h"
+#include "ControllerDriveLimits.h"
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
@@ -65,7 +65,6 @@
 #include "DetectorLeases.h"
 #include "Errors.h"
 #include "EventReadout.h"
-#include "EventTiming.h"
 #include "EventWalk.h"
 #include "cudaq-pulse/Analysis/ClassicalTiming.h"
 #include "cudaq-pulse/Analysis/Execution.h"
@@ -484,7 +483,7 @@ std::string checkPulseMemory(mlir::ModuleOp module, bool runtime,
   return PulseMemoryCount(walk, limits).violation();
 }
 
-#include "ControllerSlew.inc"
+#include "ControllerDriveLimits.inc"
 
 void requireKnownTones(const controller_export::ExportedEvents &body,
                        uint8_t refusedTones) {
@@ -610,6 +609,12 @@ std::vector<std::string> checkControllerDriveSlew(mlir::ModuleOp module,
                                                   const DriveSlewSpec &limits) {
   return checkDriveSlew(module, runtime, limits);
 }
+
+std::vector<std::string>
+checkControllerDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
+                                    const DriveFrequencyOffsetSpec &limits) {
+  return checkDriveFrequencyOffset(module, runtime, limits);
+}
 } // namespace coupled_controller
 #else
 namespace coupled_controller {
@@ -627,6 +632,9 @@ std::string checkControllerPulseMemory(mlir::ModuleOp module, bool runtime,
 std::vector<std::string> checkControllerDriveSlew(mlir::ModuleOp module,
                                                   bool runtime,
                                                   const DriveSlewSpec &limits);
+std::vector<std::string>
+checkControllerDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
+                                    const DriveFrequencyOffsetSpec &limits);
 } // namespace coupled_controller
 
 namespace {
@@ -878,6 +886,15 @@ std::vector<std::string> checkControllerDriveSlew(mlir::ModuleOp module,
     return coupled_controller::checkControllerDriveSlew(module, runtime,
                                                         limits);
   return checkDriveSlew(module, runtime, limits);
+}
+
+std::vector<std::string>
+checkControllerDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
+                                    const DriveFrequencyOffsetSpec &limits) {
+  if (pulse::holdsCouplingLine(module))
+    return coupled_controller::checkControllerDriveFrequencyOffset(
+        module, runtime, limits);
+  return checkDriveFrequencyOffset(module, runtime, limits);
 }
 #endif
 } // namespace cudaq_pulse

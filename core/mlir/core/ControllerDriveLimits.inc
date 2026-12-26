@@ -41,7 +41,7 @@ double slewStep(const SlewPlay &before, const SlewPlay &after) {
 }
 
 void checkSlewLine(const std::vector<SlewPlay> &plays, std::string_view name,
-                   const DriveSlewLine &limit, double rate,
+                   const DriveLineBound &limit, double rate,
                    std::vector<std::string> &violations) {
   std::unordered_map<int64_t, std::vector<const SlewPlay *>> starts, ends;
   for (const auto &play : plays) {
@@ -98,16 +98,25 @@ void checkSlewLine(const std::vector<SlewPlay> &plays, std::string_view name,
   }
 }
 
-std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
-                                        const DriveSlewSpec &limits) {
-  if (!std::isfinite(limits.maximum) &&
-      llvm::none_of(limits.lines, [](const auto &line) {
-        return std::isfinite(line.second.maximum);
-      }))
-    return {};
-  ControllerEventWalk walk(module.getContext(), module);
+struct LimitedDriveLine {
+  int64_t qudit;
+  const DriveLineBound &bound;
+  std::optional<double> acquisitionHz;
+};
+
+bool hasDriveLimit(const DriveLineBounds &bounds) {
+  return std::isfinite(bounds.maximum) ||
+         llvm::any_of(bounds.lines, [](const auto &line) {
+           return std::isfinite(line.second.maximum);
+         });
+}
+
+std::vector<std::optional<LimitedDriveLine>>
+walkLimitedDrives(ControllerEventWalk &walk, mlir::ModuleOp module,
+                  bool runtime, const DriveLineBounds &bounds,
+                  const DriveLineBound &fallback, bool exactPhases) {
   walk.holdsProbe = holdsProbe(module);
-  walk.exactPhases = true;
+  walk.exactPhases = exactPhases;
   walk.trackFrames = false;
   if (classical::declaresClassicalCalls(module)) {
     walk.segmentWalk.emplace(module);
@@ -119,14 +128,43 @@ std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
   else
     walkControllerEvents<false>(module, walk, lines, nullptr);
 
-  const auto places = readLinePlaces(module);
-  const DriveSlewLine fallback{limits.maximum, false, -1, {}};
-  auto limitOf = [&](size_t line) -> const DriveSlewLine & {
+  std::vector<std::optional<LimitedDriveLine>> limited(lines.size());
+  for (const auto &[op, line] : walk.lineIndex) {
     const auto &[role, qudit] = lines[line];
-    const auto place = line < places.size() ? places[line] : int64_t{0};
-    const auto found = limits.lines.find({qudit, place});
-    return found == limits.lines.end() ? fallback : found->second;
-  };
+    if (role != "drive")
+      continue;
+    const auto place = op->getAttrOfType<mlir::IntegerAttr>("line");
+    const auto found = bounds.lines.find({qudit, place ? place.getInt() : 0});
+    const auto &bound = found == bounds.lines.end() ? fallback : found->second;
+    if (!std::isfinite(bound.maximum))
+      continue;
+    const auto frequency = op->getAttrOfType<mlir::FloatAttr>("frequency_hz");
+    limited[line].emplace(
+        LimitedDriveLine{qudit, bound,
+                         frequency ? std::optional(frequency.getValueAsDouble())
+                                   : std::nullopt});
+  }
+  return limited;
+}
+
+std::string limitedDriveName(size_t line, const LimitedDriveLine &drive) {
+  const auto qudit = std::to_string(drive.qudit);
+  const auto index = std::to_string(line);
+  if (drive.bound.name.empty())
+    return "line " + index + " (drive of qudit " + qudit + ")";
+  using namespace controller_export;
+  return "drive line " + pythonRepr(Value(drive.bound.name)) + " of qudit " +
+         qudit + " (line " + index + ")";
+}
+
+std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
+                                        const DriveSlewSpec &limits) {
+  if (!hasDriveLimit(limits.bounds))
+    return {};
+  ControllerEventWalk walk(module.getContext(), module);
+  const DriveLineBound fallback{limits.bounds.maximum, false, -1, {}, {}};
+  const auto lines =
+      walkLimitedDrives(walk, module, runtime, limits.bounds, fallback, true);
   using namespace controller_export;
   std::map<std::pair<std::string, int64_t>, std::optional<SlewEnvelope>>
       samples;
@@ -137,9 +175,8 @@ std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
                  frequency, phase, conditions, joined, refs, callee, mode,
                  timeout] = walk.result[index];
     if (kind != "drive" || line < 0 ||
-        static_cast<size_t>(line) >= lines.size() ||
-        std::get<0>(lines[line]) != "drive" || !start || !duration ||
-        !std::isfinite(limitOf(line).maximum))
+        static_cast<size_t>(line) >= lines.size() || !lines[line] || !start ||
+        !duration)
       continue;
     const auto end = checkedAdd(*start, *duration);
     if (!end)
@@ -168,19 +205,82 @@ std::vector<std::string> checkDriveSlew(mlir::ModuleOp module, bool runtime,
   std::set<int64_t> outputs;
   std::vector<std::string> violations;
   for (const auto &[line, plays] : played) {
-    const auto &limit = limitOf(line);
+    const auto &limit = lines[line]->bound;
     if (limit.output >= 0 && !outputs.insert(limit.output).second)
       throw cudaq_pulse::Unsupported("checking slew for multiple tones on one "
                                      "drive output is not supported");
-    const auto &[role, qudit] = lines[line];
-    const std::string name =
-        limit.name.empty()
-            ? "line " + std::to_string(line) + " (drive of qudit " +
-                  std::to_string(qudit) + ")"
-            : "drive line " + pythonRepr(Value(limit.name)) + " of qudit " +
-                  std::to_string(qudit) + " (line " + std::to_string(line) +
-                  ")";
-    checkSlewLine(plays, name, limit, limits.sampleRateGHz, violations);
+    checkSlewLine(plays, limitedDriveName(line, *lines[line]), limit,
+                  limits.sampleRateGHz, violations);
   }
+  return violations;
+}
+
+double driveFrequencyReference(const LimitedDriveLine &line,
+                               std::span<const double> byQudit) {
+  if (line.bound.referenceHz)
+    return *line.bound.referenceHz;
+  if (line.acquisitionHz && std::isfinite(*line.acquisitionHz))
+    return *line.acquisitionHz;
+  if (line.qudit >= 0 && static_cast<size_t>(line.qudit) < byQudit.size())
+    return byQudit[line.qudit];
+  return std::numeric_limits<double>::quiet_NaN();
+}
+
+std::vector<std::string>
+checkDriveFrequencyOffset(mlir::ModuleOp module, bool runtime,
+                          const DriveFrequencyOffsetSpec &limits) {
+  if (!hasDriveLimit(limits.bounds))
+    return {};
+  ControllerEventWalk walk(module.getContext(), module);
+  const DriveLineBound fallback{limits.bounds.maximum, false, -1, {}, {}};
+  const auto lines =
+      walkLimitedDrives(walk, module, runtime, limits.bounds, fallback, false);
+  std::map<size_t, std::vector<std::string>> diagnostics;
+  for (const auto &event : walk.result) {
+    const auto &[kind, line, qudit, start, duration, iteration, waveform,
+                 frequency, phase, conditions, joined, refs, callee, mode,
+                 timeout] = event;
+    if (kind != "drive" || line < 0 ||
+        static_cast<size_t>(line) >= lines.size() || !lines[line] || !start ||
+        !duration)
+      continue;
+    const auto &drive = *lines[line];
+    const auto &limit = drive.bound;
+    const double reference =
+        driveFrequencyReference(drive, limits.referenceByQudit);
+    const bool unknown = !std::isfinite(frequency) || !std::isfinite(reference);
+    const double offset = std::abs(frequency - reference);
+    if (!unknown && !(offset > limit.maximum * (1.0 + 1e-9) &&
+                      offset - limit.maximum > 1e-6))
+      continue;
+
+    char maximum[32];
+    std::snprintf(maximum, sizeof maximum, "%g", limit.maximum);
+    const std::string bound =
+        std::string("the line plays at most ") + maximum + " Hz from it (" +
+        (limit.lineOverride ? "DriveLine" : "Controller") +
+        ".max_frequency_offset_hz)";
+    const auto at = limitedDriveName(line, drive) + ": the drive at " +
+                    std::to_string(*start);
+    if (unknown) {
+      diagnostics[line].push_back(
+          at + " plays a tone whose frequency is not known before it runs; " +
+          bound +
+          ": give it a frequency known when the kernel is lowered, or "
+          "give the line max_frequency_offset_hz=math.inf (no limit)");
+      continue;
+    }
+    char values[128];
+    std::snprintf(
+        values, sizeof values,
+        " plays its tone at %.10g Hz, %.6g Hz from the line's %.10g Hz; ",
+        frequency, offset, reference);
+    diagnostics[line].push_back(at + values + bound);
+  }
+  std::vector<std::string> violations;
+  for (auto &[line, messages] : diagnostics)
+    violations.insert(violations.end(),
+                      std::make_move_iterator(messages.begin()),
+                      std::make_move_iterator(messages.end()));
   return violations;
 }

@@ -393,9 +393,9 @@ every drive line that states none:
 .. lang-only:: rust
 
    Put this controller in the system file's ``control_system.controllers``
-   list. Rust checks the default and the override when compiling a
-   scheduled drive on a single-tone output. The shared-output slew and
-   frequency-offset checks below apply to Python.
+   list. Rust checks slew on single-tone outputs and checks each drive's
+   frequency against its line's offset limit. The shared-output slew
+   analysis below applies to Python.
 
 The line of qudit 0 changes by at most 0.2 of full scale per ns, the line of
 qudit 1 by at most 0.05. The slew of a drive is read from the samples its

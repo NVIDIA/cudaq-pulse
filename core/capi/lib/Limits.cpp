@@ -4,7 +4,7 @@
 #include "cudaq-pulse-c/limits.h"
 
 #include "ControllerDetail.h"
-#include "ControllerSlew.h"
+#include "ControllerDriveLimits.h"
 #include "Handle.h"
 #include "Status.h"
 
@@ -140,6 +140,20 @@ size_t prepareResult(cqp_controller_limit_result *out) {
   return size;
 }
 
+void addDriveLine(DriveLineBounds &bounds, int64_t qudit, int64_t place,
+                  uint8_t lineOverride, DriveLineBound line) {
+  if (qudit < 0 || place < 0 || lineOverride > 1 ||
+      !bounds.lines.emplace(std::pair(qudit, place), std::move(line)).second)
+    throw std::invalid_argument("invalid or duplicate drive limit line");
+}
+
+cqp_controller_limit_result
+driveLimitResult(size_t size, std::vector<std::string> violations) {
+  const size_t count = violations.size();
+  auto messages = collectMessages({std::move(violations), {}, false});
+  return {size, count, 0, false, messages};
+}
+
 } // namespace
 
 cqp_status cqp_module_controller_check(cqp_module module,
@@ -179,27 +193,59 @@ cqp_status cqp_module_check_drive_slew(cqp_module module,
     DriveSlewSpec limits{input->samples_num,
                          input->samples_den,
                          input->sample_rate_ghz,
-                         input->max_slew_per_ns,
-                         {}};
+                         {input->max_slew_per_ns, {}}};
     for (const auto &line : entries(input->lines, input->line_count, "lines")) {
-      if (line.qudit < 0 || line.place < 0 || line.line_override > 1 ||
-          !(line.max_slew_per_ns > 0) ||
-          !limits.lines
-               .emplace(std::pair(line.qudit, line.place),
-                        DriveSlewLine{line.max_slew_per_ns,
-                                      line.line_override != 0, line.output,
-                                      line.name ? line.name : ""})
-               .second)
-        throw std::invalid_argument("invalid or duplicate drive slew line");
+      if (!(line.max_slew_per_ns > 0))
+        throw std::invalid_argument("invalid drive slew limit");
+      addDriveLine(limits.bounds, line.qudit, line.place, line.line_override,
+                   {line.max_slew_per_ns,
+                    line.line_override != 0,
+                    line.output,
+                    line.name ? line.name : "",
+                    {}});
     }
     auto violations = [&] {
       std::lock_guard guard(module->mutex);
       return checkControllerDriveSlew(*module->decoded.module,
                                       module->decoded.runTime, limits);
     }();
-    const size_t count = violations.size();
-    auto messages = collectMessages({std::move(violations), {}, false});
-    *out = {size, count, 0, false, messages};
+    *out = driveLimitResult(size, std::move(violations));
+  });
+}
+
+cqp_status cqp_module_check_drive_frequency_offset(
+    cqp_module module, const cqp_drive_frequency_offset_limits *input,
+    cqp_controller_limit_result *out) {
+  return capi::protect([&] {
+    const size_t size = prepareResult(out);
+    if (!module || !input)
+      throw std::invalid_argument(
+          "module and frequency-offset limits must be provided");
+    if (input->size < sizeof(*input))
+      throw capi::AbiError("cqp_drive_frequency_offset_limits is too small");
+    if (!(input->max_frequency_offset_hz >= 0))
+      throw std::invalid_argument("invalid drive frequency-offset limit");
+    DriveFrequencyOffsetSpec limits{{input->max_frequency_offset_hz, {}},
+                                    entries(input->reference_hz_by_qudit.data,
+                                            input->reference_hz_by_qudit.size,
+                                            "qudit reference frequencies")};
+    for (const auto &line : entries(input->lines, input->line_count, "lines")) {
+      if (!(line.max_frequency_offset_hz >= 0) || std::isinf(line.reference_hz))
+        throw std::invalid_argument(
+            "invalid drive frequency-offset limit or reference");
+      addDriveLine(limits.bounds, line.qudit, line.place, line.line_override,
+                   {line.max_frequency_offset_hz, line.line_override != 0, -1,
+                    line.name ? line.name : "",
+                    std::isnan(line.reference_hz)
+                        ? std::nullopt
+                        : std::optional(line.reference_hz)});
+    }
+    auto violations = [&] {
+      std::lock_guard guard(module->mutex);
+      return checkControllerDriveFrequencyOffset(
+          *module->decoded.module, module->decoded.runTime, limits);
+    }();
+    *out = driveLimitResult(size, std::move(violations));
   });
 }
 
