@@ -23,7 +23,13 @@ struct FrameFrequencies {
     registered: BTreeMap<String, Vec<f64>>,
 }
 
-pub(super) fn registered(name: &str) -> Option<(&'static str, &'static [f64])> {
+pub(super) struct RegisteredTarget {
+    pub target: &'static str,
+    pub frame_frequencies: &'static [f64],
+    pub description: &'static Value,
+}
+
+pub(super) fn registered(name: &str) -> Option<RegisteredTarget> {
     let target = match name {
         "atom_array:4:grid" => include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -50,7 +56,18 @@ pub(super) fn registered(name: &str) -> Option<(&'static str, &'static [f64])> {
         )))
         .expect("the published preset frame-frequency data is valid")
     });
-    Some((target, FRAMES.registered.get(name)?.as_slice()))
+    static DESCRIPTIONS: LazyLock<BTreeMap<String, Value>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/targets/registered_systems.json"
+        )))
+        .expect("the published preset physical descriptions are valid")
+    });
+    Some(RegisteredTarget {
+        target,
+        frame_frequencies: FRAMES.registered.get(name)?.as_slice(),
+        description: DESCRIPTIONS.get(name)?,
+    })
 }
 
 fn fail(path: &str, message: &str) -> SystemError {

@@ -6,10 +6,12 @@ import json
 from pathlib import Path
 
 from cudaq_pulse import QuantumSystem, QuantumSystemDefinitionError, quantum_system
+from cudaq_pulse._system import _quantum_data
 from cudaq_pulse._target import canonical_bytes, export
 
 SYSTEMS = Path(__file__).with_name("systems")
 FRAME_FREQUENCIES = SYSTEMS / "frame_frequencies.json"
+REGISTERED = SYSTEMS.parent / "targets/registered_systems.json"
 SHIPPED = {
     "atom_array.json": "atom_array:4:grid",
     "cat_chain.json": "cat_chain:2",
@@ -37,7 +39,25 @@ def frame_frequency_data():
     return {"registered": registered, "inline": inline}
 
 
+def registered_system_data():
+    descriptions = {}
+    for name in SHIPPED.values():
+        system = quantum_system(name)
+        target = system._description
+        data = _quantum_data(target)
+        for index, entry in target._levels_zz:
+            data["residual_zz"][index]["levels"] = list(entry.levels)
+        data.update(name=name, clock_ghz=system.clock_ghz, layout=list(system.layout))
+        if target.sites:
+            data["sites"] = [list(position) for position in target.sites]
+            if target.zones:
+                data["zones"] = {zone: sorted(sites) for zone, sites in target.zones.items()}
+        descriptions[name] = data
+    return descriptions
+
+
 def main():
+    REGISTERED.write_bytes(canonical_bytes(registered_system_data()))
     for path in sorted(SYSTEMS.glob("*.json")):
         if path.name in {"problems.json", FRAME_FREQUENCIES.name} or path.name.endswith(
             (".system.json", ".target.json")

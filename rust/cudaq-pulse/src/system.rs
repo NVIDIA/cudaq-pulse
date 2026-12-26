@@ -283,6 +283,7 @@ impl SystemModel {
             return Value::Null;
         };
         let mut model = json!({"kind": match kind {
+            ModelKind::Cat => "cat",
             ModelKind::Generic => "generic",
             ModelKind::NeutralAtom => "neutral_atom",
             ModelKind::Oscillator => "oscillator",
@@ -303,12 +304,12 @@ enum CompileData {
     Inline(Spectrum),
     Registered {
         target: Box<crate::Target>,
-        frame_frequencies: &'static [f64],
+        layout_explicit: bool,
     },
 }
 
 /// A validated quantum-system input and its compiler-facing definitions.
-/// Physical descriptions are available for inline systems.
+/// Physical descriptions are available for inline systems and embedded presets.
 #[doc = include_str!("python_links/system/QuantumSystem.md")]
 #[derive(Clone)]
 pub struct QuantumSystem {
@@ -330,8 +331,8 @@ pub struct QuantumSystem {
     compile_data: CompileData,
 }
 
-#[derive(Clone, Debug, Default, serde::Deserialize)]
-pub(crate) struct SiteGeometry {
+#[derive(Clone, Debug, Default)]
+struct SiteGeometry {
     sites: Vec<Vec<f64>>,
     zones: BTreeMap<String, BTreeSet<i64>>,
 }
@@ -347,41 +348,6 @@ impl QuantumSystem {
         let data = fs::read(path).map_err(SystemError::Io)?;
         let value = serde_json::from_slice(&data).map_err(SystemError::Json)?;
         Self::from_dict(&value)
-    }
-
-    fn from_registered_target(
-        name: String,
-        written_by: Option<String>,
-        mut target: crate::Target,
-        frame_frequencies: &'static [f64],
-    ) -> Result<Self, SystemError> {
-        target.set_unit_warning_carriers(frame_frequencies.iter().copied());
-        let geometry = target.site_geometry().map_err(SystemError::Target)?;
-        Ok(Self {
-            name,
-            attribution: String::new(),
-            model: SystemModel {
-                kind: None,
-                levels: BTreeMap::new(),
-                neutral_atom: None,
-            },
-            qudits: BTreeMap::new(),
-            layout: target.layout().to_vec(),
-            geometry,
-            couplings: Vec::new(),
-            residual_zz: Vec::new(),
-            readout_crosstalk: Vec::new(),
-            dress: true,
-            clock_ghz: target.clock_ghz(),
-            written_by,
-            control_system: None,
-            link_order: Vec::new(),
-            definitions: BTreeMap::new(),
-            compile_data: CompileData::Registered {
-                target: Box::new(target),
-                frame_frequencies,
-            },
-        })
     }
 
     pub fn name(&self) -> &str {
@@ -509,12 +475,6 @@ impl QuantumSystem {
     /// The bare 0-1 transition frequencies in Hz, in logical layout order.
     #[doc = include_str!("python_links/system/QuantumSystem/qudit_freq.md")]
     pub fn qudit_freq(&self) -> Vec<f64> {
-        if let CompileData::Registered {
-            frame_frequencies, ..
-        } = &self.compile_data
-        {
-            return frame_frequencies.to_vec();
-        }
         self.layout
             .iter()
             .filter_map(|id| {
@@ -573,8 +533,14 @@ impl QuantumSystem {
     /// Return the inline definition or registered reference as system-file data.
     #[doc = include_str!("python_links/system/QuantumSystem/as_dict.md")]
     pub fn as_dict(&self) -> Value {
-        if matches!(self.compile_data, CompileData::Registered { .. }) {
+        if let CompileData::Registered {
+            layout_explicit, ..
+        } = self.compile_data
+        {
             let mut fields = json!({"format": SYSTEM_FORMAT, "name": self.name});
+            if layout_explicit {
+                fields["layout"] = json!(self.layout);
+            }
             if let Some(writer) = &self.written_by {
                 fields["written_by"] = json!(writer);
             }
@@ -725,9 +691,9 @@ mod tests {
             assert_eq!(system.name(), name);
             assert_eq!(system.layout(), target.layout());
             assert_eq!(target.carrier_count(), count);
-            let (canonical_json, frame_frequencies) = super::target::registered(name).unwrap();
-            assert_eq!(target.canonical_json(), canonical_json);
-            assert_eq!(system.qudit_freq(), frame_frequencies);
+            let preset = super::target::registered(name).unwrap();
+            assert_eq!(target.canonical_json(), preset.target);
+            assert_eq!(system.qudit_freq(), preset.frame_frequencies);
             assert_eq!(system.as_dict(), reference);
             for &id in target.carrier_ids() {
                 assert_eq!(

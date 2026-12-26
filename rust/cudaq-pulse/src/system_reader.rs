@@ -901,7 +901,7 @@ impl Reader {
         })
     }
 
-    fn model(&mut self, value: Option<&Value>) -> SystemModel {
+    fn model(&mut self, value: Option<&Value>, registered: bool) -> SystemModel {
         let mut model = SystemModel {
             kind: Some(ModelKind::Transmon),
             levels: BTreeMap::new(),
@@ -940,6 +940,7 @@ impl Reader {
                 model.kind = Some(ModelKind::NeutralAtom);
                 return model;
             }
+            Some("cat") if registered => Some(ModelKind::Cat),
             Some("cat") => {
                 self.unsupported("model.kind", "this model uses Python target data");
                 return model;
@@ -949,7 +950,9 @@ impl Reader {
                 return model;
             }
         };
-        self.keys(fields, "model", &["kind", "levels"]);
+        if model.kind != Some(ModelKind::Cat) {
+            self.keys(fields, "model", &["kind", "levels"]);
+        }
         if let Some(value) = fields.get("levels").filter(|v| !v.is_null()) {
             if let Some(levels) = self.object(value, "model.levels") {
                 for (key, value) in levels {
@@ -1569,6 +1572,13 @@ fn legacy_peer_writer(value: Option<&Value>) -> bool {
 }
 
 pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
+    read_definition(input, None)
+}
+
+fn read_definition(
+    input: &Value,
+    preset: Option<CompileData>,
+) -> Result<QuantumSystem, SystemError> {
     let mut reader = Reader::default();
     let Some(fields) = reader.object(input, "") else {
         return Err(SystemError::Definition(reader.problems));
@@ -1609,19 +1619,26 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         if reader.problems.is_empty()
             && fields
                 .keys()
-                .all(|key| matches!(key.as_str(), "name" | "format" | "written_by"))
+                .all(|key| matches!(key.as_str(), "name" | "format" | "written_by" | "layout"))
         {
-            if let Some((data, frame_frequencies)) = super::target::registered(&name) {
-                let target = crate::Target::from_json(data).map_err(SystemError::Target)?;
-                let writer = fields
-                    .get("written_by")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                return QuantumSystem::from_registered_target(
-                    name,
-                    writer,
-                    target,
-                    frame_frequencies,
+            if let Some(preset) = super::target::registered(&name) {
+                let mut target =
+                    crate::Target::from_json(preset.target).map_err(SystemError::Target)?;
+                target.set_unit_warning_carriers(preset.frame_frequencies.iter().copied());
+                let mut description = preset.description.clone();
+                let layout = fields.get("layout").filter(|layout| !layout.is_null());
+                if let Some(layout) = layout {
+                    description["layout"] = layout.clone();
+                }
+                if let Some(value) = fields.get("written_by") {
+                    description["written_by"] = value.clone();
+                }
+                return read_definition(
+                    &description,
+                    Some(CompileData::Registered {
+                        target: Box::new(target),
+                        layout_explicit: layout.is_some(),
+                    }),
                 );
             }
         }
@@ -1653,7 +1670,7 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
                 Some(frequency)
             }
         });
-    let model = reader.model(fields.get("model"));
+    let model = reader.model(fields.get("model"), preset.is_some());
     let mut qudits = BTreeMap::new();
     let mut positions = BTreeMap::new();
     let mut labels = BTreeMap::new();
@@ -1787,7 +1804,21 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         return Err(SystemError::Definition(reader.problems));
     }
     check_definitions(&definitions, clock_ghz)?;
-    let spectrum = derive_spectrum(&model, &qudits, &couplings, dress)?;
+    let compile_data = match preset {
+        Some(CompileData::Registered {
+            mut target,
+            layout_explicit,
+        }) => {
+            if target.layout() != layout {
+                target.replace_layout(&layout);
+            }
+            CompileData::Registered {
+                target,
+                layout_explicit,
+            }
+        }
+        _ => CompileData::Inline(derive_spectrum(&model, &qudits, &couplings, dress)?),
+    };
     let link_order = control_system
         .as_ref()
         .and_then(|value| value["links"].as_object())
@@ -1816,6 +1847,6 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         control_system,
         link_order,
         definitions,
-        compile_data: CompileData::Inline(spectrum),
+        compile_data,
     })
 }

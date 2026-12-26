@@ -14,6 +14,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     docs_snippets::region("layout"); // docs:hide
     let shipped = QuantumSystem::from_dict(&json!({"name": "transmon_surface17"}))?;
     assert_eq!(shipped.target()?.carrier_count(), 17);
+    let selected = QuantumSystem::from_dict(&json!({
+        "name": "transmon_surface17",
+        "layout": [4, 5, 6],
+    }))?;
+    assert_eq!(selected.register(&[0, 2]).unwrap().carriers(), [4, 6]);
 
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("targets/quantum_system_chip.json");
     let chip = QuantumSystem::load(file)?;

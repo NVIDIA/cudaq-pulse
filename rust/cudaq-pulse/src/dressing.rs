@@ -34,9 +34,10 @@ impl Frequency {
     }
 }
 
-/// The system-file models supported by the Rust reader.
+/// The model assigned to a Rust quantum system.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModelKind {
+    Cat,
     Generic,
     NeutralAtom,
     Oscillator,
@@ -47,7 +48,7 @@ impl ModelKind {
     /// The level count when the system does not specify one for this qudit.
     pub fn default_levels(self) -> usize {
         match self {
-            Self::Generic | Self::NeutralAtom => 2,
+            Self::Cat | Self::Generic | Self::NeutralAtom => 2,
             Self::Oscillator | Self::Transmon => 3,
         }
     }

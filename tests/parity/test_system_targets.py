@@ -15,7 +15,7 @@ from cudaq_pulse._target import FORMAT, canonical_bytes, export
 from cudaq_pulse.controller import DriveLine, ReadoutLine
 
 from .make_line_delay_golden import fixture as line_delay_fixture
-from .make_system_goldens import SHIPPED
+from .make_system_goldens import REGISTERED, SHIPPED, registered_system_data
 
 TARGETS = Path(__file__).with_name("targets")
 
@@ -40,6 +40,10 @@ def test_shipped_target_matches_python(filename, name):
     current = export(pulse.quantum_system(name))
     _compare_derived(current.pop("derived_numeric"), saved.pop("derived_numeric"))
     assert canonical_bytes(current) == canonical_bytes(saved)
+
+
+def test_registered_system_descriptions_match_python():
+    assert canonical_bytes(registered_system_data()) == REGISTERED.read_bytes()
 
 
 def test_target_control_fields_are_compile_values():

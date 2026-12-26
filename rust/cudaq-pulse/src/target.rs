@@ -16,7 +16,6 @@ use crate::ErrorKind;
 use crate::gates::{Gate, GateCalibration};
 use crate::module::ControlAttributes;
 use crate::simulation::SystemReadoutCrosstalk;
-use crate::system::SiteGeometry;
 
 const FORMAT: &str = "cudaq-pulse.target/1";
 
@@ -520,10 +519,6 @@ impl Target {
         result
     }
 
-    pub(crate) fn site_geometry(&self) -> Result<SiteGeometry, TargetError> {
-        SiteGeometry::deserialize(&self.data.document).map_err(TargetError::Json)
-    }
-
     /// The program clock in GHz.
     pub fn clock_ghz(&self) -> f64 {
         self.data.clock_ghz
@@ -622,6 +617,12 @@ impl Target {
     /// Pulse MLIR text of each named calibration definition.
     pub fn calibration_definitions(&self) -> &BTreeMap<String, String> {
         &self.data.calibration_definitions
+    }
+
+    pub(crate) fn replace_layout(&mut self, layout: &[i64]) {
+        let data = Arc::make_mut(&mut self.data);
+        data.document["layout"] = serde_json::json!(layout);
+        data.layout = layout.to_vec();
     }
 
     pub(crate) fn replace_calibration_definitions(

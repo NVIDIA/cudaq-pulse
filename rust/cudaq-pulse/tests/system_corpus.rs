@@ -90,6 +90,52 @@ fn inline_systems_match_python() {
 }
 
 #[test]
+fn registered_qudits_and_layout_match_python() {
+    for (name, labels, frequencies) in [
+        ("transmon_surface17", ["D3", "D1"], [3.952e9, 3.885e9]),
+        (
+            "transmon_lattice:4",
+            ["Q2", "Q0"],
+            [5_066_666_666.666667, 5.0e9],
+        ),
+        ("cat_chain:2", ["C1", "C0"], [4.2e9, 4.0e9]),
+        ("atom_array:4:grid", ["A2", "A0"], [0.0, 0.0]),
+    ] {
+        let system = QuantumSystem::from_dict(&serde_json::json!({"name": name})).unwrap();
+        let expected = system.target().unwrap();
+        let pair = system.register(&[2, 0]).unwrap();
+        assert_eq!(pair.carriers(), [2, 0]);
+        assert_eq!(
+            pair.qudits().map(|q| q.label.as_str()).collect::<Vec<_>>(),
+            labels
+        );
+
+        let reference =
+            serde_json::json!({"format": "cudaq-pulse.system/1", "name": name, "layout": [2, 0]});
+        let reordered = QuantumSystem::from_dict(&reference).unwrap();
+        assert_eq!(reordered.as_dict(), reference);
+        assert_eq!(reordered.qudit_freq(), frequencies);
+        assert_eq!(reordered.register(&[0, 1]).unwrap().carriers(), [2, 0]);
+        assert!(reordered.register(&[2]).is_none());
+        let changed = reordered.target().unwrap();
+        assert_eq!(changed.layout(), [2, 0]);
+        assert_eq!(changed.carrier_ids(), expected.carrier_ids());
+        let mut document: Value = serde_json::from_str(&expected.canonical_json()).unwrap();
+        document["layout"] = serde_json::json!([2, 0]);
+        assert_eq!(
+            changed.canonical_json(),
+            Target::from_json(document.to_string())
+                .unwrap()
+                .canonical_json()
+        );
+
+        let illegal = serde_json::json!({"name": name, "layout": [100]});
+        let error = QuantumSystem::from_dict(&illegal).err().unwrap();
+        assert_eq!(error.problems()[0].path, "layout[0]");
+    }
+}
+
+#[test]
 fn neutral_atom_model_and_imaging_match_python() {
     let source_path = Path::new(SYSTEMS).join("neutral-atom.json");
     let mut source = read_json(&source_path);

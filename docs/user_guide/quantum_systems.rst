@@ -19,11 +19,11 @@ It is read-only.
 .. lang-only:: rust
 
    The :download:`complete Rust example <../rust/user_guide/quantum_systems.rs>`
-   resolves the built-in name and loads
-   :download:`an inline chip file <../rust/targets/quantum_system_chip.json>`
-   with a custom layout. Store the file in the snippet package's ``targets/``
-   directory. ``layout()`` maps a logical index to its physical carrier,
-   and ``register`` selects several logical indices in that order.
+   selects a custom layout for a built-in system and reads
+   :download:`an inline chip file <../rust/targets/quantum_system_chip.json>`.
+   Store the file in the snippet package's ``targets/`` directory.
+   ``layout()`` maps a logical index to its physical carrier, and ``register``
+   selects several logical indices in that order.
 
 .. code-block:: python
 
@@ -660,9 +660,10 @@ argument after the colon as its argument:
 
 .. lang-only:: rust
 
-   Rust ships four embedded targets. Resolve any of these names with
-   ``QuantumSystem::from_dict``. For another registered configuration, export
-   it from Python and open the resulting file with ``Target::from_file``.
+   Rust ships four embedded presets with compile targets and physical qudit
+   descriptions. Resolve any of these names with ``QuantumSystem::from_dict``
+   and optionally supply a layout. For another registered configuration,
+   export it from Python and open the resulting file with ``Target::from_file``.
 
 .. code-block:: python
 
