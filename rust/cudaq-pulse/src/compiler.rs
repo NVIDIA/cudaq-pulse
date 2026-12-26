@@ -244,6 +244,7 @@ pub struct CacheInfo {
 #[derive(Debug, Default)]
 struct SpecializationCache {
     calls: VecDeque<CachedCall>,
+    placed_source: Option<(Vec<i64>, Module)>,
     hits: usize,
     misses: usize,
     evictions: usize,
@@ -480,6 +481,7 @@ pub struct CompiledKernel {
     link_names: Arc<BTreeMap<i64, String>>,
     cpu_only_model: Option<&'static str>,
     passes: Vec<&'static str>,
+    bind_placed_values: bool,
     parameters: Vec<ParameterInfo>,
     runtime_qudits: Option<RuntimeQudits>,
     metrics: CompileMetrics,
@@ -608,10 +610,9 @@ pub fn compile(
     // Specialization already folds and erases unused operations. A straight
     // line program with no phase changes and at most one drive cannot match
     // the remaining default Pulse rewrites after that canonicalization.
-    let selected_passes = if specialize
-        && options.passes == DEFAULT_PASSES
-        && !binding_needs_pulse_rewrites(kernel)
-    {
+    let simple_binding =
+        specialize && options.passes == DEFAULT_PASSES && !binding_needs_pulse_rewrites(kernel);
+    let selected_passes = if simple_binding {
         &[Pass::Verify]
     } else {
         options.passes
@@ -651,6 +652,13 @@ pub fn compile(
         link_names: link_names(kernel.target),
         cpu_only_model: kernel.target.cpu_only_model(),
         passes,
+        bind_placed_values: simple_binding
+            && kernel.slot_count > 0
+            && !kernel.parameters().is_empty()
+            && kernel
+                .parameters()
+                .iter()
+                .all(|parameter| parameter.dtype == NumericType::F64),
         parameters: kernel.parameters().to_vec(),
         runtime_qudits,
         metrics,
@@ -685,10 +693,12 @@ impl CompiledKernel {
         }
     }
 
-    /// Drop cached schedules. Counters are cumulative, and previously returned
-    /// schedules retain their native modules.
+    /// Drop cached schedules and carrier placement. Counters are cumulative,
+    /// and previously returned schedules retain their native modules.
     pub fn cache_clear(&self) {
-        self.specialization_cache().calls.clear();
+        let mut cache = self.specialization_cache();
+        cache.calls.clear();
+        cache.placed_source = None;
     }
 
     /// Write a calibration definition that uses the kernel's runtime qudits.
@@ -707,6 +717,37 @@ impl CompiledKernel {
 
     fn specialization_cache(&self) -> MutexGuard<'_, SpecializationCache> {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lower_placed_values(
+        &self,
+        slots: &RuntimeQudits,
+        carriers: &[i64],
+        values: &[f64],
+        cache: &mut SpecializationCache,
+    ) -> Result<Module, Error> {
+        if cache
+            .placed_source
+            .as_ref()
+            .is_none_or(|(previous, _)| previous.as_slice() != carriers)
+        {
+            let placed = self.source.place_qudits(
+                carriers,
+                &slots.drive_frequencies_hz,
+                &slots.readout_frequencies_hz,
+            )?;
+            cache.placed_source = Some((carriers.to_vec(), placed));
+        }
+        let (_, placed) = cache.placed_source.as_ref().expect("placed binding source");
+        let module = placed.bind_values(values)?;
+        optimize_and_schedule(
+            &module,
+            &[Pass::FoldConstants.as_str(), Pass::Verify.as_str()],
+            &self.schedule,
+            self.check_program_limits,
+            self.memory_limits.as_ref(),
+        )?;
+        Ok(module)
     }
 
     /// Print the generic Pulse IR before binding numeric arguments.
@@ -790,23 +831,34 @@ impl CompiledKernel {
             cache.hits = cache.hits.saturating_add(1);
             cache.calls.remove(index).expect("cached index in range").1
         } else {
-            let specialized = match &self.runtime_qudits {
-                Some(slots) => self.source.specialize_placed(
-                    &floats,
-                    &integers,
-                    carriers,
-                    &slots.drive_frequencies_hz,
-                    &slots.readout_frequencies_hz,
-                )?,
-                None => self.source.specialize(&floats, &integers)?,
+            let specialized = if self.bind_placed_values
+                && floats.iter().all(|value| value.is_finite())
+                && let Some(slots) = &self.runtime_qudits
+                && let Ok(bound) = self.lower_placed_values(slots, carriers, &floats, &mut cache)
+            {
+                bound
+            } else {
+                // The generic specialization preserves diagnostics if folding or
+                // scheduling a bound copy fails.
+                let module = match &self.runtime_qudits {
+                    Some(slots) => self.source.specialize_placed(
+                        &floats,
+                        &integers,
+                        carriers,
+                        &slots.drive_frequencies_hz,
+                        &slots.readout_frequencies_hz,
+                    )?,
+                    None => self.source.specialize(&floats, &integers)?,
+                };
+                optimize_and_schedule(
+                    &module,
+                    &self.passes,
+                    &self.schedule,
+                    self.check_program_limits,
+                    self.memory_limits.as_ref(),
+                )?;
+                module
             };
-            optimize_and_schedule(
-                &specialized,
-                &self.passes,
-                &self.schedule,
-                self.check_program_limits,
-                self.memory_limits.as_ref(),
-            )?;
             cache.misses = cache.misses.saturating_add(1);
             if cache.calls.len() == CACHE_CAPACITY {
                 cache.calls.pop_back();
