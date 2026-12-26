@@ -1918,11 +1918,16 @@ def _sync_shifts(
 
     free: dict[int, _Timed] = {}
     known: dict[int, tuple[int, ...] | None] = {}
-    found: dict[tuple[Any, ...], list[tuple[int, ...] | None]] = {}
+    # Each execution's shifts, with the loops it is in a second copy of: only
+    # there is that loop's shift measured (the first copy gives 0).
+    found: dict[tuple[Any, ...], list[tuple[tuple[int, ...] | None, tuple[int, ...]]]] = {}
     # The places each sync's op is in, in loops or not: one in several (a
     # loop the schedule copied or peeled) is written in all of them, so
     # none of them ends a gap.
+    # An inner loop has another number in an outer loop's second copy: its
+    # places are one as long as each outer copy has only one of them.
     places: dict[int, set[tuple[Any, ...]]] = {}
+    inside: dict[tuple[Any, ...], set[int]] = {}
     for item in items:
         if item.__class__ is tuple:
             if item[0] != "barrier":
@@ -1952,6 +1957,9 @@ def _sync_shifts(
         note(event)
         if event.site is not None:
             places.setdefault(event.site, set()).add(_where(event))
+            copies = tuple(copy for _, copy, _ in event.path)
+            for depth, (loop, _, _) in enumerate(event.path):
+                inside.setdefault((event.site, len(copies), copies[:depth]), set()).add(loop)
         source = latest.event if latest is not None else None
         shifts: tuple[int, ...] | None = None
         if source is not None:
@@ -1966,12 +1974,13 @@ def _sync_shifts(
         # gaps() gives every sync its shifts again as it walks.
         event.shifts = shifts or (0,) * len(event.path)
         if event.site is not None and any(copy for _, copy, _ in event.path):
-            found.setdefault(_where(event), []).append(shifts)
+            found.setdefault(_where(event), []).append((shifts, copies))
         elif event.site is not None and event.path and all(t == 1 for _, _, t in event.path):
             # In loops that each run once there is no second copy and no
             # shift per round to agree on: the sync meets once, as in any
             # round of more.
-            found.setdefault(_where(event), []).append(shifts or (0,) * len(event.path))
+            zeros = (0,) * len(event.path)
+            found.setdefault(_where(event), []).append((shifts or zeros, zeros))
         for index in event.lines:
             free[index] = _Timed(latest.at if latest is not None else 0, event)
     crowded: set[tuple[int, int]] = set()
@@ -1980,14 +1989,47 @@ def _sync_shifts(
         for loop, (a, b) in span.items():
             if loop != around and a < high and low < b:
                 crowded.add((qudit, loop))
-    anchored = {
-        site: seen[0]
-        for site, seen in found.items()
-        if seen[0] is not None
-        and all(shifts == seen[0] for shifts in seen)
-        and len(places[site[0]]) == 1
+    split = {key[0] for key, loops in inside.items() if len(loops) > 1}
+    split |= {site for site, at in places.items() if len({len(where) for where in at}) > 1}
+    anchored = {}
+    # An outer loop with a sync of its own to end a gap at keeps its inner
+    # loops' syncs as they were: the fills there run after the inner loop.
+    own = {
+        where[1]
+        for at in places.values()
+        for where in at
+        if len(where) == 2 and len(at) == 1 and where in found
     }
+    for site, at in places.items():
+        if len(at) > 1 and any(where[1] in own for where in at if len(where) > 1):
+            continue
+        # An outer loop's first copy of a loop that runs once measures
+        # nothing: its other places speak for it.
+        seen = [each for where in at for each in found.get(where, ())]
+        if site in split or not seen:
+            continue
+        shifts = _agreed(seen)
+        if shifts is not None:
+            anchored.update(dict.fromkeys(at, shifts))
     return anchored, crowded
+
+
+def _agreed(
+    seen: list[tuple[tuple[int, ...] | None, tuple[int, ...]]],
+) -> tuple[int, ...] | None:
+    """A sync's shift per iteration of each loop around it, from its
+    executions, each (shifts, copies). None if one is unknown, or two that
+    are in a loop's second copy differ in that loop's shift."""
+    measured: dict[int, int] = {}
+    for shifts, copies in seen:
+        if shifts is None:
+            return None
+        for depth, (shift, copy) in enumerate(zip(shifts, copies, strict=True)):
+            if copy and measured.setdefault(depth, shift) != shift:
+                return None
+    first = seen[0][0]
+    assert first is not None
+    return tuple(measured.get(depth, shift) for depth, shift in enumerate(first))
 
 
 def _lay(gap: Gap, readouts: list[_Event], what: str = "readout") -> None:
