@@ -616,6 +616,83 @@ fn line_synchronization_keeps_fixed_rounds_rolled() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn move_sites(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    use pulse::SiteMove;
+
+    let q0 = k.qudit(0)?;
+    let q1 = k.qudit(1)?;
+    let mut mover = k.move_line(0)?;
+    let mut drive = k.drive_line(&q0)?;
+    k.move_qudits(
+        &mut mover,
+        &[
+            SiteMove {
+                qudit: q1,
+                source: Some(1),
+                destination: 3,
+            },
+            SiteMove {
+                qudit: q0,
+                source: Some(0),
+                destination: 2,
+            },
+        ],
+        6,
+    )?;
+    k.sync(&mut pulse::lines![&mut mover, &mut drive])?;
+    k.move_qudits(
+        &mut mover,
+        &[
+            SiteMove {
+                qudit: q0,
+                source: Some(2),
+                destination: 0,
+            },
+            SiteMove {
+                qudit: q1,
+                source: Some(3),
+                destination: 1,
+            },
+        ],
+        8,
+    )
+}
+
+#[pulse::kernel]
+fn numbered_sites(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let pulse = k.square(20, 0.25)?;
+    k.drive(&mut drive, pulse)?;
+    k.record_site(0)?;
+    k.wait(&mut drive, 4)?;
+    k.record_site(1)?;
+    k.shift_phase(drive.tone(), 0.5)?;
+    k.record_site(2)
+}
+
+#[pulse::kernel]
+fn named_envelope(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    k.named_custom(12, "legacy_envelope")?;
+    Ok(())
+}
+
+#[test]
+fn motion_site_and_named_envelope_records_survive_macro_lowering() -> BuildResult<()> {
+    let mut moving = KernelBuilder::new(1.0)?;
+    move_sites(&mut moving)?;
+    for (case, observed) in [
+        ("motion", moving.words()?.to_vec()),
+        ("numbered_sites", words(numbered_sites)?),
+        ("legacy_callback", words(named_envelope)?),
+    ] {
+        assert_eq!(observed, python_words(case), "{case}");
+        packed_opcodes::report(case, &observed);
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn refocus(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
