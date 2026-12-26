@@ -68,8 +68,9 @@ def summarize(
     }
     relative_examples = (path.relative_to(examples) for path in python_examples)
     path_twins = sum(
-        (path.with_name("main.rs") if path.name == "__init__.py" else path.with_suffix(".rs"))
-        .as_posix()
+        (
+            path.with_name("main.rs") if path.name == "__init__.py" else path.with_suffix(".rs")
+        ).as_posix()
         in ci_examples
         for path in relative_examples
     )

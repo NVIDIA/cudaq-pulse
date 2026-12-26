@@ -1,5 +1,5 @@
-SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 
 (DriveLine([0, 1, 2, 3], broadcast=True, name='rydberg', max_slew_per_ns=0.01), DriveLine(0, name='steered0'), DriveLine(1, name='steered1'), DriveLine(2, name='steered2'), DriveLine(3, name='steered3'))
 kind     qudit   start  length

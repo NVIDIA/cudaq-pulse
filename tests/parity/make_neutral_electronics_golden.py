@@ -23,9 +23,9 @@ def run():
     destination = ROOT / "examples/rust/targets/neutral_atom_control_electronics.json"
     destination.write_text(json.dumps(target, separators=(",", ":"), sort_keys=True) + "\n")
     Path(__file__).with_name("neutral_atom_control_electronics.txt").write_text(
-        "SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. "
+        "# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. "
         "All rights reserved.\n"
-        "SPDX-License-Identifier: Apache-2.0\n\n" + output.getvalue()
+        "# SPDX-License-Identifier: Apache-2.0\n\n" + output.getvalue()
     )
 
 
