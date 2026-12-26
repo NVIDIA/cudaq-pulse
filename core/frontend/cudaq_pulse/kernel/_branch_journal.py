@@ -531,8 +531,8 @@ class JournalLines(_Lines):
         it moves."""
         slots = emitter._slots
         names: dict[int, str | None] | None = None
-        if fname == "sync" and len(call_args) == 2 and call_args[0] is not call_args[1]:
-            # Two distinct lines: their names are found in one pass.
+        if fname == "sync" and len(call_args) == 2:
+            # Two lines (_sync_lines): their names are found in one pass.
             first, second = call_args
             if first.chan is not None and second.chan is not None and len(results) == 2:
                 # Both are claimable, so each claims its own result.
