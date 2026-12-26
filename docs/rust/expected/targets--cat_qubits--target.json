@@ -35,6 +35,11 @@
       "gpu": false,
       "output": "buffer photons: 0.9779, closed form 0.9779"
     },
+    "pump_voltage_limit": {
+      "abridged": false,
+      "gpu": false,
+      "output": "the program does not fit the control system:\n  line 2 (coupling of qudits 0 and 1): the drive at 0 reaches 0.8 V; the line plays at most 0.5 V (CouplingLine((0, 1)).max_volts; 0.8 at 1 per volt)\n  line 2 (coupling of qudits 0 and 1): the drive at 400 reaches 0.8 V; the line plays at most 0.5 V (CouplingLine((0, 1)).max_volts; 0.8 at 1 per volt)"
+    },
     "system": {
       "abridged": false,
       "gpu": false,

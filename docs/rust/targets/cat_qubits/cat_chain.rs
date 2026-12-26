@@ -3,7 +3,11 @@
 
 use std::f64::consts::TAU;
 
-use cudaq_pulse::Target;
+use cudaq_pulse::{
+    Argument, CompileError, CompileOptions, Error, Kernel, NS, Param, SiteLineRole, Target,
+    builder::{CouplingPlacement, CouplingPump},
+    compile,
+};
 use cudaq_pulse_examples::ExampleResult;
 use serde::Deserialize;
 
@@ -135,6 +139,80 @@ fn main() -> ExampleResult {
         chain.modes[ancilla].label
     );
     // [/docs:parity_checks]
+
+    // [docs:wired_limits]
+    docs_snippets::region("wired_limits"); // docs:hide
+    let wired = Target::from_json(include_str!("../cat_chain_1_wired.json"))?;
+    let [storage_hz, buffer_hz] = wired.qudit_frequencies_hz() else {
+        return Err("expected the storage and buffer frequencies".into());
+    };
+    let hold = Kernel::new("hold", &wired, |builder| {
+        let storage = builder.qudit(0)?;
+        let buffer = builder.qudit(1)?;
+        let mut storage_line = builder.drive_line(&storage)?;
+        let mut buffer_line = builder.drive_line(&buffer)?;
+        let mut pump_line = builder.coupling_line_with_placement(
+            &[storage, buffer],
+            CouplingPlacement {
+                controller: Some(0),
+                ..Default::default()
+            },
+        )?;
+        let pump_tone = builder.coupling_tone(
+            &pump_line,
+            CouplingPump {
+                frequency_hz: 2.0 * storage_hz - buffer_hz,
+                followers: [(0, 2), (1, -1)],
+            },
+        )?;
+        let pump = Param::<f64>::new(0, "pump");
+        let buffer_drive = Param::<f64>::new(1, "buffer_drive");
+        let duration = NS.checked_scale(400.0)?;
+        let pump_waveform = builder.square(duration.clone(), pump.expr())?;
+        let buffer_waveform = builder.square(duration, buffer_drive.expr())?;
+        builder.sync(&mut [
+            (&mut storage_line).into(),
+            (&mut buffer_line).into(),
+            (&mut pump_line).into(),
+        ])?;
+        builder.drive_coupling_with_tone(&mut pump_line, pump_waveform, pump_tone)?;
+        builder.drive(&mut buffer_line, buffer_waveform)
+    })?;
+    let held = compile(&hold, &CompileOptions::default())?;
+    let buffer_amplitude = Argument::Float(-0.4);
+    let program = held.lower(&[Argument::Float(0.5), buffer_amplitude])?;
+    let coupling_qudits: Vec<_> = program
+        .backend_tree()?
+        .sites
+        .lines
+        .into_iter()
+        .filter(|line| line.role == SiteLineRole::Coupling)
+        .map(|line| line.carrier)
+        .collect();
+    let [Some(storage), Some(buffer)] = coupling_qudits.as_slice() else {
+        return Err("expected one coupling line from the storage to the buffer".into());
+    };
+    for (index, line) in program.detail()?.lines.iter().enumerate() {
+        match (line.role.as_str(), line.qudit) {
+            ("drive", Some(qudit)) => println!("{index} drive ({qudit},)"),
+            ("coupling", _) => println!("{index} coupling ({storage}, {buffer})"),
+            _ => return Err("unexpected line in the cat hold".into()),
+        }
+    }
+    match held.lower(&[Argument::Float(1.0), buffer_amplitude]) {
+        Err(CompileError::Native {
+            error: Error::ControllerLimit { violations },
+            ..
+        }) => {
+            println!("the program does not fit the control system:");
+            for violation in violations {
+                println!("  {violation}");
+            }
+        }
+        Err(error) => return Err(error.into()),
+        Ok(_) => return Err("the controller accepted a pump above its voltage limit".into()),
+    }
+    // [/docs:wired_limits]
 
     // [docs:attribution]
     docs_snippets::region("attribution"); // docs:hide

@@ -159,6 +159,23 @@ fn main() -> ExampleResult {
     // [/docs:pump]
     assert_eq!(program.duration_cycles()?, 800);
 
+    // [docs:pump_voltage_limit]
+    docs_snippets::region("pump_voltage_limit"); // docs:hide
+    match held.lower(&[Argument::Float(0.8)]) {
+        Err(CompileError::Native {
+            error: Error::ControllerLimit { violations },
+            ..
+        }) => {
+            println!("the program does not fit the control system:");
+            for violation in violations {
+                println!("  {violation}");
+            }
+        }
+        Err(error) => return Err(error.into()),
+        Ok(_) => return Err("the controller accepted a pump above its voltage limit".into()),
+    }
+    // [/docs:pump_voltage_limit]
+
     // [docs:pump_only]
     docs_snippets::region("pump_only"); // docs:hide
     let duration_ns = 200.0;

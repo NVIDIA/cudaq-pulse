@@ -29,6 +29,11 @@
       "abridged": false,
       "gpu": false,
       "output": "cat_chain:3 with its buffers: 2048000 levels\ncat_chain:3 without them: 32000 levels, dense_up_to 512"
+    },
+    "wired_limits": {
+      "abridged": false,
+      "gpu": false,
+      "output": "0 drive (0,)\n1 drive (1,)\n2 coupling (0, 1)\nthe program does not fit the control system:\n  line 2 (coupling of qudits 0 and 1): the drive at 0 reaches 1 V; the line plays at most 0.5 V (CouplingLine((0, 1)).max_volts; 1 at 1 per volt)"
     }
   },
   "source": "targets/cat_qubits/cat_chain.rs"

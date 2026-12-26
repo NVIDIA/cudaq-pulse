@@ -450,7 +450,8 @@ line's limit in volts checks a program against it:
    except ControllerLimitError as error:
        print(error)
 
-.. rust-code:: pending
+.. rust-code:: targets/cat_qubits/cat_chain.rs
+   :region: wired_limits
 
 .. code-block:: text
    :class: output

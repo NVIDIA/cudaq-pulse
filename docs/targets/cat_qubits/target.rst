@@ -655,7 +655,8 @@ volts, does not lower:
    except ControllerLimitError as error:
        print(error)
 
-.. rust-code:: pending
+.. rust-code:: targets/cat_qubits/target.rs
+   :region: pump_voltage_limit
 
 .. code-block:: text
    :class: output
