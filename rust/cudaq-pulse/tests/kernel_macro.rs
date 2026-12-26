@@ -815,15 +815,16 @@ fn early_exit_records(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     let mut readout = k.readout_line(&qudit)?;
     k.name_line(&mut drive, "d")?;
     k.name_line(&mut readout, "r")?;
-    k.repeat_named_measurement(0, 3, 1, "measured", |k| {
+    for _ in 0..3 {
         let probe = k.square(40, 0.05)?;
         let measured = k.readout(&mut readout, probe)?;
-        k.leave_if(measured, pulse::ExitWhen::False, pulse::LoopExit::Leave)?;
+        if !measured {
+            break;
+        }
         let pulse = k.square(20, 0.2)?;
         k.drive(&mut drive, pulse)?;
-        k.sync(&mut pulse::lines![&mut drive, &mut readout])?;
-        Ok(measured)
-    })?;
+        k.sync(&mut [(&mut drive).into(), (&mut readout).into()])?;
+    }
     Ok(())
 }
 

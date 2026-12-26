@@ -2,9 +2,58 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use syn::{
-    BinOp, Expr, ExprForLoop, ExprIf, Ident, Pat, RangeLimits,
+    BinOp, Expr, ExprForLoop, ExprIf, Ident, Pat, RangeLimits, Stmt, UnOp,
     visit::{self, Visit},
 };
+
+/// A single loop exit on a measurement recorded earlier in the body.
+pub(super) struct MeasurementExit {
+    pub statement: usize,
+    pub measurement: Ident,
+    pub on_false: bool,
+}
+
+pub(super) fn measurement_exit(loop_: &ExprForLoop, builder: &Ident) -> Option<MeasurementExit> {
+    let mut exits = loop_.body.stmts.iter().enumerate().filter_map(|(index, stmt)| {
+        let Stmt::Expr(Expr::If(branch), _) = stmt else {
+            return None;
+        };
+        let [Stmt::Expr(Expr::Break(exit), _)] = branch.then_branch.stmts.as_slice() else {
+            return None;
+        };
+        if branch.else_branch.is_some() || exit.label.is_some() || exit.expr.is_some() {
+            return None;
+        }
+        let (condition, on_false) = match branch.cond.as_ref() {
+            Expr::Unary(unary) if matches!(unary.op, UnOp::Not(_)) => (unary.expr.as_ref(), true),
+            other => (other, false),
+        };
+        let Expr::Path(path) = condition else {
+            return None;
+        };
+        let measurement = path.path.get_ident()?;
+        let binding = loop_.body.stmts[..index].iter().rev().find_map(|stmt| match stmt {
+            Stmt::Local(local) if matches!(&local.pat, Pat::Ident(name) if name.ident == *measurement) => {
+                Some(local)
+            }
+            _ => None,
+        })?;
+        let Expr::Try(record) = binding.init.as_ref()?.expr.as_ref() else {
+            return None;
+        };
+        let Expr::MethodCall(call) = record.expr.as_ref() else {
+            return None;
+        };
+        if (call.method != "readout" && call.method != "readout_calibrated")
+            || !matches!(call.receiver.as_ref(), Expr::Path(path) if path.path.is_ident(builder))
+        {
+            return None;
+        }
+        Some(MeasurementExit { statement: index, measurement: measurement.clone(), on_false })
+    });
+    let exit = exits.next()?;
+    exits.next().is_none().then_some(exit)
+}
 
 pub(crate) fn has_loop_control(branch: &ExprIf) -> bool {
     struct LoopControl(bool);

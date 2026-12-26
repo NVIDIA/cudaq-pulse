@@ -116,6 +116,43 @@ impl Lower<'_> {
         })
     }
 
+    fn measurement_exit_loop(&self, loop_: &ExprForLoop) -> Option<Stmt> {
+        let exit = counted::measurement_exit(loop_, self.builder)?;
+        let builder = self.builder;
+        let measurement = &exit.measurement;
+        let name = measurement.to_string();
+        let mut recorded = loop_.clone();
+        let span = loop_.for_token.span;
+        let saved = Ident::new("__pulse_exit_measurement", Span::mixed_site());
+        let outcome = if exit.on_false {
+            quote!(False)
+        } else {
+            quote!(True)
+        };
+        recorded.body.stmts[exit.statement] = parse_quote_spanned! {span=>
+            #builder.leave_if(#saved, ::cudaq_pulse::ExitWhen::#outcome, ::cudaq_pulse::LoopExit::Leave)?;
+        };
+        recorded.body.stmts.insert(
+            exit.statement,
+            parse_quote_spanned! {span=>
+                let #saved = #measurement;
+            },
+        );
+        counted::builder_calls(&recorded, builder)?;
+        let statements = &recorded.body.stmts;
+        let range = &recorded.expr;
+        let temp = Ident::new("__pulse_range", Span::mixed_site());
+        Some(parse_quote_spanned! {span=>
+            {
+                let #temp = #range;
+                ::cudaq_pulse::__rt::repeat_measurement(#builder, #temp, #name, |#builder| {
+                    #(#statements)*
+                    ::core::result::Result::Ok(#saved)
+                })?;
+            }
+        })
+    }
+
     fn visit_value_branch(&mut self, expression: &mut Expr) {
         let Expr::If(branch) = expression else {
             unreachable!("value branch is an if expression");
@@ -205,7 +242,10 @@ impl VisitMut for Lower<'_> {
             }
         }
         if let Stmt::Expr(Expr::ForLoop(loop_), _) = statement {
-            if let Some(lowered) = self.counted_loop(loop_) {
+            if let Some(lowered) = self
+                .measurement_exit_loop(loop_)
+                .or_else(|| self.counted_loop(loop_))
+            {
                 *statement = lowered;
                 return;
             }

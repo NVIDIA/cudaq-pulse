@@ -33,6 +33,23 @@ pub fn repeat<'a>(
     Ok(())
 }
 
+/// Record a fixed-shape range whose body can exit on a measurement.
+#[track_caller]
+pub fn repeat_measurement<'a>(
+    builder: &mut KernelBuilder<'a>,
+    range: Range<impl TryInto<i64>>,
+    name: &str,
+    body: impl FnMut(&mut KernelBuilder<'a>) -> BuildResult<Measurement>,
+) -> BuildResult<()> {
+    let out_of_range = |_| BuildError::LimitExceeded("a pulse loop bound must fit in i64");
+    let start = range.start.try_into().map_err(out_of_range)?;
+    let end = range.end.try_into().map_err(out_of_range)?;
+    if end > start {
+        builder.repeat_named_measurement(start, end, 1, name, body)?;
+    }
+    Ok(())
+}
+
 /// A host decision or a recorded condition accepted by the kernel attribute.
 #[diagnostic::on_unimplemented(
     message = "a pulse branch needs a bool, measurement, classical answer bit, or Cond"
