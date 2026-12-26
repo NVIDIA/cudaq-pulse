@@ -43,6 +43,7 @@ pub fn awg_core(
             name: format!("{core}.tones"),
             count: 4,
         }),
+        fine_delay: None,
         memory: Rc::new(Memory {
             name: format!("{core}.memory"),
             samples: 64_000_000,
@@ -75,6 +76,7 @@ pub fn readout_unit(reference: &Rc<Reference>) -> (Rc<Output>, Rc<Input>) {
             min_samples: 0,
         }],
         tones: tones.clone(),
+        fine_delay: None,
         memory: Rc::new(Memory {
             name: "qa.probe.memory".into(),
             samples: 1 << 20,

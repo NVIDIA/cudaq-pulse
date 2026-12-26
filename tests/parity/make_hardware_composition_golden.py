@@ -10,6 +10,24 @@ import runpy
 from pathlib import Path
 
 from cudaq_pulse._target import export
+from cudaq_pulse.electronics import (
+    ADC,
+    DAC,
+    Cable,
+    DigitalLink,
+    Discriminator,
+    FineDelay,
+    Input,
+    Line,
+    Memory,
+    Output,
+    QuantumElement,
+    Reference,
+    Sequencer,
+    System,
+    Tones,
+    Wire,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 COPYRIGHT = (
@@ -49,6 +67,29 @@ def tutorial_fixture(variant):
     return target, systems
 
 
+def calibrated_paths():
+    reference = Reference(0.1)
+    drive_seq = Sequencer(0.5, reference=reference, issue_cycles=4)
+    read_seq = Sequencer(0.5, reference=reference, issue_cycles=4)
+    drive = Output(drive_seq, DAC(2.0), Tones(4), Memory(128), FineDelay(0.5, 4.0))
+    tones = Tones(8)
+    probe = Output(read_seq, DAC(2.0), tones, Memory(128), FineDelay(0.5, 4.0))
+    read = Input(read_seq, ADC(2.0, pipeline_ns=60.0), Discriminator(140.0), tones)
+    qudit = QuantumElement(0)
+    wire = Wire(read, drive_seq, DigitalLink(10.0))
+    initial = System(
+        parts={"reference": reference, "drive": drive, "probe": probe, "read": read},
+        lines=[
+            Line(drive, qudit.drive),
+            Line(probe, Cable(8.0), qudit.readout),
+            Line(qudit.readout, Cable(16.0), read),
+        ],
+        wires=[wire],
+    )
+    measured = initial.with_measured({qudit.readout.probe: 10.2, qudit.readout: 31.0, wire: 245.0})
+    return {"initial": electronics_system(initial), "measured": electronics_system(measured)}
+
+
 def run():
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
@@ -60,7 +101,11 @@ def run():
     Path(__file__).with_name("hardware_composition_example.txt").write_text(
         COPYRIGHT + output.getvalue()
     )
-    targets, systems = {}, {"example35": electronics_system(example["system"])}
+    targets = {}
+    systems = {
+        "example35": electronics_system(example["system"]),
+        "calibrated_paths": calibrated_paths(),
+    }
     for key in ("transmons", "cat-qubits"):
         targets[key], systems[key] = tutorial_fixture(key)
     target_file("docs/rust/targets/compose_control_hardware.json", targets)

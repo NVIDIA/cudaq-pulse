@@ -58,6 +58,7 @@ fn build_rack() -> Rack {
             }],
             tones: bank.clone(),
             memory: memory.clone(),
+            fine_delay: None,
         })
     });
     assert!(Rc::ptr_eq(&outputs[0].tones, &outputs[1].tones));

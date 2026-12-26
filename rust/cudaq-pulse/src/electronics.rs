@@ -12,6 +12,10 @@ use std::{collections::BTreeMap, fmt, rc::Rc};
 
 use serde_json::{Value, json};
 
+mod measurements;
+
+use measurements::Readouts;
+
 /// A wiring or instrument setting that does not describe a valid control system.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ElectronicsError(String);
@@ -72,6 +76,14 @@ pub struct Dac {
     pub min_samples: u64,
 }
 
+/// An analog output's independent delay below one controller timestep.
+#[derive(Clone, Debug)]
+pub struct FineDelay {
+    pub name: String,
+    pub step_ns: f64,
+    pub range_ns: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Output {
     pub name: String,
@@ -79,6 +91,7 @@ pub struct Output {
     pub dacs: Vec<Dac>,
     pub tones: Rc<Tones>,
     pub memory: Rc<Memory>,
+    pub fine_delay: Option<Rc<FineDelay>>,
 }
 
 #[derive(Debug)]
@@ -235,6 +248,17 @@ pub struct Rack {
     pub wires: Vec<Wire>,
 }
 
+/// Where a measured latency replaces the estimate from component settings.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum MeasurementPoint {
+    /// The digital feedback wire at this index in the rack's wire list.
+    Wire(usize),
+    /// The probe path to this element, before its return path.
+    Probe(i64),
+    /// The complete probe and return path of this element.
+    Readout(i64),
+}
+
 /// The derived controller description accepted by the quantum-system reader.
 #[derive(Clone, Debug)]
 pub struct ControlSystem(Value);
@@ -248,6 +272,8 @@ impl ControlSystem {
 /// Controller settings and their derivation for a wired rack.
 #[derive(Debug)]
 pub struct System {
+    rack: Rack,
+    measured: BTreeMap<MeasurementPoint, f64>,
     control_system: ControlSystem,
     round_trips_ns: BTreeMap<i64, f64>,
     graph: String,
@@ -255,6 +281,28 @@ pub struct System {
 }
 
 impl System {
+    pub fn lines(&self) -> &[Line] {
+        &self.rack.lines
+    }
+
+    pub fn wires(&self) -> &[Wire] {
+        &self.rack.wires
+    }
+
+    pub fn measured(&self) -> &BTreeMap<MeasurementPoint, f64> {
+        &self.measured
+    }
+
+    /// Re-derive the controller settings with these measurements merged in.
+    pub fn with_measured(
+        &self,
+        updates: impl IntoIterator<Item = (MeasurementPoint, f64)>,
+    ) -> Result<Self> {
+        let mut measured = self.measured.clone();
+        measured.extend(updates);
+        self.rack.derive_with_measurements(measured)
+    }
+
     pub fn control_system(&self) -> &ControlSystem {
         &self.control_system
     }
@@ -317,7 +365,12 @@ fn ghz(mhz: u64) -> f64 {
 }
 
 fn cycles(time_ns: f64, clock_mhz: u64) -> u64 {
-    (time_ns * ghz(clock_mhz) - 1e-9).ceil().max(0.0) as u64
+    let delay = time_ns * ghz(clock_mhz);
+    (delay - slack(delay)).ceil().max(0.0) as u64
+}
+
+fn slack(value: f64) -> f64 {
+    1e-9 * value.abs().max(1.0)
 }
 
 fn gcd(mut left: u64, mut right: u64) -> u64 {
@@ -506,47 +559,95 @@ fn controller_timing(
     })
 }
 
-struct Readouts<'a> {
-    probes: BTreeMap<i64, &'a Line>,
-    returns: BTreeMap<i64, &'a Line>,
-}
-
-impl Readouts<'_> {
-    fn trip(&self, element: i64) -> f64 {
-        self.probes[&element].delay() + self.returns[&element].delay()
-    }
-
-    fn local(&self, input: &Rc<Input>, describe_halves: bool) -> (f64, String) {
-        let element = self
-            .returns
-            .iter()
-            .filter(|(_, line)| line.input().is_some_and(|own| Rc::ptr_eq(own, input)))
-            .map(|(&element, _)| element)
-            .max_by(|&a, &b| self.trip(a).total_cmp(&self.trip(b)))
-            .expect("a wired input has a returned signal");
-        let trip = self.trip(element);
-        let path = if describe_halves {
-            format!(
-                "probe line {} + return line {}",
-                numeric(self.probes[&element].delay()),
-                numeric(self.returns[&element].delay())
-            )
-        } else {
-            format!("round trip {}", numeric(trip))
-        };
-        (
-            trip + input.adc_pipeline_ns + input.discriminator_latency_ns,
-            format!(
-                "{path} + ADC {} + discriminator {}",
-                numeric(input.adc_pipeline_ns),
-                numeric(input.discriminator_latency_ns)
-            ),
-        )
-    }
-}
-
 fn finite_nonnegative(value: f64) -> bool {
     value.is_finite() && value >= 0.0
+}
+
+fn fine_delay_grid<'a>(
+    wiring: &'a ControllerWiring<'_>,
+    controller: &mut Value,
+    report: &mut Vec<String>,
+) -> Result<Option<&'a FineDelay>> {
+    let ranges: Vec<_> = wiring
+        .outputs
+        .iter()
+        .filter_map(|output| output.fine_delay.as_deref())
+        .collect();
+    let Some(limit) = ranges
+        .iter()
+        .copied()
+        .min_by(|a, b| a.range_ns.total_cmp(&b.range_ns))
+    else {
+        return Ok(None);
+    };
+    if ranges.iter().any(|fine| fine.step_ns != limit.step_ns) {
+        return Err(format!(
+            "{}: its outputs' fine delays come in different steps ({}); a controller states one step (fine_delay_step_ns): give the outputs of one sequencer one step",
+            wiring.sequencer.name,
+            ranges.iter().map(|f| format!("{} {}", f.name, ns(f.step_ns))).collect::<Vec<_>>().join(", "),
+        ).into());
+    }
+    controller["max_fine_delay_ns"] = json!(limit.range_ns);
+    controller["fine_delay_step_ns"] = json!(limit.step_ns);
+    report.push(format!(
+        "  fine delay up to {} in steps of {} <- {}",
+        ns(limit.range_ns),
+        ns(limit.step_ns),
+        ranges
+            .iter()
+            .map(|f| format!("{} ({})", f.name, ns(f.range_ns)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    ));
+    Ok(Some(limit))
+}
+
+fn split_delay(
+    what: &str,
+    output: &Output,
+    delay: f64,
+    step_ns: f64,
+    limit: Option<&FineDelay>,
+) -> Result<String> {
+    if delay == 0.0 {
+        return Ok(String::new());
+    }
+    let steps = (delay / step_ns + 1e-9).floor();
+    let coarse = steps * step_ns;
+    let rest = delay - coarse;
+    let grid = format!("{steps} timesteps of {}", ns(step_ns));
+    if rest < slack(delay) {
+        return Ok(format!(" = {grid}"));
+    }
+    let prefix = format!(
+        "the {what} is delayed {}, {} past {grid}",
+        ns(delay),
+        ns(rest)
+    );
+    let (Some(fine), Some(limit)) = (&output.fine_delay, limit) else {
+        return Err(format!(
+            "{prefix}, and {} has no FineDelay to add the rest; give it a FineDelay, or calibrate the delay to {} or {} ns",
+            output.name, numeric(coarse), numeric(coarse + step_ns)
+        ).into());
+    };
+    let top = (limit.range_ns / fine.step_ns + 1e-9).floor() * fine.step_ns;
+    let added = ((rest / fine.step_ns + 0.5 + 1e-9).floor() * fine.step_ns).min(top);
+    let residual = rest - added;
+    if residual.abs() > fine.step_ns / 2.0 + slack(rest.max(limit.range_ns)) {
+        return Err(format!(
+            "{prefix}, more than half a step from the fine delay its controller adds, up to {} in steps of {} (the range of {}, the shortest of its sequencer's); calibrate the delay to {} or {} ns, or give its outputs a FineDelay of a longer range",
+            ns(top), ns(fine.step_ns), limit.name, numeric(coarse + top), numeric(coarse + step_ns)
+        ).into());
+    }
+    let mut text = format!(" = {grid} + {} fine delay ({})", ns(added), fine.name);
+    if residual.abs() > slack(rest) {
+        text.push_str(&format!(
+            ", {} from the delay at its nearest step of {}",
+            ns(residual),
+            ns(fine.step_ns)
+        ));
+    }
+    Ok(text)
 }
 
 fn feedback(
@@ -571,17 +672,18 @@ fn feedback(
     };
     let mut peers = BTreeMap::<usize, u64>::new();
     let mut descriptions = Vec::new();
-    for wire in wires.iter().filter(|wire| {
+    for (index, wire) in wires.iter().enumerate().filter(|(_, wire)| {
         wiring
             .inputs
             .iter()
             .any(|input| Rc::ptr_eq(input, &wire.source))
     }) {
-        let (time, text) = readouts.local(&wire.source, wire.measured_ns.is_some());
+        let measured = readouts.measurements.get(&MeasurementPoint::Wire(index));
+        let (time, text) = readouts.local(&wire.source, measured.is_some());
         let derived = time + wire.link_ns;
         let why = format!("{text} + link {}", numeric(wire.link_ns));
-        let (used, description) = if let Some(measured) = wire.measured_ns {
-            if measured < derived - 1e-9 {
+        let (used, description) = if let Some(&measured) = measured {
+            if measured < derived - slack(derived) {
                 return Err(format!(
                     "wire {}: measured {}, below the {} its parts take ({why}); a measured latency is at least what the parts derive: check the measurement or the parts",
                     wire.description(), ns(measured), ns(derived)
@@ -653,6 +755,24 @@ fn feedback(
 impl Rack {
     /// Derive the controller dictionaries and the graph and latency explanations.
     pub fn derive(&self) -> Result<System> {
+        self.derive_with_measurements([])
+    }
+
+    /// Derive the rack using measured wire, probe or round-trip latencies in ns.
+    pub fn derive_with_measurements(
+        &self,
+        measurements: impl IntoIterator<Item = (MeasurementPoint, f64)>,
+    ) -> Result<System> {
+        let mut measured: measurements::Measurements = self
+            .wires
+            .iter()
+            .enumerate()
+            .filter_map(|(index, wire)| {
+                wire.measured_ns
+                    .map(|time| (MeasurementPoint::Wire(index), time))
+            })
+            .collect();
+        measured.extend(measurements);
         let mut seen = BTreeMap::new();
         for line in &self.lines {
             if line.element() < 0 || seen.insert((line.kind(), line.element()), line).is_some() {
@@ -663,44 +783,16 @@ impl Rack {
                 )
                 .into());
             }
-            if line
-                .stages()
-                .iter()
-                .any(|stage| !finite_nonnegative(stage.delay()) || !stage.gain().is_finite())
+            if !line.delay().is_finite()
+                || line
+                    .stages()
+                    .iter()
+                    .any(|stage| !finite_nonnegative(stage.delay()) || !stage.gain().is_finite())
             {
                 return Err(format!("invalid stage on {}", line.description()).into());
             }
         }
-        let readouts = Readouts {
-            probes: self
-                .lines
-                .iter()
-                .filter(|line| line.kind() == "probe")
-                .map(|line| (line.element(), line))
-                .collect(),
-            returns: self
-                .lines
-                .iter()
-                .filter(|line| line.kind() == "return")
-                .map(|line| (line.element(), line))
-                .collect(),
-        };
-        for (&element, probe) in &readouts.probes {
-            let input = readouts
-                .returns
-                .get(&element)
-                .and_then(|line| line.input())
-                .ok_or_else(|| format!("element {element} has no return line"))?;
-            let output = probe.output().expect("the probe has an output");
-            if !Rc::ptr_eq(&input.sequencer, &output.sequencer) {
-                return Err(
-                    format!("element {element}: probe and return need one sequencer").into(),
-                );
-            }
-        }
-        if readouts.probes.len() != readouts.returns.len() {
-            return Err("each return line needs a probe".into());
-        }
+        let readouts = Readouts::new(&self.lines, &measured, self.wires.len())?;
         let outputs = unique(self.lines.iter().filter_map(Line::output).cloned());
         let inputs = unique(self.lines.iter().filter_map(Line::input).cloned());
         for seq in &self.sequencers {
@@ -730,13 +822,24 @@ impl Rack {
                 "all outputs and inputs need a declared sequencer and valid converters".into(),
             );
         }
+        for output in &outputs {
+            if let Some(fine) = &output.fine_delay
+                && (!fine.step_ns.is_finite()
+                    || !fine.range_ns.is_finite()
+                    || fine.step_ns <= 0.0
+                    || fine.step_ns > fine.range_ns)
+            {
+                return Err(format!(
+                    "{} needs a finite positive step no greater than its range",
+                    fine.name
+                )
+                .into());
+            }
+        }
         for wire in &self.wires {
             if !attached(&wire.target)
                 || !inputs.iter().any(|input| Rc::ptr_eq(input, &wire.source))
                 || !finite_nonnegative(wire.link_ns)
-                || wire
-                    .measured_ns
-                    .is_some_and(|time| !finite_nonnegative(time))
             {
                 return Err(
                     format!("invalid or unwired digital link {}", wire.description()).into(),
@@ -761,11 +864,11 @@ impl Rack {
             })
             .filter(|controller| !controller.outputs.is_empty() || !controller.inputs.is_empty())
             .collect();
-        let longest = self
-            .lines
-            .iter()
-            .filter(|line| line.output().is_some())
-            .reduce(|a, b| if b.delay() > a.delay() { b } else { a })
+        let (longest_delay, longest_line) = ["drive", "probe"]
+            .into_iter()
+            .flat_map(|kind| self.lines.iter().filter(move |line| line.kind() == kind))
+            .map(|line| (readouts.propagation(line), line))
+            .reduce(|a, b| if b.0 > a.0 { b } else { a })
             .ok_or("the rack needs a drive or probe line")?;
         let reference = &wiring[0].sequencer.reference;
         let common_reference = wiring
@@ -773,9 +876,9 @@ impl Rack {
             .all(|own| Rc::ptr_eq(reference, &own.sequencer.reference));
         let mut report = vec![format!(
             "line delays: each controller adds to a line the longest line's {} ({} line of element {}) minus its own, so that every line reaches its element at once",
-            ns(longest.delay()),
-            longest.kind(),
-            longest.element()
+            ns(longest_delay),
+            longest_line.kind(),
+            longest_line.element()
         )];
         let mut graph = vec!["shared (one object, used by several):".to_owned()];
         for controller in &wiring {
@@ -820,7 +923,7 @@ impl Rack {
                 index,
                 &wiring,
                 &readouts,
-                longest.delay(),
+                longest_delay,
                 &mut report,
             )?);
         }
@@ -844,12 +947,10 @@ impl Rack {
         if let Some(frequency) = reference_clock_ghz {
             control_system["reference_clock_ghz"] = json!(frequency);
         }
-        let round_trips_ns = readouts
-            .probes
-            .keys()
-            .map(|&element| (element, readouts.trip(element)))
-            .collect();
+        let round_trips_ns = readouts.round_trips();
         Ok(System {
+            rack: self.clone(),
+            measured,
             control_system: ControlSystem(control_system),
             round_trips_ns,
             graph: graph.join("\n"),
@@ -950,6 +1051,7 @@ impl Rack {
                 .join(", ")
         ));
         let step_ns = timing.step as f64 / ghz(seq.clock_mhz);
+        let fine_delay = fine_delay_grid(own, &mut controller, report)?;
         let mut drives = Vec::new();
         let mut probes = Vec::new();
         for output in &own.outputs {
@@ -959,40 +1061,42 @@ impl Rack {
                 .filter(|line| line.output().is_some_and(|port| Rc::ptr_eq(port, output)))
                 .collect();
             let kind = group[0].kind();
-            let own_delay = group[0].delay();
-            if group
-                .iter()
-                .any(|line| line.kind() != kind || (line.delay() - own_delay).abs() > 1e-9)
-            {
+            let own_delay = readouts.propagation(group[0]);
+            if group.iter().any(|line| {
+                line.kind() != kind
+                    || (readouts.propagation(line) - own_delay).abs() > slack(own_delay)
+            }) {
                 return Err(format!("{} needs one role and propagation delay", output.name).into());
             }
-            let delay = longest - own_delay;
-            let steps = (delay / step_ns).round();
-            if (delay - steps * step_ns).abs() > 1e-9 {
-                return Err(format!(
-                    "{} needs a fine delay to place {} on its {} grid",
-                    output.name,
-                    ns(delay),
-                    ns(step_ns)
-                )
-                .into());
-            }
-            let elements: Vec<_> = group.iter().map(|line| line.element()).collect();
-            let suffix = if delay > 0.0 {
-                format!(" = {steps} timesteps of {}", ns(step_ns))
+            let difference = longest - own_delay;
+            let delay = if difference < slack(longest) {
+                0.0
             } else {
-                String::new()
+                difference
             };
+            let mut elements: Vec<_> = group.iter().map(|line| line.element()).collect();
             let elements_text = elements
                 .iter()
                 .map(i64::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
             let plural = if elements.len() > 1 { "s" } else { "" };
+            let what = format!("{kind} line of element{plural} {elements_text}");
+            let suffix = split_delay(&what, output, delay, step_ns, fine_delay)?;
+            let original = group[0].delay();
+            let stages = if own_delay != original {
+                format!("measured (its stages derive {})", ns(original))
+            } else {
+                stages_text(group[0].stages(), " + ")
+            };
             report.push(format!(
-                "  {kind} line of element{plural} {elements_text}: {} <- {}; delay {} = {} - {}{suffix}",
-                ns(own_delay), stages_text(group[0].stages(), " + "), ns(delay), ns(longest), ns(own_delay)
+                "  {what}: {} <- {stages}; delay {} = {} - {}{suffix}",
+                ns(own_delay),
+                ns(delay),
+                ns(longest),
+                ns(own_delay)
             ));
+            elements.sort_unstable();
             let mut line = if elements.len() == 1 {
                 if delay > 0.0 {
                     json!({"qudit": elements[0], "delay_ns": delay})
@@ -1004,13 +1108,13 @@ impl Rack {
             };
             if kind == "probe" {
                 let mut round_trips = BTreeMap::new();
-                for &element in &elements {
-                    let back = readouts.returns[&element].delay();
-                    let trip = readouts.trip(element);
+                for entry in group {
+                    let element = entry.element();
+                    let (trip, explanation) = readouts.trip(element);
                     round_trips.insert(element, trip);
                     report.push(format!(
-                        "    round trip of element {element}: {} = probe {} derived + return {} derived; return delay {}",
-                        ns(trip), ns(own_delay), ns(back), ns(trip)
+                        "    round trip of element {element}: {explanation}; return delay {}",
+                        ns(trip)
                     ));
                 }
                 if !line.is_object() {
