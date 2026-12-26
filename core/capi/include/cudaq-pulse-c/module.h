@@ -48,6 +48,17 @@ typedef struct {
   int64_t switch_penalty;
 } cqp_schedule_options;
 
+typedef struct {
+  size_t size;
+  /* Bytecode of a fixed schedule of drives and waits on this qudit. */
+  const char *bytecode;
+  size_t bytecode_size;
+  int64_t qudit;
+  /* Absolute placement and end of the available window, in program cycles. */
+  int64_t start_cycles;
+  int64_t end_cycles;
+} cqp_idle_fill;
+
 /* Caller owns each acquired handle. Calls on one handle are serialized.
  * Release and free require all prior uses of that handle to have finished. */
 CQP_API cqp_status cqp_context_acquire(cqp_context *out);
@@ -87,6 +98,12 @@ CQP_API cqp_status cqp_module_swap_placed(cqp_module placed,
 
 CQP_API cqp_status cqp_module_check_program_limits(cqp_module module,
                                                    int64_t readout_latency);
+/* Clone a fixed, flat schedule and place the recorded fills at their absolute
+ * times. The returned handle belongs to the caller. */
+CQP_API cqp_status cqp_module_insert_idle_fills(cqp_module module,
+                                                const cqp_idle_fill *fills,
+                                                size_t fill_count,
+                                                cqp_module *out);
 CQP_API cqp_status cqp_module_serialize(cqp_module module, cqp_buffer *out);
 CQP_API cqp_status cqp_module_bind(cqp_module module, const double *values,
                                    size_t count, cqp_module *out);

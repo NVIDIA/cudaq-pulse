@@ -16,6 +16,7 @@ use crate::{
 mod cat;
 mod classical;
 mod code_state;
+mod crosstalk;
 mod ensemble;
 mod iq;
 mod qubit_gate;
@@ -26,6 +27,8 @@ pub use classical::{
     CallHandler, CallHandlerWithHistory, ClassicalHandler, ClassicalHandlerWithHistory,
 };
 pub use code_state::CodeState;
+pub use crosstalk::ReadoutCrosstalk;
+pub(crate) use crosstalk::readout_crosstalk_attributes;
 pub(crate) use ensemble::Sampler;
 
 pub use ensemble::{

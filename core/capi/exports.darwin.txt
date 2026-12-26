@@ -31,6 +31,7 @@ _cqp_module_events
 _cqp_module_expectation_stops
 _cqp_module_free
 _cqp_module_held_calls
+_cqp_module_insert_idle_fills
 _cqp_module_line_places
 _cqp_module_link_names
 _cqp_module_load_function
