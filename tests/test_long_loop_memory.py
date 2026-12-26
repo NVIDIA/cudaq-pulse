@@ -31,6 +31,7 @@ from typing import Any
 import pytest
 
 from tests import _child
+from tests.export_v2.plugin import child_hook
 
 # A program of a few rounds compiles and exports in well under a second and
 # a hundred MB; a round-by-round walk of 1e8 rounds takes minutes and tens of
@@ -192,7 +193,11 @@ def _source(name: str, rounds: int, synced: bool) -> str:
 def _in_a_child(name: str, rounds: int, synced: bool) -> dict[str, Any]:
     """What lowering and exporting program *name* of *rounds* rounds gives,
     in a child process that is stopped past CPU_S seconds or RSS_MB MB."""
-    code = _child.limits(CPU_S, RSS_MB) + _CHILD.format(source=_source(name, rounds, synced))
+    code = (
+        _child.limits(CPU_S, RSS_MB)
+        + child_hook()
+        + _CHILD.format(source=_source(name, rounds, synced))
+    )
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
     out = subprocess.run(

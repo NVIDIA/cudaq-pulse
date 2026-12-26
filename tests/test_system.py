@@ -2043,7 +2043,7 @@ def test_phase_changes_held_back_otherwise_from_round_to_round_keep_the_loop_one
 
 
 def test_the_unknown_tone_version_2_refuses_is_the_one_the_native_walk_reports():
-    from cudaq_pulse.controller import _export_structured, _refuse_unknown_tones
+    from cudaq_pulse.controller import _refuse_unknown_tones, _write_structured
 
     # v's phase is changed in an arm of a measured if: unknown until it runs.
     def k(a, b, f: float):
@@ -2058,9 +2058,8 @@ def test_the_unknown_tone_version_2_refuses_is_the_one_the_native_walk_reports()
         drive(da, square(10, 0.05), tone=v)
 
     lowered = _kept_program(k)
-    from cudaq_pulse.classical.wire import _export as emulation
 
-    program, unknown = _export_structured(lowered, None, emulation, lowered._role)
+    program, unknown = _write_structured(lowered)
     (first, _) = _plays(program["events"], [])
     assert first["tones"][0]["phase_rad"] is None
     # For the frequency, then the phase: the capability and the first drive
@@ -2314,10 +2313,9 @@ def _accepted_iff_known(kernel, values=(1e5,)):
     full = _kept_program(kernel, values=values)
     # The drive or readout the export refuses is the first the native walk
     # leaves unknown, as lower() reads it.
-    from cudaq_pulse.classical.wire import _export as emulation
-    from cudaq_pulse.controller import _export_structured
+    from cudaq_pulse.controller import _write_structured
 
-    _, unknown = _export_structured(full, None, emulation, full._role)
+    _, unknown = _write_structured(full)
     assert full._concrete().unknown_tone(False) == (unknown or [])
     try:
         lacking = _kept_program(kernel, supports=_NO_TONE_CHANGES, values=values)
@@ -2548,10 +2546,9 @@ def _export_refusal(lowered):
     """What export_to_controller(version=2) of *lowered* says to a
     controller without runtime_frequency and runtime_phase: None where it
     knows every tone."""
-    from cudaq_pulse.classical.wire import _export as emulation
-    from cudaq_pulse.controller import _export_structured, _unknown_tone_texts
+    from cudaq_pulse.controller import _unknown_tone_texts, _write_structured
 
-    _, unknown = _export_structured(lowered, None, emulation, lowered._role)
+    _, unknown = _write_structured(lowered)
     return None if unknown is None else _unknown_tone_texts(unknown, (), False)
 
 
