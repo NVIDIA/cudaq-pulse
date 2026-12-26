@@ -44,7 +44,7 @@ EXPECTED = {
 def every_envelope(
     qudit, duration, sigma, drag_beta, tanh_sigma, flat_top_duration, flat_top_width
 ):
-    """Play each built-in envelope once, in the order of EXPECTED."""
+    """Drive each built-in envelope once, in the order of EXPECTED."""
     d = get_drive_line(qudit)
     drive(d, gaussian(duration, 0.3, sigma))
     drive(d, square(duration, 0.2 + 0.1j))
