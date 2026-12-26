@@ -34,16 +34,19 @@ from .make_system_goldens import (
 TARGETS = Path(__file__).with_name("targets")
 
 
+def _compare_derived_rows(actual, expected):
+    assert len(actual) == len(expected)
+    for value, saved in zip(actual, expected, strict=True):
+        assert canonical_bytes({k: v for k, v in value.items() if k != "frequency_hz"}) == (
+            canonical_bytes({k: v for k, v in saved.items() if k != "frequency_hz"})
+        )
+        assert value["frequency_hz"] == pytest.approx(saved["frequency_hz"], rel=1e-12, abs=0)
+
+
 def _compare_derived(actual, expected):
     assert actual.keys() == expected.keys()
     for kind, rows in actual.items():
-        reference = expected[kind]
-        assert len(rows) == len(reference)
-        for value, saved in zip(rows, reference, strict=True):
-            assert {k: v for k, v in value.items() if k != "frequency_hz"} == {
-                k: v for k, v in saved.items() if k != "frequency_hz"
-            }
-            assert value["frequency_hz"] == pytest.approx(saved["frequency_hz"], rel=1e-12, abs=0)
+        _compare_derived_rows(rows, expected[kind])
 
 
 @pytest.mark.parametrize("filename,name", SHIPPED.items())
@@ -81,11 +84,31 @@ def test_registered_calibration_references_match_python(name):
 
 
 def test_registered_custom_measurements_match_python():
-    assert canonical_bytes(registered_measurement_data()) == REGISTERED_MEASUREMENT.read_bytes()
+    raw = REGISTERED_MEASUREMENT.read_bytes()
+    saved = json.loads(raw)
+    assert canonical_bytes(saved) == raw
+    current = registered_measurement_data()
+    # LAPACK's derived transitions can differ in their last few digits.
+    for actual, expected in zip(current, saved, strict=True):
+        _compare_derived_rows(
+            actual["target"]["derived_numeric"].pop("line_tones"),
+            expected["target"]["derived_numeric"].pop("line_tones"),
+        )
+    assert canonical_bytes(current) == canonical_bytes(saved)
 
 
 def test_measurement_circuit_values_match_python():
-    assert canonical_bytes(measurement_circuit_data()) == MEASUREMENT_CIRCUIT.read_bytes()
+    raw = MEASUREMENT_CIRCUIT.read_bytes()
+    saved = json.loads(raw)
+    assert canonical_bytes(saved) == raw
+    current = measurement_circuit_data()
+    assert current.keys() == saved.keys()
+    # Charging energy is read directly from the calibration, with no eigensolve.
+    assert current.pop("d4_charging_energy_hz") == saved.pop("d4_charging_energy_hz")
+    for name, expected in saved.items():
+        # Idle ZZ subtracts dressed energies on a GHz scale to get a kHz value.
+        absolute_tolerance = 1e-4 if name == "x2_d4_idle_zz_hz" else 0
+        assert current[name] == pytest.approx(expected, rel=1e-12, abs=absolute_tolerance), name
 
 
 def test_inline_and_file_measurements_preserve_the_original_description(tmp_path):
