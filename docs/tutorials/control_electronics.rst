@@ -8,9 +8,6 @@ From a Kernel to Your Control Electronics
 .. meta::
    :description: Take a pulse kernel to your control electronics: FPGA sequencer instructions per channel, a waveform table, a measurement register and a branch on it.
 
-.. rust-page:: python-only
-   :reason: This tutorial uses Python electronics and emulation.
-
 You have a rack of control electronics: FPGA sequencers, converters, a
 clock, cables to a chip. This tutorial takes one pulse kernel all the way
 to what those sequencers execute: an instruction list per channel, a
@@ -31,12 +28,14 @@ What you'll learn:
 - how measurement feedback and a wait of run-time length reach a sequencer;
 - where a run on hardware, or a test without it, plugs in.
 
-The backend on this page is :example:`controller_backend/sequencer_backend.py`,
-shown a piece at a time. It is no vendor's instruction set; it has the
+The backend is shown one piece at a time. The Python implementation is
+:example:`controller_backend/sequencer_backend.py` and the Rust implementation is
+:download:`sequencer.rs <../../examples/rust/src/backend_examples/sequencer.rs>`. It is no vendor's instruction set; it has the
 parts most sequencers share.
 
-All the code on this page is also one Python script,
-:download:`control_electronics.py <scripts/control_electronics.py>`.
+The complete tutorial is available as a
+:download:`Python script <scripts/control_electronics.py>` and a
+:download:`Rust example <../rust/tutorials/control_electronics.rs>`.
 
 Describe your control system
 ----------------------------
@@ -88,6 +87,10 @@ This box has a 1 GHz clock, starts an instruction every 4 ns, and needs
        feedback_latency_cycles=200,
    )
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_control_system
+   :example-source: src/backend_examples/sequencer.rs
+
 A ``pulse.ControlSystem`` holds the controllers and the links between them
 and to classical services. One controller that lists no lines plays every
 line. The control system belongs to the quantum system, here one qubit at
@@ -112,6 +115,9 @@ line. The control system belongs to the quantum system, here one qubit at
    )
    print(len(control_system.controllers), "controller")
    print("clock:", system.clock_ghz, "GHz")
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: system
 
 .. code-block:: text
    :class: output
@@ -163,6 +169,9 @@ calibration, and the 0.5 used below stands in for one:
        if outcome:
            drive(drive_line, flip)
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: reset
+
 ``lower`` compiles the call for the quantum system of its qudit, control
 system included, and schedules it. Nothing runs:
 
@@ -179,6 +188,9 @@ system included, and schedules it. Nothing runs:
    print(f"{'kind':8} {'line':>4} {'start':>6} {'end':>6}")
    for event in scheduled.schedule:
        print(f"{event.kind:8} {event.line:>4} {event.start:>6} {event.end:>6}")
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: schedule
 
 .. code-block:: text
    :class: output
@@ -210,8 +222,9 @@ What to notice:
 What the compiler refuses
 -------------------------
 
-A program the controller cannot run fails when it compiles, with the line,
-the limit and the fix. A 42 ns pulse is off the 4 ns timestep:
+A 42 ns pulse is off the 4 ns timestep. Python reports both offending
+pulses during compilation. The Rust sequencer reports the first offending
+step during instruction emission:
 
 .. code-block:: python
 
@@ -227,6 +240,9 @@ the limit and the fix. A 42 ns pulse is off the 4 ns timestep:
        print(type(error).__name__)
        print(error)
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: off_grid
+
 .. code-block:: text
    :class: output
 
@@ -235,9 +251,14 @@ the limit and the fix. A 42 ns pulse is off the 4 ns timestep:
      line d0 moves in timesteps of 4 cycles; 42 cycles isn't a whole number of timesteps (the drive at cycle 0; pulse.round_duration(line, 42) gives 44, or 40 rounding down)
      line d0 moves in timesteps of 4 cycles; 42 cycles isn't a whole number of timesteps (the drive at cycle 444; pulse.round_duration(line, 42) gives 44, or 40 rounding down)
 
-``cudaq_pulse.controller.check`` checks a scheduled program against
-another controller without raising, which answers "would this program run
-on the slower box?":
+.. rust-output::
+
+   step 0 is off the timestep
+
+Python’s ``cudaq_pulse.controller.check`` checks a scheduled program against
+another controller without raising. In Rust, ``Scheduled::check_limits``
+checks the feedback latency, and the example checks minimum pulse length
+on the flat schedule.
 
 .. code-block:: python
 
@@ -252,11 +273,20 @@ on the slower box?":
    for violation in controller.check(scheduled, slower):
        print("-", violation)
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: slower
+
 .. code-block:: text
    :class: output
 
    - line 0 (drive of qudit 0): the drive at 0 lasts 40 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
    - line 0 (drive of qudit 0): the drive at 440 lasts 40 cycles; the controller plays none shorter than 64 (Controller.min_pulse_cycles)
+   - line 0: the drive at 440 depends on the readout ending at 240; the controller needs 400 cycles of feedback latency (start at 640 or later; schedule with rcp and readout_latency_cycles >= feedback_latency_cycles)
+
+.. rust-output::
+
+   - line 0: the drive at 0 lasts 40 cycles; minimum 64
+   - line 0: the drive at 440 lasts 40 cycles; minimum 64
    - line 0: the drive at 440 depends on the readout ending at 240; the controller needs 400 cycles of feedback latency (start at 640 or later; schedule with rcp and readout_latency_cycles >= feedback_latency_cycles)
 
 .. themed-figure:: figures/controller_refusals.svg
@@ -286,6 +316,10 @@ It needs these names:
    :start-after: # [start imports]
    :end-before: # [end imports]
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_imports
+   :example-source: src/backend_examples/sequencer.rs
+
 The records are one ``Step`` per timed operation and a ``Program`` of
 them:
 
@@ -293,6 +327,10 @@ them:
    :language: python
    :start-after: # [start records]
    :end-before: # [end records]
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_records
+   :example-source: src/backend_examples/sequencer.rs
 
 ``read_program`` fills them from ``scheduled.export_to_controller()``, the
 program as plain data. It is the single place that touches that data, so it
@@ -303,6 +341,10 @@ rest of the backend depends only on the records:
    :language: python
    :start-after: # [start reader]
    :end-before: # [end reader]
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_reader
+   :example-source: src/backend_examples/sequencer.rs
 
 Read the reset:
 
@@ -321,6 +363,9 @@ Read the reset:
            step.condition,
        )
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: read_reset
+
 .. code-block:: text
    :class: output
 
@@ -328,6 +373,13 @@ Read the reset:
    drive 0 0 40 gaussian None
    readout 1 40 200 square None
    drive 0 440 40 gaussian (2, True)
+
+.. rust-output::
+
+   {0: "drive0", 1: "readout0"}
+   drive 0 0 40 gaussian None
+   readout 1 40 200 square None
+   drive 0 440 40 gaussian Some((2, true))
 
 What to notice:
 
@@ -355,6 +407,10 @@ per channel:
    :start-after: # [start listing]
    :end-before: # [end listing]
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_listing
+   :example-source: src/backend_examples/sequencer.rs
+
 ``lower`` walks the steps in time order. On each channel it fills gaps
 with ``wait``, sets the oscillator when the frequency changes, and stores
 each waveform shape once:
@@ -364,12 +420,19 @@ each waveform shape once:
    :start-after: # [start lower]
    :end-before: # [end lower]
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_lower
+   :example-source: src/backend_examples/sequencer.rs
+
 Lower the reset on the box's 4-cycle timestep:
 
 .. code-block:: python
 
    listing = lower(program, timestep=box.cycles_per_timestep)
    print(listing.text())
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: lower_reset
 
 .. code-block:: text
    :class: output
@@ -441,13 +504,20 @@ is compiled once. The scheduled program's ``.generic`` is the one to keep:
    generic = rabi.lower(system.qudits[0], 0.1).generic
    print(generic.parameters)
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: parameters
+
 .. code-block:: text
    :class: output
 
    ('amplitude',)
 
-A controller program has no open values, so the compiled program is refused
-until its value is bound:
+.. rust-output::
+
+   amplitude
+
+A controller program needs a concrete amplitude. Rust takes that value at
+``CompiledKernel::lower``. Python takes it at ``generic.bind``:
 
 .. code-block:: python
 
@@ -457,13 +527,20 @@ until its value is bound:
    except pulse.InvalidValueError as error:
        print(error)
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: unbound
+
 .. code-block:: text
    :class: output
 
    the module has float parameters (amplitude); give their values first, as in program.bind([0.5]), or lower the kernel with them
 
-``generic.bind`` sets the value, and each bound point exports the same program
-as a fresh compile at that value:
+.. rust-output::
+
+   kernel needs 1 arguments, received 0
+
+Bind each amplitude and export the resulting program. Each point matches a
+fresh compile at the same value:
 
 .. code-block:: python
 
@@ -484,6 +561,9 @@ as a fresh compile at that value:
            print(first.strip())
            print(second.strip())
    assert len({re.sub(r"gain=\S+", "gain=_", text) for text in sweep}) == 1
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sweep
 
 .. code-block:: text
    :class: output
@@ -549,6 +629,9 @@ the controller picks how long to wait from the readout's outcome:
        )
        drive(drive_line, gaussian(flip_duration, 0.5, flip_sigma))
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: wait_kernel
+
 The link the function is reached over belongs to the control system. This
 one takes 4 ns to send a request, and a pulse can use an answer 8 ns after
 it arrives:
@@ -579,6 +662,9 @@ it arrives:
            "later",
        )
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: wait_segments
+
 .. code-block:: text
    :class: output
 
@@ -596,6 +682,9 @@ it is a new *segment*, which starts at cycle 592 in that schedule and up to
        timestep=box.cycles_per_timestep,
    )
    print(wait_listing.text())
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: wait_listing
 
 .. code-block:: text
    :class: output
@@ -661,6 +750,10 @@ length:
    :start-after: # [start readback]
    :end-before: # [end readback]
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_readback
+   :example-source: src/backend_examples/sequencer.rs
+
 The reset's listing, read back, has the times of the schedule:
 
 .. code-block:: python
@@ -672,6 +765,9 @@ The reset's listing, read back, has the times of the schedule:
            event["start_cycles"],
            event["duration_cycles"],
        )
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: readback
 
 .. code-block:: text
    :class: output
@@ -698,6 +794,10 @@ answers its acquisitions from a list of outcomes you give it:
    :start-after: # [start hardware]
    :end-before: # [end hardware]
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_dry_run
+   :example-source: src/backend_examples/sequencer.rs
+
 The backend ties the pieces together. Its ``control_system`` returns the
 box described at the top of this page:
 
@@ -706,8 +806,13 @@ box described at the top of this page:
    :start-after: # [start backend]
    :end-before: # [end backend]
 
-Register it in the running process. Then make one whose dry run answers
-1 and then 0, emit the reset with it and run two shots:
+.. rust-code:: tutorials/control_electronics.rs
+   :region: sequencer_backend
+   :example-source: src/backend_examples/sequencer.rs
+
+Python registers the backend in the running process. Rust uses an explicit
+backend instance. Set the dry run to answer 1 and then 0, emit the reset,
+and run two shots:
 
 .. code-block:: python
 
@@ -717,10 +822,17 @@ Register it in the running process. Then make one whose dry run answers
    artifact = backend.emit(scheduled.export_to_controller())
    print(backend.run(artifact, shots_count=2))
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: run
+
 .. code-block:: text
    :class: output
 
    [{'m2': 1}, {'m2': 0}]
+
+.. rust-output::
+
+   [{"m2": 1}, {"m2": 0}]
 
 What changes on a real rack, and what does not:
 
@@ -731,8 +843,8 @@ What changes on a real rack, and what does not:
 - the kernel, the compile, the check and ``read_program`` stay as they
   are.
 
-Before any hardware, ``backends.validate`` runs a corpus of test programs
-through the backend, one for each kind of event. Each must be emitted or
+Before any hardware, the Python validator and the Rust example validate a
+corpus of test programs through the backend, one for each kind of event. Each must be emitted or
 refused cleanly. Because this backend gives back the events of what it
 emitted (``events``, which calls ``read_back``), validation also compares
 their timing and order on each line with the schedule:
@@ -741,6 +853,9 @@ their timing and order on each line with the schedule:
 
    report = backends.validate("sequencer")
    print(report)
+
+.. rust-code:: tutorials/control_electronics.rs
+   :region: validate
 
 .. code-block:: text
    :class: output abridged
@@ -812,10 +927,18 @@ pulse was emitted at cycle 308 where the schedule has it at 312:
            print(line)
    backends.unregister("sequencer")
 
+.. rust-code:: tutorials/control_electronics.rs
+   :region: broken
+
 .. code-block:: text
    :class: output abridged
 
    ok: False
+   FAIL branch: line 0: event 1 is a play at 308 cycles; the controller program has a play at 312
+
+.. rust-output::
+
+   ok: false
    FAIL branch: line 0: event 1 is a play at 308 cycles; the controller program has a play at 312
 
 What your electronics must provide

@@ -3,6 +3,7 @@
 
 //! Lower independent channels to a small sequencer instruction set.
 
+// [docs:sequencer_imports]
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::{self, Write},
@@ -18,7 +19,9 @@ use cudaq_pulse::{
 use serde_json::{Value, json};
 
 use super::{general, incompatible, needed};
+// [/docs:sequencer_imports]
 
+// [docs:sequencer_records]
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct Guard {
     readout: i64,
@@ -61,6 +64,7 @@ struct Step<'a> {
     guard: Option<Guard>,
     kind: StepKind<'a>,
 }
+// [/docs:sequencer_records]
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Lane {
@@ -187,6 +191,7 @@ fn register_wait(
     })
 }
 
+// [docs:sequencer_reader]
 fn read_steps(program: &FlatProgram) -> Result<Vec<Step<'_>>, BackendError> {
     let mut steps = Vec::new();
     for event in &program.events {
@@ -245,6 +250,7 @@ fn read_steps(program: &FlatProgram) -> Result<Vec<Step<'_>>, BackendError> {
     steps.sort_by_key(|step| (step.start, step.index));
     Ok(steps)
 }
+// [/docs:sequencer_reader]
 
 enum Operation {
     Play {
@@ -365,14 +371,29 @@ struct Channel {
     code: Vec<Instruction>,
 }
 
+// [docs:sequencer_listing]
 /// Waveform memory and the instructions for each physical channel and link.
 pub struct Listing {
     timestep: i64,
     pub waveforms: Vec<WaveformSamples>,
     channels: Vec<Channel>,
 }
+// [/docs:sequencer_listing]
 
 impl Listing {
+    /// Deliberately move instructions earlier for the tutorial's validation example.
+    pub fn shorten_idles(&mut self) {
+        for instruction in self
+            .channels
+            .iter_mut()
+            .flat_map(|channel| &mut channel.code)
+        {
+            if let Instruction::Idle(ticks) = instruction {
+                *ticks -= 1;
+            }
+        }
+    }
+
     pub fn text(&self) -> String {
         let mut output = format!("timestep: {} cycles", self.timestep);
         for (index, samples) in self.waveforms.iter().enumerate() {
@@ -407,6 +428,7 @@ impl Listing {
         output
     }
 
+    // [docs:sequencer_readback]
     /// Read back timing directly from the emitted instructions.
     pub fn read_back(&self) -> Vec<TimedInstruction> {
         let mut events = Vec::new();
@@ -441,6 +463,7 @@ impl Listing {
         events.sort_by_key(|event| event.start_cycles);
         events
     }
+    // [/docs:sequencer_readback]
 }
 
 #[derive(Default)]
@@ -586,6 +609,7 @@ fn place(
     Ok(())
 }
 
+// [docs:sequencer_lower]
 fn lower(program: &FlatProgram, timestep: i64) -> Result<Listing, BackendError> {
     let mut channels = channel_rows(program)?;
     let steps = read_steps(program)?;
@@ -626,6 +650,7 @@ fn lower(program: &FlatProgram, timestep: i64) -> Result<Listing, BackendError> 
         channels,
     })
 }
+// [/docs:sequencer_lower]
 
 /// The dry-run hardware adapter cycles through fixed measurement outcomes.
 pub struct SequencerBackend {
@@ -649,6 +674,7 @@ impl SequencerBackend {
     }
 }
 
+// [docs:sequencer_backend]
 impl Backend for SequencerBackend {
     type Artifact = Listing;
     type Output = Vec<BTreeMap<String, i64>>;
@@ -657,6 +683,7 @@ impl Backend for SequencerBackend {
         "sequencer"
     }
 
+    // [docs:sequencer_control_system]
     fn control_system(&self) -> Value {
         json!({
             "controllers": [{
@@ -671,12 +698,14 @@ impl Backend for SequencerBackend {
             }],
         })
     }
+    // [/docs:sequencer_control_system]
 
     fn emit(&self, program: &FlatProgram) -> Result<Listing, BackendError> {
         FlatProgram::check_format(&program.format)?;
         lower(program, self.timestep)
     }
 
+    // [docs:sequencer_dry_run]
     fn run(&self, listing: &Listing, shots_count: usize) -> Result<Self::Output, BackendError> {
         let mut registers = Vec::new();
         for instruction in listing.channels.iter().flat_map(|channel| &channel.code) {
@@ -695,8 +724,10 @@ impl Backend for SequencerBackend {
             })
             .collect())
     }
+    // [/docs:sequencer_dry_run]
 
     fn events(&self, listing: &Listing) -> Option<Vec<Vec<TimedInstruction>>> {
         Some(vec![listing.read_back()])
     }
 }
+// [/docs:sequencer_backend]

@@ -96,6 +96,10 @@ name = "tutorials--compose_control_hardware"
 path = "tutorials/compose_control_hardware.rs"
 
 [[example]]
+name = "tutorials--control_electronics"
+path = "tutorials/control_electronics.rs"
+
+[[example]]
 name = "tutorials--control_systems"
 path = "tutorials/control_systems.rs"
 
