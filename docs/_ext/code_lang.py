@@ -59,6 +59,7 @@ class RustCode(SphinxDirective):
         "region": directives.unchanged_required,
         "reason": directives.unchanged_required,
         "example-source": directives.unchanged_required,
+        "standalone": directives.flag,
         "waiver": directives.unchanged_required,
     }
 
@@ -70,6 +71,7 @@ class RustCode(SphinxDirective):
             if (
                 "region" in self.options
                 or "example-source" in self.options
+                or "standalone" in self.options
                 or (name == "pending" and ("reason" in self.options or "waiver" in self.options))
             ):
                 raise self.error(f"{name} does not accept those options")
@@ -102,6 +104,8 @@ class RustCode(SphinxDirective):
                 {"status": "done", "file": relative.as_posix(), "region": region}
             )
             marker += _literal(code, "rust")
+            if "standalone" in self.options:
+                return [_variant("rust", marker[0])]
         return [marker]
 
 

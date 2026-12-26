@@ -104,7 +104,7 @@ def rust_region(root: Path, path: str, region: str, directory: str = "docs/rust"
     return [line for line in body if not line.rstrip().endswith("// docs:hide")]
 
 
-def page_pairs(root: Path, page: Path) -> list[dict]:
+def page_pairs(root: Path, page: Path, *, include_standalone: bool = False) -> list[dict]:
     lines = page.read_text(encoding="utf-8").expandtabs(8).splitlines()
     blocks = literals(lines)
     if any(b.name == "rust-page" and b.argument != "python-only" for b in blocks):
@@ -125,6 +125,31 @@ def page_pairs(root: Path, page: Path) -> list[dict]:
         return None
 
     for i, block in enumerate(blocks):
+        if block.name == "rust-code" and "standalone" in block.options:
+            consumed.add(i)
+            if block.argument in {"pending", "waived"}:
+                raise ValueError(
+                    f"{page.relative_to(root)}:{block.line + 1}: invalid standalone snippet"
+                )
+            region = block.options.get("region", "")
+            if source := block.options.get("example-source"):
+                rust_region(root, source, region, "examples/rust")
+            else:
+                rust_region(root, block.argument, region)
+            if include_standalone:
+                pair = {
+                    "status": "done",
+                    "file": block.argument,
+                    "region": region,
+                    "gpu": False,
+                    "standalone": True,
+                }
+                output = next_sibling(i)
+                if output and output[1].shared_output:
+                    pair["output"] = output[1].body
+                    pair["abridged"] = "abridged" in output[1].classes
+                pairs.append(pair)
+            continue
         if not block.python:
             continue
         prefix = f"{page.relative_to(root)}:{block.line + 1}"
@@ -134,7 +159,7 @@ def page_pairs(root: Path, page: Path) -> list[dict]:
             "status": "missing",
         }
         sibling = next_sibling(i)
-        if sibling and sibling[1].name == "rust-code":
+        if sibling and sibling[1].name == "rust-code" and "standalone" not in sibling[1].options:
             j, rust = sibling
             consumed.add(j)
             if rust.argument in {"pending", "waived"}:
@@ -283,14 +308,14 @@ def main(argv: list[str] | None = None) -> int:
         for page in sorted(docs.rglob("*.rst")):
             top = page.relative_to(docs).parts[0]
             if top not in {"api", "rust"} and not top.startswith("_"):
-                pairs.extend(page_pairs(root, page))
+                pairs.extend(page_pairs(root, page, include_standalone=True))
         generated = expected_files(root, pairs)
         found = set((docs / "rust/expected").glob("*.json"))
         manifest = docs / "rust/Cargo.toml"
         if manifest.is_file():
             generated[manifest] = example_manifest(manifest)
             found.add(manifest)
-        shown = pairs
+        shown = [pair for pair in pairs if not pair.get("standalone")]
         if args.manifest:
             content = json.loads(args.manifest.read_text(encoding="utf-8"))
             if content.get("version") != 1:

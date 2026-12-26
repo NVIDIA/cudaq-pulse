@@ -91,6 +91,27 @@ def test_rust_only_output_and_generated_cargo_example(tmp_path: Path):
     assert "tutorials--numbers.json" in changed.stderr
 
 
+def test_standalone_rust_output_is_checked_without_counting_as_a_pair(tmp_path: Path):
+    page = fixture(tmp_path)
+    page.write_text(
+        ".. lang-only:: rust\n\n"
+        "   .. rust-code:: tutorials/numbers.rs\n"
+        "      :region: value\n"
+        "      :standalone:\n\n"
+        "   .. code-block:: text\n"
+        "      :class: output\n\n"
+        "      12\n",
+        encoding="utf-8",
+    )
+    generated = run(tmp_path)
+    assert generated.returncode == 0, generated.stderr
+    checked = run(tmp_path, "--check", "--report")
+    assert checked.returncode == 0, checked.stderr
+    assert "| tutorial |" not in checked.stdout
+    expected = tmp_path / "docs/rust/expected/tutorials--numbers.json"
+    assert json.loads(expected.read_text(encoding="utf-8"))["regions"]["value"]["output"] == "12"
+
+
 def test_missing_is_required_at_1_0_and_pending_is_accepted(tmp_path: Path):
     page = fixture(tmp_path, "1.0.0")
     assert run(tmp_path).returncode == 0

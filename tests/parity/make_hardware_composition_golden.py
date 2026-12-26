@@ -13,9 +13,9 @@ from cudaq_pulse._target import export
 
 ROOT = Path(__file__).resolve().parents[2]
 COPYRIGHT = (
-    "SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. "
+    "# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. "
     "All rights reserved.\n"
-    "SPDX-License-Identifier: Apache-2.0\n\n"
+    "# SPDX-License-Identifier: Apache-2.0\n\n"
 )
 
 

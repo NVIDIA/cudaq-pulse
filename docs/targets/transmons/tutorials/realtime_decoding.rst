@@ -715,22 +715,22 @@ With a CUDA-Q QEC decoder
    It submits the reset and enqueue without waiting for replies, then takes
    the correction bits with the same deadline and fallback.
 
-   .. literalinclude:: ../../../../examples/rust/src/repetition_decoding.rs
-      :language: rust
-      :start-after: // [docs:server_requests]
-      :end-before: // [/docs:server_requests]
+   .. rust-code:: tutorials/realtime_decoding.rs
+      :region: server_requests
+      :example-source: src/repetition_decoding.rs
+      :standalone:
 
    The example exercises those messages through the in-process wire channel.
    It supplies the syndrome for a flip of data qubit 1, then verifies the
    three correction bits returned by the handler. The CPU simulation above
    extracts the syndrome from the pulses.
 
-   .. literalinclude:: ../../../rust/tutorials/realtime_decoding.rs
-      :language: rust
-      :start-after: // [docs:server_emulation]
-      :end-before: // [/docs:server_emulation]
+   .. rust-code:: tutorials/realtime_decoding.rs
+      :region: server_emulation
+      :standalone:
 
    .. code-block:: text
+      :class: output
 
       syndrome: [1, 1]
       answer:   U8([0, 1, 0])
