@@ -1980,7 +1980,7 @@ def _pumped_kept_loops(synced: bool, loops: int, inner: int = 0):
     body = ["drive(d0, square(16, 0.1))"]
     body += ["drive(d1, square(48, 0.02))"] if inner else []
     body += ["sync(d0, d1, c)"] if synced else []
-    body += ["shift_phase(d0.tone, 0.1)", "drive(c, square(40 if inner else 48, 0.1), tone=c.tone)"]
+    body += ["shift_phase(d0.tone, 0.1)", "drive(c, square(40, 0.1), tone=c.tone)"]
     if inner:
         body = [f"for _ in range({inner}):"] + ["    " + line for line in body]
     lines = [
