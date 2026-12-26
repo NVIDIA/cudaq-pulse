@@ -361,18 +361,64 @@ impl RepetitionDecoder {
     }
 }
 
+impl qec::Decoder for RepetitionDecoder {
+    fn reset(&mut self, id: u64) -> Result<(), Error> {
+        if id != 0 {
+            return Err(Error::InvalidWireInput("expected repetition decoder 0"));
+        }
+        self.0.set(None);
+        Ok(())
+    }
+
+    fn enqueue(&mut self, id: u64, syndrome: &[u8], tag: u64, mapping: u64) -> Result<(), Error> {
+        let [s0, s1] = syndrome else {
+            return Err(Error::InvalidWireInput("expected two syndrome bits"));
+        };
+        if id != 0 || tag != 0 || mapping != 0 || *s0 > 1 || *s1 > 1 {
+            return Err(Error::InvalidWireInput(
+                "unexpected repetition decoder request",
+            ));
+        }
+        self.0.set(Some([*s0, *s1]));
+        Ok(())
+    }
+
+    fn corrections(&mut self, id: u64, width: usize, reset: bool) -> Result<Vec<u8>, Error> {
+        if id != 0 || width != 3 {
+            return Err(Error::InvalidWireInput(
+                "expected three bits from repetition decoder 0",
+            ));
+        }
+        let syndrome = self.0.get().ok_or(Error::ClassicalNotReady)?;
+        if reset {
+            self.0.set(None);
+        }
+        Ok(lookup(syndrome).to_vec())
+    }
+
+    fn logical_measurements(
+        &mut self,
+        _id: u64,
+        _first: u64,
+        _width: usize,
+        _reset: bool,
+    ) -> Result<Vec<u8>, Error> {
+        Err(Error::InvalidWireInput(
+            "the repetition example only returns correction bits",
+        ))
+    }
+}
+
 pub fn corrections_from_branch(
-    _arguments: &[Value],
+    arguments: &[Value],
     history: &[CallRecord],
 ) -> Result<Vec<Value>, Error> {
-    let enqueue = history
-        .iter()
-        .rev()
-        .find(|call| call.function == "enqueue_syndromes__0_2")
-        .ok_or(Error::ClassicalNotReady)?;
-    Ok(vec![Value::U8(
-        lookup(syndrome(&enqueue.arguments)?).to_vec(),
-    )])
+    qec::answer_from_history(
+        &mut RepetitionDecoder::default(),
+        "get_corrections__0_3",
+        arguments,
+        history,
+    )
 }
 
 pub fn simulate_chain(

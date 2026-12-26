@@ -8,6 +8,10 @@ use crate::{
     Expr, KernelBuilder, Measurement,
 };
 
+mod decoder;
+
+pub use decoder::{Decoder, answer_from_history};
+
 /// A controller link and the decoder ID on its server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DecoderEndpoint {
@@ -99,8 +103,8 @@ pub(crate) fn is_decoder_dispatch_key(key: u32) -> bool {
     .any(|message| message.key() == key)
 }
 
-fn version(function: &ClassicalFunction) -> Option<(Message, i64, i64)> {
-    let (name, version) = function.name.split_once("__")?;
+fn message_version(function: &str) -> Option<(Message, u64, usize)> {
+    let (name, version) = function.split_once("__")?;
     let message = match name {
         "enqueue_syndromes" => Message::Enqueue,
         "enqueue_syndromes_mapped" => Message::EnqueueMapped,
@@ -109,26 +113,27 @@ fn version(function: &ClassicalFunction) -> Option<(Message, i64, i64)> {
         "reset_decoder" => Message::Reset,
         _ => return None,
     };
-    if function.fixed_dispatch_key != Some(message.key()) {
-        return None;
-    }
     let (id, width) = if matches!(message, Message::Reset) {
-        (version.parse::<i64>().ok()?, 0)
+        (version.parse::<u64>().ok()?, 0)
     } else {
         let (id, width) = version.split_once('_')?;
-        let width = width.parse::<i64>().ok()?;
-        if width <= 0 {
+        let width = width.parse::<usize>().ok()?;
+        if width == 0 || width > i64::MAX as usize {
             return None;
         }
-        (id.parse::<i64>().ok()?, width)
+        (id.parse::<u64>().ok()?, width)
     };
-    let count = usize::try_from(width).ok()?;
-    let (args, results) = message.schema(count);
-    (id >= 0
-        && function.name == message.version(id, count)
+    let wire_id = i64::try_from(id).ok()?;
+    (function == message.version(wire_id, width)).then_some((message, id, width))
+}
+
+fn version(function: &ClassicalFunction) -> Option<(Message, i64, i64)> {
+    let (message, id, width) = message_version(&function.name)?;
+    let (args, results) = message.schema(width);
+    (function.fixed_dispatch_key == Some(message.key())
         && function.args == args
         && function.results == results)
-        .then_some((message, id, width))
+        .then_some((message, id as i64, width as i64))
 }
 
 pub(crate) fn is_decoder_function(function: &ClassicalFunction) -> bool {
