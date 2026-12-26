@@ -409,7 +409,12 @@ def _export_growth(name: str, rounds: int) -> int:
     scale = 1024 if sys.platform == "darwin" else 1
     before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // scale
     lowered.export_to_controller(version=2)
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // scale - before
+    growth = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // scale - before
+    from tests.export_v2.plugin import install_child
+
+    if install_child():
+        lowered.export_to_controller(version=2)
+    return growth
 
 
 @pytest.mark.parametrize("name", sorted(_MANY))

@@ -115,6 +115,63 @@ def test_wrong_waveform_arguments_name_the_parameters(body, message):
     assert caught.value.code == "wrong_argument"
 
 
+def test_an_unknown_keyword_names_the_argument_in_an_operation_or_kernel():
+    @pulse.kernel
+    def misspelled_drive(q):
+        drive(get_drive_line(q), wavefrom=square(40, 0.1))
+
+    @pulse.kernel
+    def wait_by_line(q):
+        wait(line=get_drive_line(q), duration=40)
+
+    @pulse.kernel
+    def misspelled_phase(q):
+        shift_phase(get_drive_line(q).tone, angle=0.5)
+
+    @pulse.kernel
+    def inner(q, amp: float):
+        drive(get_drive_line(q), square(40, amp))
+
+    @pulse.kernel
+    def outer(q):
+        inner(q, ampl=0.1)
+
+    for kernel, name, wrong, suggestion in [
+        (misspelled_drive, "drive", "wavefrom", "waveform"),
+        (wait_by_line, "wait", "line", None),
+        (misspelled_phase, "shift_phase", "angle", "phase"),
+        (outer, "inner", "ampl", "amp"),
+    ]:
+        with pytest.raises(CompilationError) as caught:
+            kernel.lower(Q[0])
+        error = caught.value
+        assert f"{name}() got an unexpected keyword argument {wrong!r}" in str(error)
+        assert error.code == "wrong_argument"
+        assert error.did_you_mean == suggestion
+        if suggestion is None:
+            assert "its parameters are target, duration, bounds" in str(error)
+        else:
+            assert error.fix == f"did you mean {suggestion!r}?"
+            assert error.location.value == wrong
+
+
+def test_accepted_keywords_keep_the_missing_argument_error():
+    @pulse.kernel
+    def missing_waveform(q):
+        drive(line=get_drive_line(q))
+
+    def helper(q, amp, **options):
+        drive(get_drive_line(q), square(options["duration"], amp))
+
+    @pulse.kernel
+    def missing_amplitude(q):
+        helper(q, duration=40)
+
+    for kernel, missing in [(missing_waveform, "waveform"), (missing_amplitude, "amp")]:
+        with pytest.raises(CompilationError, match=f"missing a required argument: {missing!r}"):
+            kernel.lower(Q[0])
+
+
 @pytest.mark.parametrize(
     ("name", "form", "missing"),
     [

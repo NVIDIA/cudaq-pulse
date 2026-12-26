@@ -94,6 +94,13 @@ jobs:
           uv run --no-sync python -m pytest -m "not gpu" "${files[@]}" \
             --hypothesis-seed="$SEED" --hypothesis-show-statistics
 
+      - name: Seeded controller /2 differential
+        env:
+          PYTHONPATH: build/dev/python
+        run: >-
+          uv run --no-sync python -m pytest -p tests.export_v2.plugin --export-v2-mode=compare
+          --run-nightly tests/export_v2/test_generated.py -q
+
       - name: Slow physics checks
         if: always()
         env:
