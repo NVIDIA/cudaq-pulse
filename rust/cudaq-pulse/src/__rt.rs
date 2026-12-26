@@ -4,7 +4,8 @@
 use std::ops::Range;
 
 use crate::{
-    BlockPolicy, BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, Measurement,
+    BlockPolicy, BuildError, BuildResult, Chosen, ClassicalBit, Cond, KernelBuilder, LoopMode,
+    Measurement,
 };
 
 const DEFAULT_UNROLL_THRESHOLD: usize = 8;
@@ -33,6 +34,28 @@ pub fn repeat<'a>(
         body(builder)?;
     }
     Ok(())
+}
+
+/// Apply an explicit loop mode to a fixed-shape pulse body.
+#[track_caller]
+pub fn repeat_with_mode<'a>(
+    range: Range<impl TryInto<i64>>,
+    mode: LoopMode,
+    mut body: impl FnMut(&mut KernelBuilder<'a>) -> BuildResult<()>,
+    builder: &mut KernelBuilder<'a>,
+) -> BuildResult<()> {
+    let out_of_range = |_| BuildError::LimitExceeded("a pulse loop bound must fit in i64");
+    let start = range.start.try_into().map_err(out_of_range)?;
+    let end = range.end.try_into().map_err(out_of_range)?;
+    if start < end && end.checked_sub(start).is_none() {
+        return Err(BuildError::LimitExceeded(
+            "a pulse loop may have at most i64::MAX trips",
+        ));
+    }
+    match mode {
+        LoopMode::Recorded => builder.repeat(start, end, 1, body),
+        LoopMode::Expanded => (start..end).try_for_each(|_| body(builder)),
+    }
 }
 
 /// Record a fixed-shape range whose body can exit on a measurement.

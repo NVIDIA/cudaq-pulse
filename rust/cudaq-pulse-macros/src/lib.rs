@@ -164,6 +164,39 @@ impl Lower<'_> {
         };
     }
 
+    fn repeat_block(&mut self, expression: &mut Expr) {
+        let Expr::Call(call) = expression else {
+            unreachable!("an explicit pulse repeat is a call");
+        };
+        let mut arguments = call.args.iter_mut();
+        let (Some(range), Some(mode), Some(Expr::Block(body)), None) = (
+            arguments.next(),
+            arguments.next(),
+            arguments.next(),
+            arguments.next(),
+        ) else {
+            self.refuse(
+                expression,
+                "a pulse repeat needs a range, a LoopMode, and a block body",
+            );
+            return;
+        };
+        self.visit_expr_mut(range);
+        self.visit_expr_mut(mode);
+        joined::join_local_bindings(&mut body.block.stmts);
+        self.visit_arm(&mut body.block);
+
+        let span = call.func.span();
+        let builder = self.builder;
+        let attrs = &call.attrs;
+        *expression = parse_quote_spanned! {span=> #(#attrs)*
+            ::cudaq_pulse::__rt::repeat_with_mode(#range, #mode, |#builder| {
+                let () = #body;
+                ::core::result::Result::Ok(())
+            }, #builder)
+        };
+    }
+
     fn counted_loop(&mut self, loop_: &mut ExprForLoop) -> Option<Stmt> {
         let calls = counted::builder_calls(loop_, self.builder, self.implicit)?;
         let builder = self.builder;
@@ -379,6 +412,13 @@ impl VisitMut for Lower<'_> {
                         if path.qself.is_none() && path.path.is_ident("block")) =>
             {
                 self.timing_block(expression);
+            }
+            Expr::Call(call)
+                if self.implicit
+                    && matches!(call.func.as_ref(), Expr::Path(path)
+                        if path.qself.is_none() && path.path.is_ident("repeat")) =>
+            {
+                self.repeat_block(expression);
             }
 
             Expr::If(branch)

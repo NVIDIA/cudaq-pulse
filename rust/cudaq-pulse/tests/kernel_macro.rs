@@ -1136,6 +1136,63 @@ fn refocus_unrolled(k: &mut KernelBuilder<'_>, rounds: usize) -> BuildResult<()>
 }
 
 #[test]
+fn explicit_loop_modes_match_recorded_and_expanded_measured_bodies() -> BuildResult<()> {
+    #[pulse::kernel]
+    fn reset_rounds(
+        rounds: std::ops::Range<i64>,
+        mode: pulse::LoopMode,
+        recordings: &mut usize,
+    ) -> BuildResult<()> {
+        let qudit = qudit(0)?;
+        let mut control = drive_line(&qudit)?;
+        let mut acquisition = readout_line(&qudit)?;
+        repeat(rounds, mode, {
+            *recordings += 1;
+            if readout(&mut acquisition, square(40, 0.05)?)? {
+                drive(&mut control, square(20, 0.5)?)?;
+            }
+        })
+    }
+
+    let target = pulse::Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    for (rounds, mode, expected_recordings) in [
+        (3..5, pulse::LoopMode::Recorded, 1),
+        (3..5, pulse::LoopMode::Expanded, 2),
+        (3..3, pulse::LoopMode::Recorded, 0),
+        (3..3, pulse::LoopMode::Expanded, 0),
+    ] {
+        let mut recordings = 0;
+        let observed = reset_rounds(&target, rounds.clone(), mode, &mut recordings)?;
+        assert_eq!(recordings, expected_recordings);
+        let expected = words(|builder| {
+            let qudit = builder.qudit(0)?;
+            let mut control = builder.drive_line(&qudit)?;
+            let mut acquisition = builder.readout_line(&qudit)?;
+            let mut body = |builder: &mut KernelBuilder<'_>| {
+                let envelope = builder.square(40, 0.05)?;
+                let measured = builder.readout(&mut acquisition, envelope)?;
+                builder.if_(measured, |builder, excited| {
+                    if excited {
+                        let flip = builder.square(20, 0.5)?;
+                        builder.drive(&mut control, flip)?;
+                    }
+                    Ok(())
+                })
+            };
+            match mode {
+                pulse::LoopMode::Recorded => builder.repeat(rounds.start, rounds.end, 1, body),
+                pulse::LoopMode::Expanded => rounds.clone().try_for_each(|_| body(builder)),
+            }
+        })?;
+        assert_eq!(observed.packed_words(), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn counted_loops_follow_the_python_trace_threshold() -> BuildResult<()> {
     for rounds in [0, 4] {
         assert_eq!(

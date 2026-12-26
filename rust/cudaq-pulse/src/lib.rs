@@ -36,6 +36,10 @@ pub mod __rt;
 /// group of operations its own scheduling policy. The body uses the same
 /// bare operations as the surrounding kernel and ends with a unit value.
 ///
+/// Use `repeat(range, mode, { ... })?` to select a recorded or expanded
+/// loop with [`LoopMode`]. The block has a fixed shape and does not receive
+/// the range index. A Rust `for` loop can use the index in host code.
+///
 /// A function whose first argument is a mutable [KernelBuilder] keeps
 /// the explicit builder form. Use `#[kernel(implicit)]` when the first
 /// argument of a bare-operation kernel is a mutable host reference.
@@ -145,6 +149,15 @@ macro_rules! lines {
         $crate::lines!(@append flattened; $($items)*);
         flattened
     }};
+}
+
+/// How a bare `repeat` emits a fixed-shape kernel body.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LoopMode {
+    /// Record one body and a trip count.
+    Recorded,
+    /// Record the body separately for each trip.
+    Expanded,
 }
 
 pub mod backends;

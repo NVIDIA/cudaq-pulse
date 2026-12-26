@@ -285,10 +285,10 @@ written out exceed three limits.
 
 .. lang-only:: rust
 
-   Record a counted loop with ``KernelBuilder::repeat`` or record each
-   round in the builder. Count stored instructions from the bodies in the
-   structured export. The native pulse limit check counts pulse executions,
-   so this example uses it for the 20 written-out rounds.
+   Use ``repeat`` with ``LoopMode::Recorded`` to keep one loop body or
+   ``LoopMode::Expanded`` to write each round. Count stored instructions
+   from the bodies in the structured export. The pulse limit check counts
+   the 20 expanded rounds as separate pulse executions.
 
 .. code-block:: python
 
