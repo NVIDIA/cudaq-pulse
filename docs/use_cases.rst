@@ -52,7 +52,7 @@ follow a drifting device. Today "a device" is the simulated model: the
 tutorials calibrate the model of the built-in system, and on hardware the
 same kernels run through a backend.
 
-Read first: :doc:`targets/transmons/tutorials/coherence`.
+Read first: :doc:`tutorials/coherence`.
 
 - Tutorials: :doc:`targets/transmons/tutorials/adaptive_calibration` (track a drifting T1
   during the run); "Follow a recalibration" in

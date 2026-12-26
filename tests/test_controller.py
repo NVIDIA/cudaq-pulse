@@ -74,7 +74,9 @@ def test_export_lists_every_timed_operation_with_its_waveform_and_tone():
         ("drive", 2, 132, 152),
     ]
     assert [e["index"] for e in program["events"]] == list(range(7))
-    first, second, _, readout, _, then, _ = program["events"]
+    first, second, before, readout, after, then, _ = program["events"]
+    assert before["lines"] == [0, 1] and after["lines"] == [1, 2]
+    assert before["qudit"] is None and before["duration_cycles"] == 0
     assert first["waveform"] == {
         "shape": "gaussian",
         "params": {"duration": 16.0, "amplitude": 0.5, "sigma": 4.0},
@@ -102,12 +104,6 @@ def test_export_marks_the_branch_and_the_measurement_it_depends_on():
     assert otherwise["conditions"] == [
         {"branch": 0, "arm": False, "readouts": [3], "answers": [], "test": "is_set"}
     ]
-
-
-def test_export_names_the_lines_a_sync_joins():
-    events = _program()["events"]
-    assert events[2]["lines"] == [0, 1] and events[4]["lines"] == [1, 2]
-    assert events[2]["qudit"] is None and events[2]["duration_cycles"] == 0
 
 
 @pulse.kernel
@@ -958,6 +954,29 @@ def test_a_sample_rate_sets_the_samples_a_waveform_takes():
 def test_a_sample_rate_is_a_positive_number(rate):
     with pytest.raises(pulse.InvalidValueError, match="sample_rate_ghz must be a positive number"):
         Controller(sample_rate_ghz=rate)
+
+
+def test_a_controller_checks_detectors_and_supports_at_construction():
+    for bad in (5, [0, 1], {"D1": 0}, {0: 1.5}, {True: 0}, {0: False}):
+        with pytest.raises(pulse.InvalidTypeError, match=r"Controller\.detectors"):
+            Controller(detectors=bad)
+    for bad in ({-1: 0}, {0: -1}):
+        with pytest.raises(pulse.InvalidValueError, match=r"Controller\.detectors.*-1"):
+            Controller(detectors=bad)
+    for bad in (5, np.array(5), "readout"):
+        with pytest.raises(pulse.InvalidTypeError, match=r"Controller\.supports"):
+            Controller(supports=bad)
+
+    controller = Controller(detectors={0: 0, 1: 0}, supports=["readout", "wait"])
+    assert controller.detectors == {0: 0, 1: 0}
+    assert controller.supports == ("readout", "wait")
+
+
+def test_whole_number_detector_keys_and_values_are_read_as_ints():
+    # As for count limits, a whole-number float is accepted as an int.
+    detectors = Controller(detectors={0.0: 1.0}).detectors
+    assert detectors == {0: 1}
+    assert all(type(k) is int and type(v) is int for k, v in detectors.items())
 
 
 _COUNT_LIMITS = ["waveform_memory_samples", "max_frequencies_per_line", "max_pulses"]

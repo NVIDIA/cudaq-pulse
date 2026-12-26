@@ -63,6 +63,12 @@ __all__: list[str] = []
 _MAP_BATCH_BYTES = 1 << 21
 _COPIES = 14
 
+# The most bytes the stacks of a batch's paths of outcomes hold at once
+# while it runs through its measurements (``_through_measurements``): a
+# program whose paths do not join past it, such as one whose reads the walk
+# cannot name or whose arms change a tone, runs its states one at a time.
+_MAP_PATHS_BYTES = 4 * _MAP_BATCH_BYTES
+
 # Batches are formed for registers of at most this many levels in all. A
 # map's time against its states one at a time, on one runner: 0.28 (4
 # levels), 0.08 (8), 0.23 (9), 0.63 to 0.78 (16); past 16 the gain is a few
@@ -506,14 +512,22 @@ def kernel_map(
 
     The map is built from ``simulate`` of the program from L**2 states, L
     the levels of its qudits multiplied together. On the CPU backend they
-    run together, stacked, in one ``simulate``; a program that measures,
-    calls functions or takes expectations, a model simulated by
-    trajectories, and the GPU backend run one ``simulate`` per state. A
-    measurement inside the program is kept unread: the map is that of the
-    run averaged over its outcomes. Each qudit's output is seen from the
-    tone of the drive line that reaches it as it is at the end of the
-    program; a program whose tone does not end one way is refused with
-    ``UnsupportedError`` before any simulation."""
+    run together, stacked, in one ``simulate``; a program that calls
+    functions or takes expectations, a model simulated by trajectories, and
+    the GPU backend run one ``simulate`` per state. A measurement inside
+    the program is kept unread: the map is that of the run averaged over its
+    outcomes. A measurement whose outcome nothing reads costs one more
+    stretch of the run, not a branch. A measurement whose outcome a later
+    branch or feedback reads is followed on each outcome until nothing reads
+    it again, and the arms then join; so a loop of measured rounds, each
+    resetting its qudit, costs a fixed number of stretches per round instead
+    of doubling with each round. Where the arms cannot be shown to
+    join (they are at different times, a later stretch lowers to different
+    operators for them, or the outcome is read again), each path of outcomes
+    is followed, and the cost doubles with each such round. Each qudit's
+    output is seen from the tone of the drive line that reaches it as it is
+    at the end of the program; a program whose tone does not end one way is
+    refused with ``UnsupportedError`` before any simulation."""
     from .simulate import (
         _FIXED_STEPS,
         _Batch,
@@ -592,9 +606,12 @@ def kernel_map(
 
         # Where the program allows, one run of the stepper for each batch of
         # states, the batch and what a step forms from it at most
-        # _MAP_BATCH_BYTES. A program that calls functions, measures or takes
+        # _MAP_BATCH_BYTES. A program that calls functions or takes
         # expectations, or on the GPU, is not tried, and runs its states one
         # at a time; so does a register of more than _MAP_BATCH_UP_TO levels.
+        # A program that measures is batched; one whose paths of outcomes
+        # the batch cannot join is refused once their stacks pass
+        # _MAP_PATHS_BYTES, and runs one at a time.
         size = max(1, _MAP_BATCH_BYTES // (_COPIES * 16 * dim * dim))
         together = dim <= _MAP_BATCH_UP_TO and not _batch_refused(lowered, backend)
         k = 0

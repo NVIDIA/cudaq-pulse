@@ -140,8 +140,12 @@ What the readers cost, and what they refuse:
   more than 4 levels in all adapts it to the state's error: the readers may
   differ from what states simulated one at a time give by about 1e-10.
 - A measurement inside the program is kept unread: they read the run
-  averaged over its outcomes. Each state's simulation follows every path
-  of outcomes, so the cost doubles with each measured round of a loop.
+  averaged over its outcomes. A measurement whose outcome nothing reads
+  acts as a channel (the sum of its projections) in one stretch, and one
+  whose outcome a branch or feedback reads is followed on each outcome
+  until nothing reads it again and the arms join; so a loop of measured
+  reset rounds avoids doubling with each round. Where the arms cannot be
+  shown to join, each path of outcomes is followed as before.
 - Each qudit's output is seen from the tone of the drive line that reaches
   it, as that tone is at the end of the program: the phase the next pulse
   on the tone sees, where ``density_matrix`` is in each qudit's own
@@ -156,7 +160,7 @@ What the readers cost, and what they refuse:
   call shares with every other call, and the call's values), so results
   kept in numbers keep no module each.
 
-:doc:`../targets/transmons/tutorials/coherence` reads the error of a gate
+:doc:`../tutorials/coherence` reads the error of a gate
 on a qubit whose frequency moved; :doc:`../api/simulation` is the reference
 of the readers.
 
@@ -354,7 +358,7 @@ for, as a ``Drift`` does: an idle on a qudit 100 kHz away shows no phase in
 To measure a phase as the tone sees it, turn it onto a population with a
 pulse and read that, or read the result's ``gate_error``, ``leakage``
 and ``pauli_error``, which see one run from the program's tones
-(:doc:`../targets/transmons/tutorials/coherence` shows both).
+(:doc:`../tutorials/coherence` shows both).
 
 ``result.postselect(keep)`` is the result over the branches the test
 ``keep`` accepts, a function of a ``Branch``: its state is their state,

@@ -3475,6 +3475,59 @@ def test_a_missing_qudit_key_is_not_reported_again_for_its_lines():
 
 
 @pytest.mark.level1
+@pytest.mark.parametrize(
+    ("qudit", "path"),
+    [
+        ({}, "qudits[0].index"),
+        ({"indexx": 0}, "qudits[0].indexx"),
+        (None, "qudits[0]"),
+    ],
+)
+def test_a_qudit_without_an_index_is_not_reported_again_where_it_is_named(qudit, path):
+    data = _coupled_key_example()
+    data["control_system"] = ControlSystem(controllers=[Controller(drive_lines=[0, 1])]).as_dict()
+    pulse.QuantumSystem.from_dict(data)
+    del data["qudits"][0]["index"]
+    data["qudits"][0] = qudit if qudit is None else data["qudits"][0] | qudit
+
+    with pytest.raises(QuantumSystemDefinitionError) as found:
+        pulse.QuantumSystem.from_dict(data)
+
+    assert [p.path for p in found.value.problems] == [path]
+
+
+class _SelfIndex(int):
+    """An int subclass whose ``__index__`` gives itself, not a plain int."""
+
+    def __index__(self) -> _SelfIndex:
+        return self
+
+
+@pytest.mark.level1
+def test_every_qudit_index_answers_an_int_subclass_at_once():
+    from cudaq_pulse._system import _EVERY_INDEX
+
+    # range(2**63) compared a subclass with each index in turn: 2**62 steps.
+    assert _SelfIndex(2**62) not in _EVERY_INDEX
+    assert _SelfIndex(0) not in _EVERY_INDEX
+    assert [i in _EVERY_INDEX for i in (0, 7, 2**62, 2**63)] == [True] * 4
+    assert [v in _EVERY_INDEX for v in (-1, True, 0.0, "0", None)] == [False] * 5
+
+
+@pytest.mark.level1
+def test_a_layout_carrier_of_an_int_subclass_does_not_stall_a_qudit_without_an_index():
+    data = _coupled_key_example()
+    data["control_system"] = ControlSystem(controllers=[Controller(drive_lines=[0, 1])]).as_dict()
+    del data["qudits"][0]["index"]
+    data["layout"] = [_SelfIndex(2**62), 1]
+
+    with pytest.raises(QuantumSystemDefinitionError) as found:
+        pulse.QuantumSystem.from_dict(data)
+
+    assert [p.path for p in found.value.problems] == ["qudits[0].index"]
+
+
+@pytest.mark.level1
 def test_a_coupling_of_a_qudit_the_file_never_declares_is_still_reported():
     data = _coupled_key_example()
     del data["qudits"][0]["t1_us"]
