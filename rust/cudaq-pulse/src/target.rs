@@ -16,6 +16,7 @@ use crate::ErrorKind;
 use crate::gates::{Gate, GateCalibration};
 use crate::module::ControlAttributes;
 use crate::simulation::SystemReadoutCrosstalk;
+use crate::system::SiteGeometry;
 
 const FORMAT: &str = "cudaq-pulse.target/1";
 
@@ -511,6 +512,10 @@ impl Target {
         let mut result = String::new();
         write_json(&self.data.document, &mut result);
         result
+    }
+
+    pub(crate) fn site_geometry(&self) -> Result<SiteGeometry, TargetError> {
+        SiteGeometry::deserialize(&self.data.document).map_err(TargetError::Json)
     }
 
     /// The program clock in GHz.

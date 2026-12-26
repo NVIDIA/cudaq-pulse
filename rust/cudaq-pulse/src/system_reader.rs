@@ -4,7 +4,8 @@
 use super::{
     CALIBRATION_FORMAT, Calibration, CompileData, Coupling, DispersiveReadout, Drive, Frequency,
     ModelKind, PhysicalQudit, Problem, ProblemKind, QuantumSystem, ReadoutChi, ReadoutCrosstalk,
-    ResidualZZ, SYSTEM_FORMAT, SystemError, SystemModel, derive_spectrum, frequency_value,
+    ResidualZZ, SYSTEM_FORMAT, SiteGeometry, SystemError, SystemModel, derive_spectrum,
+    frequency_value,
 };
 use cudaq_pulse_sys as sys;
 use serde_json::{Map, Value, json};
@@ -40,8 +41,6 @@ const TOP: &[&str] = &[
 const REFUSED: &[&str] = &[
     "calibration",
     "measurement_run",
-    "sites",
-    "zones",
     "tunings",
     "controls",
     "interactions",
@@ -217,6 +216,150 @@ impl Reader {
             self.invalid(path, "must be a finite number");
         }
         number
+    }
+
+    fn site_geometry(
+        &mut self,
+        system: &Map<String, Value>,
+        positions: &BTreeMap<i64, usize>,
+        qudits: &mut BTreeMap<i64, PhysicalQudit>,
+    ) -> SiteGeometry {
+        let mut geometry = SiteGeometry::default();
+        let rows = system["qudits"].as_array().map_or(&[][..], Vec::as_slice);
+        let mut starting_sites: Vec<_> = positions
+            .iter()
+            .filter_map(|(&id, &row)| {
+                let site = rows[row].get("site").filter(|site| !site.is_null())?;
+                Some((id, row, site))
+            })
+            .collect();
+        // Keep the first occupant in the file's order, even with sparse carrier IDs.
+        starting_sites.sort_unstable_by_key(|&(_, row, _)| row);
+        let zones = system.get("zones").filter(|zones| !zones.is_null());
+        let Some(sites) = system.get("sites").filter(|sites| !sites.is_null()) else {
+            if zones.is_some() {
+                self.invalid("zones", "are sets of sites, and the system has none");
+            }
+            for (_, row, site) in starting_sites {
+                self.invalid(
+                    &format!("qudits[{row}].site"),
+                    &format!("is {site}, and the system has no sites"),
+                );
+            }
+            return geometry;
+        };
+        let Some(sites) = sites.as_array() else {
+            self.invalid("sites", "must be a list of positions");
+            return geometry;
+        };
+        if sites.is_empty() {
+            self.invalid("sites", "is empty");
+            return geometry;
+        }
+
+        geometry.sites = self.site_positions(sites);
+        if let Some(zones) = zones {
+            geometry.zones = self.site_zones(zones, sites.len());
+        }
+
+        let mut occupied = BTreeMap::new();
+        for (id, row, given) in starting_sites {
+            let path = format!("qudits[{row}].site");
+            let Some(site) = given.as_i64() else {
+                self.invalid(&path, "is not a site index, an int");
+                continue;
+            };
+            if !site_in_range(site, sites.len()) {
+                self.invalid(&path, &format!("site {site} is not a site of the system"));
+            } else if let Some(other) = occupied.get(&site) {
+                self.invalid(
+                    &path,
+                    &format!("site {site} is where qudit {other} starts; a site holds one qudit"),
+                );
+            } else {
+                occupied.insert(site, id);
+                qudits.get_mut(&id).expect("carrier in file").site = Some(site);
+            }
+        }
+        geometry
+    }
+
+    fn site_positions(&mut self, sites: &[Value]) -> Vec<Vec<f64>> {
+        let mut positions = Vec::new();
+        let mut seen = BTreeMap::new();
+        let mut dimensions = None;
+        for (index, value) in sites.iter().enumerate() {
+            let path = format!("sites[{index}]");
+            let point = value
+                .as_array()
+                .filter(|point| matches!(point.len(), 2 | 3))
+                .and_then(|point| point.iter().map(finite).collect::<Option<Vec<_>>>());
+            let Some(point) = point else {
+                self.invalid(&path, "is not a position: 2 or 3 finite numbers, in um");
+                continue;
+            };
+            let dimension = *dimensions.get_or_insert(point.len());
+            if point.len() != dimension {
+                self.invalid(
+                    &path,
+                    &format!(
+                        "has {} coordinates and the first site has {dimension}",
+                        point.len()
+                    ),
+                );
+                continue;
+            }
+            let key: Vec<_> = point
+                .iter()
+                .map(|&coordinate| {
+                    if coordinate == 0.0 {
+                        0
+                    } else {
+                        coordinate.to_bits()
+                    }
+                })
+                .collect();
+            if let Some(other) = seen.get(&key) {
+                self.invalid(&path, &format!("is at {point:?}, where site {other} is"));
+                continue;
+            }
+            seen.insert(key, index);
+            positions.push(point);
+        }
+        positions
+    }
+
+    fn site_zones(&mut self, zones: &Value, count: usize) -> BTreeMap<String, BTreeSet<i64>> {
+        let mut result = BTreeMap::new();
+        let Some(zones) = zones.as_object() else {
+            self.invalid("zones", "must map each zone's name to its sites");
+            return result;
+        };
+        for (name, members) in zones {
+            if name.is_empty() {
+                self.invalid("zones", "a zone name must be a nonempty string");
+                continue;
+            }
+            let path = format!("zones.{name}");
+            let Some(members) = members.as_array() else {
+                self.invalid(&path, "must be the zone's sites");
+                continue;
+            };
+            let mut sites = BTreeSet::new();
+            for member in members {
+                match member.as_i64() {
+                    Some(site) if site_in_range(site, count) => {
+                        sites.insert(site);
+                    }
+                    Some(site) => {
+                        self.invalid(&path, &format!("site {site} is not a site of the system"))
+                    }
+                    None => self.invalid(&path, "is not a site index, a whole number"),
+                }
+            }
+            result.insert(name.clone(), sites);
+        }
+        result
     }
 
     fn readout_crosstalk(
@@ -631,9 +774,6 @@ impl Reader {
             &format!("{path}.calibrations"),
             false,
         );
-        if fields.contains_key("site") {
-            self.unsupported(&format!("{path}.site"), "qudit sites");
-        }
         let index = fields.get("index").and_then(Value::as_i64);
         if !known || !supplied {
             if let Some(index) = index {
@@ -730,6 +870,7 @@ impl Reader {
             t2_echo_us: fields.get("t2_echo_us").cloned().unwrap_or(Value::Null),
             thermal_population: population,
             metadata,
+            site: None,
         })
     }
 
@@ -881,6 +1022,10 @@ fn matching_chars(a: &[char], b: &[char]) -> usize {
 
 fn finite(value: &Value) -> Option<f64> {
     value.as_f64().filter(|v| v.is_finite())
+}
+
+fn site_in_range(site: i64, count: usize) -> bool {
+    usize::try_from(site).is_ok_and(|site| site < count)
 }
 
 fn pair(value: &Value) -> Option<[i64; 2]> {
@@ -1423,12 +1568,12 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
                     .get("written_by")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                return Ok(QuantumSystem::from_registered_target(
+                return QuantumSystem::from_registered_target(
                     name,
                     writer,
                     target,
                     frame_frequencies,
-                ));
+                );
             }
         }
         reader.unsupported(
@@ -1565,6 +1710,7 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         }
     }
     let layout = reader.layout(fields.get("layout"), &qudits);
+    let geometry = reader.site_geometry(fields, &positions, &mut qudits);
     let readout_crosstalk = reader.readout_crosstalk(fields.get("readout_crosstalk"), &qudits);
     let dress = match fields.get("frames") {
         None => true,
@@ -1603,6 +1749,7 @@ pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
         model,
         qudits,
         layout,
+        geometry,
         couplings,
         residual_zz,
         readout_crosstalk,

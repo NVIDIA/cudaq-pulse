@@ -20,7 +20,11 @@ pub use crosstalk::{ReadoutChi, ReadoutCrosstalk};
 use dressing::{BareQudit, Exchange, Spectrum};
 pub use dressing::{Frequency, ModelKind};
 use serde_json::{Map, Value, json};
-use std::{collections::BTreeMap, fmt, fs, io, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, fs, io,
+    path::Path,
+};
 
 const SYSTEM_FORMAT: &str = "cudaq-pulse.system/1";
 const CALIBRATION_FORMAT: &str = "cudaq-pulse.system/2";
@@ -149,6 +153,8 @@ pub struct PhysicalQudit {
     pub drive: Option<Drive>,
     pub readout: Option<DispersiveReadout>,
     pub calibrations: Vec<Calibration>,
+    /// The index of the site where this carrier starts, when stated.
+    pub site: Option<i64>,
     /// The decay and dephasing specifications preserve their scalar or
     /// per-transition form.
     pub t1_us: Value,
@@ -187,6 +193,9 @@ impl PhysicalQudit {
         });
         if !self.metadata.is_empty() {
             fields["metadata"] = json!(self.metadata);
+        }
+        if let Some(site) = self.site {
+            fields["site"] = json!(site);
         }
         if !self.calibrations.is_empty() {
             fields["calibrations"] = Value::Array(
@@ -290,6 +299,7 @@ pub struct QuantumSystem {
     model: SystemModel,
     qudits: BTreeMap<i64, PhysicalQudit>,
     layout: Vec<i64>,
+    geometry: SiteGeometry,
     couplings: Vec<Coupling>,
     residual_zz: Vec<ResidualZZ>,
     readout_crosstalk: Vec<ReadoutCrosstalk>,
@@ -300,6 +310,12 @@ pub struct QuantumSystem {
     link_order: Vec<String>,
     definitions: BTreeMap<String, String>,
     compile_data: CompileData,
+}
+
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub(crate) struct SiteGeometry {
+    sites: Vec<Vec<f64>>,
+    zones: BTreeMap<String, BTreeSet<i64>>,
 }
 
 impl QuantumSystem {
@@ -320,9 +336,10 @@ impl QuantumSystem {
         written_by: Option<String>,
         mut target: crate::Target,
         frame_frequencies: &'static [f64],
-    ) -> Self {
+    ) -> Result<Self, SystemError> {
         target.set_unit_warning_carriers(frame_frequencies.iter().copied());
-        Self {
+        let geometry = target.site_geometry().map_err(SystemError::Target)?;
+        Ok(Self {
             name,
             attribution: String::new(),
             model: SystemModel {
@@ -331,6 +348,7 @@ impl QuantumSystem {
             },
             qudits: BTreeMap::new(),
             layout: target.layout().to_vec(),
+            geometry,
             couplings: Vec::new(),
             residual_zz: Vec::new(),
             readout_crosstalk: Vec::new(),
@@ -344,7 +362,7 @@ impl QuantumSystem {
                 target: Box::new(target),
                 frame_frequencies,
             },
-        }
+        })
     }
 
     pub fn name(&self) -> &str {
@@ -383,6 +401,16 @@ impl QuantumSystem {
 
     pub fn layout(&self) -> &[i64] {
         &self.layout
+    }
+
+    /// Site positions in micrometres, in site-index order.
+    pub fn sites(&self) -> &[Vec<f64>] {
+        &self.geometry.sites
+    }
+
+    /// The sites belonging to each named zone.
+    pub fn zones(&self) -> &BTreeMap<String, BTreeSet<i64>> {
+        &self.geometry.zones
     }
 
     pub fn register(&self, layout_indices: &[usize]) -> Option<Register<'_>> {
@@ -571,6 +599,12 @@ impl QuantumSystem {
                     .map(ReadoutCrosstalk::as_value)
                     .collect::<Vec<_>>()
             );
+        }
+        if !self.sites().is_empty() {
+            fields["sites"] = json!(self.sites());
+        }
+        if !self.zones().is_empty() {
+            fields["zones"] = json!(self.zones());
         }
         fields
     }

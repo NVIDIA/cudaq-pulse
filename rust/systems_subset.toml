@@ -19,9 +19,9 @@ name = "supported"
 qudits = "supported"
 readout_crosstalk = "supported"
 residual_zz = "supported"
-sites = "refused"
+sites = "supported"
 written_by = "supported"
-zones = "refused"
+zones = "supported"
 
 ["qudit"]
 anharmonicity_hz = "supported"
@@ -38,7 +38,7 @@ thermal_population = "supported"
 ["qudit_extras"]
 calibrations = "supported"
 metadata = "supported"
-site = "refused"
+site = "supported"
 
 ["coupling"]
 calibrations = "supported"

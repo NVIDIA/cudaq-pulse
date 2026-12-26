@@ -4,10 +4,11 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cudaq_pulse::{
-    Target,
+    CompileOptions, Kernel, Target, compile,
+    export::ExportOptions,
     system::{ProblemKind, QuantumSystem},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const SYSTEMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/parity/systems");
 
@@ -86,6 +87,50 @@ fn inline_systems_match_python() {
         compare_system_fields(&system.as_dict(), &read_json(normalized), name);
     }
     assert!(count > 0, "no inline system fixtures found");
+}
+
+#[test]
+fn inline_geometry_matches_python_target_bytes_and_preserves_controller_output() {
+    let fixtures = Path::new(SYSTEMS);
+    let export = |target: &Target, carrier| {
+        let kernel = Kernel::new("hold", target, |builder| {
+            let qudit = builder.qudit(carrier)?;
+            let mut line = builder.drive_line(&qudit)?;
+            let waveform = builder.square(40, 0.1)?;
+            builder.drive(&mut line, waveform)
+        })
+        .unwrap();
+        compile(&kernel, &CompileOptions::default())
+            .unwrap()
+            .lower(&[])
+            .unwrap()
+            .export_v2(&ExportOptions::new("geometry", target))
+            .unwrap()
+    };
+    for (fixture, carrier, start) in [("sites-2d", 5, 0), ("sites-3d", 0, 1)] {
+        let mut source = read_json(&fixtures.join(format!("{fixture}.json")));
+        let sited = QuantumSystem::from_dict(&source).unwrap();
+        assert_eq!(sited.qudit(carrier).unwrap().site, Some(start));
+        let sited_target = sited.target().unwrap();
+        let reference =
+            fs::read_to_string(fixtures.join(format!("{fixture}.target.json"))).unwrap();
+        assert_eq!(sited_target.canonical_json(), reference);
+
+        let fields = source.as_object_mut().unwrap();
+        fields.remove("sites");
+        fields.remove("zones");
+        for qudit in fields.get_mut("qudits").unwrap().as_array_mut().unwrap() {
+            qudit.as_object_mut().unwrap().remove("site");
+        }
+        let plain = QuantumSystem::from_dict(&source).unwrap().target().unwrap();
+        assert_eq!(export(&sited_target, carrier), export(&plain, carrier));
+    }
+    let registered = QuantumSystem::from_dict(&json!({"name":"atom_array:4:grid"})).unwrap();
+    assert!(!registered.sites().is_empty());
+    let exported: Value =
+        serde_json::from_str(&registered.target().unwrap().canonical_json()).unwrap();
+    assert_eq!(json!(registered.sites()), exported["sites"]);
+    assert_eq!(json!(registered.zones()), exported["zones"]);
 }
 
 #[test]

@@ -345,8 +345,8 @@ at. *Zones* are named sets of sites:
    qs.zones["entangling"]    # frozenset({16, ..., 31})
    qs.physical_qudits[3].site  # 3
 
-.. rust-code:: waived
-   :reason: Construct site and zone models in Python and export a target for Rust.
+.. rust-code:: user_guide/quantum_systems.rs
+   :region: sites
 
 - A site is a position ``(x, y)`` or ``(x, y, z)`` in micrometres, numbered
   from 0 in the order given. All sites have the same number of

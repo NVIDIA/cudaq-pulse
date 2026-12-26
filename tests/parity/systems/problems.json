@@ -219,7 +219,7 @@
     "kind": "unsupported"
   },
   {
-    "name": "sites",
+    "name": "site_dimensions_and_duplicates",
     "input": {
       "format": "cudaq-pulse.system/1",
       "name": "unsupported",
@@ -232,16 +232,80 @@
           "anharmonicity_hz": -200000000.0
         }
       ],
-      "sites": [
-        [
-          0,
-          0
-        ]
-      ]
+      "sites": [[0, 0], [1], [0, -0.0], [2, 3, 4]],
+      "zones": {"reserved": [1]}
     },
     "paths": [
-      "sites"
+      "sites[1]", "sites[2]", "sites[3]"
     ],
+    "kind": "invalid"
+  },
+  {
+    "name": "zones_values",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid_zones",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "sites": [[0, 0], [1, 2]],
+      "zones": {"": [0], "numeric": [0.0, true, -1, 2], "scalar": "0"}
+    },
+    "paths": ["zones", "zones.numeric", "zones.scalar"],
+    "kind": "invalid"
+  },
+  {
+    "name": "qudit_start_sites",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "invalid_start_sites",
+      "model": {"kind": "generic"},
+      "qudits": [
+        {"index": 5, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0},
+        {"index": 3, "frequency_hz": 5100000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0},
+        {"index": 0, "frequency_hz": 5200000000.0, "t1_us": 0, "t2_star_us": 0, "site": true},
+        {"index": 2, "frequency_hz": 5300000000.0, "t1_us": 0, "t2_star_us": 0, "site": 12}
+      ],
+      "sites": [[0, 0], [1, 2]]
+    },
+    "paths": ["qudits[1].site", "qudits[2].site", "qudits[3].site"],
+    "kind": "invalid"
+  },
+  {
+    "name": "zones_and_starts_without_sites",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "no_sites",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0}],
+      "sites": null,
+      "zones": {}
+    },
+    "paths": ["qudits[0].site", "zones"],
+    "kind": "invalid"
+  },
+  {
+    "name": "empty_sites",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "empty_sites",
+      "model": {"kind": "generic"},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0}],
+      "sites": [],
+      "zones": {"parking": [0]}
+    },
+    "paths": ["sites"],
+    "kind": "invalid"
+  },
+  {
+    "name": "neutral_atom_interaction_model",
+    "input": {
+      "format": "cudaq-pulse.system/1",
+      "name": "neutral_atoms",
+      "model": {"kind": "neutral_atom", "c6_hz_um6": 862690000000.0},
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "t1_us": 0, "t2_star_us": 0, "site": 0}],
+      "sites": [[0, 0]]
+    },
+    "paths": ["model.kind"],
     "kind": "unsupported"
   },
   {

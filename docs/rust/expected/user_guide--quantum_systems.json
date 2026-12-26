@@ -25,6 +25,10 @@
       "gpu": false,
       "print_comments": []
     },
+    "sites": {
+      "gpu": false,
+      "print_comments": []
+    },
     "transition_decay": {
       "gpu": false,
       "print_comments": []

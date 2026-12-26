@@ -87,6 +87,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(q.t2_star_us["(0, 1)"], 30.0);
     // [/docs:transition_decay]
 
+    // [docs:sites]
+    docs_snippets::region("sites"); // docs:hide
+    let sites: Vec<_> = [0.0, 20.0]
+        .into_iter()
+        .flat_map(|y| (0..16).map(move |i| [4.0 * f64::from(i), y]))
+        .collect();
+    let qudits: Vec<_> = (0..16)
+        .map(|i| {
+            json!({
+                "index": i, "frequency_hz": null, "t1_us": 0.0, "t2_star_us": 0.0, "site": i
+            })
+        })
+        .collect();
+    let qs = QuantumSystem::from_dict(&json!({
+        "format": "cudaq-pulse.system/1",
+        "name": "zoned_16",
+        "qudits": qudits,
+        "sites": sites,
+        "zones": {
+            "storage": (0..16).collect::<Vec<_>>(),
+            "entangling": (16..32).collect::<Vec<_>>(),
+        },
+    }))?;
+    assert_eq!(qs.sites()[17], [4.0, 20.0]);
+    assert_eq!(
+        qs.zones()["entangling"].iter().copied().collect::<Vec<_>>(),
+        (16..32).collect::<Vec<_>>()
+    );
+    assert_eq!(qs.qudit(3).unwrap().site, Some(3));
+    // [/docs:sites]
+
     // [docs:gates]
     docs_snippets::region("gates"); // docs:hide
     let target = chip.target()?;
