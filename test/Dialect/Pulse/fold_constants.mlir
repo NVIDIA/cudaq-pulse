@@ -39,3 +39,15 @@ func.func @frames() {
   %d2, %t3 = pulse.drive %d1, %y, %t2 : !pulse.drive_line, !pulse.waveform, !pulse.tone -> !pulse.drive_line, !pulse.tone
   return
 }
+
+// FOLD-LABEL: func.func @straight_line_constants
+// FOLD-NEXT: %[[SEVEN:.*]] = arith.constant 7 : i64
+// FOLD-NEXT: return %[[SEVEN]], %[[SEVEN]], %[[SEVEN]] : i64, i64, i64
+func.func @straight_line_constants() -> (i64, i64, i64) {
+  %first = arith.constant 7 : i64
+  %same = arith.constant 7 : i64
+  %four = arith.constant 4 : i64
+  %three = arith.constant 3 : i64
+  %folded = arith.addi %four, %three : i64
+  return %first, %same, %folded : i64, i64, i64
+}
