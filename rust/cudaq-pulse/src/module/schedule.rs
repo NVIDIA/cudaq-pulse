@@ -204,6 +204,23 @@ impl Module {
         Self::from_raw(out, "specialize module")
     }
 
+    /// Place the runtime qudits on a copy, retaining its numeric arguments.
+    pub(crate) fn place_qudits(
+        &self,
+        carriers: &[i64],
+        drive_frequencies_hz: &[f64],
+        readout_frequencies_hz: &[f64],
+    ) -> Result<Self, Error> {
+        let placement = qudit_placement(carriers, drive_frequencies_hz, readout_frequencies_hz);
+        let mut out = ptr::null_mut();
+        // SAFETY: The module and placement borrow live inputs for this call.
+        // The native function writes an independently owned handle to out.
+        check_status(unsafe {
+            sys::cqp_module_place_qudits(self.raw.as_ptr(), &placement, &mut out)
+        })?;
+        Self::from_raw(out, "place module qudits")
+    }
+
     /// Bind runtime qudit slots and numeric arguments on a copy.
     /// Frequency tables are indexed by physical carrier ID. Missing readout
     /// entries use the corresponding drive frequency.
@@ -223,21 +240,7 @@ impl Module {
             data: integers.as_ptr(),
             size: integers.len(),
         };
-        let placement = sys::cqp_qudit_placement {
-            size: mem::size_of::<sys::cqp_qudit_placement>(),
-            carriers: sys::cqp_span_i64 {
-                data: carriers.as_ptr(),
-                size: carriers.len(),
-            },
-            drive_frequencies_hz: sys::cqp_span_f64 {
-                data: drive_frequencies_hz.as_ptr(),
-                size: drive_frequencies_hz.len(),
-            },
-            readout_frequencies_hz: sys::cqp_span_f64 {
-                data: readout_frequencies_hz.as_ptr(),
-                size: readout_frequencies_hz.len(),
-            },
-        };
+        let placement = qudit_placement(carriers, drive_frequencies_hz, readout_frequencies_hz);
         let mut out = ptr::null_mut();
         // SAFETY: The module, placement and slices stay live during the call.
         // The native function writes an independently owned handle to out.
@@ -266,6 +269,28 @@ impl Module {
         let storage = Buffer(table.storage);
         check_status(status)?;
         copy_event_table(&table, &storage)
+    }
+}
+
+fn qudit_placement(
+    carriers: &[i64],
+    drive_frequencies_hz: &[f64],
+    readout_frequencies_hz: &[f64],
+) -> sys::cqp_qudit_placement {
+    sys::cqp_qudit_placement {
+        size: mem::size_of::<sys::cqp_qudit_placement>(),
+        carriers: sys::cqp_span_i64 {
+            data: carriers.as_ptr(),
+            size: carriers.len(),
+        },
+        drive_frequencies_hz: sys::cqp_span_f64 {
+            data: drive_frequencies_hz.as_ptr(),
+            size: drive_frequencies_hz.len(),
+        },
+        readout_frequencies_hz: sys::cqp_span_f64 {
+            data: readout_frequencies_hz.as_ptr(),
+            size: readout_frequencies_hz.len(),
+        },
     }
 }
 

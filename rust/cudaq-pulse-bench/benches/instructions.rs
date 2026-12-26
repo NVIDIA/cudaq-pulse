@@ -3,9 +3,9 @@
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use cudaq_pulse_bench::{
-    Case, CompilationCase, ControllerExportCase, LoadCase, Prepared, PreparedCompilation,
-    PreparedControllerExport, PreparedLoad, PreparedSimulation, PreparedSpecialization,
-    SpecializationCase,
+    Case, CompilationCase, ControllerExportCase, LoadCase, Prepared, PreparedAmplitudeRebind,
+    PreparedCompilation, PreparedControllerExport, PreparedLoad, PreparedSimulation,
+    PreparedSpecialization, SpecializationCase,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use iai_callgrind::{LibraryBenchmarkConfig, library_benchmark, library_benchmark_group, main};
@@ -89,7 +89,15 @@ fn load(prepared: PreparedLoad) -> PreparedLoad {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-library_benchmark_group!(name = loading; benchmarks = load);
+#[library_benchmark(setup = PreparedAmplitudeRebind::prepare)]
+#[bench::rebind_amplitude(args = ())]
+fn rebind(prepared: PreparedAmplitudeRebind) -> PreparedAmplitudeRebind {
+    prepared.run();
+    prepared
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = loading; benchmarks = load, rebind);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[library_benchmark(setup = PreparedSimulation::prepare)]

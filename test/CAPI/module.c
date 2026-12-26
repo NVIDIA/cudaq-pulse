@@ -441,6 +441,17 @@ static void check_loaded_arguments(void) {
   assert(cqp_module_loaded_arguments(loaded, &arguments) == CQP_ERR_ABI);
   arguments.size = sizeof(arguments);
   assert(cqp_module_loaded_arguments(loaded, &arguments) == CQP_OK);
+  const int64_t carriers[] = {0};
+  const double frequencies[] = {5.0e9};
+  cqp_qudit_placement placement = {
+      .carriers = {carriers, 1},
+      .drive_frequencies_hz = {frequencies, 1},
+  };
+  cqp_module placed = NULL;
+  assert(cqp_module_place_qudits(loaded, &placement, &placed) == CQP_ERR_ABI);
+  assert(placed == NULL);
+  placement.size = sizeof(placement);
+  assert(cqp_module_place_qudits(loaded, &placement, &placed) == CQP_OK);
   cqp_module_free(loaded);
   assert(arguments.count == 2);
   assert(arguments.names[0].kind == CQP_LOAD_FLOAT);
@@ -450,6 +461,10 @@ static void check_loaded_arguments(void) {
   assert(arguments.names[1].name.size == 5);
   assert(memcmp(arguments.names[1].name.data, "shape", 5) == 0);
   cqp_buffer_free(arguments.storage);
+  assert(cqp_module_loaded_arguments(placed, &arguments) == CQP_OK);
+  assert(arguments.count == 2 && arguments.names[0].kind == CQP_LOAD_FLOAT);
+  cqp_buffer_free(arguments.storage);
+  cqp_module_free(placed);
 }
 
 static void check_wire(void) {

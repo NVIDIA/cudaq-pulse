@@ -44,6 +44,7 @@
     cqp_module_next_classical_call_iq;
     cqp_module_next_emulation_call;
     cqp_module_next_measurement;
+    cqp_module_place_qudits;
     cqp_module_print;
     cqp_module_read;
     cqp_module_readout_signals;

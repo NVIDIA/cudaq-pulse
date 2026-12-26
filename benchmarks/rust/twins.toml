@@ -224,8 +224,8 @@ note = "Hosted Callgrind run 51855446855 measured loading the same 300-round byt
 [twins.rebind_amplitude]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust can specialize numeric values. The loaded-program rebind without rescheduling is pending."
+capability = "available"
+note = "The benchmark matches the loaded Python amplitudes, controller schedule, and 44 operations. Rust reuses its placed symbolic module. Hosted measurement is pending."
 
 [twins.walk_tree_tone_changes]
 status = "pending"
@@ -243,13 +243,13 @@ note = "The first-use measurement depends on M15 idle replacement and the M11 fo
 status = "pending"
 milestone = "M21"
 capability = "partial"
-note = "Rust can supply named definitions to the loader. Replacing one definition without moving callers is pending."
+note = "Rust can reload with a replacement definition. The same-timing benchmark still needs a native swap of the existing placed call schedule."
 
 [twins.rebind_definitions_length]
 status = "pending"
 milestone = "M21"
 capability = "partial"
-note = "Rust can load named definitions and run its scheduler. Rebinding a changed, already loaded definition is pending."
+note = "Rust reschedules a changed definition. The benchmark still needs to reuse the parsed module when swapping definitions, as Python does."
 
 [twins.without_coupling_lines]
 status = "pending"
