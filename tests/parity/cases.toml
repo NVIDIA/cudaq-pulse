@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Case IDs and arguments come from tests/kernel/ir_corpus.py.
+# Lowering follows outcome zero at each readout reached by the scheduled program.
+
+[defaults]
+target = "fixtures/ladder.toml"
+export_v2 = true
+ir_levels = ["pulse", "qop", "cudm", "llvm"]
+
+[cases.dd_loop_n8]
+arguments = [{ qudit = 0 }]
+
+[cases.dd_loop_n32]
+arguments = [{ qudit = 0 }]
+
+[cases.dd_loop_n128]
+arguments = [{ qudit = 0 }]
+
+[cases.dd_loop_n512]
+arguments = [{ qudit = 0 }]
+
+[cases.dd_loop_n8_packed]
+arguments = [{ qudit = 0 }]
+
+[cases.cpmg_with_waits]
+arguments = [{ qudit = 0 }]
+
+[cases.workload_bell]
+arguments = [{ qudit = 0 }, { qudit = 1 }]
+
+[cases.workload_cnot_cr]
+arguments = [{ qudit = 0 }, { qudit = 1 }]
+
+[cases.workload_qaoa4]
+arguments = [{ qudit = 0 }, { qudit = 1 }, { qudit = 2 }, { qudit = 3 }]
+
+[cases.workload_syndrome]
+arguments = [{ qudit = 0 }, { qudit = 1 }, { qudit = 2 }, { qudit = 3 }, { qudit = 4 }]
+
+[cases.workload_dd_cpmg8]
+arguments = [{ qudit = 0 }]
+
+[cases.workload_vqe_hea]
+arguments = [{ qudit = 0 }, { qudit = 1 }, { qudit = 2 }, { qudit = 3 }]
+
+[cases.surface_d3]
+arguments = [{ register = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] }]
+
+[cases.surface_d5]
+arguments = [{ register = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48] }]
+
+[cases.surface_d3_python]
+arguments = [{ register = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] }]
+
+[cases.bicycle_3x3]
+arguments = [{ register = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35] }]
+
+[cases.closures_and_helpers]
+arguments = [{ qudit = 0 }, { qudit = 1 }]
+
+[cases.python_expressions]
+arguments = [{ qudit = 0 }]
+
+[cases.python_expressions_packed]
+arguments = [{ qudit = 0 }]
+
+[cases.readout_and_algebra]
+arguments = [{ qudit = 0 }]
+
+[cases.readout_and_algebra_packed]
+arguments = [{ qudit = 0 }]
+
+[cases.parametric]
+arguments = [{ qudit = 0 }, { parameter = "amp", index = 0, type = "f64" }, { parameter = "n", index = 1, type = "i64" }]
+bind = [0.5, 3]
+
+[cases.measurement_branch]
+arguments = [{ qudit = 0 }]
+
+[cases.active_reset]
+arguments = [{ qudit = 0 }]
+
+[cases.negated_feedback]
+arguments = [{ qudit = 0 }, { qudit = 1 }]
+
+[cases.feedback_in_loop]
+arguments = [{ qudit = 0 }]
+
+[cases.feedback_both_return]
+arguments = [{ qudit = 0 }]
+
+[cases.compare_symbolic]
+arguments = [{ qudit = 1 }, { parameter = "amp", index = 0, type = "f64" }]
+export_v2 = false
+ir_levels = []
+error = { kind = "SymbolicValueError", code = "symbolic_parameter" }
+
+[cases.compare_measurement]
+arguments = [{ qudit = 0 }]
+export_v2 = false
+ir_levels = []
+error = { kind = "CompilationError", code = "runtime_value" }
+
+[cases.bad_attribute]
+arguments = [{ qudit = 0 }]
+export_v2 = false
+ir_levels = []
+error = { kind = "CompilationError", code = "unknown_attribute" }
+
+[cases.while_loop]
+arguments = [{ qudit = 0 }]
+export_v2 = false
+ir_levels = []
+error = { kind = "CompilationError", code = "unsupported_construct" }

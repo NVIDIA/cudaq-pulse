@@ -3813,3 +3813,62 @@ def test_a_rolled_loop_of_one_round_is_filled_as_each_round_of_more(schedule):
 
     assert drives(once) == [(0, 40), (1020, 1060), (2040, 2080)]
     assert drives(twice)[:2] == drives(once)[:2]
+
+
+def _nested_rounds(outer, inner, drive_first, unroll_threshold):
+    @pulse.kernel(unroll_threshold=unroll_threshold)
+    def rounds(data, ancilla):
+        dd = get_drive_line(data)
+        ad, ar = get_drive_line(ancilla), get_readout_line(ancilla)
+        for _ in range(outer):
+            if drive_first:
+                drive(dd, square(40 * pulse.ns, 0.1))
+            for _ in range(inner):
+                drive(ad, square(40 * pulse.ns, 0.1))
+                sync(dd, ad, ar)
+                readout(ar, square(200 * pulse.ns, 0.05))
+                sync(dd, ad, ar)
+
+    return rounds
+
+
+@pulse.kernel
+def _echo_x(qudit, window):
+    line = get_drive_line(qudit)
+    drive(line, line.get_calibration(pulse.gates.X))
+
+
+def _assert_kept_is_written_out(outer, inner, drive_first):
+    qs = pulse.quantum_system("transmon_surface17")
+    data, ancilla = qs.qudit("D1"), qs.qudit("X1")
+    # trailing=True: a kept loop fills its last round's windows too.
+    rule = pulse.IdleReplacement(_echo_x, threshold=100 * pulse.ns, qudits=[data], trailing=True)
+    kept, written = (
+        pulse.compile(_nested_rounds(outer, inner, drive_first, threshold))
+        .replace_idle(rule)
+        .lower(data, ancilla)
+        for threshold in (0, 10**6)
+    )
+    # A written-out program pads between inner rounds with waits of its own.
+    played = [
+        sorted(event for event in _events(program) if event[0] != "wait")
+        for program in (kept, written)
+    ]
+    assert played[0] == played[1]
+    assert kept.duration == written.duration
+    filled = [
+        sum(w.rounds for w in program.idle_windows if w.filled) for program in (kept, written)
+    ]
+    assert filled[0] == filled[1]
+
+
+@pytest.mark.parametrize("outer, drive_first", [(3, True), (1, True), (3, False)])
+def test_kept_nested_rounds_are_filled_as_written_out(outer, drive_first):
+    _assert_kept_is_written_out(outer, 2, drive_first)
+
+
+@pytest.mark.parametrize("drive_first", [True, False])
+@pytest.mark.parametrize("inner", [1, 2, 3])
+@pytest.mark.parametrize("outer", [2, 3, 10])
+def test_kept_nested_rounds_of_any_length_are_filled(outer, inner, drive_first):
+    _assert_kept_is_written_out(outer, inner, drive_first)

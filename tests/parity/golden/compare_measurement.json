@@ -1,0 +1,17 @@
+{
+ "error": {
+  "code": "runtime_value",
+  "kind": "CompilationError",
+  "source": {
+   "columns": [
+    7,
+    15
+   ],
+   "function": "compare_measurement",
+   "lines": [
+    4,
+    4
+   ]
+  }
+ }
+}

@@ -952,8 +952,9 @@ public:
   /// also holds no region but a branch, and selects no value at run time.
   static void refuseUnsupported(mlir::func::FuncOp function, bool called,
                                 bool written = false, bool bound = false) {
+    using llvm::StringLiteral;
     std::string name = function.getSymName().str();
-    if (called && function->hasAttr("pulse.selected_values"))
+    if (called && function->hasAttr(StringLiteral("pulse.selected_values")))
       throw std::invalid_argument(
           "load: " + name +
           " selects values at run time (pulse.selected_values), which a "
@@ -962,7 +963,7 @@ public:
     // for only in a process that has verified one.
     if (pulse::leaveIfVerified()) [[unlikely]]
       function.getBody().walk([&](mlir::Operation *op) {
-        if (op->getName().getStringRef() == "pulse.leave_if")
+        if (op->getName().getStringRef() == StringLiteral("pulse.leave_if"))
           throw std::invalid_argument(
               "load: " + name +
               " leaves a loop at run time with pulse.leave_if, which is not "
@@ -972,24 +973,25 @@ public:
     // The operations of the body: the function is not one of them.
     function.getBody().walk([&](mlir::Operation *op) {
       llvm::StringRef kind = op->getName().getStringRef();
-      if (kind == "pulse.iq_acquire")
+      if (kind == StringLiteral("pulse.iq_acquire"))
         throw std::invalid_argument(
             "load: " + name +
             " acquires a raw IQ point with pulse.iq_acquire, which has no "
             "start and no event in a controller program; a loaded function "
             "measures with pulse.readout");
       // A function bound to its qudits holds them where it took them.
-      if (kind == "pulse.qudit_alloc" && !bound)
+      if (kind == StringLiteral("pulse.qudit_alloc") && !bound)
         throw std::invalid_argument(
             "load: " + name +
             " allocates a qudit; a loaded function plays on the qudits it "
             "takes");
-      if (kind == "func.call")
+      if (kind == StringLiteral("func.call"))
         throw std::invalid_argument(
             "load: " + name +
             " calls a function with func.call; a loaded function runs a "
             "function scheduled on its own with pulse.call");
-      if (kind == "func.constant" || kind == "func.call_indirect")
+      if (kind == StringLiteral("func.constant") ||
+          kind == StringLiteral("func.call_indirect"))
         throw std::invalid_argument(
             "load: " + name +
             " takes a function as a value; a loaded function calls the "
