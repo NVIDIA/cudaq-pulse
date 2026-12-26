@@ -15,6 +15,7 @@ use syn::{
 
 mod component;
 mod counted;
+mod joined;
 mod patterns;
 
 /// Collect the named parts of a control-electronics instrument.
@@ -292,6 +293,7 @@ impl VisitMut for Lower<'_> {
     }
 
     fn visit_block_mut(&mut self, block: &mut syn::Block) {
+        joined::join_local_bindings(&mut block.stmts);
         if let Some((last, earlier)) = block.stmts.split_last_mut() {
             for statement in earlier {
                 self.visit_stmt_mut(statement);

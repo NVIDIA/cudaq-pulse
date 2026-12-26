@@ -150,6 +150,31 @@ def selected_amplitude(q):
 
 
 @pulse.kernel
+def joined_amplitude(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    measurement = readout(r, square(40, 0.05))
+    if measurement:
+        amplitude = 0.3
+    else:
+        amplitude = 0.1
+    drive(d, square(20, amplitude))
+
+
+@pulse.kernel
+def joined_amplitude_and_phase(q):
+    d = get_drive_line(q)
+    r = get_readout_line(q)
+    measurement = readout(r, square(40, 0.05))
+    if measurement:
+        amplitude, phase = 0.3, 0.25
+    else:
+        amplitude, phase = 0.1, 0.125
+    set_phase(d.tone, phase)
+    drive(d, square(20, amplitude))
+
+
+@pulse.kernel
 def match_chosen(q):
     d = get_drive_line(q)
     r = get_readout_line(q)
@@ -588,6 +613,10 @@ def timed_period(q0, q1):
         "classical_answer": oracle(classical_answer, [target.qudits[0]], target),
         "decoder_messages": oracle(decoder_messages, [target.qudits[0]], target),
         "selected_amplitude": oracle(selected_amplitude, [target.qudits[0]], target),
+        "joined_amplitude": oracle(joined_amplitude, [target.qudits[0]], target),
+        "joined_amplitude_and_phase": oracle(
+            joined_amplitude_and_phase, [target.qudits[0]], target
+        ),
         "match_chosen": oracle(match_chosen, [target.qudits[0]], target),
         "host_iteration_complete": oracle(host_iteration, [target.qudits[0], False], target),
         "host_iteration_break": oracle(host_iteration, [target.qudits[0], True], target),

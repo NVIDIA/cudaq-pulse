@@ -171,6 +171,51 @@ fn expression_choices_match_python() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn joined_amplitude(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let mut readout = k.readout_line(&qudit)?;
+    let probe = k.square(40, 0.05)?;
+    let measured = k.readout(&mut readout, probe)?;
+    let amplitude;
+    if measured {
+        amplitude = 0.3;
+    } else {
+        amplitude = 0.1;
+    }
+    let pulse = k.square(20, amplitude)?;
+    k.drive(&mut drive, pulse)
+}
+
+#[pulse::kernel]
+fn joined_amplitude_and_phase(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
+    let qudit = k.qudit(0)?;
+    let mut drive = k.drive_line(&qudit)?;
+    let mut readout = k.readout_line(&qudit)?;
+    let probe = k.square(40, 0.05)?;
+    let measured = k.readout(&mut readout, probe)?;
+    let values = if measured { (0.3, 0.25) } else { (0.1, 0.125) };
+    k.set_phase(drive.tone(), values.map(|value| value.1))?;
+    let pulse = k.square(20, values.map(|value| value.0))?;
+    k.drive(&mut drive, pulse)
+}
+
+#[test]
+fn joins_a_local_assigned_in_both_recorded_arms() -> BuildResult<()> {
+    for (case, observed) in [
+        ("joined_amplitude", words(joined_amplitude)?),
+        (
+            "joined_amplitude_and_phase",
+            words(joined_amplitude_and_phase)?,
+        ),
+    ] {
+        assert_eq!(observed, python_words(case), "{case}");
+        packed_opcodes::report(case, &observed);
+    }
+    Ok(())
+}
+
+#[pulse::kernel]
 fn chosen_match(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;

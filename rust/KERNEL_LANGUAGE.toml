@@ -96,8 +96,9 @@ test = "rust/cudaq-pulse/tests/builder.rs::rust_host_control_flow_matches_python
 [constructs.kept_branches]
 python = "if result: / if not result: keeps a region; both arms traced; names joined after the if"
 source = "kernels.rst:595-669"
-rust = "k.if_(m, |k| .., |k| ..) returning the joined values; the macro threads let bindings assigned in either arm"
-status = "pending"
+rust = "k.if_ records runtime arms; the macro joins an inferred local assigned in both arms or a tuple returned by the arms"
+status = "done"
+test = "rust/cudaq-pulse/tests/kernel_macro.rs::joins_a_local_assigned_in_both_recorded_arms"
 
 [constructs.boolean_conditions]
 python = "Conditions combined with and, or, not, &, |, ^, any(), all(); kept in a name and tested later"
