@@ -300,8 +300,8 @@ note = "Hosted Callgrind run 51857315472 measured 100 drives and 800 constant to
 [twins.replace_definition_kernels]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust can replace validated MLIR definitions on an inline system. Replacing the registered system's definitions directly from kernels needs M12."
+capability = "available"
+note = "Rust records three kernels and replaces the registered system's definitions. Their loaded controller program matches Python, including the measurement and integer length. Hosted measurement is pending."
 
 [twins.export_to_controller_v2]
 status = "measured"

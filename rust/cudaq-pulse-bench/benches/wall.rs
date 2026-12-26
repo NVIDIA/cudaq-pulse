@@ -4,8 +4,8 @@
 use cudaq_pulse_bench::{
     Case, CompilationCase, ControllerExportCase, DefinitionRebindCase, LoadCase, Prepared,
     PreparedAmplitudeRebind, PreparedCompilation, PreparedControllerExport,
-    PreparedDefinitionRebind, PreparedHostSubmit, PreparedLoad, PreparedSimulation,
-    PreparedSpecialization, SpecializationCase,
+    PreparedDefinitionKernels, PreparedDefinitionRebind, PreparedHostSubmit, PreparedLoad,
+    PreparedSimulation, PreparedSpecialization, SpecializationCase,
 };
 use divan::{Bencher, counter::ItemsCount};
 
@@ -105,6 +105,14 @@ fn submit(bencher: Bencher) {
     bencher
         .counter(ItemsCount::new(PreparedHostSubmit::REPETITIONS))
         .with_inputs(PreparedHostSubmit::prepare)
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(sample_size = 1)]
+fn replace_definition_kernels(bencher: Bencher) {
+    bencher
+        .counter(ItemsCount::new(PreparedDefinitionKernels::REPETITIONS))
+        .with_inputs(PreparedDefinitionKernels::prepare)
         .bench_local_refs(|prepared| prepared.run());
 }
 

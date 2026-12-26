@@ -226,6 +226,62 @@ impl Module {
         }
     }
 
+    pub(crate) fn definition_from_kernel(
+        &self,
+        name: &str,
+        returned_readouts: &[i64],
+        length_defaults: &[(&str, i64)],
+        schedule: &ScheduleOptions<'_>,
+    ) -> Result<String, Error> {
+        let name = c_string(name, "calibration name")?;
+        let policy = c_string(schedule.policy, "schedule policy")?;
+        let mut defaults = Vec::with_capacity(length_defaults.len());
+        for &(name, cycles) in length_defaults {
+            defaults.push((c_string(name, "calibration length name")?, cycles));
+        }
+        let rows: Vec<_> = defaults
+            .iter()
+            .map(|(name, cycles)| sys::cqp_calibration_length {
+                name: name.as_ptr(),
+                cycles: *cycles,
+            })
+            .collect();
+        let scheduling = sys::cqp_schedule_options {
+            size: mem::size_of::<sys::cqp_schedule_options>(),
+            policy: policy.as_ptr(),
+            max_drives: schedule.max_drives,
+            max_readouts: schedule.max_readouts,
+            readout_latency: schedule.readout_latency,
+            switch_penalty: schedule.switch_penalty,
+        };
+        let options = sys::cqp_kernel_definition_options {
+            size: mem::size_of::<sys::cqp_kernel_definition_options>(),
+            name: name.as_ptr(),
+            returned_readouts: sys::cqp_span_i64 {
+                data: returned_readouts.as_ptr(),
+                size: returned_readouts.len(),
+            },
+            length_defaults: rows.as_ptr(),
+            length_default_count: rows.len(),
+            schedule: &scheduling,
+        };
+        let mut out = super::Buffer(sys::cqp_buffer {
+            data: ptr::null_mut(),
+            size: 0,
+        });
+        // SAFETY: The module, scheduling record, and all slices are live for
+        // this call. The output owns a buffer containing the copied MLIR.
+        check_status(unsafe {
+            sys::cqp_definition_from_kernel(self.raw.as_ptr(), &options, &mut out.0)
+        })?;
+        std::str::from_utf8(out.bytes()?)
+            .map(str::to_owned)
+            .map_err(|_| Error::InvalidNativeOutput {
+                operation: "write a calibration definition",
+                reason: "definition MLIR is not UTF-8",
+            })
+    }
+
     /// Clone the module with the supplied positional argument values bound.
     pub fn bind_values(&self, values: &[f64]) -> Result<Self, Error> {
         let mut raw = ptr::null_mut();

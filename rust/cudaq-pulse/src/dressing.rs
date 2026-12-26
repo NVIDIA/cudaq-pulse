@@ -276,6 +276,7 @@ fn jacobi(mut matrix: Matrix) -> Result<Eigensystem, SpectrumError> {
 }
 
 /// Frequency and transition results used to construct the compile target.
+#[derive(Clone)]
 pub(crate) struct Spectrum {
     model: ModelKind,
     qudits: BTreeMap<i64, BareQudit>,

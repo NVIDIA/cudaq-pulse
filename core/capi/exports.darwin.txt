@@ -9,6 +9,7 @@ _cqp_context_acquire
 _cqp_context_release
 _cqp_control_system_attributes
 _cqp_control_system_attributes_with_capabilities
+_cqp_definition_from_kernel
 _cqp_dispatch_key
 _cqp_error_code_name
 _cqp_export_controller_v1

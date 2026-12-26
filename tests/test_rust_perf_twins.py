@@ -265,6 +265,15 @@ def test_the_rust_host_submission_matches_the_python_performance_gate():
     assert case.sizes(run(0)) == expected["sizes"]
 
 
+def test_the_rust_rebuilt_definition_workload_matches_the_python_gate():
+    from benchmarks.perf_gate import cases
+
+    case = next(case for case in cases.CASES if case.name == "replace_definition_kernels")
+    expected = json.loads((FIXTURES / "replace_definition_kernels.json").read_bytes())
+    assert case.reps == expected["repetitions"]
+    assert dict(case.setup()(0).mlir_definitions) == expected["definitions"]
+
+
 def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
     from benchmarks.perf_gate import cases
 

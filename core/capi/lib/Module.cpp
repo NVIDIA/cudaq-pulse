@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -1315,6 +1316,98 @@ cqp_status cqp_module_specialize_placed(cqp_module module, cqp_span_f64 floats,
                                           {real.data(), real.size()},
                                           {integer.data(), integer.size()},
                                           !handle.decoded.kernelCalls, &slots));
+  });
+}
+
+cqp_status
+cqp_definition_from_kernel(cqp_module module,
+                           const cqp_kernel_definition_options *options,
+                           cqp_buffer *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = {};
+    auto &source = require(module, "module");
+    const auto &input = require(options, "definition options");
+    if (input.size < sizeof(input))
+      throw capi::AbiError("cqp_kernel_definition_options is too small");
+    const auto &schedule = require(input.schedule, "schedule");
+    if (schedule.size < sizeof(schedule))
+      throw capi::AbiError("cqp_schedule_options is too small");
+    const auto *name = &require(input.name, "definition name");
+    require(schedule.policy, "schedule policy");
+
+    std::map<std::string, int64_t> defaults;
+    for (const auto &row :
+         inputSpan(input.length_defaults, input.length_default_count,
+                   "length defaults")) {
+      if (row.cycles <= 0)
+        throw std::invalid_argument("a calibration default must be positive");
+      const auto *argument = &require(row.name, "length argument name");
+      if (!defaults.emplace(argument, row.cycles).second)
+        throw std::invalid_argument("a calibration default was given twice");
+    }
+    std::vector<int64_t> returned;
+    for (int64_t readout :
+         inputSpan(input.returned_readouts.data, input.returned_readouts.size,
+                   "returned readouts"))
+      returned.push_back(readout);
+
+    std::lock_guard guard(source.mutex);
+    auto timed =
+        mlir::OwningOpRef<mlir::ModuleOp>(source.decoded.module->clone());
+    auto main = timed->lookupSymbol<mlir::func::FuncOp>("main");
+    if (!main || main.isExternal())
+      throw std::invalid_argument(
+          "a calibration kernel needs a main function body");
+    auto names = (*timed)->getAttrOfType<mlir::ArrayAttr>("pulse.param_names");
+    auto &entry = main.getBody().front();
+    mlir::OpBuilder builder(&entry, entry.begin());
+    std::vector<int64_t> lengths;
+    unsigned numeric = 0;
+    bool hasQudit = false;
+    for (auto [index, argument] : llvm::enumerate(main.getArguments())) {
+      if (mlir::isa<pulse::QuditType>(argument.getType())) {
+        hasQudit = true;
+        continue;
+      }
+      if (!names || numeric >= names.size())
+        throw std::invalid_argument("every calibration value needs a name");
+      auto label = mlir::dyn_cast<mlir::StringAttr>(names[numeric++]);
+      if (!label)
+        throw std::invalid_argument("a calibration value name must be text");
+      if (argument.getType().isF64())
+        continue;
+      if (!argument.getType().isInteger(64))
+        throw std::invalid_argument("a calibration value must be f64 or i64");
+      auto found = defaults.find(label.getValue().str());
+      if (found == defaults.end())
+        throw std::invalid_argument(
+            "an integer calibration value needs a default length");
+      lengths.push_back(static_cast<int64_t>(index));
+      auto length = mlir::arith::ConstantIntOp::create(
+          builder, argument.getLoc(), found->second, 64);
+      argument.replaceAllUsesWith(length.getResult());
+    }
+    if (!hasQudit)
+      throw std::invalid_argument("a calibration kernel needs a runtime qudit");
+    if (lengths.size() != defaults.size())
+      throw std::invalid_argument(
+          "calibration defaults must name integer arguments");
+
+    auto settings = schedulePipelineOptions(
+        *timed, schedule.policy, schedule.max_drives, schedule.max_readouts,
+        schedule.readout_latency, schedule.switch_penalty, true);
+    mlir::PassManager passes(source.context.get());
+    addSchedulePasses(passes, settings);
+    runPipelineVerifyingOnce(passes, *timed, "calibration scheduling failed",
+                             true);
+    const std::string timedText = printModule(*timed);
+    const std::string text =
+        lengths.empty() ? timedText : printModule(*source.decoded.module);
+    const std::string definition = definitions::ofKernel(
+        text, name, returned, lengths.empty() ? std::string() : timedText,
+        lengths, defaults);
+    giveBuffer(definition, result);
   });
 }
 
