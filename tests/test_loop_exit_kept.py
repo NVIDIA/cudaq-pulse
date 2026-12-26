@@ -595,9 +595,10 @@ def between_two_loops(a, b, tries: int):
 
 
 # Each loop left in round `k` of `n` (`n`: run out), its rounds written out.
-# What follows a loop that may be left waits for the leave on every line,
-# and what comes before it ends by its first leave point: a sync of every
-# line there.
+# What follows a loop that may be left waits for the leave on every line (a
+# sync of every line at its first leave point and at its end), and the loop
+# starts once every line is free, as d1 is used before it (a sync of every
+# line before it).
 @pulse.kernel(unroll_threshold=100_000)
 def between_two_loops_written(a, b, n: int, k1: int, k2: int):
     d0 = get_drive_line(a)
@@ -609,6 +610,7 @@ def between_two_loops_written(a, b, n: int, k1: int, k2: int):
     drive(d1, half)
     drive(d0, flip)
     sync(d0, r0)
+    sync(d0, r0, d1)
     for i in range(min(k1 + 1, n)):
         readout(r0, ro)
         sync(d0, r0)
@@ -622,6 +624,7 @@ def between_two_loops_written(a, b, n: int, k1: int, k2: int):
     drive(d0, flip)
     drive(d0, flip)
     sync(d0, r0)
+    sync(d0, r0, d1)
     for i in range(min(k2 + 1, n)):
         readout(r0, ro)
         sync(d0, r0)
@@ -666,3 +669,155 @@ def test_what_is_between_two_left_loops_waits_for_the_first_and_ends_in_the_prog
         longest = max(longest, end)
     # Nothing follows the second loop: its own longest run is the latest end.
     assert kept.timing.latest_end_cycles == longest
+
+
+@pulse.kernel
+def busy_neighbour(a, b, tries: int):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    flip = d0.get_calibration(pulse.gates.X)
+    ro = r0.get_calibration(pulse.gates.READOUT)
+    half = d1.get_calibration(pulse.gates.X90)
+    for _ in range(9):
+        drive(d1, half)
+    drive(d0, flip)
+    sync(d0, r0)
+    for _ in range(tries):
+        m = readout(r0, ro)
+        sync(d0, r0)
+        if not m:
+            break
+        drive(d0, flip)
+        sync(d0, r0)
+    drive(d1, half)
+
+
+def _one_controller(**fields):
+    return _on(pulse.Controller(drive_lines=[0, 1], readout_lines=[0, 1], **fields))
+
+
+@pytest.mark.parametrize("schedule", ["asap", "alap"])
+def test_a_line_busy_past_the_first_leave_point_holds_the_loop_back(schedule):
+    system = _one_controller()
+    compiled = pulse.compile(busy_neighbour, quantum_system=system, schedule=schedule)
+    program = compiled.lower(system.qudits[0], system.qudits[1], 3)
+    events = program.detail().events
+    leaves = [e for e in events if isinstance(e, Leave)]
+    drives = [e for e in events if isinstance(e, Pulse) and e.qudit == 1]
+    # Nine drives keep q1's drive line busy to 720, past where the loop's
+    # first round would be left (680). The loop holds that line too, so it
+    # starts once it is free: its first readout at 720, left at 1320.
+    assert [e.start_cycles for e in drives[:9]] == [80 * i for i in range(9)]
+    assert leaves[0].start_cycles == 1320
+    assert drives[-1].line in leaves[0].lines
+    # The drive after the loop starts at the leave point and moves with it;
+    # run out, two more rounds of 680 and the last drive of 80 on.
+    assert drives[-1].start_cycles == 1320
+    assert (leaves[0].round_cycles, leaves[0].ran_out_cycles) == (680, 1440)
+    assert program.timing.latest_end_cycles == 1320 + 1440 + 80
+
+
+@pulse.kernel
+def apart_on_two_controllers(a, b, tries: int):
+    d0 = get_drive_line(a)
+    r0 = get_readout_line(a)
+    d1 = get_drive_line(b)
+    r1 = get_readout_line(b)
+    flip = d0.get_calibration(pulse.gates.X)
+    ro0 = r0.get_calibration(pulse.gates.READOUT)
+    half = d1.get_calibration(pulse.gates.X90)
+    ro1 = r1.get_calibration(pulse.gates.READOUT)
+    drive(d0, flip)
+    sync(d0, r0)
+    drive(d1, half)
+    sync(d1, r1)
+    for _ in range(tries):
+        m = readout(r0, ro0)
+        sync(d0, r0)
+        if not m:
+            break
+        drive(d0, flip)
+        sync(d0, r0)
+    for _ in range(tries):
+        m = readout(r1, ro1)
+        sync(d1, r1)
+        if not m:
+            break
+        drive(d1, half)
+        drive(d1, half)
+        drive(d1, half)
+        sync(d1, r1)
+
+
+def test_loops_left_on_two_controllers_do_not_move_each_other():
+    system = pulse.QuantumSystem.from_dict(
+        {
+            "name": "transmon_surface17",
+            "control_system": pulse.ControlSystem(
+                controllers=[
+                    pulse.Controller(drive_lines=[0], readout_lines=[0]),
+                    pulse.Controller(drive_lines=[1], readout_lines=[1]),
+                ]
+            ),
+        }
+    )
+    compiled = pulse.compile(apart_on_two_controllers, quantum_system=system, schedule="asap")
+    program = compiled.lower(system.qudits[0], system.qudits[1], 3)
+    for controller in (0, 1):
+        detail = program.detail(controller=controller)
+        own = {line["line"] for line in detail.lines}
+        leaves = [e for e in detail.events if isinstance(e, Leave)]
+        assert len(leaves) == 3
+        assert all(set(leave.lines) <= own for leave in leaves)
+    # Each loop runs out on its own controller; the latest end is the later
+    # of the two, not their sum.
+    ends = []
+    for controller in (0, 1):
+        detail = program.detail(controller=controller)
+        (first, *_) = [e for e in detail.events if isinstance(e, Leave)]
+        last = max(
+            e.start_cycles + e.duration_cycles
+            for e in detail.events
+            if isinstance(e, Pulse) and e.iteration == (2,)
+        )
+        ends.append(last)
+    assert program.timing.latest_end_cycles == max(ends)
+
+
+@pulse.kernel
+def reset_twice_in_a_row(qudit, tries: int):
+    d = get_drive_line(qudit)
+    r = get_readout_line(qudit)
+    flip = d.get_calibration(pulse.gates.X)
+    ro = r.get_calibration(pulse.gates.READOUT)
+    drive(d, flip)
+    sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        drive(d, flip)
+        sync(d, r)
+    drive(d, flip)
+    sync(d, r)
+    for _ in range(tries):
+        m = readout(r, ro)
+        sync(d, r)
+        if not m:
+            break
+        drive(d, flip)
+        sync(d, r)
+
+
+@pytest.mark.parametrize("exit_cycles", [0, 40])
+def test_two_loops_with_nothing_after_end_at_their_longest_run(exit_cycles):
+    # Both run out: the first drive (80), then each loop's two rounds of a
+    # readout and a drive (680 each) with a drive (80) between them:
+    # 80 + 2 * 680 + 80 + 2 * 680. Left in a round, a loop ends its exit
+    # cycles after the leave point, earlier than running the round out
+    # (600 + 40 < 680), so exit cycles of 40 leave the latest end alone.
+    system = _on(_controller(loop_exit_cycles=exit_cycles))
+    program = pulse.compile(reset_twice_in_a_row, quantum_system=system).lower(system.qudits[0], 2)
+    assert program.timing.latest_end_cycles == 2880
