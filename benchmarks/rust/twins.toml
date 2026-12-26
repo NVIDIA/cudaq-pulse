@@ -254,8 +254,8 @@ note = "Rust can compile and inspect tone changes. The backend program tree and 
 [twins.first_idle_replacement]
 status = "pending"
 milestone = "M21"
-capability = "missing"
-note = "The first-use measurement depends on M15 idle replacement and the M11 format 1 writer."
+capability = "available"
+note = "The cold workload builds the system, fills its two idle drive lines, and matches the Python format /1 export. Hosted measurement is pending."
 
 [twins.rebind_definitions_same_timing]
 status = "pending"

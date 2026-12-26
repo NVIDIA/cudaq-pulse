@@ -315,6 +315,37 @@ mlir::Value idleWait(mlir::OpBuilder &builder, pulse::WaitOp old,
   return wait.getUpdatedLine();
 }
 
+void insertIdleWait(mlir::Block &block, pulse::GetDriveLineOp root,
+                    pulse::WaitOp donor, int64_t start, int64_t end) {
+  const IdleLineTimes times(block);
+  mlir::Value line = root.getLine();
+  auto *use = nextIdleUse(line);
+  while (use) {
+    auto *user = use->getOwner();
+    auto [at, until] = times(user);
+    if (at >= end)
+      break;
+    if (until > start) {
+      if (!mlir::isa<pulse::SyncOp, pulse::WaitOp>(user))
+        throw InvalidValue("an idle wait overlaps an authored line operation");
+      if (start < at) {
+        mlir::OpBuilder builder(user);
+        use->set(idleWait(builder, donor, line, start, at));
+      }
+      if (until >= end)
+        return;
+      start = until;
+    }
+    line = nextIdleValue(*use);
+    use = nextIdleUse(line);
+  }
+
+  mlir::OpBuilder builder(use ? use->getOwner() : block.getTerminator());
+  auto updated = idleWait(builder, donor, line, start, end);
+  if (use)
+    use->set(updated);
+}
+
 void insertIdleDrive(mlir::Block &block, pulse::GetDriveLineOp root,
                      pulse::DriveOp donor, int64_t start, int64_t end) {
   const IdleLineTimes times(block);
@@ -413,34 +444,40 @@ void placeIdleFill(mlir::ModuleOp base, mlir::func::FuncOp main,
       tones[line.getTone()] = line;
       continue;
     }
-    if (auto wait = mlir::dyn_cast<pulse::WaitOp>(op)) {
-      lines[wait.getUpdatedLine()] = lines.lookup(wait.getLine());
-      continue;
-    }
+    auto wait = mlir::dyn_cast<pulse::WaitOp>(op);
     auto drive = mlir::dyn_cast<pulse::DriveOp>(op);
-    if (!drive) {
+    if (!wait && !drive) {
       if (!mlir::isPure(&op) && !mlir::isa<mlir::func::ReturnOp>(op))
         throw Unsupported("an idle fill may contain only drives and waits");
       continue;
     }
-    auto fetch = lines.lookup(drive.getLine());
-    if (!fetch || !fetch.getOthers().empty() || carrier(fetch) != fill.qudit ||
-        tones.lookup(drive.getTone()) != fetch ||
-        drive->hasAttr("phase_offset") || drive->hasAttr("frame_phase_offset"))
+    auto fetch = lines.lookup(wait ? wait.getLine() : drive.getLine());
+    if (!fetch || !fetch.getOthers().empty() || carrier(fetch) != fill.qudit)
       throw Unsupported(
-          "an idle drive must use its qudit's ordinary drive line and tone");
+          "an idle fill must use its qudit's ordinary drive line");
+    if (drive && (tones.lookup(drive.getTone()) != fetch ||
+                  drive->hasAttr("phase_offset") ||
+                  drive->hasAttr("frame_phase_offset")))
+      throw Unsupported("an idle drive must use its qudit's ordinary tone");
     const auto offset = pulse::startCycles(&op);
     const auto duration = pulse::durationCycles(&op);
     const auto start =
         offset ? checkedAdd(fill.start_cycles, *offset) : std::nullopt;
     const auto end =
         start && duration ? checkedAdd(*start, *duration) : std::nullopt;
-    if (!offset || *offset < 0 || !start || !duration || *duration <= 0 ||
-        !end || *start < previous || *end > fill.end_cycles)
-      throw InvalidValue("an idle drive is outside its available window");
-    insertIdleDrive(block, root, drive, *start, *end);
-    lines[drive.getUpdatedLine()] = fetch;
-    tones[drive.getUpdatedTone()] = fetch;
+    if (!offset || *offset < 0 || !start || !duration || *duration < 0 ||
+        (drive && *duration == 0) || !end || *start < previous ||
+        *end > fill.end_cycles)
+      throw InvalidValue("an idle operation is outside its available window");
+    if (wait) {
+      if (*duration != 0)
+        insertIdleWait(block, root, wait, *start, *end);
+      lines[wait.getUpdatedLine()] = fetch;
+    } else {
+      insertIdleDrive(block, root, drive, *start, *end);
+      lines[drive.getUpdatedLine()] = fetch;
+      tones[drive.getUpdatedTone()] = fetch;
+    }
     previous = *end;
   }
 }

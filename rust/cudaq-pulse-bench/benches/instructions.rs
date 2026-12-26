@@ -143,9 +143,19 @@ fn replace_definitions(prepared: PreparedDefinitionKernels) -> PreparedDefinitio
 library_benchmark_group!(name = calibrations; benchmarks = replace_definitions);
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[library_benchmark]
+#[bench::first_idle_replacement(args = ())]
+fn replace_idle() -> Vec<u8> {
+    cudaq_pulse_bench::first_idle_replacement()
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+library_benchmark_group!(name = idle; benchmarks = replace_idle);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 main!(
     config = LibraryBenchmarkConfig::default().pass_through_env("LD_LIBRARY_PATH");
-    library_benchmark_groups = lowering, controller, specialization, compilation, loading, simulation, host, calibrations
+    library_benchmark_groups = lowering, controller, specialization, compilation, loading, simulation, host, calibrations, idle
 );
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
