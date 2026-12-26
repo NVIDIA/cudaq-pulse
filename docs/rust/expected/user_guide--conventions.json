@@ -42,6 +42,11 @@
       "gpu": false,
       "output": "2.0\n1.0"
     },
+    "unit_warnings": {
+      "abridged": false,
+      "gpu": false,
+      "output": "UnitWarning: square(): duration 20 has no units, so it is 20 clock cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns"
+    },
     "units": {
       "abridged": false,
       "gpu": false,

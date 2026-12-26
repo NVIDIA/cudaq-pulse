@@ -206,6 +206,7 @@ struct WireTarget {
 #[derive(Clone, Debug)]
 pub struct Target {
     data: Arc<TargetData>,
+    bare_unit_reference_hz: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -480,6 +481,7 @@ impl Target {
         }
 
         Ok(Self {
+            bare_unit_reference_hz: None,
             data: Arc::new(TargetData {
                 document,
                 carrier_count,
@@ -544,6 +546,23 @@ impl Target {
     /// Dense resolved 0–1 transition frequencies in Hz.
     pub fn qudit_frequencies_hz(&self) -> &[f64] {
         &self.data.qudit_frequencies_hz
+    }
+
+    pub(crate) fn set_unit_warning_carriers(&mut self, carriers: impl Iterator<Item = f64>) {
+        self.bare_unit_reference_hz = Some(self.lowest_carrier_or_clock(carriers));
+    }
+
+    pub(crate) fn unit_warning_carrier_hz(&self) -> f64 {
+        self.bare_unit_reference_hz.unwrap_or_else(|| {
+            self.lowest_carrier_or_clock(self.qudit_frequencies_hz().iter().copied())
+        })
+    }
+
+    fn lowest_carrier_or_clock(&self, carriers: impl Iterator<Item = f64>) -> f64 {
+        carriers
+            .filter(|frequency| *frequency > 0.0)
+            .reduce(f64::min)
+            .unwrap_or(self.clock_ghz() * 1e9)
     }
 
     /// Dense resolved readout frequencies in Hz.

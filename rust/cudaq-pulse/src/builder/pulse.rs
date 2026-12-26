@@ -21,10 +21,14 @@ impl KernelBuilder<'_> {
         amplitude: impl Into<Expr>,
         sigma: impl Into<ShapeTime>,
     ) -> BuildResult<Waveform> {
-        let sigma = self.shape_time(sigma.into())?;
+        let duration = duration.into();
+        let sigma = sigma.into();
+        self.warn_duration("gaussian", "duration", &duration);
+        self.warn_shape("gaussian", "sigma", &sigma);
+        let sigma = self.shape_time(sigma)?;
         self.waveform(
             packed::write_wf_gaussian,
-            duration.into(),
+            duration,
             &[amplitude.into(), sigma],
             &[],
         )
@@ -47,11 +51,13 @@ impl KernelBuilder<'_> {
         real: impl Into<Expr>,
         imaginary: impl Into<Expr>,
     ) -> BuildResult<Waveform> {
+        let duration = duration.into();
+        self.warn_duration("square", "duration", &duration);
         let imaginary = imaginary.into();
         let has_imaginary = imaginary.literal_float()?.is_some_and(|value| value != 0.0);
         let mut waveform = self.waveform(
             packed::write_wf_square,
-            duration.into(),
+            duration,
             &[real.into(), imaginary],
             &[],
         )?;
@@ -68,12 +74,18 @@ impl KernelBuilder<'_> {
         sigma: impl Into<ShapeTime>,
         beta: impl Into<ShapeTime>,
     ) -> BuildResult<Waveform> {
-        let sigma = self.shape_time(sigma.into())?;
-        let beta = self.shape_time(beta.into())?;
+        let duration = duration.into();
+        let sigma = sigma.into();
+        let beta = beta.into();
+        self.warn_duration("drag", "duration", &duration);
+        self.warn_shape("drag", "sigma", &sigma);
+        self.warn_shape("drag", "beta", &beta);
+        let sigma = self.shape_time(sigma)?;
+        let beta = self.shape_time(beta)?;
         let has_imaginary = beta.literal_float()?.is_some_and(|value| value != 0.0);
         let mut waveform = self.waveform(
             packed::write_wf_drag,
-            duration.into(),
+            duration,
             &[amplitude.into(), sigma, beta],
             &[],
         )?;
@@ -88,12 +100,9 @@ impl KernelBuilder<'_> {
         duration: impl Into<Duration>,
         amplitude: impl Into<Expr>,
     ) -> BuildResult<Waveform> {
-        self.waveform(
-            packed::write_wf_cosine,
-            duration.into(),
-            &[amplitude.into()],
-            &[],
-        )
+        let duration = duration.into();
+        self.warn_duration("cosine", "duration", &duration);
+        self.waveform(packed::write_wf_cosine, duration, &[amplitude.into()], &[])
     }
 
     #[track_caller]
@@ -104,10 +113,14 @@ impl KernelBuilder<'_> {
         amplitude: impl Into<Expr>,
         sigma: impl Into<ShapeTime>,
     ) -> BuildResult<Waveform> {
-        let sigma = self.shape_time(sigma.into())?;
+        let duration = duration.into();
+        let sigma = sigma.into();
+        self.warn_duration("tanh_ramp", "duration", &duration);
+        self.warn_shape("tanh_ramp", "sigma", &sigma);
+        let sigma = self.shape_time(sigma)?;
         self.waveform(
             packed::write_wf_tanh_ramp,
-            duration.into(),
+            duration,
             &[amplitude.into(), sigma],
             &[],
         )
@@ -122,14 +135,20 @@ impl KernelBuilder<'_> {
         sigma: impl Into<ShapeTime>,
         width: impl Into<Duration>,
     ) -> BuildResult<Waveform> {
-        let duration = self.known_duration(duration.into(), 1)?;
-        let width = self.known_duration(width.into(), 0)?;
+        let duration = duration.into();
+        let sigma = sigma.into();
+        let width = width.into();
+        self.warn_duration("gaussian_square", "duration", &duration);
+        self.warn_shape("gaussian_square", "sigma", &sigma);
+        self.warn_duration("gaussian_square", "width", &width);
+        let duration = self.known_duration(duration, 1)?;
+        let width = self.known_duration(width, 0)?;
         if width >= duration || (duration - width) % 2 != 0 {
             return Err(BuildError::InvalidInput(
                 "Gaussian square needs equal whole-cycle edges around its flat top",
             ));
         }
-        let sigma = self.shape_time(sigma.into())?;
+        let sigma = self.shape_time(sigma)?;
         self.waveform(
             packed::write_wf_gauss_square,
             duration.into(),
@@ -145,7 +164,9 @@ impl KernelBuilder<'_> {
         duration: impl Into<Duration>,
         mut envelope: impl FnMut(f64) -> f64,
     ) -> BuildResult<Waveform> {
-        let count = self.known_duration(duration.into(), 1)?;
+        let duration = duration.into();
+        self.warn_duration("custom", "duration", &duration);
+        let count = self.known_duration(duration, 1)?;
         if count as u64 > MAX_CUSTOM_SAMPLES as u64 {
             return Err(BuildError::LimitExceeded(
                 "custom waveform exceeds the sample limit",
@@ -169,7 +190,9 @@ impl KernelBuilder<'_> {
                 "a custom envelope needs a callback symbol",
             ));
         }
-        let duration = self.known_duration(duration.into(), 1)?;
+        let duration = duration.into();
+        self.warn_duration("custom", "duration", &duration);
+        let duration = self.known_duration(duration, 1)?;
         let mut payload = vec![0, duration, word(callback.len())?];
         payload.extend(text_words(callback));
         let id = self.reserve(1)?;
@@ -454,7 +477,9 @@ impl KernelBuilder<'_> {
     ) -> BuildResult<()> {
         let key = line.into().key();
         let input = self.line_state(key)?.id;
-        let duration = self.duration(duration.into(), 0)?;
+        let duration = duration.into();
+        self.warn_duration("wait", "duration", &duration);
+        let duration = self.duration(duration, 0)?;
         let result = self.reserve(1)?;
         let (value, mask) = match duration {
             Duration::Cycles(cycles) => (cycles, 0),
@@ -631,12 +656,16 @@ impl KernelBuilder<'_> {
     #[track_caller]
     #[doc = include_str!("../python_links/builder/KernelBuilder/shift_frequency.md")]
     pub fn shift_frequency(&mut self, tone: Tone, hertz: impl Into<Expr>) -> BuildResult<()> {
-        self.update_tone(packed::write_shift_freq, tone, hertz.into())
+        let hertz = hertz.into();
+        self.warn_frequency("shift_frequency", &hertz, 1e-6);
+        self.update_tone(packed::write_shift_freq, tone, hertz)
     }
     #[track_caller]
     #[doc = include_str!("../python_links/builder/KernelBuilder/set_frequency.md")]
     pub fn set_frequency(&mut self, tone: Tone, hertz: impl Into<Expr>) -> BuildResult<()> {
-        self.update_tone(packed::write_set_freq, tone, hertz.into())
+        let hertz = hertz.into();
+        self.warn_frequency("set_frequency", &hertz, 1e-3);
+        self.update_tone(packed::write_set_freq, tone, hertz)
     }
 
     pub(super) fn known_duration(&self, duration: Duration, minimum: i64) -> BuildResult<i64> {

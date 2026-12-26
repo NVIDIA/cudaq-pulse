@@ -38,6 +38,7 @@ mod motion;
 mod numeric;
 mod pulse;
 mod regions;
+mod unit_warnings;
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -64,6 +65,8 @@ use numeric::NumericKey;
 pub use numeric::{Expr, NumericType, Param, ParameterInfo};
 pub use regions::{BlockPolicy, ExitWhen, LoopExit, StandInCondition};
 use regions::{Location, LoopState};
+use unit_warnings::UnitDiagnostics;
+pub use unit_warnings::UnitWarning;
 
 const MAX_CYCLES: i64 = 1 << 53;
 static NEXT_BUILDER: AtomicU64 = AtomicU64::new(1);
@@ -358,6 +361,7 @@ pub struct KernelBuilder<'a> {
     clock_ghz: f64,
     words: Vec<i64>,
     sources: Vec<(usize, &'static SourceLocation<'static>)>,
+    unit_diagnostics: Option<Box<UnitDiagnostics>>,
     last_opcode: Option<i64>,
     next_id: i64,
     qudit_count: i64,
@@ -407,6 +411,7 @@ impl<'a> KernelBuilder<'a> {
             clock_ghz,
             words: Vec::new(),
             sources: Vec::new(),
+            unit_diagnostics: None,
             last_opcode: None,
             next_id: 0,
             qudit_count: 0,
@@ -748,17 +753,19 @@ impl<'a> KernelBuilder<'a> {
             LineKind::Coupling(placement, _) => placement.grid_cycles.max(1),
             LineKind::Move(_) => 1,
         };
-        match duration.into() {
-            Duration::Cycles(value) => {
-                crate::units::round_on_grid(value as f64, grid, direction).map_err(Into::into)
+        let cycles = match duration.into() {
+            Duration::Cycles(value) => crate::units::round_on_grid(value as f64, grid, direction)?,
+            Duration::Time(value) => value.round_cycles(self.clock_ghz, grid, direction)?,
+            Duration::Expression(_) => {
+                return Err(BuildError::InvalidInput(
+                    "a rounded duration must be known when building the kernel",
+                ));
             }
-            Duration::Time(value) => value
-                .round_cycles(self.clock_ghz, grid, direction)
-                .map_err(Into::into),
-            Duration::Expression(_) => Err(BuildError::InvalidInput(
-                "a rounded duration must be known when building the kernel",
-            )),
+        };
+        if let Some(checks) = &self.unit_diagnostics {
+            checks.remember_rounded(cycles);
         }
+        Ok(cycles)
     }
 
     fn duration(&self, value: Duration, minimum: i64) -> BuildResult<Duration> {
@@ -876,6 +883,7 @@ pub struct Kernel<'a> {
     pub(crate) words: Vec<i64>,
     pub(crate) parameters: Vec<ParameterInfo>,
     pub(crate) sources: Vec<(usize, &'static SourceLocation<'static>)>,
+    unit_warnings: Vec<UnitWarning>,
     pub(crate) used_links: Vec<i64>,
     pub(crate) broadcast_drive_lines: BTreeMap<Vec<i64>, (i64, f64)>,
     pub(crate) qudit_count: i64,
@@ -924,6 +932,9 @@ impl<'a> Kernel<'a> {
                 .map(|(info, _)| info)
                 .collect(),
             sources: builder.sources,
+            unit_warnings: builder
+                .unit_diagnostics
+                .map_or_else(Vec::new, |state| state.warnings),
             used_links,
             broadcast_drive_lines: builder.broadcast_drive_lines,
             qudit_count: builder.qudit_count,
@@ -943,6 +954,11 @@ impl<'a> Kernel<'a> {
     /// Numeric parameters in declaration order.
     pub fn parameters(&self) -> &[ParameterInfo] {
         &self.parameters
+    }
+
+    /// Unit warnings captured while recording the kernel.
+    pub fn unit_warnings(&self) -> &[UnitWarning] {
+        &self.unit_warnings
     }
 
     pub(crate) fn source_at(&self, word: u64) -> Option<&'static SourceLocation<'static>> {

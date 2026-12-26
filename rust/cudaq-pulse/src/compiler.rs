@@ -11,7 +11,7 @@ use std::{
 use crate::module::TargetMemoryLimits;
 use crate::{
     BuildInputs, Error, ErrorCode, ErrorKind, EventTable, IrLevel, Kernel, Module, NumericType,
-    PackedParameter, ParameterInfo, ScheduleOptions, Target, Time,
+    PackedParameter, ParameterInfo, ScheduleOptions, Target, Time, UnitWarning,
 };
 
 mod idle;
@@ -479,6 +479,7 @@ pub struct CompiledKernel {
     cpu_only_model: Option<&'static str>,
     passes: Vec<&'static str>,
     parameters: Vec<ParameterInfo>,
+    unit_warnings: Vec<UnitWarning>,
     runtime_qudits: Option<RuntimeQudits>,
     metrics: CompileMetrics,
     check_program_limits: bool,
@@ -613,6 +614,7 @@ pub fn compile(
         cpu_only_model: kernel.target.cpu_only_model(),
         passes,
         parameters: kernel.parameters().to_vec(),
+        unit_warnings: kernel.unit_warnings().to_vec(),
         runtime_qudits,
         metrics,
         check_program_limits: options.check_program_limits,
@@ -622,6 +624,11 @@ pub fn compile(
 }
 
 impl CompiledKernel {
+    /// Unit warnings captured during Rust kernel recording.
+    pub fn unit_warnings(&self) -> &[UnitWarning] {
+        &self.unit_warnings
+    }
+
     #[doc = include_str!("python_links/compiler/CompiledKernel/parameters.md")]
     pub fn parameters(&self) -> &[ParameterInfo] {
         &self.parameters

@@ -4,7 +4,8 @@
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use cudaq_pulse::{
-    BuildInputs, Error, EventKind, KernelBuilder, Module, NS, Schedule, ScheduleOptions, Target,
+    BuildInputs, CompileOptions, Error, EventKind, Kernel, KernelBuilder, Module, NS, Schedule,
+    ScheduleOptions, Target, compile,
     export::{ControllerProgram, EventKind as ExportEvent, ExportOptions},
     simulation::CpuProgramOptions,
 };
@@ -73,6 +74,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{duration}");
     }
     // [/docs:units]
+
+    // [docs:unit_warnings]
+    docs_snippets::region("unit_warnings"); // docs:hide
+    let target = Target::from_json(include_str!("../targets/transmon_surface17.json"))?;
+    let bare = Kernel::new("bare", &target, |builder| {
+        builder.enable_unit_warnings();
+        let qudit = builder.qudit(0)?;
+        let mut line = builder.drive_line(&qudit)?;
+        let waveform = builder.square(20, 0.1)?;
+        builder.drive(&mut line, waveform)
+    })?;
+    let compiled = compile(&bare, &CompileOptions::default())?;
+    let [warning] = compiled.unit_warnings() else {
+        return Err("expected one unit warning".into());
+    };
+    println!("UnitWarning: {warning}");
+    // [/docs:unit_warnings]
 
     // [docs:frequencies]
     docs_snippets::region("frequencies"); // docs:hide

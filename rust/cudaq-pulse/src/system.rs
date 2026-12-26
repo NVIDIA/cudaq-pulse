@@ -315,9 +315,10 @@ impl QuantumSystem {
     fn from_registered_target(
         name: String,
         written_by: Option<String>,
-        target: crate::Target,
+        mut target: crate::Target,
         frame_frequencies: &'static [f64],
     ) -> Self {
+        target.set_unit_warning_carriers(frame_frequencies.iter().copied());
         Self {
             name,
             attribution: String::new(),
@@ -507,7 +508,9 @@ impl QuantumSystem {
         };
         let value = target::document(self, spectrum)?;
         let bytes = serde_json::to_vec(&value).map_err(SystemError::Json)?;
-        crate::Target::from_json(bytes).map_err(SystemError::Target)
+        let mut target = crate::Target::from_json(bytes).map_err(SystemError::Target)?;
+        target.set_unit_warning_carriers(self.qudits.values().map(|q| q.frequency.compiler_hz()));
+        Ok(target)
     }
 
     /// Return the inline definition or registered reference as system-file data.

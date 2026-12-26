@@ -99,17 +99,24 @@ the kernel compiles, for the quantum system it compiles for:
    20
    40
 
-``pulse.compile(k, unit_warnings=True)`` warns at each bare number (see
-:ref:`unit warnings <unit-warnings>`):
+The :ref:`unit warnings <unit-warnings>` report bare times at their source
+locations. Python enables them at compilation. Rust enables them during
+recording and keeps them on the compiled kernel.
 
 .. code-block:: python
 
    with warnings.catch_warnings(record=True) as caught:
        warnings.simplefilter("always")
        pulse.compile(bare, unit_warnings=True).lower(q)
-   print(caught[0].category.__name__)   # UnitWarning
+   print(f"{caught[0].category.__name__}: {caught[0].message}")
 
-.. rust-code:: pending
+.. rust-code:: user_guide/conventions.rs
+   :region: unit_warnings
+
+.. code-block:: text
+   :class: output
+
+   UnitWarning: square(): duration 20 has no units, so it is 20 clock cycles (10 ns at the 2 GHz clock); write it with units, as 20 * pulse.ns
 
 .. test: test_frequencies_are_in_hz
 
