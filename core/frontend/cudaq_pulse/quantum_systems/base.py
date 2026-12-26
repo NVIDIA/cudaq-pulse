@@ -1288,9 +1288,11 @@ class PhysicalQudit(_QuditFields):
 
     @property
     def tuning(self) -> Callable[[Any], Any] | None:
-        """How a pulse on the qudit's coupling line moves its frequency:
-        ``tuning=`` as given; a calibration applied to a quantum system gives
-        each qudit whose circuit it holds the ``FluxTuning`` of that circuit.
+        """How a pulse on the qudit's coupling line moves its frequency.
+        Given ``tuning=``, a tuning equal to it (``==``), not necessarily the
+        same object, as qudits built with equal values share one. A
+        calibration applied to a quantum system gives each qudit whose
+        circuit it holds the ``FluxTuning`` of that circuit.
         The qudits of ``transmon_surface17`` with its shipped calibration (and
         qudits of their values) give theirs, made when first read. Else
         ``None``."""
