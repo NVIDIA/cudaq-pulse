@@ -6,7 +6,7 @@ use std::f64::consts::SQRT_2;
 use cudaq_pulse::{LineRole, Target};
 use cudaq_pulse_examples::{
     ExampleResult,
-    atom_examples::{decay, rydberg, transitions},
+    atom_examples::{control_electronics, decay, drive_line_slew, rydberg, transitions},
     van_der_waals_blockade::{C6_HZ_UM6, RABI_HZ, collective_rate, pair_targets, sample_pairs},
 };
 use serde_json::Value;
@@ -70,12 +70,15 @@ fn main() -> ExampleResult {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../examples/rust/targets/neutral_atom_drive_line_slew.json"
     ))?;
-    let _target = Target::from_json(fixture["target"].to_string())?;
+    let slew_target = Target::from_json(fixture["target"].to_string())?;
     let max_slew = fixture["max_slew_per_ns"]
         .as_f64()
         .ok_or("missing line slew limit")?;
     println!("{max_slew}");
     // [/docs:slew_line]
+
+    docs_snippets::region("slew");
+    drive_line_slew::print_comparison(&slew_target)?;
 
     // [docs:electronics_lines]
     docs_snippets::region("electronics_lines"); // docs:hide
@@ -97,5 +100,16 @@ fn main() -> ExampleResult {
         }
     }
     // [/docs:electronics_lines]
+
+    let (target, fixture) = control_electronics::load()?;
+    docs_snippets::region("electronics_program");
+    print!(
+        "{}",
+        control_electronics::scheduled_program(&target, &fixture)?
+    );
+    docs_snippets::region("electronics_limits");
+    print!("{}", control_electronics::reject_steep_pulse(&target)?);
+    docs_snippets::region("electronics_export");
+    print!("{}", control_electronics::exported_program(&target)?);
     Ok(())
 }

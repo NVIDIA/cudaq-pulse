@@ -15,10 +15,25 @@
       "gpu": false,
       "output": "adjacent pairs: |rho01| ratio 0.7788\nadjacent pairs: |rho12| ratio 0.6065\nadjacent pairs: |rho02| ratio 0.4724\nevery pair: |rho01| ratio 0.7788\nevery pair: |rho12| ratio 0.6065\nevery pair: |rho02| ratio 0.2865"
     },
+    "electronics_export": {
+      "abridged": false,
+      "gpu": false,
+      "output": "line 0: drive   reaches [2]\nline 1: drive   reaches [0, 1, 2, 3], broadcast\nline 2: readout reaches [0, 1, 2, 3], the tone of atom 0\nline 3: readout reaches [0, 1, 2, 3], the tone of atom 1\nline 4: readout reaches [0, 1, 2, 3], the tone of atom 2\nline 5: readout reaches [0, 1, 2, 3], the tone of atom 3\nkind     line  start length\ndrive       0      0    800\ndrive       1    800    800\nreadout     2   1600  10000\nreadout     3   1600  10000\nreadout     4   1600  10000\nreadout     5   1600  10000"
+    },
+    "electronics_limits": {
+      "abridged": false,
+      "gpu": false,
+      "output": "the program does not fit the control system:\n  drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by 1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)\n  drive line 'rydberg' of qudit 0 (line 0): the drive at 0 changes by 1 per ns into idle at its end; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)"
+    },
     "electronics_lines": {
       "abridged": false,
       "gpu": false,
       "output": "rydberg: broadcast to [0,1,2,3], slew limit 0.01 per ns\nsteered0: qudit 0\nsteered1: qudit 1\nsteered2: qudit 2\nsteered3: qudit 3"
+    },
+    "electronics_program": {
+      "abridged": false,
+      "gpu": false,
+      "output": "kind     qudit   start  length\ndrive        2   40000     800\ndrive        3   40000     800\ndrive        0   40800     800\nreadout      0   41600   10000\nreadout      1   41600   10000\nreadout      2   41600   10000\nreadout      3   41600   10000\ntotal: 51.6 us\nb and c: 18.5 MHz in the row, 10.4 kHz parked\na and b, parked: 18.5 MHz"
     },
     "radius": {
       "abridged": false,
@@ -39,6 +54,11 @@
       "abridged": false,
       "gpu": false,
       "output": "ResidualZZ { qudits: [0, 1], rate_hz: 50000000.0, levels: Some([2, 2]) }"
+    },
+    "slew": {
+      "abridged": false,
+      "gpu": false,
+      "output": "line 0 (drive of qudit 0): the drive at 0 changes by 0.1 per ns from idle at its start; the line drives at most 0.01 per ns (DriveLine.max_slew_per_ns)\nthe Gaussian, amplitude 0.199: compiled, 320 ns"
     },
     "slew_line": {
       "abridged": false,

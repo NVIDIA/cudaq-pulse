@@ -361,7 +361,9 @@ steps faster, naming the line, the step and the limit:
    :start-after: # [start slew]
    :end-before: # [end slew]
 
-.. rust-code:: pending
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: slew
+   :example-source: src/atom_examples/drive_line_slew.rs
 
 .. code-block:: text
    :class: output
@@ -374,8 +376,7 @@ steps faster, naming the line, the step and the limit:
    :example:`The Rust example <rust/neutral_atom/drive_line_slew.rs>` samples
    each scheduled envelope at 1 GHz and checks the largest change per
    nanosecond, including the transitions to and from idle. It finds 0.100
-   per ns for the square and 0.003 per ns for the Gaussian. Automatic
-   compiler enforcement of this limit is pending in Rust.
+   per ns for the square and 0.003 per ns for the Gaussian.
 
 How each step is read, on a line several qudits share and across branches
 and loops, is in "How fast a line's output may change" of
@@ -450,11 +451,10 @@ those lines:
 .. lang-only:: rust
 
    The drive-line listing reads the controller data from the Python-exported
-   target. The parked and exported schedules need resolution of a named
-   broadcast line that overlaps with the named steered lines. The parked
-   schedule also needs the movement duration from the tweezers' Python
-   ``shortest_ns`` rule. Automatic slew-limit diagnostics for this
-   controller are pending.
+   target. The kernels resolve the broadcast and named steered lines
+   from that target. For the parked schedule, Rust computes the move
+   duration from the same distances and speed as the Python tweezers'
+   ``shortest_ns`` rule.
 
 A program parks two atoms, drives the other two with the steered beam,
 then lights all four with the global laser and images them:
@@ -464,7 +464,9 @@ then lights all four with the global laser and images them:
    :start-after: # [start program]
    :end-before: # [end program]
 
-.. rust-code:: pending
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_program
+   :example-source: src/atom_examples/control_electronics.rs
 
 .. code-block:: text
    :class: output
@@ -504,7 +506,9 @@ names the line:
    :start-after: # [start limits]
    :end-before: # [end limits]
 
-.. rust-code:: pending
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_limits
+   :example-source: src/atom_examples/control_electronics.rs
 
 .. code-block:: text
    :class: output
@@ -523,7 +527,9 @@ them:
    :start-after: # [start export]
    :end-before: # [end export]
 
-.. rust-code:: pending
+.. rust-code:: targets/neutral_atoms/target.rs
+   :region: electronics_export
+   :example-source: src/atom_examples/control_electronics.rs
 
 .. code-block:: text
    :class: output

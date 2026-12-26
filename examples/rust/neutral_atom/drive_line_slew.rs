@@ -3,54 +3,29 @@
 
 //! Compare a square and Gaussian envelope against an optical drive slew limit.
 
-use std::f64::consts::TAU;
-
 use cudaq_pulse::{
-    CompileError, CompileOptions, Error, Kernel, Target, compile,
+    CompileOptions, Target, compile,
     export::{ControllerProgram, ExportOptions},
 };
-use cudaq_pulse_examples::ExampleResult;
+use cudaq_pulse_examples::{
+    ExampleResult,
+    atom_examples::drive_line_slew::{optical_drive, reject_square},
+};
 use serde_json::Value;
 
 fn sampled_slew(target: &Target, gaussian: bool) -> ExampleResult<(i64, f64)> {
-    let kernel = Kernel::new("optical_drive", target, |builder| {
-        let qudit = builder.qudit(0)?;
-        let mut line = builder.drive_line(&qudit)?;
-        let wave = if gaussian {
-            let sigma = 40.0;
-            let amplitude = 0.1 * 200.0 / (sigma * TAU.sqrt());
-            builder.gaussian(320, amplitude, sigma)?
-        } else {
-            builder.square(200, 0.1)?
-        };
-        builder.drive(&mut line, wave)
-    })?;
-    let checked = compile(&kernel, &CompileOptions::default());
-    let compiled = if gaussian {
-        checked?
+    let kernel = optical_drive(target, gaussian)?;
+    let options = if gaussian {
+        CompileOptions::default()
     } else {
-        let Err(CompileError::Native {
-            error: Error::ControllerLimit { violations },
-            ..
-        }) = checked
-        else {
-            return Err("the square should exceed the drive-line slew limit".into());
-        };
-        assert_eq!(violations.len(), 2);
-        assert!(
-            violations
-                .iter()
-                .all(|text| text.contains("DriveLine.max_slew_per_ns"))
-        );
+        reject_square(&kernel)?;
         // Inspect the rejected waveform's samples for the comparison below.
-        compile(
-            &kernel,
-            &CompileOptions {
-                check_program_limits: false,
-                ..Default::default()
-            },
-        )?
+        CompileOptions {
+            check_program_limits: false,
+            ..Default::default()
+        }
     };
+    let compiled = compile(&kernel, &options)?;
     let scheduled = compiled.lower(&[])?;
     let mut options = ExportOptions::new("one-atom", target);
     options.sample_rate_ghz = Some(1.0);
