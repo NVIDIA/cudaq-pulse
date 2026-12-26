@@ -99,7 +99,9 @@ def summarize(
         (
             "E4",
             f"{done_constructs}/{len(constructs)} constructs, "
-            f"builder {opcode_coverage(builder_log)}, macro {opcode_coverage(macro_log)}",
+            f"builder {opcode_coverage(builder_log)}, macro {opcode_coverage(macro_log)}. "
+            f"{len(kernel_tool['builder_authoring_files'](root))} Rust docs, examples and "
+            "benchmark files reference the builder.",
         ),
         ("E5", "Full P1–P25 and consecutive nightlies require hosted CI evidence"),
         (

@@ -1,13 +1,20 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-# Kernel-language constructs for the P20 builder, macro, and refusal corpus.
-# Mark a row done with its verified P20 test path.
+# Kernel-language constructs and P20 evidence.
+# The Rust frontend is ready to merge only when the kernel language covers
+# the supported pulse constructs and every kernel in the tutorials, examples,
+# and benchmarks uses it. Then remove the public KernelBuilder type, builder
+# constructors such as Kernel::new, and the builder-taking #[kernel] form.
+# Internal recording can support macro expansion. Verify that downstream
+# crates can use #[kernel] and cannot use the old builder authoring APIs.
+# Mark a row done with its verified P20 test path. Builder coverage alone
+# does not verify the same construct through the kernel language.
 
 [constructs.kernel_calls]
 python = "A decorated function is a kernel; calling it runs one shot"
 source = "kernel/decorator.py:25, kernel/_kernel.py:941"
-rust = "Kernel::new(|k, args| ..); #[pulse::kernel] fn f(k: &mut K, ..); kernel.call(args)"
+rust = "#[pulse::kernel] fn f(...); call f with its target and declared arguments to record it. One-shot call parity is pending."
 status = "pending"
 
 [constructs.qudit_registers]
