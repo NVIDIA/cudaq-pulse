@@ -2335,9 +2335,12 @@ static mlir::LogicalResult checkLeaves(mlir::func::FuncOp function,
 /// controller): a line it does not use is carried through it, so that its
 /// leave point waits for that line as for its own, and what follows on it
 /// starts no earlier than where the program knows whether the loop was
-/// left (no way out not known yet decides a start). A line busy past the
-/// first round's leave point holds the leave there; under alap, what comes
-/// before the loop on such a line ends by that leave point. Another
+/// left (no way out not known yet decides a start). Where such a line is
+/// used before the loop, the loop starts once every line it holds is free
+/// (a sync of them all before it), so that a line busy past the first
+/// round's leave point holds the loop back and its rounds stay alike;
+/// under alap, what comes before it on such a line ends by its start, and
+/// by its first leave point on a line nothing before it uses. Another
 /// controller is not told the loop's outcome: its lines keep their times.
 static void holdLinesInLeftLoops(mlir::func::FuncOp function) {
   if (function.getBody().getBlocks().size() != 1)
@@ -2392,6 +2395,38 @@ static void holdLinesInLeftLoops(mlir::func::FuncOp function) {
     }
     if (extra.empty())
       continue;
+    // A line the loop does not use that something before it uses may be
+    // busy past the first round's leave point: the loop then starts once
+    // every line it holds is free, as after a sync of them all, so that
+    // its rounds are placed alike from the first.
+    llvm::SmallVector<mlir::Value, 4> fresh(extra);
+    mlir::Operation *before = nullptr;
+    bool touched = llvm::any_of(extra, [](mlir::Value line) {
+      mlir::Operation *def = line.getDefiningOp();
+      return def &&
+             !mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(def) &&
+             def->getName().getStringRef() != "pulse.get_coupling_line";
+    });
+    if (touched) {
+      llvm::SmallVector<mlir::Value, 8> lines;
+      llvm::SmallVector<unsigned, 4> own;
+      for (auto [k, init] : llvm::enumerate(loop.getInitArgs()))
+        if (isLineType(init.getType())) {
+          lines.push_back(init);
+          own.push_back(static_cast<unsigned>(k));
+        }
+      lines.append(extra.begin(), extra.end());
+      llvm::SmallVector<mlir::Type, 8> types;
+      for (mlir::Value line : lines)
+        types.push_back(line.getType());
+      mlir::OpBuilder builder(loop);
+      auto sync = pulse::SyncOp::create(builder, loop.getLoc(), types, lines);
+      before = sync.getOperation();
+      for (auto [k, index] : llvm::enumerate(own))
+        loop.getInitArgsMutable()[index].set(sync->getResult(k));
+      for (size_t k = 0; k < extra.size(); ++k)
+        extra[k] = sync->getResult(own.size() + k);
+    }
     size_t carried = loop.getNumResults();
     mlir::DictionaryAttr marks = loop->getDiscardableAttrDictionary();
     mlir::IRRewriter rewriter(loop.getContext());
@@ -2431,8 +2466,8 @@ static void holdLinesInLeftLoops(mlir::func::FuncOp function) {
     for (mlir::NamedAttribute mark : marks)
       grown->setAttr(mark.getName(), mark.getValue());
     for (auto [line, out] :
-         llvm::zip(extra, grown->getResults().drop_front(carried)))
-      line.replaceAllUsesExcept(out, grown);
+         llvm::zip(fresh, grown->getResults().drop_front(carried)))
+      line.replaceAllUsesExcept(out, before ? before : grown);
   }
 }
 
