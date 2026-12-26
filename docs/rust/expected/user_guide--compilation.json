@@ -17,6 +17,11 @@
       "gpu": false,
       "output": "enqueue_syndromes__3_2 Some(100) None\nenqueue_syndromes__3_2 Some(200) None\nenqueue_syndromes__3_2 Some(300) None\nenqueue_syndromes__3_2 Some(400) None\nget_corrections__3_1 Some(500) Some(2800)"
     },
+    "loaded_definitions": {
+      "abridged": false,
+      "gpu": false,
+      "output": "[(0, 40), (40, 40)]\n[(0, 64), (64, 64)]"
+    },
     "loaded_values": {
       "abridged": false,
       "gpu": false,

@@ -1544,8 +1544,7 @@ passes it on to the calls that take it:
 
    Save :download:`drag.mlir <../rust/user_guide/compilation/drag.mlir>`
    under ``compilation/`` next to the Rust source. ``loaded_arguments``
-   lists the names and types retained in signature order. To change a
-   coefficient, supply updated values and load the entry again.
+   lists the names and types retained in signature order.
 
 .. code-block:: python
 
@@ -1618,8 +1617,7 @@ with it. Its number as loaded is taken, so
 
    Save :download:`parametric_width.mlir <../rust/user_guide/compilation/parametric_width.mlir>`
    under ``compilation/`` next to the Rust source. The input ``gap_cycles``
-   is an integer count of clock cycles. Load the entry with ``schedule``
-   and the increased width to schedule the later drive at its new start.
+   is an integer count of clock cycles.
 
 .. code-block:: python
 
@@ -1653,15 +1651,39 @@ gives a gate a new definition, and ``rebind_definitions`` gives the loaded
 program with it, by the name the module calls, as a new program, with its
 values as they are and its policy: what a fresh ``pulse.load`` on a system
 with the new definition gives. The new definition is a gate kernel's text,
-as the system that keeps it gives it:
+as the system that keeps it gives it. Download the :download:`calling module
+<../rust/user_guide/compilation/gate_calls.mlir>` and the
+:download:`40-cycle <../rust/targets/calibration_x.mlir>` and
+:download:`64-cycle <../rust/targets/calibration_x64.mlir>` definitions.
+
+.. lang-only:: rust
+
+   Save the module under ``compilation/`` next to the Rust source and the
+   two definitions under ``../targets/``.
 
 .. code-block:: python
-   :class: fragment
 
-   recalibrated = system.replace(mlir_definitions={**system.mlir_definitions, "x": x64})
-   swapped = program.rebind_definitions({"x": recalibrated.mlir_definitions["x"]})
+   from pathlib import Path
 
-.. rust-code:: pending
+   import cudaq_pulse as pulse
+
+   text = Path("gate_calls.mlir").read_text()
+   x40 = Path("calibration_x.mlir").read_text()
+   x64 = Path("calibration_x64.mlir").read_text()
+   system = pulse.quantum_system("transmon_surface17").replace(mlir_definitions={"x": x40})
+   program = pulse.load(text, entry="shot", qudits=[system.qudits[0]], schedule="asap")
+   swapped = program.rebind_definitions({"x": x64})
+   for loaded in (program, swapped):
+       print([(e.start_cycles, e.duration_cycles) for e in loaded.schedule])
+
+.. rust-code:: user_guide/compilation.rs
+   :region: loaded_definitions
+
+.. code-block:: text
+   :class: output
+
+   [(0, 40), (40, 40)]
+   [(0, 64), (64, 64)]
 
 The module is not read again. The first swap of a program reads it once,
 as ``load`` reads it, and the program and the programs its swaps and

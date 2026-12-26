@@ -7,7 +7,9 @@ use cudaq_pulse::{
     export::{ControllerProgram, ExportOptions},
     load,
     simulation::{CpuProgramOptions, SimOptions, simulate, simulate_sweep},
+    system::QuantumSystem,
 };
+use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // [docs:lower]
@@ -224,16 +226,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(names, ["q0.pi_amplitude", "q0.drag_beta"]);
     println!("{names:?} {:?}", [amplitude, beta]);
     let program = load(text, &target, &[0], &options)?;
-    let calibrated = [("q0.pi_amplitude", LoadValue::Float(0.31)), values[1]];
-    let recalibrated = load(
-        text,
-        &target,
-        &[0],
-        &LoadOptions {
-            values: &calibrated,
-            ..options
-        },
-    )?;
+    let recalibrated = program.rebind(&[("q0.pi_amplitude", LoadValue::Float(0.31))])?;
     assert_eq!(event_windows(&program)?, event_windows(&recalibrated)?);
     // [/docs:loaded_values]
 
@@ -251,20 +244,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..LoadOptions::new("shot", target.clock_ghz(), 1)
     };
     let program = load(text, &target, &[0], &options)?;
-    let widened = [("width", LoadValue::Integer(40)), values[1], values[2]];
-    let longer = load(
-        text,
-        &target,
-        &[0],
-        &LoadOptions {
-            values: &widened,
-            ..options
-        },
-    )?;
+    let longer = program.rebind(&[("width", LoadValue::Integer(40))])?;
     assert_eq!(event_windows(&program)?, [(0, 16), (16, 8), (24, 16)]);
     let longer_windows = event_windows(&longer)?;
     assert_eq!(longer_windows, [(0, 40), (40, 8), (48, 40)]);
     println!("{longer_windows:?}");
     // [/docs:loaded_width]
+
+    // [docs:loaded_definitions]
+    docs_snippets::region("loaded_definitions"); // docs:hide
+    let text = include_bytes!("compilation/gate_calls.mlir");
+    let x40 = include_str!("../targets/calibration_x.mlir");
+    let x64 = include_str!("../targets/calibration_x64.mlir");
+    let mut system = QuantumSystem::from_dict(&json!({"name": "transmon_surface17"}))?;
+    system.replace_mlir_definitions([("x".to_owned(), x40.to_owned())].into())?;
+    let target = system.target()?;
+    let options = LoadOptions {
+        schedule: Some("asap"),
+        ..LoadOptions::new("shot", target.clock_ghz(), 1)
+    };
+    let program = load(text, &target, &[0], &options)?;
+    let swapped = program.rebind_definitions(&[("x", x64)])?;
+    let before = event_windows(&program)?;
+    let after = event_windows(&swapped)?;
+    println!("{before:?}\n{after:?}");
+    // [/docs:loaded_definitions]
+    assert_eq!(before, [(0, 40), (40, 40)]);
+    assert_eq!(after, [(0, 64), (64, 64)]);
+    system.replace_mlir_definitions([("x".to_owned(), x64.to_owned())].into())?;
+    let recalibrated = system.target()?;
+    let fresh = load(text, &recalibrated, &[0], &options)?;
+    let export = ExportOptions::new("transmon_surface17", &recalibrated);
+    assert_eq!(swapped.export_v2(&export)?, fresh.export_v2(&export)?);
     Ok(())
 }
