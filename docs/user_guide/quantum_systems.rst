@@ -764,7 +764,14 @@ defect bands and feedline groups. Every value records its
    cal.detuning_for_flux("X2", 0.25)
 
 .. rust-code:: waived
-   :reason: Measurement-run calibration files are loaded in Python before target export.
+   :reason: Calibration entries and circuit calculations are read in Python.
+
+.. lang-only:: rust
+
+   A registered system with an embedded preset accepts the shipped
+   ``transmon_surface17`` calibration name and its measurement runs. The
+   reference round-trips through ``QuantumSystem::from_dict`` and
+   ``QuantumSystem::as_dict`` with the chosen measurement run.
 
 ``calibration=`` is a shipped name, the path of a calibration file or a
 ``cudaq_pulse.quantum_systems.Calibration``; the ``transmon_surface17`` quantum system uses the

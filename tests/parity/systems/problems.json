@@ -532,5 +532,17 @@
     },
     "paths": ["control_system.controllers[0].acquisition_stop_dead_cycles"],
     "kind": "invalid"
+  },
+  {
+    "name": "registered_run_without_calibration",
+    "input": {"name": "transmon_surface17", "measurement_run": "2022-main"},
+    "paths": ["measurement_run"],
+    "kind": "invalid"
+  },
+  {
+    "name": "registered_unknown_measurement_run",
+    "input": {"name": "transmon_surface17", "calibration": "transmon_surface17", "measurement_run": "invalid"},
+    "paths": ["measurement_run"],
+    "kind": "invalid"
   }
 ]

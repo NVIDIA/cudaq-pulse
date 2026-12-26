@@ -322,6 +322,7 @@ enum CompileData {
     Registered {
         target: Box<crate::Target>,
         layout_explicit: bool,
+        calibration: Option<(&'static str, &'static str)>,
     },
 }
 
@@ -588,12 +589,18 @@ impl QuantumSystem {
     #[doc = include_str!("python_links/system/QuantumSystem/as_dict.md")]
     pub fn as_dict(&self) -> Value {
         if let CompileData::Registered {
-            layout_explicit, ..
+            layout_explicit,
+            calibration,
+            ..
         } = self.compile_data
         {
             let mut fields = json!({"format": SYSTEM_FORMAT, "name": self.name});
             if layout_explicit {
                 fields["layout"] = json!(self.layout);
+            }
+            if let Some((name, run)) = calibration {
+                fields["calibration"] = json!(name);
+                fields["measurement_run"] = json!(run);
             }
             if let Some(writer) = &self.written_by {
                 fields["written_by"] = json!(writer);

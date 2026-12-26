@@ -15,7 +15,13 @@ from cudaq_pulse._target import FORMAT, canonical_bytes, export
 from cudaq_pulse.controller import DriveLine, ReadoutLine
 
 from .make_line_delay_golden import fixture as line_delay_fixture
-from .make_system_goldens import REGISTERED, SHIPPED, registered_system_data
+from .make_system_goldens import (
+    CALIBRATIONS,
+    REGISTERED,
+    SHIPPED,
+    registered_calibration_data,
+    registered_system_data,
+)
 
 TARGETS = Path(__file__).with_name("targets")
 
@@ -44,6 +50,26 @@ def test_shipped_target_matches_python(filename, name):
 
 def test_registered_system_descriptions_match_python():
     assert canonical_bytes(registered_system_data()) == REGISTERED.read_bytes()
+
+
+@pytest.mark.parametrize("name", SHIPPED.values())
+def test_registered_calibration_references_match_python(name):
+    from cudaq_pulse import QuantumSystem
+    from cudaq_pulse._system import _quantum_data
+
+    calibration_data = registered_calibration_data()
+    assert canonical_bytes(calibration_data) == CALIBRATIONS.read_bytes()
+    baseline = pulse.quantum_system(name)
+    target = canonical_bytes(export(baseline))
+    description = canonical_bytes(_quantum_data(baseline._description))
+    for calibration, data in calibration_data.items():
+        for run in data["runs"]:
+            system = QuantumSystem.from_dict(
+                {"name": name, "calibration": calibration, "measurement_run": run}
+            )
+            assert system.as_dict()["measurement_run"] == run
+            assert canonical_bytes(export(system)) == target
+            assert canonical_bytes(_quantum_data(system._description)) == description
 
 
 def test_target_control_fields_are_compile_values():

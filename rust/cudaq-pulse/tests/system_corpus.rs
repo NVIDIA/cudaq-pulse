@@ -90,6 +90,40 @@ fn inline_systems_match_python() {
 }
 
 #[test]
+fn registered_calibration_references_match_python() {
+    let calibrations: Value = serde_json::from_str(include_str!(
+        "../../../tests/parity/targets/registered_calibrations.json"
+    ))
+    .unwrap();
+    let runs = calibrations["transmon_surface17"]["runs"]
+        .as_array()
+        .unwrap();
+    let expected_run = &calibrations["transmon_surface17"]["default_run"];
+    for name in [
+        "transmon_surface17",
+        "transmon_lattice:4",
+        "cat_chain:2",
+        "atom_array:4:grid",
+    ] {
+        let baseline = QuantumSystem::from_dict(&serde_json::json!({"name": name})).unwrap();
+        let canonical = baseline.target().unwrap().canonical_json();
+        for run in runs.iter().map(Some).chain(std::iter::once(None)) {
+            let mut input = serde_json::json!({"name": name, "calibration": "transmon_surface17"});
+            if let Some(run) = run {
+                input["measurement_run"] = run.clone();
+            }
+            let system = QuantumSystem::from_dict(&input).unwrap();
+            let saved = system.as_dict();
+            assert_eq!(saved["calibration"], "transmon_surface17");
+            assert_eq!(&saved["measurement_run"], run.unwrap_or(expected_run));
+            assert_eq!(system.target().unwrap().canonical_json(), canonical);
+            assert_eq!(system.qudits(), baseline.qudits());
+            assert_eq!(QuantumSystem::from_dict(&saved).unwrap().as_dict(), saved);
+        }
+    }
+}
+
+#[test]
 fn controller_file_metadata_matches_python() {
     let fixtures = Path::new(SYSTEMS);
     let file = fixtures.join("controller-metadata.json");

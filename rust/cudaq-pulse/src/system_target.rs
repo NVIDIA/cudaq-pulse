@@ -70,6 +70,27 @@ pub(super) fn registered(name: &str) -> Option<RegisteredTarget> {
     })
 }
 
+#[derive(serde::Deserialize)]
+pub(super) struct RegisteredCalibration {
+    pub default_run: String,
+    pub runs: Vec<String>,
+}
+
+pub(super) fn registered_calibration(
+    name: &str,
+) -> Option<(&'static str, &'static RegisteredCalibration)> {
+    static CALIBRATIONS: LazyLock<BTreeMap<String, RegisteredCalibration>> = LazyLock::new(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/parity/targets/registered_calibrations.json"
+        )))
+        .expect("the published calibration references are valid")
+    });
+    CALIBRATIONS
+        .get_key_value(name)
+        .map(|(name, calibration)| (name.as_str(), calibration))
+}
+
 fn fail(path: &str, message: &str) -> SystemError {
     SystemError::Definition(vec![Problem {
         path: path.into(),

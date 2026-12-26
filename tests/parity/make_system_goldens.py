@@ -8,10 +8,12 @@ from pathlib import Path
 from cudaq_pulse import QuantumSystem, QuantumSystemDefinitionError, quantum_system
 from cudaq_pulse._system import _quantum_data
 from cudaq_pulse._target import canonical_bytes, export
+from cudaq_pulse.quantum_systems._shipped_calibrations import SHIPPED as SHIPPED_CALIBRATIONS
 
 SYSTEMS = Path(__file__).with_name("systems")
 FRAME_FREQUENCIES = SYSTEMS / "frame_frequencies.json"
 REGISTERED = SYSTEMS.parent / "targets/registered_systems.json"
+CALIBRATIONS = SYSTEMS.parent / "targets/registered_calibrations.json"
 SHIPPED = {
     "atom_array.json": "atom_array:4:grid",
     "cat_chain.json": "cat_chain:2",
@@ -56,7 +58,15 @@ def registered_system_data():
     return descriptions
 
 
+def registered_calibration_data():
+    return {
+        name: {"default_run": default, "runs": sorted(runs)}
+        for name, (_, default, runs, *_rest) in SHIPPED_CALIBRATIONS.items()
+    }
+
+
 def main():
+    CALIBRATIONS.write_bytes(canonical_bytes(registered_calibration_data()))
     REGISTERED.write_bytes(canonical_bytes(registered_system_data()))
     for path in sorted(SYSTEMS.glob("*.json")):
         if path.name in {"problems.json", FRAME_FREQUENCIES.name} or path.name.endswith(

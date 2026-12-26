@@ -38,14 +38,7 @@ const TOP: &[&str] = &[
     "interactions",
     "calibrated",
 ];
-const REFUSED: &[&str] = &[
-    "calibration",
-    "measurement_run",
-    "tunings",
-    "controls",
-    "interactions",
-    "calibrated",
-];
+const REFUSED: &[&str] = &["tunings", "controls", "interactions", "calibrated"];
 const QUDIT: &[&str] = &[
     "index",
     "frequency_hz",
@@ -1740,6 +1733,51 @@ fn legacy_peer_writer(value: Option<&Value>) -> bool {
     (0, 0, 0) < release && release < (0, 1, 1)
 }
 
+fn calibration_reference(
+    fields: &Map<String, Value>,
+    reader: &mut Reader,
+) -> Option<(&'static str, &'static str)> {
+    let run = fields
+        .get("measurement_run")
+        .filter(|value| !value.is_null());
+    let Some(calibration) = fields.get("calibration").filter(|value| !value.is_null()) else {
+        if run.is_some() {
+            reader.invalid(
+                "measurement_run",
+                "measurement_run is given without a calibration",
+            );
+        }
+        return None;
+    };
+    let Some(name) = calibration.as_str() else {
+        if calibration.is_object() {
+            reader.unsupported("calibration", "inline calibration data");
+        } else {
+            reader.invalid("calibration", "must name a calibration");
+        }
+        return None;
+    };
+    let Some((name, metadata)) = super::target::registered_calibration(name) else {
+        reader.unsupported("calibration", "unembedded calibration data");
+        return None;
+    };
+    let Some(run) = run else {
+        return Some((name, &metadata.default_run));
+    };
+    if let Some(run) = metadata
+        .runs
+        .iter()
+        .find(|candidate| run.as_str() == Some(candidate))
+    {
+        return Some((name, run));
+    }
+    reader.invalid(
+        "measurement_run",
+        "this calibration has no measurement run of that name",
+    );
+    None
+}
+
 pub(super) fn read(input: &Value) -> Result<QuantumSystem, SystemError> {
     read_definition(input, None)
 }
@@ -1784,12 +1822,17 @@ fn read_definition(
         );
         String::new()
     };
+    let calibration = calibration_reference(fields, &mut reader);
     if !fields.contains_key("qudits") {
-        if reader.problems.is_empty()
-            && fields
-                .keys()
-                .all(|key| matches!(key.as_str(), "name" | "format" | "written_by" | "layout"))
-        {
+        if !reader.problems.is_empty() {
+            return Err(SystemError::Definition(reader.problems));
+        }
+        if fields.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "name" | "format" | "written_by" | "layout" | "calibration" | "measurement_run"
+            )
+        }) {
             if let Some(preset) = super::target::registered(&name) {
                 let mut target =
                     crate::Target::from_json(preset.target).map_err(SystemError::Target)?;
@@ -1807,6 +1850,7 @@ fn read_definition(
                     Some(CompileData::Registered {
                         target: Box::new(target),
                         layout_explicit: layout.is_some(),
+                        calibration,
                     }),
                 );
             }
@@ -1816,6 +1860,12 @@ fn read_definition(
             "the registered system or its overrides require a Python target",
         );
         return Err(SystemError::Definition(reader.problems));
+    }
+    if calibration.is_some() {
+        reader.unsupported(
+            "calibration",
+            "applying calibration data to an inline system",
+        );
     }
     if let Some(value) = fields.get("clock_ghz") {
         let description_rejects = match value {
@@ -1978,6 +2028,7 @@ fn read_definition(
         Some(CompileData::Registered {
             mut target,
             layout_explicit,
+            calibration,
         }) => {
             if target.layout() != layout {
                 target.replace_layout(&layout);
@@ -1985,6 +2036,7 @@ fn read_definition(
             CompileData::Registered {
                 target,
                 layout_explicit,
+                calibration,
             }
         }
         _ => CompileData::Inline(derive_spectrum(&model, &qudits, &couplings, dress)?),
