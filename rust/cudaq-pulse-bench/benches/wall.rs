@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use cudaq_pulse_bench::{
-    Case, CompilationCase, ControllerExportCase, LoadCase, Prepared, PreparedAmplitudeRebind,
-    PreparedCompilation, PreparedControllerExport, PreparedLoad, PreparedSimulation,
-    PreparedSpecialization, SpecializationCase,
+    Case, CompilationCase, ControllerExportCase, DefinitionRebindCase, LoadCase, Prepared,
+    PreparedAmplitudeRebind, PreparedCompilation, PreparedControllerExport,
+    PreparedDefinitionRebind, PreparedLoad, PreparedSimulation, PreparedSpecialization,
+    SpecializationCase,
 };
 use divan::{Bencher, counter::ItemsCount};
 
@@ -88,6 +89,14 @@ fn rebind_amplitude(bencher: Bencher) {
     bencher
         .counter(ItemsCount::new(PreparedAmplitudeRebind::REPETITIONS))
         .with_inputs(PreparedAmplitudeRebind::prepare)
+        .bench_local_refs(|prepared| prepared.run());
+}
+
+#[divan::bench(args = [DefinitionRebindCase::SameTiming, DefinitionRebindCase::NewLength], sample_size = 1)]
+fn rebind_definitions(bencher: Bencher, case: DefinitionRebindCase) {
+    bencher
+        .counter(ItemsCount::new(case.repetitions()))
+        .with_inputs(|| PreparedDefinitionRebind::prepare(case))
         .bench_local_refs(|prepared| prepared.run());
 }
 

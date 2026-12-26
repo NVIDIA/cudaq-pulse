@@ -175,6 +175,83 @@ impl PreparedAmplitudeRebind {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum DefinitionRebindCase {
+    SameTiming,
+    NewLength,
+}
+
+impl DefinitionRebindCase {
+    pub const fn repetitions(self) -> usize {
+        match self {
+            Self::SameTiming => 10,
+            Self::NewLength => 5,
+        }
+    }
+
+    const fn cycles(self, repetition: usize) -> i64 {
+        match self {
+            Self::SameTiming => 96,
+            Self::NewLength => 104 + 8 * (repetition % 2) as i64,
+        }
+    }
+
+    #[cfg(test)]
+    const fn name(self) -> &'static str {
+        match self {
+            Self::SameTiming => "rebind_definitions_same_timing",
+            Self::NewLength => "rebind_definitions_length",
+        }
+    }
+}
+
+/// Swap the same calibration as the gate, with or without changing its length.
+pub struct PreparedDefinitionRebind {
+    case: DefinitionRebindCase,
+    program: Scheduled,
+    definition: String,
+    #[cfg(test)]
+    target: Target,
+}
+
+impl PreparedDefinitionRebind {
+    pub fn prepare(case: DefinitionRebindCase) -> Self {
+        let loader = PreparedLoad::new(LoadCase::CallsAsap);
+        let prepared = Self {
+            case,
+            program: loader.load(),
+            definition: loader.target.calibration_definitions()["cx"].clone(),
+            #[cfg(test)]
+            target: loader.target,
+        };
+        for repetition in case.repetitions()..case.repetitions() + super::WARMUP {
+            black_box(prepared.rebind(repetition));
+        }
+        prepared
+    }
+
+    fn rebind(&self, repetition: usize) -> Scheduled {
+        let shape = black_box(0.001 * (repetition + 1) as f64);
+        let cycles = self.case.cycles(repetition);
+        let definition = self
+            .definition
+            .replace(
+                "arith.constant 0.0 : f64",
+                &format!("arith.constant {shape} : f64"),
+            )
+            .replace("96 : i64", &format!("{cycles} : i64"));
+        self.program
+            .rebind_definitions(&[("cx", &definition)])
+            .expect("rebind the calibration definition")
+    }
+
+    pub fn run(&self) {
+        for repetition in 0..self.case.repetitions() {
+            black_box(self.rebind(repetition));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +336,39 @@ mod tests {
                 row["export_sha256"].as_str().unwrap(),
                 format!("{:x}", Sha256::digest(bytes))
             );
+        }
+    }
+
+    #[test]
+    fn definition_rebind_matches_python_with_and_without_rescheduling() {
+        let reference: Value =
+            serde_json::from_str(include_str!("../fixtures/rebind_definitions.json")).unwrap();
+        for case in [
+            DefinitionRebindCase::SameTiming,
+            DefinitionRebindCase::NewLength,
+        ] {
+            let prepared = PreparedDefinitionRebind::prepare(case);
+            let expected = &reference[case.name()];
+            assert_eq!(expected["repetitions"], case.repetitions());
+            for row in expected["runs"].as_array().unwrap() {
+                let repetition = row["repetition"].as_u64().unwrap() as usize;
+                let program = prepared.rebind(repetition);
+                assert_eq!(row["op_count"], program.metrics().op_count);
+                assert_eq!(row["duration_cycles"], program.duration_cycles().unwrap());
+                if matches!(case, DefinitionRebindCase::SameTiming) {
+                    assert_eq!(
+                        program.events(100).unwrap(),
+                        prepared.program.events(100).unwrap()
+                    );
+                }
+                let actual = program
+                    .export_v2(&ExportOptions::new("perf-gate", &prepared.target))
+                    .unwrap();
+                assert_eq!(
+                    row["export_sha256"].as_str().unwrap(),
+                    format!("{:x}", Sha256::digest(actual))
+                );
+            }
         }
     }
 

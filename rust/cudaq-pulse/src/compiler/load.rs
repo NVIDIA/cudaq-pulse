@@ -82,7 +82,6 @@ pub fn load(
             link_ids: options.link_ids.to_vec(),
         };
         let source = ReadSource {
-            bytes: Arc::from(bytes),
             target: target.clone(),
             carriers: carriers.to_vec(),
             config,
@@ -124,18 +123,25 @@ fn load_entry(
         policy: policy.as_str(),
         ..ScheduleOptions::for_target(target)
     };
-    let place_and_schedule = |module: &Module| -> Result<(), Error> {
+    let has_line_delays = target.native_control().has_line_delays();
+    let keep_placed = !target.calibration_definitions().is_empty()
+        && !options.copy_called_functions
+        && !has_line_delays;
+    let place_and_schedule = |module: &Module| -> Result<Option<Module>, Error> {
         module.apply_target(target, None, &used_links)?;
         if options.schedule.is_some() {
+            if keep_placed {
+                return module.schedule_with_placed(&schedule);
+            }
             module.schedule(&schedule)?;
         } else if !used_links.is_empty() {
             module.run_passes(&["pulse-classical-check"])?;
         }
-        Ok(())
+        Ok(None)
     };
     let drive = target.qudit_frequencies_hz();
     let readout = target.readout_frequencies_hz();
-    let symbolic = if arguments.is_empty() {
+    let scheduled = if arguments.is_empty() {
         None
     } else {
         // Some retained values in a foreign call may still affect scheduling.
@@ -143,18 +149,22 @@ fn load_entry(
         // before the schedule passes can run.
         loaded
             .place_qudits(carriers, drive, readout)
-            .and_then(|placed| {
-                place_and_schedule(&placed)?;
-                Ok(Arc::new(placed))
+            .and_then(|symbolic| {
+                let placed = place_and_schedule(&symbolic)?;
+                Ok((symbolic, placed))
             })
             .ok()
     };
-    let module = if let Some(placed) = &symbolic {
-        placed.bind_values(&floats)?
+    let (module, symbolic, placed) = if let Some((symbolic, placed)) = scheduled {
+        (
+            symbolic.bind_values(&floats)?,
+            Some(Arc::new(symbolic)),
+            placed,
+        )
     } else {
         let concrete = loaded.specialize_placed(&floats, &[], carriers, drive, readout)?;
-        place_and_schedule(&concrete)?;
-        concrete
+        let placed = place_and_schedule(&concrete)?;
+        (concrete, None, placed)
     };
     verify_bound(&module, &schedule, target)?;
     let metrics = CompileMetrics {
@@ -175,6 +185,10 @@ fn load_entry(
         ArgumentBindings {
             arguments,
             symbolic,
+            placed: placed.map(|module| PlacedCalls {
+                module: Arc::new(module),
+                definitions: BTreeMap::new(),
+            }),
         },
     ))
 }
@@ -270,16 +284,22 @@ struct LoadConfig {
 
 #[derive(Debug)]
 struct ReadSource {
-    bytes: Arc<[u8]>,
     target: Target,
     carriers: Vec<i64>,
     config: LoadConfig,
 }
 
 #[derive(Clone, Debug)]
+struct PlacedCalls {
+    module: Arc<Module>,
+    definitions: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug)]
 struct ArgumentBindings {
     arguments: Vec<LoadedArgument>,
     symbolic: Option<Arc<Module>>,
+    placed: Option<PlacedCalls>,
 }
 
 #[derive(Clone, Debug)]
@@ -331,6 +351,9 @@ impl LoadedRequest {
             config.policy,
         )?;
         self.bindings = bindings;
+        if let Some(placed) = &mut self.bindings.placed {
+            placed.definitions.clone_from(&self.definitions);
+        }
         program.loaded = Some(Arc::new(self));
         Ok(program)
     }
@@ -412,15 +435,15 @@ impl Scheduled {
         let mut updated = (**original).clone();
         let mut seen = BTreeSet::new();
         let called = original.parsed.held_calls()?;
-        let mut merged = source.target.calibration_definitions().clone();
-        merged.extend(original.definitions.clone());
+        let mut changed = BTreeMap::new();
+        let base = source.target.calibration_definitions();
         for &(name, definition) in definitions {
             if !seen.insert(name) {
                 return Err(Error::InvalidLoadInput(
                     "a replacement definition was given twice",
                 ));
             }
-            if !merged.contains_key(name)
+            if !base.contains_key(name)
                 || !called.iter().any(|callee| {
                     callee.rsplit_once('.').is_some_and(|(base, suffix)| {
                         base == name
@@ -433,25 +456,57 @@ impl Scheduled {
                     "the loaded program calls no calibration definition with this name",
                 ));
             }
-            if merged[name] != definition {
-                let _ = merged.insert(name.to_owned(), definition.to_owned());
-                let _ = updated
+            let current = original.definitions.get(name).unwrap_or(&base[name]);
+            if current != definition {
+                changed.insert(name.to_owned(), definition.to_owned());
+                updated
                     .definitions
                     .insert(name.to_owned(), definition.to_owned());
             }
         }
-        if original.definitions == updated.definitions {
+        if changed.is_empty() {
             return Ok(self.clone());
         }
         let lines = source.target.line_availability(&source.carriers);
         let read = ReadOptions {
             entry: Some(&source.config.entry),
-            definitions: Some(&merged),
+            definitions: Some(&changed),
             lines: &lines,
         };
-        let parsed = Module::read(&source.bytes, &read)
+        let swapped = original
+            .parsed
+            .swap_definitions(&read, source.target.clock_ghz())
             .map_err(|error| load_compilation_error(error, ErrorCode::WrongArgument))?;
-        updated.parsed = Arc::new(parsed);
+        updated.parsed = Arc::new(swapped);
+
+        if let Some(placed) = &original.bindings.placed {
+            let names = updated
+                .definitions
+                .iter()
+                .filter(|(name, new)| {
+                    placed.definitions.get(*name).or_else(|| base.get(*name)) != Some(*new)
+                })
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>();
+            if let Some(module) = placed.module.swap_placed(&updated.parsed, &names)? {
+                let concrete = if original.bindings.symbolic.is_some() {
+                    let floats = argument_values(&updated.bindings.arguments, |name| {
+                        updated.values.get(name).map(OwnedValue::as_load_value)
+                    })?;
+                    let concrete = module.bind_values(&floats)?;
+                    updated.bindings.symbolic = Some(Arc::new(module));
+                    concrete
+                } else {
+                    module
+                };
+                verify_bound(&concrete, &self.schedule, &source.target)?;
+                let mut rebound = self.clone();
+                rebound.metrics.op_count = concrete.events(-1)?.root_operation_count();
+                rebound.module = Arc::new(concrete);
+                rebound.loaded = Some(Arc::new(updated));
+                return Ok(rebound);
+            }
+        }
         updated.reload()
     }
 }
@@ -460,8 +515,7 @@ impl Scheduled {
 mod tests {
     use super::*;
 
-    #[test]
-    fn numeric_rebind_reuses_the_placed_symbolic_module() {
+    fn calibration_program() -> (Target, Scheduled) {
         let target = Target::from_json(include_str!(
             "../../../cudaq-pulse-bench/fixtures/load_calls_asap_target.json"
         ))
@@ -479,6 +533,12 @@ mod tests {
             ..LoadOptions::new("shot", target.clock_ghz(), 4)
         };
         let original = load(source, &target, &[0, 1, 2, 3], &options).unwrap();
+        (target, original)
+    }
+
+    #[test]
+    fn numeric_rebind_reuses_the_placed_symbolic_module() {
+        let (_, original) = calibration_program();
         let rebound = original
             .rebind(&[("x_amplitude", LoadValue::Float(0.375))])
             .unwrap();
@@ -496,5 +556,44 @@ mod tests {
         };
         assert!(Arc::ptr_eq(&symbolic(&original), &symbolic(&rebound)));
         assert_eq!(original.events(10).unwrap(), rebound.events(10).unwrap());
+    }
+
+    #[test]
+    fn definition_rebind_keeps_call_placement_only_for_matching_timing() {
+        fn placement(program: &Scheduled) -> &Arc<Module> {
+            &program
+                .loaded
+                .as_ref()
+                .unwrap()
+                .bindings
+                .placed
+                .as_ref()
+                .unwrap()
+                .module
+        }
+
+        let (target, original) = calibration_program();
+        let definition = &target.calibration_definitions()["cx"];
+        let same = definition.replace("arith.constant 0.0 : f64", "arith.constant 0.125 : f64");
+        let rebound = original.rebind_definitions(&[("cx", &same)]).unwrap();
+        assert!(Arc::ptr_eq(placement(&original), placement(&rebound)));
+        assert_eq!(original.events(100).unwrap(), rebound.events(100).unwrap());
+
+        let export = crate::export::ExportOptions::new("perf-gate", &target);
+        let reverted = rebound.rebind_definitions(&[("cx", definition)]).unwrap();
+        assert_eq!(
+            original.export_v2(&export).unwrap(),
+            reverted.export_v2(&export).unwrap()
+        );
+        assert!(!Arc::ptr_eq(
+            &original.loaded.as_ref().unwrap().parsed,
+            &rebound.loaded.as_ref().unwrap().parsed,
+        ));
+
+        let longer = same.replace("96 : i64", "104 : i64");
+        let rescheduled = rebound.rebind_definitions(&[("cx", &longer)]).unwrap();
+        assert!(!Arc::ptr_eq(placement(&rebound), placement(&rescheduled)));
+        assert_eq!(rescheduled.duration_cycles().unwrap(), 1160);
+        assert_eq!(rebound.duration_cycles().unwrap(), 1088);
     }
 }

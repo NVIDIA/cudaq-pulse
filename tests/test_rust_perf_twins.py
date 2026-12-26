@@ -231,6 +231,29 @@ def test_the_rust_loaded_amplitude_rebind_matches_the_python_gate():
         assert sha256(canonical(export)).hexdigest() == result["export_sha256"]
 
 
+def test_the_rust_loaded_definition_rebinds_match_the_python_gate():
+    from benchmarks.perf_gate import cases
+    from tests.export_v2.plugin import canonical
+
+    rows = json.loads((FIXTURES / "rebind_definitions.json").read_bytes())
+    assert set(rows) == {"rebind_definitions_same_timing", "rebind_definitions_length"}
+    for case in cases.CASES:
+        if case.name not in rows:
+            continue
+        row = rows[case.name]
+        assert case.reps == row["repetitions"]
+        assert case.sizes is not None
+        run = case.setup()
+        for result in row["runs"]:
+            program = run(result["repetition"])
+            assert case.sizes(program) == {"op_count": result["op_count"]}
+            duration = max(e.start_cycles + e.duration_cycles for e in program.schedule)
+            assert duration == result["duration_cycles"]
+            export = program.export_to_controller(version=2)
+            assert export.pop("parameters") == result["python_parameters"]
+            assert sha256(canonical(export)).hexdigest() == result["export_sha256"]
+
+
 def test_the_rust_simulation_fixture_matches_the_python_performance_gate():
     from benchmarks.perf_gate import cases
 

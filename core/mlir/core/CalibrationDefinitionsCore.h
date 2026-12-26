@@ -5,6 +5,7 @@
 #define CUDAQ_PULSE_CORE_CALIBRATIONDEFINITIONS_H
 
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/OwningOpRef.h"
 #include <cstdint>
 #include <map>
 #include <string>
@@ -51,6 +52,12 @@ bool swapDefinitionsIn(mlir::ModuleOp module, const DefinitionTexts &changed,
                        const std::string &entry,
                        const std::vector<std::pair<bool, bool>> &lines,
                        double clockGHz);
+
+/// Copy a placed call schedule and install replacement callees with matching
+/// timing. Return an empty result if a replacement could move an operation.
+mlir::OwningOpRef<mlir::ModuleOp>
+swapPlacedCallCallees(mlir::ModuleOp placed, mlir::ModuleOp replacement,
+                      const std::vector<std::string> &names);
 
 namespace definitions {
 

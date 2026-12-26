@@ -72,6 +72,19 @@ CQP_API cqp_status cqp_module_lower_selects(cqp_module module,
                                             size_t count, int *kept);
 CQP_API cqp_status cqp_module_schedule(cqp_module module,
                                        const cqp_schedule_options *options);
+/* Schedule the loaded function and optionally retain its placed calls
+ * for same-timing definition swaps. The caller owns a non-NULL snapshot. */
+CQP_API cqp_status cqp_module_schedule_with_placed(
+    cqp_module module, const cqp_schedule_options *options, cqp_module *placed);
+
+/* Apply named replacements to a placed snapshot with unchanged timing.
+ * Success with *out == NULL means the replacement needs rescheduling.
+ * Both input modules must belong to the same loader context. */
+CQP_API cqp_status cqp_module_swap_placed(cqp_module placed,
+                                          cqp_module replacement,
+                                          const char *const *names,
+                                          size_t count, cqp_module *out);
+
 CQP_API cqp_status cqp_module_check_program_limits(cqp_module module,
                                                    int64_t readout_latency);
 CQP_API cqp_status cqp_module_serialize(cqp_module module, cqp_buffer *out);

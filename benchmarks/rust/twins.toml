@@ -242,14 +242,14 @@ note = "The first-use measurement depends on M15 idle replacement and the M11 fo
 [twins.rebind_definitions_same_timing]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust can reload with a replacement definition. The same-timing benchmark still needs a native swap of the existing placed call schedule."
+capability = "available"
+note = "The benchmark matches 44 Python operations and the controller output while reusing the placed schedule. Hosted measurement is pending."
 
 [twins.rebind_definitions_length]
 status = "pending"
 milestone = "M21"
-capability = "partial"
-note = "Rust reschedules a changed definition. The benchmark still needs to reuse the parsed module when swapping definitions, as Python does."
+capability = "available"
+note = "The benchmark reschedules a replacement in the parsed module and matches 44 Python operations and both controller durations. Hosted measurement is pending."
 
 [twins.without_coupling_lines]
 status = "pending"

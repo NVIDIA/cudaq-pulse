@@ -1,0 +1,168 @@
+{
+  "rebind_definitions_same_timing": {
+    "repetitions": 10,
+    "runs": [
+      {
+        "repetition": 0,
+        "op_count": 44,
+        "duration_cycles": 1088,
+        "python_parameters": {
+          "x_amplitude": {
+            "value": 0.25,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "cx_amplitude": {
+            "value": 0.2,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "readout_amplitude": {
+            "value": 0.1,
+            "reaches": [
+              "amplitude"
+            ]
+          }
+        },
+        "export_sha256": "2364b76ee7e7ae0da0df8bf97193dff8fdd13140f8390ec82963fd2b12c7ba77"
+      },
+      {
+        "repetition": 1,
+        "op_count": 44,
+        "duration_cycles": 1088,
+        "python_parameters": {
+          "x_amplitude": {
+            "value": 0.25,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "cx_amplitude": {
+            "value": 0.2,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "readout_amplitude": {
+            "value": 0.1,
+            "reaches": [
+              "amplitude"
+            ]
+          }
+        },
+        "export_sha256": "4b0185035bfe2591ca430c9c53bd076941008b7df113178e43ec4bf9bfbf5c37"
+      },
+      {
+        "repetition": 9,
+        "op_count": 44,
+        "duration_cycles": 1088,
+        "python_parameters": {
+          "x_amplitude": {
+            "value": 0.25,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "cx_amplitude": {
+            "value": 0.2,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "readout_amplitude": {
+            "value": 0.1,
+            "reaches": [
+              "amplitude"
+            ]
+          }
+        },
+        "export_sha256": "8eec23e3cef81ed992c8830cb18d306c9d0310c315b94eed4b38a509169039b1"
+      }
+    ]
+  },
+  "rebind_definitions_length": {
+    "repetitions": 5,
+    "runs": [
+      {
+        "repetition": 0,
+        "op_count": 44,
+        "duration_cycles": 1160,
+        "python_parameters": {
+          "x_amplitude": {
+            "value": 0.25,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "cx_amplitude": {
+            "value": 0.2,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "readout_amplitude": {
+            "value": 0.1,
+            "reaches": [
+              "amplitude"
+            ]
+          }
+        },
+        "export_sha256": "0fd39de185aab2e6c4ba31752cf7f4ad5845061490bf2bbf682fa6b5bd8d4525"
+      },
+      {
+        "repetition": 1,
+        "op_count": 44,
+        "duration_cycles": 1232,
+        "python_parameters": {
+          "x_amplitude": {
+            "value": 0.25,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "cx_amplitude": {
+            "value": 0.2,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "readout_amplitude": {
+            "value": 0.1,
+            "reaches": [
+              "amplitude"
+            ]
+          }
+        },
+        "export_sha256": "1a51be8d67af01e6ca7c6b035a8d3af33a0d61a2ecb110162b8a0f787afce498"
+      },
+      {
+        "repetition": 4,
+        "op_count": 44,
+        "duration_cycles": 1160,
+        "python_parameters": {
+          "x_amplitude": {
+            "value": 0.25,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "cx_amplitude": {
+            "value": 0.2,
+            "reaches": [
+              "amplitude"
+            ]
+          },
+          "readout_amplitude": {
+            "value": 0.1,
+            "reaches": [
+              "amplitude"
+            ]
+          }
+        },
+        "export_sha256": "9d6ffb482f18ee7aa0a550dd19742817614c32217aee2fb333c526400da54867"
+      }
+    ]
+  }
+}

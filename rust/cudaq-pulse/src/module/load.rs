@@ -165,6 +165,21 @@ impl Module {
     }
 
     /// Select and load an entry from this module without mutating it.
+    pub(crate) fn swap_definitions(
+        &self,
+        replacement: &ReadOptions<'_>,
+        clock_ghz: f64,
+    ) -> Result<Self, Error> {
+        let mut out = ptr::null_mut();
+        let status = replacement.with_native(|raw| {
+            // SAFETY: The input module and replacement slices are live, and
+            // the output slot receives an independently owned module.
+            unsafe { sys::cqp_module_swap_definitions(self.raw.as_ptr(), raw, clock_ghz, &mut out) }
+        });
+        check_status(status)?;
+        Self::from_raw(out, "swap loaded calibration definitions")
+    }
+
     pub fn load_function(&self, options: &LoadOptions<'_>) -> Result<Self, Error> {
         let values = options
             .values
