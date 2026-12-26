@@ -291,7 +291,12 @@ fn controller_limits(controller: &Value) -> Value {
         for (key, value) in fields {
             if matches!(
                 key.as_str(),
-                "backend" | "persistent_frames" | "fine_delay_step_ns" | "shot"
+                "backend"
+                    | "persistent_frames"
+                    | "fine_delay_step_ns"
+                    | "shot"
+                    | "move_lines"
+                    | "acquisition_stop_dead_cycles"
             ) {
                 continue;
             }

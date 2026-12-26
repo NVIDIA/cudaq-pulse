@@ -481,6 +481,14 @@ impl QuantumSystem {
         self.control_system.as_ref()
     }
 
+    /// The acquisition tail stated by this controller, in cycles.
+    pub fn controller_acquisition_stop_dead_cycles(&self, index: usize) -> Option<u64> {
+        let controller = self.control_system.as_ref()?["controllers"].get(index)?;
+        controller
+            .get("acquisition_stop_dead_cycles")
+            .map_or(Some(0), crate::controller::acquisition_stop_dead_cycles)
+    }
+
     /// Read the shot settings declared by a controller in this system.
     #[doc = include_str!("python_links/system/QuantumSystem/controller_shot.md")]
     pub fn controller_shot(&self, index: usize) -> Option<crate::controller::Shot> {

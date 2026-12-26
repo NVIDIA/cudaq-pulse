@@ -1280,6 +1280,7 @@ const CONTROLLER: &[&str] = &[
     "detectors",
     "detector_recovery_cycles",
     "feedback_latency_cycles",
+    "acquisition_stop_dead_cycles",
     "max_pulses",
     "max_fine_delay_ns",
     "fine_delay_step_ns",
@@ -1396,19 +1397,44 @@ impl Reader {
                         self.invalid(&format!("{base}.shot"), &error.to_string());
                     }
                 }
-                for field in ["coupling_lines", "move_lines"] {
-                    if controller.contains_key(field) {
-                        self.unsupported(
-                            &format!("{base}.{field}"),
-                            "declared coupling or move lines",
-                        );
+                if controller.contains_key("coupling_lines") {
+                    self.unsupported(&format!("{base}.coupling_lines"), "declared coupling lines");
+                }
+                if let Some(lines) = controller.get("move_lines") {
+                    let path = format!("{base}.move_lines");
+                    match lines {
+                        Value::Array(lines) if lines.is_empty() => {}
+                        Value::Object(lines) if lines.is_empty() => {}
+                        Value::String(lines) if lines.is_empty() => {}
+                        Value::Array(_) => self.invalid(
+                            &format!("{path}[0]"),
+                            "a move line must be a MoveLine whose rules are code",
+                        ),
+                        _ => self
+                            .invalid(&path, "a system file can only give an empty move-line list"),
                     }
                 }
                 if controller.get("backend").is_some_and(Value::is_object) {
                     self.unsupported(&format!("{base}.backend"), "backend objects");
                 }
-                if controller.get("version").is_some_and(|v| !v.is_null()) {
-                    self.unsupported(base, "named controller model version");
+                for field in ["model", "version"] {
+                    if controller
+                        .get(field)
+                        .is_some_and(|value| !value.is_null() && !value.is_string())
+                    {
+                        self.invalid(&format!("{base}.{field}"), "must be a string or null");
+                    }
+                }
+                if controller
+                    .get("acquisition_stop_dead_cycles")
+                    .is_some_and(|value| {
+                        crate::controller::acquisition_stop_dead_cycles(value).is_none()
+                    })
+                {
+                    self.invalid(
+                        &format!("{base}.acquisition_stop_dead_cycles"),
+                        "must be a nonnegative whole number of cycles",
+                    );
                 }
                 for field in ["drive_lines", "readout_lines"] {
                     if let Some(value) = controller.get(field) {

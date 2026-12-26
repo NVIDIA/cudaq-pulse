@@ -502,5 +502,35 @@
       "control_system.controllers"
     ],
     "kind": "unsupported"
+  },
+  {
+    "name": "controller_nonstring_version",
+    "input": {
+      "name": "controller_fields",
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0], "readout_lines": [0], "version": 2}]}
+    },
+    "paths": ["control_system.controllers[0].version"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_move_rule_as_data",
+    "input": {
+      "name": "controller_fields",
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0], "readout_lines": [0], "move_lines": [{"name": "move"}]}]}
+    },
+    "paths": ["control_system.controllers[0].move_lines[0]"],
+    "kind": "invalid"
+  },
+  {
+    "name": "controller_negative_acquisition_tail",
+    "input": {
+      "name": "controller_fields",
+      "qudits": [{"index": 0, "frequency_hz": 5000000000.0, "anharmonicity_hz": -200000000.0, "t1_us": 0, "t2_star_us": 0}],
+      "control_system": {"controllers": [{"drive_lines": [0], "readout_lines": [0], "acquisition_stop_dead_cycles": -1}]}
+    },
+    "paths": ["control_system.controllers[0].acquisition_stop_dead_cycles"],
+    "kind": "invalid"
   }
 ]

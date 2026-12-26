@@ -8,6 +8,14 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(crate) fn acquisition_stop_dead_cycles(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| {
+        let cycles = value.as_f64()?;
+        (cycles >= 0.0 && cycles < u64::MAX as f64 && cycles.fract() == 0.0)
+            .then_some(cycles as u64)
+    })
+}
+
 /// How a controller handles its oscillators between pieces of a shot.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

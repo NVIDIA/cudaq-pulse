@@ -90,6 +90,41 @@ fn inline_systems_match_python() {
 }
 
 #[test]
+fn controller_file_metadata_matches_python() {
+    let fixtures = Path::new(SYSTEMS);
+    let file = fixtures.join("controller-metadata.json");
+    let source = read_json(&file);
+    let system = QuantumSystem::from_dict(&source).unwrap();
+    assert_eq!(system.controller_acquisition_stop_dead_cycles(0), Some(6));
+    assert_eq!(system.controller_acquisition_stop_dead_cycles(1), None);
+    assert_eq!(
+        system.control_system().unwrap()["controllers"][0]["version"],
+        "v2"
+    );
+    let serialized = system.as_dict();
+    assert_eq!(
+        serialized["control_system"]["controllers"][0]["version"],
+        "v2"
+    );
+    assert!(
+        serialized["control_system"]["controllers"][0]
+            .get("move_lines")
+            .is_none()
+    );
+    assert!(
+        serialized["control_system"]["controllers"][0]
+            .get("acquisition_stop_dead_cycles")
+            .is_none()
+    );
+    let restored = QuantumSystem::from_dict(&serialized).unwrap();
+    assert_eq!(restored.controller_acquisition_stop_dead_cycles(0), Some(0));
+    assert_eq!(
+        restored.target().unwrap().canonical_json(),
+        system.target().unwrap().canonical_json()
+    );
+}
+
+#[test]
 fn inline_cat_model_preserves_static_exchange_and_readback() {
     use cudaq_pulse::system::CatBuffer;
 
