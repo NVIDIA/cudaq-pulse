@@ -141,6 +141,27 @@ def transmon_lattice(qudit_count: int, *, topology: str = "linear") -> QuantumSy
     topology : str
         ``"linear"`` (chain), ``"ring"``, or ``"grid"`` (square lattice
         with side length = ceil(sqrt(qudit_count))).
+
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import systems
+
+        line = systems.transmon_lattice(4)
+        assert line == pulse.quantum_system("transmon_lattice:4")
+        ring = systems.transmon_lattice(4, topology="ring")
+        print(len(line.couplings), len(ring.couplings))
+
+        @pulse.kernel
+        def excite(q):
+            drive(get_drive_line(q), square(40 * pulse.ns, 0.3))
+
+        program = excite.lower(line.qudits[0])
+        print(program.schedule[0].kind)
+
+    This prints ``3 4`` and ``drive``. Four qudits in a line have three
+    couplings. Closing the ring adds one between the last and first qudits.
     """
     from .quantum_systems.transmon import _described_lattice
 
@@ -168,6 +189,27 @@ def cat_chain(cat_count: int) -> QuantumSystem:
     ----------
     cat_count : int
         Number of cats, 1 or more.
+
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import systems
+
+        chain = systems.cat_chain(2)
+        assert chain == pulse.quantum_system("cat_chain:2")
+        print(*(q.label for q in chain.physical_qudits.values()))
+
+        @pulse.kernel
+        def displace(storage):
+            drive(get_drive_line(storage), square(40 * pulse.ns, 0.1))
+
+        program = displace.lower(chain.qudits[0])
+        print(program.schedule[0].kind)
+
+    This prints ``C0 B0 C1 B1 A01`` and ``drive``. Each cat has a storage
+    and a buffer. The two cats share the ancilla ``A01``, bringing the
+    total to five qudits. The pulse drives the first storage, ``C0``.
     """
     from .quantum_systems.cat import _described_cat_chain
 
@@ -197,6 +239,28 @@ def atom_array(atom_count: int, *, grid: bool = False) -> QuantumSystem:
     grid : bool
         ``False`` for a row along x, atom k at ``(5 k, 0)`` um; ``True`` for a
         square grid of side ``ceil(sqrt(atom_count))``, filled row by row.
+
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import systems
+
+        row = systems.atom_array(4)
+        assert row == pulse.quantum_system("atom_array:4")
+        grid = systems.atom_array(4, grid=True)
+        print(row.sites[-1], grid.sites[-1])
+
+        @pulse.kernel
+        def excite(atom):
+            drive(get_drive_line(atom), square(250 * pulse.ns, 1.0))
+
+        program = excite.lower(row.qudits[0])
+        print(program.schedule[0].kind)
+
+    This prints ``(15.0, 0.0) (5.0, 5.0)`` and ``drive``. The coordinates
+    give the fourth atom's position in um, first in a row of four atoms
+    and then on a two-by-two grid. The pulse drives the first atom in the row.
     """
     if grid is not True and grid is not False:
         raise InvalidTypeError(f"grid must be a bool, got {grid!r}")
