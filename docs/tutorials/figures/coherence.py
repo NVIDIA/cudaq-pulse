@@ -22,7 +22,7 @@ from _timeline import Timeline, compress, draw
 
 
 def t1_decay(page) -> None:
-    q, d1 = page["qubit"], page["d1"]
+    q, d1 = page["qubit"], page["physical"]
     waits = np.linspace(0, 60_000, 25)
     p1 = np.array([pulse.simulate(page["t1"], q, w).level_population(1) for w in waits])
     p_th = d1.thermal_population
@@ -92,7 +92,7 @@ def t1_decay(page) -> None:
 def ramsey_echo(page) -> None:
     q = page["qubit"]
     taus = np.linspace(0, 4_000, 161)
-    ramsey = np.array([pulse.simulate(page["ramsey"], q, t).level_population(1) for t in taus])
+    ramsey = pulse.simulate(page["ramsey"], q, taus, 1e6, 1).level_population(1)
     echo_taus = taus[::4]
     echo = np.array([pulse.simulate(page["echo"], q, t).level_population(1) for t in echo_taus])
 
@@ -119,7 +119,8 @@ def ramsey_echo(page) -> None:
 
 
 def sequence(page, kernel: str, argument: float, title: str, what: str) -> None:
-    timeline, cuts = compress(Timeline.of(page[kernel].lower(page["qubit"], argument)), 250.0)
+    args = (argument, 1e6, 1) if kernel == "ramsey" else (argument,)
+    timeline, cuts = compress(Timeline.of(page[kernel].lower(page["qubit"], *args)), 250.0)
     drives = sorted(
         (pl for pl in timeline.pulses if pl.kind == "drive"), key=lambda pl: pl.start_ns
     )
@@ -173,7 +174,7 @@ def ramsey_fringes(page) -> None:
 
 
 def main() -> None:
-    page = page_namespace("coherence.rst")
+    page = page_namespace("coherence.rst", target="transmons")
     sequence(
         page,
         "t1",

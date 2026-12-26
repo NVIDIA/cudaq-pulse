@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Mystery qubit, bronze: the T1 sweep of the Coherence tutorial, taken in shots.
 
-Two changes from docs/targets/transmons/tutorials/coherence.rst: each point is the fraction of
+Two changes from docs/tutorials/coherence.rst: each point is the fraction of
 10 000 shots that read 1, from lab.run, instead of an exact population from
 pulse.simulate; and nothing is subtracted before the fit, because this qubit
 is cold (its thermal population is 0).
