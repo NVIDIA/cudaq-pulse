@@ -128,6 +128,86 @@ void applyExchangeCouplings(mlir::ModuleOp program,
                    mlir::DenseF64ArrayAttr::get(context, strengths));
 }
 
+constexpr auto twoPhotonSize =
+    offsetof(cqp_cpu_program_options, two_photon_coupling_count) +
+    sizeof(cqp_cpu_program_options::two_photon_coupling_count);
+
+std::span<const cqp_two_photon_coupling>
+twoPhotonCouplings(const cqp_cpu_program_options &options) {
+  if (options.size < twoPhotonSize)
+    return {};
+  return input(options.two_photon_couplings, options.two_photon_coupling_count);
+}
+
+constexpr double radiansPerNs = 2.0 * std::numbers::pi * 1e-9;
+
+/// Append a ladder matrix in the operator attribute's column-major format.
+void appendLadder(llvm::SmallVectorImpl<double> &encoded, int64_t levels,
+                  int64_t count, bool lowering, bool imaginary = false) {
+  const auto offset = encoded.size();
+  encoded.resize(offset + 2 * levels * levels, 0.0);
+  for (int64_t n = count; n < levels; ++n) {
+    const auto row = lowering ? n - count : n;
+    const auto column = lowering ? n : n - count;
+    const double weight = std::sqrt(count == 1 ? n : n * (n - 1));
+    encoded[offset + 2 * (column * levels + row) + imaginary] =
+        imaginary && !lowering ? -weight : weight;
+  }
+}
+
+void applyTwoPhotonCouplings(mlir::ModuleOp program,
+                             std::span<const cqp_two_photon_coupling> pairs) {
+  const auto system = program->getAttrOfType<pulse::QuantumSystemAttr>(
+      pulse::kQuantumSystemAttr);
+  if (!system || !system.getLevelCounts() || !system.getQuditFrequencyHz())
+    throw InvalidValue(
+        "two-photon coupling needs level counts and frequencies");
+  const auto levels = system.getLevelCounts().asArrayRef();
+  const auto frequencies = system.getQuditFrequencyHz().asArrayRef();
+  llvm::SmallVector<double> encoded;
+  llvm::SmallVector<int64_t> used;
+  auto valid = [&](int64_t carrier) {
+    return carrier >= 0 && static_cast<size_t>(carrier) < levels.size() &&
+           static_cast<size_t>(carrier) < frequencies.size() &&
+           levels[carrier] > 1 &&
+           levels[carrier] <= CQP_CPU_PROGRAM_MAX_DIMENSION;
+  };
+  for (const auto &pair : pairs) {
+    if (pair.size != sizeof(pair))
+      throw capi::AbiError("unsupported two-photon coupling input layout");
+    const auto a = pair.storage;
+    const auto b = pair.buffer;
+    if (!valid(a) || !valid(b) || a == b || levels[a] < 3 ||
+        llvm::is_contained(used, a) || llvm::is_contained(used, b))
+      throw InvalidValue("a two-photon coupling needs a distinct storage and "
+                         "buffer with valid levels");
+    used.append({a, b});
+    if (!std::isfinite(pair.strength_hz) ||
+        !std::isfinite(pair.pump_hz_per_amplitude))
+      throw InvalidValue("two-photon coupling strengths must be finite");
+    const double rate = radiansPerNs * (frequencies[b] - 2.0 * frequencies[a]);
+    const double turning = rate != 0.0;
+    const double amplitude =
+        (turning ? 2.0 : 1.0) * radiansPerNs * pair.strength_hz;
+    auto append = [&](bool conjugate, bool imaginary) {
+      encoded.append({static_cast<double>(a), static_cast<double>(b), turning,
+                      static_cast<double>(imaginary), rate, amplitude,
+                      static_cast<double>(levels[a]),
+                      static_cast<double>(levels[b])});
+      appendLadder(encoded, levels[a], 2, !conjugate, imaginary);
+      appendLadder(encoded, levels[b], 1, conjugate);
+    };
+    append(false, false);
+    append(true, false);
+    if (turning) {
+      append(false, true);
+      append(true, true);
+    }
+  }
+  program->setAttr("pulse.operator_terms",
+                   mlir::DenseF64ArrayAttr::get(program.getContext(), encoded));
+}
+
 using TuningPoint = cqp_flux_tuning_point;
 using TuningPoints = std::span<const TuningPoint>;
 using Tunings = std::map<int64_t, TuningPoints>;
@@ -180,22 +260,66 @@ Tunings fluxTunings(const cqp_cpu_program_options &options) {
   return tunings;
 }
 
-void resolveFluxTunings(simulation::OperatorProgram &program,
-                        const Tunings &tunings, double clockGHz,
-                        bool chooseSteps) {
+void resolveCouplingDrives(simulation::OperatorProgram &program,
+                           const Tunings &tunings,
+                           std::span<const cqp_two_photon_coupling> pairs,
+                           double clockGHz, bool chooseSteps) {
   // PulseToQOp emits the sampled waveform header followed by the observable,
   // sign, carrier count, carrier IDs, and the original envelope samples.
   constexpr int32_t sampled = 7;
   constexpr int32_t unmapped = sampled | kDerivativeFlag;
   constexpr size_t h = kWaveformHeader;
-  constexpr double radians = 2.0 * std::numbers::pi * 1e-9;
   double fastest = 0.0;
   bool mapped = false;
-  for (auto &[real, imaginary, kind, parameters, factors] :
-       std::get<1>(program)) {
+  auto &terms = std::get<1>(program);
+  std::vector<simulation::Term> extra;
+  for (auto &[real, imaginary, kind, parameters, factors] : terms) {
     if (kind != unmapped) {
       if (kind && kind != kSumKind && parameters.size() >= h)
         fastest = std::max(fastest, std::abs(parameters[9]));
+      continue;
+    }
+    if (parameters.size() >= h + 9 && parameters[h] == 4.0 &&
+        parameters[h + 2] == 2.0 && (parameters.size() - h - 7) % 2 == 0) {
+      const auto a = static_cast<int64_t>(parameters[h + 3]);
+      const auto b = static_cast<int64_t>(parameters[h + 4]);
+      const auto pair = std::ranges::find_if(pairs, [&](const auto &candidate) {
+        return (candidate.storage == a && candidate.buffer == b) ||
+               (candidate.storage == b && candidate.buffer == a);
+      });
+      if (pair == pairs.end())
+        throw InvalidValue(
+            "no two-photon pump calibration for this coupling line");
+      const double rate = parameters[9];
+      const double side = rate < 0.0 ? 1.0 : -1.0;
+      const double gain = rate == 0.0 ? 0.0
+                                      : 2.0 * radiansPerNs * parameters[h + 1] *
+                                            pair->pump_hz_per_amplitude;
+      // Keep the sideband close to resonance. A term at a negative rate
+      // uses the conjugate of the complex pump amplitude.
+      std::fill(parameters.begin() + 2, parameters.begin() + 7, 0.0);
+      parameters[7] += side * parameters[h + 6];
+      parameters[9] += side * parameters[h + 5];
+      fastest = std::max(fastest, std::abs(parameters[9]));
+      auto quadrature =
+          std::vector<double>(parameters.begin(), parameters.begin() + h);
+      quadrature[7] += std::numbers::pi / 2.0;
+      bool hasQuadrature = false;
+      size_t at = h;
+      for (size_t i = h + 7; i < parameters.size(); i += 2) {
+        const double x = gain * parameters[i];
+        const double y = -side * gain * parameters[i + 1];
+        parameters[at++] = x;
+        quadrature.push_back(y);
+        hasQuadrature |= y != 0.0;
+        fastest = std::max(fastest, std::hypot(x, y));
+      }
+      parameters.resize(at);
+      kind = sampled;
+      if (hasQuadrature)
+        extra.emplace_back(real, imaginary, kind, std::move(quadrature),
+                           factors);
+      mapped = true;
       continue;
     }
     if (parameters.size() < h + 4 || parameters[h + 2] != 1.0 ||
@@ -216,7 +340,7 @@ void resolveFluxTunings(simulation::OperatorProgram &program,
       // A sampled waveform returns half of its coefficient. The
       // anharmonicity operator already includes the compensating factor.
       const double coefficient =
-          sign * radians *
+          sign * radiansPerNs *
           (frequency ? 2.0 * (point.frequency_hz - idle.frequency_hz)
                      : point.anharmonicity_hz - idle.anharmonicity_hz);
       parameters[i - 4] = coefficient;
@@ -226,6 +350,8 @@ void resolveFluxTunings(simulation::OperatorProgram &program,
     kind = sampled;
     mapped = true;
   }
+  terms.insert(terms.end(), std::make_move_iterator(extra.begin()),
+               std::make_move_iterator(extra.end()));
   if (mapped && chooseSteps) {
     // Resolve the fast phase of a flux shift with steps that subdivide
     // scheduled cycles. Use at most 0.05 radians per step.
@@ -235,7 +361,8 @@ void resolveFluxTunings(simulation::OperatorProgram &program,
         (std::get<4>(program) - std::get<3>(program)) * clockGHz;
     const double steps = std::max(1.0, std::round(cycles * perCycle));
     if (!(steps <= 20'000'000.0))
-      throw InvalidValue("flux tuning requires more than 20000000 CPU steps");
+      throw InvalidValue(
+          "coupling drive requires more than 20000000 CPU steps");
     std::get<5>(program) = static_cast<int64_t>(steps);
   }
 }
@@ -331,6 +458,8 @@ void cudaq_pulse::capi::applySimulationOptions(
                                                        opts.static_zz_count))
                         : system.getStaticTerms()));
   }
+  if (const auto pairs = twoPhotonCouplings(opts); !pairs.empty())
+    applyTwoPhotonCouplings(program, pairs);
 }
 
 cqp_status cqp_module_simulate_cpu(cqp_module module,
@@ -352,6 +481,7 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
       initial.emplace_back(real, imaginary);
 
     const auto tunings = fluxTunings(*options);
+    const auto pairs = twoPhotonCouplings(*options);
     const auto program = [&] {
       std::lock_guard guard(module->mutex);
       auto lowered =
@@ -367,14 +497,14 @@ cqp_status cqp_module_simulate_cpu(cqp_module module,
         (*lowered)->setAttr("pulse.bounded_classical_window",
                             mlir::UnitAttr::get(lowered->getContext()));
       }
-      if (!tunings.empty())
+      if (!tunings.empty() || !pairs.empty())
         (*lowered)->setAttr("pulse.simulate_coupling_lines",
                             mlir::BoolAttr::get(lowered->getContext(), true));
       auto program = simulation::programAt(
           simulation::lowerOperatorProgram(*lowered, true), {});
-      if (!tunings.empty())
-        resolveFluxTunings(program, tunings, pulse::clockGHz(*lowered),
-                           !options->step_count);
+      if (!tunings.empty() || !pairs.empty())
+        resolveCouplingDrives(program, tunings, pairs,
+                              pulse::clockGHz(*lowered), !options->step_count);
       return program;
     }();
     const size_t n = simulation::cpuDimension(program);

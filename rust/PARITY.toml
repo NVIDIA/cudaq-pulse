@@ -552,7 +552,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.ScheduledKernel.fine_delays" = { status = "pending" }
 "cudaq_pulse.SimulationResult.acceptance" = { status = "pending" }
 "cudaq_pulse.SimulationResult.branches" = { status = "pending" }
-"cudaq_pulse.SimulationResult.code_state" = { status = "pending", options = { "qudit" = { status = "pending" } } }
+"cudaq_pulse.SimulationResult.code_state" = { status = "done", rust = "cudaq_pulse::simulation::SimulationResult::code_state", test = "examples/rust/cat/stabilized_cat.rs::main", rust_kind = "value", milestone = "M6", options = { "qudit" = { status = "pending" } } }
 "cudaq_pulse.SimulationResult.counts" = { status = "pending" }
 "cudaq_pulse.SimulationResult.density_matrix" = { status = "pending" }
 "cudaq_pulse.SimulationResult.dims" = { status = "pending" }
@@ -1362,7 +1362,7 @@ tracking_issue = "https://github.com/NVIDIA/cudaq-pulse/issues/1367"
 "cudaq_pulse.runtime.simulate.Measurement.start_ns" = { status = "pending" }
 "cudaq_pulse.runtime.simulate.SimulationResult.acceptance" = { status = "pending" }
 "cudaq_pulse.runtime.simulate.SimulationResult.branches" = { status = "pending" }
-"cudaq_pulse.runtime.simulate.SimulationResult.code_state" = { status = "pending", options = { "qudit" = { status = "pending" } } }
+"cudaq_pulse.runtime.simulate.SimulationResult.code_state" = { status = "done", rust = "cudaq_pulse::simulation::SimulationResult::code_state", test = "examples/rust/cat/stabilized_cat.rs::main", rust_kind = "value", milestone = "M6", options = { "qudit" = { status = "pending" } } }
 "cudaq_pulse.runtime.simulate.SimulationResult.counts" = { status = "pending" }
 "cudaq_pulse.runtime.simulate.SimulationResult.density_matrix" = { status = "pending" }
 "cudaq_pulse.runtime.simulate.SimulationResult.dims" = { status = "pending" }

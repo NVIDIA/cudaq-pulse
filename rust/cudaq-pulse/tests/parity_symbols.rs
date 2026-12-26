@@ -134,6 +134,7 @@ fn parity_value_symbols() {
     let _ = cudaq_pulse::gpu::GpuRuntimeError::DeviceUnavailable;
     let _ = cudaq_pulse::gpu::GpuRuntimeError::Load;
     let _ = cudaq_pulse::gpu::GpuRuntimeError::SupportNotBuilt;
+    let _ = cudaq_pulse::simulation::SimulationResult::code_state;
     let _ = cudaq_pulse::system::Frequency::Offset;
     let _ = cudaq_pulse::system::QuantumSystem::as_dict;
     let _ = cudaq_pulse::system::QuantumSystem::controller_shot;

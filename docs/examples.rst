@@ -480,7 +480,8 @@ For people who run programs without control electronics. Run first:
 
       A cat held by the pump and the buffer drive on the shipped ``cat_chain:1``, its code states, the same hold with the buffer left out, and ``pump_fill`` holding a waiting cat of ``cat_chain:2``
 
-      Source: :example:`cat/stabilized_cat.py <cat/stabilized_cat.py>`
+      Source: :example:`Python <cat/stabilized_cat.py>`,
+      :example:`Rust <rust/cat/stabilized_cat.rs>` for the CPU holds and code-state projection.
 
    .. grid-item-card:: ``neutral_atom/transition_carriers.py``
 

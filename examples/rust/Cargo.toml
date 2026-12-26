@@ -326,6 +326,12 @@ test = true
 harness = false
 
 [[example]]
+name = "cat_stabilized_cat"
+path = "cat/stabilized_cat.rs"
+test = true
+harness = false
+
+[[example]]
 name = "isa_lowering_toy_isa"
 path = "isa_lowering/toy_isa.rs"
 test = true

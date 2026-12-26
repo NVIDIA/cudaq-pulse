@@ -13,15 +13,19 @@ use crate::{
     system::{Coupling, ResidualZZ},
 };
 
+mod cat;
 mod classical;
+mod code_state;
 mod ensemble;
 mod iq;
 mod qubit_gate;
 
+pub use cat::{TwoPhotonCoupling, eliminated_cat_jump};
 pub(crate) use classical::ClassicalStop;
 pub use classical::{
     CallHandler, CallHandlerWithHistory, ClassicalHandler, ClassicalHandlerWithHistory,
 };
+pub use code_state::CodeState;
 pub(crate) use ensemble::Sampler;
 
 pub use ensemble::{
@@ -194,6 +198,8 @@ pub struct CpuProgramOptions<'a> {
     pub qudit_frequency_hz: &'a [f64],
     /// Optional sampled tuning for each carrier with a baseband flux pulse.
     pub flux_tunings: &'a [SampledFluxTuning<'a>],
+    /// Modeled storage-buffer couplings with a linear response to their pumps.
+    pub two_photon_couplings: &'a [TwoPhotonCoupling],
 }
 
 /// The propagated density matrix in row-major order.
@@ -387,6 +393,17 @@ pub(crate) fn with_program_options<T>(
             point_count: points.len(),
         })
         .collect();
+    let two_photon_couplings: Vec<_> = options
+        .two_photon_couplings
+        .iter()
+        .map(|coupling| sys::cqp_two_photon_coupling {
+            size: mem::size_of::<sys::cqp_two_photon_coupling>(),
+            storage: coupling.storage,
+            buffer: coupling.buffer,
+            strength_hz: coupling.strength_hz,
+            pump_hz_per_amplitude: coupling.pump_hz_per_amplitude,
+        })
+        .collect();
     let inputs = sys::cqp_cpu_program_options {
         size: mem::size_of::<sys::cqp_cpu_program_options>(),
         version: sys::CQP_CPU_SIMULATION_VERSION,
@@ -412,6 +429,8 @@ pub(crate) fn with_program_options<T>(
         flux_tunings: flux_tunings.as_ptr(),
         flux_tuning_count: flux_tunings.len(),
         bounded_classical_window: u8::from(bounded_classical_window),
+        two_photon_couplings: two_photon_couplings.as_ptr(),
+        two_photon_coupling_count: two_photon_couplings.len(),
     };
     call(&inputs)
 }

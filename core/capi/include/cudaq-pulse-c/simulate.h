@@ -116,6 +116,16 @@ typedef struct {
 
 typedef struct {
   size_t size;
+  /* Two storage photons are exchanged for one buffer photon. */
+  int64_t storage;
+  int64_t buffer;
+  double strength_hz;
+  /* Linear response of the coupling to complex pump amplitude. */
+  double pump_hz_per_amplitude;
+} cqp_two_photon_coupling;
+
+typedef struct {
+  size_t size;
   uint32_t version;
   /* Physical carrier order. Omit to use the program's own modes. */
   cqp_span_i64 modes;
@@ -157,6 +167,9 @@ typedef struct {
   /* A concrete window may end at a fixed-time classical submit before
    * its answer is bound. Use with cqp_module_next_classical_call. */
   uint8_t bounded_classical_window;
+  /* Optional modeled storage-buffer couplings for CPU simulation. */
+  const cqp_two_photon_coupling *two_photon_couplings;
+  size_t two_photon_coupling_count;
 } cqp_cpu_program_options;
 
 /* Evolve one interval of a concrete scheduled module along the given path.
