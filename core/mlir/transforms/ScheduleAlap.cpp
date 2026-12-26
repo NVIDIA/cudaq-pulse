@@ -2388,12 +2388,23 @@ static void holdLinesInLeftLoops(mlir::func::FuncOp function) {
       if (!mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(after) &&
           after.getName().getStringRef() != "pulse.get_coupling_line")
         continue;
+      // Its qudit, made after the loop too by an op of no operands, moves
+      // with it.
+      llvm::SmallVector<mlir::Operation *, 2> made;
       bool ready = llvm::all_of(after.getOperands(), [&](mlir::Value v) {
         mlir::Operation *def = v.getDefiningOp();
-        return !def || (def->getBlock() == &block && def->isBeforeInBlock(here));
+        if (!def || def->getBlock() != &block || def->isBeforeInBlock(here))
+          return true;
+        if (def->getNumOperands() != 0 || def->getNumRegions() != 0)
+          return false;
+        made.push_back(def);
+        return true;
       });
-      if (ready && after.getNumResults() == 1 && told(after.getResult(0)))
-        after.moveBefore(here);
+      if (!ready || after.getNumResults() == 0 || !told(after.getResult(0)))
+        continue;
+      for (mlir::Operation *def : made)
+        def->moveBefore(here);
+      after.moveBefore(here);
     }
     llvm::SmallVector<mlir::Value, 4> extra;
     auto consider = [&](mlir::Value value) {
@@ -10900,15 +10911,24 @@ private:
     const pulse::Controllers owners =
         module ? pulse::Controllers(module) : pulse::Controllers();
     pulse::AllocationTracer trace;
+    // A value that is not a line (a tone, a measurement) is there once
+    // every controller of the loop's lines has left it.
+    int64_t own = 0;
+    for (mlir::Value result : loop.getResults())
+      if (isLineType(result.getType()))
+        own = std::max(own, loopExitCycles(loop, owners.enabled()
+                                                     ? owners.of(result, trace)
+                                                     : kAnyOwner));
     for (mlir::Value result : loop.getResults()) {
       if (!isTimedType(result.getType())) {
         placed.push_back(-1);
         continue;
       }
-      int64_t exit = loopExitCycles(
-          loop, isLineType(result.getType()) && owners.enabled()
-                    ? owners.of(result, trace)
-                    : kAnyOwner);
+      int64_t exit = !isLineType(result.getType())
+                         ? own
+                         : loopExitCycles(loop, owners.enabled()
+                                                    ? owners.of(result, trace)
+                                                    : kAnyOwner);
       int64_t there = at + exit;
       most = std::max(most, ready(result) - there);
       // Backward, under alap, the loop's last round ends where it ends
