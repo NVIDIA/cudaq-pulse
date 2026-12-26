@@ -36,6 +36,8 @@ The loader benchmarks cover bytecode, named calibration calls under ASAP and
 RCP, delayed calibration calls, and a 1,000-trip retained loop. The text
 cases check loaded operation counts and schedules. Python's separate named-parameter export
 metadata is recorded in their fixtures.
+The rebind cases reuse the placed schedule for an amplitude change or a
+definition of the same timing, and reschedule a replacement of a new length.
 
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
 set to its install prefix.

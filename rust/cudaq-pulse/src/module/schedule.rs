@@ -155,6 +155,21 @@ impl EventTable {
 impl Module {
     /// Schedule this module in place with the selected native policy.
     pub fn schedule(&self, options: &ScheduleOptions<'_>) -> Result<(), Error> {
+        self.schedule_native(options, false).map(|_| ())
+    }
+
+    pub(crate) fn schedule_with_placed(
+        &self,
+        options: &ScheduleOptions<'_>,
+    ) -> Result<Option<Self>, Error> {
+        self.schedule_native(options, true)
+    }
+
+    fn schedule_native(
+        &self,
+        options: &ScheduleOptions<'_>,
+        keep_placed: bool,
+    ) -> Result<Option<Self>, Error> {
         let policy = c_string(options.policy, "schedule policy")?;
         let raw_options = sys::cqp_schedule_options {
             size: mem::size_of::<sys::cqp_schedule_options>(),
@@ -164,9 +179,51 @@ impl Module {
             readout_latency: options.readout_latency,
             switch_penalty: options.switch_penalty,
         };
-        // SAFETY: The module, options record and C string remain live during
-        // this call. The native function only borrows them.
-        check_status(unsafe { sys::cqp_module_schedule(self.raw.as_ptr(), &raw_options) })
+        let mut placed = ptr::null_mut();
+        // SAFETY: The module, options and C string remain live for the call.
+        // The optional output slot receives an independently owned snapshot.
+        let status = unsafe {
+            if keep_placed {
+                sys::cqp_module_schedule_with_placed(self.raw.as_ptr(), &raw_options, &mut placed)
+            } else {
+                sys::cqp_module_schedule(self.raw.as_ptr(), &raw_options)
+            }
+        };
+        check_status(status)?;
+        if placed.is_null() {
+            Ok(None)
+        } else {
+            Self::from_raw(placed, "retain placed calibration calls").map(Some)
+        }
+    }
+
+    pub(crate) fn swap_placed(
+        &self,
+        replacement: &Module,
+        names: &[&str],
+    ) -> Result<Option<Self>, Error> {
+        let names = names
+            .iter()
+            .map(|name| c_string(name, "replacement definition name"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let pointers = names.iter().map(|name| name.as_ptr()).collect::<Vec<_>>();
+        let mut changed = ptr::null_mut();
+        // SAFETY: Both modules and every name remain live for the call.
+        // The optional output slot receives a new module when timing matches.
+        check_status(unsafe {
+            sys::cqp_module_swap_placed(
+                self.raw.as_ptr(),
+                replacement.raw.as_ptr(),
+                pointers.as_ptr(),
+                pointers.len(),
+                &mut changed,
+            )
+        })?;
+        if changed.is_null() {
+            Ok(None)
+        } else {
+            Self::from_raw(changed, "swap placed calibration calls").map(Some)
+        }
     }
 
     /// Clone the module with the supplied positional argument values bound.

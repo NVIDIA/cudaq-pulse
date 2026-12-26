@@ -31,6 +31,14 @@ pub(crate) struct ControlAttributes {
     links: Vec<LinkAttributes>,
 }
 
+impl ControlAttributes {
+    pub(crate) fn has_line_delays(&self) -> bool {
+        self.lines
+            .iter()
+            .any(|&(_, _, _, cycles, fine)| cycles != 0 || fine != 0.0)
+    }
+}
+
 fn control_text(name: &str) -> sys::cqp_control_text {
     sys::cqp_control_text {
         data: name.as_ptr().cast(),

@@ -130,6 +130,13 @@ CQP_API cqp_status cqp_module_read(const void *data, size_t byte_count,
 CQP_API cqp_status cqp_module_resolve_definitions(
     cqp_module module, const cqp_read_options *options);
 
+/* Swap definitions in a copy of a module read with resolved callees.
+ * Replacement options name the entry, definitions to replace, and lines.
+ * The returned module preserves the input's context and reader state. */
+CQP_API cqp_status cqp_module_swap_definitions(
+    cqp_module source, const cqp_read_options *replacement, double clock_ghz,
+    cqp_module *out);
+
 /* Select an entry and apply the loader's values and link overrides on a
  * copy of source. Request a new module, bytecode, or both. Release outputs
  * with cqp_module_free and cqp_buffer_free, respectively. */

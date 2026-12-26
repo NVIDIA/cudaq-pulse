@@ -337,6 +337,36 @@ cqp_status cqp_module_resolve_definitions(cqp_module module,
   });
 }
 
+cqp_status cqp_module_swap_definitions(cqp_module source,
+                                       const cqp_read_options *replacement,
+                                       double clock_ghz, cqp_module *out) {
+  return capi::protect([&] {
+    if (!out)
+      throw std::invalid_argument("load: out must be provided");
+    *out = nullptr;
+    if (!replacement)
+      throw std::invalid_argument("load: replacement options must be provided");
+    if (!std::isfinite(clock_ghz) || clock_ghz <= 0)
+      throw std::invalid_argument(
+          "load: calibration clock must be finite and positive");
+    const auto reading = readingOptions(replacement);
+    if (reading.entry.empty())
+      throw std::invalid_argument("load: replacement entry is required");
+    auto &handle = getSource(source);
+    auto held = [&] {
+      std::lock_guard guard(handle.mutex);
+      return ForeignModule{handle.context, mlir::OwningOpRef<mlir::ModuleOp>(
+                                               handle.decoded.module->clone())};
+    }();
+    SharedContextPool::charge(held.context.get(),
+                              static_cast<int64_t>(handle.readBytes / 8));
+    if (!swapDefinitionsIn(*held.module, reading.definitions, reading.entry,
+                           reading.lines, clock_ghz))
+      throw std::invalid_argument("load: no calls use these definitions");
+    *out = moduleHandle(std::move(held), handle.readBytes).release();
+  });
+}
+
 cqp_status cqp_module_load_function(cqp_module source,
                                     const cqp_load_options *options,
                                     cqp_module *out, cqp_buffer *bytecode) {

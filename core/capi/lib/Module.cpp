@@ -188,7 +188,8 @@ cqp_module derivedModule(cqp_module_s &source,
 }
 
 void scheduleDefinitions(cqp_module_s &handle,
-                         const cqp_schedule_options &options) {
+                         const cqp_schedule_options &options,
+                         cqp_module *placed) {
   const auto &pending = handle.pendingDefinitions;
   if (handle.decoded.kernelCalls && !pending)
     throw Unsupported("definition calls require their resolved native callees");
@@ -207,6 +208,15 @@ void scheduleDefinitions(cqp_module_s &handle,
   scheduleModuleCalls(*candidate, options.policy, options.max_drives,
                       options.max_readouts, options.readout_latency,
                       options.switch_penalty);
+  std::unique_ptr<cqp_module_s> snapshot;
+  if (placed && pulse::moduleHasCalls(*candidate)) {
+    auto copy = mlir::OwningOpRef<mlir::ModuleOp>(candidate->clone());
+    if (limits)
+      (*copy)->setAttr("pulse.program_limits", limits);
+    snapshot.reset(derivedModule(handle, std::move(copy)));
+    snapshot->decoded.kernelCalls = false;
+    snapshot->pendingDefinitions.reset();
+  }
   loader::writeCalls(handle.context.get(), *candidate);
   pulse::markFrameUpdates(*candidate);
   mlir::PassManager verify(handle.context.get());
@@ -220,6 +230,8 @@ void scheduleDefinitions(cqp_module_s &handle,
   handle.decoded.module = std::move(candidate);
   handle.decoded.kernelCalls = false;
   handle.pendingDefinitions.reset();
+  if (placed)
+    *placed = snapshot.release();
 }
 } // namespace
 
@@ -393,9 +405,12 @@ cqp_status cqp_module_lower_selects(cqp_module module, const char *const *kinds,
   });
 }
 
-cqp_status cqp_module_schedule(cqp_module module,
-                               const cqp_schedule_options *options) {
+static cqp_status scheduleModule(cqp_module module,
+                                 const cqp_schedule_options *options,
+                                 cqp_module *placed, bool keepPlaced) {
   return capi::protect([&] {
+    if (keepPlaced)
+      require(placed, "placed") = nullptr;
     auto &handle = require(module, "module");
     auto &opts = require(options, "options");
     if (opts.size < sizeof(opts))
@@ -407,7 +422,7 @@ cqp_status cqp_module_schedule(cqp_module module,
     auto main = ir.lookupSymbol<mlir::func::FuncOp>("main");
     if (handle.decoded.kernelCalls ||
         (main && main->hasAttr("pulse.loaded_entry"))) {
-      scheduleDefinitions(handle, opts);
+      scheduleDefinitions(handle, opts, placed);
       return;
     }
     auto settings = schedulePipelineOptions(
@@ -421,6 +436,42 @@ cqp_status cqp_module_schedule(cqp_module module,
     runPipelineVerifyingOnce(*passes, ir, "pulse scheduling failed", true);
     ContextStore::keep(handle.context.get(), std::move(settings),
                        std::move(passes));
+  });
+}
+
+cqp_status cqp_module_schedule(cqp_module module,
+                               const cqp_schedule_options *options) {
+  return scheduleModule(module, options, nullptr, false);
+}
+
+cqp_status cqp_module_schedule_with_placed(cqp_module module,
+                                           const cqp_schedule_options *options,
+                                           cqp_module *placed) {
+  return scheduleModule(module, options, placed, true);
+}
+
+cqp_status cqp_module_swap_placed(cqp_module placed, cqp_module replacement,
+                                  const char *const *names, size_t count,
+                                  cqp_module *out) {
+  return capi::protect([&] {
+    auto &result = require(out, "out");
+    result = nullptr;
+    auto &original = require(placed, "placed");
+    auto &updated = require(replacement, "replacement");
+    const auto wanted = strings(names, count, "names");
+    if (&original == &updated || original.context != updated.context)
+      return;
+    std::scoped_lock guard(original.mutex, updated.mutex);
+    auto module = swapPlacedCallCallees(*original.decoded.module,
+                                        *updated.decoded.module, wanted);
+    if (!module)
+      return;
+    auto limits = (*module)->removeAttr("pulse.program_limits");
+    loader::writeCalls(original.context.get(), *module);
+    pulse::markFrameUpdates(*module);
+    if (limits)
+      (*module)->setAttr("pulse.program_limits", limits);
+    result = derivedModule(original, std::move(module));
   });
 }
 

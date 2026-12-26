@@ -51,6 +51,7 @@
     cqp_module_resolve_definitions;
     cqp_module_run_passes;
     cqp_module_schedule;
+    cqp_module_schedule_with_placed;
     cqp_module_segments;
     cqp_module_serialize;
     cqp_module_set_attributes;
@@ -59,6 +60,8 @@
     cqp_module_site_tree;
     cqp_module_specialize;
     cqp_module_specialize_placed;
+    cqp_module_swap_definitions;
+    cqp_module_swap_placed;
     cqp_module_timing;
     cqp_sample_waveform;
     cqp_simulate_cpu;

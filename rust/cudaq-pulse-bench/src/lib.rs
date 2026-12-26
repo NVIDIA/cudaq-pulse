@@ -16,7 +16,9 @@ mod specialization;
 
 pub use compilation::{CompilationCase, PreparedCompilation};
 pub use controller::{ControllerExportCase, PreparedControllerExport};
-pub use loading::{LoadCase, PreparedAmplitudeRebind, PreparedLoad};
+pub use loading::{
+    DefinitionRebindCase, LoadCase, PreparedAmplitudeRebind, PreparedDefinitionRebind, PreparedLoad,
+};
 pub use simulation::PreparedSimulation;
 pub use specialization::{PreparedSpecialization, SpecializationCase};
 

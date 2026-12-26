@@ -1240,6 +1240,115 @@ bool resolveDefinitionsIn(mlir::ModuleOp module, const Definitions &given,
   return resolveIn(module, given, entry, lines, errors);
 }
 
+/// What of `function` the schedule passes read to place a call of it:
+/// its type and recorded length, and each operation that takes or gives a
+/// value of the Pulse dialect other than a waveform (a line, a tone, a
+/// measurement), with its start and length and which of those values it
+/// takes and gives. What a drive plays, a tone's phase or frequency and
+/// the other values the operations read are left out.
+static std::string timingOf(mlir::func::FuncOp function) {
+  constexpr llvm::StringLiteral start = "start_cycles";
+  constexpr llvm::StringLiteral attributes[] = {start, "duration_cycles",
+                                                "pulse.min_cycles"};
+  std::string text;
+  llvm::raw_string_ostream os(text);
+  os << function.getFunctionType();
+  if (auto length =
+          function->getAttr(llvm::StringLiteral("pulse.length_cycles")))
+    os << ' ' << length;
+  llvm::DenseMap<mlir::Value, int64_t> ids;
+  auto timed = [](mlir::Type type) {
+    return &type.getDialect() ==
+               type.getContext()->getLoadedDialect<pulse::PulseDialect>() &&
+           !mlir::isa<pulse::WaveformType>(type);
+  };
+  for (mlir::BlockArgument argument : function.getArguments())
+    ids[argument] = static_cast<int64_t>(ids.size());
+  function.walk([&](mlir::Operation *op) {
+    bool held = op->hasAttr(start) ||
+                llvm::any_of(op->getOperandTypes(), timed) ||
+                llvm::any_of(op->getResultTypes(), timed);
+    if (!held)
+      return;
+    os << '\n' << op->getName();
+    for (llvm::StringRef attribute : attributes)
+      if (auto value = op->getAttr(attribute))
+        os << ' ' << attribute << '=' << value;
+    for (mlir::Value operand : op->getOperands())
+      if (timed(operand.getType()))
+        os << llvm::StringLiteral(" %") << ids.lookup_or(operand, -1);
+    for (mlir::Value result : op->getResults())
+      ids[result] = static_cast<int64_t>(ids.size());
+  });
+  return text;
+}
+
+mlir::OwningOpRef<mlir::ModuleOp>
+swapPlacedCallCallees(mlir::ModuleOp placed, mlir::ModuleOp replacement,
+                      const std::vector<std::string> &names) {
+  if (placed.getContext() != replacement.getContext())
+    return {};
+  bool blocks = false;
+  placed.walk([&](pulse::ScheduleBlockOp) {
+    blocks = true;
+    return mlir::WalkResult::interrupt();
+  });
+  if (blocks)
+    return {};
+  // The callee of `name` a module holds: one function named
+  // <name>.<8 hex digits>, and no copy of it.
+  auto calleeIn = [](mlir::ModuleOp module, llvm::StringRef name,
+                     bool copies) -> mlir::func::FuncOp {
+    mlir::func::FuncOp found;
+    for (auto function : module.getOps<mlir::func::FuncOp>()) {
+      llvm::StringRef symbol = function.getSymName();
+      if (!symbol.starts_with(name) || symbol.size() <= name.size() ||
+          symbol[name.size()] != '.')
+        continue;
+      llvm::StringRef rest = symbol.drop_front(name.size() + 1);
+      bool digest = rest.size() == 8 && llvm::all_of(rest, [](char c) {
+                      return llvm::isDigit(c) || (c >= 'a' && c <= 'f');
+                    });
+      if (digest && !found && !function.isExternal()) {
+        found = function;
+        continue;
+      }
+      // Another callee of the name (other lines), or a copy of one.
+      if (digest || copies || rest.size() > 8)
+        return {};
+    }
+    return found;
+  };
+  llvm::SmallVector<std::pair<std::string, mlir::func::FuncOp>> swaps;
+  for (const std::string &name : names) {
+    mlir::func::FuncOp was = calleeIn(placed, name, true);
+    mlir::func::FuncOp now = calleeIn(replacement, name, false);
+    if (!was || !now || timingOf(was) != timingOf(now))
+      return {};
+    if (was.getSymName() != now.getSymName())
+      swaps.push_back({was.getSymName().str(), now});
+  }
+  mlir::OwningOpRef<mlir::ModuleOp> module(placed.clone());
+  mlir::SymbolTable symbols(*module);
+  for (auto &swap : swaps) {
+    // Named references, not a structured binding: clang before 16 refuses
+    // a lambda that refers to a structured binding.
+    const auto &was = swap.first;
+    auto &now = swap.second;
+    auto old = symbols.lookup<mlir::func::FuncOp>(was);
+    auto fresh = mlir::cast<mlir::func::FuncOp>(now->clone());
+    symbols.insert(fresh, mlir::Block::iterator(old));
+    auto name =
+        mlir::FlatSymbolRefAttr::get(placed.getContext(), fresh.getSymName());
+    module->walk([&](pulse::CallOp call) {
+      if (call.getCallee() == was)
+        call.setCalleeAttr(name);
+    });
+    symbols.erase(old);
+  }
+  return module;
+}
+
 namespace definitions {
 
 std::map<std::string, std::string> check(const DefinitionTexts &given,
