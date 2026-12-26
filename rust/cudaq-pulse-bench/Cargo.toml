@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 cudaq-pulse = { path = "../cudaq-pulse" }
+cudaq-pulse-sys = { path = "../cudaq-pulse-sys" }
 
 [dev-dependencies]
 divan = "0.1.21"

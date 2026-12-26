@@ -38,8 +38,7 @@ cases check loaded operation counts and schedules. Python's separate named-param
 metadata is recorded in their fixtures.
 
 With the C library already built, run from `rust/` with `CUDAQ_PULSE_C_DIR`
-set to its install prefix. Include that prefix’s `lib/` in the loader search
-path using `DYLD_LIBRARY_PATH` on macOS or `LD_LIBRARY_PATH` on Linux.
+set to its install prefix.
 
 ```sh
 cargo test --locked -p cudaq-pulse-bench --lib
