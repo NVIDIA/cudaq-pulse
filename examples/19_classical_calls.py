@@ -211,9 +211,18 @@ if __name__ == "__main__":
     )
     in_time = sum(branch.probability for branch in result.branches if branch.calls[0].in_time)
     print(f"  answer in time with p = {in_time:.3f}")
+    # The triangular latency's CDF at a deadline past its mode.
+    low_ns, mode_ns, high_ns, deadline_ns = 3000, 3500, 4500, 4000
+    expected_in_time = 1 - (high_ns - deadline_ns) ** 2 / ((high_ns - low_ns) * (high_ns - mode_ns))
+    assert abs(in_time - expected_in_time) < 1e-3, (
+        f"the answer is in time with p = {in_time:.3f}, not the latency model's {expected_in_time:.3f}"
+    )
     # Short of 1: the qubit can relax while the answer is in flight, and the
     # correction then excites it.
     print(f"  final |0> population: {result.level_population(0):.4f}")
+    assert abs(result.level_population(0) - 0.835) < 0.02, (
+        f"the final |0> population {result.level_population(0):.4f} is not within 0.02 of 0.835"
+    )
 
     print("\n=== 2. Adaptive T1 tracking (3 rounds, true T1 = 10 us) ===")
     rounds, alpha0, beta0, first_wait = 3, 1.0, 5000.0, 5 * pulse.us  # prior T1 = 5 us
@@ -236,6 +245,12 @@ if __name__ == "__main__":
         alpha, beta, _ = branch.answers("update_t1")[-1]
         mean_t1 += branch.probability * (beta / alpha)
     print(f"  T1 estimate after {rounds} rounds, averaged over branches: {mean_t1 / 1e3:.2f} us")
+    # Three rounds move the estimate from the prior (beta0 / alpha0 = 5 us) toward the true 10 us.
+    prior_t1, true_t1 = beta0 / alpha0, qs.physical_qudits[0].t1_us * 1e3
+    assert prior_t1 < mean_t1 < true_t1, (
+        f"the averaged T1 estimate {mean_t1 / 1e3:.2f} us is not between the prior "
+        f"{prior_t1 / 1e3:.0f} us and the true {true_t1 / 1e3:.0f} us"
+    )
 
     print("\n=== 3. Emulation artifact and call manifest ===")
     with tempfile.TemporaryDirectory() as directory:
@@ -251,3 +266,7 @@ if __name__ == "__main__":
         seed=1,
     )
     print(f"  emulated 200 shots: {run.late_fraction:.1%} of answers late")
+    # 1.5 us fixed delay and jitter on each way of the link push some answers past the deadline.
+    assert 0.05 <= run.late_fraction <= 0.15, (
+        f"{run.late_fraction:.1%} of the emulated answers are late, not between 5% and 15%"
+    )
