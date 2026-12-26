@@ -244,13 +244,14 @@ The Compiler Pipeline
 
 .. lang-only:: rust
 
-   1. **Write a kernel** with ``KernelBuilder`` and a compile ``Target``.
-   2. **Build a Pulse MLIR module** with ``Module::from_packed``, passing
-      the builder's packed words and the target's clock and frequencies.
-   3. **Bind and schedule the call** with ``Module::bind_values`` and
-      ``Module::schedule``.
-   4. **Inspect the result** with ``Module::events`` for timing or
-      ``Module::print`` for MLIR.
+   1. **Write a kernel** with ``#[kernel]`` and pulse operations such as
+      ``drive``, ``gaussian`` and ``sync``.
+   2. **Record it for a device** by calling the function with a ``Target``
+      followed by its declared arguments.
+   3. **Compile and schedule the call** with ``compile`` and ``lower``. Pass
+      runtime parameters to ``lower``.
+   4. **Inspect the result** with ``Scheduled::events`` for timing or
+      ``Scheduled::mlir`` for MLIR.
 
 For how the compiler works inside, from bytecode tracing to scheduling and
 lowering, see :doc:`architecture/pipeline`.

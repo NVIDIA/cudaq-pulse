@@ -162,6 +162,71 @@ fn feedback_measurement_matches_builder() -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn bare_feedback(carrier: i64) {
+    let __pulse_builder = "ordinary Rust local";
+    let qudit = qudit(carrier)?;
+    let mut drive_line = get_drive_line(&qudit)?;
+    let mut readout_line = get_readout_line(&qudit)?;
+    assert_eq!(__pulse_builder, "ordinary Rust local");
+    if readout(&mut readout_line, square(40, 0.05)?)? {
+        drive(&mut drive_line, square(20, 0.5)?)?;
+    }
+}
+
+#[pulse::kernel(implicit)]
+fn bare_repetition(order: &mut Vec<&'static str>, rounds: i64) -> BuildResult<()> {
+    let qudit = qudit(0)?;
+    let mut line = drive_line(&qudit)?;
+    let line_ref = &mut line;
+    drive(
+        {
+            order.push("line");
+            &mut *line_ref
+        },
+        square(
+            {
+                order.push("shape");
+                20
+            },
+            0.25,
+        )?,
+    )?;
+    for _ in 0..rounds {
+        drive(line_ref, square(40, 0.25)?)?;
+        wait(&mut *line_ref, 16)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn bare_kernel_records_branches_and_nested_operations() -> BuildResult<()> {
+    let target = pulse::Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    let mut legacy = KernelBuilder::for_target(&target);
+    measure_and_react(&mut legacy)?;
+    assert_eq!(bare_feedback(&target, 0)?.packed_words(), legacy.words()?);
+
+    let mut order = Vec::new();
+    let observed = bare_repetition(&target, &mut order, 8)?;
+    assert_eq!(order, ["line", "shape"]);
+    let expected = pulse::Kernel::new("bare_repetition", &target, |k| {
+        let qudit = k.qudit(0)?;
+        let mut line = k.drive_line(&qudit)?;
+        let pulse = k.square(20, 0.25)?;
+        k.drive(&mut line, pulse)?;
+        k.repeat(0, 8, 1, |k| {
+            let pulse = k.square(40, 0.25)?;
+            k.drive(&mut line, pulse)?;
+            k.wait(&mut line, 16)
+        })
+    })?;
+    assert_eq!(observed.packed_words(), expected.packed_words());
+    Ok(())
+}
+
+#[pulse::kernel]
 fn conditional_calibration(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
@@ -938,6 +1003,23 @@ fn early_exit_records(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
 }
 
 #[pulse::kernel]
+fn bare_early_exit() {
+    let qudit = qudit(0)?;
+    let mut drive_port = drive_line(&qudit)?;
+    let mut readout_port = readout_line(&qudit)?;
+    name_line(&mut drive_port, "d")?;
+    name_line(&mut readout_port, "r")?;
+    for _ in 0..3 {
+        let measured = readout(&mut readout_port, square(40, 0.05)?)?;
+        if !measured {
+            break;
+        }
+        drive(&mut drive_port, square(20, 0.2)?)?;
+        sync(&mut drive_port, &mut readout_port)?;
+    }
+}
+
+#[pulse::kernel]
 fn aliased_condition(k: &mut KernelBuilder<'_>) -> BuildResult<()> {
     let qudit = k.qudit(0)?;
     let mut drive = k.drive_line(&qudit)?;
@@ -976,6 +1058,14 @@ fn loop_exit_and_saved_condition_records_match_python() -> BuildResult<()> {
         assert_eq!(observed, python_words(case), "{case}");
         packed_opcodes::report(case, &observed);
     }
+    let target = pulse::Target::from_json(include_str!(
+        "../../../tests/parity/targets/transmon_surface17.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        bare_early_exit(&target)?.packed_words(),
+        python_words("loop_leave")
+    );
     Ok(())
 }
 

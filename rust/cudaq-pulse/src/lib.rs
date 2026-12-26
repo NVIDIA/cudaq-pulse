@@ -13,10 +13,31 @@ extern crate self as cudaq_pulse;
 pub mod __rt;
 
 #[cfg(feature = "macros")]
-/// Record kernel branches from Rust control flow.
+/// Record a kernel with bare pulse operations and Rust control flow.
 ///
-/// The first argument is a mutable [KernelBuilder]. A statement branch
-/// tests its recorded condition through the builder. An expression such
+/// Call the resulting function with a [`Target`] followed by its declared
+/// arguments. It returns a [`Kernel`] for [`compile`]. Bare operation
+/// names such as `qudit`, `drive_line`, `square`, `drive` and `readout`
+/// are reserved inside this form. A qualified call remains an ordinary
+/// Rust call.
+///
+/// ```
+/// use cudaq_pulse::{BuildResult, kernel};
+///
+/// #[kernel]
+/// fn first_pulse(carrier: i64) -> BuildResult<()> {
+///     let qubit = qudit(carrier)?;
+///     let mut line = drive_line(&qubit)?;
+///     drive(&mut line, square(40, 0.25)?)
+/// }
+/// ```
+///
+/// A function whose first argument is a mutable [KernelBuilder] keeps
+/// the explicit builder form. Use `#[kernel(implicit)]` when the first
+/// argument of a bare-operation kernel is a mutable host reference.
+///
+/// A statement branch records the reachable arms for a measured condition.
+/// An expression such
 /// as `let amplitude = if measured { 0.5 } else { 0.0 };` creates a
 /// [Chosen] value. A `bool` condition uses the selected host branch.
 ///
