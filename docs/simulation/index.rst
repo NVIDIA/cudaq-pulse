@@ -140,8 +140,12 @@ What the readers cost, and what they refuse:
   more than 4 levels in all adapts it to the state's error: the readers may
   differ from what states simulated one at a time give by about 1e-10.
 - A measurement inside the program is kept unread: they read the run
-  averaged over its outcomes. Each state's simulation follows every path
-  of outcomes, so the cost doubles with each measured round of a loop.
+  averaged over its outcomes. A measurement whose outcome nothing reads
+  acts as a channel (the sum of its projections) in one stretch, and one
+  whose outcome a branch or feedback reads is followed on each outcome
+  until nothing reads it again and the arms join; so a loop of measured
+  reset rounds avoids doubling with each round. Where the arms cannot be
+  shown to join, each path of outcomes is followed as before.
 - Each qudit's output is seen from the tone of the drive line that reaches
   it, as that tone is at the end of the program: the phase the next pulse
   on the tone sees, where ``density_matrix`` is in each qudit's own
