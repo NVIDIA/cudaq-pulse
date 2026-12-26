@@ -316,6 +316,53 @@ def test_a_line_passed_to_one_sync_twice_is_an_error_at_the_call(body, places, l
     assert raised.value.location.line == line
 
 
+# Kept as one body, each of these failed with another error than the sync's:
+# the loop carried one of the two values the sync gave the line.
+_REPEATED_IN_A_LOOP = {
+    # RuntimeError: packed: SSA value not found (#1345)
+    "through a list and a dict": """\
+    nn = [[d0, d0], [d1, d0]]
+    dd = {"a": d0, "b": d1}
+    for _ in range(2):
+        dd = {"a": nn[1][1], "b": dd["a"]}
+        sync(d0, nn[0][1])
+""",
+    # drive(): argument 3 must be a tone, got NoneType None (#1347)
+    "through nested lists, driven after the loop": """\
+    nn = [[d0, d0], [d0, d0]]
+    for _ in range(2):
+        sync(nn[1][-2], nn[1][0])
+        nn = [[nn[1][0], d0], [nn[0][1], nn[0][-2]]]
+        dd = {"a": nn[1][1], "b": d0}
+    drive(dd["a"], square(16, 0.45))
+""",
+    "among three lines": """\
+    nn = [[d0, d1], [d0, d1]]
+    for _ in range(3):
+        sync(nn[0][0], nn[0][1], nn[1][0])
+        nn = [[nn[1][0], d1], [nn[0][0], d1]]
+    drive(nn[0][0], square(16, 0.45))
+""",
+}
+
+
+@pytest.mark.parametrize("threshold", [0, None, 10**6])
+@pytest.mark.parametrize("case", list(_REPEATED_IN_A_LOOP))
+def test_a_line_passed_to_one_sync_twice_in_a_loop_is_the_same_error_kept(case, threshold):
+    source = (
+        "def k(q0, q1):\n    d0, d1 = get_drive_line(q0), get_drive_line(q1)\n"
+        + _REPEATED_IN_A_LOOP[case]
+    )
+    namespace: dict = {}
+    exec(source, dict(vars(pulse.ops)), namespace)
+    with pytest.raises(CompilationError) as raised:
+        pulse.compile(pulse.kernel(namespace["k"]), unroll_threshold=threshold).lower(Q[0], Q[1])
+    places = "1 and 3" if case == "among three lines" else "1 and 2"
+    assert str(raised.value).startswith(f"sync(): lines {places} are the same line")
+    line = next(n for n, text in enumerate(source.splitlines(), 1) if "sync(" in text)
+    assert raised.value.location.line == line
+
+
 def test_lines_passed_once_each_sync_as_before():
     @pulse.kernel
     def k(q0, q1):
@@ -760,6 +807,20 @@ def _named(body, **scope):
         ("x = (1, 2)[d]", "cannot trace tuple[drive line]: a drive line is not an index", None),
         ("a = [0, 1]\n    a[s0] = 2", "cannot trace list[measurement]: ", "python_error"),
         ("a = [0, 1]\n    del a[s0]", "cannot trace list[measurement]: ", "python_error"),
+        # A pulse value indexed itself: read, assigned or deleted.
+        ("x = d[0]", "cannot trace (drive line)[0]: a drive line is not indexed", "python_error"),
+        ("d[0] = 1", "cannot trace (drive line)[0]: a drive line is not indexed", "python_error"),
+        ("del d[0]", "cannot trace (drive line)[0]: a drive line is not indexed", "python_error"),
+        (
+            "x = square(8, 0.1)[0]",
+            "cannot trace (waveform)[0]: a waveform is not indexed; read its samples with "
+            "pulse.controller.sample_waveform after compiling",
+            "python_error",
+        ),
+        ("x = square(8, 0.1)[:4]", "cannot trace (waveform)[:4]: a waveform is not", None),
+        ("x = d[s0]", "cannot trace (drive line)[measurement]: a drive line is not indexed", None),
+        ("x = s0[0]", "cannot trace (measurement)[0]: a measurement result is not indexed", None),
+        ("x = (not s0)[0]", "cannot trace (not measurement)[0]: `not` of a measurement", None),
         # Arguments of pulse operations.
         (
             "wait(d, s0)",
@@ -976,6 +1037,7 @@ def test_an_error_that_is_not_the_pulse_values_keeps_pythons_message(body, writt
         ("x = int('a')", "failed to evaluate int(['a'])", lambda: int("a")),
         ("x = [1, 2][5]", "subscript failed: list[5]", lambda: [1, 2][5]),
         ("x = {0: 1}['k']", "subscript failed: dict['k']", lambda: {0: 1}["k"]),
+        ("x = [None][0][0]", "subscript failed: NoneType[0]", lambda: [None][0][0]),
         (
             "a = [1]\n    a[3] = 0",
             "assignment failed: list[3] = ...",

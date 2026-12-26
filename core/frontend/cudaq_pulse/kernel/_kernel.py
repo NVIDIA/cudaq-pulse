@@ -64,7 +64,10 @@ from ._captured import uses as _uses
 from ._guard import Guard, build_guard, pin_arguments
 
 if typing.TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
     from .._idle import IdleReplacement
+    from ..compiler import CompileMetrics, ScheduledEvent
     from ._captured import _Check, _Found, _Reads, _Tables, _Use
 from .._errors import _hide
 from ._schedule_blocks import root_schedule, validate_kernel_schedule, validate_max_duration
@@ -1321,16 +1324,18 @@ class CompiledKernel[**P]:
         return self._view().mlir(stage)
 
     @property
-    def schedule(self) -> Sequence[Any]:
+    def schedule(self) -> Sequence[ScheduledEvent]:
         """The scheduled events; see ``ScheduledKernel.schedule``."""
         return self._view().schedule
 
-    def timeline(self, *, figsize: tuple[float, float] = (14, 4), title: str | None = None) -> Any:
+    def timeline(
+        self, *, figsize: tuple[float, float] = (14, 4), title: str | None = None
+    ) -> Figure:
         """The schedule's plot; see ``ScheduledKernel.timeline``."""
         return self._view().timeline(figsize=figsize, title=title)
 
     @property
-    def metrics(self) -> Any:
+    def metrics(self) -> CompileMetrics:
         """The compile metrics, a ``CompileMetrics``; see ``ScheduledKernel.metrics``."""
         return self._view().metrics
 

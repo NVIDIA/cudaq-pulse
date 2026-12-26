@@ -95,6 +95,58 @@ def test_devices_of_different_models_are_different_devices():
     assert quantum_systems[0] != _target(TransmonModel(levels={0: 4}))
 
 
+class _Shifted(TransmonModel):
+    """A model of the user's own: *shift_hz* moves its second level."""
+
+    def __init__(self, shift_hz):
+        super().__init__()
+        self.shift_hz = shift_hz
+
+    def energies_hz(self, qudit, levels):
+        energies = super().energies_hz(qudit, levels)
+        energies[2] += float(np.sum(self.shift_hz))
+        return energies
+
+
+class _SlottedShift(_Shifted):
+    __slots__ = ("_slot",)
+
+    def __init__(self, shift_hz):
+        super().__init__(0.0)
+        self._slot = shift_hz
+
+
+@pulse.kernel
+def _drive_12(q):
+    d = get_drive_line(q)
+    drive(d, square(40 * pulse.ns, 0.01), tone=d.tones[(1, 2)])
+
+
+def test_systems_whose_own_models_hold_other_values_share_no_program():
+    a, b = _target(_Shifted(0.0)), _target(_Shifted(-200.0e6))
+    assert repr(a.model) == repr(b.model)
+    assert a != b and a.fingerprint != b.fingerprint
+    programs = [_drive_12.lower(system.qudits[0]).mlir() for system in (a, b)]
+    assert "4.700000e+09" in programs[0] and "4.500000e+09" not in programs[0]
+    assert "4.500000e+09" in programs[1] and "4.700000e+09" not in programs[1]
+    # Unpickling finds a live system by its fingerprint.
+    assert [pickle.loads(pickle.dumps(s)).model.shift_hz for s in (a, b)] == [0.0, -200.0e6]
+
+
+@pytest.mark.parametrize("model", [_Shifted, _SlottedShift])
+def test_a_model_of_the_user_s_own_is_compared_by_all_it_holds(model):
+    long = np.zeros(2000)
+    other = long.copy()
+    other[1000] = 1.0
+    close = np.array([1.0, 1.0 + 1e-12])
+    values = [0.0, 1.0, long, other, close, np.ones(2), {"by_qudit": long}, {"by_qudit": other}]
+    systems = [_target(model(value)) for value in values]
+    assert len({s.fingerprint for s in systems}) == len(values)
+    # Equal values are one system, whatever type of number holds them.
+    assert _target(model(1)) == _target(model(np.float64(1.0))) == systems[1]
+    assert _target(model(other.copy())) == systems[3]
+
+
 @pulse.kernel
 def _drive_last(q):
     drive(get_drive_line(q), square(8, 0.1))

@@ -106,8 +106,8 @@ All of this use case: :doc:`../../tutorials/by_use_case/calibration`.
    :gutter: 3
 
    .. grid-item-card:: Coherence: T1, Ramsey and Echo
-      :link: tutorials/coherence
-      :link-type: doc
+      :link: ../../tutorials/coherence.html?target=transmons
+      :link-type: url
       :link-alt: Coherence: T1, Ramsey and Echo
 
       Measure T1, Ramsey fringes and an echo on a simulated qubit
