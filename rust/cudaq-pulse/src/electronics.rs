@@ -15,11 +15,15 @@ use serde_json::{Value, json};
 use crate::system::controller_ratio;
 
 mod analog;
+mod components;
 mod digital;
 mod measurements;
 mod ports;
 
 pub use analog::{Amplifier, Attenuator, Cable, Stage};
+pub use components::{Component, ComponentField, Part, Parts, replace, replace_many};
+#[cfg(feature = "macros")]
+pub use cudaq_pulse_macros::Component;
 pub use digital::{DigitalLink, Wire, WireSource, WireTarget};
 pub use ports::{LineEnd, Port, QuantumElement};
 
@@ -51,13 +55,13 @@ impl From<&str> for ElectronicsError {
 
 type Result<T = ()> = std::result::Result<T, ElectronicsError>;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Reference {
     pub name: String,
     pub ghz: f64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Sequencer {
     pub name: String,
     pub clock_ghz: f64,
@@ -65,13 +69,13 @@ pub struct Sequencer {
     pub issue_cycles: u64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Tones {
     pub name: String,
     pub count: u64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Memory {
     pub name: String,
     pub samples: u64,
@@ -118,7 +122,7 @@ pub struct Output {
     pub fine_delay: Option<Rc<FineDelay>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Input {
     pub name: String,
     pub sequencer: Rc<Sequencer>,
@@ -242,6 +246,7 @@ impl ControlSystem {
 #[derive(Debug)]
 pub struct System {
     rack: Rack,
+    parts: Parts,
     measured: BTreeMap<MeasurementPoint, f64>,
     control_system: ControlSystem,
     round_trips_ns: BTreeMap<i64, f64>,
@@ -269,7 +274,9 @@ impl System {
     ) -> Result<Self> {
         let mut measured = self.measured.clone();
         measured.extend(updates);
-        self.rack.derive_with_measurements(measured)
+        let mut system = self.rack.derive_with_measurements(measured)?;
+        system.parts = self.parts.clone();
+        Ok(system)
     }
 
     pub fn control_system(&self) -> &ControlSystem {
@@ -992,6 +999,7 @@ impl Rack {
         let round_trips_ns = readouts.round_trips();
         Ok(System {
             rack: self.clone(),
+            parts: Parts::default(),
             measured,
             control_system: ControlSystem(control_system),
             round_trips_ns,

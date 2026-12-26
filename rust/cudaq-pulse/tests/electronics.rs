@@ -248,3 +248,107 @@ fn analog_ports_and_digital_wire_ends_keep_their_distinct_roles() {
         5
     );
 }
+
+#[cfg(feature = "macros")]
+#[test]
+fn named_components_derive_and_replace_shared_parts() {
+    use cudaq_pulse::electronics::{Component, Part, Parts, replace};
+
+    #[derive(Component)]
+    struct RackParts {
+        reference: Rc<Reference>,
+        drive: Rc<Output>,
+        probe: Rc<Output>,
+        read: Rc<Input>,
+    }
+
+    #[derive(Component)]
+    struct Cabinet {
+        racks: [RackParts; 1],
+    }
+
+    let rack = rack();
+    let model = RackParts {
+        reference: rack.sequencers[0].reference.as_ref().unwrap().clone(),
+        drive: rack.lines[0].output().unwrap().clone(),
+        probe: rack.lines[1].output().unwrap().clone(),
+        read: rack.lines[2].input().unwrap().clone(),
+    };
+    let parts = model.parts();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tests/parity/electronics_systems.json"
+    ))
+    .unwrap();
+    let wired = System::from_parts(
+        parts.clone(),
+        rack.lines,
+        vec![Rc::new(rack.wires[0].clone())],
+    )
+    .unwrap();
+    matches_python(&wired, &fixture["calibrated_paths"]["initial"]);
+    assert_eq!(
+        wired.name_of(&model.probe.tones.clone().into()).as_deref(),
+        Some("probe.tones")
+    );
+    assert_eq!(wired.parts().iter().count(), 4);
+
+    let selected = parts.get("probe.tones").unwrap();
+    let replacement = Rc::new(Tones {
+        name: "new bank".into(),
+        count: 12,
+    });
+    let modified = replace(&parts, &selected, replacement).unwrap();
+    let read = Rc::<Input>::try_from(modified.get("read").unwrap()).unwrap();
+    let probe = Rc::<Output>::try_from(modified.get("probe").unwrap()).unwrap();
+    assert!(Rc::ptr_eq(&probe.tones, &read.tones));
+    assert_eq!(probe.tones.count, 12);
+    assert_eq!(model.probe.tones.count, 8);
+    assert!(matches!(parts.get("probe.tones"), Some(Part::Tones(_))));
+    assert!(replace(&parts, &selected, model.probe.clone()).is_err());
+
+    let mut lab = Parts::default();
+    lab.add_component("cabinet", &Cabinet { racks: [model] });
+    assert_eq!(
+        lab.name_of(&selected).as_deref(),
+        Some("cabinet.racks[0].probe.tones")
+    );
+}
+
+#[test]
+fn replacing_a_component_endpoint_rewires_its_owned_sequencer() {
+    use cudaq_pulse::electronics::{Parts, WireTarget, replace, replace_many};
+
+    let rack = rack();
+    let original = rack.lines[0].output().unwrap();
+    let mut parts = Parts::default();
+    parts.insert("drive", original.clone());
+    parts.insert("read", rack.lines[2].input().unwrap().clone());
+    parts.insert("wire", Rc::new(rack.wires[0].clone()));
+    let selected = parts.get("drive").unwrap();
+    let replacement = Rc::new(Output {
+        sequencer: Rc::new(Sequencer {
+            clock_ghz: 0.6,
+            ..(*original.sequencer).clone()
+        }),
+        ..(**original).clone()
+    });
+    let changed = replace(&parts, &selected, replacement.clone()).unwrap();
+    let drive = Rc::<Output>::try_from(changed.get("drive").unwrap()).unwrap();
+    let wire = Rc::<Wire>::try_from(changed.get("wire").unwrap()).unwrap();
+    let WireTarget::Sequencer(target) = &wire.target else {
+        panic!("a wire to a sequencer")
+    };
+    assert_eq!(drive.sequencer.clock_ghz, 0.6);
+    assert!(Rc::ptr_eq(&drive.sequencer, target));
+    assert_eq!(original.sequencer.clock_ghz, 0.5);
+    assert!(
+        replace_many(
+            &parts,
+            [
+                (selected.clone(), replacement.clone().into()),
+                (selected, replacement.into()),
+            ]
+        )
+        .is_err()
+    );
+}

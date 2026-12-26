@@ -13,7 +13,18 @@ use syn::{
     visit_mut::{self, VisitMut},
 };
 
+mod component;
 mod counted;
+
+/// Collect the named parts of a control-electronics instrument.
+#[proc_macro_derive(Component)]
+pub fn component(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as syn::DeriveInput);
+    match component::expand(input) {
+        Ok(output) => output.into(),
+        Err(error) => error.into_compile_error().into(),
+    }
+}
 
 /// Lower branches on recorded conditions through the kernel builder.
 #[proc_macro_attribute]
