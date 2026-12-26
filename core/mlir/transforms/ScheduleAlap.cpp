@@ -2380,6 +2380,21 @@ static void holdLinesInLeftLoops(mlir::func::FuncOp function) {
       }
       return false;
     };
+    // A line of these controllers first fetched after the loop is held as
+    // well: its fetch (which takes no time) moves up to the loop.
+    for (mlir::Operation &after :
+         llvm::make_early_inc_range(llvm::make_range(
+             std::next(mlir::Block::iterator(here)), block.end()))) {
+      if (!mlir::isa<pulse::GetDriveLineOp, pulse::GetReadoutLineOp>(after) &&
+          after.getName().getStringRef() != "pulse.get_coupling_line")
+        continue;
+      bool ready = llvm::all_of(after.getOperands(), [&](mlir::Value v) {
+        mlir::Operation *def = v.getDefiningOp();
+        return !def || (def->getBlock() == &block && def->isBeforeInBlock(here));
+      });
+      if (ready && after.getNumResults() == 1 && told(after.getResult(0)))
+        after.moveBefore(here);
+    }
     llvm::SmallVector<mlir::Value, 4> extra;
     auto consider = [&](mlir::Value value) {
       if (isLineType(value.getType()) && !taken(value) && told(value))
@@ -10879,14 +10894,21 @@ private:
     int64_t at = found->second;
     int64_t most = 0;
     llvm::SmallVector<int64_t, 4> placed;
+    // Each line takes its own controller's exit cycles, here too where the
+    // scheduler does not place lines per controller.
+    auto module = loop->getParentOfType<mlir::ModuleOp>();
+    const pulse::Controllers owners =
+        module ? pulse::Controllers(module) : pulse::Controllers();
+    pulse::AllocationTracer trace;
     for (mlir::Value result : loop.getResults()) {
       if (!isTimedType(result.getType())) {
         placed.push_back(-1);
         continue;
       }
-      int64_t exit = loopExitCycles(loop, isLineType(result.getType())
-                                              ? controllerOfLine(result)
-                                              : kAnyOwner);
+      int64_t exit = loopExitCycles(
+          loop, isLineType(result.getType()) && owners.enabled()
+                    ? owners.of(result, trace)
+                    : kAnyOwner);
       int64_t there = at + exit;
       most = std::max(most, ready(result) - there);
       // Backward, under alap, the loop's last round ends where it ends
