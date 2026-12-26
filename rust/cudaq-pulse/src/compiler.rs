@@ -18,8 +18,8 @@ mod idle;
 mod load;
 
 pub use idle::{
-    IdleAlign, IdleFill, IdleOutcome, IdleReplacement, IdleReplacementError, IdleWindow,
-    IdleWindowStatus,
+    IdleAlign, IdleColour, IdleFill, IdleOutcome, IdleReplacement, IdleReplacementError,
+    IdleWindow, IdleWindowStatus, StaggeredIdleFill, StaggeredIdleReplacement,
 };
 pub use load::load;
 

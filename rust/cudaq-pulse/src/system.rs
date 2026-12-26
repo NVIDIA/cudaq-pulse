@@ -4,6 +4,7 @@
 //! Inline quantum-system inputs and their compile-facing spectral data.
 
 pub mod drift;
+pub(crate) mod stagger;
 
 #[path = "dressing.rs"]
 mod dressing;

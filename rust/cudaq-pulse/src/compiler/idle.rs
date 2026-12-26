@@ -14,10 +14,15 @@ use crate::{
     SiteKind, SiteLineRole, SiteTree, Target,
     exposure::{IdleInterval, flat_idle_intervals},
     module::{FlatIdleFill, TargetMemoryLimits},
+    system::{QuantumSystem, SystemError, stagger},
 };
 
 /// A kernel body recorded for an idle qudit and its window length in cycles.
 pub type IdleFill<'a> = dyn Fn(&mut KernelBuilder<'_>, Qudit, i64) -> BuildResult<()> + 'a;
+
+/// A drive fill that also receives the carrier's zero-based stagger colour.
+pub type StaggeredIdleFill<'a> =
+    dyn Fn(&mut KernelBuilder<'_>, Qudit, i64, usize) -> BuildResult<()> + 'a;
 
 /// Where a fill shorter than its idle interval is placed.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -44,6 +49,34 @@ pub struct IdleReplacement<'a> {
     pub fill: Option<&'a IdleFill<'a>>,
 }
 
+/// A centred drive fill whose pattern can differ by carrier or carrier group.
+#[derive(Clone, Copy)]
+pub struct StaggeredIdleReplacement<'a> {
+    /// Inclusive minimum number of idle cycles.
+    pub threshold_cycles: i64,
+    /// Physical carriers to consider. None considers every drive line.
+    pub qudits: Option<&'a [i64]>,
+    /// Each group takes one colour. Every carrier left out of these groups has its own node.
+    pub groups: &'a [&'a [i64]],
+    pub leading: bool,
+    pub trailing: bool,
+    pub fill: &'a StaggeredIdleFill<'a>,
+}
+
+impl<'a> StaggeredIdleReplacement<'a> {
+    /// Create a centred rule that colours each carrier individually.
+    pub fn new(fill: &'a StaggeredIdleFill<'a>) -> Self {
+        Self {
+            threshold_cycles: 0,
+            qudits: None,
+            groups: &[],
+            leading: false,
+            trailing: false,
+            fill,
+        }
+    }
+}
+
 /// What a replacement rule did with a candidate window.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -60,6 +93,13 @@ pub enum IdleWindowStatus {
     EmptyFill,
 }
 
+/// A zero-based stagger colour and the number of colours used by the rule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IdleColour {
+    pub index: usize,
+    pub count: usize,
+}
+
 /// One idle interval reported by a replacement rule.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IdleWindow {
@@ -67,6 +107,8 @@ pub struct IdleWindow {
     pub status: IdleWindowStatus,
     /// Absolute cycle at which the recorded fill starts, when it placed drives.
     pub fill_start_cycles: Option<i64>,
+    /// The colour of a placed staggered fill.
+    pub colour: Option<IdleColour>,
 }
 
 /// The concrete schedule and the windows considered for that call.
@@ -82,6 +124,7 @@ pub enum IdleReplacementError {
     Build(BuildError),
     Compile(CompileError),
     Native(Error),
+    System(SystemError),
     InvalidFill(&'static str),
 }
 
@@ -91,6 +134,7 @@ impl fmt::Display for IdleReplacementError {
             Self::Build(error) => error.fmt(f),
             Self::Compile(error) => error.fmt(f),
             Self::Native(error) => error.fmt(f),
+            Self::System(error) => error.fmt(f),
             Self::InvalidFill(reason) => f.write_str(reason),
         }
     }
@@ -113,6 +157,12 @@ impl From<CompileError> for IdleReplacementError {
 impl From<Error> for IdleReplacementError {
     fn from(error: Error) -> Self {
         Self::Native(error)
+    }
+}
+
+impl From<SystemError> for IdleReplacementError {
+    fn from(error: SystemError) -> Self {
+        Self::System(error)
     }
 }
 
@@ -144,6 +194,45 @@ impl Scheduled {
         target: &Target,
         rules: &[IdleReplacement<'_>],
     ) -> IdleResult<IdleOutcome> {
+        self.replace_idle_impl(target, rules, None)
+    }
+
+    /// Place centred drive fills coloured by the system's pairwise ZZ rates.
+    /// Supply the inline system whose target was used to compile this schedule.
+    pub fn replace_staggered_idle(
+        &self,
+        system: &QuantumSystem,
+        rule: &StaggeredIdleReplacement<'_>,
+    ) -> IdleResult<IdleOutcome> {
+        if system.qudits().is_empty() {
+            return Err(IdleReplacementError::InvalidFill(
+                "staggered idle replacement needs an inline quantum system",
+            ));
+        }
+        if rule.qudits.is_some_and(|qudits| {
+            qudits.is_empty() || qudits.iter().any(|&qudit| system.qudit(qudit).is_none())
+        }) {
+            return Err(IdleReplacementError::InvalidFill(
+                "staggered idle replacement needs nonempty, known carriers when selected",
+            ));
+        }
+        let target = system.target()?;
+        let base = IdleReplacement {
+            threshold_cycles: rule.threshold_cycles,
+            qudits: rule.qudits,
+            leading: rule.leading,
+            trailing: rule.trailing,
+            ..IdleReplacement::default()
+        };
+        self.replace_idle_impl(&target, &[base], Some((system, rule)))
+    }
+
+    fn replace_idle_impl(
+        &self,
+        target: &Target,
+        rules: &[IdleReplacement<'_>],
+        staggered: Option<(&QuantumSystem, &StaggeredIdleReplacement<'_>)>,
+    ) -> IdleResult<IdleOutcome> {
         let Some(min_cycles) = rules.iter().map(|rule| rule.threshold_cycles).min() else {
             return Err(IdleReplacementError::InvalidFill(
                 "idle replacement needs at least one rule",
@@ -169,11 +258,39 @@ impl Scheduled {
         let duration = self.duration_cycles()?;
         let authored = self.module.site_tree()?;
         let intervals = flat_idle_intervals(&authored, min_cycles, qudits)?;
+        let colours = staggered
+            .map(|(system, staggered)| {
+                let allowed = authored
+                    .lines
+                    .iter()
+                    .filter(|line| line.role == SiteLineRole::Drive)
+                    .filter_map(|line| line.carrier)
+                    .filter(|qudit| qudits.is_none_or(|selected| selected.contains(qudit)))
+                    .collect();
+                stagger::colours(system, &allowed, staggered.groups)
+                    .map_err(IdleReplacementError::InvalidFill)
+            })
+            .transpose()?;
         let syncs = drive_syncs(&authored)?;
         let mut windows = Vec::new();
         let mut recorded = Vec::new();
         for span in intervals {
             let rule = by_qudit.get(&span.qudit).copied().unwrap_or(first);
+            let coloured = staggered.zip(colours.as_ref()).map(|((_, rule), colours)| {
+                let colour = IdleColour {
+                    index: colours.carriers[&span.qudit],
+                    count: colours.count,
+                };
+                let fill = move |builder: &mut KernelBuilder<'_>, qudit, cycles| {
+                    (rule.fill)(builder, qudit, cycles, colour.index)
+                };
+                (colour, fill)
+            });
+            let colour = coloured.as_ref().map(|(colour, _)| *colour);
+            let fill = coloured
+                .as_ref()
+                .map(|(_, fill)| fill as &IdleFill<'_>)
+                .or(rule.fill);
             let leading = span.start_cycles == 0;
             let trailing = span.end_cycles == duration;
             let split_points = syncs
@@ -195,7 +312,7 @@ impl Scheduled {
                 if end - interval.start_cycles < rule.threshold_cycles {
                     continue;
                 }
-                let (status, placement) = match rule.fill {
+                let (status, placement) = match fill {
                     _ if leading && !rule.leading => (IdleWindowStatus::Leading, None),
                     _ if trailing && !rule.trailing => (IdleWindowStatus::Trailing, None),
                     None => (IdleWindowStatus::NoFill, None),
@@ -208,6 +325,7 @@ impl Scheduled {
                     interval,
                     status,
                     fill_start_cycles: placement.as_ref().map(|fill| fill.start_cycles),
+                    colour: placement.as_ref().and(colour),
                 });
                 recorded.extend(placement);
             }

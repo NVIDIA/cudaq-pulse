@@ -203,7 +203,7 @@ impl FloatSum {
     }
 }
 
-fn float_sum(values: impl IntoIterator<Item = f64>) -> f64 {
+pub(super) fn float_sum(values: impl IntoIterator<Item = f64>) -> f64 {
     let mut total = FloatSum::default();
     for value in values {
         total.add(value);
@@ -273,6 +273,45 @@ fn jacobi(mut matrix: Matrix) -> Result<Eigensystem, SpectrumError> {
     }
     let values = (0..n).map(|i| matrix[(i, i)]).collect();
     Ok(Eigensystem { values, vectors })
+}
+
+/// The dressed E11 - E01 - E10 + E00 of an exchange-coupled pair in Hz.
+pub(super) fn exchange_zz_hz(
+    model: ModelKind,
+    [a, b]: [BareQudit; 2],
+    exchange: f64,
+    residual: [[f64; 3]; 3],
+) -> Option<f64> {
+    if !model.uses_exchange() || [a, b].iter().any(|q| q.frequency == Frequency::OwnCarrier) {
+        return None;
+    }
+    let mut left = a.energies(model, 3).ok()?;
+    let mut right = b.energies(model, 3).ok()?;
+    let common = (left[1] + right[1]) / 2.0;
+    for level in 1..3 {
+        left[level] -= level as f64 * common;
+        right[level] -= level as f64 * common;
+    }
+    // Exchange preserves excitation number. The one-excitation energies sum
+    // to their block's trace. In the two-excitation block |11> is row 1.
+    let energy = |i: usize, j: usize| left[i] + right[j] + residual[i][j];
+    let one = energy(0, 1) + energy(1, 0);
+    let mut double = Matrix::zeros(3).ok()?;
+    for index in 0..3 {
+        double[(index, index)] = energy(index, 2 - index);
+    }
+    let mixing = exchange * std::f64::consts::SQRT_2;
+    for index in 0..2 {
+        double[(index, index + 1)] = mixing;
+        double[(index + 1, index)] = mixing;
+    }
+    if !double.data.iter().all(|element| element.is_finite()) {
+        return None;
+    }
+    let eigen = jacobi(double).ok()?;
+    let dominant = (0..3).find(|&i| eigen.vectors[(1, i)].powi(2) > 0.5)?;
+    let rate = eigen.values[dominant] - one + energy(0, 0);
+    rate.is_finite().then_some(rate)
 }
 
 /// Frequency and transition results used to construct the compile target.
