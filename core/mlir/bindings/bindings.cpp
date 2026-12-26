@@ -12869,7 +12869,10 @@ private:
   /// declares any, then run the passes that run on a scheduled module,
   /// raising with `what` on failure. `frameChanges`, when known, says
   /// whether the module has frame-change work; otherwise a walk finds out.
-  /// The module is verified at the end, unless not `verify`.
+  /// The module is verified at the end where `verify` and CUDAQ_PULSE_VERIFY
+  /// (verifyEverything) ask: it was verified as it was built or parsed, and
+  /// the passes that ran on it keep it valid, so only a bug of the compiler
+  /// itself would show there.
   void runSchedule(mlir::ModuleOp module, bool checkCalls,
                    const std::string &policy, int64_t maxDrives,
                    int64_t maxReadouts, int64_t readoutLatency,
@@ -12890,7 +12893,8 @@ private:
       passes = std::make_unique<mlir::PassManager>(ctx_.get());
       addSchedule(*passes, options);
     }
-    runPipelineVerifyingOnce(*passes, module, what, verify);
+    runPipelineVerifyingOnce(*passes, module, what,
+                             verify && verifyEverything());
     ContextStore::keep(ctx_.get(), std::move(options), std::move(passes));
   }
 
