@@ -30,11 +30,11 @@ What you'll learn:
 
 The backend is shown one piece at a time. The Python implementation is
 :example:`controller_backend/sequencer_backend.py` and the Rust implementation is
-:download:`sequencer.rs <../../examples/rust/src/backend_examples/sequencer.rs>`. It is no vendor's instruction set; it has the
-parts most sequencers share.
+:download:`sequencer.rs <../../examples/rust/src/backend_examples/sequencer.rs>`.
+Both show instructions that most sequencers share.
 
 The complete tutorial is available as a
-:download:`Python script <scripts/control_electronics.py>` and a
+:download:`control_electronics.py <scripts/control_electronics.py>` Python script and a
 :download:`Rust example <../rust/tutorials/control_electronics.rs>`.
 
 Describe your control system

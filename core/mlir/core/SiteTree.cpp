@@ -100,11 +100,15 @@ private:
         index = 1;
         const auto next = pulse::coupled::scheduledStart(&op, iteration);
         index = 0;
-        int64_t shift;
-        if (next && !__builtin_sub_overflow(*next, *node.start, &shift))
-          node.shifts.emplace_back(shift);
-        else
+        if (!next) {
           node.shifts.emplace_back(std::nullopt);
+          continue;
+        }
+        int64_t shift;
+        if (__builtin_sub_overflow(*next, *node.start, &shift))
+          node.shifts.emplace_back(std::nullopt);
+        else
+          node.shifts.emplace_back(shift);
       }
     node.variable = op.hasAttr("classical.variable");
     return node;
