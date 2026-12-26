@@ -2209,16 +2209,11 @@ struct ControllerWalk : ControllerExpressions {
     if (auto by =
             leaveIf->getAttrOfType<mlir::IntegerAttr>("pulse.run_out_shift"))
       shift = by.getInt();
-    // What follows starts where the loop gives its values on, left in its
-    // first round (the leave point and the controller's exit cycles); run
-    // out, the shift later.
-    int64_t from = *leftFirstAt;
-    if (auto ready = leaveIf->getAttrOfType<mlir::DenseI64ArrayAttr>(
-            "pulse.leave_ready"))
-      for (int64_t there : ready.asArrayRef())
-        from = std::max(from, there);
+    // Run out, what follows the loop starts the shift later than left in
+    // its first round, and its tones are counted from the first round's
+    // leave point as there: the run-out tones are read the shift on.
     if (latestLeave < result.size()) {
-      result[latestLeave].ranOut = tonesAt(from + shift);
+      result[latestLeave].ranOut = tonesAt(*leftFirstAt + shift);
       result[latestLeave].ranOutShift = shift;
     }
     llvm::SmallVector<mlir::Operation *, 8> roots;
