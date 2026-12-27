@@ -13,21 +13,28 @@ import sys
 import types
 from typing import Any
 
-from .._errors import PulseError, _closest, _hide
+from .._errors import Problem, PulseError, _closest, _hide
+from . import _bytecode_normalize as bc
+from ._bytecode_normalize import CALL, POP_TOP
 from ._emitter import (
     _LINE_TYPES,
     _OPERAND_TYPES,
+    _PULSE_FUNCTIONS,
     _QUDIT,
     _TONE,
     _TYPE_WORDS,
+    _UNRESOLVED,
     _WAVEFORM,
     _WAVEFORMS,
+    PulseIREmitter,
     _Choice,
     _describe,
     _find_choice,
     _Loop,
+    _note_source,
     _NotMeasurement,
     _parameter_names,
+    tracing_frames,
 )
 from ._unrolled_loops import unrolled_loops, widest
 from .ir_builder import (
@@ -42,6 +49,19 @@ from .packed_ir_builder import MAX_CUSTOM_SAMPLES
 # pytest leaves this module's lines out of a PulseError's traceback.
 __tracebackhide__ = _hide
 
+_RECOVERABLE_WAVEFORMS = frozenset(
+    {"square", "gaussian", "drag", "cosine", "tanh_ramp", "gaussian_square"}
+)
+
+_RECOVERABLE_OPERATIONS = frozenset(
+    {("invalid_duration", "wait"), ("wrong_argument", "drive")}
+    | {
+        (code, name)
+        for code in ("wrong_argument", "invalid_duration")
+        for name in _RECOVERABLE_WAVEFORMS
+    }
+)
+
 # Names of operations in other pulse-programming tools, and the kernel
 # operation each one is written as here. ``unknown`` is only reached when
 # nothing in the kernel's scope defines the name.
@@ -51,6 +71,114 @@ _OTHER_TOOLS_OPS = {
     "barrier": "the kernel operation is sync(line, ...)",
     "measure": "the kernel operation is readout(line, waveform)",
 }
+
+
+def _raise_collected_errors(emitter: PulseIREmitter, kernel_name: str) -> None:
+    """Raise collected errors together, preserving the original exception
+    when only one error was collected."""
+    if not emitter._errors:
+        return
+
+    if len(emitter._errors) == 1:
+        raise emitter._errors[0]
+
+    seen = set()
+    unique_errors = []
+    for error in emitter._errors:
+        source = getattr(error, "pulse_source", None)
+        if source is not None:
+            prog, index = source
+            callers = tuple((id(p), i) for p, i in getattr(error, "pulse_callers", ()))
+
+            key = (id(prog), index, error.code, callers)
+            if key in seen:
+                continue
+
+            seen.add(key)
+        unique_errors.append(error)
+
+    if len(unique_errors) == 1:
+        raise unique_errors[0]
+    problems = []
+    for error in unique_errors:
+        add_source_note(error)
+        problem = error.location
+        if problem is None:
+            problem = Problem(error.args[0])
+        problems.append(problem)
+    first_error = unique_errors[0]
+    aggregated_error = CompilationError(
+        first_error.args[0], code=first_error.code, problems=problems
+    )
+    aggregated_error._trace_kernel_name = kernel_name
+    raise aggregated_error
+
+
+def _recovery_op_name(fn: Any) -> str | None:
+    if fn.__class__ is tuple and len(fn) == 2 and fn[0] is _UNRESOLVED and isinstance(fn[1], str):
+        return fn[1]
+    elif fn.__class__ is types.FunctionType:
+        return _PULSE_FUNCTIONS.get(fn)
+    else:
+        return None
+
+
+def _can_skip_pending_drive(
+    emitter: PulseIREmitter,
+    instrs: tuple[bc.Instr, ...],
+    pc: int,
+) -> bool:
+    if pc + 1 >= len(instrs):
+        return False
+
+    if instrs[pc][0] != CALL or instrs[pc][1] != 2 or instrs[pc + 1][0] != POP_TOP:
+        return False
+
+    if len(emitter.stack) < 2:
+        return False
+    pending_fn = emitter.stack[-2]
+
+    return _recovery_op_name(pending_fn) == "drive"
+
+
+def _try_recover(
+    emitter: PulseIREmitter,
+    fname: str,
+    error: CompilationError,
+    prog: bc.DecodedCode,
+    pc: int,
+) -> int | None:
+    instrs = prog.instrs
+    if not _is_recovery_candidate(fname, error):
+        return None
+    skip_drive = fname in _RECOVERABLE_WAVEFORMS and _can_skip_pending_drive(emitter, instrs, pc)
+
+    if not skip_drive and not (pc < len(instrs) and instrs[pc][0] == POP_TOP):
+        return None
+
+    for frame_prog, frame_index in tracing_frames():
+        _note_source(error, frame_prog, frame_index)
+    emitter._errors.append(error)
+
+    if skip_drive:
+        emitter.stack.pop()
+        emitter.stack.pop()
+        return pc + 2
+    return pc + 1
+
+
+def _is_recovery_candidate(
+    fname: str,
+    error: CompilationError,
+) -> bool:
+    """Identify argument errors that may allow tracing to continue."""
+    if (error.code, fname) not in _RECOVERABLE_OPERATIONS:
+        return False
+    if fname == "wait":
+        return error._pulse_rolled_back
+    if fname == "drive":
+        return error._invalid_drive_waveform
+    return True
 
 
 def unknown(
@@ -223,7 +351,11 @@ def operand_error(fname: str, call_args: list[Any]) -> CompilationError:
             )
         else:
             fix = "pass one of the kernel's qudit arguments"
-    return CompilationError(message, code="wrong_argument", fix=fix)
+
+    error = CompilationError(message, code="wrong_argument", fix=fix)
+    if fname == "drive" and index == 1:
+        error._invalid_drive_waveform = True
+    return error
 
 
 # The waveform constructors whose arity errors name their parameters.
@@ -341,6 +473,7 @@ def unexpected_keyword(
                 did_you_mean=close,
                 misspelled=key,
             )
+
     return None
 
 

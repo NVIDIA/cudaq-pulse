@@ -1676,6 +1676,7 @@ class PulseIREmitter:
         "_fn_closures",
         "_can_roll",
         "_slots",
+        "_errors",
         "_durations",
         "_mutated",
         "_depth",
@@ -1708,6 +1709,7 @@ class PulseIREmitter:
         # Names a measurement-conditioned if bound in one arm only, with the
         # branch instruction; set by the first such if.
         _one_arm: dict[str, tuple[bc.DecodedCode, int]]
+        _errors: list[CompilationError]
 
     def __init__(
         self,
@@ -1726,6 +1728,7 @@ class PulseIREmitter:
             self._dict_items = caller._dict_items
             self._can_roll = caller._can_roll
             self._slots = caller._slots
+            self._errors = caller._errors
             self._durations = caller._durations
             self._mutated = caller._mutated
             self._depth = caller._depth + 1
@@ -1741,6 +1744,7 @@ class PulseIREmitter:
         # id(line or tone) -> (list, index, value) for values read out of a
         # list, so the op that consumes one can rebind the list slot.
         self._slots = {}
+        self._errors = []
         # Waveform vid -> duration in clock cycles, when known at trace time.
         self._durations = {}
         # While a rolled loop body or a branch arm is traced: id -> (container,
@@ -1776,11 +1780,28 @@ class PulseIREmitter:
         before it is bound raises a plain ``CompilationError``: the private
         error is how a loop being rolled learns that, and stops here."""
         try:
-            return self._loop(prog, 0, -1, len(prog.instrs), -1)
+            result = self._loop(prog, 0, -1, len(prog.instrs), -1)
+
         except _UndefinedLocalError as e:
             from ._emit_errors import unassigned
 
-            raise unassigned(e) from None
+            error = unassigned(e)
+            if not self._errors:
+                raise error from None
+            else:
+                self._errors.append(error)
+
+        except CompilationError as fatal:
+            if not self._errors:
+                raise
+            else:
+                self._errors.append(fatal)
+        if self._errors:
+            from ._emit_errors import _raise_collected_errors
+
+            _raise_collected_errors(self, prog.code.co_name)
+
+        return result
 
     # ── Interpreter loop ─────────────────────────────────────────────
 
@@ -1873,9 +1894,30 @@ class PulseIREmitter:
                         and not (fn[1] in _PLAYS and arg > 2)
                         and fn[1] in KERNEL_OPS
                     ):
-                        self._push_pulse_results(fn[1], call_args)
+                        try:
+                            self._push_pulse_results(fn[1], call_args)
+                        except CompilationError as call_error:
+                            from ._emit_errors import _try_recover
+
+                            next_pc = _try_recover(self, fn[1], call_error, prog, pc)
+                            if next_pc is None:
+                                raise
+
+                            pc = next_pc
                     else:
-                        self._dispatch_call(fn, call_args, None)
+                        try:
+                            self._dispatch_call(fn, call_args, None)
+                        except CompilationError as call_error:
+                            from ._emit_errors import _recovery_op_name, _try_recover
+
+                            fname = _recovery_op_name(fn)
+                            if fname is None:
+                                raise
+
+                            next_pc = _try_recover(self, fname, call_error, prog, pc)
+                            if next_pc is None:
+                                raise
+                            pc = next_pc
 
                 elif op is _load_const:
                     push(arg)
@@ -1958,13 +2000,36 @@ class PulseIREmitter:
                     if play is not None:
                         values = stack[-3:]
                         del stack[-4:]
-                        self._push_pulse_results(play, values)
+                        try:
+                            self._push_pulse_results(play, values)
+                        except CompilationError as call_error:
+                            from ._emit_errors import _try_recover
+
+                            next_pc = _try_recover(self, play, call_error, prog, pc)
+                            if next_pc is None:
+                                raise
+
+                            pc = next_pc
                     else:
                         values = stack[-arg:]
                         del stack[-arg:]
                         positional_count = arg - len(names)
                         kwargs = dict(zip(names, values[positional_count:], strict=False))
-                        self._dispatch_call(pop(), values[:positional_count], kwargs)
+                        fn = pop()
+
+                        try:
+                            self._dispatch_call(fn, values[:positional_count], kwargs)
+                        except CompilationError as call_error:
+                            from ._emit_errors import _recovery_op_name, _try_recover
+
+                            fname = _recovery_op_name(fn)
+                            if fname is None:
+                                raise
+
+                            next_pc = _try_recover(self, fname, call_error, prog, pc)
+                            if next_pc is None:
+                                raise
+                            pc = next_pc
 
                 elif op is _jif or op is _jit:
                     cond = pop()
@@ -3195,6 +3260,7 @@ class PulseIREmitter:
         log = lines.log
         mark = len(log)
         checkpoint = self.b.checkpoint()
+        error_count = len(self._errors)
 
         snap = self._ir_snapshot()
         var = prog.instrs[for_idx + 1][1]
@@ -3301,6 +3367,7 @@ class PulseIREmitter:
                 if copy is not None:
                     self._restore_container(obj, copy)
             self.b.rollback(checkpoint)
+            del self._errors[error_count:]
             stack[:] = saved_stack
             self.locals.clear()
             self.locals.update(saved_locals)
