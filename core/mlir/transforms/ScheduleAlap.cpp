@@ -2327,17 +2327,6 @@ public:
     if constexpr (Gridded)
       if (!waitEnds.empty())
         earliestAfter.assign(waitEnds.size(), kNever);
-    if (classical) {
-      // Eager submissions and unused answers keep their forward times.
-      for (auto &[op, list] : samples)
-        if (mlir::isa<classical::SubmitOp, classical::WaitOp>(op) ||
-            op->hasAttr("classical.variable"))
-          for (const Sample &sample : list)
-            forwardStarts[op][sample.iteration] = sample.start;
-      forwardExtrapolations = extrapolations;
-      forwardExtrapolationsByLoop = ExtrapolationsByLoop(extrapolations);
-      noteForwardCovers();
-    }
     // The backward pass ends no operation after the forward schedule's last
     // operation (lastEnd): the makespan may end later, at a readout line's
     // hold (for the next operation on the line, of which there is none) or
@@ -2345,8 +2334,11 @@ public:
     // block's body or holds a block keeps the makespan: a block's shape is
     // as it was.
     lastEnd = kNever;
-    if (tailNoted && !uncapped && tailMayPassOps())
-      noteLastEnd();
+    bool savedAllStarts =
+        tailNoted && !uncapped && tailMayPassOps() && noteLastEnd();
+    // Eager submissions and unused answers keep their forward times.
+    if (classical && !savedAllStarts)
+      noteForwardStarts(/*all=*/false);
     samples.clear();
     callsInArms.clear();
     extrapolations.clear();
@@ -2366,18 +2358,31 @@ public:
   /// makespan is the last end, and the backward pass is the same without it.
   bool tailMayPassOps() const { return endsSkipped || tailsEnd > opsEnd; }
 
-  /// Set the last end (see backward) from the forward schedule, outside a
-  /// region that is a schedule block's body or holds one.
-  LLVM_ATTRIBUTE_NOINLINE void noteLastEnd() {
+  /// Set the last end (see backward) from the forward schedule and report
+  /// whether its starts were saved. Schedule blocks keep their makespan.
+  LLVM_ATTRIBUTE_NOINLINE bool noteLastEnd() {
     if (blocksAround())
-      return;
-    for (auto &[op, list] : samples)
+      return false;
+    noteForwardStarts(/*all=*/true);
+    lastEnd = writtenLastEnd() - testShrinkLastEnd();
+    return true;
+  }
+
+  void noteForwardStarts(bool all) {
+    for (const auto &[op, list] : samples) {
+      if (list.empty() ||
+          (!all && !mlir::isa<classical::SubmitOp, classical::WaitOp>(op) &&
+           !op->hasAttr("classical.variable")))
+        continue;
+      auto &starts = forwardStarts[op];
+      // The forward walk usually appends in iteration order. Retries can
+      // revisit a key, where the later sample supplies its time.
       for (const Sample &sample : list)
-        forwardStarts[op][sample.iteration] = sample.start;
+        starts.insert_or_assign(starts.end(), sample.iteration, sample.start);
+    }
     forwardExtrapolations = extrapolations;
     forwardExtrapolationsByLoop = ExtrapolationsByLoop(extrapolations);
     noteForwardCovers();
-    lastEnd = writtenLastEnd() - testShrinkLastEnd();
   }
 
   /// The iterations the forward pass left out (its covers), by loop, for
