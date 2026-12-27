@@ -21,7 +21,9 @@ is a ``ValueError``, ``NotFoundError`` and ``UnknownQuantumSystemError`` are
    :members: problems, location
 
 An error that finds several problems at once, such as
-``QuantumSystemDefinitionError``, lists each as a ``Problem`` in ``problems``:
+``QuantumSystemDefinitionError`` or a kernel's
+``CompilationError``,
+lists each as a ``Problem`` in ``problems``:
 
 .. autoclass:: cudaq_pulse.Problem
 
