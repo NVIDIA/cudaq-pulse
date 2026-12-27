@@ -557,6 +557,35 @@ def evaluate_expression(
     or leaf not of ``ExpressionTerm``'s form (a term with the wrong number of
     operands, say), and ``InvalidTypeError`` for a value that is neither an
     expression nor a number.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.classical(max_latency_ns=200)
+        def idle_steps(bits: pulse.Bits) -> int:
+            return 3 + 2 * bits[0]
+
+        @pulse.kernel
+        def wait_for_answer(q):
+            d = get_drive_line(q)
+            m = readout(get_readout_line(q), square(400 * pulse.ns, 0.05))
+            n = idle_steps.submit([m]).result()
+            wait(d, n * 4)
+            drive(d, gaussian(32 * pulse.ns, 0.1, 8 * pulse.ns))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        events = wait_for_answer.lower(qs.qudits[0]).export_to_controller()["events"]
+        answer = next(e["index"] for e in events if e["kind"] == "answer")
+        length = next(e["length"] for e in events if "length" in e)
+        for steps in (3, 5):
+            print(controller.evaluate_expression(length, answers={answer: [steps]}))
+
+    prints::
+
+        12
+        20
     """
     value: float | int | bool = _evaluate(expression, readouts or {}, answers or {})
     return value
@@ -2132,6 +2161,30 @@ def unroll(program: Mapping[str, Any]) -> dict[str, Any]:
     the ends of the range the two can list pi and the double nearest -pi
     for one phase); branches are
     numbered in the order they first appear.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel(unroll_threshold=0)
+        def three_rounds(q):
+            d = get_drive_line(q)
+            for _ in range(3):
+                drive(d, gaussian(32 * pulse.ns, 0.1, 8 * pulse.ns))
+                wait(d, 16 * pulse.ns)
+
+        qs = pulse.quantum_system("transmon_surface17")
+        program = three_rounds.lower(qs.qudits[0]).export_to_controller(version=2)
+        (loop,) = program["events"]
+        flat = controller.unroll(program)
+        print(loop["kind"], loop["trips"])
+        print(len(flat["events"]) == 3 * len(loop["body"]))
+
+    prints::
+
+        loop 3
+        True
     """
     what = 'unroll() takes an exported program (a mapping with a "format")'
     if not isinstance(program, Mapping):
@@ -4345,6 +4398,27 @@ def check(lowered: ScheduledKernel, limits: Controller | None = None) -> Sequenc
     A program split into programs its controller runs one after another
     (``ScheduledKernel.programs``) is each of them checked, each violation
     naming its program.
+
+    Example::
+
+        import cudaq_pulse as pulse
+        from cudaq_pulse import controller
+
+        @pulse.kernel
+        def two_drives(q):
+            d = get_drive_line(q)
+            drive(d, gaussian(32 * pulse.ns, 0.1, 8 * pulse.ns))
+            drive(d, gaussian(32 * pulse.ns, 0.2, 8 * pulse.ns))
+
+        qs = pulse.quantum_system("transmon_surface17")
+        lowered = two_drives.lower(qs.qudits[0])
+        print(controller.check(lowered))
+        print(controller.check(lowered, pulse.Controller(max_pulses=1)))
+
+    prints::
+
+        []
+        ["2 drives and readouts, a rolled loop's body counted once; the controller holds at most 1"]
     """
     try:
         machine = lowered.options.machine
