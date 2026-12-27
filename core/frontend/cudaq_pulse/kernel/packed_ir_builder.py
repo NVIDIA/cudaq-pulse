@@ -302,8 +302,8 @@ def _number(value: Any) -> float:
     return float(value)
 
 
-# *sample*, a ``custom_samples()`` value without ``__float__``, as
-# complex() reads it; a string, which complex() would parse, is an error.
+# *sample*, a ``custom_samples()`` value that is not a float, as complex()
+# reads it; a string, which complex() would parse, is an error.
 def _sample_number(sample: Any) -> complex:
     if not isinstance(sample, (str, bytes, bytearray)):
         try:
@@ -1695,9 +1695,11 @@ class PackedIRBuilder:
         encoded: list[int] = []
         for sample in sample_values:
             try:
-                value: complex = sample.__float__()
-            except (AttributeError, TypeError, ValueError):
-                value = _sample_number(sample)
+                # Only a float is read here; anything else, a NumPy complex
+                # included, goes through complex(), so no imaginary part is lost.
+                value: complex = (
+                    sample.__float__() if isinstance(sample, float) else _sample_number(sample)
+                )
             except OverflowError as e:
                 raise _not_finite("custom_samples() samples", sample) from e
             if value.imag != 0.0:
