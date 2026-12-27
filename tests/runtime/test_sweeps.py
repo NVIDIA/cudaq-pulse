@@ -141,6 +141,16 @@ def _qubit():
     return _system().qudits[0]
 
 
+def test_scalar_sweep_level_population_has_zero_axes():
+    state = np.diag(np.array([0.75, 0.25], dtype=np.complex128))
+    result = pulse.SimulationResult(state, (2,), (7,), [], [])
+    sweep = pulse.SweepResult([result], ())
+
+    population = sweep.level_population(1, qudit=7)
+    assert population.shape == ()
+    np.testing.assert_equal(population, np.array(0.25))
+
+
 def _together(monkeypatch):
     """The member counts of each stacked evolution, as they come; one that is
     refused, as a program that holds a coupling line is, is not counted."""

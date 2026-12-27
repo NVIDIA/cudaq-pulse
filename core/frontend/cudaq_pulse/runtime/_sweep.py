@@ -265,7 +265,7 @@ def _stacked(values: list[Any], shape: tuple[int, ...]) -> Any:
     if arrays and all(
         a.dtype != object and a.shape == arrays[0].shape and a.dtype.kind in "biufc" for a in arrays
     ):
-        return np.stack(arrays).reshape(*shape, *arrays[0].shape)
+        return np.stack(arrays).reshape((*shape, *arrays[0].shape))
     out = np.empty(len(values), dtype=object)
     for k, v in enumerate(values):
         out[k] = v
